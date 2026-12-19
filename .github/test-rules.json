@@ -90,6 +90,12 @@
       "patterns": ["\\.dragPageLeft\\(\\)\\s*app\\.buttons\\[\"Delete\"\\]\\.firstMatch\\.tap\\(\\)"],
       "message": "test-audit ready: a full swipe can already delete a narrow row. Tap Delete only when exposed and check the row disappears."
     },
+    "host-settings-back": {
+      "paths": ["UITests/SettingsUITests.swift"],
+      "multiline": true,
+      "patterns": ["openSettingsPage\\(\"(?!Replay Walkthrough\")[^\"]+\"\\)(?:(?!\\n    \\}|openSettingsPage\\(\"Replay Walkthrough\"\\)|app\\.buttons\\[\"Done\"\\])[\\s\\S])*?app\\.buttons\\[\"Back\"\\]\\.firstMatch\\.tap\\(\\)"],
+      "message": "test-audit host: return from a pushed Settings page through its navigation bar. The browser behind the sheet also has a Back button."
+    },
     "ready-privacy-settings-row": {
       "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,

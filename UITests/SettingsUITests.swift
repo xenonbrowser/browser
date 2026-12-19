@@ -829,7 +829,7 @@ final class SettingsUITests: BrowserUITests {
         settle.flipSwitch()
         let saved = settle.value as? String
         XCTAssertNotNil(saved)
-        app.buttons["Back"].firstMatch.tap()
+        app.navigationBars["Snowfall"].buttons.firstMatch.tap()
         let row = app.buttons["Snowfall"]
         XCTAssertTrue(row.appears())
         XCTAssertEqual(row.value as? String, "Light")
