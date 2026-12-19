@@ -72,6 +72,18 @@ final class StartPageUITests: BrowserUITests {
         }
     }
 
+    func testTopAddressLeavesTheStartPageMarkClear() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.address.folded": "Top", "-xenon.address.open": "Top", "-xenon.start.glow": "YES",
+                   "-xenon.appearance.previewDate": "2026-12-24T12:00:00Z"])
+        let mark = app.buttons["Make Xenon sparkle"]
+        XCTAssertTrue(mark.appears())
+        let address = app.textFields["Address"].firstMatch
+        XCTAssertTrue(address.appears())
+        XCTAssertLessThanOrEqual(address.frame.maxY, mark.frame.minY)
+        XCTAssertTrue(mark.isHittable)
+    }
+
     @MainActor func testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar() throws {
         try openScrollableStartPage()
         let customize = app.buttons["Customize start page"]

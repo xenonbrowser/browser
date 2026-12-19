@@ -376,10 +376,12 @@ struct PageControls: PreferenceKey, Equatable {
     let rail: CGRect?
     let insets: EdgeInsets
     let editingAddress: Bool
+    let editingToolbar: Bool
     let offersFeedbackIntro: Bool
 
     init(_ controls: BrowserLayout.Controls, in size: CGSize, hasButtons: Bool, direction: LayoutDirection,
-         editingAddress: Bool, offersFeedbackIntro: Bool) {
+         editingAddress: Bool, editingToolbar: Bool, offersFeedbackIntro: Bool) {
+        self.editingToolbar = editingToolbar
         self.editingAddress = editingAddress
         self.offersFeedbackIntro = offersFeedbackIntro
         let top = controls.addressAtTop ? max(0, controls.address.maxY) : 0
@@ -480,7 +482,7 @@ struct BrowserChrome: View {
         let band = max(0, -rest.minY)
         let hidden = tab.controls != .shown && !isEditing
         let pageControls = PageControls(controls, in: size, hasButtons: buttonSlots > 0, direction: direction,
-                                        editingAddress: isEditing || tab.wantsAddressFocus,
+                                        editingAddress: isEditing || tab.wantsAddressFocus, editingToolbar: customizing,
                                         offersFeedbackIntro: !browser.profile.feedbackTipSeen && !tab.isPrivate && !hidden
                                             && buttons.shown.contains(.feedback))
         let bottom = BrowserLayout.pageBottom(
@@ -574,7 +576,7 @@ struct BrowserChrome: View {
         // The rail leaves while editing. Keep its resting gutter so the start page
         // doesn't reflow under the keyboard or during the rail's return.
         .preference(key: PageControls.self, value: onStartPage || tab.pageError != nil || pageControls.editingAddress
-                    || pageControls.offersFeedbackIntro ? [tab.id: pageControls] : [:])
+                    || pageControls.editingToolbar || pageControls.offersFeedbackIntro ? [tab.id: pageControls] : [:])
         .foregroundStyle(.primary)
         .labelStyle(.iconOnly)
         .frame(width: size.width, height: size.height + band)

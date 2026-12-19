@@ -12,6 +12,7 @@ struct StartPageMark: View {
     @Environment(\.browserTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.snowpack) private var snow
     @State private var progress = 1.0
     @State private var startAngle = 0.0
 
@@ -24,6 +25,7 @@ struct StartPageMark: View {
 
     var body: some View {
         Button {
+            if theme.collection == .christmas { snow?.nudge() }
             startAngle = angle.remainder(dividingBy: 360)
             progress = 0
             browser.haptics.play(.tap)
@@ -148,6 +150,11 @@ struct NewTabView: View {
     private var contentTop: CGFloat { topInset + (controlsEdge == .top ? controlsHeight : 0) }
     private var fetchesIcons: Bool { previewInsets == nil && !tab.isPrivate }
     private var backgroundTheme: XenonTheme { theme.background(ground) }
+    @ViewBuilder private var airborneSnow: some View {
+        if previewInsets == nil, backgroundTheme.collection == .christmas {
+            SnowSurface(resting: tab.url == nil && !tab.editingAddress)
+        }
+    }
     @Environment(\.tabOverviewPresented) private var overview
     @AppStorage(StartSection.key) private var sections = StartSection.standard
     /// The favorite being changed, or a new one being made.
@@ -187,9 +194,16 @@ struct NewTabView: View {
                 .padding(.horizontal, Self.margin)
                 .frame(maxWidth: Self.column)
                 .frame(maxWidth: .infinity)
+                // Use the header's own bounds. Its decorative sky extends behind the first row.
+                .background {
+                    if glow, ready, !isPreview, tab.url == nil {
+                        SleighRide(isPrivate: tab.isPrivate)
+                    }
+                }
                 .background(alignment: .top) {
                     if glow {
                         backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter)
+                            .overlay { airborneSnow }
                             .padding(.horizontal, -sideInset)
                             .frame(height: 212 + contentTop).offset(y: -contentTop)
                     }
@@ -237,7 +251,10 @@ struct NewTabView: View {
         .background {
             if glow {
                 Group {
-                    if ready { backgroundTheme.startCanvas(sparse: sparse) } else { backgroundTheme.canvas }
+                    if ready {
+                        backgroundTheme.startCanvas(sparse: sparse)
+                            .overlay { airborneSnow }
+                    } else { backgroundTheme.canvas }
                 }
                 .ignoresSafeArea(edges: isPreview ? [] : .all)
                 .allowsHitTesting(false)
@@ -245,6 +262,9 @@ struct NewTabView: View {
                 (theme.collection == .standard && !tab.isPrivate ? XenonTheme.window : theme.paper)
                     .ignoresSafeArea(edges: isPreview ? [] : .all)
             }
+        }
+        .transformEnvironment(\.snowpack) { snow in
+            if !glow || isPreview || backgroundTheme.collection != .christmas { snow = nil }
         }
         // Startup stays immediate: the page appears in one step.
         .animation(nil, value: ready)
@@ -281,7 +301,9 @@ struct NewTabView: View {
             } action: { _, offset in
                 if tab.url == nil { tab.startPageOffset = offset }
             }
-            .safeAreaPadding(.top, glow ? topInset : 0)
+            // Ignoring the top container edge for artwork also discards the address inset.
+            // Reserve it inside the scroll view, just as the non-scrolling preview does.
+            .safeAreaPadding(.top, glow ? contentTop : 0)
             .ignoresSafeArea(.container, edges: glow ? .top : [])
             .scrollBounceBehavior(.basedOnSize)
             // The address field's keyboard can be up over this page; pulling the page down puts it away, and so
@@ -290,7 +312,9 @@ struct NewTabView: View {
             .onTapGesture {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             }
-            .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
+            .safeAreaInset(edge: controlsEdge, spacing: 0) {
+                Color.clear.frame(height: glow && controlsEdge == .top ? 0 : controlsHeight)
+            }
         }
     }
 
@@ -336,6 +360,7 @@ struct NewTabView: View {
                         .foregroundStyle(theme.tint)
                         .frame(width: 60, height: 60)
                         .background(theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                        .background { SnowCap(radius: 14) }
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
             }
@@ -387,6 +412,7 @@ struct NewTabView: View {
             }
         }
         .environment(\.groupedStartCards, true)
+        .background { SnowCap(radius: 22) }
         .background {
             RoundedRectangle(cornerRadius: 22).fill(theme.panel)
                 .shadow(color: theme.secondary.opacity(0.055), radius: 8, y: 4)
@@ -613,17 +639,201 @@ extension StartSection {
     }
 }
 
+/// A mounted start page sleeps between flights. Nothing ticks while the sleigh is offscreen.
+struct SleighRide: View {
+    static let key = "xenon.appearance.sleigh"
+    @AppStorage(SleighRide.key) private var enabled = true
+    @Environment(\.regularCollection) private var regular
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tabOverviewPresented) private var overview
+    @State private var departure: (date: Date, rider: Rider)?
+    let isPrivate: Bool
+
+    enum Rider: String {
+        case santa = "Santa", grinch = "Grinch", jack = "Jack"
+
+        var animal: String {
+            switch self {
+            case .santa: "Reindeer"
+            case .grinch: "Max"
+            case .jack: "Zero"
+            }
+        }
+
+        /// Count departures only. A cancelled wait or private visit leaves no trace.
+        static func depart(isPrivate: Bool, in defaults: UserDefaults = .standard) -> Self {
+            if isPrivate { return .jack }
+            let key = "xenon.appearance.sleigh.regularCount"
+            let count = (defaults.integer(forKey: key) + 1) % 10
+            defaults.set(count, forKey: key)
+            return count == 0 ? .grinch : .santa
+        }
+    }
+
+    var body: some View {
+        if enabled, regular == .christmas, phase == .active, !reduceMotion, overview?.wrappedValue == false {
+            Color.clear.overlay {
+                if let departure {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                        let time = max(0, frame.date.timeIntervalSince(departure.date))
+                        Self.scene(rider: departure.rider, time: time)
+                    }
+                }
+            }
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task(id: isPrivate) {
+                // A short visit occasionally catches a crossing too. Never interrupt a new tab immediately.
+                var delay = Int.random(in: 0..<16) == 0 ? Int.random(in: 4...9) : Int.random(in: 150...300)
+                defer { departure = nil }
+                while !Task.isCancelled {
+                    do {
+                        try await Task.sleep(for: .seconds(delay))
+                        departure = (.now, .depart(isPrivate: isPrivate))
+                        try await Task.sleep(for: .seconds(9))
+                        departure = nil
+                        delay = Int.random(in: 240...480)
+                    } catch { return }
+                }
+            }
+        }
+    }
+
+    // One bound from extension through forefoot contact, gathering, hind push and flight.
+    // Each pose specifies the three bone angles from vertical, in degrees, with fixed bone lengths.
+    private static let fore: [SIMD3<Double>] = [
+        [24, 69, 58], [8, 46, 24], [-17, 19, -6], [-42, -10, -38],
+        [-52, 17, -72], [-43, 54, -89], [-25, 78, -66], [4, 81, 2]
+    ]
+    private static let hind: [SIMD3<Double>] = [
+        [-27, -78, -64], [-5, -87, -52], [26, -80, -20], [55, -48, 21],
+        [59, -19, 28], [37, -25, 4], [12, -48, -24], [-13, -70, -48]
+    ]
+
+    private static func stride(_ poses: [SIMD3<Double>], phase: Double) -> SIMD3<Double> {
+        let cursor = phase * Double(poses.count)
+        let i = Int(cursor) % poses.count
+        let t = cursor - floor(cursor)
+        let a = poses[(i + poses.count - 1) % poses.count], b = poses[i]
+        let c = poses[(i + 1) % poses.count], d = poses[(i + 2) % poses.count]
+        // Cyclic Hermite interpolation keeps angular velocity continuous through every pose.
+        let start = b * ((2 * t - 3) * t * t + 1)
+        let end = c * ((3 - 2 * t) * t * t)
+        let approach = (c - a) * (0.5 * t * (1 - t) * (1 - t))
+        let departure = (d - b) * (0.5 * t * t * (t - 1))
+        return (start + end + approach + departure) * (.pi / 180)
+    }
+
+    private static func legs(in context: inout GraphicsContext, cycle: Double, dog: Bool) {
+        for near in [false, true] {
+            let coat = near ? Color(red: 0.58, green: 0.29, blue: 0.14) : Color(red: 0.32, green: 0.15, blue: 0.09)
+            for front in [false, true] {
+                let lead = near ? 0 : (dog ? 0.10 : 0.075)
+                let phase = cycle + lead + (dog && !front ? 0.075 : 0)
+                let angles = stride(front ? fore : hind, phase: phase)
+                let lengths: SIMD3<Double> = front ? [11, 14, 12] : [14, 13, 12]
+                var point = CGPoint(x: (front ? 61 : 24) + (near ? 2 : -2), y: 68)
+                for joint in 0...2 {
+                    let length = lengths[joint] * (dog ? 0.84 : 1)
+                    let next = CGPoint(x: point.x + sin(angles[joint]) * length,
+                                       y: point.y + cos(angles[joint]) * length)
+                    var segment = Path()
+                    segment.move(to: point)
+                    segment.addLine(to: next)
+                    context.stroke(segment, with: .color(coat),
+                                   style: StrokeStyle(lineWidth: [9, 5.5, 4][joint], lineCap: .round))
+                    point = next
+                }
+                var foot = context
+                foot.translateBy(x: point.x, y: point.y)
+                foot.rotate(by: .radians(-angles.z * 0.62))
+                let sole = CGRect(x: -2.6, y: -1.8, width: 7.5, height: 5.4)
+                foot.fill(Path(roundedRect: sole, cornerRadius: dog ? 2.7 : 1),
+                          with: .color(dog ? coat : Color(red: 0.13, green: 0.08, blue: 0.15)))
+            }
+        }
+    }
+
+    static func scene(rider: Rider, time: Double) -> some View {
+        Canvas { context, size in
+            let single = rider != .santa
+            let length: CGFloat = single ? 296 : 420
+            let scale = min(0.32, size.width * 0.32 / length, size.height / 420)
+            let t = time / 9
+            let x = -length * scale + (size.width + scale * length) * t
+            let y = size.height * 0.56 - scale * (70 + 26 * sin(t * .pi))
+            let beat = time * 2 * Double.pi / (rider == .jack ? 2.4 : rider == .grinch ? 0.78 : 1.08)
+            if single {
+                context.translateBy(x: size.width, y: 0)
+                context.scaleBy(x: -1, y: 1)
+            }
+            context.translateBy(x: x, y: y)
+            context.scaleBy(x: scale, y: scale)
+            let bob = 2.8 * sin(beat / 2 - 1.7)
+            let animal = context.resolve(Image(decorative: "Christmas" + rider.animal))
+            var harness = CGPoint(x: 123, y: 88 + bob)
+            for index in 0..<(single ? 1 : 2) {
+                let phase = beat + Double(index) * 0.83
+                let left = 183.0 + Double(index) * 121
+                let lift = rider == .jack ? 13 * cos(phase) : 4 * cos(phase)
+                let top = (rider == .grinch ? 32.0 : 13.0) - Double(index) * 12 - lift
+                let ratio = rider == .grinch ? 0.88 : 1.0
+                var reins = Path()
+                let next = CGPoint(x: left + 64 * ratio, y: top + (rider == .jack ? 53 : 60) * ratio)
+                reins.move(to: harness)
+                reins.addQuadCurve(to: next, control: CGPoint(x: (harness.x + next.x) / 2,
+                                                            y: max(harness.y, next.y) + 9))
+                harness = next
+                context.stroke(reins, with: .color(.init(red: 0.96, green: 0.72, blue: 0.29)), lineWidth: 2.5)
+                var team = context
+                team.translateBy(x: left, y: top)
+                team.scaleBy(x: ratio, y: ratio)
+                team.translateBy(x: 43, y: 67)
+                team.rotate(by: .degrees(4.2 * sin(phase)))
+                team.translateBy(x: -43, y: -67)
+                if rider == .jack {
+                    let nose = CGPoint(x: 94, y: 39)
+                    let glow = Gradient(colors: [.orange, .orange.opacity(0)])
+                    team.fill(Path(ellipseIn: CGRect(x: 72, y: 17, width: 44, height: 44)),
+                              with: .radialGradient(glow, center: nose, startRadius: 4, endRadius: 22))
+                } else {
+                    legs(in: &team, cycle: phase / (2 * .pi), dog: rider == .grinch)
+                }
+                team.draw(animal, in: CGRect(x: 0, y: 0, width: 104, height: 88))
+            }
+            context.translateBy(x: 0, y: bob)
+            context.rotate(by: .degrees(1.5 * sin(beat / 2)))
+            let passenger = context.resolve(Image(decorative: "Christmas" + rider.rawValue))
+            context.draw(passenger, in: CGRect(x: 18, y: 0, width: 119, height: 110))
+            let sleigh = context.resolve(Image(decorative: "ChristmasSleigh"))
+            context.draw(sleigh, in: CGRect(x: 0, y: 79, width: 154, height: 66))
+        }
+    }
+}
+
 /// The start page and its address suggestions share the same full-width landscape.
 extension XenonTheme {
     func startCanvas(sparse: Bool = false) -> some View {
         canvas
-            .overlay(alignment: .bottom) {
-                Color.clear.overlay {
-                    Image(decorative: collection.rawValue + "Waves")
-                        .resizable().scaledToFill().hueRotation(artworkHue)
+            .overlay {
+                GeometryReader { viewport in
+                    // Leave room for the private heading and favorites in short windows.
+                    let height: CGFloat = sparse ? 442 : 267
+                    let room = viewport.size.height
+                    let showTown = christmasTown && sparse && room >= height + 350
+                    Color.clear.overlay(alignment: christmasTown ? .bottom : .center) {
+                        Image(decorative: landscapeAsset)
+                            .resizable().scaledToFill().hueRotation(artworkHue)
+                    }
+                    .frame(height: christmasTown ? min(height, room * 0.65) : height)
+                    .clipped()
+                    .opacity(showTown ? 0.95 : (sparse && !christmasTown ? 0.78 : 0.53))
+                    .mask(LinearGradient(colors: [.clear, .black], startPoint: .top,
+                                         endPoint: showTown ? UnitPoint(x: 0.5, y: 0.59) : .bottom))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
                 }
-                    .frame(height: sparse ? 442 : 267).clipped().opacity(sparse ? 0.78 : 0.53)
-                    .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -813,7 +1023,7 @@ struct StartTile<Icon: View>: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            icon()
+            icon().background { SnowCap(radius: 14) }
             Text(title).font(.caption).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).multilineTextAlignment(.center)
         }
     }

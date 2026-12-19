@@ -177,17 +177,49 @@ private struct BrowserSceneRoot: View {
     @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
     @AppStorage(XenonTheme.Collection.privateKey) private var privateTheme: XenonTheme.Collection?
     @AppStorage(XenonTheme.Collection.groundKey) private var background: XenonTheme.Collection?
+    @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
+    @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
+    @AppStorage(Snowfall.Amount.key) private var amount = Snowfall.Amount.medium
+    @AppStorage(Snowfall.Amount.settlesKey) private var settles = true
+    @AppStorage(Snowfall.Amount.movementKey) private var movement = true
+    @State private var snow = SnowMotion()
+    @State private var date = XenonTheme.Collection.appearanceDate
     @State private var previousAppearance: UIView?
 
     var body: some View {
         if let browser = scene.browser {
+            let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
+            let holiday = XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek,
+                                                        automatic: automaticHolidays, christmas: christmas)
+            let regular = holiday ?? theme.available
+            let snowing = regular == .christmas && motion != nil && amount != .off
+            let playback = snow.playback(enabled: snowing, phase: phase)
+            let followsDevice = playback.running && movement
             BrowserRootView(windowScene: scene.windowScene)
                 .environmentObject(browser)
                 .focusedSceneObject(browser)
-                .browserPalette(theme.available.palette)
-                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: theme, selection: privateTheme))
-                .onChange(of: [theme, privateTheme, background]) { blendAppearance() }
-                .onChange(of: phase) { if phase != .active { endBlend() } }
+                .browserPalette(regular.palette)
+                .environment(\.christmasWeek, christmasWeek)
+                .environment(\.regularCollection, regular)
+                .environment(\.snowpack, playback.owner)
+                .environment(\.snowRunning, playback.running)
+                .environment(\.snowAmount, amount)
+                .environment(\.snowSettles, settles)
+                .task(id: followsDevice) {
+                    snow.resetMotion()
+                    if followsDevice {
+                        let window = scene.windowScene?.keyWindow ?? scene.windowScene?.windows.first
+                        try? await snow.observeMovement(relativeTo: window)
+                    }
+                }
+                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: regular, selection: privateTheme))
+                .onChange(of: [regular, privateTheme, background]) { blendAppearance() }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    date = XenonTheme.Collection.appearanceDate
+                }
+                .onChange(of: phase, initial: true) {
+                    if phase == .active { date = XenonTheme.Collection.appearanceDate } else { endBlend() }
+                }
                 .onReceive(browser.$selectedTabID.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
                     .dropFirst()) { _ in endBlend() }
                 .onDisappear { endBlend() }

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="104" height="88" viewBox="0 0 104 88">
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#e5dcff" stroke="#fff" stroke-width="1.6" d="M59 38C41 38 44 9 17 16Q25 10 31 12C51 11 46 30 65 28Z"/>
+    <path fill="#fcfaff" d="M68 36C52 34 53 9 29 6C57 -2 58 27 72 24Z"/>
+    <path fill="#f5efff" fill-opacity=".94" d="M62 41C32 44 39 63 1 60C15 68 17 79 39 72C54 68 61 85 79 77Q66 70 70 49Z"/>
+    <path fill="#c5b6eb" d="M60 49Q44 64 27 66Q50 67 61 60L69 73Z"/>
+    <path fill="#d72c45" d="M55 47L70 52 68 57 51 52Z"/>
+    <path fill="#fff" stroke="#e6d7fc" stroke-width="1.4" d="M53 37C54 20 71 16 77 31Q83 43 96 39Q94 49 75 47Q70 58 58 51Q51 48 53 37Z"/>
+    <path fill="#2b173f" d="M61 34C60 27 69 27 69 36Q62 43 61 34ZM73 29Q77 30 78 36Q73 36 73 29Z"/>
+    <path fill="none" stroke="#57335f" stroke-width="1.7" d="M60 43Q70 52 85 46"/>
+    <circle fill="#ff892e" opacity=".25" cx="94" cy="39" r="10"/>
+    <path fill="#ff7e13" stroke="#ffd56a" stroke-width="1.4" d="M88 39Q88 32 94 34Q102 32 101 39Q100 46 94 45Q87 45 88 39Z"/>
+    <path fill="#fff5ab" d="M89 38L92 35 93 39ZM95 38L97 35 99 39ZM90 40Q94 42 99 40Q95 46 90 40Z"/>
+  </g>
+</svg>

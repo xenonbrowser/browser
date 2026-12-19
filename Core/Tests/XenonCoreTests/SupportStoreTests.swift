@@ -1,6 +1,7 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import StoreKit
 import StoreKitTest
+import SwiftUI
 import UIKit
 import XCTest
 import XenonCore
@@ -39,6 +40,270 @@ final class SupportStoreTests: XCTestCase {
         return .success(.verified(transaction))
     }
 
+    func testChristmasUsesLocalMidnightAndBothHolidayPreferences() throws {
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 9 * 3600))
+        let start = try Date("2026-12-18T15:00:00Z", strategy: .iso8601)
+        let end = try Date("2026-12-25T15:00:00Z", strategy: .iso8601)
+        func holiday(_ date: Date, automatic: Bool = true, christmas: Bool = true) -> XenonTheme.Collection? {
+            let inSeason = XenonTheme.Collection.isChristmasWeek(date, in: zone)
+            return XenonTheme.Collection.holiday(duringChristmasWeek: inSeason, automatic: automatic, christmas: christmas)
+        }
+        XCTAssertNil(holiday(start - 1))
+        XCTAssertEqual(holiday(start), .christmas)
+        XCTAssertEqual(holiday(end - 1), .christmas)
+        XCTAssertNil(holiday(end))
+        XCTAssertNil(holiday(start, automatic: false))
+        XCTAssertNil(holiday(start, christmas: false))
+        XCTAssertEqual(holiday(try Date("2027-12-24T12:00:00Z", strategy: .iso8601)), .christmas)
+    }
+
+    func testChoosingAThemeAtChristmasOptsOutOfChristmasOnly() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let defaults = fixture.defaults
+        defaults.set(true, forKey: XenonTheme.Collection.holidaysKey)
+        defaults.set(true, forKey: XenonTheme.Collection.christmasKey)
+        let date = try Date("2026-12-23T12:00:00Z", strategy: .iso8601)
+        XenonTheme.Collection.standard.apply(in: defaults, at: date)
+        XCTAssertFalse(defaults.bool(forKey: XenonTheme.Collection.christmasKey))
+        XCTAssertTrue(defaults.bool(forKey: XenonTheme.Collection.holidaysKey))
+        XCTAssertEqual(defaults.string(forKey: XenonTheme.Collection.themeKey), "Default")
+    }
+
+    func testEveryTenthRegularSleighIsTheGrinchRegardlessOfPrivateFlights() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        for count in 1...21 {
+            XCTAssertEqual(SleighRide.Rider.depart(isPrivate: true, in: fixture.defaults), .jack)
+            let regular = SleighRide.Rider.depart(isPrivate: false, in: fixture.defaults)
+            XCTAssertEqual(regular, count.isMultiple(of: 10) ? .grinch : .santa, "Regular ride \(count)")
+        }
+    }
+
+    private let snowBounds = CGSize(width: 320, height: 600)
+    private let gravity = CGVector(dx: 0, dy: 1)
+
+    func testFrostRequiresSustainedSnowAndThawsBeforeAnotherBuildUp() {
+        var frost = Snowpack.Frost()
+        frost.advance(seconds: 300, amount: .heavy, settled: 0, shaken: false)
+        frost.advance(seconds: 40, amount: .heavy, settled: 50, shaken: false)
+        XCTAssertEqual(frost.coverage, 0)
+        frost.advance(seconds: 30, amount: .heavy, settled: 50, shaken: false)
+        let firstIce = frost.coverage
+        XCTAssertGreaterThan(firstIce, 0)
+        frost.advance(seconds: 30, amount: .heavy, settled: 50, shaken: false)
+        let peak = frost.coverage
+        XCTAssertGreaterThan(peak, firstIce)
+        frost.advance(seconds: 0.5, amount: .heavy, settled: 0, shaken: true)
+        XCTAssertLessThan(frost.coverage, peak)
+        XCTAssertGreaterThan(frost.coverage, 0)
+        frost.advance(seconds: 1, amount: .heavy, settled: 50, shaken: false)
+        frost.advance(seconds: 40, amount: .heavy, settled: 50, shaken: false)
+        XCTAssertEqual(frost.coverage, 0)
+    }
+
+    func testSnowStartsAboveThePageAndRespectsTheSelectedAmount() {
+        let counts = Snowfall.Amount.allCases.map { amount in
+            var snow = Snowpack()
+            snow.precipitate(width: 390, top: -54, amount: amount, seconds: 1)
+            XCTAssertTrue(snow.flakes.allSatisfy { $0.y < -54 })
+            return snow.flakes.count
+        }
+        XCTAssertEqual(counts.first, 0)
+        XCTAssertTrue(zip(counts, counts.dropFirst()).allSatisfy { $0 < $1 })
+    }
+
+    func testFallingSnowCoversOneOrTwoPixelsAtEachScreenScale() {
+        for scale: CGFloat in [2, 3] {
+            for (depth, pixels): (CGFloat, CGFloat) in [(0, 1), (1, 2)] {
+                let flake = Snowpack.speck(x: 10.4, y: 21.8, depth: depth, scale: scale)
+                let covered = flake.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+                XCTAssertEqual(covered.size, CGSize(width: pixels, height: pixels))
+            }
+        }
+    }
+
+    func testSnowOnlyPilesWhereFlakesActuallyLandOnTheRoundRail() {
+        let rail = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 48, height: 220), radius: 24)
+        var snow = Snowpack()
+        for x in [124.0, 124, 112, 98] { snow.drop(.init(x: x, y: 80)) }
+        for _ in 0..<18 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail], force: gravity) }
+        let pile = snow.flakes.filter { $0.support == rail.id }
+        guard pile.count == 3 else { return XCTFail("Expected three landings, got \(pile.count)") }
+        XCTAssertLessThan(pile[1].y, pile[0].y)
+        // The two bottom grains drift before landing. Their lower edges must touch the 24 pt arc.
+        for flake in [pile[0], pile[2]] {
+            let distance = hypot(flake.x - rail.frame.midX, flake.y + 1 / snow.scale - 124)
+            XCTAssertEqual(distance, 24, accuracy: 0.01)
+        }
+        XCTAssertTrue(snow.flakes.contains { $0.support == nil && $0.y > rail.frame.minY })
+    }
+
+    func testLiftedSnowCanLandBackOnTheSameSurface() {
+        let bar = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 20, y: 220, width: 280, height: 48), radius: 24)
+        var snow = Snowpack()
+        snow.drop(.init(x: 160, y: 210))
+        func advance(_ force: CGVector, frames: Int) {
+            for _ in 0..<frames { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [bar], force: force) }
+        }
+        advance(gravity, frames: 10)
+        XCTAssertEqual(snow.flakes.first?.support, bar.id)
+        advance(CGVector(dx: 0, dy: -2.6), frames: 2)
+        XCTAssertTrue(snow.flakes.contains { $0.support == nil && $0.y < 215 })
+        advance(gravity, frames: 28)
+        XCTAssertEqual(snow.flakes.first?.support, bar.id)
+    }
+
+    func testOverflowAndTiltStayAboveTheControlUntilClearOfItsEdge() {
+        let bar = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 30, y: 150, width: 260, height: 48), radius: 24)
+        var snow = Snowpack()
+        for _ in 0..<9 { snow.drop(.init(x: 135, y: 142)) }
+        for frame in 0..<30 {
+            let force = frame < 9 ? gravity : CGVector(dx: 0.82, dy: 0.6)
+            snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [bar], force: force)
+            XCTAssertFalse(snow.flakes.contains { bar.frame.contains(CGPoint(x: $0.x, y: $0.y)) })
+        }
+        XCTAssertEqual(snow.flakes.count, 9)
+        XCTAssertTrue(snow.flakes.contains { $0.x > 160 })
+    }
+
+    func testMovingTheRailLeavesSnowToFallOntoAnotherControl() {
+        var rail = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 48, height: 220), radius: 24, draggable: true)
+        let bar = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 10, y: 420, width: 300, height: 44), radius: 22)
+        var snow = Snowpack()
+        snow.drop(.init(x: 124, y: 90))
+        for _ in 0..<9 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail, bar], force: gravity) }
+        XCTAssertEqual(snow.flakes.first?.support, rail.id)
+        rail.frame = rail.frame.offsetBy(dx: 60, dy: -15)
+        snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail, bar], force: gravity)
+        XCTAssertNil(snow.flakes.first?.support)
+        for _ in 0..<60 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail, bar], force: gravity) }
+        XCTAssertEqual(snow.flakes.count, 1)
+        XCTAssertEqual(snow.flakes.first?.support, bar.id)
+    }
+
+    func testSnowPausesWithoutLosingItsOwnerWhenTheSceneIsInterrupted() {
+        let snow = SnowMotion()
+        for phase in [SwiftUI.ScenePhase.inactive, .background] {
+            let paused = snow.playback(enabled: true, phase: phase)
+            XCTAssertTrue(paused.owner === snow)
+            XCTAssertFalse(paused.running)
+        }
+        let resumed = snow.playback(enabled: true, phase: .active)
+        XCTAssertTrue(resumed.owner === snow)
+        XCTAssertTrue(resumed.running)
+        XCTAssertNil(snow.playback(enabled: false, phase: .active).owner)
+    }
+
+    func testViewAlignedGravityStaysVerticalOnBothLandscapeDisplays() {
+        let tilted = CGVector(dx: 0.2, dy: 0.95)
+        for orientation in [UIInterfaceOrientation.landscapeLeft, .landscapeRight] {
+            XCTAssertEqual(SnowMotion.project(gravity, orientation: orientation, viewRelative: true), gravity)
+            XCTAssertEqual(SnowMotion.project(tilted, orientation: orientation, viewRelative: true), tilted)
+        }
+        // Older systems report gravity in the original device axes.
+        XCTAssertEqual(SnowMotion.project(CGVector(dx: 1, dy: 0), orientation: .landscapeLeft,
+                                          viewRelative: false), gravity)
+        XCTAssertEqual(SnowMotion.project(CGVector(dx: -1, dy: 0), orientation: .landscapeRight,
+                                          viewRelative: false), gravity)
+    }
+
+    func testDepositsStayInRowCoordinatesThroughoutScrollAndBounce() throws {
+        var row = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 10, y: 240, width: 280, height: 80), radius: 22)
+        var snow = Snowpack()
+        for x in [42.0, 150, 245] { snow.drop(.init(x: x, y: 235)) }
+        for _ in 0..<5 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: gravity) }
+        let ridge = try XCTUnwrap(snow.snowline(on: row, at: 0))
+        XCTAssertTrue(ridge.contains(CGPoint(x: 141, y: -0.25)))
+        for y: CGFloat in [203, 130, 82, 138, 240, 268, 240] {
+            row.frame.origin.y = y
+            snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: gravity)
+            XCTAssertEqual(snow.snowline(on: row, at: 0), ridge)
+        }
+    }
+
+    func testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow() {
+        var row = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 180, width: 90, height: 60), radius: 14)
+        var snow = Snowpack()
+        snow.drop(.init(x: 120, y: 176))
+        for _ in 0..<4 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: gravity) }
+        XCTAssertEqual(snow.flakes.first?.support, row.id)
+        snow.drop(.init(x: 144, y: 145))
+        snow.drop(.init(x: 35, y: 145))
+        row.frame = row.frame.offsetBy(dx: 0, dy: -80)
+        snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: gravity)
+        XCTAssertEqual(snow.flakes.filter { $0.support == row.id && $0.y < 100 }.count, 2)
+        XCTAssertTrue(snow.flakes.contains { $0.support == nil && $0.y > 145 && $0.y < 149 })
+    }
+
+    func testSmallTiltsLeaveDepositsInPlaceAndStrongerTiltsReleasePatches() {
+        let shelf = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 20, y: 150, width: 280, height: 52), radius: 14)
+        var snow = Snowpack()
+        for x in stride(from: 38.0, through: 282.0, by: 4) { snow.drop(.init(x: x, y: 130)) }
+        func advance(_ x: Double) {
+            for _ in 0..<24 {
+                snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [shelf], force: CGVector(dx: x, dy: 0.9))
+            }
+        }
+        advance(0)
+        let positions = snow.flakes.map(\.x)
+        advance(0.23)
+        XCTAssertEqual(snow.flakes.map(\.x), positions, "Gentle movement should not wash deposits sideways")
+        advance(0.5)
+        let remaining = snow.flakes.filter { $0.support == shelf.id }.count
+        XCTAssertGreaterThan(remaining, 0)
+        XCTAssertLessThan(remaining, positions.count)
+    }
+
+    func testPackedMiddleHoldsTogetherAndStopsWhenThePhoneLevels() throws {
+        // The middle of a Recently Closed row is a long way from either curved end.
+        let row = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 20, y: 200, width: 280, height: 80), radius: 20)
+        var snow = Snowpack()
+        for x in stride(from: 153.0, through: 157.0, by: 2) {
+            for _ in 0..<3 { snow.drop(.init(x: x, y: 192)) }
+        }
+        func move(_ x: Double, frames: Int) {
+            for _ in 0..<frames {
+                snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: CGVector(dx: x, dy: 0.85))
+            }
+        }
+        move(0, frames: 10)
+        let start = try XCTUnwrap(snow.flakes.first).x
+        move(0.82, frames: 10)
+        let center = try XCTUnwrap(snow.flakes.first)
+        XCTAssertGreaterThan(center.x, start + 3)
+        let ridge = try XCTUnwrap(snow.snowline(on: row, at: 0))
+        XCTAssertTrue(ridge.contains(CGPoint(x: center.x - row.frame.minX, y: -1)))
+        move(0, frames: 12)
+        let rest = snow.flakes.map(\.x)
+        move(0, frames: 12)
+        XCTAssertEqual(snow.flakes.map(\.x), rest)
+    }
+
+    func testNewSnowCompactsInsteadOfDrainingAcrossALevelShelf() {
+        let row = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 10, y: 200, width: 300, height: 80), radius: 18)
+        var snow = Snowpack()
+        for _ in 0..<24 { snow.drop(.init(x: 160, y: 190)) }
+        for _ in 0..<30 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: gravity) }
+        XCTAssertFalse(snow.flakes.isEmpty)
+        XCTAssertTrue(snow.flakes.allSatisfy { $0.support == row.id && !$0.loose && abs($0.x - 160) < 5 })
+    }
+
+    func testSustainedTiltSlidesSnowOffWithoutAShake() {
+        let tile = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 60, height: 60), radius: 14)
+        var snow = Snowpack()
+        snow.drop(.init(x: 130, y: 90))
+        for _ in 0..<10 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [tile], force: gravity) }
+        XCTAssertEqual(snow.flakes.first?.support, tile.id)
+        for _ in 0..<32 {
+            snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [tile], force: CGVector(dx: -0.55, dy: 0.84))
+        }
+        guard let sliding = snow.flakes.first else { return XCTFail("Snow disappeared instead of sliding") }
+        XCTAssertNil(sliding.support)
+        XCTAssertLessThan(sliding.x, tile.frame.minX)
+        XCTAssertGreaterThan(sliding.y, tile.frame.minY)
+    }
+
     func testGoldArtworkKeepsCircularRingsCenteredOnTheMark() {
         // Intrinsic GoldSky dimensions and the center of its concentric paths, in pixels.
         let center = CGPoint(x: 1150, y: 335.8)
@@ -58,17 +323,18 @@ final class SupportStoreTests: XCTestCase {
     }
 
     func testEachThemeBundlesDayAndNightArtwork() throws {
-        for theme in XenonTheme.Collection.allCases {
-            for layer in ["Sky", "Waves"] {
-                let name = theme.rawValue + layer
-                func artwork(_ appearance: UIUserInterfaceStyle) throws -> CGImage {
-                    let traits = UITraitCollection(userInterfaceStyle: appearance)
-                    return try XCTUnwrap(UIImage(named: name, in: .main, compatibleWith: traits)?.cgImage, name)
-                }
-                let day = try artwork(.light)
-                let night = try artwork(.dark)
-                XCTAssertFalse(day === night, "\(name) needs a distinct dark appearance")
+        for piece in ["Frost", "Sleigh", "Santa", "Reindeer", "Grinch", "Max", "Jack", "Zero"] {
+            XCTAssertNotNil(UIImage(named: "Christmas" + piece, in: .main, compatibleWith: nil), piece)
+        }
+        let names = XenonTheme.Collection.allCases.flatMap { [$0.rawValue + "Sky", $0.rawValue + "Waves"] }
+        for name in names + ["ChristmasTown"] {
+            func artwork(_ appearance: UIUserInterfaceStyle) throws -> CGImage {
+                let traits = UITraitCollection(userInterfaceStyle: appearance)
+                return try XCTUnwrap(UIImage(named: name, in: .main, compatibleWith: traits)?.cgImage, name)
             }
+            let day = try artwork(.light)
+            let night = try artwork(.dark)
+            XCTAssertFalse(day === night, "\(name) needs a distinct dark appearance")
         }
     }
 
@@ -106,6 +372,13 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertEqual(palette.collection, .standard)
         XCTAssertNotEqual(palette.tint, XenonTheme.standard.tint)
         XCTAssertNotEqual(palette.paper, XenonTheme.standard.paper)
+
+        let winter = store.privatePalette(matching: .christmas, selection: nil)
+        XCTAssertEqual(winter.collection, .christmas)
+        XCTAssertEqual(winter.landscapeAsset, "ChristmasTown")
+        XCTAssertEqual(winter.tint, palette.tint)
+        XCTAssertEqual(winter.paper, palette.paper)
+        XCTAssertEqual(winter.background(.standard).collection, .christmas)
     }
 
     func testSubscriptionRestoresAndFallsBackAfterExpiration() async throws {
@@ -118,6 +391,7 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertTrue(store.active, "A verified monthly purchase must unlock supporter choices")
         XCTAssertEqual(store.privatePalette(matching: .aurora, selection: nil).collection, .aurora)
         XCTAssertEqual(store.privatePalette(matching: .aurora, selection: .ember).collection, .ember)
+        XCTAssertEqual(store.privatePalette(matching: .christmas, selection: .ember).collection, .ember)
         XCTAssertEqual(store.privatePalette(matching: .aurora, selection: .gold).collection, .aurora)
         XCTAssertEqual(themes(store), ["Default", "Aurora", "Ember", "Rewind", "Ripple", "Orbit"])
         XCTAssertTrue(store.availableIcons(in: .bundled).tipIcons.isEmpty)

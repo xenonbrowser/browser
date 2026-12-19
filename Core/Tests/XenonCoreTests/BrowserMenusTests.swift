@@ -30,6 +30,8 @@ struct BrowserMenusTests {
                       ("adult", .privacy, "Automatically Exclude Adult Sites", "Privacy & Security"),
                       ("lock history", .privacy, "Lock History", "Privacy & Security"),
                       ("private", .privateBrowsing, "Lock Private Tabs", "Private Browsing"),
+                      ("snow", .browserTheme, "Snowfall", "Browser Theme"),
+                      ("holidays", .browserTheme, "Automatic Holiday Themes", "Browser Theme"),
                       ("always open private", .privateBrowsing, "Always Open Private Tabs", "Private Browsing"),
                       ("favorites in private", .privateBrowsing, "Show Favorites in Private Search", "Private Browsing"),
                       ("haptics", .haptics, "Haptic Strength", "Haptics"),
@@ -41,13 +43,20 @@ struct BrowserMenusTests {
     func settingsSearchFindsTheControlByItsNameOrWhatItDoes(query: String, page: SettingsPage, control: String,
                                                            title: String) {
         #expect(page.title == title)
-        let found = SettingsPage.search(query)
+        let found = SettingsPage.search(query, christmasWeek: true)
         #expect(found.contains(SettingsPage.Match(page: page, control: control)))
         // A control named by the query comes before one found through its page or the words it is known by.
         if let named = found.firstIndex(where: { $0.control.lowercased().contains(query) }),
            let related = found.firstIndex(where: { !$0.control.lowercased().contains(query) }) {
             #expect(named < related)
         }
+    }
+
+    @Test func seasonalControlsDisappearFromThemeAndKeywordSearchAfterChristmas() {
+        let yearRound = SettingsPage.search("Browser Theme", christmasWeek: false)
+        #expect(yearRound == [SettingsPage.Match(page: .browserTheme, control: "Browser Theme")])
+        #expect(SettingsPage.search("sleigh", christmasWeek: false).isEmpty)
+        #expect(SettingsPage.search("sleigh", christmasWeek: true).first?.control == "Snowfall")
     }
 
     @Test func aboutSearchOnlyOffersReplayWhenTheReleaseHasHighlights() {

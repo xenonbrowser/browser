@@ -229,6 +229,13 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    private static let holidayControls: [(title: String, terms: [String])] = [
+        ("Automatic Holiday Themes", ["seasonal", "holidays"]),
+        ("Christmas", ["december"]),
+        ("Snowfall", ["snow", "let snow settle", "move snow with device", "flakes", "accumulation",
+                      "occasional sleigh rides", "santa", "reindeer"])
+    ]
+
     /// A control found by a search, and the page it is on.
     public struct Match: Hashable, Identifiable, Sendable {
         public let page: SettingsPage
@@ -249,12 +256,14 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
 
     /// The controls `query` names, by their own name first, then by their page's name or a word they are
     /// known by. An empty query finds nothing.
-    public static func search(_ query: String, hasHighlights: Bool = true) -> [Match] {
+    public static func search(_ query: String, hasHighlights: Bool = true, christmasWeek: Bool = false) -> [Match] {
         guard query.contains(where: { !$0.isWhitespace }) else { return [] }
         let finds = matcher(for: query)
         var named: [Match] = [], related: [Match] = []
         for page in allCases {
-            for control in page.controls {
+            var controls = page.controls
+            if christmasWeek && page == .browserTheme { controls += holidayControls }
+            for control in controls {
                 if !hasHighlights && page == .about && control.title == whatsNew { continue }
                 let match = Match(page: page, control: control.title)
                 if finds(control.title) {

@@ -237,6 +237,13 @@ struct BrowserRootView: View {
         return id
     }
 
+    private var editingToolbar: Bool { pageControls.values.contains(where: \.editingToolbar) }
+
+    private var snowOrientation: UIInterfaceOrientation {
+        if #available(iOS 26, *) { return windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait }
+        return windowScene?.interfaceOrientation ?? .portrait
+    }
+
     private var workspace: some View {
         GeometryReader { proxy in
             let splitTab = browser.splitTab
@@ -263,7 +270,7 @@ struct BrowserRootView: View {
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
             panes(false)
-                .accessibilityHidden(showsTabOverview)
+                .accessibilityHidden(showsTabOverview || editingToolbar)
             .overlay {
                 // With no tab in front, the overview is what there is to show.
                 if showsTabOverview || browser.selectedTab == nil {
@@ -321,6 +328,11 @@ struct BrowserRootView: View {
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
             }
+            // Airborne flakes remain in the page artwork. The frost and resting snow need to
+            // meet the glass on this side of the controls and continue to the edge of the window.
+            .winterWeather(panes: snowRegions(primaryFrame, companion: layout.companion, in: proxy),
+                           orientation: snowOrientation, visible: !showsTabOverview && !editingToolbar,
+                           exposed: !showsSettings && sheet == nil && feedbackPresentation == nil && !browser.showsWalkthrough)
             // The overview that came up for want of a tab leaves like one that was asked for.
             .onChange(of: browser.selectedTabID == nil) { _, none in
                 guard none, !showsTabOverview else { return }
@@ -387,6 +399,34 @@ struct BrowserRootView: View {
         }
         .background(XenonTheme.window.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func pageBleed(_ page: CGRect, in proxy: GeometryProxy) -> EdgeInsets {
+        let side = page.width == proxy.size.width ? min(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing) : 0
+        return EdgeInsets(top: page.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: side,
+                               bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: side)
+    }
+
+    private func palette(for tab: BrowserTab) -> XenonTheme {
+        tab.isPrivate ? privateTheme : regularTheme
+    }
+
+    private func snowRegions(_ primary: CGRect, companion: CGRect?, in proxy: GeometryProxy) -> [UUID: CGRect] {
+        guard regularTheme.collection == .christmas else { return [:] }
+        func extended(_ frame: CGRect) -> CGRect {
+            let bleed = pageBleed(frame, in: proxy)
+            return CGRect(x: frame.minX - bleed.leading, y: frame.minY - bleed.top,
+                          width: frame.width + bleed.leading + bleed.trailing,
+                          height: frame.height + bleed.top + bleed.bottom)
+        }
+        var regions: [UUID: CGRect] = [:]
+        func include(_ tab: BrowserTab?, in frame: CGRect?) {
+            guard let tab, let frame, palette(for: tab).collection == .christmas, !browser.isLocked(tab) else { return }
+            regions[tab.id] = extended(frame)
+        }
+        include(browser.selectedTab, in: primary)
+        include(browser.splitTab, in: companion)
+        return regions
     }
 
     private func division(in proxy: GeometryProxy) -> CGRect? {
@@ -519,9 +559,7 @@ struct BrowserRootView: View {
     private func pane(_ tab: BrowserTab, page: CGRect, chrome: CGRect, pinnedRight: Bool?, supportsSplit: Bool,
                       controls: Bool, in proxy: GeometryProxy) -> some View {
         let (atTop, lane, room) = address(over: chrome, in: proxy)
-        let side = page.width == proxy.size.width ? min(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing) : 0
-        let bleed = EdgeInsets(top: page.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: side,
-                               bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: side)
+        let bleed = pageBleed(page, in: proxy)
         let showOverview = {
             // The overview stands over the browser, so a field left in focus would keep its keyboard up over it.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -552,7 +590,8 @@ struct BrowserRootView: View {
             }
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.
-        .browserPalette(tab.isPrivate ? privateTheme : regularTheme)
+        .browserPalette(palette(for: tab))
+        .environment(\.snowPane, tab.id)
         .focusedValue(\.browserTab, tab)
         .simultaneousGesture(TapGesture().onEnded { activePane = tab.id })
         .frame(width: page.width, height: page.height, alignment: .topLeading)

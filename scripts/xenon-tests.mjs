@@ -14,6 +14,7 @@ const hosted = "XenonTests";
 const ui = "XenonUITests";
 const all = [hosted, ui];
 const shortRail = ui + "/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
+const topAddress = ui + "/StartPageUITests/testTopAddressLeavesTheStartPageMarkClear";
 const resizeHighlight = ui + "/SettingsUITests/testResizingKeepsTheSecondHighlightInView";
 const phone = [
   hosted + "/BrowserSessionTests",
@@ -77,6 +78,8 @@ const privacy = hosted + "/BrowserPrivacyTests";
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
 const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForReview");
 const settings = journey("Settings", "testSettingsSurface");
+const holidays = [journey("Settings", "testAutomaticHolidayThemesRemembersTheChristmasOptOut"),
+  journey("Settings", "testSnowfallCanStopWithoutDisablingTheChristmasTheme")];
 const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLayout");
 const website = journey("Settings", "testWebsiteSettingsPanel");
 const rail = journey("EdgeToolbar", "testCustomizeToolbarFromTheHandle");
@@ -146,13 +149,15 @@ const owners = {
   "UI/BrowserChrome": chrome,
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [notificationsHighlight, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
+  "UI/SettingsView": [...holidays, notificationsHighlight, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
   "UI/OpenLinksInApps": [link, settings],
   // Returning to a scrolled start page crosses the overview's previews of a large favorites library.
-  "UI/NewTabView": [launch, ...["testTheStartPageShowsTheSectionsChosenForIt", "testReturningFromTheNextTabKeepsTheStartPagePosition"]
+  "UI/NewTabView": [launch, topAddress,
+    hosted + "/SupportStoreTests/testEveryTenthRegularSleighIsTheGrinchRegardlessOfPrivateFlights",
+    ...["testTheStartPageShowsTheSectionsChosenForIt", "testReturningFromTheNextTabKeepsTheStartPagePosition"]
     .map(name => journey("StartPage", name)), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
   "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
@@ -174,7 +179,29 @@ const owners = {
     session + "/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
     session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
   // A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.
-  "UI/XenonTheme": [session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
+  "UI/XenonTheme": [...holidays, hosted + "/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
+    hosted + "/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
+    hosted + "/SupportStoreTests/testFrostRequiresSustainedSnowAndThawsBeforeAnotherBuildUp",
+    hosted + "/SupportStoreTests/testSnowStartsAboveThePageAndRespectsTheSelectedAmount",
+    hosted + "/SupportStoreTests/testFallingSnowCoversOneOrTwoPixelsAtEachScreenScale",
+    hosted + "/SupportStoreTests/testSnowOnlyPilesWhereFlakesActuallyLandOnTheRoundRail",
+    hosted + "/SupportStoreTests/testLiftedSnowCanLandBackOnTheSameSurface",
+    hosted + "/SupportStoreTests/testOverflowAndTiltStayAboveTheControlUntilClearOfItsEdge",
+    hosted + "/SupportStoreTests/testMovingTheRailLeavesSnowToFallOntoAnotherControl",
+    journey("Viewport", "testDraggingTheButtonPillMovesItToTheOtherEdge"),
+    journey("StartPage", "testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar"),
+    journey("TabOverview", "testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs"),
+    hosted + "/SupportStoreTests/testSmallTiltsLeaveDepositsInPlaceAndStrongerTiltsReleasePatches",
+    hosted + "/SupportStoreTests/testPackedMiddleHoldsTogetherAndStopsWhenThePhoneLevels",
+    hosted + "/SupportStoreTests/testNewSnowCompactsInsteadOfDrainingAcrossALevelShelf",
+    hosted + "/SupportStoreTests/testSustainedTiltSlidesSnowOffWithoutAShake",
+    hosted + "/SupportStoreTests/testDepositsStayInRowCoordinatesThroughoutScrollAndBounce",
+    hosted + "/SupportStoreTests/testViewAlignedGravityStaysVerticalOnBothLandscapeDisplays",
+    hosted + "/SupportStoreTests/testSnowPausesWithoutLosingItsOwnerWhenTheSceneIsInterrupted",
+    hosted + "/SupportStoreTests/testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow",
+    hosted + "/SupportStoreTests/testChristmasUsesLocalMidnightAndBothHolidayPreferences",
+    hosted + "/SupportStoreTests/testChoosingAThemeAtChristmasOptsOutOfChristmasOnly",
+    session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
     journey("Xenon", "testRevealedPasswordInRegularTab")],
   "UI/FeedbackSheet": [website, crashReview, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
     journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),
@@ -293,7 +320,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight, blockedPopUps, crashReview].filter(id => chosen.has(id)));
+  onPhone([topAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight, blockedPopUps, crashReview].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;
