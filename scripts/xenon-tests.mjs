@@ -186,7 +186,8 @@ const core = {
   NavigationFailure: [], PageColour: [], PageTools: reader, ReleaseNotes: [], WellKnownSites: [],
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
-  PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
+  PublicSuffixList: [signals, navigation], AdultSiteList: [session + "/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint"],
+  LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
   ReleaseHighlights: [replayHighlights, session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight, notificationsHighlight,
     journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
@@ -197,7 +198,7 @@ const hostedTests = new Map(["AcknowledgementsTests", "AddressResolutionTests", 
 hostedTests.set("AppLinksTests", "LinkConsentTests");
 hostedTests.set("SiteIconsTests", "SiteIconLifecycleTests");
 hostedTests.set("LibraryModelsTests", "SnapshotOrderingTests");
-const packageTests = new Set(["BrowserLayout", "BrowserMenus", "CertificateSummary", "DefaultBrowser",
+const packageTests = new Set(["AdultSiteList", "BrowserLayout", "BrowserMenus", "CertificateSummary", "DefaultBrowser",
   "FilterList", "NavigationFailure", "PageColour", "Privacy", "ReleaseNotes"].map(key => key + "Tests"));
 const phoneOwners = new Set(["Browser/BrowserStore", "Browser/BrowserWebView", "Browser/BrowserTab", "UI/BrowserRootView",
   "UI/BrowserChrome", "UI/TabOverview", "UI/AddressSuggestionsPage", "UI/ToolbarEditor", "BrowserLayout", "LibraryModels", "AddressResolution"]);

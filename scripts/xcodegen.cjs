@@ -13,11 +13,14 @@ if (require.main === module) {
     execFileSync("scripts/third-party.sh", ["--build"], { stdio: "inherit", cwd: root });
     // Xcode's script sandbox grants individual files. Derive those paths from the copy manifest.
     const inputs = new Set(["scripts/third-party.sh", "scripts/third-party.json", "package.json"]);
-    const { packages, filters } = require("./third-party.json");
+    const { packages, filters, adultSites } = require("./third-party.json");
     const bundle = "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)";
     const outputs = ["$(SRCROOT)/.build/FilterLists", `${bundle}/FilterLists/catalog.json`];
     for (const { id, defaultOn } of filters) {
       if (defaultOn) outputs.push(`$(SRCROOT)/.build/FilterLists/${id}.txt`, `${bundle}/FilterLists/${id}.txt`);
+    }
+    if (adultSites) {
+      outputs.push("$(SRCROOT)/.build/AdultSites", `$(SRCROOT)/.build/AdultSites/${adultSites.id}.txt`, `${bundle}/AdultSites.txt`);
     }
     for (const { package: name, files, destination } of packages) {
       inputs.add(`node_modules/${name}/package.json`);

@@ -141,7 +141,7 @@ struct AddressSuggestionsPage: View {
                     StartHeading("Bookmarks and History")
                     ForEach(pages, id: \.url) { page in
                         LibraryRow(title: page.title, url: page.url, accessory: page.symbol, suggestion: true) { url in
-                            choose { tab.load(url) }
+                            choose { browser.openLink(url, in: tab) }
                         }
                         .frame(minHeight: 62)
                         if page.url != pages.last?.url { Divider().padding(.leading, 56) }
@@ -236,7 +236,7 @@ struct AddressSuggestionsPage: View {
     /// A site as Favorites shows one.
     private func siteTile(_ site: SiteSuggestion) -> some View {
         let name = IconTile.bundled[site.host]?.name ?? site.name
-        return Button { choose { tab.load(site.url) } } label: {
+        return Button { choose { browser.openLink(site.url, in: tab) } } label: {
             StartTile(title: name) { icon(for: site, size: 56) }.frame(maxWidth: .infinity)
         }
         .accessibilityLabel(name + ", " + site.host)

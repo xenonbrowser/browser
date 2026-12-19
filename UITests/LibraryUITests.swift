@@ -135,4 +135,21 @@ final class LibraryUITests: BrowserUITests {
         XCTAssertTrue(latest.waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Earlier,'")).firstMatch.exists)
     }
+
+    func testLockedHistoryHidesVisitsAndToolbarActions() throws {
+        configure(["-xenon.privacy.lockHistory": "YES"])
+        seedLibrary("-browser.history.v1", Data("""
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Private Visit","url":"https://a.test","lastVisitedAt":720014400,"visitCount":1}]
+        """.utf8))
+        openPageMenu()
+        chooseMenuItem("Library", "History")
+        XCTAssertTrue(app.staticTexts["History Is Locked"].appears())
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Private Visit,'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["Clear history"].exists)
+        XCTAssertFalse(app.buttons["Filter"].exists)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Locked history"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 }

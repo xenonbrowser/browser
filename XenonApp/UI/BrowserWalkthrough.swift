@@ -125,7 +125,7 @@ struct BrowserWalkthrough: View {
         case .website:
             "In the page menu, choose blocking, pop-up banners, dark pages, zoom and desktop view for one site. Tap the connection icon to see blocked pop-ups. Find stricter protections in Settings → Privacy & Security."
         case .lock:
-            "Keep private tabs hidden until you unlock them each time you return to Xenon."
+            "Keep existing private tabs hidden until you unlock them each time you return to Xenon. Starting a new private search stays immediate."
         case .links:
             "Links stay in Xenon unless you allow them to open in an app. Xenon asks once per site and remembers your choice in Settings → Open Links in Apps."
         case .customize:

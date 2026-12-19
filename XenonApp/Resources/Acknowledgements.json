@@ -63,6 +63,15 @@
     "licenseFile": "LICENSE"
   },
   {
+    "id": "oisd",
+    "name": "OISD",
+    "use": "Opt-in automatic adult-site exclusion",
+    "copyright": "© Stephan van Ruth and OISD contributors",
+    "url": "https://oisd.nl/",
+    "license": "GNU General Public License v3",
+    "licenseFile": "LICENSE"
+  },
+  {
     "id": "public-suffix-list",
     "name": "Public Suffix List",
     "use": "Recognizing website addresses in the address bar",
