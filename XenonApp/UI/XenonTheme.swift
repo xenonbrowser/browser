@@ -60,7 +60,11 @@ struct XenonTheme {
         }
 
         var privateVariant: XenonTheme {
-            self == .standard ? .privateDefault : palette
+            switch self {
+            case .standard: .privateDefault
+            case .christmas: .privateChristmas
+            default: palette
+            }
         }
 
         @MainActor var available: Self { SupportStore.shared.offers(self) ? self : .standard }
@@ -98,7 +102,7 @@ struct XenonTheme {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
     }
 
-    let collection: Collection
+    private(set) var collection: Collection
     let tint: Color
     let ink: Color
     let paper: Color
@@ -110,7 +114,8 @@ struct XenonTheme {
     let markHue: Double
     fileprivate var ownsBackground = false
 
-    // Only the Default artwork shifts hue. Other collections have their own colored marks.
+    private(set) var christmasTown = false
+    var landscapeAsset: String { christmasTown ? "ChristmasTown" : collection.rawValue + "Waves" }
     var artworkHue: Angle { .degrees(collection == .standard ? markHue : 0) }
 
     static let standard = XenonTheme(
@@ -172,6 +177,14 @@ struct XenonTheme {
     static let privateDefault = palette(.standard, tint: (0x7330bf, 0xcfafff), ink: (0x321650, 0xf9efff),
                                         paper: (0xf7f0ff, 0x1d0e36), mist: (0xe6d6ff, 0x371f5a), panel: 0x40265f,
                                         accents: (0x975be8, 0x6230ac, 0xba5adb), hue: 48)
+
+    // Share the private colors and the winter constellation map. Only the town has its own art.
+    static let privateChristmas: XenonTheme = {
+        var theme = privateDefault
+        theme.collection = .christmas
+        theme.christmasTown = true
+        return theme
+    }()
 
     static let christmas = palette(.christmas, tint: (0x2452a0, 0xa7d9ff), ink: (0x132d55, 0xf4f8ff),
                                    paper: (0xf4f8ff, 0x0a1530), mist: (0xd4e5ff, 0x182d57), panel: 0x1c3256,
@@ -244,7 +257,7 @@ struct XenonTheme {
                 }
             }
         }
-        .hueRotation(artworkHue)
+        .hueRotation(collection == .christmas ? .degrees(markHue) : artworkHue)
         .overlay {
             if live, collection == .christmas { Snowfall() }
         }
@@ -1029,7 +1042,7 @@ extension SupportStore {
         let inherited = offers(regular) ? regular : .standard
         let selected = active ? selection.flatMap { offers($0) ? $0 : nil } : nil
         var palette = (selected ?? inherited).privateVariant
-        palette.ownsBackground = selected != nil || palette.collection == .standard
+        palette.ownsBackground = selected != nil || palette.collection == .standard || palette.christmasTown
         return palette
     }
 

@@ -212,8 +212,7 @@ private struct BrowserSceneRoot: View {
                         try? await snow.observeMovement(relativeTo: window)
                     }
                 }
-                // Keep the saved private appearance, including purple Default, across seasonal changes.
-                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: theme, selection: privateTheme))
+                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: regular, selection: privateTheme))
                 .onChange(of: [regular, privateTheme, background]) { blendAppearance() }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     date = XenonTheme.Collection.appearanceDate

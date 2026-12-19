@@ -70,6 +70,16 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: XenonTheme.Collection.themeKey), "Default")
     }
 
+    func testEveryTenthRegularSleighIsTheGrinchRegardlessOfPrivateFlights() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        for count in 1...21 {
+            XCTAssertEqual(SleighRide.Rider.depart(isPrivate: true, in: fixture.defaults), .jack)
+            let regular = SleighRide.Rider.depart(isPrivate: false, in: fixture.defaults)
+            XCTAssertEqual(regular, count.isMultiple(of: 10) ? .grinch : .santa, "Regular ride \(count)")
+        }
+    }
+
     private let snowBounds = CGSize(width: 320, height: 600)
     private let gravity = CGVector(dx: 0, dy: 1)
 
@@ -313,20 +323,18 @@ final class SupportStoreTests: XCTestCase {
     }
 
     func testEachThemeBundlesDayAndNightArtwork() throws {
-        for piece in ["Frost", "Sleigh", "Santa", "Reindeer", "Grinch", "Max"] {
+        for piece in ["Frost", "Sleigh", "Santa", "Reindeer", "Grinch", "Max", "Jack", "Zero"] {
             XCTAssertNotNil(UIImage(named: "Christmas" + piece, in: .main, compatibleWith: nil), piece)
         }
-        for theme in XenonTheme.Collection.allCases {
-            for layer in ["Sky", "Waves"] {
-                let name = theme.rawValue + layer
-                func artwork(_ appearance: UIUserInterfaceStyle) throws -> CGImage {
-                    let traits = UITraitCollection(userInterfaceStyle: appearance)
-                    return try XCTUnwrap(UIImage(named: name, in: .main, compatibleWith: traits)?.cgImage, name)
-                }
-                let day = try artwork(.light)
-                let night = try artwork(.dark)
-                XCTAssertFalse(day === night, "\(name) needs a distinct dark appearance")
+        let names = XenonTheme.Collection.allCases.flatMap { [$0.rawValue + "Sky", $0.rawValue + "Waves"] }
+        for name in names + ["ChristmasTown"] {
+            func artwork(_ appearance: UIUserInterfaceStyle) throws -> CGImage {
+                let traits = UITraitCollection(userInterfaceStyle: appearance)
+                return try XCTUnwrap(UIImage(named: name, in: .main, compatibleWith: traits)?.cgImage, name)
             }
+            let day = try artwork(.light)
+            let night = try artwork(.dark)
+            XCTAssertFalse(day === night, "\(name) needs a distinct dark appearance")
         }
     }
 
@@ -364,6 +372,13 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertEqual(palette.collection, .standard)
         XCTAssertNotEqual(palette.tint, XenonTheme.standard.tint)
         XCTAssertNotEqual(palette.paper, XenonTheme.standard.paper)
+
+        let winter = store.privatePalette(matching: .christmas, selection: nil)
+        XCTAssertEqual(winter.collection, .christmas)
+        XCTAssertEqual(winter.landscapeAsset, "ChristmasTown")
+        XCTAssertEqual(winter.tint, palette.tint)
+        XCTAssertEqual(winter.paper, palette.paper)
+        XCTAssertEqual(winter.background(.standard).collection, .christmas)
     }
 
     func testSubscriptionRestoresAndFallsBackAfterExpiration() async throws {
@@ -376,6 +391,7 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertTrue(store.active, "A verified monthly purchase must unlock supporter choices")
         XCTAssertEqual(store.privatePalette(matching: .aurora, selection: nil).collection, .aurora)
         XCTAssertEqual(store.privatePalette(matching: .aurora, selection: .ember).collection, .ember)
+        XCTAssertEqual(store.privatePalette(matching: .christmas, selection: .ember).collection, .ember)
         XCTAssertEqual(store.privatePalette(matching: .aurora, selection: .gold).collection, .aurora)
         XCTAssertEqual(themes(store), ["Default", "Aurora", "Ember", "Rewind", "Ripple", "Orbit"])
         XCTAssertTrue(store.availableIcons(in: .bundled).tipIcons.isEmpty)

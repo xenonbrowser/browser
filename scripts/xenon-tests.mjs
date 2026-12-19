@@ -155,7 +155,9 @@ const owners = {
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
   "UI/OpenLinksInApps": [link, settings],
   // Returning to a scrolled start page crosses the overview's previews of a large favorites library.
-  "UI/NewTabView": [launch, topAddress, ...["testTheStartPageShowsTheSectionsChosenForIt", "testReturningFromTheNextTabKeepsTheStartPagePosition"]
+  "UI/NewTabView": [launch, topAddress,
+    hosted + "/SupportStoreTests/testEveryTenthRegularSleighIsTheGrinchRegardlessOfPrivateFlights",
+    ...["testTheStartPageShowsTheSectionsChosenForIt", "testReturningFromTheNextTabKeepsTheStartPagePosition"]
     .map(name => journey("StartPage", name)), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
   "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],

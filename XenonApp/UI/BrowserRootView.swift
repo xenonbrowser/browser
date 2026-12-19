@@ -407,6 +407,10 @@ struct BrowserRootView: View {
                                bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: side)
     }
 
+    private func palette(for tab: BrowserTab) -> XenonTheme {
+        tab.isPrivate ? privateTheme : regularTheme
+    }
+
     private func snowRegions(_ primary: CGRect, companion: CGRect?, in proxy: GeometryProxy) -> [UUID: CGRect] {
         guard regularTheme.collection == .christmas else { return [:] }
         func extended(_ frame: CGRect) -> CGRect {
@@ -416,8 +420,12 @@ struct BrowserRootView: View {
                           height: frame.height + bleed.top + bleed.bottom)
         }
         var regions: [UUID: CGRect] = [:]
-        if let tab = browser.selectedTab, !tab.isPrivate { regions[tab.id] = extended(primary) }
-        if let tab = browser.splitTab, !tab.isPrivate, let companion { regions[tab.id] = extended(companion) }
+        func include(_ tab: BrowserTab?, in frame: CGRect?) {
+            guard let tab, let frame, palette(for: tab).collection == .christmas, !browser.isLocked(tab) else { return }
+            regions[tab.id] = extended(frame)
+        }
+        include(browser.selectedTab, in: primary)
+        include(browser.splitTab, in: companion)
         return regions
     }
 
@@ -582,8 +590,8 @@ struct BrowserRootView: View {
             }
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.
-        .browserPalette(tab.isPrivate ? privateTheme : regularTheme)
-        .environment(\.snowPane, tab.isPrivate ? nil : tab.id)
+        .browserPalette(palette(for: tab))
+        .environment(\.snowPane, tab.id)
         .focusedValue(\.browserTab, tab)
         .simultaneousGesture(TapGesture().onEnded { activePane = tab.id })
         .frame(width: page.width, height: page.height, alignment: .topLeading)

@@ -647,30 +647,51 @@ struct SleighRide: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.tabOverviewPresented) private var overview
-    @State private var departure: Date?
+    @State private var departure: (date: Date, rider: Rider)?
     let isPrivate: Bool
+
+    enum Rider: String {
+        case santa = "Santa", grinch = "Grinch", jack = "Jack"
+
+        var animal: String {
+            switch self {
+            case .santa: "Reindeer"
+            case .grinch: "Max"
+            case .jack: "Zero"
+            }
+        }
+
+        /// Count departures only. A cancelled wait or private visit leaves no trace.
+        static func depart(isPrivate: Bool, in defaults: UserDefaults = .standard) -> Self {
+            if isPrivate { return .jack }
+            let key = "xenon.appearance.sleigh.regularCount"
+            let count = (defaults.integer(forKey: key) + 1) % 10
+            defaults.set(count, forKey: key)
+            return count == 0 ? .grinch : .santa
+        }
+    }
 
     var body: some View {
         if enabled, regular == .christmas, phase == .active, !reduceMotion, overview?.wrappedValue == false {
             Color.clear.overlay {
                 if let departure {
                     TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
-                        let time = max(0, frame.date.timeIntervalSince(departure))
-                        Self.scene(isPrivate: isPrivate, time: time)
+                        let time = max(0, frame.date.timeIntervalSince(departure.date))
+                        Self.scene(rider: departure.rider, time: time)
                     }
                 }
             }
             .clipped()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .task {
+            .task(id: isPrivate) {
                 // A short visit occasionally catches a crossing too. Never interrupt a new tab immediately.
                 var delay = Int.random(in: 0..<16) == 0 ? Int.random(in: 4...9) : Int.random(in: 150...300)
                 defer { departure = nil }
                 while !Task.isCancelled {
                     do {
                         try await Task.sleep(for: .seconds(delay))
-                        departure = .now
+                        departure = (.now, .depart(isPrivate: isPrivate))
                         try await Task.sleep(for: .seconds(9))
                         departure = nil
                         delay = Int.random(in: 240...480)
@@ -735,30 +756,32 @@ struct SleighRide: View {
         }
     }
 
-    static func scene(isPrivate: Bool, time: Double) -> some View {
+    static func scene(rider: Rider, time: Double) -> some View {
         Canvas { context, size in
-            let length: CGFloat = isPrivate ? 282 : 420
+            let single = rider != .santa
+            let length: CGFloat = single ? 296 : 420
             let scale = min(0.32, size.width * 0.32 / length, size.height / 420)
             let t = time / 9
             let x = -length * scale + (size.width + scale * length) * t
             let y = size.height * 0.56 - scale * (70 + 26 * sin(t * .pi))
-            let beat = time * 2 * Double.pi / (isPrivate ? 0.78 : 1.08)
-            if isPrivate {
+            let beat = time * 2 * Double.pi / (rider == .jack ? 2.4 : rider == .grinch ? 0.78 : 1.08)
+            if single {
                 context.translateBy(x: size.width, y: 0)
                 context.scaleBy(x: -1, y: 1)
             }
             context.translateBy(x: x, y: y)
             context.scaleBy(x: scale, y: scale)
             let bob = 2.8 * sin(beat / 2 - 1.7)
-            let animal = context.resolve(Image(decorative: isPrivate ? "ChristmasMax" : "ChristmasReindeer"))
+            let animal = context.resolve(Image(decorative: "Christmas" + rider.animal))
             var harness = CGPoint(x: 123, y: 88 + bob)
-            for index in 0..<(isPrivate ? 1 : 2) {
+            for index in 0..<(single ? 1 : 2) {
                 let phase = beat + Double(index) * 0.83
                 let left = 183.0 + Double(index) * 121
-                let top = (isPrivate ? 32.0 : 13.0) - Double(index) * 12 - cos(phase) * 4
-                let ratio = isPrivate ? 0.88 : 1.0
+                let lift = rider == .jack ? 13 * cos(phase) : 4 * cos(phase)
+                let top = (rider == .grinch ? 32.0 : 13.0) - Double(index) * 12 - lift
+                let ratio = rider == .grinch ? 0.88 : 1.0
                 var reins = Path()
-                let next = CGPoint(x: left + 64 * ratio, y: top + 60 * ratio)
+                let next = CGPoint(x: left + 64 * ratio, y: top + (rider == .jack ? 53 : 60) * ratio)
                 reins.move(to: harness)
                 reins.addQuadCurve(to: next, control: CGPoint(x: (harness.x + next.x) / 2,
                                                             y: max(harness.y, next.y) + 9))
@@ -770,13 +793,20 @@ struct SleighRide: View {
                 team.translateBy(x: 43, y: 67)
                 team.rotate(by: .degrees(4.2 * sin(phase)))
                 team.translateBy(x: -43, y: -67)
-                legs(in: &team, cycle: phase / (2 * .pi), dog: isPrivate)
+                if rider == .jack {
+                    let nose = CGPoint(x: 94, y: 39)
+                    let glow = Gradient(colors: [.orange, .orange.opacity(0)])
+                    team.fill(Path(ellipseIn: CGRect(x: 72, y: 17, width: 44, height: 44)),
+                              with: .radialGradient(glow, center: nose, startRadius: 4, endRadius: 22))
+                } else {
+                    legs(in: &team, cycle: phase / (2 * .pi), dog: rider == .grinch)
+                }
                 team.draw(animal, in: CGRect(x: 0, y: 0, width: 104, height: 88))
             }
             context.translateBy(x: 0, y: bob)
             context.rotate(by: .degrees(1.5 * sin(beat / 2)))
-            let rider = context.resolve(Image(decorative: isPrivate ? "ChristmasGrinch" : "ChristmasSanta"))
-            context.draw(rider, in: CGRect(x: 18, y: 0, width: 119, height: 110))
+            let passenger = context.resolve(Image(decorative: "Christmas" + rider.rawValue))
+            context.draw(passenger, in: CGRect(x: 18, y: 0, width: 119, height: 110))
             let sleigh = context.resolve(Image(decorative: "ChristmasSleigh"))
             context.draw(sleigh, in: CGRect(x: 0, y: 79, width: 154, height: 66))
         }
@@ -787,13 +817,23 @@ struct SleighRide: View {
 extension XenonTheme {
     func startCanvas(sparse: Bool = false) -> some View {
         canvas
-            .overlay(alignment: .bottom) {
-                Color.clear.overlay {
-                    Image(decorative: collection.rawValue + "Waves")
-                        .resizable().scaledToFill().hueRotation(artworkHue)
+            .overlay {
+                GeometryReader { viewport in
+                    // Leave room for the private heading and favorites in short windows.
+                    let height: CGFloat = sparse ? 442 : 267
+                    let room = viewport.size.height
+                    let showTown = christmasTown && sparse && room >= height + 350
+                    Color.clear.overlay(alignment: christmasTown ? .bottom : .center) {
+                        Image(decorative: landscapeAsset)
+                            .resizable().scaledToFill().hueRotation(artworkHue)
+                    }
+                    .frame(height: christmasTown ? min(height, room * 0.65) : height)
+                    .clipped()
+                    .opacity(showTown ? 0.95 : (sparse && !christmasTown ? 0.78 : 0.53))
+                    .mask(LinearGradient(colors: [.clear, .black], startPoint: .top,
+                                         endPoint: showTown ? UnitPoint(x: 0.5, y: 0.59) : .bottom))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
                 }
-                    .frame(height: sparse ? 442 : 267).clipped().opacity(sparse ? 0.78 : 0.53)
-                    .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)

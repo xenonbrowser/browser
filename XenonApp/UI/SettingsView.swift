@@ -1370,7 +1370,7 @@ struct AppearanceChoice<Preview: View>: View {
 /// Reach the same private override from Browser Theme and Private Browsing.
 private struct PrivateThemeLink: View {
     var showsChevron = false
-    @AppStorage(XenonTheme.Collection.themeKey) private var regular = XenonTheme.Collection.standard
+    @Environment(\.regularCollection) private var regular
     @AppStorage(XenonTheme.Collection.privateKey) private var selection: XenonTheme.Collection?
     @Environment(\.privateBrowserTheme) private var palette
     private let store = SupportStore.shared
@@ -1378,7 +1378,7 @@ private struct PrivateThemeLink: View {
     var body: some View {
         NavigationLink {
             if store.active {
-                ThemeSettings(selection: $selection, matching: regular.available.privateVariant, privateBrowsing: true)
+                ThemeSettings(selection: $selection, matching: regular.privateVariant, privateBrowsing: true)
             } else {
                 SupportSettings().settingsPage(SettingsPage.support.title)
             }
