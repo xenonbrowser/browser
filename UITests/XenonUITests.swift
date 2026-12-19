@@ -27,7 +27,7 @@ final class XenonUITests: BrowserUITests {
         picture.name = "Blocked private pop-up"
         picture.lifetime = .keepAlways
         add(picture)
-        awaitFixtureResponse(for: "/receipt") { app.buttons["Open"].firstMatch.tap() }
+        awaitFixtureResponse(for: "/receipt", createsPage: true) { app.buttons["Open"].firstMatch.tap() }
         XCTAssertTrue(app.webViews.staticTexts["Order receipt"].appears())
         XCTAssertFalse(notice.exists)
         app.buttons["Tabs"].firstMatch.tap()
