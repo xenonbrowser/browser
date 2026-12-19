@@ -186,9 +186,13 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                         ("Clean Tracking Links", ["utm", "tracking parameters"]),
                         ("Global Privacy Control", []), ("Answer Cookie Popups", ["cookies"]),
                         ("Filter Lists", ["protection", "fingerprint", "https", "scripts", "do not track"]),
-                        ("Unrecorded Sites", ["don’t record", "history", "recently closed"]),
+                        ("Unrecorded Sites", ["don’t record", "history", "recently closed", "adult"]),
+                        ("Automatically Exclude Adult Sites", ["adult", "nsfw", "unrecorded", "history"]),
+                        ("Lock History", ["history", "face id", "touch id", "passcode"]),
                         ("Website Data", ["cookies", "storage"]), ("Clear History and Website Data", [])]
         case .privateBrowsing: [("Private Theme", ["appearance", "private colors"]),
+                                ("Always Open Private Tabs", ["private", "links", "widgets", "bookmarks"]),
+                                ("Show Favorites in Private Search", ["private", "favorites", "start page", "search"]),
                                 ("Block Ads and Trackers", ["private"]), ("Dark Pages", ["private"]),
                                 ("Lock Private Tabs", ["private", "face id", "touch id", "passcode"])]
         case .bookmarks: [("Bookmarks", ["folders"])]

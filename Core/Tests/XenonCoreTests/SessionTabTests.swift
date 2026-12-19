@@ -558,8 +558,15 @@ extension BrowserSessionTests {
         browser.select(start)
         XCTAssertNil(blank.loadedWebView)
         fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
-        XCTAssertNil(browser.newTab(isPrivate: true).loadedWebView)
+        XCTAssertTrue(browser.isLocked(blank))
+        // A background private tab stays locked and does not prewarm.
+        XCTAssertNil(browser.newTab(isPrivate: true, select: false).loadedWebView)
         XCTAssertEqual(browser.tabOpenEvents, 1)
+        // A fresh active private search opens unlocked and prewarms WebKit while existing private tabs stay locked.
+        let freshPrivate = browser.newTab(isPrivate: true)
+        XCTAssertFalse(browser.isLocked(freshPrivate))
+        XCTAssertNotNil(freshPrivate.loadedWebView)
+        XCTAssertEqual(browser.tabOpenEvents, 2)
         XCTAssertTrue(browser.recentlyClosed.isEmpty)
     }
 
@@ -806,6 +813,242 @@ extension BrowserSessionTests {
         XCTAssertEqual(saved, pages)
         let restoredTitle = await fixture.browser().selectedTab?.title
         XCTAssertEqual(restoredTitle, pages.last?.title)
+    }
+
+    func testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let start = try XCTUnwrap(browser.selectedTab)
+        let adult = try XCTUnwrap(URL(string: "https://www.pornhub.com/watch"))
+        let adultTLD = try XCTUnwrap(URL(string: "https://videos.example.xxx/clip"))
+        let safe = try XCTUnwrap(URL(string: "https://sussex.ac.uk/research"))
+
+        // Opt-in: off by default so adult sites are recorded normally until enabled.
+        XCTAssertFalse(fixture.defaults.bool(forKey: "xenon.privacy.excludeAdultSites"))
+        XCTAssertFalse(browser.isUnrecorded(adult))
+        XCTAssertFalse(browser.isUnrecorded(adultTLD))
+        start.onNavigation?(start, adult, "Adult", true)
+        XCTAssertEqual(browser.history.map(\.url), [adult])
+
+        // Enabling the opt-in treats matching domains and adult TLDs as unrecorded without false positives.
+        browser.setExcludeAdultSites(true)
+        XCTAssertTrue(fixture.defaults.bool(forKey: "xenon.privacy.excludeAdultSites"))
+        XCTAssertFalse(browser.history.contains { $0.url == adult },
+                       "Enabling adult-site exclusion must purge existing matching history")
+        XCTAssertTrue(browser.isUnrecorded(adult))
+        XCTAssertTrue(browser.isUnrecorded(adultTLD))
+        XCTAssertFalse(browser.isUnrecorded(safe))
+
+        let page = browser.newTab(url: adultTLD)
+        page.onNavigation?(page, adultTLD, "Clip", true)
+        start.onNavigation?(start, safe, "Sussex", true)
+        XCTAssertFalse(browser.history.contains { $0.url == adultTLD })
+        XCTAssertTrue(browser.history.contains { $0.url == safe })
+
+        browser.toggleBookmark("Clip", adultTLD)
+        let ranked = await browser.suggestions(for: "videos.example.xxx", in: start).value
+        XCTAssertTrue(ranked.pages(besides: []).isEmpty)
+        XCTAssertTrue(ranked.sites.isEmpty)
+        XCTAssertTrue(browser.suggestedTabs(in: start).isEmpty)
+
+        browser.close(page)
+        XCTAssertFalse(browser.recentlyClosed.contains { $0.url == adultTLD })
+
+        // Enabling adult-site exclusion also invalidates History Undo across windows even when History is already empty.
+        let other = fixture.launch(sceneID: "other", sharing: browser)
+        await other.finishRestoration()
+        browser.setExcludeAdultSites(false)
+        browser.clearHistory()
+        start.onNavigation?(start, adult, "Adult", true)
+        let entry = try XCTUnwrap(browser.history.first)
+        browser.clearHistory(in: Date.distantPast..<Date.distantFuture, only: entry.id)
+        XCTAssertTrue(browser.history.isEmpty)
+        let undo = try XCTUnwrap(browser.notice)
+        other.setExcludeAdultSites(true)
+        XCTAssertNil(browser.notice, "Enabling exclusion must invalidate pending History Undo even when History is empty")
+        undo.perform(browser)
+        XCTAssertTrue(browser.history.isEmpty, "Invalidated History Undo must not restore an excluded adult site")
+        await other.noteLeaving().value
+    }
+
+    func testDecoupledPrivateSearchOpensUnlockedWhileExistingPrivateTabsStayLocked() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser { _ in false }
+        await browser.setPrivateLock(true)
+        let existing = browser.newTab(isPrivate: true, url: URL(string: "https://secret.example/"))
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+
+        XCTAssertTrue(browser.privateIsLocked)
+        XCTAssertTrue(browser.isLocked(existing))
+        XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
+
+        // Starting a fresh private search from Tab Overview / quick action / widget opens unlocked.
+        let fresh = browser.newTab(isPrivate: true)
+        XCTAssertFalse(browser.isLocked(fresh))
+        XCTAssertTrue(browser.isLocked(existing))
+        XCTAssertTrue(browser.privateIsLocked)
+        XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
+        XCTAssertTrue(browser.suggestedTabs(in: fresh).isEmpty)
+
+        browser.open(URL(string: "xenon://private")!)
+        let fromShortcut = try XCTUnwrap(browser.selectedTab)
+        XCTAssertTrue(fromShortcut.isPrivate)
+        XCTAssertFalse(browser.isLocked(fromShortcut))
+        XCTAssertTrue(browser.isLocked(existing))
+
+        // Backgrounding locks the newly created private tabs as well.
+        browser.noteBackgrounding()
+        XCTAssertTrue(browser.isLocked(fresh))
+        XCTAssertTrue(browser.isLocked(fromShortcut))
+    }
+
+    func testAlwaysOpenPrivateTabsRoutesLinksWidgetsAndSavedPagesToPrivateTabs() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let external = try XCTUnwrap(URL(string: "https://external.example/article"))
+        let saved = Bookmark(title: "Saved", url: try XCTUnwrap(URL(string: "https://saved.example/guide")))
+        browser.toggleBookmark(saved.title, saved.url)
+        let bookmark = try XCTUnwrap(browser.bookmarks.first)
+
+        // Default off: incoming links open in regular tabs.
+        XCTAssertFalse(fixture.defaults.bool(forKey: "xenon.private.alwaysOpen"))
+        browser.open(external)
+        XCTAssertEqual(browser.selectedTab?.url, external)
+        XCTAssertFalse(try XCTUnwrap(browser.selectedTab).isPrivate)
+
+        // Enabled: external links, widget search, and widget bookmark links open in private tabs.
+        fixture.defaults.set(true, forKey: "xenon.private.alwaysOpen")
+        let nextExternal = try XCTUnwrap(URL(string: "https://second.example/page"))
+        browser.open(nextExternal)
+        XCTAssertEqual(browser.selectedTab?.url, nextExternal)
+        XCTAssertTrue(try XCTUnwrap(browser.selectedTab).isPrivate)
+
+        browser.open(URL(string: "xenon://search")!)
+        XCTAssertTrue(try XCTUnwrap(browser.selectedTab).isPrivate)
+        XCTAssertTrue(try XCTUnwrap(browser.selectedTab).wantsAddressFocus)
+
+        browser.open(URL(string: "xenon://bookmark/\(bookmark.id)")!)
+        XCTAssertEqual(browser.selectedTab?.url, bookmark.url)
+        XCTAssertTrue(try XCTUnwrap(browser.selectedTab).isPrivate)
+
+        // Opening a bookmark from a regular tab routes through the same chokepoint into a private tab.
+        let regular = browser.newTab(isPrivate: false)
+        let secondBookmark = try XCTUnwrap(URL(string: "https://bookmark-open.example/"))
+        browser.openLink(secondBookmark, in: regular, prefersBundled: true)
+        XCTAssertEqual(browser.selectedTab?.url, secondBookmark)
+        XCTAssertTrue(try XCTUnwrap(browser.selectedTab).isPrivate)
+    }
+
+    func testShowFavoritesInPrivateSearchControlsPrivateSuggestions() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        browser.keepShortcut(QuickLink(title: "PrivateFav", address: "https://favonly.example/"))
+        let regular = try XCTUnwrap(browser.selectedTab)
+        let priv = browser.newTab(isPrivate: true)
+
+        // Default on: matches existing behavior.
+        XCTAssertTrue(browser.showsFavorites(in: priv))
+        XCTAssertTrue(browser.showsFavorites(in: regular))
+        let defaultPrivate = await browser.suggestions(for: "favonly", in: priv).value
+        XCTAssertTrue(defaultPrivate.sites.contains { $0.host == "favonly.example" })
+
+        // Turned off: private suggestions omit favorites while regular tabs keep them.
+        browser.setShowsFavoritesInPrivate(false)
+        XCTAssertFalse(browser.showsFavorites(in: priv))
+        XCTAssertTrue(browser.showsFavorites(in: regular))
+        let hiddenPrivate = await browser.suggestions(for: "favonly", in: priv).value
+        XCTAssertFalse(hiddenPrivate.sites.contains { $0.host == "favonly.example" })
+        let stillRegular = await browser.suggestions(for: "favonly", in: regular).value
+        XCTAssertTrue(stillRegular.sites.contains { $0.host == "favonly.example" })
+    }
+
+    func testHistoryLockStateMachineRelocksOnBackgroundAndRejectsStaleReplies() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var approvals = [false, true, true, false, true]
+        var background: (() -> Void)?
+        var prompts = 0
+        let first = await fixture.browser { _ in
+            prompts += 1
+            background?()
+            return approvals.removeFirst()
+        }
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+
+        XCTAssertFalse(first.historyLocked)
+        XCTAssertFalse(second.historyLocked)
+
+        let tab = try XCTUnwrap(first.selectedTab)
+        let visited = try XCTUnwrap(URL(string: "https://locked-history.example/diary"))
+        tab.onNavigation?(tab, visited, "Private Diary", true)
+        first.search("locked secret query", in: tab)
+        XCTAssertTrue(first.suggestedActivity(in: tab).searches.contains("locked secret query"))
+        let unlockedSuggestions = await first.suggestions(for: "locked-history", in: tab).value
+        XCTAssertTrue(unlockedSuggestions.pages(besides: []).contains { $0.url == visited })
+
+        // Enabling locks other windows immediately while keeping the enabling window unlocked until backgrounding.
+        await first.setHistoryLock(true)
+        XCTAssertEqual(prompts, 0)
+        XCTAssertFalse(first.historyLocked)
+        XCTAssertTrue(second.historyLocked)
+        let secondTab = try XCTUnwrap(second.selectedTab)
+        XCTAssertTrue(second.suggestedActivity(in: secondTab).visits.isEmpty)
+        XCTAssertTrue(second.suggestedActivity(in: secondTab).searches.isEmpty)
+        let lockedOtherSuggestions = await second.suggestions(for: "locked-history", in: secondTab).value
+        XCTAssertTrue(lockedOtherSuggestions.pages(besides: []).isEmpty)
+
+        // Backgrounding relocks History and invalidates cached address suggestions.
+        first.noteBackgrounding()
+        first.returnToForeground()
+        XCTAssertTrue(first.historyLocked)
+        XCTAssertTrue(first.suggestedActivity(in: tab).visits.isEmpty)
+        XCTAssertTrue(first.suggestedActivity(in: tab).searches.isEmpty)
+        let lockedSuggestions = await first.suggestions(for: "locked-history", in: tab).value
+        XCTAssertTrue(lockedSuggestions.pages(besides: []).isEmpty,
+                      "Locked History must stay out of address suggestions")
+
+        // Failed auth stays locked.
+        await first.unlockHistory()
+        XCTAssertEqual(prompts, 1)
+        XCTAssertTrue(first.historyLocked)
+
+        // A late approval from before backgrounding cannot unlock History.
+        background = { first.noteBackgrounding() }
+        await first.unlockHistory()
+        background = nil
+        first.returnToForeground()
+        XCTAssertEqual(prompts, 2)
+        XCTAssertTrue(first.historyLocked)
+
+        // Fresh approval unlocks only this window and restores address suggestions and past searches.
+        await first.unlockHistory()
+        XCTAssertEqual(prompts, 3)
+        XCTAssertFalse(first.historyLocked)
+        XCTAssertTrue(second.historyLocked)
+        XCTAssertTrue(first.suggestedActivity(in: tab).searches.contains("locked secret query"))
+        let restoredSuggestions = await first.suggestions(for: "locked-history", in: tab).value
+        XCTAssertTrue(restoredSuggestions.pages(besides: []).contains { $0.url == visited })
+
+        // Turning off History lock requires owner confirmation.
+        await first.setHistoryLock(false)
+        XCTAssertEqual(prompts, 4)
+        XCTAssertTrue(fixture.defaults.bool(forKey: BrowserStore.historyLockKey))
+        first.noteBackgrounding()
+        first.returnToForeground()
+        XCTAssertTrue(first.historyLocked)
+
+        await first.setHistoryLock(false)
+        XCTAssertEqual(prompts, 5)
+        XCTAssertFalse(fixture.defaults.bool(forKey: BrowserStore.historyLockKey))
+        first.noteBackgrounding()
+        XCTAssertFalse(first.historyLocked)
+        XCTAssertFalse(second.historyLocked)
     }
 }
 #endif

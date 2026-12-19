@@ -179,6 +179,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
     @Published private(set) var blockedPopUps = BlockedPopUps()
+    // A back/forward cache restore can commit without a response. Only remember permission
+    // for the lifetime of that history item, never for a URL or across tabs.
+    private let recoverablePages = NSHashTable<WKBackForwardListItem>.weakObjects()
+    private var pendingPopUpRecovery: (navigation: WKNavigation, url: URL, allowed: Bool)?
+    private var inheritsPopUpRestrictions = false
+    private var allowsPopUpRecovery = false
     enum ConnectionPage: Hashable { case blockedPopUps }
     @Published var connectionPath: [ConnectionPage] = []
 
@@ -613,6 +619,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             clearLaunchPicture()
         }
         currentNavigation = navigation
+        pendingPopUpRecovery = nil
         finished = false
         navigationSuspendedInBackground = false
         if restoring { reconstruction = navigation }
@@ -1830,6 +1837,19 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard !committed, accepts(webView, navigation) else { return }
+        let item = webView.backForwardList.currentItem
+        if let response = pendingPopUpRecovery, response.navigation === navigation {
+            // Older WebKit lacks a response navigation ID. Match the final destination too,
+            // ignoring fragments, which aren't sent to the server.
+            let matches = response.url.absoluteString.prefix { $0 != "#" } == webView.url?.absoluteString.prefix { $0 != "#" }
+            allowsPopUpRecovery = matches && response.allowed && !inheritsPopUpRestrictions
+            if let item {
+                if allowsPopUpRecovery { recoverablePages.add(item) } else { recoverablePages.remove(item) }
+            }
+        } else {
+            allowsPopUpRecovery = recoverablePages.contains(item)
+        }
+        pendingPopUpRecovery = nil
         committed = true
         hasRenderedDocument = true
         traceNavigation("committed", in: webView)
@@ -2264,6 +2284,16 @@ extension BrowserTab {
         }
         if navigationResponse.isForMainFrame, let final = navigationResponse.response.url {
             traceNavigation("response asked", in: webView)
+            // Stage before suspending so a replacement navigation can discard this response.
+            let navigation: WKNavigation?
+            if #available(iOS 27.0, *) {
+                navigation = navigationResponse.mainFrameNavigation
+            } else {
+                navigation = currentNavigation
+            }
+            if let navigation, accepts(webView, navigation), !committed {
+                pendingPopUpRecovery = (navigation, final, PopUpObserver.allowsRecovery(from: navigationResponse.response))
+            }
             await preparePageScripts(for: final, in: webView)
             if loadedWebView === webView { allowedResponse = true }
             traceNavigation("response allowed", in: webView)
@@ -2368,6 +2398,22 @@ extension BrowserTab: WKUIDelegate {
 
     /// The controller retains its handler. Resolve the tab through the reporting view's weak delegate.
     @MainActor private final class PopUpObserver: NSObject, WKScriptMessageHandler {
+        // Recovery loads a fresh tab without an opener. Every enforced CSP must allow
+        // both opening a window and dropping the sandbox it would otherwise inherit.
+        static func allowsRecovery(from response: URLResponse) -> Bool {
+            guard let http = response as? HTTPURLResponse else { return false }
+            guard let policies = http.value(forHTTPHeaderField: "Content-Security-Policy") else { return true }
+            for policy in policies.lowercased().split(separator: ",") {
+                for directive in policy.split(separator: ";") {
+                    let tokens = directive.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" || $0 == "\r" || $0 == "\u{c}" })
+                    guard tokens.first == "sandbox" else { continue }
+                    guard tokens.contains("allow-popups"), tokens.contains("allow-popups-to-escape-sandbox") else { return false }
+                    break // The first occurrence of a directive wins within a policy.
+                }
+            }
+            return true
+        }
+
         // A blocked open never reaches createWebViewWith. Observe WebKit's result, leaving its
         // WindowProxy, target resolution and user activation alone. A tapped noopener also returns null.
         static let script = WKUserScript(source: #"""
@@ -2395,7 +2441,7 @@ extension BrowserTab: WKUIDelegate {
             // must not offer to reopen the destination outside that sandbox.
             guard message.frameInfo.isMainFrame, let view = message.webView,
                   let tab = view.uiDelegate as? BrowserTab,
-                  view === tab.loadedWebView, tab.committed, !tab.isPrivateLocked(),
+                  view === tab.loadedWebView, tab.committed, tab.allowsPopUpRecovery, !tab.isPrivateLocked(),
                   let address = message.body as? String, address.utf8.count <= 16_384,
                   let url = URL(string: address), BrowserEntry.web(url) else { return }
             let announce = tab.allowsPopUpBanners && !tab.showsConnection
@@ -2449,7 +2495,13 @@ extension BrowserTab: WKUIDelegate {
         var prompt: LinkPrompt?
         let destination = linkDestination(for: navigationAction, url: url)
         if url.host != webView.url?.host, case .ask(let question) = linkVerdict(destination) { prompt = question }
-        return onOpenWindow?(configuration, url, prompt)
+        // WebKit carries an opener's sandbox into the auxiliary window across navigations.
+        // A subframe can add restrictions we cannot establish from the main response.
+        let mainFrame = (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame == true
+        let restricted = webView !== loadedWebView || !committed || !allowsPopUpRecovery || !mainFrame
+        let child = onOpenWindow?(configuration, url, prompt)
+        (child?.uiDelegate as? BrowserTab)?.inheritsPopUpRestrictions = restricted
+        return child
     }
 }
 

@@ -3,7 +3,9 @@ import XCTest
 final class XenonUITests: BrowserUITests {
     func testAutomaticPopUpWaitsForOpenInPrivateTab() throws {
         // Stack hides every card but the front one from accessibility.
-        configure(["-xenon.tabs.layout": "Tiles", "-xenon.address.folded": "Top", "-xenon.address.open": "Top"])
+        // Keep the banner through the layout reads and Open tap, regardless of runner speed.
+        configure(["-xenon.tabs.layout": "Tiles", "-xenon.address.folded": "Top", "-xenon.address.open": "Top",
+                   "-xenon.website.popUpBanners.seconds": "-1"])
         let local = try LocalPageFixture(timeout: uiTimeout) { path in
             let html = path == "/" ? """
                 <!doctype html><meta name="viewport" content="width=device-width">

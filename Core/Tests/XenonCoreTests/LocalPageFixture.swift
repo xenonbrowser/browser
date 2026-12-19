@@ -58,6 +58,7 @@ final class LocalPageFixture: @unchecked Sendable {
         }
     }
 
+    private let contentSecurityPolicies: [String: String]
     private let resumeHTML: (@Sendable () -> Void)?
     private let truncateFirst: String?
     private let allowsCrossOrigin: Bool
@@ -77,11 +78,13 @@ final class LocalPageFixture: @unchecked Sendable {
     private var events: [(at: TimeInterval, event: String)] = []
 
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
+         contentSecurityPolicies: [String: String] = [:],
          resumeHTML: (@Sendable () -> Void)? = nil,
          respond: @escaping @Sendable (String) -> Response?) throws {
         self.resumeHTML = resumeHTML
         self.truncateFirst = truncateFirst
         self.allowsCrossOrigin = allowsCrossOrigin
+        self.contentSecurityPolicies = contentSecurityPolicies
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -233,7 +236,8 @@ final class LocalPageFixture: @unchecked Sendable {
                 return finish()
             }
             let cors = allowsCrossOrigin ? "Access-Control-Allow-Origin: *\r\n" : ""
-            let head = "HTTP/1.1 200 OK\r\n\(cors)Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+            let policy = contentSecurityPolicies[path].map { "Content-Security-Policy: \($0)\r\n" } ?? ""
+            let head = "HTTP/1.1 200 OK\r\n\(cors)\(policy)Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
             let truncated = path == truncateFirst && count(path) == 1
             let body = truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
             // Send a clean TCP FIN with the response instead of aborting the socket while WebKit still drains it.

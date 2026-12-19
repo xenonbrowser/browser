@@ -116,6 +116,10 @@ check("Core/Sources/XenonCore/PublicSuffixList", [
   [outsideDetachedTask("String(contentsOf:"), "Read the bundled suffix list off the main actor."],
   [outsideDetachedTask("PublicSuffixList("), "Parse the suffix list in the detached loading task."],
 ]);
+check("Core/Sources/XenonCore/AdultSiteList", [
+  [outsideDetachedTask("String(contentsOf:"), "Read the bundled adult-site list off the main actor."],
+  [outsideDetachedTask("AdultSiteList("), "Parse the adult-site list in the detached loading task."],
+]);
 check("UI/ConnectionPanel", [
   [outsideDetachedTask("ServerCertificates.evaluate("), "Evaluate a page's certificates in a detached task."],
   [/\bCertificateSummary\s*\(\s*der:|\bSecTrust(?:Evaluate|CopyCertificateChain)/,

@@ -34,6 +34,12 @@
       "patterns": ["\\.staticTexts\\[[^\\n]+\\](?:\\.firstMatch)?\\.swipeDown\\("],
       "message": "test-audit ready: a short label can yield a six-point swipe. Drag from its center far enough to cross the gesture threshold."
     },
+    "clock-pop-up-banner": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\}|\"-xenon\\.website\\.popUpBanners\\.seconds\": \"-1\")[\\s\\S])*?let (\\w+) = app\\.staticTexts\\[\"Pop-up blocked\"\\](?:(?!\\n    \\})[\\s\\S])*?\\1\\.waitForRest\\("],
+      "message": "test-audit clock: set the pop-up banner to Keep before launch so it cannot expire while measuring its frame."
+    },
     "ready-retracting-notice": {
       "paths": ["UITests"],
       "multiline": true,

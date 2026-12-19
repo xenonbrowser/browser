@@ -76,7 +76,8 @@ struct BrowserRootView: View {
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             guard let url = activity.webpageURL, BrowserEntry.web(url) else { return }
-            if let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
+            if !browser.alwaysOpenPrivateTabs,
+               let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
                 browser.deferHighlights()
                 revealPage()
                 browser.select(existing)

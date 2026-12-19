@@ -1,0 +1,4 @@
+# Additional domains for opt-in automatic adult-site exclusion.
+# Merged on-device with the bundled OISD NSFW Small upstream list (scripts/third-party.json).
+# Add one lowercase domain per line; each entry matches the domain and all of its subdomains.
+# Lines starting with # and blank lines are ignored.
