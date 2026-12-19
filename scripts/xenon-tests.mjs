@@ -183,6 +183,7 @@ const owners = {
     journey("Viewport", "testDraggingTheButtonPillMovesItToTheOtherEdge"),
     journey("StartPage", "testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar"),
     journey("TabOverview", "testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs"),
+    hosted + "/SupportStoreTests/testSmallTiltsLeaveDepositsInPlaceAndStrongerTiltsReleasePatches",
     hosted + "/SupportStoreTests/testSustainedTiltSlidesSnowOffWithoutAShake",
     hosted + "/SupportStoreTests/testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow",
     hosted + "/SupportStoreTests/testChristmasUsesLocalMidnightAndBothHolidayPreferences",

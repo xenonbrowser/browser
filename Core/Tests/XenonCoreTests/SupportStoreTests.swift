@@ -134,6 +134,25 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertTrue(snow.flakes.contains { $0.support == nil && $0.y > 145 && $0.y < 149 })
     }
 
+    func testSmallTiltsLeaveDepositsInPlaceAndStrongerTiltsReleasePatches() {
+        let shelf = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 20, y: 150, width: 280, height: 52), radius: 14)
+        var snow = Snowpack()
+        for x in stride(from: 38.0, through: 282.0, by: 4) { snow.drop(.init(x: x, y: 130)) }
+        func advance(_ x: Double) {
+            for _ in 0..<24 {
+                snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [shelf], force: CGVector(dx: x, dy: 0.9))
+            }
+        }
+        advance(0)
+        let positions = snow.flakes.map(\.x)
+        advance(0.23)
+        XCTAssertEqual(snow.flakes.map(\.x), positions, "Gentle movement should not wash deposits sideways")
+        advance(0.5)
+        let remaining = snow.flakes.filter { $0.support == shelf.id }.count
+        XCTAssertGreaterThan(remaining, 0)
+        XCTAssertLessThan(remaining, positions.count)
+    }
+
     func testSustainedTiltSlidesSnowOffWithoutAShake() {
         let tile = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 60, height: 60), radius: 14)
         var snow = Snowpack()

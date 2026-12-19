@@ -673,6 +673,61 @@ struct SleighRide: View {
         }
     }
 
+    // One bound from extension through forefoot contact, gathering, hind push and flight.
+    // Each pose specifies the three bone angles from vertical, in degrees, with fixed bone lengths.
+    private static let fore: [SIMD3<Double>] = [
+        [24, 69, 58], [8, 46, 24], [-17, 19, -6], [-42, -10, -38],
+        [-52, 17, -72], [-43, 54, -89], [-25, 78, -66], [4, 81, 2]
+    ]
+    private static let hind: [SIMD3<Double>] = [
+        [-27, -78, -64], [-5, -87, -52], [26, -80, -20], [55, -48, 21],
+        [59, -19, 28], [37, -25, 4], [12, -48, -24], [-13, -70, -48]
+    ]
+
+    private static func stride(_ poses: [SIMD3<Double>], phase: Double) -> SIMD3<Double> {
+        let cursor = phase * Double(poses.count)
+        let i = Int(cursor) % poses.count
+        let t = cursor - floor(cursor)
+        let a = poses[(i + poses.count - 1) % poses.count], b = poses[i]
+        let c = poses[(i + 1) % poses.count], d = poses[(i + 2) % poses.count]
+        // Cyclic Hermite interpolation keeps angular velocity continuous through every pose.
+        let start = b * ((2 * t - 3) * t * t + 1)
+        let end = c * ((3 - 2 * t) * t * t)
+        let approach = (c - a) * (0.5 * t * (1 - t) * (1 - t))
+        let departure = (d - b) * (0.5 * t * t * (t - 1))
+        return (start + end + approach + departure) * (.pi / 180)
+    }
+
+    private static func legs(in context: inout GraphicsContext, cycle: Double, dog: Bool) {
+        for near in [false, true] {
+            let coat = near ? Color(red: 0.58, green: 0.29, blue: 0.14) : Color(red: 0.32, green: 0.15, blue: 0.09)
+            for front in [false, true] {
+                let lead = near ? 0 : (dog ? 0.10 : 0.075)
+                let phase = cycle + lead + (dog && !front ? 0.075 : 0)
+                let angles = stride(front ? fore : hind, phase: phase)
+                let lengths: SIMD3<Double> = front ? [11, 14, 12] : [14, 13, 12]
+                var point = CGPoint(x: (front ? 61 : 24) + (near ? 2 : -2), y: 68)
+                for joint in 0...2 {
+                    let length = lengths[joint] * (dog ? 0.84 : 1)
+                    let next = CGPoint(x: point.x + sin(angles[joint]) * length,
+                                       y: point.y + cos(angles[joint]) * length)
+                    var segment = Path()
+                    segment.move(to: point)
+                    segment.addLine(to: next)
+                    context.stroke(segment, with: .color(coat),
+                                   style: StrokeStyle(lineWidth: [9, 5.5, 4][joint], lineCap: .round))
+                    point = next
+                }
+                var foot = context
+                foot.translateBy(x: point.x, y: point.y)
+                foot.rotate(by: .radians(-angles.z * 0.62))
+                let sole = CGRect(x: -2.6, y: -1.8, width: 7.5, height: 5.4)
+                foot.fill(Path(roundedRect: sole, cornerRadius: dog ? 2.7 : 1),
+                          with: .color(dog ? coat : Color(red: 0.13, green: 0.08, blue: 0.15)))
+            }
+        }
+    }
+
     static func scene(isPrivate: Bool, time: Double) -> some View {
         Canvas { context, size in
             let length: CGFloat = isPrivate ? 282 : 420
@@ -680,46 +735,35 @@ struct SleighRide: View {
             let t = time / 9
             let x = -length * scale + (size.width + scale * length) * t
             let y = size.height * 0.46 - scale * (65 + 30 * sin(t * .pi))
-            let beat = time * 8.2
+            let beat = time * 2 * Double.pi / (isPrivate ? 0.78 : 1.08)
             if isPrivate {
                 context.translateBy(x: size.width, y: 0)
                 context.scaleBy(x: -1, y: 1)
             }
             context.translateBy(x: x, y: y)
             context.scaleBy(x: scale, y: scale)
-            let bob = 4 * sin(beat - 1.7)
+            let bob = 2.8 * sin(beat / 2 - 1.7)
             let animal = context.resolve(Image(decorative: isPrivate ? "ChristmasMax" : "ChristmasReindeer"))
+            var harness = CGPoint(x: 123, y: 88 + bob)
             for index in 0..<(isPrivate ? 1 : 2) {
-                let phase = beat + Double(index) * 1.35
+                let phase = beat + Double(index) * 0.83
                 let left = 183.0 + Double(index) * 121
-                let top = (isPrivate ? 32.0 : 13.0) - Double(index) * 12 + sin(phase) * 6
+                let top = (isPrivate ? 32.0 : 13.0) - Double(index) * 12 - cos(phase) * 4
                 let ratio = isPrivate ? 0.88 : 1.0
                 var reins = Path()
-                reins.move(to: CGPoint(x: 123, y: 88 + bob))
-                reins.addQuadCurve(to: CGPoint(x: left + 60 * ratio, y: top + 64 * ratio),
-                                   control: CGPoint(x: (left + 155) / 2, y: 115 + sin(phase) * 3))
+                let next = CGPoint(x: left + 64 * ratio, y: top + 60 * ratio)
+                reins.move(to: harness)
+                reins.addQuadCurve(to: next, control: CGPoint(x: (harness.x + next.x) / 2,
+                                                            y: max(harness.y, next.y) + 9))
+                harness = next
                 context.stroke(reins, with: .color(.init(red: 0.96, green: 0.72, blue: 0.29)), lineWidth: 2.5)
                 var team = context
                 team.translateBy(x: left, y: top)
                 team.scaleBy(x: ratio, y: ratio)
-                team.rotate(by: .degrees(2.8 * cos(phase)))
-                for leg in 0..<4 {
-                    let front = leg > 1
-                    let sign: Double = front ? 1 : -1
-                    let stride = phase + Double(leg % 2) * 1.55 + (front ? .pi : 0)
-                    let hip = CGPoint(x: front ? 61 : 24, y: 70)
-                    let knee = CGPoint(x: hip.x + sign * (12 + cos(stride) * 11), y: 83 + sin(stride) * 5)
-                    let hoof = CGPoint(x: knee.x + sign * (7 + cos(stride - 0.65) * 14), y: knee.y + 12 + sin(stride) * 7)
-                    var limb = Path()
-                    limb.move(to: hip)
-                    limb.addLine(to: knee)
-                    limb.addLine(to: hoof)
-                    team.stroke(limb, with: .color(leg.isMultiple(of: 2) ? Color(red: 0.32, green: 0.16, blue: 0.12)
-                                                     : Color(red: 0.61, green: 0.33, blue: 0.15)),
-                                style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
-                    team.fill(Path(ellipseIn: CGRect(x: hoof.x - 3, y: hoof.y - 2, width: 8, height: 5)),
-                              with: .color(.init(red: 0.16, green: 0.09, blue: 0.13)))
-                }
+                team.translateBy(x: 43, y: 67)
+                team.rotate(by: .degrees(4.2 * sin(phase)))
+                team.translateBy(x: -43, y: -67)
+                legs(in: &team, cycle: phase / (2 * .pi), dog: isPrivate)
                 team.draw(animal, in: CGRect(x: 0, y: 0, width: 104, height: 88))
             }
             context.translateBy(x: 0, y: bob)

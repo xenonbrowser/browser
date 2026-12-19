@@ -343,7 +343,12 @@ struct XenonTheme {
         }
     }
 
-    private func update(_ vector: CGVector) { acceleration = vector }
+    private func update(_ vector: CGVector) {
+        let prior = acceleration ?? vector
+        // Filter hand tremor without losing the direction of a deliberate movement.
+        acceleration = CGVector(dx: prior.dx + (vector.dx - prior.dx) * 0.34,
+                                dy: prior.dy + (vector.dy - prior.dy) * 0.34)
+    }
 }
 
 /// A grain keeps its position and velocity when it leaves a support. No snow exists until it falls.
@@ -388,6 +393,9 @@ struct Snowpack {
         var support: UUID?
         var loose = false
         var depth: CGFloat = 0.5
+        var phase: Double = 0
+        var stress: Double = 0
+        var releaseEdge: UUID?
     }
 
     private(set) var flakes: [Flake] = []
@@ -408,7 +416,7 @@ struct Snowpack {
             sequence += 1
             let u = (Double(sequence) * 0.618033989).truncatingRemainder(dividingBy: 1)
             let v = (Double(sequence) * 0.414213562).truncatingRemainder(dividingBy: 1)
-            drop(Flake(x: u * width, y: top - 1, vx: sin(Double(sequence)) * 9, vy: 45 + 40 * v, depth: v))
+            drop(Flake(x: u * width, y: top - 1, vx: sin(Double(sequence)) * 9, vy: 38 + 42 * v, depth: v, phase: Double(sequence) * 2.4))
         }
     }
 
@@ -418,8 +426,9 @@ struct Snowpack {
         let indices = Dictionary(ledges.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
         // A recycled row takes its own snow out of view instead of dropping it into the viewport.
         flakes.removeAll { $0.support.map { indices[$0] == nil } ?? false }
-        // When lying flat, retain a gentle pull down the page.
-        let down = abs(force.dy) < 0.18 ? 0.18 : force.dy
+        // Tilt loads the snow on a ledge. It should barely disturb the air.
+        let down = force.dy
+        let crosswind = min(1, max(-1, force.dx))
         for i in flakes.indices {
             var f = flakes[i]
             defer { flakes[i] = f }
@@ -428,44 +437,49 @@ struct Snowpack {
                 let dx = edge.frame.midX - old.midX, dy = edge.frame.minY - old.minY
                 // A scrolling row carries its deposits. Only a handle drag imparts inertia.
                 let speed = edge.draggable ? hypot(dx, dy) / dt : 0
-                // Static friction carries a slow-moving support. A faster drag leaves the grains behind.
-                let grip = max(0, 1 - speed / 220)
-                f.x += dx * grip
-                if let contact = edge.surface(at: f.x), speed < 220, down > 0 {
-                    let tangent = force.dx + contact.slope * down * 0.26
-                    let slip = max(0, abs(tangent) - 0.18) * (tangent < 0 ? -1.0 : 1.0)
-                    f.vx = (f.vx + slip * 740 * dt) * exp(-4 * dt)
-                    f.x += f.vx * dt
-                    if let next = edge.surface(at: f.x), abs(next.slope) < 0.94 {
-                        let column = Int((f.x - edge.frame.minX) / Self.spacing)
-                        let depth = heights[index][column]
-                        if depth < 3 {
-                            f.y = landingY(next.y, depth: depth)
-                            heights[index][column] += 1
-                            continue
-                        }
+                f.x += dx * max(0, 1 - speed / 220)
+                if let contact = edge.surface(at: f.x), speed < 220, down > -0.32 {
+                    let column = Int((f.x - edge.frame.minX) / Self.spacing)
+                    let depth = heights[index][column]
+                    // Adjacent grains pack together. Exposed ridges and the steep shoulders go first.
+                    let patch = Double(column / 7)
+                    let cohesion = 0.49 + 0.09 * cos(patch * 1.7) - 0.045 * Double(depth)
+                    let slope = force.dx + contact.slope * 0.32
+                    let load = abs(slope) - cohesion
+                    f.stress = max(0, f.stress + dt * (load > 0 ? load : -0.3))
+                    if f.stress < 0.026, depth < 3 {
+                        f.y = landingY(contact.y, depth: depth)
+                        heights[index][column] += 1
+                        continue
                     }
+                    f.vx = min(108, max(-108, slope * 145))
                 }
                 // Transfer the moving surface's momentum without teleporting the snow to its new position.
                 if edge.draggable {
                     f.vx += max(-120, min(120, dx / dt * 0.22))
                     f.vy = min(0, max(-145, dy / dt * 0.35))
                 }
-                f.vy += min(0, down * 72)
+                f.vy += min(0, down * (35 + 15 * f.depth))
+                f.releaseEdge = id
                 f.loose = true
             }
             f.support = nil
             let oldY = f.y
-            let drag = f.loose ? 1.6 : 4.2
-            f.vx += (force.dx * 530 - drag * f.vx) * dt
-            f.vy += (down * (f.loose ? 630 : 310) - drag * f.vy) * dt
+            f.phase += dt * (1.35 + f.depth)
+            let breeze = 7 * sin(f.phase) + 3 * sin(1.9 * f.phase) + crosswind * (4 + 5 * f.depth)
+            // Loose clumps carry their own momentum. Fresh flakes drift toward a low terminal speed.
+            let response = f.loose ? 1.9 : 3.2
+            let fall = f.loose ? 255 : 38 + 42 * f.depth
+            f.vx += (breeze - f.vx) * response * dt
+            f.vy += (fall - f.vy) * response * dt
             f.x += f.vx * dt
             f.y += f.vy * dt
             // Intersect the flake's path with the moving top edge. A fast scroll can cross several
             // rows in one frame, so use the first contact, independent of registration order.
             var hit: (index: Int, column: Int, y: CGFloat, time: CGFloat)?
             for (index, edge) in ledges.enumerated() {
-                guard let contact = edge.surface(at: f.x), abs(contact.slope) < 0.94 else { continue }
+                guard edge.id != f.releaseEdge, let contact = edge.surface(at: f.x),
+                      abs(contact.slope) < 0.94 else { continue }
                 let column = Int((f.x - edge.frame.minX) / Self.spacing)
                 let depth = heights[index][column]
                 let y = landingY(contact.y, depth: depth)
@@ -477,8 +491,11 @@ struct Snowpack {
             }
             if let hit {
                 f.y = hit.y
-                f.vx *= 0.25
+                f.vx = 0
                 f.vy = 0
+                f.stress = 0
+                f.releaseEdge = nil
+                f.loose = false
                 f.support = ledges[hit.index].id
                 heights[hit.index][hit.column] += 1
             }
