@@ -987,6 +987,8 @@ extension BrowserSessionTests {
         let tab = try XCTUnwrap(first.selectedTab)
         let visited = try XCTUnwrap(URL(string: "https://locked-history.example/diary"))
         tab.onNavigation?(tab, visited, "Private Diary", true)
+        first.search("locked secret query", in: tab)
+        XCTAssertTrue(first.suggestedActivity(in: tab).searches.contains("locked secret query"))
         let unlockedSuggestions = await first.suggestions(for: "locked-history", in: tab).value
         XCTAssertTrue(unlockedSuggestions.pages(besides: []).contains { $0.url == visited })
 
@@ -997,6 +999,7 @@ extension BrowserSessionTests {
         XCTAssertTrue(second.historyLocked)
         let secondTab = try XCTUnwrap(second.selectedTab)
         XCTAssertTrue(second.suggestedActivity(in: secondTab).visits.isEmpty)
+        XCTAssertTrue(second.suggestedActivity(in: secondTab).searches.isEmpty)
         let lockedOtherSuggestions = await second.suggestions(for: "locked-history", in: secondTab).value
         XCTAssertTrue(lockedOtherSuggestions.pages(besides: []).isEmpty)
 
@@ -1005,6 +1008,7 @@ extension BrowserSessionTests {
         first.returnToForeground()
         XCTAssertTrue(first.historyLocked)
         XCTAssertTrue(first.suggestedActivity(in: tab).visits.isEmpty)
+        XCTAssertTrue(first.suggestedActivity(in: tab).searches.isEmpty)
         let lockedSuggestions = await first.suggestions(for: "locked-history", in: tab).value
         XCTAssertTrue(lockedSuggestions.pages(besides: []).isEmpty,
                       "Locked History must stay out of address suggestions")
@@ -1022,11 +1026,12 @@ extension BrowserSessionTests {
         XCTAssertEqual(prompts, 2)
         XCTAssertTrue(first.historyLocked)
 
-        // Fresh approval unlocks only this window and restores address suggestions.
+        // Fresh approval unlocks only this window and restores address suggestions and past searches.
         await first.unlockHistory()
         XCTAssertEqual(prompts, 3)
         XCTAssertFalse(first.historyLocked)
         XCTAssertTrue(second.historyLocked)
+        XCTAssertTrue(first.suggestedActivity(in: tab).searches.contains("locked secret query"))
         let restoredSuggestions = await first.suggestions(for: "locked-history", in: tab).value
         XCTAssertTrue(restoredSuggestions.pages(besides: []).contains { $0.url == visited })
 

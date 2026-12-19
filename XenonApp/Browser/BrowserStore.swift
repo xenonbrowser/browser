@@ -1478,9 +1478,9 @@ final class BrowserStore: ObservableObject {
     func endSuggestions(in tab: BrowserTab) { localResults.removeValue(forKey: tab.id)?.work.cancel() }
 
     /// Regular activity is never suggested to a private tab. Bookmarks and favorites are explicitly saved.
-    /// Locked History stays out of suggestions, Start Page Recent, and favorite offers until unlocked.
+    /// Locked History stays out of suggestions, Start Page Recent, past searches, and favorite offers until unlocked.
     func suggestedActivity(in tab: BrowserTab) -> (visits: [HistoryEntry], closed: [ClosedTab], searches: [String]) {
-        tab.isPrivate ? ([], [], []) : (historyLocked ? [] : history, recentlyClosed, pastSearches)
+        tab.isPrivate ? ([], [], []) : (historyLocked ? [] : history, recentlyClosed, historyLocked ? [] : pastSearches)
     }
 
     func suggestedTabs(in tab: BrowserTab) -> [BrowserTab] {
