@@ -54,7 +54,9 @@ struct SiteSettingsPanel: View {
                     }
                     .disabled(browser.preferences.privacy.shieldLevel == .off)
                     if !tab.isPrivate, let host = tab.url?.host, !host.isEmpty {
-                        let autoExcluded = !browser.isManuallyUnrecorded(tab.url) && browser.isAutomaticallyUnrecorded(tab.url)
+                        let manuallyExcluded = browser.isManuallyUnrecorded(tab.url)
+                        let autoExcluded = browser.isAutomaticallyUnrecorded(tab.url)
+                        let autoOnly = !manuallyExcluded && autoExcluded
                         Self.recordingToggle(Binding { browser.isUnrecorded(tab.url) } set: { on in
                             if on {
                                 browser.addUnrecordedSite(host)
@@ -62,16 +64,20 @@ struct SiteSettingsPanel: View {
                                 resumeRecording = host
                             }
                         })
-                        .disabled(autoExcluded)
-                        .confirmationDialog("Resume recording this site?", isPresented: Binding {
+                        .disabled(autoOnly)
+                        .confirmationDialog(autoExcluded ? "Remove manual exclusion?" : "Resume recording this site?", isPresented: Binding {
                             resumeRecording != nil
                         } set: { if !$0 { resumeRecording = nil } }, titleVisibility: .visible,
                                             presenting: resumeRecording) { site in
-                            Button("Resume Recording", role: .destructive) {
+                            Button(autoExcluded ? "Remove Manual Exclusion" : "Resume Recording", role: .destructive) {
                                 Task { await browser.resumeRecording(for: site) }
                             }
                         } message: { _ in
-                            Text("This removes matching entries from Unrecorded Sites. They may cover other subdomains too.")
+                            if autoExcluded {
+                                Text("This removes matching entries from Unrecorded Sites. Because Automatically Exclude Adult Sites is on, this site will stay unrecorded.")
+                            } else {
+                                Text("This removes matching entries from Unrecorded Sites. They may cover other subdomains too.")
+                            }
                         }
                     }
                     Toggle(isOn: Binding { tab.usesAutomaticReader } set: { enabled in
@@ -105,7 +111,7 @@ struct SiteSettingsPanel: View {
                     Text(tab.displayHost ?? "")
                 } footer: {
                     if tab.isPrivate { Text("Automatic Reader and the pop-up banner choice apply only to this private tab.") }
-                    if !tab.isPrivate, !browser.isManuallyUnrecorded(tab.url), browser.isAutomaticallyUnrecorded(tab.url) {
+                    if !tab.isPrivate, browser.isAutomaticallyUnrecorded(tab.url) {
                         Text("Excluded automatically by Automatically Exclude Adult Sites in Settings.")
                     }
                     Text("These settings apply to \(tab.displayHost ?? "this website") only. "

@@ -854,6 +854,22 @@ extension BrowserSessionTests {
 
         browser.close(page)
         XCTAssertFalse(browser.recentlyClosed.contains { $0.url == adultTLD })
+
+        // Enabling adult-site exclusion also invalidates History Undo across windows even when History is already empty.
+        let other = fixture.launch(sceneID: "other", sharing: browser)
+        await other.finishRestoration()
+        browser.setExcludeAdultSites(false)
+        browser.clearHistory()
+        start.onNavigation?(start, adult, "Adult", true)
+        let entry = try XCTUnwrap(browser.history.first)
+        browser.clearHistory(in: Date.distantPast..<Date.distantFuture, only: entry.id)
+        XCTAssertTrue(browser.history.isEmpty)
+        let undo = try XCTUnwrap(browser.notice)
+        other.setExcludeAdultSites(true)
+        XCTAssertNil(browser.notice, "Enabling exclusion must invalidate pending History Undo even when History is empty")
+        undo.perform(browser)
+        XCTAssertTrue(browser.history.isEmpty, "Invalidated History Undo must not restore an excluded adult site")
+        await other.noteLeaving().value
     }
 
     func testDecoupledPrivateSearchOpensUnlockedWhileExistingPrivateTabsStayLocked() async throws {
@@ -968,16 +984,30 @@ extension BrowserSessionTests {
         XCTAssertFalse(first.historyLocked)
         XCTAssertFalse(second.historyLocked)
 
+        let tab = try XCTUnwrap(first.selectedTab)
+        let visited = try XCTUnwrap(URL(string: "https://locked-history.example/diary"))
+        tab.onNavigation?(tab, visited, "Private Diary", true)
+        let unlockedSuggestions = await first.suggestions(for: "locked-history", in: tab).value
+        XCTAssertTrue(unlockedSuggestions.pages(besides: []).contains { $0.url == visited })
+
         // Enabling locks other windows immediately while keeping the enabling window unlocked until backgrounding.
         await first.setHistoryLock(true)
         XCTAssertEqual(prompts, 0)
         XCTAssertFalse(first.historyLocked)
         XCTAssertTrue(second.historyLocked)
+        let secondTab = try XCTUnwrap(second.selectedTab)
+        XCTAssertTrue(second.suggestedActivity(in: secondTab).visits.isEmpty)
+        let lockedOtherSuggestions = await second.suggestions(for: "locked-history", in: secondTab).value
+        XCTAssertTrue(lockedOtherSuggestions.pages(besides: []).isEmpty)
 
-        // Backgrounding relocks History.
+        // Backgrounding relocks History and invalidates cached address suggestions.
         first.noteBackgrounding()
         first.returnToForeground()
         XCTAssertTrue(first.historyLocked)
+        XCTAssertTrue(first.suggestedActivity(in: tab).visits.isEmpty)
+        let lockedSuggestions = await first.suggestions(for: "locked-history", in: tab).value
+        XCTAssertTrue(lockedSuggestions.pages(besides: []).isEmpty,
+                      "Locked History must stay out of address suggestions")
 
         // Failed auth stays locked.
         await first.unlockHistory()
@@ -992,11 +1022,13 @@ extension BrowserSessionTests {
         XCTAssertEqual(prompts, 2)
         XCTAssertTrue(first.historyLocked)
 
-        // Fresh approval unlocks only this window.
+        // Fresh approval unlocks only this window and restores address suggestions.
         await first.unlockHistory()
         XCTAssertEqual(prompts, 3)
         XCTAssertFalse(first.historyLocked)
         XCTAssertTrue(second.historyLocked)
+        let restoredSuggestions = await first.suggestions(for: "locked-history", in: tab).value
+        XCTAssertTrue(restoredSuggestions.pages(besides: []).contains { $0.url == visited })
 
         // Turning off History lock requires owner confirmation.
         await first.setHistoryLock(false)

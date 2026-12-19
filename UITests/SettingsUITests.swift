@@ -73,6 +73,10 @@ final class SettingsUITests: BrowserUITests {
         showFavorites.setSwitch(on: false)
         XCTAssertEqual(alwaysPrivate.value as? String, "1")
         XCTAssertEqual(showFavorites.value as? String, "0")
+        alwaysPrivate.setSwitch(on: false)
+        showFavorites.setSwitch(on: true)
+        XCTAssertEqual(alwaysPrivate.value as? String, "0")
+        XCTAssertEqual(showFavorites.value as? String, "1")
     }
 
     func testContextualButtonsKeepChoicesForEachContext() {

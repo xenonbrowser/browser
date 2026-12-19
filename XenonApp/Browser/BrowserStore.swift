@@ -269,6 +269,10 @@ final class BrowserStore: ObservableObject {
             }
             defaults.set(BrowserStore.version, forKey: Keys.version)
             owesNotes = pending.isEmpty && defaults.bool(forKey: Keys.owesNotes)
+            Task { [weak self] in
+                await AdultSiteList.loading.value
+                self?.reconcileAdultSiteExclusion()
+            }
             saveHighlights()
             self.filterLists.didCommit = { [weak self] parts in
                 self?.filters = parts
@@ -349,6 +353,20 @@ final class BrowserStore: ObservableObject {
                 }
             }
             for key in keys { _ = closedTabs(for: key) }
+        }
+
+        func reconcileAdultSiteExclusion() {
+            guard defaults.bool(forKey: BrowserStore.excludeAdultSitesKey) else { return }
+            if hydrateLibrary == nil {
+                let before = history.count
+                history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
+                if history.count != before {
+                    snapshots.save(history, key: Keys.history)
+                }
+                for window in windows.allObjects { window.invalidateUndo(for: Keys.history) }
+            }
+            purgeClosedTabs()
+            invalidateSuggestions()
         }
 
         func invalidateHistory() {
@@ -526,7 +544,7 @@ final class BrowserStore: ObservableObject {
         }
     }
     @Published private(set) var unrecordedSitesUnlocked = false
-    @Published private(set) var historyUnlocked = false
+    @Published private(set) var historyUnlocked = false { didSet { invalidateSuggestions() } }
     @Published private(set) var unlockedPrivateTabIDs: Set<UUID> = []
     private var lockGeneration = 0
     /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
@@ -712,10 +730,12 @@ final class BrowserStore: ObservableObject {
             let favorites = Set(shortcuts.map(\.address))
             shortcuts = saved.shortcuts.filter { !favorites.contains($0.address) } + shortcuts
         }
+        if excludeAdultSites || profile.purgedAdultSites {
+            await AdultSiteList.loading.value
+        }
+        let purgeAdult = excludeAdultSites || profile.purgedAdultSites
         if !profile.clearedHistory {
             var previous = saved.history
-            let purgeAdult = excludeAdultSites || profile.purgedAdultSites
-            if purgeAdult { await AdultSiteList.loading.value }
             if !profile.removedHosts.isEmpty || purgeAdult {
                 previous.removeAll {
                     Self.isUnrecorded($0.url.host, manual: profile.removedHosts, excludeAdultSites: purgeAdult)
@@ -724,9 +744,13 @@ final class BrowserStore: ObservableObject {
             }
             for range in profile.removedDates { previous = previous.compactMap { $0.excluding(range) } }
             if !profile.removedDates.isEmpty { previous.sort { $0.lastVisitedAt > $1.lastVisitedAt } }
-            if !history.isEmpty {
+            let liveHistory = (!profile.removedHosts.isEmpty || purgeAdult)
+                ? history.filter { !Self.isUnrecorded($0.url.host, manual: profile.removedHosts, excludeAdultSites: purgeAdult) }
+                : history
+            if liveHistory.count != history.count { profile.pendingLibraryWrites.insert(Keys.history) }
+            if !liveHistory.isEmpty {
                 var byPage = Dictionary(previous.map { (historyKey($0.url), $0) }, uniquingKeysWith: { first, _ in first })
-                let new = history.map { entry in
+                let new = liveHistory.map { entry in
                     guard var existing = byPage.removeValue(forKey: historyKey(entry.url)) else { return entry }
                     existing.includeVisits(from: entry)
                     return existing
@@ -734,6 +758,14 @@ final class BrowserStore: ObservableObject {
                 previous = new + previous.filter { byPage[historyKey($0.url)] != nil }
             }
             history = Array(previous.prefix(1_000))
+        } else if purgeAdult {
+            let before = history.count
+            history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
+            if history.count != before { profile.pendingLibraryWrites.insert(Keys.history) }
+        }
+        if purgeAdult {
+            profile.purgeClosedTabs()
+            profile.invalidateSuggestions()
         }
         profile.hydrateLibrary = nil
         profile.refreshSystemLibrary()
@@ -1446,8 +1478,9 @@ final class BrowserStore: ObservableObject {
     func endSuggestions(in tab: BrowserTab) { localResults.removeValue(forKey: tab.id)?.work.cancel() }
 
     /// Regular activity is never suggested to a private tab. Bookmarks and favorites are explicitly saved.
+    /// Locked History stays out of suggestions, Start Page Recent, and favorite offers until unlocked.
     func suggestedActivity(in tab: BrowserTab) -> (visits: [HistoryEntry], closed: [ClosedTab], searches: [String]) {
-        tab.isPrivate ? ([], [], []) : (history, recentlyClosed, pastSearches)
+        tab.isPrivate ? ([], [], []) : (historyLocked ? [] : history, recentlyClosed, pastSearches)
     }
 
     func suggestedTabs(in tab: BrowserTab) -> [BrowserTab] {
@@ -1908,6 +1941,7 @@ final class BrowserStore: ObservableObject {
     func setHistoryLock(_ enabled: Bool) async {
         await setLock(enabled, key: Self.historyLockKey, reason: "Turn off the History lock") { window in
             window.historyUnlocked = window === self
+            window.invalidateSuggestions()
         }
     }
 
@@ -1951,9 +1985,15 @@ final class BrowserStore: ObservableObject {
         history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
         if history.count != before {
             persist(history, key: Keys.history)
-            for window in profile.windows.allObjects { window.invalidateUndo(for: Keys.history) }
         }
+        for window in profile.windows.allObjects { window.invalidateUndo(for: Keys.history) }
         profile.purgeClosedTabs()
+        if AdultSiteList.bundled.current == nil {
+            Task { [weak self] in
+                await AdultSiteList.loading.value
+                self?.profile.reconcileAdultSiteExclusion()
+            }
+        }
     }
 
     func isUnrecorded(_ url: URL?) -> Bool {

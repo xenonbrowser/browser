@@ -158,7 +158,7 @@ struct NewTabView: View {
         let visible = StartSection.named(sections).filter { section in
             switch section {
             case .favorites: browser.showsFavorites(in: tab)
-            case .recent: !browser.historyLocked && !activity.visits.isEmpty
+            case .recent: !activity.visits.isEmpty
             case .recentlyClosed: !activity.closed.isEmpty
             case .bookmarks: !browser.bookmarks.isEmpty
             case .readingList: !browser.readingList.isEmpty
