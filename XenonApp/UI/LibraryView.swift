@@ -18,7 +18,7 @@ struct LibraryView: View {
                 dismiss()
                 didRecover()
             }) { url in
-                if let tab, browser.tabs.contains(where: { $0 === tab }) { browser.navigate(url.absoluteString, in: tab) }
+                browser.openLink(url, in: tab, prefersBundled: true)
                 dismiss()
             }
             .skySheet(selection.libraryTitle, theme: theme, skyHeight: selection == .recentlyClosed ? 129 : 176)
@@ -88,7 +88,7 @@ private struct PageActions: ViewModifier {
 
     @ViewBuilder private func linkActions(_ url: URL) -> some View {
         Button("Open in New Tab", systemImage: "plus.square.on.square") {
-            browser.newTab(isPrivate: tab?.isPrivate ?? false, url: url)
+            browser.newTab(isPrivate: tab?.isPrivate == true || browser.alwaysOpenPrivateTabs, url: url)
             finish()
         }
         let shareable = browser.cleanLink(Kagi.withoutToken(url), isPrivate: tab?.isPrivate ?? false)
@@ -340,28 +340,35 @@ struct LibraryList: View {
         if pages.isEmpty { empty(read == nil ? "No reading list" : "No matching articles", "eyeglasses") }
     }
 
+    private var locked: Bool { kind == .history && browser.historyLocked }
+
     var body: some View {
         GeometryReader { space in
             // On a sideways cover the keyboard may leave room for just the field and a result.
             // Keep the same field mounted when rotating so it doesn't lose the insertion point.
             let compact = space.size.height < 180
             VStack(spacing: 0) {
-                if let selection, kind != .recentlyClosed, !filtering || !compact {
+                if let selection, kind != .recentlyClosed, !filtering || !compact || locked {
                     libraryPicker(selection)
                 }
-                pages
-                    .id(kind)
-                    .transition(.opacity)
-                    .safeAreaInset(edge: .bottom) {
-                        if browser.notice != nil { LibraryNotice().padding(12).transition(XenonTheme.rise) }
+                if locked {
+                    PrivateLock(title: "History Is Locked", unlock: browser.unlockHistory)
+                        .transition(.opacity)
+                } else {
+                    pages
+                        .id(kind)
+                        .transition(.opacity)
+                        .safeAreaInset(edge: .bottom) {
+                            if browser.notice != nil { LibraryNotice().padding(12).transition(XenonTheme.rise) }
+                        }
+                        .animation(motion, value: browser.notice?.id)
+                    if filtering {
+                        filterEditor(compact: compact)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 6)
+                            .layoutPriority(1)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    .animation(motion, value: browser.notice?.id)
-                if filtering {
-                    filterEditor(compact: compact)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 6)
-                        .layoutPriority(1)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(motion, value: filtering)
@@ -370,8 +377,16 @@ struct LibraryList: View {
         }
         // The list below .id(kind) is replaced before it can observe a collection change.
         .onChange(of: kind) { sorting = false }
+        .onChange(of: locked) {
+            if locked {
+                filtering = false
+                clearing = false
+            }
+        }
         // Rows further down have their kept icons by the time they scroll into view. No row waits for this.
-        .task(id: kind) { await browser.warmIcons(in: kind) }
+        .task(id: kind) {
+            if !locked { await browser.warmIcons(in: kind) }
+        }
         .sheet(isPresented: $clearing) {
             let latest = browser.history.first?.lastVisitedAt ?? Date()
             HistoryRange(start: latest, end: latest)
@@ -490,7 +505,7 @@ struct LibraryList: View {
                                symbol: sorting ? "checkmark" : "arrow.up.arrow.down") { sorting.toggle() }
             }
         }
-        if kind == .history && !browser.history.isEmpty {
+        if kind == .history && !locked && !browser.history.isEmpty {
             ToolbarItem(placement: placement) {
                 BrowserControl(confirming: "Clear history") { clearing = true }
             }
@@ -510,7 +525,7 @@ struct LibraryList: View {
                     BrowserControl(confirming: "Clear All") { confirmsClear = true }
                 }
             }
-        } else {
+        } else if !locked {
             ToolbarItem(placement: placement) {
                 BrowserControl(title: "Filter", symbol: "line.3.horizontal.decrease.circle") {
                     filtering.toggle()

@@ -157,8 +157,8 @@ struct NewTabView: View {
         let activity = browser.suggestedActivity(in: tab)
         let visible = StartSection.named(sections).filter { section in
             switch section {
-            case .favorites: true
-            case .recent: !activity.visits.isEmpty
+            case .favorites: browser.showsFavorites(in: tab)
+            case .recent: !browser.historyLocked && !activity.visits.isEmpty
             case .recentlyClosed: !activity.closed.isEmpty
             case .bookmarks: !browser.bookmarks.isEmpty
             case .readingList: !browser.readingList.isEmpty
@@ -400,7 +400,7 @@ struct NewTabView: View {
     }
 
     private func open(_ url: URL) {
-        browser.navigate(url.absoluteString, in: tab)
+        browser.openLink(url, in: tab, prefersBundled: true)
     }
 }
 
@@ -787,7 +787,7 @@ private struct FavoriteTile: View, @MainActor Equatable {
                 .shadow(color: theme.secondary.opacity(0.15), radius: 5, y: 3)
         }
         if interactive {
-            Button { browser.navigate(favorite.address, in: tab, savedLink: true) } label: { label }
+            Button { browser.openSavedLink(favorite.address, in: tab) } label: { label }
                 .help(favorite.title)
                 .favoriteActions(favorite, tab: tab, startTile: true)
                 .draggable(favorite.id.uuidString) {

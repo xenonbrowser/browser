@@ -264,11 +264,7 @@ struct SettingsView: View {
 
     private func library(_ kind: BrowserSheet) -> some View {
         LibraryList(kind: kind, tab: libraryTab, finish: onShowPage) { url in
-            if let tab = libraryTab {
-                browser.navigate(url.absoluteString, in: tab)
-            } else {
-                browser.newTab(url: url)
-            }
+            browser.openLink(url, in: libraryTab, prefersBundled: true)
             onShowPage()
         }
     }
@@ -540,6 +536,7 @@ private struct PrivacySettings: View {
                 NavigationLink("Unrecorded Sites") {
                     UnrecordedSitesSettings().settingsPage("Unrecorded Sites")
                 }
+                PrivateLockToggle(.history)
                 NavigationLink("Website Data") { WebsiteDataSettings().settingsPage("Website Data") }
                 Button("Clear History and Website Data", role: .destructive) { confirmsClear = true }
                     .disabled(isClearing)
@@ -590,20 +587,34 @@ private struct FilterListSections: View {
 }
 
 struct PrivateLockToggle: View {
+    enum Kind { case privateTabs, unrecordedSites, history }
     @EnvironmentObject private var browser: BrowserStore
     @AppStorage private var locks: Bool
-    private let sites: Bool
+    private let kind: Kind
 
-    init(sites: Bool = false) {
-        self.sites = sites
-        _locks = AppStorage(wrappedValue: false, sites ? BrowserStore.unrecordedSitesLockKey : BrowserStore.privateLockKey)
+    init(_ kind: Kind = .privateTabs) {
+        self.kind = kind
+        let key = switch kind {
+        case .privateTabs: BrowserStore.privateLockKey
+        case .unrecordedSites: BrowserStore.unrecordedSitesLockKey
+        case .history: BrowserStore.historyLockKey
+        }
+        _locks = AppStorage(wrappedValue: false, key)
     }
 
     var body: some View {
-        let title = sites ? "Lock with " : "Lock Private Tabs with "
+        let title = switch kind {
+        case .privateTabs: "Lock Private Tabs with "
+        case .unrecordedSites: "Lock with "
+        case .history: "Lock History with "
+        }
         Toggle(title + PrivateLock.method.name, isOn: Binding { locks } set: { on in
             Task {
-                if sites { await browser.setUnrecordedSitesLock(on) } else { await browser.setPrivateLock(on) }
+                switch kind {
+                case .privateTabs: await browser.setPrivateLock(on)
+                case .unrecordedSites: await browser.setUnrecordedSitesLock(on)
+                case .history: await browser.setHistoryLock(on)
+                }
             }
         })
     }
@@ -615,7 +626,7 @@ private struct UnrecordedSitesSettings: View {
 
     private var candidate: String? {
         guard let result = BrowserAddressResolver(savedLink: true).resolveDetailed(address), result.kind == .direct,
-              let host = result.url.host, !host.isEmpty, !browser.isUnrecorded(result.url) else { return nil }
+              let host = result.url.host, !host.isEmpty, !browser.isManuallyUnrecorded(result.url) else { return nil }
         return host
     }
 
@@ -654,7 +665,14 @@ private struct UnrecordedSitesSettings: View {
                     Text("These sites and their subdomains never appear in History or Recently Closed. Adding a site removes earlier visits, too.")
                 }
                 Section {
-                    PrivateLockToggle(sites: true)
+                    Toggle("Automatically Exclude Adult Sites", isOn: Binding { browser.excludeAdultSites } set: {
+                        browser.setExcludeAdultSites($0)
+                    })
+                } footer: {
+                    Text("Checks website addresses on this device using the bundled OISD list without sending them anywhere.")
+                }
+                Section {
+                    PrivateLockToggle(.unrecordedSites)
                 } footer: {
                     Text("When locked, the list stays hidden until you unlock it each time Xenon comes back to the screen.")
                 }
@@ -672,13 +690,23 @@ private struct PrivateBrowsingSettings: View {
         Form {
             Section { PrivateThemeLink() }
             Section {
+                Toggle("Always Open Private Tabs", isOn: Binding { browser.alwaysOpenPrivateTabs } set: {
+                    browser.setAlwaysOpenPrivateTabs($0)
+                })
+                Toggle("Show Favorites in Private Search", isOn: Binding { browser.showsFavoritesInPrivate } set: {
+                    browser.setShowsFavoritesInPrivate($0)
+                })
+            } footer: {
+                Text("When Always Open Private Tabs is on, links from other apps, widgets, Shortcuts, and bookmarks open in private tabs.")
+            }
+            Section {
                 Toggle("Block Ads and Trackers", isOn: $blocks)
                 Toggle("Dark Pages", isOn: $darkPages)
             }
             Section {
                 PrivateLockToggle()
             } footer: {
-                Text("Private tabs stay hidden until you unlock them, each time Xenon comes back to the screen.")
+                Text("Existing private tabs stay hidden until you unlock them, each time Xenon comes back to the screen. Starting a new private search stays immediate.")
             }
         }
         .onChange(of: blocks) { browser.refreshPrivacy() }

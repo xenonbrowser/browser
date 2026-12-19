@@ -17,6 +17,7 @@ struct XenonApp: App {
 
     init() {
         PublicSuffixList.preload()
+        AdultSiteList.preload()
         FeedbackDiagnosticStore.startCollection()
         if !Self.testing { SupportStore.shared.start() }
     }

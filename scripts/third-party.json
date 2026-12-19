@@ -185,5 +185,10 @@
       "address": "https://secure.fanboy.co.nz/fanboy-annoyance.txt",
       "defaultOn": false
     }
-  ]
+  ],
+  "adultSites": {
+    "id": "oisd-nsfw-small",
+    "name": "OISD NSFW Small",
+    "address": "https://nsfw-small.oisd.nl/domainswild2"
+  }
 }

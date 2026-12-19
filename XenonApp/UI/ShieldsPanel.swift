@@ -54,6 +54,7 @@ struct SiteSettingsPanel: View {
                     }
                     .disabled(browser.preferences.privacy.shieldLevel == .off)
                     if !tab.isPrivate, let host = tab.url?.host, !host.isEmpty {
+                        let autoExcluded = !browser.isManuallyUnrecorded(tab.url) && browser.isAutomaticallyUnrecorded(tab.url)
                         Self.recordingToggle(Binding { browser.isUnrecorded(tab.url) } set: { on in
                             if on {
                                 browser.addUnrecordedSite(host)
@@ -61,6 +62,7 @@ struct SiteSettingsPanel: View {
                                 resumeRecording = host
                             }
                         })
+                        .disabled(autoExcluded)
                         .confirmationDialog("Resume recording this site?", isPresented: Binding {
                             resumeRecording != nil
                         } set: { if !$0 { resumeRecording = nil } }, titleVisibility: .visible,
@@ -103,6 +105,9 @@ struct SiteSettingsPanel: View {
                     Text(tab.displayHost ?? "")
                 } footer: {
                     if tab.isPrivate { Text("Automatic Reader and the pop-up banner choice apply only to this private tab.") }
+                    if !tab.isPrivate, !browser.isManuallyUnrecorded(tab.url), browser.isAutomaticallyUnrecorded(tab.url) {
+                        Text("Excluded automatically by Automatically Exclude Adult Sites in Settings.")
+                    }
                     Text("These settings apply to \(tab.displayHost ?? "this website") only. "
                          + "Default uses the choice Settings makes for all websites, named beside it.")
                 }

@@ -9,6 +9,8 @@ The source for the bundled version is [adblock-rust v0.13.7](https://github.com/
 
 Ad and tracker blocking uses [EasyList and EasyPrivacy](https://easylist.to/) by The EasyList authors, under the GNU General Public License v3 or later, or the Creative Commons Attribution-ShareAlike 3.0 licence or later. [Fanboy’s Annoyance](https://www.fanboy.co.nz/) uses the same license terms. [AdGuard](https://github.com/AdguardTeam/AdguardFilters), [uBlock Origin](https://github.com/uBlockOrigin/uAssets) and [HaGeZi](https://github.com/hagezi/dns-blocklists) provide additional lists under the GNU General Public License v3. The build bundles default lists for offline use. Xenon downloads updates for enabled lists.
 
+Opt-in automatic adult-site exclusion bundles the [OISD](https://oisd.nl/) NSFW Small domain list under the GNU General Public License v3, combined on-device with Xenon’s local additions in `XenonApp/Resources/AdultSiteAdditions.txt`.
+
 The GitHub mark beside the source code link in Settings is from [Octicons](https://github.com/primer/octicons) (MIT) and is a trademark of GitHub, Inc.
 
 Fallback site icons include Git, GitBook and GitKraken glyphs from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0). These marks and the GitLab logo identify their respective sites and belong to their owners.

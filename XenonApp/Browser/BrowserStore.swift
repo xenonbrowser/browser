@@ -60,6 +60,7 @@ final class BrowserStore: ObservableObject {
         var pendingLibraryWrites = Set<String>()
         var clearedHistory = false
         var removedHosts = Set<String>()
+        var purgedAdultSites = false
         var removedDates: [Range<Date>] = []
         var libraryRevision = 0
         let defaults: UserDefaults
@@ -203,6 +204,7 @@ final class BrowserStore: ObservableObject {
             self.handLink = handLink
             self.authenticateOwner = authenticateOwner
             self.defaults = defaults
+            AdultSiteList.preload()
             // The blocker and each tab read the same fallback without overwriting a saved opt-out.
             defaults.register(defaults: [BrowserTab.cookiePopupsKey: BrowserTab.cookiePopupsDefault])
             self.cachesDirectory = cachesDirectory
@@ -325,8 +327,11 @@ final class BrowserStore: ObservableObject {
         func closedTabs(for key: String) -> [ClosedTab] {
             let saved: [ClosedTab] = snapshots.pendingValue(forKey: key)
                 ?? BrowserStore.read(defaults, [ClosedTab].self, key: key) ?? []
-            guard !unrecordedSites.isEmpty else { return saved }
-            let kept = saved.filter { !BrowserStore.matches($0.url?.host, in: unrecordedSites) }
+            let excludeAdult = defaults.bool(forKey: BrowserStore.excludeAdultSitesKey)
+            guard !unrecordedSites.isEmpty || excludeAdult else { return saved }
+            let kept = saved.filter {
+                !BrowserStore.isUnrecorded($0.url?.host, manual: unrecordedSites, excludeAdultSites: excludeAdult)
+            }
             if kept.count != saved.count { snapshots.save(kept, key: key) }
             return kept
         }
@@ -383,7 +388,7 @@ final class BrowserStore: ObservableObject {
             }
         }
 
-        private func invalidateSuggestions() {
+        func invalidateSuggestions() {
             for window in windows.allObjects { window.invalidateSuggestions() }
         }
     }
@@ -521,6 +526,8 @@ final class BrowserStore: ObservableObject {
         }
     }
     @Published private(set) var unrecordedSitesUnlocked = false
+    @Published private(set) var historyUnlocked = false
+    @Published private(set) var unlockedPrivateTabIDs: Set<UUID> = []
     private var lockGeneration = 0
     /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
     private var kagiSession: KagiSession { profile.kagiSession }
@@ -550,8 +557,12 @@ final class BrowserStore: ObservableObject {
     private var authenticateOwner: @MainActor (String) async -> Bool { profile.authenticateOwner }
 
     static let unrecordedSitesLockKey = "xenon.unrecordedSites.lock"
+    static let excludeAdultSitesKey = "xenon.privacy.excludeAdultSites"
+    static let historyLockKey = "xenon.privacy.lockHistory"
     static let privateLockKey = "xenon.private.lock"
     static let privateBlockingKey = "xenon.private.block"
+    static let alwaysOpenPrivateKey = "xenon.private.alwaysOpen"
+    static let showFavoritesInPrivateKey = "xenon.private.showFavorites"
 
     var filterLists: FilterLists { profile.filterLists }
     private var privacyUpdateTask: Task<Void, Never>?
@@ -703,8 +714,12 @@ final class BrowserStore: ObservableObject {
         }
         if !profile.clearedHistory {
             var previous = saved.history
-            if !profile.removedHosts.isEmpty {
-                previous.removeAll { Self.matches($0.url.host, in: profile.removedHosts) }
+            let purgeAdult = excludeAdultSites || profile.purgedAdultSites
+            if purgeAdult { await AdultSiteList.loading.value }
+            if !profile.removedHosts.isEmpty || purgeAdult {
+                previous.removeAll {
+                    Self.isUnrecorded($0.url.host, manual: profile.removedHosts, excludeAdultSites: purgeAdult)
+                }
                 if previous.count != saved.history.count { profile.pendingLibraryWrites.insert(Keys.history) }
             }
             for range in profile.removedDates { previous = previous.compactMap { $0.excluding(range) } }
@@ -724,6 +739,7 @@ final class BrowserStore: ObservableObject {
         profile.refreshSystemLibrary()
         profile.removedDates.removeAll()
         profile.removedHosts.removeAll()
+        profile.purgedAdultSites = false
         for key in profile.pendingLibraryWrites {
             switch key {
             case Keys.bookmarks: persist(bookmarks, key: key)
@@ -800,6 +816,7 @@ final class BrowserStore: ObservableObject {
 
     func finishRestoration() async {
         await readSavedState()
+        await AdultSiteList.loading.value
         await startPageReveal?.value
     }
 
@@ -860,9 +877,13 @@ final class BrowserStore: ObservableObject {
 
     /// Automatic pages, once selected, behave like any other tab but do not announce a user action.
     @discardableResult
-    private func insertTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil) -> BrowserTab {
+    private func insertTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil,
+                           prefersBundled: Bool = false, unlockIfLocked: Bool = false) -> BrowserTab {
         if select, !undoTabs.isEmpty { dismissUndo() }
-        let tab = makeTab(url: url, isPrivate: isPrivate, group: currentGroup)
+        let tab = makeTab(url: url, isPrivate: isPrivate, group: currentGroup, prefersBundled: prefersBundled)
+        if isPrivate, select, privateIsLocked, url == nil || unlockIfLocked {
+            unlockedPrivateTabIDs.insert(tab.id)
+        }
         tabs.append(tab)
         if select {
             selectedTabID = tab.id
@@ -1069,6 +1090,7 @@ final class BrowserStore: ObservableObject {
             if transferring { tab.cancelPanel() } else { tab.endPageInteraction() }
             tab.clearPagePreview()
         }
+        unlockedPrivateTabIDs.subtract(ids)
         tabs = remaining
         if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }
         if selectedTabID != successor?.id { selectedTabID = successor?.id }
@@ -1411,9 +1433,11 @@ final class BrowserStore: ObservableObject {
         if let cached = localResults[tab.id], cached.typed == typed { return cached.work }
         endSuggestions(in: tab)
         let sites = unrecordedSites
+        let excludeAdult = excludeAdultSites
+        let favorites = showsFavorites(in: tab) ? shortcuts : []
         let work = AddressSuggestions.LocalResults.rank(typed, visited: suggestedActivity(in: tab).visits,
-                                                        bookmarks: bookmarks, favorites: shortcuts) {
-            Self.matches($0.host, in: sites)
+                                                        bookmarks: bookmarks, favorites: favorites) {
+            Self.isUnrecorded($0.host, manual: sites, excludeAdultSites: excludeAdult)
         }
         localResults[tab.id] = (typed, work)
         return work
@@ -1494,9 +1518,93 @@ final class BrowserStore: ObservableObject {
     @Published var pendingEntry: URL?
     @Published var libraryDestination: BrowserSheet?
 
+    var alwaysOpenPrivateTabs: Bool {
+        defaults.bool(forKey: Self.alwaysOpenPrivateKey)
+    }
+
+    func setAlwaysOpenPrivateTabs(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Self.alwaysOpenPrivateKey)
+        profile.objectWillChange.send()
+    }
+
+    var showsFavoritesInPrivate: Bool {
+        defaults.object(forKey: Self.showFavoritesInPrivateKey) as? Bool ?? true
+    }
+
+    func showsFavorites(in tab: BrowserTab) -> Bool {
+        !tab.isPrivate || showsFavoritesInPrivate
+    }
+
+    func setShowsFavoritesInPrivate(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Self.showFavoritesInPrivateKey)
+        profile.objectWillChange.send()
+        profile.invalidateSuggestions()
+    }
+
     private func showLibrary(_ destination: BrowserSheet) {
-        if selectedTab == nil || selectedTab?.isPrivate == true { insertTab() }
+        if selectedTab == nil || (!alwaysOpenPrivateTabs && selectedTab?.isPrivate == true) {
+            insertTab(isPrivate: alwaysOpenPrivateTabs)
+        }
         libraryDestination = destination
+    }
+
+    /// Single chokepoint for external links, widgets, Shortcuts, action extensions, and saved library pages.
+    @discardableResult
+    func openLink(_ url: URL, in tab: BrowserTab? = nil, prefersBundled: Bool = false) -> BrowserTab {
+        if alwaysOpenPrivateTabs {
+            if let tab, tab.isPrivate, !isLocked(tab), tabs.contains(where: { $0 === tab }) {
+                tab.wantsAddressFocus = false
+                tab.load(url, prefersBundled: prefersBundled)
+                return tab
+            }
+            if let selected = selectedTab, selected.url == nil, selected.isPrivate, !isLocked(selected) {
+                selected.wantsAddressFocus = false
+                selected.load(url, prefersBundled: prefersBundled)
+                return selected
+            }
+            return insertTab(isPrivate: true, url: url, prefersBundled: prefersBundled, unlockIfLocked: true)
+        }
+        if let tab, tabs.contains(where: { $0 === tab }) {
+            tab.wantsAddressFocus = false
+            tab.load(url, prefersBundled: prefersBundled)
+            return tab
+        }
+        if let selected = selectedTab, selected.url == nil, !selected.isPrivate {
+            selected.wantsAddressFocus = false
+            selected.load(url, prefersBundled: prefersBundled)
+            return selected
+        }
+        return insertTab(url: url, prefersBundled: prefersBundled)
+    }
+
+    func openSavedLink(_ input: String, in tab: BrowserTab? = nil) {
+        if !alwaysOpenPrivateTabs, let tab, tabs.contains(where: { $0 === tab }) {
+            navigate(input, in: tab, savedLink: true)
+            return
+        }
+        if alwaysOpenPrivateTabs, let tab, tab.isPrivate, !isLocked(tab), tabs.contains(where: { $0 === tab }) {
+            navigate(input, in: tab, savedLink: true)
+            return
+        }
+        let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: true)
+        guard let resolved = resolver.resolveDetailed(input) else { return }
+        let target: BrowserTab
+        if alwaysOpenPrivateTabs {
+            if let selected = selectedTab, selected.url == nil, selected.isPrivate, !isLocked(selected) {
+                target = selected
+            } else {
+                target = insertTab(isPrivate: true, unlockIfLocked: true)
+            }
+        } else {
+            target = insertTab()
+        }
+        target.wantsAddressFocus = false
+        var searchQuery: String?
+        if case .search(let query, _) = resolved.kind {
+            searchQuery = query
+            rememberSearch(query, in: target)
+        }
+        target.load(resolved.url, prefersBundled: true, addressInput: input, searchQuery: searchQuery)
     }
 
     private func openSaved(_ url: URL) {
@@ -1552,7 +1660,7 @@ final class BrowserStore: ObservableObject {
             switch url.host {
             case "new", "private", "search":
                 guard url.path.isEmpty else { return }
-                let tab = insertTab(isPrivate: url.host == "private")
+                let tab = insertTab(isPrivate: url.host == "private" || alwaysOpenPrivateTabs)
                 tab.wantsAddressFocus = url.host == "search"
             case "bookmarks", "favorites", "reading-list":
                 let destination: BrowserSheet = url.host == "reading-list" ? .reading : url.host == "bookmarks" ? .bookmarks : .favorites
@@ -1576,12 +1684,7 @@ final class BrowserStore: ObservableObject {
         }
         guard BrowserEntry.web(url) else { return }
         leftAt = nil
-        if let tab = selectedTab, tab.url == nil, !tab.isPrivate {
-            tab.wantsAddressFocus = false
-            tab.load(url)
-        } else {
-            insertTab(url: url)
-        }
+        openLink(url)
     }
 
     func site(for url: URL?) -> SiteSettings {
@@ -1712,10 +1815,16 @@ final class BrowserStore: ObservableObject {
     }
 
     /// Whether `tab` is a private tab whose page and title stay out of sight until the owner is confirmed.
-    func isLocked(_ tab: BrowserTab) -> Bool { tab.isPrivate && privateIsLocked }
+    /// Newly created private search tabs stay unlocked until backgrounding while existing private tabs stay locked.
+    func isLocked(_ tab: BrowserTab) -> Bool {
+        tab.isPrivate && privateIsLocked && !unlockedPrivateTabIDs.contains(tab.id)
+    }
 
     func unlockPrivate() async {
-        if await confirmOwner("Show your private tabs") { privateUnlocked = true }
+        if await confirmOwner("Show your private tabs") {
+            privateUnlocked = true
+            unlockedPrivateTabIDs.removeAll()
+        }
     }
 
     func noteBackgrounding() {
@@ -1756,11 +1865,13 @@ final class BrowserStore: ObservableObject {
     private func relock() {
         lockGeneration += 1
         unrecordedSitesUnlocked = false
+        historyUnlocked = false
         relockPrivate()
     }
 
     private func relockPrivate() {
         privateUnlocked = false
+        unlockedPrivateTabIDs.removeAll()
         if privateIsLocked {
             for tab in tabs where tab.isPrivate {
                 tab.endPageInteraction()
@@ -1771,13 +1882,32 @@ final class BrowserStore: ObservableObject {
 
     func setPrivateLock(_ enabled: Bool) async {
         await setLock(enabled, key: Self.privateLockKey, reason: "Turn off the private browsing lock") { window in
-            if window === self { window.privateUnlocked = true } else { window.relockPrivate() }
+            if window === self {
+                window.privateUnlocked = true
+                window.unlockedPrivateTabIDs.removeAll()
+            } else {
+                window.relockPrivate()
+            }
         }
     }
 
     func setUnrecordedSitesLock(_ enabled: Bool) async {
         await setLock(enabled, key: Self.unrecordedSitesLockKey, reason: "Turn off the Unrecorded Sites lock") { window in
             window.unrecordedSitesUnlocked = window === self
+        }
+    }
+
+    var historyLocked: Bool {
+        !historyUnlocked && defaults.bool(forKey: Self.historyLockKey)
+    }
+
+    func unlockHistory() async {
+        if await confirmOwner("Show your browsing history") { historyUnlocked = true }
+    }
+
+    func setHistoryLock(_ enabled: Bool) async {
+        await setLock(enabled, key: Self.historyLockKey, reason: "Turn off the History lock") { window in
+            window.historyUnlocked = window === self
         }
     }
 
@@ -1807,8 +1937,39 @@ final class BrowserStore: ObservableObject {
 
     var unrecordedSites: Set<String> { profile.unrecordedSites }
 
+    var excludeAdultSites: Bool {
+        defaults.bool(forKey: Self.excludeAdultSitesKey)
+    }
+
+    func setExcludeAdultSites(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Self.excludeAdultSitesKey)
+        profile.objectWillChange.send()
+        profile.invalidateSuggestions()
+        guard enabled else { return }
+        if profile.hydrateLibrary != nil { profile.purgedAdultSites = true }
+        let before = history.count
+        history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
+        if history.count != before {
+            persist(history, key: Keys.history)
+            for window in profile.windows.allObjects { window.invalidateUndo(for: Keys.history) }
+        }
+        profile.purgeClosedTabs()
+    }
+
     func isUnrecorded(_ url: URL?) -> Bool {
+        Self.isUnrecorded(url?.host, manual: unrecordedSites, excludeAdultSites: excludeAdultSites)
+    }
+
+    func isManuallyUnrecorded(_ url: URL?) -> Bool {
         Self.matches(url?.host, in: unrecordedSites)
+    }
+
+    func isAutomaticallyUnrecorded(_ url: URL?) -> Bool {
+        excludeAdultSites && AdultSiteList.matchesBundled(url?.host)
+    }
+
+    nonisolated static func isUnrecorded(_ host: String?, manual: Set<String>, excludeAdultSites: Bool) -> Bool {
+        matches(host, in: manual) || (excludeAdultSites && AdultSiteList.matchesBundled(host))
     }
 
     func addUnrecordedSite(_ host: String) {
@@ -2133,6 +2294,7 @@ final class BrowserStore: ObservableObject {
         tab.onOpenWindow = { [weak self, weak tab] configuration, url, prompt in
             guard let self, let tab, tabs.contains(where: { $0 === tab }) else { return nil }
             let child = makeTab(isPrivate: tab.isPrivate, group: tab.group)
+            if tab.isPrivate, !isLocked(tab), privateIsLocked { unlockedPrivateTabIDs.insert(child.id) }
             let view = child.openWindow(configuration, from: tab.id, url: url, prompt: prompt)
             tabs.append(child)
             if splitTabID == tab.id { splitTabID = child.id }

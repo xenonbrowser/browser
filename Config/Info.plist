@@ -157,7 +157,7 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Xenon uses Face ID to unlock your private tabs when you turn on the lock.</string>
+	<string>Xenon uses Face ID to unlock your private tabs, history, and unrecorded sites when you turn on a lock.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>XenonBrowserEntitlements</key>

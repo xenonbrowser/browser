@@ -106,10 +106,48 @@ bundle_filters() {
         valid_list "$file" || { echo "error: Invalid bundled $name" >&2; exit 1; }
     done
 }
+valid_domain_list() {
+    [ -s "$1" ] && LC_ALL=C awk '
+        /^[[:space:]]*($|#)/ { next }
+        /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/ { domains++; next }
+        /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$/ { next }
+        { bad = 1; exit }
+        END { exit (bad || domains == 0) }
+    ' "$1"
+}
+
+bundle_adult_sites() {
+    id=$(manifest adultSites.id 2>/dev/null) || return 0
+    name=$(manifest adultSites.name)
+    address=$(manifest adultSites.address)
+    cache=.build/AdultSites
+    file="$2/AdultSites.txt"
+    if [ "$1" = --copy ]; then
+        mkdir -p "$cache"
+        candidate=$(mktemp "${TEMP_DIR:-$cache}/$id.XXXXXX")
+        if curl -q -fsSL --proto '=https' --max-time 30 -o "$candidate" "$address" &&
+            valid_domain_list "$candidate"; then
+            mv "$candidate" "$cache/$id.txt"
+        else
+            rm -f "$candidate"
+            if ! valid_domain_list "$cache/$id.txt"; then
+                echo "error: $name has no valid download or cached copy" >&2
+                exit 1
+            fi
+            echo "warning: Using cached $name" >&2
+        fi
+        cp "$cache/$id.txt" "$file"
+    fi
+    valid_domain_list "$file" || { echo "error: Invalid bundled $name" >&2; exit 1; }
+}
 bundle_filters "$@"
+bundle_adult_sites "$@"
 if [ "$1" = --copy ]; then exit 0; fi
 
 cmp LICENSE "$2/LICENSE"
+if [ -f XenonApp/Resources/AdultSiteAdditions.txt ]; then
+    cmp XenonApp/Resources/AdultSiteAdditions.txt "$2/AdultSiteAdditions.txt"
+fi
 # Settings reads the list as committed, and every component on it has the licence text it names.
 cmp XenonApp/Resources/Acknowledgements.json "$2/Acknowledgements.json"
 index=0

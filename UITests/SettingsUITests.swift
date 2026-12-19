@@ -47,12 +47,32 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["Add website"].tap()
         let host = app.staticTexts["www.example.org"]
         XCTAssertTrue(host.appears())
+        let adultToggle = app.switches["Automatically Exclude Adult Sites"].firstMatch
+        XCTAssertTrue(adultToggle.appears())
+        XCTAssertEqual(adultToggle.value as? String, "0")
         captureHighlight("Unrecorded Sites")
         host.dragPageLeft()
         // A narrow row commits the full swipe. Wider rows expose the action.
         let delete = app.buttons["Delete"].firstMatch
         if delete.exists { delete.tap() }
         XCTAssertTrue(host.waitForNonExistence(timeout: uiTimeout))
+    }
+
+    func testPrivateBrowsingControlsDefaultToCurrentBehavior() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsPage("Private Browsing")
+        let alwaysPrivate = app.switches["Always Open Private Tabs"].firstMatch
+        let showFavorites = app.switches["Show Favorites in Private Search"].firstMatch
+        XCTAssertTrue(alwaysPrivate.appears())
+        XCTAssertEqual(alwaysPrivate.value as? String, "0")
+        XCTAssertTrue(showFavorites.appears())
+        XCTAssertEqual(showFavorites.value as? String, "1")
+        captureHighlight("Private Browsing settings")
+        alwaysPrivate.setSwitch(on: true)
+        showFavorites.setSwitch(on: false)
+        XCTAssertEqual(alwaysPrivate.value as? String, "1")
+        XCTAssertEqual(showFavorites.value as? String, "0")
     }
 
     func testContextualButtonsKeepChoicesForEachContext() {
