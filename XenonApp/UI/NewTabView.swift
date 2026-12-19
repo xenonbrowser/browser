@@ -194,6 +194,12 @@ struct NewTabView: View {
                 .padding(.horizontal, Self.margin)
                 .frame(maxWidth: Self.column)
                 .frame(maxWidth: .infinity)
+                // Use the header's own bounds. Its decorative sky extends behind the first row.
+                .background {
+                    if glow, ready, !isPreview, tab.url == nil {
+                        SleighRide(isPrivate: tab.isPrivate)
+                    }
+                }
                 .background(alignment: .top) {
                     if glow {
                         backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter)
@@ -247,11 +253,6 @@ struct NewTabView: View {
                 Group {
                     if ready {
                         backgroundTheme.startCanvas(sparse: sparse)
-                            .overlay {
-                                if !isPreview, tab.url == nil {
-                                    SleighRide(isPrivate: tab.isPrivate)
-                                }
-                            }
                             .overlay { airborneSnow }
                     } else { backgroundTheme.canvas }
                 }
@@ -737,10 +738,10 @@ struct SleighRide: View {
     static func scene(isPrivate: Bool, time: Double) -> some View {
         Canvas { context, size in
             let length: CGFloat = isPrivate ? 282 : 420
-            let scale = min(0.83, size.width * 0.58 / length, size.height / 540)
+            let scale = min(0.32, size.width * 0.32 / length, size.height / 420)
             let t = time / 9
             let x = -length * scale + (size.width + scale * length) * t
-            let y = size.height * 0.46 - scale * (65 + 30 * sin(t * .pi))
+            let y = size.height * 0.56 - scale * (70 + 26 * sin(t * .pi))
             let beat = time * 2 * Double.pi / (isPrivate ? 0.78 : 1.08)
             if isPrivate {
                 context.translateBy(x: size.width, y: 0)

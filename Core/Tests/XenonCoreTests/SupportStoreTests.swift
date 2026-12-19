@@ -204,6 +204,39 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertLessThan(remaining, positions.count)
     }
 
+    func testPackedMiddleHoldsTogetherAndStopsWhenThePhoneLevels() throws {
+        // The middle of a Recently Closed row is a long way from either curved end.
+        let row = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 20, y: 200, width: 280, height: 80), radius: 20)
+        var snow = Snowpack()
+        for x in stride(from: 153.0, through: 157.0, by: 2) {
+            for _ in 0..<3 { snow.drop(.init(x: x, y: 192)) }
+        }
+        func move(_ x: Double, frames: Int) {
+            for _ in 0..<frames {
+                snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: CGVector(dx: x, dy: 0.85))
+            }
+        }
+        move(0, frames: 10)
+        let start = try XCTUnwrap(snow.flakes.first).x
+        move(0.82, frames: 10)
+        let center = try XCTUnwrap(snow.flakes.first)
+        XCTAssertGreaterThan(center.x, start + 3)
+        XCTAssertTrue(snow.snowline(on: [row]).contains(CGPoint(x: center.x, y: 199)))
+        move(0, frames: 12)
+        let rest = snow.flakes.map(\.x)
+        move(0, frames: 12)
+        XCTAssertEqual(snow.flakes.map(\.x), rest)
+    }
+
+    func testNewSnowCompactsInsteadOfDrainingAcrossALevelShelf() {
+        let row = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 10, y: 200, width: 300, height: 80), radius: 18)
+        var snow = Snowpack()
+        for _ in 0..<24 { snow.drop(.init(x: 160, y: 190)) }
+        for _ in 0..<30 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: gravity) }
+        XCTAssertFalse(snow.flakes.isEmpty)
+        XCTAssertTrue(snow.flakes.allSatisfy { $0.support == row.id && !$0.loose && abs($0.x - 160) < 5 })
+    }
+
     func testSustainedTiltSlidesSnowOffWithoutAShake() {
         let tile = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 60, height: 60), radius: 14)
         var snow = Snowpack()

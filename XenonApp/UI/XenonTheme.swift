@@ -319,11 +319,15 @@ struct XenonTheme {
 @MainActor final class SnowMotion {
     private var acceleration: CGVector?
     private var kick = Date.distantPast
+    private var jolt = Date.distantPast
     fileprivate var ledges: [UUID: [UUID: Snowpack.Ledge]] = [:]
     fileprivate let skies = NSHashTable<SnowSky.Layer>.weakObjects()
 
     func nudge() { kick = .now }
-    func resetMotion() { acceleration = nil }
+    func resetMotion() {
+        acceleration = nil
+        jolt = .distantPast
+    }
 
     func force(at date: Date, orientation: UIInterfaceOrientation) -> CGVector {
         var projected = CGVector(dx: 0, dy: 1)
@@ -338,6 +342,7 @@ struct XenonTheme {
         }
         // Tapping the mark gives the same particles a short impulse, including in the simulator.
         if date.timeIntervalSince(kick) < 0.1 { projected.dy -= 3.6 }
+        else if date.timeIntervalSince(jolt) < 0.09 { projected.dy = min(projected.dy, -1.8) }
         return projected
     }
 
@@ -351,11 +356,15 @@ struct XenonTheme {
             try await Task.sleep(for: .milliseconds(33))
             guard let sample = manager.deviceMotion else { continue }
             let g = sample.gravity, a = sample.userAcceleration
-            await update(CGVector(dx: g.x - a.x, dy: a.y - g.y))
+            // Gravity can load the ledge, but only actual acceleration can knock a patch into the air.
+            let impact = a.x * a.x + a.y * a.y + a.z * a.z
+            await update(CGVector(dx: g.x - a.x, dy: a.y - g.y), impact: impact)
         }
     }
 
-    private func update(_ vector: CGVector) {
+    private func update(_ vector: CGVector, impact: Double) {
+        guard !Task.isCancelled else { return }
+        if impact > 0.85 * 0.85 { jolt = .now }
         let prior = acceleration ?? vector
         // Filter hand tremor without losing the direction of a deliberate movement.
         acceleration = CGVector(dx: prior.dx + (vector.dx - prior.dx) * 0.34,
@@ -456,6 +465,33 @@ struct Snowpack {
         var stress: Double = 0
     }
 
+    /// Dry friction arrests a slide. Reversing a tilt has to break the resting snow loose again.
+    /// Neighbors share a fracture threshold, but no part of a long ledge is permanently pinned.
+    private static func shift(_ flake: inout Flake, slope: Double, patch: Double,
+                              dragging: Bool, dt: Double) -> Bool {
+        let load = abs(slope) - 0.4
+        if !flake.loose {
+            flake.stress = max(0, flake.stress + dt * (load > 0 ? load : -0.5))
+            let fracture = 0.025 + 0.046 * (1 + cos(patch * 1.7))
+            guard dragging || flake.stress >= fracture else { return false }
+            let direction = slope < 0 ? -1.0 : 1.0
+            flake.vx = direction * (dragging ? 175 : min(175, 72 + 65 * abs(slope) + 18 * sin(patch * 2.3)))
+            flake.loose = true
+            return true
+        }
+        let direction = flake.vx < 0 ? -1.0 : 1.0
+        let drive = slope * direction
+        let speed = abs(flake.vx) + (drive >= 0.36 ? 290 * (drive - 0.5) : -620) * dt
+        if speed < 16 {
+            flake.stress = 0
+            flake.loose = false
+            flake.vx = 0
+        } else {
+            flake.vx = direction * min(175, speed)
+        }
+        return false
+    }
+
     private(set) var flakes: [Flake] = []
     private var previous: [UUID: CGRect] = [:]
     private(set) var shed = false
@@ -489,46 +525,35 @@ struct Snowpack {
         // Tilt loads the snow on a ledge. It should barely disturb the air.
         let down = force.dy
         let crosswind = min(1, max(-1, force.dx))
+        var retained = 0
         for i in flakes.indices {
             var f = flakes[i]
-            defer { flakes[i] = f }
+            var merged = false
+            defer {
+                if !merged {
+                    flakes[retained] = f
+                    retained += 1
+                }
+            }
             if let id = f.support, let index = indices[id], let old = previous[id] {
                 let edge = ledges[index]
                 let dx = edge.frame.midX - old.midX, dy = edge.frame.minY - old.minY
                 // A scrolling row carries its deposits. Only a handle drag imparts inertia.
                 let speed = edge.draggable ? hypot(dx, dy) / dt : 0
                 f.x += dx * max(0, 1 - speed / 220)
+                let patch = floor((f.x - edge.frame.minX) / 14)
                 if let contact = edge.surface(at: f.x), down > -0.32 {
-                    let column = Int((f.x - edge.frame.minX) / Self.spacing)
-                    let depth = heights[index][column]
-                    // Adjacent grains pack together. Exposed ridges and the steep shoulders go first.
-                    let patch = Double(column / 7)
-                    let cohesion = 0.49 + 0.09 * cos(patch * 1.7) - 0.045 * Double(depth)
-                    let slope = force.dx + contact.slope * 0.32
-                    let load = abs(slope) - cohesion
-                    f.stress = max(0, f.stress + dt * (load > 0 ? load : -0.3))
-                    if !f.loose, speed < 220, f.stress < 0.026, depth < 3, abs(contact.slope) < 0.94 {
-                        f.y = landingY(contact.y, depth: depth)
-                        heights[index][column] += 1
-                        continue
+                    let slope = force.dx + contact.slope * 0.36
+                    if Self.shift(&f, slope: slope, patch: patch, dragging: speed >= 220, dt: dt) {
+                        shed = true
                     }
-                    if !f.loose {
-                        if speed >= 220 || f.stress >= 0.026 { shed = true }
-                        let direction = f.x >= edge.frame.midX ? 1.0 : -1.0
-                        f.vx = abs(slope) > 0.15 ? slope * 145 : direction * 35
-                        f.loose = true
-                    }
-                    // Broken snow slides on top of the pile until it actually clears the lip.
-                    f.vx = min(155, max(-155, f.vx + (slope * 280 - f.vx * 1.4) * dt))
                     f.x += f.vx * dt
                     if let next = edge.surface(at: f.x) {
                         let bin = Int((f.x - edge.frame.minX) / Self.spacing)
-                        f.y = landingY(next.y, depth: heights[index][bin])
-                        if abs(f.vx) < 18, heights[index][bin] < 3 {
-                            f.stress = 0
-                            f.loose = false
-                            heights[index][bin] += 1
-                        }
+                        let depth = heights[index][bin]
+                        // Moving patches keep their visible mass until the last grain leaves the ledge.
+                        f.y = landingY(next.y, depth: min(2, depth))
+                        heights[index][bin] = min(3, depth + 1)
                         continue
                     }
                     f.vy = 0
@@ -538,7 +563,11 @@ struct Snowpack {
                         f.vx += max(-120, min(120, dx / dt * 0.22))
                         f.vy = min(0, max(-145, dy / dt * 0.35))
                     }
-                    f.vy += min(0, down * (35 + 15 * f.depth))
+                    if down < -0.32 {
+                        // Break a ridge into chunks instead of lifting the whole line in parallel.
+                        f.vx += 64 * crosswind + 48 * sin(patch * 2.3)
+                        f.vy += max(-210, down * (46 + 13 * cos(patch * 1.7)))
+                    }
                     shed = true
                     f.loose = true
                 }
@@ -570,17 +599,34 @@ struct Snowpack {
             }
             if let hit {
                 f.y = hit.y
+                var bin = hit.column
+                let edge = ledges[hit.index]
+                if heights[hit.index][bin] >= 3 {
+                    // A full column compacts into its immediate neighbors. Excess snowfall merges
+                    // into the packed surface without supplying horizontal momentum.
+                    guard let neighbor = [bin - 1, bin + 1].first(where: {
+                        heights[hit.index].indices.contains($0) && heights[hit.index][$0] < 3
+                    }) else {
+                        merged = true
+                        continue
+                    }
+                    bin = neighbor
+                    f.x = min(edge.frame.maxX, edge.frame.minX + (CGFloat(bin) + 0.5) * Self.spacing)
+                    if let next = edge.surface(at: f.x) {
+                        f.y = landingY(next.y, depth: heights[hit.index][bin])
+                    }
+                }
                 f.vx = 0
                 f.vy = 0
                 f.stress = 0
                 f.loose = false
-                f.support = ledges[hit.index].id
-                let depth = heights[hit.index][hit.column]
-                heights[hit.index][hit.column] = min(3, depth + 1)
+                f.support = edge.id
+                heights[hit.index][bin] += 1
             } else {
                 for edge in ledges { edge.deflect(&f) }
             }
         }
+        flakes.removeLast(flakes.count - retained)
         flakes.removeAll { $0.y > size.height + 8 || $0.y < -120 || $0.x < -8 || $0.x > size.width + 8 }
         previous = indices.mapValues { ledges[$0].frame }
         deposits = heights
@@ -860,7 +906,7 @@ private struct SnowField: UIViewRepresentable {
             let flying = CGMutablePath()
             var settledCount = 0
             for f in pack.flakes where !backgrounds.isEmpty {
-                if f.support != nil && !f.loose { settledCount += 1 }
+                if f.support != nil { settledCount += 1 }
                 else { flying.addRect(Snowpack.speck(x: f.x, y: f.y, depth: f.depth, scale: scale)) }
             }
             if collects, exposed, backgrounds.contains(where: \.resting) {
