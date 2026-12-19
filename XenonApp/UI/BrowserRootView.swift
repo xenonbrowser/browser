@@ -303,11 +303,6 @@ struct BrowserRootView: View {
             }
             // Both the live start page and its preview reserve the same space for the toolbar.
             .environment(\.pageControls, pageControls)
-            // The controls themselves mask the flakes. In particular the address bar must never
-            // draw its snow across a foreground toolbar editor.
-            .winterWeather(panes: snowRegions(primaryFrame, companion: layout.companion),
-                           orientation: snowOrientation,
-                           exposed: !showsSettings && sheet == nil && feedbackPresentation == nil && !browser.showsWalkthrough)
             // The controls stand over the tab overview, so they fade while a page shrinks into its card under
             // them and come back while it grows, and nothing is covered or uncovered in a single frame.
             .overlay {
@@ -332,6 +327,11 @@ struct BrowserRootView: View {
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
             }
+            // Airborne flakes remain in the page artwork. The frost and resting snow need to
+            // meet the glass on this side of the controls and continue to the edge of the window.
+            .winterWeather(panes: snowRegions(primaryFrame, companion: layout.companion, in: proxy),
+                           orientation: snowOrientation,
+                           exposed: !showsSettings && sheet == nil && feedbackPresentation == nil && !browser.showsWalkthrough)
             .coordinateSpace(name: "winter")
             // The overview that came up for want of a tab leaves like one that was asked for.
             .onChange(of: browser.selectedTabID == nil) { _, none in
@@ -401,11 +401,23 @@ struct BrowserRootView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private func snowRegions(_ primary: CGRect, companion: CGRect?) -> [UUID: CGRect] {
+    private func pageBleed(_ page: CGRect, in proxy: GeometryProxy) -> EdgeInsets {
+        let side = page.width == proxy.size.width ? min(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing) : 0
+        return EdgeInsets(top: page.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: side,
+                               bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: side)
+    }
+
+    private func snowRegions(_ primary: CGRect, companion: CGRect?, in proxy: GeometryProxy) -> [UUID: CGRect] {
         guard regularTheme.collection == .christmas, !showsTabOverview, !editingToolbar else { return [:] }
+        func extended(_ frame: CGRect) -> CGRect {
+            let bleed = pageBleed(frame, in: proxy)
+            return CGRect(x: frame.minX - bleed.leading, y: frame.minY - bleed.top,
+                          width: frame.width + bleed.leading + bleed.trailing,
+                          height: frame.height + bleed.top + bleed.bottom)
+        }
         var regions: [UUID: CGRect] = [:]
-        if let tab = browser.selectedTab, !tab.isPrivate { regions[tab.id] = primary }
-        if let tab = browser.splitTab, !tab.isPrivate, let companion { regions[tab.id] = companion }
+        if let tab = browser.selectedTab, !tab.isPrivate { regions[tab.id] = extended(primary) }
+        if let tab = browser.splitTab, !tab.isPrivate, let companion { regions[tab.id] = extended(companion) }
         return regions
     }
 
@@ -539,9 +551,7 @@ struct BrowserRootView: View {
     private func pane(_ tab: BrowserTab, page: CGRect, chrome: CGRect, pinnedRight: Bool?, supportsSplit: Bool,
                       controls: Bool, in proxy: GeometryProxy) -> some View {
         let (atTop, lane, room) = address(over: chrome, in: proxy)
-        let side = page.width == proxy.size.width ? min(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing) : 0
-        let bleed = EdgeInsets(top: page.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: side,
-                               bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: side)
+        let bleed = pageBleed(page, in: proxy)
         let showOverview = {
             // The overview stands over the browser, so a field left in focus would keep its keyboard up over it.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)

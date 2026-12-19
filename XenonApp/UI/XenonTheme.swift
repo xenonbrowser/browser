@@ -732,6 +732,8 @@ private struct SnowField: UIViewRepresentable {
         private var pack = Snowpack()
         private var frost = Snowpack.Frost()
         private var crystals: [CALayer] = []
+        private let ice = CALayer()
+        private let statusFade = CAGradientLayer()
         private let mist = CAGradientLayer()
         private var preparation: Task<Void, Never>?
         private var lastCoverage = 0.0
@@ -758,6 +760,9 @@ private struct SnowField: UIViewRepresentable {
                     UIImage(named: "ChristmasFrost")?.preparingForDisplay()?.cgImage
                 }.value
                 guard !Task.isCancelled, let self, let image else { return }
+                statusFade.colors = [UIColor.black.withAlphaComponent(0.38).cgColor, UIColor.black.cgColor]
+                ice.mask = statusFade
+                layer.addSublayer(ice)
                 mist.type = .radial
                 mist.startPoint = CGPoint(x: 0.5, y: 0.5)
                 mist.endPoint = CGPoint(x: 1, y: 1)
@@ -765,7 +770,7 @@ private struct SnowField: UIViewRepresentable {
                                UIColor.systemCyan.withAlphaComponent(0.12).cgColor,
                                UIColor.white.withAlphaComponent(0.40).cgColor]
                 mist.opacity = 0
-                layer.addSublayer(mist)
+                ice.addSublayer(mist)
                 for index in 0..<4 {
                     let fern = CALayer()
                     fern.contents = image
@@ -779,7 +784,7 @@ private struct SnowField: UIViewRepresentable {
                     reveal.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
                     reveal.locations = [0, 0.52, 1]
                     fern.mask = reveal
-                    layer.addSublayer(fern)
+                    ice.addSublayer(fern)
                     crystals.append(fern)
                 }
             }
@@ -791,6 +796,11 @@ private struct SnowField: UIViewRepresentable {
             if value > 0 { prepareFrost() }
             guard !crystals.isEmpty else { return }
             lastCoverage = value
+            ice.frame = bounds
+            statusFade.frame = bounds
+            let band = max(0, -pane.minY)
+            statusFade.locations = [NSNumber(value: band / max(1, bounds.height)),
+                                    NSNumber(value: min(1, (band + 72) / max(1, bounds.height)))]
             mist.frame = bounds
             mist.opacity = Float(value)
             let dimension = min(bounds.width, bounds.height)
@@ -801,7 +811,7 @@ private struct SnowField: UIViewRepresentable {
                 fern.mask?.frame = fern.bounds
                 let reach = 0.04 + value
                 (fern.mask as? CAGradientLayer)?.endPoint = CGPoint(x: reach, y: reach)
-                fern.opacity = Float(min(0.83, value * 2))
+                fern.opacity = Float(min(0.70, value * 1.7))
             }
         }
 
@@ -844,9 +854,7 @@ private struct SnowField: UIViewRepresentable {
                 let local = edge.frame.offsetBy(dx: -pane.minX, dy: -pane.minY)
                 return .init(id: edge.id, frame: local, radius: edge.radius, draggable: edge.draggable)
             } ?? []
-            // The status area belongs to a top pane. Scrolling the header must not move the source.
-            let top = pane.minY == 0 ? -(window?.safeAreaInsets.top ?? 0) : 0
-            pack.precipitate(width: bounds.width, top: top, amount: amount, seconds: dt)
+            pack.precipitate(width: bounds.width, top: 0, amount: amount, seconds: dt)
             let force = motion.force(at: .now, orientation: orientation)
             pack.step(seconds: dt, size: bounds.size, ledges: collects ? ledges : [], force: force)
             let flying = CGMutablePath()
