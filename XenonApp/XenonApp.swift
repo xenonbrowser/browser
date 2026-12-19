@@ -182,12 +182,14 @@ private struct BrowserSceneRoot: View {
     @AppStorage(Snowfall.Amount.settlesKey) private var settles = true
     @AppStorage(Snowfall.Amount.movementKey) private var movement = true
     @State private var snow = SnowMotion()
-    @State private var date = Date.now
+    @State private var date = XenonTheme.Collection.appearanceDate
     @State private var previousAppearance: UIView?
 
     var body: some View {
         if let browser = scene.browser {
-            let holiday = XenonTheme.Collection.holiday(at: date, automatic: automaticHolidays, christmas: christmas)
+            let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
+            let holiday = XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek,
+                                                        automatic: automaticHolidays, christmas: christmas)
             let regular = holiday ?? theme.available
             let snowing = regular == .christmas && phase == .active && motion != nil && amount != .off
             let followsDevice = snowing && movement
@@ -195,6 +197,7 @@ private struct BrowserSceneRoot: View {
                 .environmentObject(browser)
                 .focusedSceneObject(browser)
                 .browserPalette(regular.palette)
+                .environment(\.christmasWeek, christmasWeek)
                 .environment(\.regularCollection, regular)
                 .environment(\.snowpack, snowing ? snow : nil)
                 .environment(\.snowAmount, amount)
@@ -207,10 +210,10 @@ private struct BrowserSceneRoot: View {
                 .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: theme, selection: privateTheme))
                 .onChange(of: [regular, privateTheme, background]) { blendAppearance() }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                    date = .now
+                    date = XenonTheme.Collection.appearanceDate
                 }
                 .onChange(of: phase, initial: true) {
-                    if phase == .active { date = .now } else { endBlend() }
+                    if phase == .active { date = XenonTheme.Collection.appearanceDate } else { endBlend() }
                 }
                 .onReceive(browser.$selectedTabID.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
                     .dropFirst()) { _ in endBlend() }

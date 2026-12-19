@@ -44,7 +44,8 @@ final class SupportStoreTests: XCTestCase {
         let start = try Date("2026-12-18T15:00:00Z", strategy: .iso8601)
         let end = try Date("2026-12-25T15:00:00Z", strategy: .iso8601)
         func holiday(_ date: Date, automatic: Bool = true, christmas: Bool = true) -> XenonTheme.Collection? {
-            XenonTheme.Collection.holiday(at: date, in: zone, automatic: automatic, christmas: christmas)
+            let inSeason = XenonTheme.Collection.isChristmasWeek(date, in: zone)
+            return XenonTheme.Collection.holiday(duringChristmasWeek: inSeason, automatic: automatic, christmas: christmas)
         }
         XCTAssertNil(holiday(start - 1))
         XCTAssertEqual(holiday(start), .christmas)
@@ -100,8 +101,11 @@ final class SupportStoreTests: XCTestCase {
         let pile = snow.flakes.filter { $0.support == rail.id }
         guard pile.count == 3 else { return XCTFail("Expected three landings, got \(pile.count)") }
         XCTAssertLessThan(pile[1].y, pile[0].y)
-        // Halfway to the side, a 24 pt semicircle drops just over three points below its crown.
-        XCTAssertEqual(pile[2].y - pile[0].y, 3.22, accuracy: 0.1)
+        // The two bottom grains drift before landing. Their lower edges must touch the 24 pt arc.
+        for flake in [pile[0], pile[2]] {
+            let distance = hypot(flake.x - rail.frame.midX, flake.y + 1 / snow.scale - 124)
+            XCTAssertEqual(distance, 24, accuracy: 0.01)
+        }
         XCTAssertTrue(snow.flakes.contains { $0.support == nil && $0.y > rail.frame.minY })
     }
 

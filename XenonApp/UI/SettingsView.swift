@@ -12,6 +12,7 @@ struct SettingsView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
+    @Environment(\.christmasWeek) private var christmasWeek
     @Environment(\.regularCollection) private var regular
     @AppStorage(XenonTheme.Collection.themeKey) private var collection = XenonTheme.Collection.standard
     @Environment(\.browserTheme) private var theme
@@ -164,7 +165,8 @@ struct SettingsView: View {
 
     /// The controls a search names, each a way to the page that holds it.
     @ViewBuilder private var results: some View {
-        let matches = SettingsPage.search(query, hasHighlights: !browser.profile.replayHighlights.isEmpty)
+        let matches = SettingsPage.search(query, hasHighlights: !browser.profile.replayHighlights.isEmpty,
+                                          christmasWeek: christmasWeek)
         if matches.isEmpty && !showsDefaultBrowser {
             ContentUnavailableView {
                 EmptyScene(symbol: "magnifyingglass")
@@ -1384,6 +1386,7 @@ private struct ThemeSettings: View {
     @AppStorage(Snowfall.Amount.movementKey) private var movement = true
     @AppStorage(SleighRide.key) private var sleigh = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.christmasWeek) private var christmasWeek
     @Environment(\.regularCollection) private var regular
     @Binding var selection: XenonTheme.Collection?
     var matching: XenonTheme?
@@ -1414,7 +1417,7 @@ private struct ThemeSettings: View {
                 Picker("Snowfall", selection: $snowfall) {
                     ForEach(Snowfall.Amount.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
-                .pickerStyle(.inline)
+                .pickerStyle(.segmented)
                 .labelsHidden()
             }
             Section {
@@ -1435,47 +1438,51 @@ private struct ThemeSettings: View {
         .settingsPage("Snowfall")
     }
 
+    private func holidayOptions(_ palette: XenonTheme) -> some View {
+        VStack(spacing: 10) {
+            Toggle("Automatic Holiday Themes", isOn: $automaticHolidays)
+                .frame(minHeight: 44)
+            Divider()
+            Toggle(isOn: $christmas) {
+                HStack {
+                    XenonTheme.christmas.swatch
+                    VStack(alignment: .leading) {
+                        Text("Christmas")
+                        Text("December 19–25").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("Christmas")
+            .disabled(!automaticHolidays)
+            Divider()
+            NavigationLink {
+                snowSettings
+            } label: {
+                HStack {
+                    XenonTheme.glyph("snowflake", color: palette.primary, styled: true)
+                    Text("Snowfall")
+                    Spacer(minLength: 4)
+                    Text(snowfall.rawValue).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("Snowfall")
+            .accessibilityValue(snowfall.rawValue)
+        }
+        .padding(12)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 17))
+    }
+
     private func gallery(_ palette: XenonTheme) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if matching == nil {
-                    VStack(spacing: 10) {
-                        Toggle("Automatic Holiday Themes", isOn: $automaticHolidays)
-                            .frame(minHeight: 44)
-                        Divider()
-                        Toggle(isOn: $christmas) {
-                            HStack {
-                                XenonTheme.christmas.swatch
-                                VStack(alignment: .leading) {
-                                    Text("Christmas")
-                                    Text("December 19–25").font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("Christmas")
-                        .disabled(!automaticHolidays)
-                        Divider()
-                        NavigationLink {
-                            snowSettings
-                        } label: {
-                            HStack {
-                                XenonTheme.glyph("snowflake", color: palette.primary, styled: true)
-                                Text("Snowfall")
-                                Spacer(minLength: 4)
-                                Text(snowfall.rawValue).foregroundStyle(.secondary)
-                                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary).accessibilityHidden(true)
-                            }
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("Snowfall")
-                        .accessibilityValue(snowfall.rawValue)
-                    }
-                    .padding(12)
-                    .background(palette.panel, in: RoundedRectangle(cornerRadius: 17))
+                    if christmasWeek { holidayOptions(palette) }
                     PrivateThemeLink(showsChevron: true)
                         .buttonStyle(.plain)
                         .padding(12)

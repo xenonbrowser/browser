@@ -22,13 +22,24 @@ struct XenonTheme {
         /// A seasonal overlay never becomes a saved theme or an independent background.
         static var permanent: [Self] { allCases.filter { $0 != .christmas } }
 
-        static func holiday(at date: Date, in zone: TimeZone = .current,
-                            automatic: Bool, christmas: Bool) -> Self? {
-            guard automatic, christmas else { return nil }
+        static var appearanceDate: Date {
+            #if DEBUG && targetEnvironment(simulator)
+            // Preview seasonal layouts without changing the simulator's system clock.
+            if let value = UserDefaults.standard.string(forKey: "xenon.appearance.previewDate"),
+               let date = try? Date(value, strategy: .iso8601) { return date }
+            #endif
+            return .now
+        }
+
+        static func isChristmasWeek(_ date: Date, in zone: TimeZone = .current) -> Bool {
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = zone
             let local = calendar.dateComponents([.month, .day], from: date)
-            return local.month == 12 && (19...25).contains(local.day ?? 0) ? .christmas : nil
+            return local.month == 12 && (19...25).contains(local.day ?? 0)
+        }
+
+        static func holiday(duringChristmasWeek inSeason: Bool, automatic: Bool, christmas: Bool) -> Self? {
+            inSeason && automatic && christmas ? .christmas : nil
         }
 
         var palette: XenonTheme {
@@ -55,9 +66,10 @@ struct XenonTheme {
         @MainActor var available: Self { SupportStore.shared.offers(self) ? self : .standard }
 
         /// Only an explicit theme choice replaces a custom background.
-        func apply(in defaults: UserDefaults = .standard, at date: Date = .now) {
+        func apply(in defaults: UserDefaults = .standard, at date: Date = Self.appearanceDate) {
             // A deliberate choice (including a discovery) takes effect even during Christmas week.
-            if Self.holiday(at: date, automatic: defaults.object(forKey: Self.holidaysKey) as? Bool ?? true,
+            if Self.holiday(duringChristmasWeek: Self.isChristmasWeek(date),
+                            automatic: defaults.object(forKey: Self.holidaysKey) as? Bool ?? true,
                             christmas: defaults.object(forKey: Self.christmasKey) as? Bool ?? true) == .christmas {
                 defaults.set(false, forKey: Self.christmasKey)
             }
@@ -805,6 +817,7 @@ extension EnvironmentValues {
     @Entry var snowPane: UUID?
     @Entry var browserTheme: XenonTheme = .standard
     /// Settings may be presented in the private palette while editing the regular appearance.
+    @Entry var christmasWeek = false
     @Entry var regularCollection: XenonTheme.Collection = .standard
     @Entry var privateBrowserTheme: XenonTheme = .privateDefault
 

@@ -813,6 +813,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testSnowfallCanStopWithoutDisablingTheChristmasTheme() {
+        configure(["-xenon.appearance.previewDate": "2026-12-24T12:00:00Z"])
         openSettings()
         openSettingsPage("Browser Theme")
         let christmas = app.switches["Christmas"].firstMatch
@@ -821,10 +822,13 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Snowfall")
         let settle = app.switches["Let Snow Settle"].firstMatch
         assertArrivesInPlace(settle, on: "Snowfall")
-        app.buttons["Off"].firstMatch.tap()
+        let options = app.segmentedControls.buttons
+        XCTAssertTrue(options["Heavy"].isHittable)
+        options["Off"].tap()
+        XCTAssertTrue(options["Off"].isSelected)
         XCTAssertFalse(settle.isEnabled)
         XCTAssertFalse(app.switches["Move Snow with Device"].firstMatch.isEnabled)
-        app.buttons["Light"].firstMatch.tap()
+        options["Light"].tap()
         XCTAssertTrue(settle.isEnabled)
         settle.flipSwitch()
         let saved = settle.value as? String
@@ -837,11 +841,13 @@ final class SettingsUITests: BrowserUITests {
         row.tap()
         XCTAssertTrue(settle.appears())
         XCTAssertEqual(settle.value as? String, saved)
+        XCTAssertTrue(options["Light"].isSelected)
         settle.flipSwitch()
-        app.buttons["Medium"].firstMatch.tap()
+        options["Medium"].tap()
     }
 
     func testAutomaticHolidayThemesRemembersTheChristmasOptOut() {
+        configure(["-xenon.appearance.previewDate": "2026-12-24T12:00:00Z"])
         openSettings()
         openSettingsPage("Browser Theme")
         let automatic = app.switches["Automatic Holiday Themes"].firstMatch
@@ -859,11 +865,15 @@ final class SettingsUITests: BrowserUITests {
     }
 
     @MainActor func testLockedBrowserThemeOpensSupportWithoutSelectingIt() {
+        configure(["-xenon.appearance.previewDate": "2026-12-27T12:00:00Z"])
         openSettings()
         let theme = app.buttons["Browser Theme"]
         XCTAssertTrue(theme.appears(), "Browser Theme must open a page")
         theme.tap()
         XCTAssertTrue(app.navigationBars["Browser Theme"].appears())
+        XCTAssertFalse(app.switches["Automatic Holiday Themes"].firstMatch.exists)
+        XCTAssertFalse(app.switches["Christmas"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Snowfall"].exists)
         XCTAssertFalse(app.buttons["T3 Code"].exists, "Undiscovered themes stay hidden")
         tryLockedChoice("Aurora", selected: "Default", on: "Browser Theme")
     }
