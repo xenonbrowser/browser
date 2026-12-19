@@ -60,7 +60,7 @@ struct FeedbackModalView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .skySheet(nil, theme: theme)
-            .settingsPage(title, usesSheetRail: true)
+            .settingsPage(title, usesSheetRail: true, overSky: true)
             .toolbar {
                 ToolbarItem(placement: bottomRail ? .bottomBar : .cancellationAction) {
                     BrowserControl(dismissing: "Close") { dismiss() }

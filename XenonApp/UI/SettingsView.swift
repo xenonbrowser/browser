@@ -66,7 +66,7 @@ struct SettingsView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
             .skySheet(nil, theme: theme)
-            .settingsPage("Settings")
+            .settingsPage("Settings", overSky: true)
             // Every page in this stack keeps the bar.
             // Showing or hiding it lays the arriving page out again after the slide.
             .barOverSky()
@@ -326,20 +326,22 @@ private struct SettingsFormStyle: FormStyle {
 
 /// Apply the same surface to pushed pages and standalone sheets, using the presenting pane’s palette.
 private struct SettingsSurface: ViewModifier {
+    let overSky: Bool
     @Environment(\.browserTheme) private var theme
 
     func body(content: Content) -> some View {
         content
             .formStyle(SettingsFormStyle(theme: theme))
             .scrollContentBackground(.hidden)
-            .background { theme.settingsCanvas }
+            .background { if !overSky { theme.settingsCanvas } }
     }
 }
 
 extension View {
-    /// The opening spring can expose the sheet below the content's own background.
+    /// The scroll view's bottom safe area changes when the opening spring finishes.
+    /// Anchor the landscape to the sheet itself so it travels with the whole presentation.
     func sheetSurface(_ theme: XenonTheme) -> some View {
-        presentationBackground { theme.canvas }
+        presentationBackground { theme.surfaceCanvas }
     }
 
     /// The sheet owns the sky. A nested library list can scroll independently below its fixed selector.
@@ -359,7 +361,7 @@ extension View {
                     .padding(.top, -6)
                 }
                 .background {
-                    theme.surfaceCanvas
+                    Color.clear
                         .overlay(alignment: .top) {
                             theme.horizon(live: true).frame(height: skyHeight)
                                 .overlay(alignment: .top) {
@@ -388,8 +390,8 @@ extension View {
     }
 
     /// Settings uses the full width unless a sheet puts its actions on the system rail.
-    @ViewBuilder func settingsPage(_ title: String, usesSheetRail: Bool = false) -> some View {
-        let page = navigationTitle(title).navigationBarTitleDisplayMode(.inline).modifier(SettingsSurface())
+    @ViewBuilder func settingsPage(_ title: String, usesSheetRail: Bool = false, overSky: Bool = false) -> some View {
+        let page = navigationTitle(title).navigationBarTitleDisplayMode(.inline).modifier(SettingsSurface(overSky: overSky))
         if usesSheetRail { page } else { page.statusClusterInCorner() }
     }
 }
@@ -1631,7 +1633,7 @@ struct StartPageSheet: View {
     var body: some View {
         NavigationStack(path: $path) {
             StartPageSettings(path: $path, showsSky: true)
-                .settingsPage("Start Page")
+                .settingsPage("Start Page", overSky: true)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         BrowserControl(dismissing: "Done", symbol: "checkmark") { done() }
