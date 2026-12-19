@@ -320,35 +320,54 @@ struct XenonTheme {
     private var acceleration: CGVector?
     private var kick = Date.distantPast
     private var jolt = Date.distantPast
-    fileprivate var ledges: [UUID: [UUID: Snowpack.Ledge]] = [:]
-    fileprivate let skies = NSHashTable<SnowSky.Layer>.weakObjects()
+    private var viewRelative = false
+    fileprivate let surfaces = NSHashTable<SnowSurface.Layer>.weakObjects()
+
+    /// Inactivity suspends the clocks. Only disabling snow withdraws the scene's owner.
+    func playback(enabled: Bool, phase: ScenePhase) -> (owner: SnowMotion?, running: Bool) {
+        (enabled ? self : nil, enabled && phase == .active)
+    }
 
     func nudge() { kick = .now }
     func resetMotion() {
         acceleration = nil
+        viewRelative = false
         jolt = .distantPast
     }
 
-    func force(at date: Date, orientation: UIInterfaceOrientation) -> CGVector {
-        var projected = CGVector(dx: 0, dy: 1)
-        if let acceleration {
-            let x = acceleration.dx, y = acceleration.dy
-            switch orientation {
-            case .landscapeLeft: projected = CGVector(dx: -y, dy: x)
-            case .landscapeRight: projected = CGVector(dx: y, dy: -x)
-            case .portraitUpsideDown: projected = CGVector(dx: -x, dy: -y)
-            default: projected = acceleration
-            }
+    /// Body-relative updates already include the current display and its rotation. Only raw
+    /// hardware-frame samples need the legacy interface transform.
+    static func project(_ vector: CGVector, orientation: UIInterfaceOrientation, viewRelative: Bool) -> CGVector {
+        guard !viewRelative else { return vector }
+        let x = vector.dx, y = vector.dy
+        switch orientation {
+        case .landscapeLeft: return CGVector(dx: -y, dy: x)
+        case .landscapeRight: return CGVector(dx: y, dy: -x)
+        case .portraitUpsideDown: return CGVector(dx: -x, dy: -y)
+        default: return vector
         }
+    }
+
+    func force(at date: Date, orientation: UIInterfaceOrientation) -> CGVector {
+        var projected = acceleration.map {
+            Self.project($0, orientation: orientation, viewRelative: viewRelative)
+        } ?? CGVector(dx: 0, dy: 1)
         // Tapping the mark gives the same particles a short impulse, including in the simulator.
         if date.timeIntervalSince(kick) < 0.1 { projected.dy -= 3.6 }
         else if date.timeIntervalSince(jolt) < 0.09 { projected.dy = min(projected.dy, -1.8) }
         return projected
     }
 
-    @concurrent func observeMovement() async throws {
+    @concurrent func observeMovement(relativeTo view: UIView?) async throws {
         let manager = CMMotionManager()
         guard manager.isDeviceMotionAvailable else { return }
+        let aligned: Bool
+        if #available(iOS 27, *), let view {
+            manager.deviceMotionBody = view
+            aligned = true
+        } else {
+            aligned = false
+        }
         manager.deviceMotionUpdateInterval = 1.0 / 30
         manager.startDeviceMotionUpdates()
         defer { manager.stopDeviceMotionUpdates() }
@@ -358,12 +377,13 @@ struct XenonTheme {
             let g = sample.gravity, a = sample.userAcceleration
             // Gravity can load the ledge, but only actual acceleration can knock a patch into the air.
             let impact = a.x * a.x + a.y * a.y + a.z * a.z
-            await update(CGVector(dx: g.x - a.x, dy: a.y - g.y), impact: impact)
+            await update(CGVector(dx: g.x - a.x, dy: a.y - g.y), impact: impact, aligned: aligned)
         }
     }
 
-    private func update(_ vector: CGVector, impact: Double) {
+    private func update(_ vector: CGVector, impact: Double, aligned: Bool) {
         guard !Task.isCancelled else { return }
+        viewRelative = aligned
         if impact > 0.85 * 0.85 { jolt = .now }
         let prior = acceleration ?? vector
         // Filter hand tremor without losing the direction of a deliberate movement.
@@ -632,47 +652,42 @@ struct Snowpack {
         deposits = heights
     }
 
-    /// Join adjacent deposits into one thin ridge, following the same curve used for collisions.
-    func snowline(on ledges: [Ledge]) -> CGPath {
+    /// Deposits live in the fixture's own coordinates. A scroll moves them with the row,
+    /// even between two physics ticks.
+    func snowline(on edge: Ledge, at index: Int) -> CGPath? {
+        guard deposits.indices.contains(index), deposits[index].contains(where: { $0 > 0 }) else { return nil }
+        let columns = deposits[index]
+        var local = edge
+        local.frame.origin = .zero
         let path = CGMutablePath()
-        for (edge, columns) in zip(ledges, deposits) where columns.contains(where: { $0 > 0 }) {
-            var floor: [CGPoint] = []
-            for i in columns.indices {
-                let left = i == 0 ? 0 : columns[i - 1]
-                let right = i + 1 == columns.count ? 0 : columns[i + 1]
-                let depth = CGFloat(left + 2 * columns[i] + right) / 4
-                let x = min(edge.frame.maxX, edge.frame.minX + (CGFloat(i) + 0.5) * Self.spacing)
-                guard let contact = edge.surface(at: x) else { continue }
-                let top = CGPoint(x: x, y: contact.y - depth * layerHeight)
-                if floor.isEmpty { path.move(to: top) } else { path.addLine(to: top) }
-                floor.append(CGPoint(x: x, y: contact.y))
-            }
-            for point in floor.reversed() { path.addLine(to: point) }
-            path.closeSubpath()
+        var floor: [CGPoint] = []
+        for i in columns.indices {
+            let left = i == 0 ? 0 : columns[i - 1]
+            let right = i + 1 == columns.count ? 0 : columns[i + 1]
+            let depth = CGFloat(left + 2 * columns[i] + right) / 4
+            let x = min(local.frame.width, (CGFloat(i) + 0.5) * Self.spacing)
+            guard let contact = local.surface(at: x) else { continue }
+            let base = CGPoint(x: x, y: contact.y)
+            let top = CGPoint(x: base.x, y: base.y - depth * layerHeight)
+            if floor.isEmpty { path.move(to: top) } else { path.addLine(to: top) }
+            floor.append(base)
         }
+        for point in floor.reversed() { path.addLine(to: point) }
+        path.closeSubpath()
         return path
     }
 }
 
-/// Keep geometry local to the weather layer. Moving the rail never invalidates the browser hierarchy.
 struct SnowCap: View {
     @Environment(\.snowpack) private var snow
     @Environment(\.snowPane) private var pane
     @Environment(\.browserTheme) private var theme
-    @State private var id = UUID()
     let radius: CGFloat
     var draggable = false
 
     var body: some View {
-        if let pane, let snow, theme.collection == .christmas {
-            Color.clear
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("winter")) } action: { rect in
-                    snow.ledges[pane, default: [:]][id] = .init(id: id, frame: rect, radius: radius, draggable: draggable)
-                }
-                .onDisappear {
-                    snow.ledges[pane]?[id] = nil
-                    if snow.ledges[pane]?.isEmpty == true { snow.ledges[pane] = nil }
-                }
+        if let pane, snow != nil, theme.collection == .christmas {
+            SnowSurface(radius: radius, draggable: draggable)
                 .id(pane)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -681,11 +696,12 @@ struct SnowCap: View {
 }
 
 extension View {
-    func winterWeather(panes: [UUID: CGRect], orientation: UIInterfaceOrientation, exposed: Bool) -> some View {
+    func winterWeather(panes: [UUID: CGRect], orientation: UIInterfaceOrientation, visible: Bool, exposed: Bool) -> some View {
         overlay {
             ForEach(Array(panes.keys), id: \.self) { id in
                 if let pane = panes[id] {
-                    SnowField(id: id, pane: pane, orientation: orientation, exposed: exposed)
+                    SnowField(id: id, orientation: orientation, exposed: exposed && visible)
+                        .opacity(visible ? 1 : 0)
                         .frame(width: pane.width, height: pane.height)
                         .clipped()
                         .position(x: pane.midX, y: pane.midY)
@@ -697,54 +713,72 @@ extension View {
     }
 }
 
-/// The two existing artwork layers move independently when scrolling. Each displays the same
-/// airborne particles at its own origin, below the mark, headings, favorites and controls.
-struct SnowSky: UIViewRepresentable {
-    let resting: Bool
+/// The sky displays screen-space flakes. A cap uses the same layer, but its local path
+/// follows the underlying view and its bounds are also the collision geometry.
+struct SnowSurface: UIViewRepresentable {
+    var resting = false
+    var radius: CGFloat?
+    var draggable = false
+
     final class Layer: UIView {
         override class var layerClass: AnyClass { CAShapeLayer.self }
+        let id = UUID()
         var pane: UUID?
         var resting = false
+        var radius: CGFloat?
+        var draggable = false
         var flakes: CAShapeLayer { layer as! CAShapeLayer }
+        weak var owner: SnowMotion?
     }
 
     func makeUIView(context: Context) -> Layer {
-        let sky = Layer()
-        sky.isUserInteractionEnabled = false
-        sky.accessibilityElementsHidden = true
-        sky.clipsToBounds = true
-        sky.flakes.fillColor = UIColor.white.withAlphaComponent(0.9).cgColor
-        return sky
+        let view = Layer()
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        view.clipsToBounds = radius == nil
+        view.flakes.fillColor = UIColor.white.withAlphaComponent(radius == nil ? 0.9 : 1).cgColor
+        if radius != nil {
+            view.flakes.shadowOffset = CGSize(width: 0, height: 1)
+            view.flakes.shadowOpacity = 0.42
+            view.flakes.shadowRadius = 1
+        }
+        return view
     }
 
-    func updateUIView(_ sky: Layer, context: Context) {
-        sky.pane = context.environment.snowPane
-        sky.resting = resting
-        sky.flakes.contentsScale = context.environment.displayScale
-        if let snow = context.environment.snowpack { snow.skies.add(sky) }
-        else { sky.flakes.path = nil }
+    func updateUIView(_ view: Layer, context: Context) {
+        view.pane = context.environment.snowPane
+        view.resting = resting
+        view.radius = radius
+        view.draggable = draggable
+        view.flakes.contentsScale = context.environment.displayScale
+        if radius != nil {
+            view.flakes.shadowColor = UIColor(context.environment.browserTheme.secondary).cgColor
+        }
+        if view.owner !== context.environment.snowpack {
+            view.owner?.surfaces.remove(view)
+            view.flakes.path = nil
+            view.owner = context.environment.snowpack
+            view.owner?.surfaces.add(view)
+        }
+    }
+
+    static func dismantleUIView(_ view: Layer, coordinator: ()) {
+        view.owner?.surfaces.remove(view)
     }
 }
 
-/// Advance only the two shape layers. A frame never invalidates a browser control's accessibility tree.
+/// Advance the registered shape layers. A frame never invalidates a browser control's accessibility tree.
 private struct SnowField: UIViewRepresentable {
     let id: UUID
-    let pane: CGRect
     let orientation: UIInterfaceOrientation
     let exposed: Bool
     @Environment(\.snowpack) private var motion
-    @Environment(\.browserTheme) private var theme
 
     func makeUIView(context: Context) -> Field {
         let field = Field()
         field.isUserInteractionEnabled = false
         field.accessibilityElementsHidden = true
         field.clipsToBounds = true
-        field.settled.fillColor = UIColor.white.cgColor
-        field.settled.shadowOffset = CGSize(width: 0, height: 1)
-        field.settled.shadowOpacity = 0.42
-        field.settled.shadowRadius = 1
-        field.layer.addSublayer(field.settled)
         return field
     }
 
@@ -753,9 +787,8 @@ private struct SnowField: UIViewRepresentable {
         field.amount = context.environment.snowAmount
         field.exposed = exposed
         field.collects = context.environment.snowSettles
-        field.pane = pane
+        field.active = context.environment.snowRunning
         field.orientation = orientation
-        field.settled.shadowColor = UIColor(theme.secondary).cgColor
         field.id = id
         field.motion = motion
         field.updateClock()
@@ -767,11 +800,10 @@ private struct SnowField: UIViewRepresentable {
         var amount = Snowfall.Amount.medium
         var collects = true
         var exposed = true
-        private var skies: [SnowSky.Layer] {
-            motion?.skies.allObjects.filter { $0.pane == id && $0.window === window } ?? []
+        private var surfaces: [SnowSurface.Layer] {
+            motion?.surfaces.allObjects.filter { $0.pane == id && $0.window === window } ?? []
         }
-        let settled = CAShapeLayer()
-        var pane = CGRect.zero
+        var active = false
         var orientation = UIInterfaceOrientation.portrait
         var id = UUID()
         weak var motion: SnowMotion?
@@ -785,10 +817,7 @@ private struct SnowField: UIViewRepresentable {
         private var lastCoverage = 0.0
         var scale: CGFloat {
             get { pack.scale }
-            set {
-                pack.scale = newValue
-                settled.contentsScale = newValue
-            }
+            set { pack.scale = newValue }
         }
         private var link: CADisplayLink?
         private var last: CFTimeInterval?
@@ -844,7 +873,7 @@ private struct SnowField: UIViewRepresentable {
             lastCoverage = value
             ice.frame = bounds
             statusFade.frame = bounds
-            let band = max(0, -pane.minY)
+            let band = safeAreaInsets.top
             statusFade.locations = [NSNumber(value: band / max(1, bounds.height)),
                                     NSNumber(value: min(1, (band + 72) / max(1, bounds.height)))]
             mist.frame = bounds
@@ -861,25 +890,31 @@ private struct SnowField: UIViewRepresentable {
             }
         }
 
+        private func pause() {
+            link?.invalidate()
+            link = nil
+            last = nil
+        }
+
         func stop() {
+            pause()
             preparation?.cancel()
             preparation = nil
             frost = .init()
             mist.opacity = 0
             for fern in crystals { fern.opacity = 0 }
             lastCoverage = 0
-            for sky in skies { sky.flakes.path = nil }
-            link?.invalidate()
-            link = nil
-            last = nil
+            for surface in surfaces { surface.flakes.path = nil }
         }
 
         func updateClock() {
-            guard window != nil, motion != nil else {
+            guard motion != nil else {
                 stop()
                 pack = Snowpack()
-                pack.scale = settled.contentsScale
-                settled.path = nil
+                return
+            }
+            guard window != nil, active, exposed else {
+                pause()
                 return
             }
             guard link == nil else { return }
@@ -891,18 +926,26 @@ private struct SnowField: UIViewRepresentable {
 
         @objc private func tick(_ display: CADisplayLink) {
             guard let motion else { return }
-            let backgrounds = skies
+            let layers = surfaces
+            let backgrounds = layers.filter { $0.radius == nil }
             let dt = min(0.05, display.timestamp - (last ?? display.timestamp))
             last = display.timestamp
             guard dt > 0 else { return }
-            let ledges = motion.ledges[id]?.values.compactMap { edge -> Snowpack.Ledge? in
-                guard edge.frame.intersects(pane), edge.frame.width > 4 else { return nil }
-                let local = edge.frame.offsetBy(dx: -pane.minX, dy: -pane.minY)
-                return .init(id: edge.id, frame: local, radius: edge.radius, draggable: edge.draggable)
-            } ?? []
+            var caps: [SnowSurface.Layer] = []
+            var ledges: [Snowpack.Ledge] = []
+            for cap in layers {
+                guard let radius = cap.radius else { continue }
+                let rect = cap.convert(cap.bounds, to: self)
+                guard collects, rect.width > 4, rect.intersects(bounds) else {
+                    cap.flakes.path = nil
+                    continue
+                }
+                caps.append(cap)
+                ledges.append(.init(id: cap.id, frame: rect, radius: radius, draggable: cap.draggable))
+            }
             pack.precipitate(width: bounds.width, top: 0, amount: amount, seconds: dt)
             let force = motion.force(at: .now, orientation: orientation)
-            pack.step(seconds: dt, size: bounds.size, ledges: collects ? ledges : [], force: force)
+            pack.step(seconds: dt, size: bounds.size, ledges: ledges, force: force)
             let flying = CGMutablePath()
             var settledCount = 0
             for f in pack.flakes where !backgrounds.isEmpty {
@@ -917,7 +960,9 @@ private struct SnowField: UIViewRepresentable {
             }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            settled.path = pack.snowline(on: ledges)
+            for (index, cap) in caps.enumerated() {
+                cap.flakes.path = pack.snowline(on: ledges[index], at: index)
+            }
             showFrost(frost.coverage)
             for sky in backgrounds {
                 let offset = convert(CGPoint.zero, to: sky)
@@ -950,6 +995,7 @@ struct Snowfall: View {
     }
 
     @Environment(\.displayScale) private var scale
+    @Environment(\.snowRunning) private var running
     @Environment(\.snowpack) private var snow
     @Environment(\.snowAmount) private var amount
     @State private var pack = Snowpack()
@@ -957,7 +1003,7 @@ struct Snowfall: View {
     var body: some View {
         if snow != nil {
             GeometryReader { proxy in
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !running)) { frame in
                     Canvas { context, _ in
                         var path = Path()
                         for f in pack.flakes {
@@ -1018,6 +1064,7 @@ extension EnvironmentValues {
     @Entry var snowAmount = Snowfall.Amount.medium
     @Entry var snowSettles = true
     @Entry var snowpack: SnowMotion?
+    @Entry var snowRunning = false
     @Entry var snowPane: UUID?
     @Entry var browserTheme: XenonTheme = .standard
     /// Settings may be presented in the private palette while editing the regular appearance.

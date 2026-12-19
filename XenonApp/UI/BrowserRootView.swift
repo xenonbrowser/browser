@@ -330,9 +330,8 @@ struct BrowserRootView: View {
             // Airborne flakes remain in the page artwork. The frost and resting snow need to
             // meet the glass on this side of the controls and continue to the edge of the window.
             .winterWeather(panes: snowRegions(primaryFrame, companion: layout.companion, in: proxy),
-                           orientation: snowOrientation,
+                           orientation: snowOrientation, visible: !showsTabOverview && !editingToolbar,
                            exposed: !showsSettings && sheet == nil && feedbackPresentation == nil && !browser.showsWalkthrough)
-            .coordinateSpace(name: "winter")
             // The overview that came up for want of a tab leaves like one that was asked for.
             .onChange(of: browser.selectedTabID == nil) { _, none in
                 guard none, !showsTabOverview else { return }
@@ -408,7 +407,7 @@ struct BrowserRootView: View {
     }
 
     private func snowRegions(_ primary: CGRect, companion: CGRect?, in proxy: GeometryProxy) -> [UUID: CGRect] {
-        guard regularTheme.collection == .christmas, !showsTabOverview, !editingToolbar else { return [:] }
+        guard regularTheme.collection == .christmas else { return [:] }
         func extended(_ frame: CGRect) -> CGRect {
             let bleed = pageBleed(frame, in: proxy)
             return CGRect(x: frame.minX - bleed.leading, y: frame.minY - bleed.top,

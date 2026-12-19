@@ -1,6 +1,7 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import StoreKit
 import StoreKitTest
+import SwiftUI
 import UIKit
 import XCTest
 import XenonCore
@@ -171,6 +172,46 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertEqual(snow.flakes.first?.support, bar.id)
     }
 
+    func testSnowPausesWithoutLosingItsOwnerWhenTheSceneIsInterrupted() {
+        let snow = SnowMotion()
+        for phase in [SwiftUI.ScenePhase.inactive, .background] {
+            let paused = snow.playback(enabled: true, phase: phase)
+            XCTAssertTrue(paused.owner === snow)
+            XCTAssertFalse(paused.running)
+        }
+        let resumed = snow.playback(enabled: true, phase: .active)
+        XCTAssertTrue(resumed.owner === snow)
+        XCTAssertTrue(resumed.running)
+        XCTAssertNil(snow.playback(enabled: false, phase: .active).owner)
+    }
+
+    func testViewAlignedGravityStaysVerticalOnBothLandscapeDisplays() {
+        let tilted = CGVector(dx: 0.2, dy: 0.95)
+        for orientation in [UIInterfaceOrientation.landscapeLeft, .landscapeRight] {
+            XCTAssertEqual(SnowMotion.project(gravity, orientation: orientation, viewRelative: true), gravity)
+            XCTAssertEqual(SnowMotion.project(tilted, orientation: orientation, viewRelative: true), tilted)
+        }
+        // Older systems report gravity in the original device axes.
+        XCTAssertEqual(SnowMotion.project(CGVector(dx: 1, dy: 0), orientation: .landscapeLeft,
+                                          viewRelative: false), gravity)
+        XCTAssertEqual(SnowMotion.project(CGVector(dx: -1, dy: 0), orientation: .landscapeRight,
+                                          viewRelative: false), gravity)
+    }
+
+    func testDepositsStayInRowCoordinatesThroughoutScrollAndBounce() throws {
+        var row = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 10, y: 240, width: 280, height: 80), radius: 22)
+        var snow = Snowpack()
+        for x in [42.0, 150, 245] { snow.drop(.init(x: x, y: 235)) }
+        for _ in 0..<5 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: gravity) }
+        let ridge = try XCTUnwrap(snow.snowline(on: row, at: 0))
+        XCTAssertTrue(ridge.contains(CGPoint(x: 141, y: -0.25)))
+        for y: CGFloat in [203, 130, 82, 138, 240, 268, 240] {
+            row.frame.origin.y = y
+            snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: gravity)
+            XCTAssertEqual(snow.snowline(on: row, at: 0), ridge)
+        }
+    }
+
     func testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow() {
         var row = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 180, width: 90, height: 60), radius: 14)
         var snow = Snowpack()
@@ -221,7 +262,8 @@ final class SupportStoreTests: XCTestCase {
         move(0.82, frames: 10)
         let center = try XCTUnwrap(snow.flakes.first)
         XCTAssertGreaterThan(center.x, start + 3)
-        XCTAssertTrue(snow.snowline(on: [row]).contains(CGPoint(x: center.x, y: 199)))
+        let ridge = try XCTUnwrap(snow.snowline(on: row, at: 0))
+        XCTAssertTrue(ridge.contains(CGPoint(x: center.x - row.frame.minX, y: -1)))
         move(0, frames: 12)
         let rest = snow.flakes.map(\.x)
         move(0, frames: 12)

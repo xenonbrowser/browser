@@ -191,20 +191,25 @@ private struct BrowserSceneRoot: View {
             let holiday = XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek,
                                                         automatic: automaticHolidays, christmas: christmas)
             let regular = holiday ?? theme.available
-            let snowing = regular == .christmas && phase == .active && motion != nil && amount != .off
-            let followsDevice = snowing && movement
+            let snowing = regular == .christmas && motion != nil && amount != .off
+            let playback = snow.playback(enabled: snowing, phase: phase)
+            let followsDevice = playback.running && movement
             BrowserRootView(windowScene: scene.windowScene)
                 .environmentObject(browser)
                 .focusedSceneObject(browser)
                 .browserPalette(regular.palette)
                 .environment(\.christmasWeek, christmasWeek)
                 .environment(\.regularCollection, regular)
-                .environment(\.snowpack, snowing ? snow : nil)
+                .environment(\.snowpack, playback.owner)
+                .environment(\.snowRunning, playback.running)
                 .environment(\.snowAmount, amount)
                 .environment(\.snowSettles, settles)
                 .task(id: followsDevice) {
                     snow.resetMotion()
-                    if followsDevice { try? await snow.observeMovement() }
+                    if followsDevice {
+                        let window = scene.windowScene?.keyWindow ?? scene.windowScene?.windows.first
+                        try? await snow.observeMovement(relativeTo: window)
+                    }
                 }
                 // Keep the saved private appearance, including purple Default, across seasonal changes.
                 .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: theme, selection: privateTheme))
