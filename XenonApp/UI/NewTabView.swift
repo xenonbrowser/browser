@@ -151,7 +151,9 @@ struct NewTabView: View {
     private var fetchesIcons: Bool { previewInsets == nil && !tab.isPrivate }
     private var backgroundTheme: XenonTheme { theme.background(ground) }
     @ViewBuilder private var airborneSnow: some View {
-        if previewInsets == nil, backgroundTheme.collection == .christmas { SnowSky() }
+        if previewInsets == nil, backgroundTheme.collection == .christmas {
+            SnowSky(resting: tab.url == nil && !tab.editingAddress)
+        }
     }
     @Environment(\.tabOverviewPresented) private var overview
     @AppStorage(StartSection.key) private var sections = StartSection.standard

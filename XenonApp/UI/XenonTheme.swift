@@ -382,16 +382,63 @@ struct Snowpack {
         surface - layerHeight * (0.5 + CGFloat(depth))
     }
 
+    /// Only visible time with actual deposits counts. A thaw has to finish before frost can return.
+    struct Frost {
+        private var age = 0.0
+        private var thaw: (from: Double, elapsed: Double)?
+        private(set) var coverage = 0.0
+
+        mutating func advance(seconds: Double, amount: Snowfall.Amount, settled: Int, shaken: Bool) {
+            if shaken {
+                age = 0
+                if thaw == nil, coverage > 0 { thaw = (coverage, 0) }
+            }
+            if var melt = thaw {
+                melt.elapsed += seconds
+                let t = min(1, melt.elapsed / 1.25)
+                coverage = melt.from * (1 - t * t * (3 - 2 * t))
+                thaw = t < 1 ? melt : nil
+                return
+            }
+            guard !shaken, amount != .off, settled >= 16 else { return }
+            let previous = age
+            age += seconds
+            let growth = max(0, age - max(45, previous))
+            coverage = min(1, coverage + growth * amount.density / 8)
+        }
+    }
+
     struct Ledge {
         let id: UUID
         var frame: CGRect
         let radius: CGFloat
         var draggable = false
 
+        private var corner: CGFloat { min(radius, frame.width / 2, frame.height / 2) }
+
+        /// A flake outside the crown can still hit the side. Follow the horizontal chord at
+        /// the new height rather than letting drift carry the flake back inside a rounded end.
+        func deflect(_ flake: inout Flake) {
+            guard flake.x >= frame.minX, flake.x <= frame.maxX,
+                  flake.y >= frame.minY, flake.y <= frame.maxY else { return }
+            let r = corner
+            let dy = max(0, r - min(flake.y - frame.minY, frame.maxY - flake.y))
+            let inset = r - sqrt(max(0, r * r - dy * dy))
+            guard flake.x >= frame.minX + inset, flake.x <= frame.maxX - inset else { return }
+            if flake.vy < 0, flake.y > frame.midY, let top = surface(at: flake.x) {
+                flake.y = frame.maxY - (top.y - frame.minY) + 1
+                flake.vy = 0
+            } else {
+                let right = flake.x >= frame.midX
+                flake.x = right ? frame.maxX - inset + 1 : frame.minX + inset - 1
+                flake.vx = right ? 5 : -5
+            }
+        }
+
         /// Height and outward slope of a rounded rectangle, including a fully semicircular rail.
         func surface(at x: CGFloat) -> (y: CGFloat, slope: CGFloat)? {
             guard x >= frame.minX, x <= frame.maxX else { return nil }
-            let r = min(radius, frame.width / 2, frame.height / 2)
+            let r = corner
             let dx = x - min(frame.maxX - r, max(frame.minX + r, x))
             guard r > 0, dx != 0 else { return (frame.minY, 0) }
             return (frame.minY + r - sqrt(max(0, r * r - dx * dx)), dx / r)
@@ -407,11 +454,11 @@ struct Snowpack {
         var depth: CGFloat = 0.5
         var phase: Double = 0
         var stress: Double = 0
-        var releaseEdge: UUID?
     }
 
     private(set) var flakes: [Flake] = []
     private var previous: [UUID: CGRect] = [:]
+    private(set) var shed = false
     private var deposits: [[Int]] = []
     private var supply = 0.0
     private var sequence = 0
@@ -434,6 +481,7 @@ struct Snowpack {
 
     mutating func step(seconds dt: Double, size: CGSize, ledges: [Ledge], force: CGVector) {
         guard dt > 0 else { return }
+        shed = false
         var heights = ledges.map { [Int](repeating: 0, count: Int($0.frame.width / Self.spacing) + 1) }
         let indices = Dictionary(ledges.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
         // A recycled row takes its own snow out of view instead of dropping it into the viewport.
@@ -450,7 +498,7 @@ struct Snowpack {
                 // A scrolling row carries its deposits. Only a handle drag imparts inertia.
                 let speed = edge.draggable ? hypot(dx, dy) / dt : 0
                 f.x += dx * max(0, 1 - speed / 220)
-                if let contact = edge.surface(at: f.x), speed < 220, down > -0.32 {
+                if let contact = edge.surface(at: f.x), down > -0.32 {
                     let column = Int((f.x - edge.frame.minX) / Self.spacing)
                     let depth = heights[index][column]
                     // Adjacent grains pack together. Exposed ridges and the steep shoulders go first.
@@ -459,21 +507,41 @@ struct Snowpack {
                     let slope = force.dx + contact.slope * 0.32
                     let load = abs(slope) - cohesion
                     f.stress = max(0, f.stress + dt * (load > 0 ? load : -0.3))
-                    if f.stress < 0.026, depth < 3 {
+                    if !f.loose, speed < 220, f.stress < 0.026, depth < 3, abs(contact.slope) < 0.94 {
                         f.y = landingY(contact.y, depth: depth)
                         heights[index][column] += 1
                         continue
                     }
-                    f.vx = min(108, max(-108, slope * 145))
+                    if !f.loose {
+                        if speed >= 220 || f.stress >= 0.026 { shed = true }
+                        let direction = f.x >= edge.frame.midX ? 1.0 : -1.0
+                        f.vx = abs(slope) > 0.15 ? slope * 145 : direction * 35
+                        f.loose = true
+                    }
+                    // Broken snow slides on top of the pile until it actually clears the lip.
+                    f.vx = min(155, max(-155, f.vx + (slope * 280 - f.vx * 1.4) * dt))
+                    f.x += f.vx * dt
+                    if let next = edge.surface(at: f.x) {
+                        let bin = Int((f.x - edge.frame.minX) / Self.spacing)
+                        f.y = landingY(next.y, depth: heights[index][bin])
+                        if abs(f.vx) < 18, heights[index][bin] < 3 {
+                            f.stress = 0
+                            f.loose = false
+                            heights[index][bin] += 1
+                        }
+                        continue
+                    }
+                    f.vy = 0
+                } else {
+                    // A lift can land back on the same control. A dragged rail can move out from under it.
+                    if edge.draggable {
+                        f.vx += max(-120, min(120, dx / dt * 0.22))
+                        f.vy = min(0, max(-145, dy / dt * 0.35))
+                    }
+                    f.vy += min(0, down * (35 + 15 * f.depth))
+                    shed = true
+                    f.loose = true
                 }
-                // Transfer the moving surface's momentum without teleporting the snow to its new position.
-                if edge.draggable {
-                    f.vx += max(-120, min(120, dx / dt * 0.22))
-                    f.vy = min(0, max(-145, dy / dt * 0.35))
-                }
-                f.vy += min(0, down * (35 + 15 * f.depth))
-                f.releaseEdge = id
-                f.loose = true
             }
             f.support = nil
             let oldY = f.y
@@ -490,14 +558,13 @@ struct Snowpack {
             // rows in one frame, so use the first contact, independent of registration order.
             var hit: (index: Int, column: Int, y: CGFloat, time: CGFloat)?
             for (index, edge) in ledges.enumerated() {
-                guard edge.id != f.releaseEdge, let contact = edge.surface(at: f.x),
-                      abs(contact.slope) < 0.94 else { continue }
+                guard let contact = edge.surface(at: f.x) else { continue }
                 let column = Int((f.x - edge.frame.minX) / Self.spacing)
                 let depth = heights[index][column]
                 let y = landingY(contact.y, depth: depth)
                 let rise = edge.draggable ? 0 : (previous[edge.id]?.minY ?? edge.frame.minY) - edge.frame.minY
                 let travel = f.y - oldY + rise
-                guard depth < 3, travel > 0, oldY <= contact.y + rise, f.y >= y else { continue }
+                guard travel > 0, oldY <= contact.y + rise, f.y >= y else { continue }
                 let time = max(0, (y + rise - oldY) / travel)
                 if time < (hit?.time ?? .infinity) { hit = (index, column, y, time) }
             }
@@ -506,10 +573,12 @@ struct Snowpack {
                 f.vx = 0
                 f.vy = 0
                 f.stress = 0
-                f.releaseEdge = nil
                 f.loose = false
                 f.support = ledges[hit.index].id
-                heights[hit.index][hit.column] += 1
+                let depth = heights[hit.index][hit.column]
+                heights[hit.index][hit.column] = min(3, depth + 1)
+            } else {
+                for edge in ledges { edge.deflect(&f) }
             }
         }
         flakes.removeAll { $0.y > size.height + 8 || $0.y < -120 || $0.x < -8 || $0.x > size.width + 8 }
@@ -566,11 +635,11 @@ struct SnowCap: View {
 }
 
 extension View {
-    func winterWeather(panes: [UUID: CGRect], orientation: UIInterfaceOrientation) -> some View {
+    func winterWeather(panes: [UUID: CGRect], orientation: UIInterfaceOrientation, exposed: Bool) -> some View {
         overlay {
             ForEach(Array(panes.keys), id: \.self) { id in
                 if let pane = panes[id] {
-                    SnowField(id: id, pane: pane, orientation: orientation)
+                    SnowField(id: id, pane: pane, orientation: orientation, exposed: exposed)
                         .frame(width: pane.width, height: pane.height)
                         .clipped()
                         .position(x: pane.midX, y: pane.midY)
@@ -585,9 +654,11 @@ extension View {
 /// The two existing artwork layers move independently when scrolling. Each displays the same
 /// airborne particles at its own origin, below the mark, headings, favorites and controls.
 struct SnowSky: UIViewRepresentable {
+    let resting: Bool
     final class Layer: UIView {
         override class var layerClass: AnyClass { CAShapeLayer.self }
         var pane: UUID?
+        var resting = false
         var flakes: CAShapeLayer { layer as! CAShapeLayer }
     }
 
@@ -602,6 +673,7 @@ struct SnowSky: UIViewRepresentable {
 
     func updateUIView(_ sky: Layer, context: Context) {
         sky.pane = context.environment.snowPane
+        sky.resting = resting
         sky.flakes.contentsScale = context.environment.displayScale
         if let snow = context.environment.snowpack { snow.skies.add(sky) }
         else { sky.flakes.path = nil }
@@ -613,6 +685,7 @@ private struct SnowField: UIViewRepresentable {
     let id: UUID
     let pane: CGRect
     let orientation: UIInterfaceOrientation
+    let exposed: Bool
     @Environment(\.snowpack) private var motion
     @Environment(\.browserTheme) private var theme
 
@@ -632,6 +705,7 @@ private struct SnowField: UIViewRepresentable {
     func updateUIView(_ field: Field, context: Context) {
         field.scale = context.environment.displayScale
         field.amount = context.environment.snowAmount
+        field.exposed = exposed
         field.collects = context.environment.snowSettles
         field.pane = pane
         field.orientation = orientation
@@ -646,6 +720,7 @@ private struct SnowField: UIViewRepresentable {
     final class Field: UIView {
         var amount = Snowfall.Amount.medium
         var collects = true
+        var exposed = true
         private var skies: [SnowSky.Layer] {
             motion?.skies.allObjects.filter { $0.pane == id && $0.window === window } ?? []
         }
@@ -655,6 +730,11 @@ private struct SnowField: UIViewRepresentable {
         var id = UUID()
         weak var motion: SnowMotion?
         private var pack = Snowpack()
+        private var frost = Snowpack.Frost()
+        private var crystals: [CALayer] = []
+        private let mist = CAGradientLayer()
+        private var preparation: Task<Void, Never>?
+        private var lastCoverage = 0.0
         var scale: CGFloat {
             get { pack.scale }
             set {
@@ -670,7 +750,68 @@ private struct SnowField: UIViewRepresentable {
             updateClock()
         }
 
+        /// Prepare just one texture off the main actor and share it across the four corners.
+        private func prepareFrost() {
+            guard preparation == nil, crystals.isEmpty else { return }
+            preparation = Task { [weak self] in
+                let image = await Task.detached(priority: .utility) {
+                    UIImage(named: "ChristmasFrost")?.preparingForDisplay()?.cgImage
+                }.value
+                guard !Task.isCancelled, let self, let image else { return }
+                mist.type = .radial
+                mist.startPoint = CGPoint(x: 0.5, y: 0.5)
+                mist.endPoint = CGPoint(x: 1, y: 1)
+                mist.colors = [UIColor.white.withAlphaComponent(0.04).cgColor,
+                               UIColor.systemCyan.withAlphaComponent(0.12).cgColor,
+                               UIColor.white.withAlphaComponent(0.40).cgColor]
+                mist.opacity = 0
+                layer.addSublayer(mist)
+                for index in 0..<4 {
+                    let fern = CALayer()
+                    fern.contents = image
+                    fern.anchorPoint = .zero
+                    fern.opacity = 0
+                    fern.setAffineTransform(CGAffineTransform(scaleX: index.isMultiple(of: 2) ? 1 : -1,
+                                                             y: index < 2 ? 1 : -1))
+                    let reveal = CAGradientLayer()
+                    reveal.type = .radial
+                    reveal.startPoint = .zero
+                    reveal.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+                    reveal.locations = [0, 0.52, 1]
+                    fern.mask = reveal
+                    layer.addSublayer(fern)
+                    crystals.append(fern)
+                }
+            }
+        }
+
+        /// Ice grows along the frame rather than scaling the crystal pattern. The center stays legible.
+        private func showFrost(_ value: Double) {
+            guard value > 0 || lastCoverage > 0 else { return }
+            if value > 0 { prepareFrost() }
+            guard !crystals.isEmpty else { return }
+            lastCoverage = value
+            mist.frame = bounds
+            mist.opacity = Float(value)
+            let dimension = min(bounds.width, bounds.height)
+            for (index, fern) in crystals.enumerated() {
+                let side = dimension * [0.64, 0.54, 0.81, 0.72][index]
+                fern.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+                fern.position = CGPoint(x: index.isMultiple(of: 2) ? 0 : bounds.width, y: index < 2 ? 0 : bounds.height)
+                fern.mask?.frame = fern.bounds
+                let reach = 0.04 + value
+                (fern.mask as? CAGradientLayer)?.endPoint = CGPoint(x: reach, y: reach)
+                fern.opacity = Float(min(0.83, value * 2))
+            }
+        }
+
         func stop() {
+            preparation?.cancel()
+            preparation = nil
+            frost = .init()
+            mist.opacity = 0
+            for fern in crystals { fern.opacity = 0 }
+            lastCoverage = 0
             for sky in skies { sky.flakes.path = nil }
             link?.invalidate()
             link = nil
@@ -706,15 +847,24 @@ private struct SnowField: UIViewRepresentable {
             // The status area belongs to a top pane. Scrolling the header must not move the source.
             let top = pane.minY == 0 ? -(window?.safeAreaInsets.top ?? 0) : 0
             pack.precipitate(width: bounds.width, top: top, amount: amount, seconds: dt)
-            pack.step(seconds: dt, size: bounds.size, ledges: collects ? ledges : [],
-                      force: motion.force(at: .now, orientation: orientation))
+            let force = motion.force(at: .now, orientation: orientation)
+            pack.step(seconds: dt, size: bounds.size, ledges: collects ? ledges : [], force: force)
             let flying = CGMutablePath()
-            for f in pack.flakes where f.support == nil && !backgrounds.isEmpty {
-                flying.addRect(Snowpack.speck(x: f.x, y: f.y, depth: f.depth, scale: scale))
+            var settledCount = 0
+            for f in pack.flakes where !backgrounds.isEmpty {
+                if f.support != nil && !f.loose { settledCount += 1 }
+                else { flying.addRect(Snowpack.speck(x: f.x, y: f.y, depth: f.depth, scale: scale)) }
+            }
+            if collects, exposed, backgrounds.contains(where: \.resting) {
+                let shaken = force.dy < -0.32 || pack.shed
+                frost.advance(seconds: dt, amount: amount, settled: settledCount, shaken: shaken)
+            } else {
+                frost = .init()
             }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             settled.path = pack.snowline(on: ledges)
+            showFrost(frost.coverage)
             for sky in backgrounds {
                 let offset = convert(CGPoint.zero, to: sky)
                 var transform = CGAffineTransform(translationX: offset.x, y: offset.y)

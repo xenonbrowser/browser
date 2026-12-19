@@ -305,7 +305,9 @@ struct BrowserRootView: View {
             .environment(\.pageControls, pageControls)
             // The controls themselves mask the flakes. In particular the address bar must never
             // draw its snow across a foreground toolbar editor.
-            .winterWeather(panes: snowRegions(primaryFrame, companion: layout.companion), orientation: snowOrientation)
+            .winterWeather(panes: snowRegions(primaryFrame, companion: layout.companion),
+                           orientation: snowOrientation,
+                           exposed: !showsSettings && sheet == nil && feedbackPresentation == nil && !browser.showsWalkthrough)
             // The controls stand over the tab overview, so they fade while a page shrinks into its card under
             // them and come back while it grows, and nothing is covered or uncovered in a single frame.
             .overlay {
