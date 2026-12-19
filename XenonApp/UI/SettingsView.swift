@@ -1410,13 +1410,12 @@ private struct ThemeSettings: View {
 
     private var snowSettings: some View {
         Form {
-            Section {
+            Section("Snowfall") {
                 Picker("Snowfall", selection: $snowfall) {
                     ForEach(Snowfall.Amount.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.inline)
-            } footer: {
-                Text("Off keeps the winter colors and constellations.")
+                .labelsHidden()
             }
             Section {
                 Toggle("Let Snow Settle", isOn: $settles)
