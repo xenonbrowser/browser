@@ -1,9 +1,11 @@
+import CoreMotion
 import SwiftUI
 import XenonCore
 
 struct XenonTheme {
     // The same collection is selectable independently in Appearance and Start Page.
     enum Collection: String, CaseIterable {
+        case christmas = "Christmas"
         case standard = "Default", aurora = "Aurora", ember = "Ember"
 
         case rewind = "Rewind", ripple = "Ripple", orbit = "Orbit"
@@ -14,8 +16,24 @@ struct XenonTheme {
         static let privateKey = "xenon.support.privateTheme"
         static let groundKey = "xenon.support.background"
 
+        static let holidaysKey = "xenon.appearance.automaticHolidays"
+        static let christmasKey = "xenon.appearance.christmas"
+
+        /// A seasonal overlay never becomes a saved theme or an independent background.
+        static var permanent: [Self] { allCases.filter { $0 != .christmas } }
+
+        static func holiday(at date: Date, in zone: TimeZone = .current,
+                            automatic: Bool, christmas: Bool) -> Self? {
+            guard automatic, christmas else { return nil }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            let local = calendar.dateComponents([.month, .day], from: date)
+            return local.month == 12 && (19...25).contains(local.day ?? 0) ? .christmas : nil
+        }
+
         var palette: XenonTheme {
             switch self {
+            case .christmas: .christmas
             case .standard: .standard
             case .aurora: .aurora
             case .ember: .ember
@@ -37,14 +55,19 @@ struct XenonTheme {
         @MainActor var available: Self { SupportStore.shared.offers(self) ? self : .standard }
 
         /// Only an explicit theme choice replaces a custom background.
-        func apply(in defaults: UserDefaults = .standard) {
+        func apply(in defaults: UserDefaults = .standard, at date: Date = .now) {
+            // A deliberate choice (including a discovery) takes effect even during Christmas week.
+            if Self.holiday(at: date, automatic: defaults.object(forKey: Self.holidaysKey) as? Bool ?? true,
+                            christmas: defaults.object(forKey: Self.christmasKey) as? Bool ?? true) == .christmas {
+                defaults.set(false, forKey: Self.christmasKey)
+            }
             defaults.removeObject(forKey: Self.groundKey)
             defaults.set(rawValue, forKey: Self.themeKey)
         }
 
         var requirement: AppIconCategory.Requirement? {
             switch self {
-            case .standard: nil
+            case .standard, .christmas: nil
             case .t3: .t3Visit
             case .aurora, .ember, .rewind, .ripple, .orbit: .supporter
             case .opal, .alloy, .gold, .diamond: .qualifyingTip
@@ -138,6 +161,9 @@ struct XenonTheme {
                                         paper: (0xf7f0ff, 0x1d0e36), mist: (0xe6d6ff, 0x371f5a), panel: 0x40265f,
                                         accents: (0x975be8, 0x6230ac, 0xba5adb), hue: 48)
 
+    static let christmas = palette(.christmas, tint: (0x2452a0, 0xa7d9ff), ink: (0x132d55, 0xf4f8ff),
+                                   paper: (0xf4f8ff, 0x0a1530), mist: (0xd4e5ff, 0x182d57), panel: 0x1c3256,
+                                   accents: (0x4080ce, 0x315aa3, 0x6168b6))
     static let t3 = palette(.t3, tint: (0x1b4ed8, 0x7ca6ff), ink: (0x27272a, 0xf5f5f5),
                             paper: (0xfcfcfc, 0x0a0a0a), mist: (0xe9edf5, 0x15171c), panel: 0x191b20,
                             accents: (0x346bf1, 0x1b4ed8, 0x606d86))
@@ -172,6 +198,11 @@ struct XenonTheme {
         LinearGradient(colors: [paper, paper, mist], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    /// Keep the winter landscape behind native content. Other collections keep their plain sheet canvas.
+    @ViewBuilder var surfaceCanvas: some View {
+        if collection == .christmas { startCanvas() } else { canvas }
+    }
+
     /// GoldSky's rings share a center at (1150, 335.8) in the 2300 × 860 artwork.
     /// Cover both sides of the mark vertically and keep its tips inside the innermost ring.
     func horizonFrame(in size: CGSize, markSize: CGFloat, centerY: CGFloat) -> CGRect {
@@ -185,7 +216,7 @@ struct XenonTheme {
     }
 
     /// On wide windows only stretch the outer scenery. The middle 60% contains all the rings.
-    func horizon(markSize: CGFloat = 0, centerY: CGFloat? = nil) -> some View {
+    func horizon(markSize: CGFloat = 0, centerY: CGFloat? = nil, live: Bool = false) -> some View {
         Canvas { context, size in
             let sky = context.resolve(Image(decorative: collection.rawValue + "Sky"))
             let frame = horizonFrame(in: size, markSize: markSize, centerY: centerY ?? size.height / 2)
@@ -202,6 +233,9 @@ struct XenonTheme {
             }
         }
         .hueRotation(artworkHue)
+        .overlay {
+            if live, collection == .christmas { Snowfall() }
+        }
         .mask(LinearGradient(stops: [.init(color: .black, location: 0.7), .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
         .allowsHitTesting(false)
@@ -269,6 +303,135 @@ struct XenonTheme {
     }
 }
 
+/// One event clock per window. Fixtures share the snowfall, never a sensor or a timer per tile.
+@MainActor @Observable
+final class Snowpack {
+    private(set) var cleared: Date?
+    private(set) var frames: [Date]
+    private let start: Date
+
+    init(now: Date = .now) {
+        start = now.addingTimeInterval(-4)
+        frames = Self.schedule(from: start)
+    }
+
+    /// A brief flight, then slow accumulation. Stop updating once the snow has settled.
+    private static func schedule(from date: Date) -> [Date] {
+        (0...24).map { date.addingTimeInterval(Double($0) / 30) }
+            + (4...64).map { date.addingTimeInterval(Double($0) / 4) }
+    }
+
+    func depth(at date: Date) -> Double {
+        min(1, max(0, date.timeIntervalSince(cleared ?? start) / 16))
+    }
+
+    func shed(at date: Date = .now) {
+        guard depth(at: date) >= 0.08 else { return }
+        cleared = date
+        frames = Self.schedule(from: date)
+    }
+
+    nonisolated func moved(x: Double, y: Double, z: Double, at date: Date) async {
+        if x * x + y * y + z * z > 0.75 * 0.75, !Task.isCancelled { await shed(at: date) }
+    }
+
+    /// Ignore gravity, slow turns and ordinary hand tremor. No motion samples leave this task.
+    @concurrent func observeMovement() async throws {
+        let manager = CMMotionManager()
+        guard manager.isDeviceMotionAvailable else { return }
+        manager.deviceMotionUpdateInterval = 1.0 / 20
+        manager.startDeviceMotionUpdates()
+        defer { manager.stopDeviceMotionUpdates() }
+        while !Task.isCancelled {
+            try await Task.sleep(for: .milliseconds(50))
+            guard let a = manager.deviceMotion?.userAcceleration else { continue }
+            await moved(x: a.x, y: a.y, z: a.z, at: .now)
+        }
+    }
+}
+
+/// A shallow, scalloped drift above a fixture's hit area. A shake sends clumps over the lip.
+struct SnowCap: View {
+    @Environment(\.snowpack) private var snow
+    @Environment(\.browserTheme) private var theme
+
+    var body: some View {
+        if let snow, theme.collection == .christmas {
+            TimelineView(.explicit(snow.frames)) { frame in
+                let depth = snow.depth(at: frame.date)
+                let flight = snow.cleared.map { frame.date.timeIntervalSince($0) } ?? 1
+                Canvas { context, size in
+                    let width = size.width
+                    let inset = min(18, width * 0.19)
+                    let span = width - 2 * inset
+                    let base = 11.0
+                    let height = min(9, width * 0.15) * depth
+                    var drift = Path()
+                    drift.move(to: CGPoint(x: inset, y: base))
+                    let lobes = max(2, Int(span / 19))
+                    let step = span / CGFloat(lobes)
+                    for i in 0..<lobes {
+                        let x = inset + step * CGFloat(i)
+                        let lift = height * (1.05 + 0.34 * sin(Double(i) * 2 + width))
+                        drift.addQuadCurve(to: CGPoint(x: x + step, y: base - (i == lobes - 1 ? 0 : height * 0.56)),
+                                           control: CGPoint(x: x + step * 0.46, y: base - lift))
+                    }
+                    drift.addQuadCurve(to: CGPoint(x: inset, y: base),
+                                       control: CGPoint(x: width / 2, y: base + height * 0.58))
+                    context.fill(drift, with: .linearGradient(Gradient(colors: [.white, theme.paper.opacity(0.85)]),
+                                                             startPoint: CGPoint(x: 0, y: base - 2),
+                                                             endPoint: CGPoint(x: 0, y: base + 4)))
+                    if flight >= 0, flight < 0.8 {
+                        for i in 0..<min(28, Int(width / 5)) {
+                            let seed = Double(i)
+                            let x = inset + span * (seed * 0.618).truncatingRemainder(dividingBy: 1)
+                            let dx = 54 * sin(seed * 3.4) * flight
+                            let dy = 152 * flight * flight - (34 + 30 * cos(seed)) * flight
+                            let radius = 1.8 + 1.2 * sin(seed)
+                            let dot = CGRect(x: x + dx, y: base + dy, width: 2 * radius, height: 2 * radius)
+                            context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(1 - flight / 0.8)))
+                        }
+                    }
+                }
+            }
+            .id(snow.cleared)
+            // Leave room below the edge for the loose snow to fall inside the canvas.
+            .frame(height: 108)
+            .offset(y: -10)
+            .shadow(color: theme.secondary.opacity(0.38), radius: 1.2, y: 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The still sky is always present. Only the flakes need a moving timeline.
+private struct Snowfall: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        if phase == .active, !reduceMotion {
+            TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                Canvas { context, size in
+                    let time = frame.date.timeIntervalSinceReferenceDate
+                    let height = size.height + 8
+                    for index in 0..<min(160, Int(size.width / 7)) {
+                        let seed = Double(index)
+                        let depth = (seed * 0.382).truncatingRemainder(dividingBy: 1)
+                        let x = (seed * 0.754877).truncatingRemainder(dividingBy: 1) * size.width
+                        let y = (seed * 83 + time * (16 + depth * 30)).truncatingRemainder(dividingBy: height)
+                        let drift = 12 * sin(time * 0.8 + seed) + 5 * sin(time * 1.3 + seed * 3)
+                        let side = 1.5 + 3.5 * depth
+                        let flake = CGRect(x: x + drift, y: y - 6, width: side, height: side)
+                        context.fill(Path(ellipseIn: flake), with: .color(.white.opacity(0.45 + 0.5 * depth)))
+                    }
+                }
+            }
+        }
+    }
+}
+
 extension SupportStore {
     /// An override needs an active subscription and access to the specific collection.
     /// Keep the saved choice intact across expiry or a refund.
@@ -295,7 +458,7 @@ extension SupportStore {
     }
 
     var availableThemes: [XenonTheme.Collection] {
-        XenonTheme.Collection.allCases.filter { offers($0) }
+        XenonTheme.Collection.permanent.filter { offers($0) }
     }
 }
 
@@ -308,7 +471,10 @@ extension EnvironmentValues {
         return false
     }
 
+    @Entry var snowpack: Snowpack?
     @Entry var browserTheme: XenonTheme = .standard
+    /// Settings may be presented in the private palette while editing the regular appearance.
+    @Entry var regularCollection: XenonTheme.Collection = .standard
     @Entry var privateBrowserTheme: XenonTheme = .privateDefault
 
     var browserAnimation: Animation? {
@@ -776,13 +942,29 @@ extension View {
     }
 
     func floatingBrowserControl(in shape: some Shape = Capsule()) -> some View {
-        background {
-            if #available(iOS 26, *) {
-                Color.clear.glassEffect(.regular, in: shape)
-            } else {
-                shape.fill(.regularMaterial)
-                    .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
-            }
+        background { BrowserGlass(shape: shape) }
+            .overlay(alignment: .top) { SnowCap() }
+    }
+}
+
+/// Read the presenting pane's palette once for bars, address fields, menus and floating actions.
+private struct BrowserGlass<Outline: Shape>: View {
+    @Environment(\.browserTheme) private var theme
+    let shape: Outline
+
+    var body: some View {
+        let festive = theme.collection == .christmas
+        let tint = festive ? theme.primary.opacity(0.09) : nil
+        if #available(iOS 26, *) {
+            Color.clear.glassEffect(.regular.tint(tint), in: shape)
+        } else {
+            shape.fill(.regularMaterial)
+                .overlay { if let tint { shape.fill(tint) } }
+                .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
+        }
+        if festive {
+            shape.stroke(.white.opacity(0.48), lineWidth: 0.75)
+                .allowsHitTesting(false)
         }
     }
 }

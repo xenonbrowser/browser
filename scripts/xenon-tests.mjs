@@ -77,6 +77,7 @@ const privacy = hosted + "/BrowserPrivacyTests";
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
 const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForReview");
 const settings = journey("Settings", "testSettingsSurface");
+const holidays = journey("Settings", "testAutomaticHolidayThemesRemembersTheChristmasOptOut");
 const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLayout");
 const website = journey("Settings", "testWebsiteSettingsPanel");
 const rail = journey("EdgeToolbar", "testCustomizeToolbarFromTheHandle");
@@ -146,7 +147,7 @@ const owners = {
   "UI/BrowserChrome": chrome,
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [notificationsHighlight, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
+  "UI/SettingsView": [holidays, notificationsHighlight, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
@@ -174,7 +175,12 @@ const owners = {
     session + "/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
     session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
   // A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.
-  "UI/XenonTheme": [session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
+  "UI/XenonTheme": [holidays, hosted + "/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
+    hosted + "/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
+    hosted + "/SupportStoreTests/testSnowAccumulatesAndOnlyAStrongMovementShedsIt",
+    hosted + "/SupportStoreTests/testChristmasUsesLocalMidnightAndBothHolidayPreferences",
+    hosted + "/SupportStoreTests/testChoosingAThemeAtChristmasOptsOutOfChristmasOnly",
+    session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
     journey("Xenon", "testRevealedPasswordInRegularTab")],
   "UI/FeedbackSheet": [website, crashReview, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
     journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),

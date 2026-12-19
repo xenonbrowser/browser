@@ -12,6 +12,7 @@ struct StartPageMark: View {
     @Environment(\.browserTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.snowpack) private var snow
     @State private var progress = 1.0
     @State private var startAngle = 0.0
 
@@ -24,6 +25,7 @@ struct StartPageMark: View {
 
     var body: some View {
         Button {
+            if theme.collection == .christmas { snow?.shed() }
             startAngle = angle.remainder(dividingBy: 360)
             progress = 0
             browser.haptics.play(.tap)
@@ -189,7 +191,8 @@ struct NewTabView: View {
                 .frame(maxWidth: .infinity)
                 .background(alignment: .top) {
                     if glow {
-                        backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter)
+                        backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter,
+                                                live: ready && !isPreview && overview?.wrappedValue == false)
                             .padding(.horizontal, -sideInset)
                             .frame(height: 212 + contentTop).offset(y: -contentTop)
                     }
@@ -245,6 +248,9 @@ struct NewTabView: View {
                 (theme.collection == .standard && !tab.isPrivate ? XenonTheme.window : theme.paper)
                     .ignoresSafeArea(edges: isPreview ? [] : .all)
             }
+        }
+        .transformEnvironment(\.snowpack) { snow in
+            if !glow || isPreview || backgroundTheme.collection != .christmas { snow = nil }
         }
         // Startup stays immediate: the page appears in one step.
         .animation(nil, value: ready)
@@ -336,6 +342,7 @@ struct NewTabView: View {
                         .foregroundStyle(theme.tint)
                         .frame(width: 60, height: 60)
                         .background(theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(alignment: .top) { SnowCap() }
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
             }
@@ -387,6 +394,7 @@ struct NewTabView: View {
             }
         }
         .environment(\.groupedStartCards, true)
+        .overlay(alignment: .top) { SnowCap() }
         .background {
             RoundedRectangle(cornerRadius: 22).fill(theme.panel)
                 .shadow(color: theme.secondary.opacity(0.055), radius: 8, y: 4)
@@ -813,7 +821,7 @@ struct StartTile<Icon: View>: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            icon()
+            icon().overlay(alignment: .top) { SnowCap() }
             Text(title).font(.caption).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).multilineTextAlignment(.center)
         }
     }

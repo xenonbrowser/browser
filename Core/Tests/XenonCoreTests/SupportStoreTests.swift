@@ -39,6 +39,49 @@ final class SupportStoreTests: XCTestCase {
         return .success(.verified(transaction))
     }
 
+    func testChristmasUsesLocalMidnightAndBothHolidayPreferences() throws {
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 9 * 3600))
+        let start = try Date("2026-12-18T15:00:00Z", strategy: .iso8601)
+        let end = try Date("2026-12-25T15:00:00Z", strategy: .iso8601)
+        func holiday(_ date: Date, automatic: Bool = true, christmas: Bool = true) -> XenonTheme.Collection? {
+            XenonTheme.Collection.holiday(at: date, in: zone, automatic: automatic, christmas: christmas)
+        }
+        XCTAssertNil(holiday(start - 1))
+        XCTAssertEqual(holiday(start), .christmas)
+        XCTAssertEqual(holiday(end - 1), .christmas)
+        XCTAssertNil(holiday(end))
+        XCTAssertNil(holiday(start, automatic: false))
+        XCTAssertNil(holiday(start, christmas: false))
+        XCTAssertEqual(holiday(try Date("2027-12-24T12:00:00Z", strategy: .iso8601)), .christmas)
+    }
+
+    func testChoosingAThemeAtChristmasOptsOutOfChristmasOnly() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let defaults = fixture.defaults
+        defaults.set(true, forKey: XenonTheme.Collection.holidaysKey)
+        defaults.set(true, forKey: XenonTheme.Collection.christmasKey)
+        let date = try Date("2026-12-23T12:00:00Z", strategy: .iso8601)
+        XenonTheme.Collection.standard.apply(in: defaults, at: date)
+        XCTAssertFalse(defaults.bool(forKey: XenonTheme.Collection.christmasKey))
+        XCTAssertTrue(defaults.bool(forKey: XenonTheme.Collection.holidaysKey))
+        XCTAssertEqual(defaults.string(forKey: XenonTheme.Collection.themeKey), "Default")
+    }
+
+    func testSnowAccumulatesAndOnlyAStrongMovementShedsIt() async {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let snow = Snowpack(now: start)
+        let settled = start + 20
+        XCTAssertGreaterThan(snow.depth(at: settled), snow.depth(at: start))
+        await snow.moved(x: 0.05, y: -0.05, z: 0.1, at: settled)
+        XCTAssertEqual(snow.depth(at: settled), 1)
+        await snow.moved(x: -0.6, y: 0.6, z: 0, at: settled)
+        XCTAssertEqual(snow.depth(at: settled), 0)
+        await snow.moved(x: 0, y: 0, z: 1, at: settled + 0.2)
+        XCTAssertGreaterThan(snow.depth(at: settled + 0.2), 0)
+        XCTAssertEqual(snow.depth(at: settled + 20), 1)
+    }
+
     func testGoldArtworkKeepsCircularRingsCenteredOnTheMark() {
         // Intrinsic GoldSky dimensions and the center of its concentric paths, in pixels.
         let center = CGPoint(x: 1150, y: 335.8)

@@ -812,6 +812,23 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(link.value as? String, "Locked")
     }
 
+    func testAutomaticHolidayThemesRemembersTheChristmasOptOut() {
+        openSettings()
+        openSettingsPage("Browser Theme")
+        let automatic = app.switches["Automatic Holiday Themes"].firstMatch
+        let christmas = app.switches["Christmas"].firstMatch
+        assertArrivesInPlace(automatic, on: "Browser Theme")
+        automatic.setSwitch(on: true)
+        christmas.setSwitch(on: false)
+        XCTAssertEqual(automatic.value as? String, "1")
+        automatic.flipSwitch()
+        XCTAssertFalse(christmas.isEnabled)
+        automatic.flipSwitch()
+        XCTAssertTrue(christmas.isEnabled)
+        XCTAssertEqual(christmas.value as? String, "0")
+        christmas.setSwitch(on: true)
+    }
+
     @MainActor func testLockedBrowserThemeOpensSupportWithoutSelectingIt() {
         openSettings()
         let theme = app.buttons["Browser Theme"]

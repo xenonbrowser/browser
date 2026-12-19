@@ -402,7 +402,7 @@ struct TabOverview: View {
 private extension XenonTheme {
     /// A single continuous background behind the deck. The previews remain the only pages.
     func tabBackdrop(isPrivate: Bool) -> some View {
-        canvas
+        surfaceCanvas
             .overlay {
                 Canvas { context, size in
                     let w = size.width, h = size.height
@@ -415,6 +415,7 @@ private extension XenonTheme {
                             Gradient(colors: [color.opacity(0.36), color.opacity(0)]),
                             center: point, startRadius: 0, endRadius: radius))
                     }
+                    guard collection != .christmas else { return }
                     let track = CGRect(x: -w * 0.67, y: -h * 0.22, width: w * 1.34, height: h * 0.44)
                     for angle in [-0.48, -0.57, 0.35] {
                         let transform = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: angle)
