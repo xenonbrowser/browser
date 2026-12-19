@@ -14,6 +14,7 @@ const hosted = "XenonTests";
 const ui = "XenonUITests";
 const all = [hosted, ui];
 const shortRail = ui + "/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
+const topAddress = ui + "/StartPageUITests/testTopAddressLeavesTheStartPageMarkClear";
 const resizeHighlight = ui + "/SettingsUITests/testResizingKeepsTheSecondHighlightInView";
 const phone = [
   hosted + "/BrowserSessionTests",
@@ -152,7 +153,7 @@ const owners = {
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
   "UI/OpenLinksInApps": [link, settings],
   // Returning to a scrolled start page crosses the overview's previews of a large favorites library.
-  "UI/NewTabView": [launch, ...["testTheStartPageShowsTheSectionsChosenForIt", "testReturningFromTheNextTabKeepsTheStartPagePosition"]
+  "UI/NewTabView": [launch, topAddress, ...["testTheStartPageShowsTheSectionsChosenForIt", "testReturningFromTheNextTabKeepsTheStartPagePosition"]
     .map(name => journey("StartPage", name)), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
   "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
@@ -309,7 +310,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight, blockedPopUps, crashReview].filter(id => chosen.has(id)));
+  onPhone([topAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight, blockedPopUps, crashReview].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

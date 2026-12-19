@@ -300,7 +300,9 @@ struct NewTabView: View {
             } action: { _, offset in
                 if tab.url == nil { tab.startPageOffset = offset }
             }
-            .safeAreaPadding(.top, glow ? topInset : 0)
+            // Ignoring the top container edge for artwork also discards the address inset.
+            // Reserve it inside the scroll view, just as the non-scrolling preview does.
+            .safeAreaPadding(.top, glow ? contentTop : 0)
             .ignoresSafeArea(.container, edges: glow ? .top : [])
             .scrollBounceBehavior(.basedOnSize)
             // The address field's keyboard can be up over this page; pulling the page down puts it away, and so
@@ -309,7 +311,9 @@ struct NewTabView: View {
             .onTapGesture {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             }
-            .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
+            .safeAreaInset(edge: controlsEdge, spacing: 0) {
+                Color.clear.frame(height: glow && controlsEdge == .top ? 0 : controlsHeight)
+            }
         }
     }
 
