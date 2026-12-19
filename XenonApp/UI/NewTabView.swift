@@ -245,6 +245,11 @@ struct NewTabView: View {
                 Group {
                     if ready {
                         backgroundTheme.startCanvas(sparse: sparse)
+                            .overlay {
+                                if !isPreview, tab.url == nil {
+                                    SleighRide(isPrivate: tab.isPrivate)
+                                }
+                            }
                             .overlay { airborneSnow }
                     } else { backgroundTheme.canvas }
                 }
@@ -623,6 +628,106 @@ extension StartSection {
         case .recentlyClosed: "arrow.uturn.backward.square"
         case .readingList: "eyeglasses"
         case .bookmarks: "book"
+        }
+    }
+}
+
+/// A mounted start page sleeps between flights. Nothing ticks while the sleigh is offscreen.
+struct SleighRide: View {
+    static let key = "xenon.appearance.sleigh"
+    @AppStorage(SleighRide.key) private var enabled = true
+    @Environment(\.regularCollection) private var regular
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tabOverviewPresented) private var overview
+    @State private var departure: Date?
+    let isPrivate: Bool
+
+    var body: some View {
+        if enabled, regular == .christmas, phase == .active, !reduceMotion, overview?.wrappedValue == false {
+            Color.clear.overlay {
+                if let departure {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                        let time = max(0, frame.date.timeIntervalSince(departure))
+                        Self.scene(isPrivate: isPrivate, time: time)
+                    }
+                }
+            }
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task {
+                // A short visit occasionally catches a crossing too. Never interrupt a new tab immediately.
+                var delay = Int.random(in: 0..<16) == 0 ? Int.random(in: 4...9) : Int.random(in: 150...300)
+                defer { departure = nil }
+                while !Task.isCancelled {
+                    do {
+                        try await Task.sleep(for: .seconds(delay))
+                        departure = .now
+                        try await Task.sleep(for: .seconds(9))
+                        departure = nil
+                        delay = Int.random(in: 240...480)
+                    } catch { return }
+                }
+            }
+        }
+    }
+
+    static func scene(isPrivate: Bool, time: Double) -> some View {
+        Canvas { context, size in
+            let length: CGFloat = isPrivate ? 282 : 420
+            let scale = min(0.83, size.width * 0.58 / length, size.height / 540)
+            let t = time / 9
+            let x = -length * scale + (size.width + scale * length) * t
+            let y = size.height * 0.46 - scale * (65 + 30 * sin(t * .pi))
+            let beat = time * 8.2
+            if isPrivate {
+                context.translateBy(x: size.width, y: 0)
+                context.scaleBy(x: -1, y: 1)
+            }
+            context.translateBy(x: x, y: y)
+            context.scaleBy(x: scale, y: scale)
+            let bob = 4 * sin(beat - 1.7)
+            let animal = context.resolve(Image(decorative: isPrivate ? "ChristmasMax" : "ChristmasReindeer"))
+            for index in 0..<(isPrivate ? 1 : 2) {
+                let phase = beat + Double(index) * 1.35
+                let left = 183.0 + Double(index) * 121
+                let top = (isPrivate ? 32.0 : 13.0) - Double(index) * 12 + sin(phase) * 6
+                let ratio = isPrivate ? 0.88 : 1.0
+                var reins = Path()
+                reins.move(to: CGPoint(x: 123, y: 88 + bob))
+                reins.addQuadCurve(to: CGPoint(x: left + 60 * ratio, y: top + 64 * ratio),
+                                   control: CGPoint(x: (left + 155) / 2, y: 115 + sin(phase) * 3))
+                context.stroke(reins, with: .color(.init(red: 0.96, green: 0.72, blue: 0.29)), lineWidth: 2.5)
+                var team = context
+                team.translateBy(x: left, y: top)
+                team.scaleBy(x: ratio, y: ratio)
+                team.rotate(by: .degrees(2.8 * cos(phase)))
+                for leg in 0..<4 {
+                    let front = leg > 1
+                    let sign: Double = front ? 1 : -1
+                    let stride = phase + Double(leg % 2) * 1.55 + (front ? .pi : 0)
+                    let hip = CGPoint(x: front ? 61 : 24, y: 70)
+                    let knee = CGPoint(x: hip.x + sign * (12 + cos(stride) * 11), y: 83 + sin(stride) * 5)
+                    let hoof = CGPoint(x: knee.x + sign * (7 + cos(stride - 0.65) * 14), y: knee.y + 12 + sin(stride) * 7)
+                    var limb = Path()
+                    limb.move(to: hip)
+                    limb.addLine(to: knee)
+                    limb.addLine(to: hoof)
+                    team.stroke(limb, with: .color(leg.isMultiple(of: 2) ? Color(red: 0.32, green: 0.16, blue: 0.12)
+                                                     : Color(red: 0.61, green: 0.33, blue: 0.15)),
+                                style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
+                    team.fill(Path(ellipseIn: CGRect(x: hoof.x - 3, y: hoof.y - 2, width: 8, height: 5)),
+                              with: .color(.init(red: 0.16, green: 0.09, blue: 0.13)))
+                }
+                team.draw(animal, in: CGRect(x: 0, y: 0, width: 104, height: 88))
+            }
+            context.translateBy(x: 0, y: bob)
+            context.rotate(by: .degrees(1.5 * sin(beat / 2)))
+            let rider = context.resolve(Image(decorative: isPrivate ? "ChristmasGrinch" : "ChristmasSanta"))
+            context.draw(rider, in: CGRect(x: 18, y: 0, width: 119, height: 110))
+            let sleigh = context.resolve(Image(decorative: "ChristmasSleigh"))
+            context.draw(sleigh, in: CGRect(x: 0, y: 79, width: 154, height: 66))
         }
     }
 }

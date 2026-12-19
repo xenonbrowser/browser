@@ -367,8 +367,9 @@ struct Snowpack {
 
     struct Ledge {
         let id: UUID
-        let frame: CGRect
+        var frame: CGRect
         let radius: CGFloat
+        var draggable = false
 
         /// Height and outward slope of a rounded rectangle, including a fully semicircular rail.
         func surface(at x: CGFloat) -> (y: CGFloat, slope: CGFloat)? {
@@ -415,6 +416,8 @@ struct Snowpack {
         guard dt > 0 else { return }
         var heights = ledges.map { [Int](repeating: 0, count: Int($0.frame.width / Self.spacing) + 1) }
         let indices = Dictionary(ledges.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
+        // A recycled row takes its own snow out of view instead of dropping it into the viewport.
+        flakes.removeAll { $0.support.map { indices[$0] == nil } ?? false }
         // When lying flat, retain a gentle pull down the page.
         let down = abs(force.dy) < 0.18 ? 0.18 : force.dy
         for i in flakes.indices {
@@ -423,7 +426,8 @@ struct Snowpack {
             if let id = f.support, let index = indices[id], let old = previous[id] {
                 let edge = ledges[index]
                 let dx = edge.frame.midX - old.midX, dy = edge.frame.minY - old.minY
-                let speed = hypot(dx, dy) / dt
+                // A scrolling row carries its deposits. Only a handle drag imparts inertia.
+                let speed = edge.draggable ? hypot(dx, dy) / dt : 0
                 // Static friction carries a slow-moving support. A faster drag leaves the grains behind.
                 let grip = max(0, 1 - speed / 220)
                 f.x += dx * grip
@@ -443,8 +447,11 @@ struct Snowpack {
                     }
                 }
                 // Transfer the moving surface's momentum without teleporting the snow to its new position.
-                f.vx += max(-120, min(120, dx / dt * 0.22))
-                f.vy = min(0, max(-145, dy / dt * 0.35)) + min(0, down * 72)
+                if edge.draggable {
+                    f.vx += max(-120, min(120, dx / dt * 0.22))
+                    f.vy = min(0, max(-145, dy / dt * 0.35))
+                }
+                f.vy += min(0, down * 72)
                 f.loose = true
             }
             f.support = nil
@@ -454,20 +461,26 @@ struct Snowpack {
             f.vy += (down * (f.loose ? 630 : 310) - drag * f.vy) * dt
             f.x += f.vx * dt
             f.y += f.vy * dt
-            guard f.vy > 0 else { continue }
+            // Intersect the flake's path with the moving top edge. A fast scroll can cross several
+            // rows in one frame, so use the first contact, independent of registration order.
+            var hit: (index: Int, column: Int, y: CGFloat, time: CGFloat)?
             for (index, edge) in ledges.enumerated() {
                 guard let contact = edge.surface(at: f.x), abs(contact.slope) < 0.94 else { continue }
                 let column = Int((f.x - edge.frame.minX) / Self.spacing)
                 let depth = heights[index][column]
                 let y = landingY(contact.y, depth: depth)
-                // The layer can rise during this step if another flake landed in the same column.
-                guard depth < 3, oldY <= contact.y, f.y >= y else { continue }
-                f.y = y
+                let rise = edge.draggable ? 0 : (previous[edge.id]?.minY ?? edge.frame.minY) - edge.frame.minY
+                let travel = f.y - oldY + rise
+                guard depth < 3, travel > 0, oldY <= contact.y + rise, f.y >= y else { continue }
+                let time = max(0, (y + rise - oldY) / travel)
+                if time < (hit?.time ?? .infinity) { hit = (index, column, y, time) }
+            }
+            if let hit {
+                f.y = hit.y
                 f.vx *= 0.25
                 f.vy = 0
-                f.support = edge.id
-                heights[index][column] += 1
-                break
+                f.support = ledges[hit.index].id
+                heights[hit.index][hit.column] += 1
             }
         }
         flakes.removeAll { $0.y > size.height + 8 || $0.y < -120 || $0.x < -8 || $0.x > size.width + 8 }
@@ -504,12 +517,13 @@ struct SnowCap: View {
     @Environment(\.browserTheme) private var theme
     @State private var id = UUID()
     let radius: CGFloat
+    var draggable = false
 
     var body: some View {
         if let pane, let snow, theme.collection == .christmas {
             Color.clear
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("winter")) } action: { rect in
-                    snow.ledges[pane, default: [:]][id] = .init(id: id, frame: rect, radius: radius)
+                    snow.ledges[pane, default: [:]][id] = .init(id: id, frame: rect, radius: radius, draggable: draggable)
                 }
                 .onDisappear {
                     snow.ledges[pane]?[id] = nil
@@ -658,7 +672,7 @@ private struct SnowField: UIViewRepresentable {
             let ledges = motion.ledges[id]?.values.compactMap { edge -> Snowpack.Ledge? in
                 guard edge.frame.intersects(pane), edge.frame.width > 4 else { return nil }
                 let local = edge.frame.offsetBy(dx: -pane.minX, dy: -pane.minY)
-                return .init(id: edge.id, frame: local, radius: edge.radius)
+                return .init(id: edge.id, frame: local, radius: edge.radius, draggable: edge.draggable)
             } ?? []
             // The status area belongs to a top pane. Scrolling the header must not move the source.
             let top = pane.minY == 0 ? -(window?.safeAreaInsets.top ?? 0) : 0
@@ -1241,10 +1255,10 @@ extension View {
         }
     }
 
-    func floatingBrowserControl(in shape: some Shape = Capsule(), collectsSnow: Bool = true) -> some View {
+    func floatingBrowserControl(in shape: some Shape = Capsule(), collectsSnow: Bool = true, draggable: Bool = false) -> some View {
         background {
             BrowserGlass(shape: shape)
-                .overlay { if collectsSnow { SnowCap(radius: .greatestFiniteMagnitude) } }
+                .overlay { if collectsSnow { SnowCap(radius: .greatestFiniteMagnitude, draggable: draggable) } }
         }
     }
 }

@@ -106,18 +106,32 @@ final class SupportStoreTests: XCTestCase {
     }
 
     func testMovingTheRailLeavesSnowToFallOntoAnotherControl() {
-        var rail = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 48, height: 220), radius: 24)
+        var rail = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 48, height: 220), radius: 24, draggable: true)
         let bar = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 10, y: 420, width: 300, height: 44), radius: 22)
         var snow = Snowpack()
         snow.drop(.init(x: 124, y: 90))
         for _ in 0..<9 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail, bar], force: gravity) }
         XCTAssertEqual(snow.flakes.first?.support, rail.id)
-        rail = Snowpack.Ledge(id: rail.id, frame: rail.frame.offsetBy(dx: 60, dy: -15), radius: 24)
+        rail.frame = rail.frame.offsetBy(dx: 60, dy: -15)
         snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail, bar], force: gravity)
         XCTAssertNil(snow.flakes.first?.support)
         for _ in 0..<60 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail, bar], force: gravity) }
         XCTAssertEqual(snow.flakes.count, 1)
         XCTAssertEqual(snow.flakes.first?.support, bar.id)
+    }
+
+    func testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow() {
+        var row = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 180, width: 90, height: 60), radius: 14)
+        var snow = Snowpack()
+        snow.drop(.init(x: 120, y: 176))
+        for _ in 0..<4 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: gravity) }
+        XCTAssertEqual(snow.flakes.first?.support, row.id)
+        snow.drop(.init(x: 144, y: 145))
+        snow.drop(.init(x: 35, y: 145))
+        row.frame = row.frame.offsetBy(dx: 0, dy: -80)
+        snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [row], force: gravity)
+        XCTAssertEqual(snow.flakes.filter { $0.support == row.id && $0.y < 100 }.count, 2)
+        XCTAssertTrue(snow.flakes.contains { $0.support == nil && $0.y > 145 && $0.y < 149 })
     }
 
     func testSustainedTiltSlidesSnowOffWithoutAShake() {
@@ -154,6 +168,9 @@ final class SupportStoreTests: XCTestCase {
     }
 
     func testEachThemeBundlesDayAndNightArtwork() throws {
+        for piece in ["Sleigh", "Santa", "Reindeer", "Grinch", "Max"] {
+            XCTAssertNotNil(UIImage(named: "Christmas" + piece, in: .main, compatibleWith: nil), piece)
+        }
         for theme in XenonTheme.Collection.allCases {
             for layer in ["Sky", "Waves"] {
                 let name = theme.rawValue + layer

@@ -184,6 +184,7 @@ const owners = {
     journey("StartPage", "testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar"),
     journey("TabOverview", "testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs"),
     hosted + "/SupportStoreTests/testSustainedTiltSlidesSnowOffWithoutAShake",
+    hosted + "/SupportStoreTests/testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow",
     hosted + "/SupportStoreTests/testChristmasUsesLocalMidnightAndBothHolidayPreferences",
     hosted + "/SupportStoreTests/testChoosingAThemeAtChristmasOptsOutOfChristmasOnly",
     session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),

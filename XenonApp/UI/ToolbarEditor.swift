@@ -87,7 +87,7 @@ struct ToolbarEditor<Resting: View>: View {
             }
             .frame(width: pill.width, height: pill.height)
             .clipShape(Capsule())
-            .floatingBrowserControl(collectsSnow: !editing)
+            .floatingBrowserControl(collectsSnow: !editing, draggable: true)
             .geometryGroup()
             .offset(editing ? .zero : drag)
             .position(x: pill.midX, y: pill.midY)

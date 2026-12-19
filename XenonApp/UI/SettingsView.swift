@@ -1382,6 +1382,7 @@ private struct ThemeSettings: View {
     @AppStorage(Snowfall.Amount.key) private var snowfall = Snowfall.Amount.medium
     @AppStorage(Snowfall.Amount.settlesKey) private var settles = true
     @AppStorage(Snowfall.Amount.movementKey) private var movement = true
+    @AppStorage(SleighRide.key) private var sleigh = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.regularCollection) private var regular
     @Binding var selection: XenonTheme.Collection?
@@ -1428,6 +1429,9 @@ private struct ThemeSettings: View {
                 }
             }
             .disabled(snowfall == .off)
+            Section {
+                Toggle("Occasional Sleigh Rides", isOn: $sleigh)
+            }
         }
         .settingsPage("Snowfall")
     }

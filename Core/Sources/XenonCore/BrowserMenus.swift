@@ -200,7 +200,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .browserTheme: [("Browser Theme", ["appearance", "colors", "colours"]),
                              ("Automatic Holiday Themes", ["seasonal", "holidays"]),
                              ("Christmas", ["december"]),
-                             ("Snowfall", ["snow", "let snow settle", "move snow with device", "flakes", "accumulation"])]
+                             ("Snowfall", ["snow", "let snow settle", "move snow with device", "flakes", "accumulation", "occasional sleigh rides", "santa", "reindeer"])]
         case .appIcon: [("App Icon", [])]
         case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Background", ["wallpaper"]), ("Artwork", ["glow"])]
         case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("More Toolbar Buttons", ["overflow"]),
