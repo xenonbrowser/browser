@@ -118,7 +118,7 @@ private struct ProfileEditor: View {
                             .accessibilityIdentifier(original == nil ? "New profile name" : "Profile name")
                             .autocorrectionDisabled()
                     }
-                    if !name.isEmpty && !profiles.available(name, excluding: original) {
+                    if saving == nil, !name.isEmpty, !profiles.available(name, excluding: original) {
                         Text("That name is already in use.").foregroundStyle(.red)
                     }
                 }
@@ -243,11 +243,15 @@ private struct ProfileEditor: View {
         var value = draft
         value.name = name
         saving = Task {
-            defer { saving = nil }
-            if await profiles.save(value, replacing: original, in: session, theme: chosenTheme) {
-                browser.haptics.play(.tap)
-                dismiss()
-            } else if !Task.isCancelled { failed = true }
+            // A successful save adds the name to the catalog before the sheet
+            // finishes closing. Only resume validation when the editor stays open.
+            guard await profiles.save(value, replacing: original, in: session, theme: chosenTheme) else {
+                saving = nil
+                if !Task.isCancelled { failed = true }
+                return
+            }
+            browser.haptics.play(.tap)
+            dismiss()
         }
     }
 }
