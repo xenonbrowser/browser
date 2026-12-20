@@ -49,6 +49,7 @@ struct PageZoomPicker: View {
             .pickerStyle(.menu)
             .labelsHidden()
             .monospacedDigit()
+            .fixedSize()
             .frame(minHeight: 44)
             .animation(motion, value: selection)
             BrowserControl(title: "Increase page zoom\(context)", symbol: "plus") { selection = steps.higher }
