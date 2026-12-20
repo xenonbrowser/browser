@@ -1,4 +1,5 @@
 import Foundation
+import PassKit
 import UserNotifications
 import WebKit
 import XenonCore
@@ -176,12 +177,13 @@ final class DownloadStore: NSObject, ObservableObject {
         }
         let id = transfers[index].id
         let name = task.response?.suggestedFilename ?? transfers[index].name
+        let type = task.response?.mimeType
         transfers[index].finishing = true
         publishing += 1
         Task {
             defer { publishing -= 1; finishEvents() }
             do {
-                let file = try await disk.publishBackground(result.get(), name: name)
+                let file = try await disk.publishBackground(result.get(), name: name, mimeType: type)
                 transfers.removeAll { $0.id == id }
                 completed = file
                 if inventoryRequested { await refresh() }
@@ -273,7 +275,7 @@ extension DownloadStore: WKDownloadDelegate {
         guard let index = transfers.firstIndex(where: { $0.download === download }) else { return nil }
         transfers[index].name = URL(filePath: suggestedFilename).lastPathComponent
         do {
-            let (destination, temporary) = try await disk.reserve(suggestedFilename)
+            let (destination, temporary) = try await disk.reserve(suggestedFilename, mimeType: response.mimeType)
             // The user may have cancelled while the disk actor was reserving a name.
             guard let current = transfers.firstIndex(where: { $0.download === download && $0.failure == nil }) else {
                 await disk.release(destination)
@@ -292,6 +294,76 @@ extension DownloadStore: WKDownloadDelegate {
 
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
         finish(download, error: error)
+    }
+}
+
+/// A download iOS adds to Wallet, Calendar or Contacts, only once the person confirms it in the system's own sheet.
+enum AddableFile: CaseIterable {
+    case pass, passes, event, contact
+
+    private var extensions: [String] {
+        switch self {
+        case .pass: ["pkpass"]
+        case .passes: ["pkpasses"]
+        case .event: ["ics"]
+        case .contact: ["vcf", "vcard"]
+        }
+    }
+
+    private var mimeTypes: [String] {
+        switch self {
+        case .pass: ["application/vnd.apple.pkpass"]
+        case .passes: ["application/vnd.apple.pkpasses"]
+        case .event: ["text/calendar"]
+        case .contact: ["text/vcard", "text/x-vcard"]
+        }
+    }
+
+    init?(file: URL) {
+        let type = file.pathExtension.lowercased()
+        guard let kind = Self.allCases.first(where: { $0.extensions.contains(type) }) else { return nil }
+        self = kind
+    }
+
+    /// iOS knows no extension for a pass's type, so a file the server named only by its type keeps it in its name.
+    static func name(_ name: String, mimeType: String?) -> String {
+        guard let type = mimeType?.lowercased(), let kind = allCases.first(where: { $0.mimeTypes.contains(type) }),
+              AddableFile(file: URL(filePath: name)) != kind else { return name }
+        return name + "." + kind.extensions[0]
+    }
+
+    /// The button that opens the system's confirmation, or nil when Xenon can only keep the file.
+    @MainActor var action: (title: String, symbol: String)? {
+        switch self {
+        case .pass: PKAddPassesViewController.canAddPasses() ? ("Add to Wallet", "wallet.pass") : nil
+        // ponytail: no public API opens a pass bundle; it stays in Downloads and Files until PassKit offers one.
+        case .passes: nil
+        case .event: ("Add to Calendar", "calendar.badge.plus")
+        case .contact: ("Add to Contacts", "person.crop.circle.badge.plus")
+        }
+    }
+}
+
+/// Opening a saved download: Wallet's own sheet for a pass, otherwise the system preview, which offers Add for an
+/// event or a contact. Nothing is added until the person confirms there.
+enum DownloadOpening<Pass> {
+    case preview(URL)
+    case wallet(Pass)
+    case failed(String)
+
+    /// `validate` checks a pass's signature. It runs with the file read, off the main actor.
+    @MainActor static func of(_ file: URL, canAddPasses: Bool,
+                              validate: @escaping @Sendable (Data) throws -> sending Pass) async -> Self {
+        // Without Wallet the preview still offers Share, so the pass can reach a device that has it.
+        guard AddableFile(file: file) == .pass, canAddPasses else { return .preview(file) }
+        return await check(file, validate: validate)
+    }
+
+    @concurrent private static func check(_ file: URL,
+                                          validate: @Sendable (Data) throws -> sending Pass) async -> sending Self {
+        guard let data = try? Data(contentsOf: file) else { return .failed("The pass is no longer in Downloads.") }
+        guard let pass = try? validate(data) else { return .failed("This file isn’t a valid Wallet pass.") }
+        return .wallet(pass)
     }
 }
 
@@ -322,11 +394,12 @@ private actor DownloadFiles {
         try? FileManager.default.removeItem(at: file)
     }
 
-    func reserve(_ suggestedFilename: String) throws -> (URL, URL) {
+    func reserve(_ suggestedFilename: String, mimeType: String? = nil) throws -> (URL, URL) {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         // The server names the file; only its last path component is trusted.
         let name = URL(filePath: suggestedFilename).lastPathComponent
-        let wanted = directory.appending(path: name.isEmpty || name == "/" || name == "." || name == ".." ? "Download" : name)
+        let wanted = directory.appending(path: AddableFile.name(
+            name.isEmpty || name == "/" || name == "." || name == ".." ? "Download" : name, mimeType: mimeType))
         var destination = wanted
         var copy = 2
         while reserved[destination] != nil || FileManager.default.fileExists(atPath: destination.path) {
@@ -344,9 +417,9 @@ private actor DownloadFiles {
 
     func discard(_ file: URL) { try? FileManager.default.removeItem(at: file) }
 
-    func publishBackground(_ file: URL, name: String) throws -> URL {
+    func publishBackground(_ file: URL, name: String, mimeType: String?) throws -> URL {
         defer { discard(file) }
-        let (destination, temporary) = try reserve(name)
+        let (destination, temporary) = try reserve(name, mimeType: mimeType)
         defer { release(destination) }
         try FileManager.default.moveItem(at: file, to: temporary)
         try publish(destination)

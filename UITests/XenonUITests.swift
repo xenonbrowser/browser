@@ -150,15 +150,17 @@ final class XenonUITests: BrowserUITests {
         let close = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Close private tab,'")).firstMatch
         XCTAssertTrue(close.appears(within: 15), "A withheld snapshot must not block Tabs")
         close.tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(close.disappears(within: 15))
     }
 
     func testReturnOpensTheCompletedLocalService() throws {
         let url = try readingFixture(title: "Local service")
         let host = "127.0.0.1:\(try XCTUnwrap(url.port))"
-        openTab(named: "New Tab")
-        openAddress(url.absoluteString)
-        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
+        // The service's earlier visit, as History keeps it, completes its host. Opening the page first cost 16 s on
+        // hosted iPhones (XEN-333).
+        seedLibrary("-browser.history.v1", Data("""
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Local service","url":"\(url.absoluteString)","lastVisitedAt":720014400,"visitCount":1}]
+        """.utf8))
         openTab(named: "New Tab")
         let address = app.textFields.firstMatch
         address.typeText(String(host.dropLast()))

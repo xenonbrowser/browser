@@ -138,7 +138,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var previewRequest: UUID?
     private(set) var previewGeneration = 0
     /// How many documents the tab has shown, so that an answer about one that has gone is let go.
-    private var documents = 0
+    private(set) var documents = 0
     var screenshotID: UUID?
     weak var presentedDocument: PageDocument?
     weak var activePrintFormatter: UIPrintFormatter?

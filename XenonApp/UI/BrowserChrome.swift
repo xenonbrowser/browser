@@ -432,6 +432,8 @@ struct BrowserChrome: View {
     @AppStorage(BrowserTab.translateIntoKey) private var translateInto = ""
     @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag = CGSize.zero
     @State private var isEditing = false
+    @State private var editorHeight = BrowserLayout.addressHeight
+    @State private var handoffInset: CGFloat?
     /// What has been typed into the address since it took the keyboard.
     @State private var typed = ""
     /// A suggestion to put in the address field, to be typed on to.
@@ -475,7 +477,11 @@ struct BrowserChrome: View {
         let buttonSlots = buttons.slots(forward: tab.canGoForward)
         let atTop = controls.addressAtTop
         let rest = controls.address, alone = controls.alone
-        let address = isEditing ? BrowserLayout.addressFrame(pane: size, lane: lane, atTop: atTop, editing: true,
+        // Keep the bar and suggestions above the keyboard's old edge during
+        // the gap between Split View letting go and the full window taking focus.
+        let held = isEditing && !atTop ? max(0, (handoffInset ?? 0) - safeBottom) : 0
+        let editingSize = CGSize(width: size.width, height: max(editorHeight, size.height - held))
+        let address = isEditing ? BrowserLayout.addressFrame(pane: editingSize, lane: lane, atTop: atTop, editing: true,
                                                              safeBottom: safeBottom) : rest
         let pill = controls.buttons
         // Frames are in pane coordinates. An address in the status band sits above the pane.
@@ -490,7 +496,9 @@ struct BrowserChrome: View {
             previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing, hidden: recall.style)
         // A page behind the address while it is typed in keeps clear of the field.
         let controlsEdge = atTop ? VerticalEdge.top : .bottom
-        let controlsHeight = alone.minY < 0 ? 0 : BrowserLayout.addressHeight + 12
+        // Keep the outside edge anchored to the status band or keyboard as lines wrap.
+        let growth = isEditing ? max(0, editorHeight - address.height) : 0
+        let controlsHeight = (alone.minY < 0 ? 0 : BrowserLayout.addressHeight + 12) + growth + held
         ZStack {
             // A start page behind the field is left as it is, to be used or to show what is typed.
             let showStartPage = onStartPage || startPageWhenTapped
@@ -555,10 +563,12 @@ struct BrowserChrome: View {
                 .transition(.offset(x: -inward * BrowserLayout.recallTarget(for: nub.size).width).combined(with: .opacity))
             } else {
                 addressPill
-                    .frame(width: address.width, height: address.height)
+                    .frame(width: address.width, height: isEditing ? nil : address.height)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { editorHeight = $0 }
                     // Travel as one unit so buttons fading in or out stay inside the pill.
                     .geometryGroup()
-                    .position(x: address.midX, y: address.midY + band)
+                    .position(x: address.midX, y: address.midY + band + (atTop ? growth : -growth) / 2)
                     .transition(.scale(scale: 0.4, anchor: atTop ? .top : .bottom).combined(with: .opacity))
             }
             if !hidden && !isEditing && controls.bar && buttonSlots > 0 {
@@ -690,7 +700,8 @@ struct BrowserChrome: View {
     }
 
     private var addressPill: some View {
-        AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill) {
+        AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill,
+                     handoffInset: $handoffInset, safeBottom: safeBottom) {
             pageMenu.background {
                 if onStartPage { Circle().fill(theme.tint.opacity(0.12)).padding(2) }
             }
@@ -698,11 +709,11 @@ struct BrowserChrome: View {
         .id(tab.id)
         .popover(isPresented: presentsReaderOptions(.address)) { readerSettings }
         .onChange(of: tab.isReader) { if !tab.isReader { readerOptions = nil } }
-        .onChange(of: tab.id) { readerOptions = nil }
+        .onChange(of: tab.id) { readerOptions = nil; handoffInset = nil }
         // Pulling the address toward the middle of the screen spreads the tabs out.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
             let pull = addressAtTop ? drag.translation.height : -drag.translation.height
-            if pull > 40, pull > 2 * abs(drag.translation.width) { showTabs() }
+            if !isEditing, pull > 40, pull > 2 * abs(drag.translation.width) { showTabs() }
         })
     }
 
@@ -1161,9 +1172,12 @@ struct AddressField<Leading: View>: View {
     @Binding var typed: String
     /// A suggestion to show in place of what was typed; taken, then cleared.
     @Binding var refill: String?
+    @Binding var handoffInset: CGFloat?
+    let safeBottom: CGFloat
     @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
+    @State private var selection: TextSelection?
     /// The text as Xenon last set it, so its own changes are not read as typing.
     @State private var filled: String?
     @State private var completionURL: URL?
@@ -1185,7 +1199,7 @@ struct AddressField<Leading: View>: View {
                         .frame(width: tab.isPrivate ? 34 : 40)
                         .accessibilityHidden(true)
                 }
-                editor
+                editor.padding(.vertical, isEditing ? 6 : 0)
                 if !isEditing {
                     if let url = tab.continuationURL {
                         connectionControl.draggable(url)
@@ -1203,11 +1217,11 @@ struct AddressField<Leading: View>: View {
                 .frame(width: 44)
             }
             .padding(.horizontal, 2)
-            .frame(maxHeight: .infinity)
+            .frame(minHeight: BrowserLayout.addressHeight)
             .background {
-                if onStartPage { Capsule().fill(theme.panel.opacity(0.72)) }
+                if onStartPage { outline.fill(theme.panel.opacity(0.72)) }
             }
-            .floatingBrowserControl()
+            .floatingBrowserControl(in: outline)
             .geometryGroup()
             if isEditing {
                 BrowserControl(dismissing: "Cancel") {
@@ -1250,6 +1264,7 @@ struct AddressField<Leading: View>: View {
             Task { @MainActor in isFocused = true }
         }
         .onChange(of: isEditing) { _, editing in
+            handoffInset = nil
             tab.editingAddress = editing
             if !editing { isFocused = false }
             if editing { tab.controls = .shown }
@@ -1258,18 +1273,30 @@ struct AddressField<Leading: View>: View {
             typed = ""
             text = editing ? tab.editableAddress : displayedAddress
             filled = text
+            // Select the initial address once, in the same update as the text. A later
+            // tap belongs to the editor, even if the user hasn't typed anything yet.
+            selection = editing && !text.isEmpty ? TextSelection(range: text.startIndex..<text.endIndex) : nil
         }
-        .onChange(of: isFocused) { _, focused in
-            if isEditing != focused { isEditing = focused }
-            if focused {
-                Task { @MainActor in
-                    await Task.yield()
-                    guard isFocused, typed.isEmpty, !text.isEmpty, text == filled else { return }
-                    UIApplication.shared.sendAction(#selector(UITextField.selectAll(_:)), to: nil, from: nil, for: nil)
-                }
+        // Dragging the system Split View divider hides the keyboard and briefly
+        // takes focus before the resize begins. Keep the same edit when iOS
+        // returns focus, including the typed prefix and selected completion.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+            if isFocused, isEditing,
+               note.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool == false,
+               note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect == .zero {
+                handoffInset = safeBottom
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            handoffInset = nil
+        }
+        .onChange(of: isFocused) { _, focused in
+            if !focused && handoffInset != nil { return }
+            if isEditing != focused { isEditing = focused }
+        }
     }
+
+    private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: BrowserLayout.addressHeight / 2) }
 
     private func edited(_ new: String) -> Bool {
         guard isEditing, new != filled else { return false }
@@ -1285,7 +1312,8 @@ struct AddressField<Leading: View>: View {
     private var onStartPage: Bool { tab.url == nil }
 
     private var editor: some View {
-        FillingField(text: $text, filled: $filled, startPrompt: onStartPage, edited: edited) { prefix in
+        FillingField(text: $text, filled: $filled, selection: $selection, editing: isEditing,
+                     startPrompt: onStartPage, edited: edited, submit: submit) { prefix in
             guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
             let work = browser.suggestions(for: prefix, in: tab)
             let result = await work.value
@@ -1302,13 +1330,7 @@ struct AddressField<Leading: View>: View {
         .keyboardType(standardKeyboard ? .default : .webSearch)
         .submitLabel(.go)
         .focused($isFocused)
-        .onSubmit {
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            if text == filled, let completionURL { tab.load(completionURL) }
-            else { browser.navigate(text, in: tab) }
-            isEditing = false
-            isFocused = false
-        }
+        .onSubmit(submit)
         .contextMenu {
             if !isEditing {
                 if let url = tab.shareableURL {
@@ -1323,6 +1345,14 @@ struct AddressField<Leading: View>: View {
                 }
             }
         }
+    }
+
+    private func submit() {
+        guard isEditing, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if text == filled, let completionURL { tab.load(completionURL) }
+        else { browser.navigate(text, in: tab) }
+        isEditing = false
+        isFocused = false
     }
 
     private var pastedAddress: String? {
@@ -1348,20 +1378,62 @@ struct AddressField<Leading: View>: View {
     }
 }
 
+extension Binding where Value == String {
+    // A vertical field can deliver Return as a replacement anywhere in the text,
+    // including over a selected completion. Submit the address before that edit.
+    @MainActor func submittingAddress(selection: TextSelection?, _ submit: @escaping () -> Void) -> Self {
+        Binding { wrappedValue } set: { value in
+            guard let newline = value.firstIndex(where: \.isNewline) else {
+                wrappedValue = value
+                return
+            }
+            // A paste may have the same prefix and suffix as the old query.
+            // Only submit when the entire edit is a single Return.
+            var previous = wrappedValue
+            var proposed = value
+            if case .selection(let range) = selection?.indices, !range.isEmpty,
+               range.upperBound <= previous.endIndex {
+                previous.replaceSubrange(range, with: "\n")
+            } else {
+                proposed.remove(at: newline)
+            }
+            if proposed == previous {
+                submit()
+            } else {
+                // Pasted lines form a single query. Keeping the field free of
+                // embedded breaks lets the next Return submit from any line.
+                wrappedValue = String(value.map { $0.isNewline ? " " : $0 })
+            }
+        }
+    }
+}
+
 /// The address text field with a filled-in ending kept selected, so typing on replaces it.
 private struct FillingField: View {
     @Environment(\.browserTheme) private var theme
     @Binding var text: String
     @Binding var filled: String?
+    @Binding var selection: TextSelection?
+    let editing: Bool
     let startPrompt: Bool
     let edited: (String) -> Bool
+    let submit: () -> Void
     let completion: (String) async -> String?
-    @State private var selection: TextSelection?
     @State private var prefix: String?
 
     var body: some View {
-        TextField("Search or enter website", text: $text, selection: $selection.valid(in: text),
-                  prompt: startPrompt ? Text("Search or enter website").foregroundColor(theme.ink.opacity(0.72)) : nil)
+        // The native editor can keep the narrow display's line count after unfolding.
+        // Let text at the current width size it without replacing the focused field.
+        Text(verbatim: editing && !text.isEmpty ? text : " ")
+            .hidden()
+            .frame(maxWidth: .infinity)
+            .overlay {
+                TextField("Search or enter website", text: $text.submittingAddress(selection: selection, submit),
+                          selection: $selection.valid(in: text),
+                          prompt: startPrompt ? Text("Search or enter website").foregroundColor(theme.ink.opacity(0.72)) : nil,
+                          axis: .vertical)
+            }
+            .lineLimit(1...(editing ? 4 : 1))
             .onChange(of: text) { _, new in
                 guard text == new else { return }
                 prefix = edited(new) ? new : nil

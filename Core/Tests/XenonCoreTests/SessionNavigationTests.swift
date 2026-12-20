@@ -11,6 +11,21 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testReturnSubmitsTheWholePastedSearch() {
+        var text = ""
+        var submissions: [String] = []
+        let field = Binding(get: { text }, set: { text = $0 })
+        let input = field.submittingAddress(selection: nil) { submissions.append(text) }
+        input.wrappedValue = "first\nsecond"
+        XCTAssertTrue(submissions.isEmpty)
+        // Replacing the query with the same paste still isn't a Return.
+        let all = TextSelection(range: text.startIndex..<text.endIndex)
+        field.submittingAddress(selection: all) { submissions.append(text) }.wrappedValue = "first\nsecond"
+        XCTAssertTrue(submissions.isEmpty)
+        input.wrappedValue = text + "\n"
+        XCTAssertEqual(submissions, ["first second"])
+    }
+
     func testOneTrustSavesOnlyRequiredCookies() async throws {
         try await checkOneTrust(inPrivateFrame: false)
     }
@@ -320,6 +335,37 @@ extension BrowserSessionTests {
         XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other, enhanced]),
                        "enhanced")
         XCTAssertNil(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other]))
+    }
+
+    func testAbandonedListenRetryDoesNotRestoreThePreviousFailure() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(AVSpeechSynthesisVoice.systemVoice, forKey: AVSpeechSynthesisVoice.readingVoiceKey)
+        let browser = await fixture.browser()
+        defer { browser.noteLeaving() }
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<p>No article</p>".utf8)) }
+        defer { withExtendedLifetime(local) {} }
+        let tab = browser.newTab(url: try local.url())
+        guard await completedNavigation(of: tab, action: { _ = tab.displayWebView() }) else { return }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        let speech = SpokenArticle.shared
+        defer { speech.stop() }
+        for cancel in [true, false] {
+            await speech.play(tab)
+            XCTAssertTrue(tab.readerUnavailable)
+            let address = tab.url
+            // Interrupt the retry as it clears the notice, before extraction can fail again.
+            let retry = Task { await speech.play(tab) }
+            let observer = tab.$readerUnavailable.first(where: { !$0 }).sink { _ in
+                if cancel { retry.cancel() }
+                else { tab.webViewWebContentProcessDidTerminate(view) }
+            }
+            await retry.value
+            observer.cancel()
+            XCTAssertEqual(tab.url, address)
+            XCTAssertFalse(tab.readerUnavailable, "An abandoned retry must not report a failure")
+        }
     }
 
     func testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings() async throws {

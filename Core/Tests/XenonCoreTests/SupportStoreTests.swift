@@ -83,6 +83,45 @@ final class SupportStoreTests: XCTestCase {
     private let snowBounds = CGSize(width: 320, height: 600)
     private let gravity = CGVector(dx: 0, dy: 1)
 
+    func testSnowFallsAndSettlesOnlyWhileThePaneShowsItsStartPage() throws {
+        let tab = BrowserTab(websiteDataStore: .nonPersistent())
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let motion = SnowMotion()
+        window.rootViewController = UIHostingController(rootView:
+            SnowSurface(radius: 22).frame(width: 200, height: 44).environment(\.snowPane, tab.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .winterWeather(panes: [(tab, CGRect(origin: .zero, size: snowBounds))], orientation: .portrait,
+                               visible: true, exposed: true)
+                .environment(\.snowpack, motion)
+                .environment(\.snowRunning, true))
+        window.frame = CGRect(origin: .zero, size: snowBounds)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func views(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
+        func settled() throws -> (fields: Int, control: SnowSurface.Layer) {
+            // Layout applies the pending SwiftUI update, adding or dismantling the field before it is counted.
+            window.rootViewController?.view.setNeedsLayout()
+            window.layoutIfNeeded()
+            let all = views(window)
+            return (all.filter { String(reflecting: type(of: $0)).hasSuffix("SnowField.Field") }.count,
+                    try XCTUnwrap(all.compactMap { $0 as? SnowSurface.Layer }.first))
+        }
+
+        var start = try settled()
+        XCTAssertEqual(start.fields, 1, "The start page must have its snow")
+        start.control.flakes.path = CGPath(rect: CGRect(x: 10, y: 0, width: 20, height: 2), transform: nil)
+
+        tab.url = try XCTUnwrap(URL(string: "https://example.com/"))
+        let website = try settled()
+        XCTAssertEqual(website.fields, 0, "No snow may fall over a website")
+        XCTAssertNil(website.control.flakes.path, "Snow settled on a control must melt once a website opens")
+
+        tab.url = nil
+        start = try settled()
+        XCTAssertEqual(start.fields, 1, "Returning to the start page must bring the snow back")
+    }
+
     func testFrostRequiresSustainedSnowAndThawsBeforeAnotherBuildUp() {
         var frost = Snowpack.Frost()
         frost.advance(seconds: 300, amount: .heavy, settled: 0, shaken: false)

@@ -1,14 +1,4 @@
 {
-  "counts": {
-    "heavy-disappearance-wait-per-second": {
-      "UITests/AddressUITests.swift": 5,
-      "UITests/EdgeToolbarUITests.swift": 1,
-      "UITests/LibraryUITests.swift": 6,
-      "UITests/PageToolsUITests.swift": 4,
-      "UITests/SettingsUITests.swift": 12,
-      "UITests/StartPageUITests.swift": 3,
-      "UITests/XenonUITests.swift": 1
-    }
-  },
+  "counts": {},
   "exceptions": []
 }

@@ -7,8 +7,10 @@ struct BrowserNotices: View {
     @Environment(\.noticeMotion) private var noticeMotion
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.showSheet) private var showSheet
+    @Environment(\.openDownload) private var openDownload
     @ObservedObject var tab: BrowserTab
     @ObservedObject var downloads: DownloadStore
+    @State private var slowTransfer: DownloadStore.Transfer.ID?
 
     var body: some View {
         let primary = browser.selectedTabID == tab.id
@@ -46,6 +48,13 @@ struct BrowserNotices: View {
         .animation(noticeMotion, value: tab.translation)
         .animation(noticeMotion, value: downloads.completed)
         .animation(noticeMotion, value: downloads.transfers.last?.id)
+        .animation(noticeMotion, value: slowTransfer)
+        .task(id: downloads.transfers.last?.id) {
+            // A quick download goes straight to its finished notice. Progress appears once it takes a moment.
+            guard let id = downloads.transfers.last?.id else { return }
+            try? await Task.sleep(for: .seconds(0.6))
+            if !Task.isCancelled { slowTransfer = id }
+        }
     }
 
     @ViewBuilder private var pageNotice: some View {
@@ -108,11 +117,18 @@ struct BrowserNotices: View {
                 showSheet(.downloads, tab)
             }), dismiss: dismiss) {
                 Text(completed.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                if let add = AddableFile(file: completed)?.action {
+                    BrowserControl(title: add.title, symbol: add.symbol) {
+                        dismiss()
+                        openDownload(completed)
+                    }
+                }
                 BrowserControl(dismissing: "Dismiss", action: dismiss)
             }
             .noticeLifetime(.downloadComplete, id: completed, dismiss: dismiss)
-        } else if let item = downloads.transfers.last {
-            NoticePill(symbol: "arrow.down", badgeAction: ("Show Downloads", { showSheet(.downloads, tab) })) {
+        } else if let item = downloads.transfers.last, item.id == slowTransfer || item.failure != nil {
+            NoticePill(symbol: "arrow.down", badgeAction: ("Show Downloads", { showSheet(.downloads, tab) }),
+                       vanishes: item.finishing) {
                 TransferRow(downloads: downloads, item: item)
             }
             .noticeLifetime(item.failure == nil ? .downloading : .downloadFailed, id: item.id)
@@ -218,6 +234,8 @@ private struct NoticePill<Content: View>: View {
     var trigger: UUID?
     var badgeAction: (title: String, perform: () -> Void)?
     var dismiss: (() -> Void)?
+    /// A pill the next notice replaces leaves at once, so the two never stack while one slides under the address.
+    var vanishes = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -268,6 +286,7 @@ private struct NoticePill<Content: View>: View {
     }
 
     private var removal: AnyTransition {
+        if vanishes { return .identity }
         guard drag != .zero else { return .notice(from: edge) }
         let exit: Edge = drag.height > 0 ? .bottom : drag.width < 0 ? .leading : .trailing
         return .move(edge: exit).combined(with: .opacity)

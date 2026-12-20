@@ -709,20 +709,31 @@ struct SnowCap: View {
 }
 
 extension View {
-    func winterWeather(panes: [UUID: CGRect], orientation: UIInterfaceOrientation, visible: Bool, exposed: Bool) -> some View {
+    func winterWeather(panes: [(tab: BrowserTab, frame: CGRect)], orientation: UIInterfaceOrientation,
+                       visible: Bool, exposed: Bool) -> some View {
         overlay {
-            ForEach(Array(panes.keys), id: \.self) { id in
-                if let pane = panes[id] {
-                    SnowField(id: id, orientation: orientation, exposed: exposed && visible)
+            ForEach(panes, id: \.tab.id) { pane in
+                StartPageWeather(tab: pane.tab) {
+                    SnowField(id: pane.tab.id, orientation: orientation, exposed: exposed && visible)
                         .opacity(visible ? 1 : 0)
-                        .frame(width: pane.width, height: pane.height)
+                        .frame(width: pane.frame.width, height: pane.frame.height)
                         .clipped()
-                        .position(x: pane.midX, y: pane.midY)
+                        .position(x: pane.frame.midX, y: pane.frame.midY)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
         }
+    }
+}
+
+/// Snow falls only while a pane shows its start page. A website's controls stay clear.
+private struct StartPageWeather<Content: View>: View {
+    @ObservedObject var tab: BrowserTab
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if tab.url == nil { content() }
     }
 }
 
@@ -917,7 +928,14 @@ private struct SnowField: UIViewRepresentable {
             mist.opacity = 0
             for fern in crystals { fern.opacity = 0 }
             lastCoverage = 0
-            for surface in surfaces { surface.flakes.path = nil }
+            // The field may already be out of its window, so match the pane alone. The snow melts rather than vanishing.
+            let melt = CATransition()
+            melt.type = .fade
+            melt.duration = 0.3
+            for surface in motion?.surfaces.allObjects ?? [] where surface.pane == id && surface.flakes.path != nil {
+                surface.flakes.add(melt, forKey: "melt")
+                surface.flakes.path = nil
+            }
         }
 
         func updateClock() {
