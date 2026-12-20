@@ -33,6 +33,31 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Default"].firstMatch.appears())
     }
 
+    func testSupporterPreviewIsConfinedToXenonDev() throws {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsPage("About")
+        let preview = app.switches["Preview Xenon Supporter"].firstMatch
+        #if XENON_DEV
+        revealSettingsControl(preview)
+        guard preview.exists else { return XCTFail("Xenon Dev needs a persistent Supporter preview") }
+        preview.setSwitch(on: true)
+        captureHighlight("DevApps Supporter preview")
+        try relaunch()
+        openSettings()
+        openSettingsPage("Browser Theme")
+        let aurora = app.buttons["Aurora"].firstMatch
+        XCTAssertTrue(aurora.appears())
+        XCTAssertNotEqual(aurora.value as? String, "Locked")
+        aurora.tap()
+        XCTAssertTrue(settles { aurora.isSelected })
+        captureHighlight("Supporter theme available in Xenon Dev")
+        #else
+        XCTAssertTrue(app.navigationBars["About"].appears())
+        XCTAssertFalse(preview.exists)
+        #endif
+    }
+
     func testNewProfileOpensTheThemeGalleryWithOnlyDefaultUnlocked() {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.appearance.t3Unlocked": "NO"])

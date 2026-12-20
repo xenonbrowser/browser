@@ -305,6 +305,11 @@ A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release work
 `AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
 banner, because an Icon Composer icon cannot reference another's files: change the two together.
 
+In Xenon Dev, turn on **Settings → About → Dev Diagnostics → Preview Xenon Supporter** to test
+subscription features without a purchase. The switch starts off and remembers its setting across
+launches and profiles. Turn it off to test the locked gallery. Tip rewards still require a qualifying
+tip. The preview is compiled only with `XENON_DEV` and requires the Xenon Dev bundle ID.
+
 ### Browser extensions and signing
 
 Before distribution, register the four extension identifiers under each app ID. Append `.OpenLink`,

@@ -2295,6 +2295,11 @@ private struct AboutSettings: View {
             }
             #if XENON_DEV
             Section("Dev Diagnostics") {
+                if SupportStore.canPreviewSupporter {
+                    @Bindable var store = SupportStore.shared
+                    settingToggle("Preview Xenon Supporter", isOn: $store.previewSupporter,
+                                  "Try subscription features in every Xenon Dev profile without a purchase. One-time tip rewards stay separate.")
+                }
                 Button {
                     UIPasteboard.general.string = DiagnosticLog.text
                     diagCount = DiagnosticLog.count
@@ -2559,6 +2564,15 @@ private struct SupportSettings: View {
         }
     }
 
+    private var supporterMessage: String {
+        #if XENON_DEV
+        if store.previewSupporter && store.accessUntil == nil {
+            return "You’re previewing Xenon Supporter in Xenon Dev."
+        }
+        #endif
+        return "You’re a Xenon Supporter. Your support helps keep Xenon free for everyone."
+    }
+
     private var welcome: some View {
         VStack(spacing: 7) {
             Text("Thank you!")
@@ -2566,7 +2580,7 @@ private struct SupportSettings: View {
                 .foregroundStyle(ink)
                 .accessibilityAddTraits(.isHeader)
             if store.active {
-                Text("You’re a Xenon Supporter. Your support helps keep Xenon free for everyone.")
+                Text(supporterMessage)
             } else {
                 Text("It means a lot that you want to support Xenon. Every gift helps keep it free.")
             }

@@ -43,6 +43,9 @@ final class SupportStore {
         self.defaults = defaults
         self.application = application
         unlockedT3 = defaults.bool(forKey: Self.t3Key)
+        #if XENON_DEV
+        previewSupporter = Self.canPreviewSupporter && defaults.bool(forKey: Self.previewKey)
+        #endif
     }
 
     /// Paid choices have a visible lock. A discovery stays out of every picker until found.
@@ -68,8 +71,26 @@ final class SupportStore {
         tipIcons = await Task.detached { AppIconCatalog.bundled.tipIcons }.value
     }
 
+    #if XENON_DEV
+    static let canPreviewSupporter = Bundle.main.bundleIdentifier == "dev.kil.xenon.dev"
+    private static let previewKey = "xenon.dev.previewSupporter"
+    var previewSupporter: Bool {
+        didSet {
+            guard Self.canPreviewSupporter else { return }
+            defaults.set(previewSupporter, forKey: Self.previewKey)
+            if !previewSupporter { Task { await restoreFreeIconIfNeeded() } }
+        }
+    }
+    #endif
+
+    // StoreKit owns the expiry. A local preview never writes purchase history.
     private(set) var accessUntil: Date?
-    var active: Bool { accessUntil != nil }
+    var active: Bool {
+        #if XENON_DEV
+        if Self.canPreviewSupporter && previewSupporter { return true }
+        #endif
+        return accessUntil != nil
+    }
     private(set) var plans: [Product] = []
     private(set) var tips: [Product] = []
     var message: String?
@@ -164,7 +185,7 @@ final class SupportStore {
         try await AppStore.sync()
         await refresh()
         var names = tipIcons.filter { $0.isUnlocked(byTipTier: highestTipTier) }.map(\.title)
-        if active { names.insert("Xenon Supporter", at: 0) }
+        if accessUntil != nil { names.insert("Xenon Supporter", at: 0) }
         message = names.isEmpty ? "No purchases to restore." : "Restored \(names.formatted())."
     }
 
