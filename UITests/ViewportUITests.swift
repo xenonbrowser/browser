@@ -22,8 +22,11 @@ final class ViewportUITests: BrowserUITests {
         let page = try openReadingFixture()
         openPageMenu()
         chooseMenuItem("More Page Tools", "Website Settings")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch.tap()
-        // Default names the zoom every site gets.
+        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch
+        picker.tap()
+        app.buttons["125%"].tap()
+        // Default names the zoom every site gets, even while this site uses its own.
+        picker.tap()
         XCTAssertTrue(app.buttons["Default (100%)"].appears())
         app.buttons["125%"].tap()
         app.buttons["Close"].firstMatch.tap()
@@ -201,11 +204,17 @@ final class ViewportUITests: BrowserUITests {
         chooseMenuItem("Move Aside")
         // The page does not scroll, and every target takes a tap once the controls stand aside.
         XCTAssertTrue(settles { !pill.frame.matches(tabs) }, "The buttons stayed at \(tabs)")
+        // The controls share one spring: read them once they hold still between two looks.
+        var aside = controlFrames()
+        XCTAssertTrue(settles {
+            let now = controlFrames()
+            defer { aside = now }
+            return now == aside
+        }, "The controls kept moving aside")
         let moved = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         moved.name = "Controls moved aside"
         moved.lifetime = .keepAlways
         add(moved)
-        let aside = controlFrames()
         for (name, target) in zip(Self.edges, targets) {
             XCTAssertFalse(aside.contains { $0.intersects(target.frame) }, "\(name) stays under the controls moved aside")
             target.tap()
