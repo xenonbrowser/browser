@@ -11,6 +11,16 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testReturnSubmitsTheWholePastedSearch() {
+        var text = ""
+        var submissions: [String] = []
+        let input = Binding(get: { text }, set: { text = $0 }).submittingAddress { submissions.append(text) }
+        input.wrappedValue = "first\nsecond"
+        XCTAssertTrue(submissions.isEmpty)
+        input.wrappedValue = text + "\n"
+        XCTAssertEqual(submissions, ["first second"])
+    }
+
     func testOneTrustSavesOnlyRequiredCookies() async throws {
         try await checkOneTrust(inPrivateFrame: false)
     }

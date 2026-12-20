@@ -1355,6 +1355,27 @@ struct AddressField<Leading: View>: View {
     }
 }
 
+extension Binding where Value == String {
+    // A vertical field can deliver Return as a replacement anywhere in the text,
+    // including over a selected completion. Submit the address before that edit.
+    @MainActor func submittingAddress(_ submit: @escaping () -> Void) -> Self {
+        Binding { wrappedValue } set: { value in
+            guard let newline = value.firstIndex(where: \.isNewline) else {
+                wrappedValue = value
+                return
+            }
+            let text = wrappedValue
+            if text.hasPrefix(value[..<newline]), text.hasSuffix(value[value.index(after: newline)...]) {
+                submit()
+            } else {
+                // Pasted lines form a single query. Keeping the field free of
+                // embedded breaks lets the next Return submit from any line.
+                wrappedValue = String(value.map { $0.isNewline ? " " : $0 })
+            }
+        }
+    }
+}
+
 /// The address text field with a filled-in ending kept selected, so typing on replaces it.
 private struct FillingField: View {
     @Environment(\.browserTheme) private var theme
@@ -1368,21 +1389,9 @@ private struct FillingField: View {
     let completion: (String) async -> String?
     @State private var prefix: String?
 
-    // A vertical field can deliver Return as a replacement anywhere in the text,
-    // including over a selected completion. Submit the address before that edit.
-    private var input: Binding<String> {
-        Binding { text } set: { value in
-            if let newline = value.firstIndex(where: \.isNewline),
-               text.hasPrefix(value[..<newline]), text.hasSuffix(value[value.index(after: newline)...]) {
-                submit()
-            } else {
-                text = value
-            }
-        }
-    }
-
     var body: some View {
-        TextField("Search or enter website", text: input, selection: $selection.valid(in: text),
+        TextField("Search or enter website", text: $text.submittingAddress(submit),
+                  selection: $selection.valid(in: text),
                   prompt: startPrompt ? Text("Search or enter website").foregroundColor(theme.ink.opacity(0.72)) : nil,
                   axis: .vertical)
             .lineLimit(1...(editing ? 4 : 1))
