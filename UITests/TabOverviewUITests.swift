@@ -1,6 +1,16 @@
 import XCTest
 
 final class TabOverviewUITests: BrowserUITests {
+    // Most checks here start from a new tab. The toolbar's New Private Tab and New Tab open one in a tap, where the
+    // page menu and its submenu cost 5 to 8 s of a hosted iPad's 30 s budget (XEN-335).
+    nonisolated override func setUpWithError() throws {
+        try super.setUpWithError()
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated {
+            test.configure(["-xenon.pill.buttons": "backForward,handle,share,tabs,newTab,newPrivateTab"])
+        }
+    }
+
     func testSwipingAcrossTheAddressFieldSelectsThePreviousTab() throws {
         let article = try openReadingFixture().staticTexts["Long article"]
         openPrivateTab()
@@ -23,11 +33,11 @@ final class TabOverviewUITests: BrowserUITests {
         let privateTab = app.buttons["Private tab, Reading fixture"].firstMatch
         XCTAssertTrue(privateTab.images["browser.pagePreview"].appears())
         privateTab.tap()
-        XCTAssertTrue(overview.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(overview.disappears())
         XCTAssertTrue(page.staticTexts["Long article"].exists)
         tabs.tap()
         app.buttons["Close private tab, Reading fixture"].firstMatch.tap()
-        XCTAssertTrue(privateTab.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(privateTab.disappears())
         XCTAssertTrue(app.buttons["New private tab"].exists)
     }
 
@@ -63,12 +73,8 @@ final class TabOverviewUITests: BrowserUITests {
     @MainActor
     private func centerPrivateArticle() throws -> (start: XCUIElement, article: XCUIElement) {
         _ = try openReadingFixture()
+        let start = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
-        app.buttons["New private tab"].firstMatch.tap()
-        waitForAddressKeyboard()
-        endAddressEditing()
-        app.buttons["Tabs"].firstMatch.tap()
-        let start = app.buttons["Private tab, Start Page"].firstMatch
         let article = app.buttons["Private tab, Reading fixture"].firstMatch
         let center = windowFrame.midX
         start.waitForFrame { abs($0.midX - center) <= 2 }
@@ -81,7 +87,7 @@ final class TabOverviewUITests: BrowserUITests {
     func testStackBrowsesSidewaysAndClosesTheCenteredTabUpward() throws {
         let (start, article) = try centerPrivateArticle()
         article.swipeUp()
-        XCTAssertTrue(article.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(article.disappears())
         XCTAssertTrue(start.isHittable)
         XCTAssertEqual(start.frame.midX, windowFrame.midX, accuracy: 2)
     }
@@ -114,8 +120,8 @@ final class TabOverviewUITests: BrowserUITests {
         let confirm = app.alerts.buttons["Close All 2 Private Tabs"]
         XCTAssertTrue(confirm.appears())
         confirm.tap()
-        XCTAssertTrue(article.waitForNonExistence(timeout: uiTimeout))
-        XCTAssertTrue(start.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(article.disappears())
+        XCTAssertTrue(start.disappears())
         XCTAssertTrue(app.buttons["New private tab"].exists)
         XCTAssertEqual(regular.label, before)
     }
@@ -137,7 +143,7 @@ final class TabOverviewUITests: BrowserUITests {
             XCTAssertTrue(match.isHittable)
         }
         match.tap()
-        XCTAssertTrue(app.buttons["Tab options"].waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Tab options"].disappears())
     }
 
     @MainActor func testTabActionsCanSelectAndCloseAStackCard() {
@@ -149,7 +155,7 @@ final class TabOverviewUITests: BrowserUITests {
         card.tap()
         app.buttons["Tab options"].tap()
         chooseMenuItem("Close 1 Tab")
-        XCTAssertTrue(card.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(card.disappears())
         XCTAssertTrue(app.buttons["New private tab"].isHittable)
     }
 
@@ -159,7 +165,7 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["Tabs"].firstMatch.tap()
         XCTAssertTrue(card.appears())
         card.swipeLeft()
-        XCTAssertTrue(card.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(card.disappears())
         // The swipe took the card and did not turn the page: the private tabs are still up, now empty.
         XCTAssertTrue(app.buttons["New private tab"].exists)
     }
@@ -167,7 +173,7 @@ final class TabOverviewUITests: BrowserUITests {
     func testALongPressOnNewTabOffersToCloseThePagesTabs() {
         let card = openBlankPrivateTab()
         closeTabsFromShortcut(privateTab: true)
-        XCTAssertTrue(card.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(card.disappears())
         XCTAssertTrue(app.buttons["New private tab"].isHittable)
     }
 
@@ -177,7 +183,7 @@ final class TabOverviewUITests: BrowserUITests {
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.appears())
         app.buttons["New tab"].firstMatch.tap()
-        XCTAssertTrue(empty.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(empty.disappears())
         XCTAssertTrue(app.textFields.firstMatch.appears())
     }
 
@@ -203,7 +209,11 @@ final class TabOverviewUITests: BrowserUITests {
 
     func testUndoReopensTheClosedPageAlongsideItsNeighbor() throws {
         let url = try readingFixture(title: "Closed article")
-        openTab(named: "New Tab")
+        // The toolbar's New Tab keeps the privacy of the launch's regular Start Page, like the menu's.
+        let newTab = app.buttons["New Tab"].firstMatch
+        XCTAssertTrue(newTab.appears())
+        newTab.tap()
+        waitForAddressKeyboard()
         openAddress(url.absoluteString)
         let article = app.webViews.firstMatch.staticTexts["Long article"]
         XCTAssertTrue(article.appears())
@@ -216,8 +226,5 @@ final class TabOverviewUITests: BrowserUITests {
         awaitFixtureResponse(for: "/", createsPage: true) { undo.tap() }
         XCTAssertTrue(article.appears())
         XCTAssertEqual(tabs.value as? String, count)
-        openPageMenu()
-        chooseMenuItem("Tab Actions")
-        app.buttons["Close Tab"].tap()
     }
 }
