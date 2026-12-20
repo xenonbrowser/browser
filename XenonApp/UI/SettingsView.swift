@@ -344,15 +344,16 @@ private struct SettingsSurface: ViewModifier {
             .overlayPreferenceValue(SettingHelp.self) { buttons in
                 if let activeHelp, let help = buttons[activeHelp] {
                     GeometryReader { proxy in
+                        let targets = buttons.values.map { proxy[$0.bounds] }
                         // Leave holes for the real buttons. All other taps dismiss without reaching the row.
                         let outside = Path { path in
                             path.addRect(CGRect(origin: .zero, size: proxy.size))
-                            for button in buttons.values { path.addRect(proxy[button.bounds]) }
+                            path.addRects(targets)
                         }
                         Color.clear.contentShape(outside, eoFill: true)
                             .onTapGesture { self.activeHelp = nil }
                             .accessibilityHidden(true)
-                        popover(help, at: proxy[help.bounds], in: proxy.size)
+                        popover(help, at: proxy[help.bounds], in: proxy.size, avoiding: targets)
                             .id(activeHelp)
                             .transition(.identity)
                     }
@@ -362,13 +363,21 @@ private struct SettingsSurface: ViewModifier {
             .onDisappear { activeHelp = nil }
     }
 
-    private func popover(_ help: SettingHelp, at button: CGRect, in size: CGSize) -> some View {
+    private func popover(_ help: SettingHelp, at button: CGRect, in size: CGSize, avoiding targets: [CGRect]) -> some View {
         let left = button.midX > size.width / 2
         let space = left ? button.minX : size.width - button.maxX
         let width = min(BrowserLayout.popoverWidth, max(0, space - 20))
-        let height = min(headerHeight + (helpHeight ?? size.height), max(0, size.height - 16))
         let x = left ? button.minX - width - 12 : button.maxX + 12
-        let y = max(8, min(button.midY - height / 2, size.height - height - 8))
+        // Section names can put the next button directly under this panel. Scroll the
+        // explanation within the gap, provided there is room for Close and the text.
+        let column = targets.filter { $0.maxX > x && $0.minX < x + width }
+        let above = column.filter { $0.midY < button.midY }.map(\.maxY).max() ?? 0
+        let below = column.filter { $0.midY > button.midY }.map(\.minY).min() ?? size.height
+        let fits = below - above >= 2 * button.height + 16
+        let top = fits ? max(8, above + 8) : 8
+        let bottom = (fits ? min(size.height, below) : size.height) - 8
+        let height = min(headerHeight + (helpHeight ?? size.height), max(0, bottom - top))
+        let y = max(top, min(button.midY - height / 2, bottom - height))
         let title = Text(help.title).font(.headline).accessibilityAddTraits(.isHeader)
         // Keep room for the text even when the heading wraps to several lines.
         let scrollTitle = typeSize.isAccessibilitySize || width < BrowserLayout.popoverWidth
