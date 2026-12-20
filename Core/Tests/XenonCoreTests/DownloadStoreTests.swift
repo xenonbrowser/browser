@@ -1,5 +1,6 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Foundation
+import os
 import PassKit
 import WebKit
 import XCTest
@@ -83,15 +84,16 @@ final class DownloadStoreTests: XCTestCase {
         let event = try saved("invite.ics", "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Fixture\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
         let contact = try saved("card.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Fixture Person\r\nEND:VCARD\r\n")
         let notes = try saved("notes.txt", "notes")
-        var presented: [Data] = []
-        // Stands in for PassKit's signature check and Wallet's sheet: it accepts only the signed bytes.
-        let wallet: (Data) throws -> String = { data in
-            presented.append(data)
+        let checked = OSAllocatedUnfairLock(initialState: [Data]())
+        // Stands in for PassKit's signature check, which runs off the main actor: it accepts only the signed bytes.
+        let validate: @Sendable (Data) throws -> sending String = { data in
+            XCTAssertFalse(Thread.isMainThread, "A pass's signature is checked off the main thread")
+            checked.withLock { $0.append(data) }
             guard data == signed else { throw PKPassKitError(.invalidDataError) }
             return "Wallet sheet"
         }
         func opening(_ file: URL, canAddPasses: Bool = true) async -> String {
-            switch await DownloadOpening.of(file, canAddPasses: canAddPasses, present: wallet) {
+            switch await DownloadOpening.of(file, canAddPasses: canAddPasses, validate: validate) {
             case .preview(let shown): "preview " + shown.lastPathComponent
             case .wallet(let sheet): sheet
             case .failed(let reason): reason
@@ -110,7 +112,8 @@ final class DownloadStoreTests: XCTestCase {
             let shown = await opening(file)
             XCTAssertEqual(shown, "preview " + file.lastPathComponent)
         }
-        XCTAssertEqual(presented, [signed, Data("unsigned pass".utf8)], "Only a pass on a device with Wallet is checked")
+        XCTAssertEqual(checked.withLock { $0 }, [signed, Data("unsigned pass".utf8)],
+                       "Only a pass on a device with Wallet is checked")
         XCTAssertEqual(AddableFile(file: event)?.action?.title, "Add to Calendar")
         XCTAssertEqual(AddableFile(file: contact)?.action?.title, "Add to Contacts")
         XCTAssertNil(AddableFile(file: notes))

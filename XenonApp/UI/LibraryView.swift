@@ -849,18 +849,14 @@ private struct DownloadOpener: ViewModifier {
                 file = nil
                 Task {
                     switch await DownloadOpening.of(opened, canAddPasses: PKAddPassesViewController.canAddPasses(),
-                                                    present: Self.walletSheet) {
+                                                    validate: { try PKPass(data: $0) }) {
                     case .preview(let file): previewed = file
-                    case .wallet(let sheet): wallet = Wallet(sheet: sheet)
+                    case .wallet(let pass):
+                        if let sheet = PKAddPassesViewController(pass: pass) { wallet = Wallet(sheet: sheet) }
                     case .failed(let message): problem = message
                     }
                 }
             }
-    }
-
-    private static func walletSheet(_ data: Data) throws -> PKAddPassesViewController {
-        guard let sheet = try PKAddPassesViewController(pass: PKPass(data: data)) else { throw PKPassKitError(.invalidDataError) }
-        return sheet
     }
 }
 

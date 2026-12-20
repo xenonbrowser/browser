@@ -351,16 +351,20 @@ enum DownloadOpening<Pass> {
     case wallet(Pass)
     case failed(String)
 
-    /// `present` checks a pass's signature and builds its sheet.
-    @MainActor static func of(_ file: URL, canAddPasses: Bool, present: (Data) throws -> Pass) async -> Self {
+    /// `validate` checks a pass's signature. It runs with the file read, off the main actor.
+    @MainActor static func of(_ file: URL, canAddPasses: Bool,
+                              validate: @escaping @Sendable (Data) throws -> sending Pass) async -> Self {
         // Without Wallet the preview still offers Share, so the pass can reach a device that has it.
         guard AddableFile(file: file) == .pass, canAddPasses else { return .preview(file) }
-        guard let data = await read(file) else { return .failed("The pass is no longer in Downloads.") }
-        guard let pass = try? present(data) else { return .failed("This file isn’t a valid Wallet pass.") }
-        return .wallet(pass)
+        return await check(file, validate: validate)
     }
 
-    @concurrent private static func read(_ file: URL) async -> Data? { try? Data(contentsOf: file) }
+    @concurrent private static func check(_ file: URL,
+                                          validate: @Sendable (Data) throws -> sending Pass) async -> sending Self {
+        guard let data = try? Data(contentsOf: file) else { return .failed("The pass is no longer in Downloads.") }
+        guard let pass = try? validate(data) else { return .failed("This file isn’t a valid Wallet pass.") }
+        return .wallet(pass)
+    }
 }
 
 /// Keeps filesystem operations and in-flight filename reservations in one serial executor.
