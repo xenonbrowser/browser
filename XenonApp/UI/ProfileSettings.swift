@@ -10,7 +10,9 @@ struct ProfileSettings: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
+    @Environment(\.profileThemePreview) private var themePreview
     @State private var editing: BrowserProfiles.Identity?
+    @State private var otherTheme: XenonTheme.Collection?
 
     var body: some View {
         Form {
@@ -38,9 +40,14 @@ struct ProfileSettings: View {
             }
         }
         .onChange(of: phase) { if phase == .background { editing = nil } }
-        .sheet(item: $editing) { item in
+        .sheet(item: $editing, onDismiss: {
+            // Includes Cancel, an interactive dismissal and leaving the app.
+            themePreview.wrappedValue = nil
+            otherTheme = nil
+        }) { item in
             ProfileEditor(draft: item, original: item.name.isEmpty ? nil : item,
-                          suggestion: profiles.suggestedName)
+                          suggestion: profiles.suggestedName,
+                          chosenTheme: item.id == browser.profile.id ? themePreview : $otherTheme)
                 .browserPalette(theme)
         }
     }
@@ -87,7 +94,7 @@ private struct ProfileEditor: View {
     let original: BrowserProfiles.Identity?
     let suggestion: String
     @State private var savedTheme = XenonTheme.Collection.standard
-    @State private var chosenTheme: XenonTheme.Collection?
+    @Binding var chosenTheme: XenonTheme.Collection?
     @State private var removing = false
     @State private var removalFailed = false
     @State private var photo: PhotosPickerItem?

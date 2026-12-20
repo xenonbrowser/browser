@@ -80,18 +80,12 @@ final class EdgeToolbarUITests: BrowserUITests {
             app.windows.firstMatch.waitForFrame { $0.width > $0.height && $0.height > 600 }
         }
         // A completed request and a live DOM can both belong to a detached web view.
-        // Sample the display directly. An app-only capture can be black on a landscape phone.
         func showsHome(reloaded: Bool = false) -> Bool {
-            guard let image = XCUIScreen.main.screenshot().image.cgImage else { return false }
-            let rect = CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
-            guard let pixel = image.cropping(to: rect),
-                  let space = CGColorSpace(name: CGColorSpace.sRGB),
-                  let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                          space: space,
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-                  let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
-            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            return bytes[1] > 180 && bytes[0] < 100 && (reloaded ? bytes[2] > 180 : bytes[2] < 100)
+            let pixel = displayedColor { image in
+                CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
+            }
+            guard let pixel else { return false }
+            return pixel.green > 180 && pixel.red < 100 && (reloaded ? pixel.blue > 180 : pixel.blue < 100)
         }
         guard settles({ showsHome() }) else { return XCTFail("Initial profile never displayed its green document") }
         let control = app.buttons["Switch Profile"].firstMatch

@@ -78,6 +78,43 @@ final class SettingsUITests: BrowserUITests {
         tryLockedChoice("Aurora", selected: "Default", on: "Browser Theme")
     }
 
+    func testActiveProfilePreviewsTheBrowserThemeUntilCancelled() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z"])
+        try XCTSkipUnless(app.frame.width >= 700, "Needs the start page visible above the editor sheet")
+        openSettings()
+        openSettingsPage("Profiles")
+        let edit = app.buttons["Edit Default"]
+        XCTAssertTrue(edit.appears())
+        edit.tap()
+        let row = app.buttons["Profile browser theme"].firstMatch
+        XCTAssertTrue(row.appears())
+        row.waitForRest()
+        // The browser sky is outside the editor. A change to its swatch alone cannot pass.
+        func sky() -> Int? {
+            displayedColor { image in
+                CGRect(x: image.width / 6, y: image.height / 25,
+                       width: image.width * 2 / 3, height: image.height / 40)
+            }?.blue
+        }
+        let original = try XCTUnwrap(sky())
+        row.tap()
+        let choice = app.buttons["T3 Code"].firstMatch
+        XCTAssertTrue(choice.appears())
+        choice.tap()
+        XCTAssertTrue(settles { row.exists && row.value as? String == "T3 Code" })
+        XCTAssertTrue(settles { sky().map { $0 < original - 35 } == true },
+                      "Choosing a theme must repaint the active browser before Save")
+        captureHighlight("Live theme in active profile")
+        let cancel = app.buttons["Cancel"].firstMatch
+        cancel.waitForRest()
+        cancel.tap()
+        XCTAssertTrue(row.disappears())
+        XCTAssertTrue(settles { sky().map { abs($0 - original) < 15 } == true },
+                      "Cancel must restore the original browser theme")
+        captureHighlight("Original theme after Cancel")
+    }
+
     func testChooseBrowserThemeWhenCreatingAndEditingAProfile() {
         configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z"])
         openSettings()

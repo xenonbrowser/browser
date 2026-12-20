@@ -312,12 +312,14 @@ private struct ProfileScene: View {
     @State private var snow = SnowMotion()
     @State private var date = XenonTheme.Collection.appearanceDate
     @State private var previousAppearance: UIView?
+    @State private var themePreview: XenonTheme.Collection?
 
     var body: some View {
         let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
         let holiday = XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek,
                                                     automatic: automaticHolidays, christmas: christmas)
-        let regular = holiday ?? theme.available
+        let preview = themePreview?.available.palette.previewingBackground
+        let regular = preview?.collection ?? holiday ?? theme.available
         let snowing = regular == .christmas && motion != nil && amount != .off
         let playback = snow.playback(enabled: snowing, phase: phase)
         let followsDevice = playback.running && movement
@@ -325,7 +327,8 @@ private struct ProfileScene: View {
             .environmentObject(browser)
             .focusedSceneObject(browser)
             .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
-            .browserPalette(regular.palette)
+            .browserPalette(preview ?? regular.palette)
+            .environment(\.profileThemePreview, $themePreview)
             .environment(\.christmasWeek, christmasWeek)
             .environment(\.regularCollection, regular)
             .environment(\.snowpack, playback.owner)

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 // Keep the existing ceilings separate from the longer renderer-stall safety guard.
@@ -253,6 +254,19 @@ class BrowserUITests: XCTestCase {
     // XCTest reports the application in layout points, but visible descendants in
     // display coordinates. A scaled iPad window can have margins on either axis.
     var windowFrame: CGRect { app.windows.firstMatch.frame }
+
+    // An app-only capture can be black on a landscape phone. Read the display itself.
+    func displayedColor(in region: (CGImage) -> CGRect) -> (red: Int, green: Int, blue: Int)? {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage,
+              let sample = image.cropping(to: region(image)),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (Int(bytes[0]), Int(bytes[1]), Int(bytes[2]))
+    }
 
     var simulatorHinge: NSObject? {
         // The simulator has a hinge API in Xcode 27.3. CI also builds this test with 27.2.

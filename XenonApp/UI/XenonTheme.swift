@@ -214,6 +214,13 @@ struct XenonTheme {
                                  paper: (0xeff8ff, 0x091632), mist: (0xd0eaff, 0x142e59), panel: 0x203761,
                                  accents: (0x3f9cd5, 0x325abe, 0x656eda))
 
+    /// Match the result of applying a theme, without clearing the saved start-page background.
+    var previewingBackground: XenonTheme {
+        var preview = self
+        preview.ownsBackground = true
+        return preview
+    }
+
     /// No override means the start page follows the browser, including a later theme change.
     @MainActor func background(_ choice: Collection?) -> XenonTheme {
         ownsBackground ? self : choice?.available.palette ?? self
@@ -1102,6 +1109,7 @@ extension EnvironmentValues {
     @Entry var browserTheme: XenonTheme = .standard
     /// Settings may be presented in the private palette while editing the regular appearance.
     @Entry var christmasWeek = false
+    @Entry var profileThemePreview: Binding<XenonTheme.Collection?> = .constant(nil)
     @Entry var regularCollection: XenonTheme.Collection = .standard
     @Entry var privateBrowserTheme: XenonTheme = .privateDefault
 
