@@ -185,6 +185,11 @@
       "patterns": ["let (\\w+) = [^\\n]+\\n(?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?if [^\\n{]*!\\1\\.isHittable[^\\n{]*\\{\\s*\\w+\\.swipe(?:Up|Down|Left|Right)\\("],
       "message": "test-audit ready: wait for the control to rest before deciding from its hittability to swipe. During the slide that brought it in it reads as clipped, and a swipe on a container that fits drags what it lands on."
     },
+    "heavy-disappearance-wait-per-second": {
+      "paths": ["UITests"],
+      "patterns": ["\\.waitForNonExistence\\("],
+      "message": "test-audit heavy: XCTest's disappearance wait looks again only after a whole second, so a submenu row or keyboard that leaves in tenths costs a second at each step. Use disappears(within:), which looks every quarter second under the same ceiling."
+    },
     "heavy-relaunch-built-session": {
       "paths": ["UITests"],
       "patterns": ["relaunchUsingSavedValue\\(for:\\s*\"-browser\\.session\\.v1\""],

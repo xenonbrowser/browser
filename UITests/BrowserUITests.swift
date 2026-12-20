@@ -33,6 +33,12 @@ extension XCUIElement {
         settles(within: ceiling) { exists }
     }
 
+    /// XCTest's `waitForNonExistence` also looks again only after a whole second: a submenu row or keyboard that
+    /// leaves in a few tenths cost a second at every page setup (XEN-336). Look every quarter second instead.
+    func disappears(within ceiling: TimeInterval = uiTimeout) -> Bool {
+        settles(within: ceiling) { !exists }
+    }
+
     /// Accessibility can expose an animated element with its transition frame.
     func waitForFrame(_ matches: @escaping (CGRect) -> Bool, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(settles { self.exists && matches(self.frame) },
@@ -245,14 +251,14 @@ class BrowserUITests: XCTestCase {
         let measured = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'VH '")).firstMatch
         let expected = app.frame.height
         let suffix = " at \(zoom)%"
-        let matches = NSPredicate { _, _ in
+        // The page measures again after the zoom settles. Look every quarter second, not XCTest's whole second.
+        let matched = settles {
             guard measured.exists, measured.label.hasSuffix(suffix) else { return false }
             let raw = measured.label.dropFirst("VH ".count).dropLast(suffix.count)
             guard let vh = Double(raw) else { return false }
             return abs(vh - expected) <= 2
         }
-        let settled = XCTNSPredicateExpectation(predicate: matches, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed, file: file, line: line)
+        XCTAssertTrue(matched, "100vh never matched the window's \(expected) points at \(zoom)%", file: file, line: line)
     }
 
     /// Loads the scrollable fixture in a new private tab and returns its web view.
@@ -356,7 +362,7 @@ class BrowserUITests: XCTestCase {
         // header (iPhone), outside any cell.
         let presented: () -> Bool
         if let row {
-            presented = { row.waitForNonExistence(timeout: uiTimeout) }
+            presented = { row.disappears() }
         } else {
             let menu = app.collectionViews.element(boundBy: app.collectionViews.count)
             presented = { menu.appears() }
@@ -586,7 +592,7 @@ class BrowserUITests: XCTestCase {
         let cancel = app.buttons["Cancel"].firstMatch
         cancel.waitForRest(file: file, line: line)
         cancel.tap()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: uiTimeout), "Cancel did not end address editing",
+        XCTAssertTrue(cancel.disappears(), "Cancel did not end address editing",
                       file: file, line: line)
         waitForKeyboardDismissal(file: file, line: line)
     }
@@ -595,7 +601,7 @@ class BrowserUITests: XCTestCase {
     /// in the accessibility tree, so accept a keyboard that is gone, empty, or outside the window.
     func waitForKeyboardDismissal(file: StaticString = #filePath, line: UInt = #line) {
         let keyboard = app.keyboards.firstMatch
-        guard keyboard.exists, !keyboard.waitForNonExistence(timeout: uiTimeout), keyboard.exists else { return }
+        guard keyboard.exists, !keyboard.disappears(), keyboard.exists else { return }
         let frame = keyboard.frame
         XCTAssertTrue(frame.isEmpty || !frame.intersects(windowFrame),
                       "Keyboard remained on screen at \(frame)", file: file, line: line)
