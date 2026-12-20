@@ -2540,9 +2540,9 @@ final class BrowserStore: ObservableObject {
             guard let self, !covered, !retired, let tab else { return false }
             return selectedTab === tab || splitTab === tab
         }
-        tab.isPrivateLocked = { [weak self, weak tab] in
-            guard let self, let tab else { return false }
-            return covered || retired || isLocked(tab)
+        tab.pageAccess = { [weak self, weak tab] in
+            guard let self, let tab, !discarded, !covered, !isLocked(tab) else { return .locked }
+            return parked ? .parked : .available
         }
         tab.isExcepted = { [weak self] url in
             guard let self, let host = url.host else { return false }

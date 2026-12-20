@@ -265,8 +265,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var isSceneBackgrounded: () -> Bool = { false }
     /// Whether this tab is currently shown in a pane of its window.
     var isDisplayedInWindow: () -> Bool = { true }
-    /// Whether this tab is hidden behind the private-browsing lock.
-    var isPrivateLocked: () -> Bool = { false }
+    // Parked pages keep their live document like hidden tabs. Only recovery
+    // may distinguish them from locked pages, and it must wait for display.
+    enum PageAccess { case available, parked, locked }
+    var pageAccess: () -> PageAccess = { .available }
+    func isPrivateLocked() -> Bool { pageAccess() != .available }
     /// Whether the reader has turned blocking off for the site at an address; the store answers.
     var isExcepted: (URL) -> Bool = { _ in false }
     /// The built-in rule list, and the maintained filter lists that block beside it.
@@ -2036,7 +2039,7 @@ extension BrowserTab: WKNavigationDelegate {
         if wasRendered,
            wasBackgrounded,
            !wasForm,
-           !isPrivateLocked(),
+           pageAccess() != .locked,
            canKeepPage,
            !attemptedProcessRecovery,
            ["http", "https", ReleaseNotes.bundledScheme].contains(scheme) {

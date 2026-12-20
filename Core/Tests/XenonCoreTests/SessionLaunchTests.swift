@@ -828,6 +828,51 @@ extension BrowserSessionTests {
         await browser.noteLeaving().value
     }
 
+    func testReturningToWorkRecoversOnlyThePageWhoseProcessEnded() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let site = try LocalPageFixture { path in
+            ("text/html", Data("<title>Work</title><input id='draft'><p>\(path)</p>".utf8))
+        }
+        let first = await fixture.browser()
+        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let id = profiles.create(name: "Work")
+        let work = try XCTUnwrap(profiles.assign(id, to: "single"))
+        await work.finishRestoration()
+        await work.prepareContentRules()
+        let url = try site.url("/work")
+        let tab = try XCTUnwrap(work.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true }
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        _ = try await view.evaluateJavaScript("document.querySelector('#draft').value = 'unfinished'")
+
+        // A live page should survive ordinary switches without a new navigation.
+        XCTAssertTrue(profiles.assign(nil, to: "single") === first)
+        XCTAssertTrue(profiles.assign(id, to: "single") === work)
+        work.returnToForeground()
+        XCTAssertTrue(work.selectedTab?.displayWebView() === view)
+        let draft = try await view.evaluateJavaScript("document.querySelector('#draft').value")
+        XCTAssertEqual(draft as? String, "unfinished")
+        XCTAssertEqual(site.count("/work"), 1)
+
+        // The same trip after WebKit reclaimed the hidden renderer needs one safe restore.
+        XCTAssertTrue(profiles.assign(nil, to: "single") === first)
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertNil(tab.pageError, "Returning to Work must not show Page Stopped Responding for a parked page")
+        XCTAssertFalse(view.isLoading)
+        XCTAssertEqual(site.count("/work"), 1)
+        guard tab.pageError == nil else { return }
+        XCTAssertTrue(profiles.assign(id, to: "single") === work)
+        guard await completedNavigation(of: tab, action: { work.returnToForeground() }) else { return }
+        let text = try await view.evaluateJavaScript("document.querySelector('p').textContent")
+        XCTAssertEqual(text as? String, "/work")
+        XCTAssertEqual(site.count("/work"), 2)
+        XCTAssertEqual(work.history.first(where: { $0.url == tab.url })?.visitCount, 1)
+        await profiles.remove(id)
+    }
+
     func testBackgroundWebContentTerminationRecoversVisibleTabAndDefersHiddenTab() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
