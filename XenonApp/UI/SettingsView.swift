@@ -434,6 +434,9 @@ extension View {
         HStack(spacing: 4) {
             self.lineLimit(nil).frame(maxWidth: .infinity, alignment: .leading)
             SettingInfoButton(title: title, explanation: explanation)
+                // The Form already pads its rows. Keep the full 44-point target inside the 50-point row.
+                .padding(.vertical, -10)
+                .padding(.trailing, -8)
         }
         .accessibilityElement(children: .contain)
     }
@@ -761,7 +764,7 @@ private struct PrivateBrowsingSettings: View {
             Section {
                 PrivateThemeLink()
                     .settingHelp("Private Theme",
-                                 "Choose a separate look for private tabs so they’re easier to spot. This changes the browser controls, not the websites.")
+                                 "Give private tabs a distinct look so they’re easier to spot. Website colors stay the same.")
             }
             Section {
                 Toggle("Always Open Private Tabs", isOn: Binding { browser.alwaysOpenPrivateTabs } set: {
