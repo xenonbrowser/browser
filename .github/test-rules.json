@@ -29,6 +29,12 @@
       "patterns": ["let (\\w+) = app\\.buttons\\[\"Banner Duration\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\("],
       "message": "test-audit ready: wait for the Banner Duration picker to come to rest before tapping it on the resizing highlight."
     },
+    "ready-voice-catalog": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = app\\.buttons\\[\"Reading Voice\"\\](?:(?!\\n    \\}|\\b\\1\\.isEnabled\\b)[\\s\\S])*?\\b\\1\\.tap\\("],
+      "message": "test-audit ready: check that Reading Voice is enabled before tapping it. A disabled picker ignores the tap, so the test fails later at the value instead of at the voice list."
+    },
     "ready-short-label-swipe": {
       "paths": ["UITests"],
       "patterns": ["\\.staticTexts\\[[^\\n]+\\](?:\\.firstMatch)?\\.swipeDown\\("],

@@ -191,20 +191,23 @@ final class SettingsUITests: BrowserUITests {
         expandSheet()
         let picker = app.buttons["Reading Voice"]
         XCTAssertTrue(picker.appears(), "Listen to Page needs a voice choice")
+        // Automatic and System Voice must not wait for the installed voice list, which a cold device takes seconds
+        // to build.
+        XCTAssertTrue(settles { picker.isEnabled }, "Reading Voice must not wait for the installed voices")
         picker.tap()
         app.buttons["System Voice"].firstMatch.tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'System Voice'"), object: picker)
-        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: uiTimeout), .completed)
+        XCTAssertTrue(settles { picker.value as? String == "System Voice" }, "System Voice was not selected")
         let preview = app.buttons["Preview Voice"]
-        XCTAssertTrue(preview.appears())
+        XCTAssertTrue(settles { preview.exists && preview.isEnabled }, "System Voice previews without the voice list")
         preview.tap()
         let stop = app.buttons["Stop Preview"]
-        XCTAssertTrue(stop.appears())
+        XCTAssertTrue(stop.appears(), "The preview did not start")
         stop.tap()
-        XCTAssertTrue(preview.appears())
+        XCTAssertTrue(preview.appears(), "Stop Preview did not end the preview")
         captureHighlight("Listen to Page voice choice")
         picker.tap()
         app.buttons["Automatic"].firstMatch.tap()
+        XCTAssertTrue(settles { picker.value as? String == "Automatic" }, "The voice did not return to Automatic")
     }
 
     func testToolbarHighlightKeepsChosenActionInMore() {
