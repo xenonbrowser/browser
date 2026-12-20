@@ -81,6 +81,7 @@ final class SettingsUITests: BrowserUITests {
 
     func testContextualButtonsKeepChoicesForEachContext() {
         XCUIDevice.shared.orientation = .portrait
+        configure([:], usingSavedValuesFor: ["-xenon.toolbars.hiddenContextualButtons"])
         openSettings()
         openSettingsPage("Toolbars")
         let contexts = app.buttons["Contextual Buttons"]
@@ -93,15 +94,16 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Reader")
         let appearance = app.switches["Reader Appearance"].firstMatch
         XCTAssertTrue(appearance.appears())
-        appearance.setSwitch(on: false)
+        // Other tests launch with every button shown, so the choice can stay as this run leaves it.
+        appearance.flipSwitch()
+        let chosen = appearance.value as? String
         XCTAssertEqual(app.switches["Hide Reader"].firstMatch.value as? String, "1")
         captureHighlight("Reader buttons")
         app.navigationBars["Reader"].buttons.firstMatch.tap()
         master.flipSwitch()
         master.flipSwitch()
         openSettingsPage("Reader")
-        XCTAssertEqual(appearance.value as? String, "0")
-        appearance.setSwitch(on: true)
+        XCTAssertEqual(appearance.value as? String, chosen)
         app.navigationBars["Reader"].buttons.firstMatch.tap()
         openSettingsPage("Listen to Page")
         XCTAssertTrue(app.switches["Pause and Resume"].firstMatch.appears())
@@ -221,7 +223,8 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testHapticStrengthPersistsWhenOpenedFromSearch() throws {
-        configure(["-xenon.haptics.strength": "Standard"])
+        // A launch argument would hide each choice until a relaunch. Start from the saved one, show each choice
+        // live, then relaunch once to read the last.
         openSettings()
         app.buttons["Search Settings"].tap()
         waitForAddressKeyboard()
@@ -231,16 +234,6 @@ final class SettingsUITests: BrowserUITests {
         result.tap()
         let preview = app.buttons["Try Haptics"]
         XCTAssertTrue(preview.appears())
-        XCTAssertTrue(preview.isEnabled)
-        app.buttons["Haptic Strength"].tap()
-        app.buttons["Off"].tap()
-
-        // The launch argument takes precedence until the relaunch drops it.
-        try relaunchUsingSavedValue(for: "-xenon.haptics.strength")
-        openSettings()
-        openSettingsPage("Haptics")
-        XCTAssertTrue(preview.appears())
-        XCTAssertFalse(preview.isEnabled)
         let picker = app.buttons["Haptic Strength"]
         picker.tap()
         app.buttons["Strong"].tap()
@@ -248,6 +241,12 @@ final class SettingsUITests: BrowserUITests {
         picker.tap()
         app.buttons["Off"].tap()
         XCTAssertTrue(preview.wait(for: \.isEnabled, toEqual: false, timeout: uiTimeout))
+
+        try relaunch()
+        openSettings()
+        openSettingsPage("Haptics")
+        XCTAssertTrue(preview.appears())
+        XCTAssertFalse(preview.isEnabled)
     }
 
     func testClearingSettingsSearchAcceptsANewQuery() {
@@ -1019,19 +1018,27 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(review.exists)
     }
 
-    func testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage() {
+    /// Opens Send Feedback from `button`, then the general topic beside This Page.
+    private func openGeneralFeedback(from button: XCUIElement) {
+        XCTAssertTrue(button.appears(within: controlTimeout))
+        button.tap()
+        guard app.buttons["This Page"].appears() else { return XCTFail("Send Feedback should open the topic sheet") }
+        app.buttons["Xenon in General"].tap()
+        XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
+        XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
+    }
+
+    func testSettingsAboutOffersBothFeedbackTopics() {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         openSettings()
         openSettingsPage("About")
-        func openGeneralFeedback(from button: XCUIElement) {
-            XCTAssertTrue(button.appears(within: controlTimeout))
-            button.tap()
-            guard app.buttons["This Page"].appears() else { return XCTFail("Send Feedback should open the topic sheet") }
-            app.buttons["Xenon in General"].tap()
-            XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
-            XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
-        }
         openGeneralFeedback(from: app.collectionViews.buttons["Send Feedback"].firstMatch)
+    }
+
+    // The form is the same from every entry. The TestFlight toolbar reaches it without the About route above.
+    func testGeneralFeedbackLetsYouOptOutOfTriage() {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
         // Complete the app's own saved draft through the sheet, so each edit below passes its revision check.
         // A launch argument for the draft key would hide the app's writes and refuse every edit after the first.
         // The draft outlives the launch, so set each switch from whatever an earlier run left.

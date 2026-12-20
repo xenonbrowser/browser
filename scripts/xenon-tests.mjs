@@ -205,7 +205,7 @@ const owners = {
     journey("Xenon", "testRevealedPasswordInRegularTab")],
   "UI/FeedbackSheet": [website, crashReview, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
     journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),
-    journey("Settings", "testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage")],
+    journey("Settings", "testSettingsAboutOffersBothFeedbackTopics"), journey("Settings", "testGeneralFeedbackLetsYouOptOutOfTriage")],
   SupportStore: [hosted + "/SupportStoreTests", journey("Settings", "testLockedBrowserThemeOpensSupportWithoutSelectingIt")],
 };
 const core = {
