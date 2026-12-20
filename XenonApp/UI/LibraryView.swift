@@ -106,6 +106,9 @@ private struct PageActions: ViewModifier {
             } else {
                 linkActions(url)
             }
+            if BrowserApplication.profiles.hasAlternatives, BrowserEntry.web(url) {
+                ProfileMenu(link: url)
+            }
             Divider()
             if favorite == nil {
                 let saved = browser.isFavorite(url)

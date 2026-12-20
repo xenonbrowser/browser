@@ -118,7 +118,7 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     public static let popUpBannerTitle = "Pop-up Blocked Banner"
-    case search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
+    case profiles, search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
          browserTheme, appIcon, startPage, toolbars, haptics, notifications, websiteSettings, openLinks, features, support, about
 
     public var id: Self { self }
@@ -127,6 +127,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .search: "Search"
         case .privacy: "Privacy & Security"
+        case .profiles: "Profiles"
         case .privateBrowsing: "Private Browsing"
         case .bookmarks: "Bookmarks"
         case .readingList: "Reading List"
@@ -152,6 +153,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .search: "magnifyingglass"
         case .privacy: "hand.raised"
+        case .profiles: "person.2"
         case .privateBrowsing: "hand.raised.fill"
         case .bookmarks: "book"
         case .readingList: "eyeglasses"
@@ -190,6 +192,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                         ("Automatically Exclude Adult Sites", ["adult", "nsfw", "unrecorded", "history"]),
                         ("Lock History", ["history", "face id", "touch id", "passcode"]),
                         ("Website Data", ["cookies", "storage"]), ("Clear History and Website Data", [])]
+        case .profiles: [("Profiles", ["account", "switch", "lock", "add profile"])]
         case .privateBrowsing: [("Private Theme", ["appearance", "private colors"]),
                                 ("Always Open Private Tabs", ["private", "links", "widgets", "bookmarks"]),
                                 ("Show Favorites in Private Search", ["private", "favorites", "start page", "search"]),

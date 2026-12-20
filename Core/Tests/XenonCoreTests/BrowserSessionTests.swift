@@ -71,6 +71,62 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(back.folders, [folder])
     }
 
+    func testProfileLockRejectsCancelledAndStaleSwitchesAndProtectsOtherWindows() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var allow = true
+        var interrupt: (() -> Void)?
+        let first = await fixture.browser(authenticateOwner: { _ in
+            interrupt?()
+            return allow
+        })
+        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let neighbor = profiles.connect("second")
+        let work = profiles.create(name: "Work")
+        profiles.edit(work, name: "Studio", symbol: "briefcase")
+        let enabled = await profiles.setLock(true, in: "single")
+        XCTAssertTrue(enabled)
+        XCTAssertFalse(profiles.isLocked("single"))
+        XCTAssertTrue(profiles.isLocked("second"))
+        profiles.background("single")
+        first.coverProfile()
+        XCTAssertTrue(profiles.isLocked("single"))
+        let visible = try XCTUnwrap(first.selectedTab)
+        XCTAssertTrue(visible.isPrivateLocked())
+        XCTAssertFalse(visible.isDisplayedInWindow())
+        first.open(BrowserEntry.link("search"))
+        XCTAssertTrue(first.selectedTab === visible)
+
+        let switched = await profiles.select(work, in: "single")
+        let active = try XCTUnwrap(switched)
+        await active.finishRestoration()
+        allow = false
+        let refused = await profiles.select(nil, in: "single")
+        XCTAssertNil(refused)
+        XCTAssertTrue(profiles.connect("single") === active)
+        allow = true
+        interrupt = { profiles.background("single") }
+        let stale = await profiles.select(nil, in: "single")
+        XCTAssertNil(stale)
+        XCTAssertTrue(profiles.connect("single") === active)
+        interrupt = nil
+        let restored = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        XCTAssertTrue(restored.isLocked("second"))
+        XCTAssertEqual(restored.identity(work).name, "Studio")
+        XCTAssertEqual(restored.identity(work).symbol, "briefcase")
+        let unlocked = await profiles.select(nil, in: "second")
+        XCTAssertTrue(unlocked === neighbor)
+        let inUse = await profiles.delete(work, from: "second")
+        XCTAssertFalse(inUse)
+        XCTAssertTrue(profiles.connect("single") === active)
+        let back = await profiles.select(nil, in: "single")
+        XCTAssertTrue(back === first)
+        let removed = await profiles.delete(work, from: "second")
+        XCTAssertTrue(removed)
+        XCTAssertNil(profiles.assign(work, to: "second"))
+        XCTAssertTrue(profiles.connect("second") === neighbor)
+    }
+
     func testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -128,6 +184,11 @@ final class BrowserSessionTests: XCTestCase {
         let id = profiles.create()
         let other = try XCTUnwrap(profiles.assign(id, to: "second"))
         await other.finishRestoration()
+        let receiptLink = BrowserEntry.link("open/" + UUID().uuidString)
+        let recipient = try XCTUnwrap(profiles.destination(for: receiptLink, in: "second"))
+        XCTAssertNil(recipient.id)
+        XCTAssertEqual(profiles.destination(for: BrowserEntry.link("search"), in: "second")?.id, id)
+        XCTAssertNil(profiles.destination(for: BrowserEntry.link("open/not-a-receipt"), in: "second"))
         let imported = URL(string: "https://shared.example/")!
         let receipt = BrowserEntry.Receipt(action: .bookmark, page: imported)
         let file = incoming.appending(path: "shared.bookmark")

@@ -1,4 +1,3 @@
-import CoreSpotlight
 import Darwin
 import FeedbackIntakeClient
 import SwiftUI
@@ -74,20 +73,13 @@ struct BrowserRootView: View {
         }
         .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds,
                                                     usesBottomSheet: horizontal == .compact && vertical == .regular))
-        .onOpenURL(perform: open)
-        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-            guard browser.profile.ownsSystemActivity, let url = activity.webpageURL, BrowserEntry.web(url) else { return }
-            if !browser.alwaysOpenPrivateTabs,
-               let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
-                browser.deferHighlights()
-                revealPage()
-                browser.select(existing)
-            } else { open(url) }
-        }
-        .onContinueUserActivity(CSSearchableItemActionType) { activity in
-            if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
-               id.hasPrefix("bookmark/") || id.hasPrefix("reading/"),
-               let url = URL(string: BrowserEntry.scheme + "://" + id) { open(url) }
+        .onChange(of: browser.handoffTab, initial: true) { _, id in
+            guard let id else { return }
+            browser.handoffTab = nil
+            guard let tab = browser.tabs.first(where: { $0.id == id }) else { return }
+            browser.deferHighlights()
+            revealPage()
+            browser.select(tab)
         }
         .onChange(of: browser.pendingEntry, initial: true) { _, url in
             guard let url else { return }

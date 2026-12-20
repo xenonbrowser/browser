@@ -222,6 +222,7 @@ final class DownloadStore: NSObject, ObservableObject {
         let center = UNUserNotificationCenter.current()
         guard await center.notificationSettings().authorizationStatus == .authorized else { return }
         let content = UNMutableNotificationContent()
+        content.userInfo["downloadSession"] = sessionID
         content.title = "Download complete"
         content.body = "Your file is available in Downloads."
         try? await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))

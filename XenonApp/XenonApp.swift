@@ -1,4 +1,6 @@
 import Combine
+import CoreSpotlight
+import UserNotifications
 import FeedbackIntakeClient
 import MarketplaceKit
 import SwiftUI
@@ -32,12 +34,13 @@ struct XenonApp: App {
 }
 
 /// UIKit owns the persistent identifier, including when a disconnected scene returns.
-final class BrowserApplication: NSObject, UIApplicationDelegate {
+final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     static let profiles = BrowserProfiles(original: BrowserStore.Profile(
         supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes, systemLibrary: SystemLibrary()))
     static var profile: BrowserStore.Profile { profiles.original }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         Self.profile.downloads.reconnect()
         // The same binary can move from TestFlight to the App Store. Resolve each launch without delaying it.
         Task {
@@ -68,16 +71,26 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
         Self.profiles.endForegroundSession()
     }
 
-    static var deferredEntry: URL?
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let session = response.notification.request.content.userInfo["downloadSession"] as? String else { return }
+        await MainActor.run {
+            guard let target = Self.profiles.choices.first(where: { DownloadStore.identifier(for: $0.id) == session }) else { return }
+            Self.route(BrowserEntry.link("downloads"), target: target)
+        }
+    }
 
-    static func route(_ url: URL) {
+    static var deferredEntry: (URL, BrowserProfiles.Identity?)?
+
+    static func route(_ url: URL, target identity: BrowserProfiles.Identity? = nil) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let target = scenes.first { $0.keyWindow != nil && $0.activationState == .foregroundActive }
             ?? scenes.first { $0.activationState == .foregroundActive }
-        if let browser = (target?.delegate as? BrowserScene)?.browser {
-            browser.pendingEntry = url
+        if let scene = target?.delegate as? BrowserScene {
+            scene.receive(url, target: identity)
         } else {
-            deferredEntry = url
+            deferredEntry = (url, identity)
         }
     }
 
@@ -116,7 +129,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
     }
 }
 
-private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
+final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     private(set) weak var windowScene: UIWindowScene?
     /// Keep the workspace, including private panes, in memory only while UIKit has no scene for it.
     static var disconnected: [String: BrowserStore] = [:]
@@ -132,7 +145,7 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
         didDisconnect = false
         Self.activeScenes.add(self)
         let connected = BrowserApplication.profiles.connect(session.persistentIdentifier)
-        if scene.activationState == .background {
+        if scene.activationState == .background || BrowserApplication.profiles.isLocked(session.persistentIdentifier) {
             connected.noteBackgrounding()
         } else {
             // Start cached filter lookup and built-in shields as soon as the scene connects,
@@ -142,26 +155,79 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
         if !options.urlContexts.isEmpty || !options.userActivities.isEmpty || options.shortcutItem != nil {
             connected.deferHighlights()
         }
-        if let item = options.shortcutItem { connected.pendingEntry = BrowserEntry.link(item.type) }
+
         connected.haptics.connect(to: windowScene)
         browser = connected
+        if let item = options.shortcutItem { receive(BrowserEntry.link(item.type)) }
         Self.disconnected.removeValue(forKey: session.persistentIdentifier)
     }
 
+    private var shield: UIView?
+    var lockVisible = false {
+        didSet {
+            if lockVisible && windowScene?.activationState == .foregroundActive { removeShield() }
+        }
+    }
+
+    private func removeShield() {
+        shield?.removeFromSuperview()
+        shield = nil
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        guard let browser, BrowserApplication.profiles.identity(browser.profile.id).locked,
+              let window = windowScene?.keyWindow ?? windowScene?.windows.first, shield == nil else { return }
+        let cover = UIView(frame: window.bounds)
+        cover.backgroundColor = .systemBackground
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.accessibilityViewIsModal = true
+        window.addSubview(cover)
+        shield = cover
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        if let sessionID { BrowserApplication.profiles.background(sessionID) }
+    }
+
     func sceneDidBecomeActive(_ scene: UIScene) {
-        if let url = BrowserApplication.deferredEntry, let browser {
+        if let sessionID, lockVisible || !BrowserApplication.profiles.isLocked(sessionID) { removeShield() }
+        if let (url, identity) = BrowserApplication.deferredEntry, browser != nil {
             BrowserApplication.deferredEntry = nil
+            receive(url, target: identity)
+        }
+    }
+
+    func select(_ id: UUID?, opening url: URL? = nil) async {
+        guard let sessionID, let before = browser,
+              let next = await BrowserApplication.profiles.select(id, in: sessionID),
+              self.sessionID == sessionID, browser === before else { return }
+        next.haptics.connect(to: windowScene)
+        next.haptics.play(.tap)
+        next.uncoverProfile()
+        if let url { next.pendingEntry = url }
+        browser = next
+    }
+
+    /// Library IDs and app-group receipts belong to the installation profile.
+    /// Ordinary links and new-tab shortcuts belong to the receiving window.
+    func receive(_ url: URL, target: BrowserProfiles.Identity? = nil) {
+        guard let browser, let sessionID,
+              let destination = target ?? BrowserApplication.profiles.destination(for: url, in: sessionID) else { return }
+        if browser.profile.id != destination.id {
+            Task { await select(destination.id, opening: url) }
+        } else {
             browser.pendingEntry = url
         }
     }
 
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
-        browser?.pendingEntry = BrowserEntry.link(shortcutItem.type)
+        receive(BrowserEntry.link(shortcutItem.type))
         completionHandler(browser != nil)
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        if let sessionID { BrowserApplication.profiles.background(sessionID) }
         didDisconnect = true
         sessionID = nil
         Self.activeScenes.remove(self)
@@ -177,12 +243,49 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
 private struct BrowserSceneRoot: View {
     @EnvironmentObject private var scene: BrowserScene
 
+    @ObservedObject private var profiles = BrowserApplication.profiles
+
     var body: some View {
-        if let browser = scene.browser {
-            ProfileScene()
-                .defaultAppStorage(browser.profile.defaults)
-                .environment(\.profileIcons, browser.profile.siteIcons)
-                .id(ObjectIdentifier(browser))
+        Group {
+            if let browser = scene.browser, let session = scene.sessionID {
+                if profiles.isLocked(session) {
+                    VStack {
+                        PrivateLock(title: "Profile Is Locked", unlock: { await scene.select(browser.profile.id) })
+                        if profiles.hasAlternatives {
+                            ProfileMenu()
+                                .padding()
+                        }
+                    }
+                    .environmentObject(browser)
+                    .onAppear {
+                        scene.lockVisible = true
+                        browser.coverProfile()
+                    }
+                    .onDisappear { scene.lockVisible = false }
+                } else {
+                    ProfileScene()
+                        .onAppear { browser.uncoverProfile() }
+                        .defaultAppStorage(browser.profile.defaults)
+                        .environment(\.profileIcons, browser.profile.siteIcons)
+                        .id(ObjectIdentifier(browser))
+                }
+            }
+        }
+        .environmentObject(profiles)
+        .onOpenURL { scene.receive($0) }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            guard let url = activity.webpageURL, BrowserEntry.web(url) else { return }
+            if let browser = scene.browser, let session = scene.sessionID,
+               browser.profile.ownsSystemActivity, !profiles.isLocked(session), !browser.alwaysOpenPrivateTabs,
+               let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
+                browser.handoffTab = existing.id
+            } else { scene.receive(url, target: profiles.identity(nil)) }
+        }
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                  id.hasPrefix("bookmark/") || id.hasPrefix("reading/"),
+                  let url = URL(string: BrowserEntry.scheme + "://" + id) else { return }
+            scene.receive(url)
         }
     }
 }

@@ -38,6 +38,19 @@ final class BrowserRetentionTests: XCTestCase {
                     localStorage.setItem("account", name);
                     """, arguments: ["name": name], contentWorld: .page)
             }
+            _ = try await first.evaluateJavaScript("""
+                document.body.innerHTML = '<input>';
+                document.querySelector('input').value = 'unfinished';
+                history.pushState({}, '', '/draft');
+                """)
+            let shared = try XCTUnwrap(profiles.assign(id, to: "single"))
+            XCTAssertTrue(shared.profile === other.profile)
+            XCTAssertTrue(profiles.connect("other") === other)
+            let back = try XCTUnwrap(profiles.assign(nil, to: "single"))
+            await back.finishRestoration()
+            let resumed = try XCTUnwrap(back.selectedTab?.loadedWebView, "Switching back lost the live form")
+            let draft = try await resumed.evaluateJavaScript("location.pathname + ':' + document.querySelector('input').value")
+            XCTAssertEqual(draft as? String, "/draft:unfinished")
             await original.noteLeaving().value
             await other.noteLeaving().value
             let reopened = BrowserProfiles(original: fixture.launch(data: legacy).profile, support: fixture.directory)

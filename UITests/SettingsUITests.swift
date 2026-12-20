@@ -1,6 +1,25 @@
 import XCTest
 
 final class SettingsUITests: BrowserUITests {
+    func testManageProfilesFromSettings() {
+        openSettings()
+        openSettingsPage("Profiles")
+        let name = app.textFields["New profile name"]
+        guard name.appears() else { return XCTFail("Missing profile editor") }
+        name.tap()
+        name.typeText("Research")
+        app.buttons["Add profile"].tap()
+        XCTAssertTrue(app.buttons["Switch to Research"].appears())
+        captureHighlight("Profiles")
+        app.buttons["Switch to Research"].tap()
+        XCTAssertTrue(app.navigationBars["Profiles"].disappears())
+        let tabs = app.buttons["Tabs"].firstMatch
+        XCTAssertTrue(tabs.appears())
+        tabs.tap()
+        chooseTabOption("Profiles, Research")
+        XCTAssertTrue(app.buttons["Default"].firstMatch.appears())
+    }
+
     func testPrivacyHelpLeavesTheSwitchUnchanged() throws {
         openSettings()
         openSettingsPage("Privacy & Security")

@@ -981,6 +981,9 @@ private struct TabOptions: View {
     }
 
     @ViewBuilder private var submenus: some View {
+        if BrowserApplication.profiles.hasAlternatives {
+            ProfileMenu(page: unlocked && browser.selectedTab?.isPrivate == page.isPrivate ? browser.selectedTab : nil, perform: choose)
+        }
         if unlocked {
             Menu(PageMenuItem.tabActions.title, systemImage: PageMenuItem.tabActions.symbol) {
                 if !tools.sorting {
@@ -1572,6 +1575,49 @@ struct TabPan: UIGestureRecognizerRepresentable {
         func gestureRecognizer(_ recognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
             other.view is UIScrollView
+        }
+    }
+}
+
+/// The same choices are reachable from Tabs and from behind a profile lock.
+/// Only a deliberately chosen web address can cross between stores.
+struct ProfileMenu: View {
+    @EnvironmentObject private var scene: BrowserScene
+    @EnvironmentObject private var profiles: BrowserProfiles
+    @EnvironmentObject private var browser: BrowserStore
+    var page: BrowserTab?
+    var link: URL?
+    var perform: (@escaping () -> Void) -> Void = { $0() }
+
+    var body: some View {
+        if let link {
+            openMenu(link)
+        } else {
+            let current = profiles.identity(browser.profile.id)
+            Menu(current.name, systemImage: current.symbol) {
+                Section("Switch Profile") { targets() }
+                if let page, !browser.isLocked(page), let url = page.url { openMenu(url) }
+            }
+            .accessibilityLabel("Profiles, " + current.name)
+            .help("Switch Profile")
+        }
+    }
+
+    @ViewBuilder private func openMenu(_ url: URL) -> some View {
+        if BrowserEntry.web(url) {
+            Menu("Open in Another Profile", systemImage: "arrow.up.forward.square") {
+                targets(Kagi.withoutToken(url))
+            }
+        }
+    }
+
+    private func targets(_ url: URL? = nil) -> some View {
+        ForEach(profiles.choices.filter { $0.id != browser.profile.id }) { item in
+            Button(item.name, systemImage: item.locked ? "lock" : item.symbol) {
+                perform {
+                    Task { await scene.select(item.id, opening: url) }
+                }
+            }
         }
     }
 }

@@ -116,6 +116,7 @@ class BrowserUITests: XCTestCase {
     private var running: XCUIApplication?
     private var arguments = [
         // NSArgumentDomain reads <5b5d> and <7b7d> as Data containing an empty JSON array and object.
+        "-browser.profiles.v1": "<7b7d>",
         "-browser.session.v1": "<5b5d>", "-browser.history.v1": "<5b5d>",
         "-browser.bookmarks.v1": "<5b5d>", "-browser.readingList.v1": "<5b5d>",
         "-browser.unrecordedSites.v1": "<5b5d>", "-xenon.unrecordedSites.lock": "NO",

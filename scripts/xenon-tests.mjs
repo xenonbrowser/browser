@@ -146,6 +146,8 @@ const owners = {
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
   "Browser/BrowserStore": shared,
   "Browser/BrowserProfiles": [
+    session + "/testProfileLockRejectsCancelledAndStaleSwitchesAndProtectsOtherWindows",
+    journey("Settings", "testManageProfilesFromSettings"),
     session + "/testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow",
     session + "/testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints",
     session + "/testDownloadInventoriesAndAppearanceStayWithTheirProfile",

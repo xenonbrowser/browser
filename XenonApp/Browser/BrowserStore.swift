@@ -46,6 +46,7 @@ final class BrowserStore: ObservableObject {
         let sync: ProfileSync
         fileprivate let articles: OfflineArticles
         private(set) var disposed = false
+        var hidesSystemActivity = false
         var ownsSystemActivity: Bool { id == nil && !disposed }
         let systemLibrary: SystemLibrary?
         var indexing: Task<Void, Never>?
@@ -57,7 +58,11 @@ final class BrowserStore: ObservableObject {
             indexing = Task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                await systemLibrary.publish(bookmarks: bookmarks, reading: readingList, favorites: shortcuts)
+                if hidesSystemActivity {
+                    await systemLibrary.publish(bookmarks: [], reading: [], favorites: [])
+                } else {
+                    await systemLibrary.publish(bookmarks: bookmarks, reading: readingList, favorites: shortcuts)
+                }
             }
         }
         var hydrateLibrary: Task<Void, Never>?
@@ -184,6 +189,7 @@ final class BrowserStore: ObservableObject {
         var filters: [FilterLists.Part] = []
         private(set) var activeFilters: [WKContentRuleList] = []
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
+        let authenticateProfile: @MainActor (String) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
 
         init(
@@ -201,7 +207,7 @@ final class BrowserStore: ObservableObject {
             downloads: DownloadStore = DownloadStore(),
             readingDirectory: URL = URL.applicationSupportDirectory.appending(path: "Reading"),
             handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
-            authenticateOwner: @escaping @MainActor (String) async -> Bool = BrowserStore.authenticate
+            authenticateOwner: (@MainActor (String) async -> Bool)? = nil
         ) {
             self.id = id
             self.systemLibrary = id == nil ? systemLibrary : nil
@@ -215,7 +221,8 @@ final class BrowserStore: ObservableObject {
             self.support = support
             self.filterLists = filterLists ?? FilterLists(defaults: defaults)
             self.handLink = handLink
-            self.authenticateOwner = authenticateOwner
+            self.authenticateOwner = authenticateOwner ?? { await BrowserStore.authenticate($0, ifUnavailable: true) }
+            self.authenticateProfile = authenticateOwner ?? { await BrowserStore.authenticate($0, ifUnavailable: false) }
             self.defaults = defaults
             AdultSiteList.preload()
             // The blocker and each tab read the same fallback without overwriting a saved opt-out.
@@ -273,7 +280,7 @@ final class BrowserStore: ObservableObject {
             needsWalkthrough = false
             highlights = replayHighlights
             #else
-            needsWalkthrough = !defaults.bool(forKey: Keys.walkthroughSeen)
+            needsWalkthrough = id == nil && !defaults.bool(forKey: Keys.walkthroughSeen)
             highlights = pending
             #endif
             if !pending.isEmpty {
@@ -319,12 +326,13 @@ final class BrowserStore: ObservableObject {
             return BrowserStore(session: session, profile: self)
         }
 
-        func detach(sceneID: String) {
+        func detach(sceneID: String) -> BrowserStore? {
             let current = session(for: storageID(sceneID))
-            for window in windows.allObjects where window.session.tabs == current.tabs {
-                window.persistSession()
-            }
-            retireOwner(of: current)
+            guard let window = windows.allObjects.first(where: { $0.session.tabs == current.tabs }) else { return nil }
+            window.persistSession()
+            window.parked = true
+            window.suspendWorkspace()
+            return window
         }
 
         func dispose() async {
@@ -342,18 +350,8 @@ final class BrowserStore: ObservableObject {
 
         private func retireOwner(of session: Session) {
             for window in windows.allObjects where window.session.tabs == session.tabs {
-                window.retired = true
-                window.noteBackgrounding()
-                window.privacyUpdateTask?.cancel()
-                window.appScan?.cancel()
-                window.deferHighlights()
-                for tab in window.tabs {
-                    tab.downloads = nil
-                    tab.endPageInteraction()
-                    tab.loadedWebView?.stopLoading()
-                }
-                window.undo = nil
-                window.launchPictureRequest = UUID()
+                window.discarded = true
+                window.suspendWorkspace()
                 windows.remove(window)
             }
         }
@@ -598,7 +596,52 @@ final class BrowserStore: ObservableObject {
     private var articles: OfflineArticles { profile.articles }
     private let defaults: UserDefaults
     private let session: Session
-    private var retired = false
+    private var discarded = false
+    private var parked = false
+    private var retired: Bool { discarded || parked }
+
+    private func suspendWorkspace() {
+        noteBackgrounding()
+        privacyUpdateTask?.cancel()
+        appScan?.cancel()
+        deferHighlights()
+        for tab in tabs {
+            tab.downloads = nil
+            tab.endPageInteraction()
+            tab.loadedWebView?.stopLoading()
+        }
+        undo = nil
+        launchPictureRequest = UUID()
+        pendingEntry = nil
+        handoffTab = nil
+        haptics.connect(to: nil)
+    }
+
+    private var covered = false
+
+    func coverProfile() {
+        covered = true
+        launchPictureRequest = UUID()
+        profile.forgetPicture(for: session)
+        noteBackgrounding()
+        invalidateSuggestions()
+        for tab in tabs {
+            tab.endPageInteraction()
+            tab.clearPagePreview()
+            tab.clearLaunchPicture()
+        }
+    }
+
+    func uncoverProfile() { covered = false }
+
+    func resumeWorkspace() {
+        guard !discarded else { return }
+        parked = false
+        leftAt = nil
+        for tab in tabs { tab.downloads = downloads }
+        schedulePrivacyUpdate()
+    }
+
     private var restoreSession: Task<Void, Never>?
     private var leftAt: Date?
     private(set) var isBackgrounded = false
@@ -730,7 +773,7 @@ final class BrowserStore: ObservableObject {
 
     private func restore(_ saved: [SavedTab], replacing start: BrowserTab,
                          picture: (metadata: LaunchPicture, image: UIImage?)?, request: UUID, generation: Int) async {
-        guard !retired else { return }
+        guard !discarded else { return }
         var restored: [BrowserTab] = []
         for entry in saved {
             restored.append(makeTab(url: entry.url, title: entry.title, isPrivate: false,
@@ -738,7 +781,7 @@ final class BrowserStore: ObservableObject {
                                     prefersBundled: true, restoring: true))
             if restored.count.isMultiple(of: 16) { await Task.yield() }
         }
-        guard !retired else { return }
+        guard !discarded else { return }
         let groupIDs = Set(groups.map(\.id))
         for tab in restored where tab.group.map(groupIDs.contains) == false { tab.group = nil }
         let untouched = tabs.count == 1 && selectedTab === start && start.url == nil
@@ -1613,6 +1656,7 @@ final class BrowserStore: ObservableObject {
         target.load(page, prefersBundled: true)
     }
 
+    @Published var handoffTab: UUID?
     @Published var pendingEntry: URL?
     @Published var libraryDestination: BrowserSheet?
 
@@ -1708,7 +1752,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func handoffURL(for tab: BrowserTab) -> URL? {
-        guard !retired, profile.ownsSystemActivity, tabs.contains(where: { $0 === tab }) else { return nil }
+        guard !retired, profile.ownsSystemActivity, !profile.hidesSystemActivity, tabs.contains(where: { $0 === tab }) else { return nil }
         return tab.continuationURL
     }
 
@@ -1758,18 +1802,23 @@ final class BrowserStore: ObservableObject {
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
     func open(_ url: URL) {
-        guard !retired else { return }
+        guard !retired, !covered else { return }
         if url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
            url.port == nil, url.query == nil, url.fragment == nil {
             leftAt = nil
-            guard profile.ownsSystemActivity || ["new", "private", "search"].contains(url.host ?? "") else { return }
+            guard profile.ownsSystemActivity || ["new", "private", "search", "downloads"].contains(url.host ?? "") else { return }
             switch url.host {
             case "new", "private", "search":
                 guard url.path.isEmpty else { return }
                 let tab = insertTab(isPrivate: url.host == "private" || alwaysOpenPrivateTabs)
                 tab.wantsAddressFocus = url.host == "search"
-            case "bookmarks", "favorites", "reading-list":
-                let destination: BrowserSheet = url.host == "reading-list" ? .reading : url.host == "bookmarks" ? .bookmarks : .favorites
+            case "bookmarks", "favorites", "reading-list", "downloads":
+                let destination: BrowserSheet = switch url.host {
+                case "downloads": .downloads
+                case "reading-list": .reading
+                case "bookmarks": .bookmarks
+                default: .favorites
+                }
                 if let restoreSession {
                     // The launch placeholder retires as the restored tabs arrive. Present against the surviving tab.
                     Task {
@@ -1949,7 +1998,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func returnToForeground(at now: Date = .now) {
-        guard !retired else { return }
+        guard !retired, !covered else { return }
         profile.becameActive(self)
         let wasBackgrounded = isBackgrounded
         isBackgrounded = false
@@ -2135,10 +2184,10 @@ final class BrowserStore: ObservableObject {
         haptics.play(.libraryChange)
     }
 
-    /// A device with no way to ask answers yes.
-    private static func authenticate(_ reason: String) async -> Bool {
+    /// Existing private-tab preferences allow devices without a passcode. A profile always requires proof.
+    private static func authenticate(_ reason: String, ifUnavailable fallback: Bool) async -> Bool {
         let context = LAContext()
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return fallback }
         return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true
     }
 
@@ -2267,7 +2316,7 @@ final class BrowserStore: ObservableObject {
         launchPictureRequest = UUID()
         profile.forgetPicture(for: session)
         let save = protectChanges()
-        guard let tab = selectedTab, !tab.isPrivate, tab.canKeepPage,
+        guard !covered, let tab = selectedTab, !tab.isPrivate, tab.canKeepPage,
               let url = tab.url, let webView = tab.loadedWebView else { return save }
         let scroll = webView.scrollView
         let picture = LaunchPicture(url: url, top: scroll.contentOffset.y + scroll.contentInset.top)
@@ -2412,7 +2461,7 @@ final class BrowserStore: ObservableObject {
     private func bind(_ tab: BrowserTab) {
         let isPrivate = tab.isPrivate
         tab.onBackgroundLink = { [weak self, weak tab] url in
-            guard let self, let tab, tabs.contains(where: { $0 === tab }), !isLocked(tab) else { return }
+            guard let self, !retired, !covered, let tab, tabs.contains(where: { $0 === tab }), !isLocked(tab) else { return }
             let child = makeTab(url: url, isPrivate: tab.isPrivate, group: tab.group)
             tabs.append(child)
             persistSession()
@@ -2422,7 +2471,7 @@ final class BrowserStore: ObservableObject {
         }
         tab.handLink = handLink
         tab.onOpenWindow = { [weak self, weak tab] configuration, url, prompt in
-            guard let self, let tab, tabs.contains(where: { $0 === tab }) else { return nil }
+            guard let self, !retired, !covered, let tab, tabs.contains(where: { $0 === tab }) else { return nil }
             let child = makeTab(isPrivate: tab.isPrivate, group: tab.group)
             if tab.isPrivate, !isLocked(tab), privateIsLocked { unlockedPrivateTabIDs.insert(child.id) }
             let view = child.openWindow(configuration, from: tab.id, url: url, prompt: prompt)
@@ -2460,12 +2509,12 @@ final class BrowserStore: ObservableObject {
         tab.kagiToken = { [weak self] in self?.kagiToken }
         tab.isSceneBackgrounded = { [weak self] in self?.isBackgrounded == true }
         tab.isDisplayedInWindow = { [weak self, weak tab] in
-            guard let self, let tab else { return false }
+            guard let self, !covered, !retired, let tab else { return false }
             return selectedTab === tab || splitTab === tab
         }
         tab.isPrivateLocked = { [weak self, weak tab] in
             guard let self, let tab else { return false }
-            return isLocked(tab)
+            return covered || retired || isLocked(tab)
         }
         tab.isExcepted = { [weak self] url in
             guard let self, let host = url.host else { return false }
