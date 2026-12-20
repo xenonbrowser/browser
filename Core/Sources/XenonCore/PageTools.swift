@@ -253,7 +253,7 @@ public enum PageTools {
         img,figure,table{max-width:100%;height:auto;margin-inline:0}
         a{color:inherit;text-underline-offset:.15em}pre,table{display:block;overflow:auto}`);
       const style = sheet.cssRules[0].style;
-      function apply({paper='Canvas',ink='CanvasText',size=19,face='ui-serif,Georgia,serif',left=0,right=0,topInset=0} = {}) {
+      function apply({paper='Canvas',ink='CanvasText',size=19,face='ui-serif,Georgia,serif',family,left=0,right=0,topInset=0} = {}) {
         const anchor = scrollY > 0 ? document.elementFromPoint(innerWidth / 2, innerHeight / 3) : null;
         const top = anchor?.getBoundingClientRect().top;
         style.setProperty('--left', left + 'px');
@@ -262,7 +262,8 @@ public enum PageTools {
         style.setProperty('--paper', paper);
         style.setProperty('--ink', ink);
         style.setProperty('--size', size + 'px');
-        style.setProperty('--face', face);
+        // A device family is one literal name, even when it contains commas or quotes.
+        style.setProperty('--face', family ? `"${CSS.escape(family)}", ${face}` : face);
         if (body.contains(anchor)) scrollBy({top:anchor.getBoundingClientRect().top - top,behavior:'instant'});
       }
       apply(typeof appearance === 'undefined' ? undefined : appearance);

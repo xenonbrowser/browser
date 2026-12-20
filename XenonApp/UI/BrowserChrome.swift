@@ -692,7 +692,7 @@ struct BrowserChrome: View {
     }
 
     private var readerSettings: some View {
-        ReaderAppearance {
+        ReaderAppearance(family: tab.readerFamily) {
             readerOptions = nil
             tab.toggleReader(haptics: browser.haptics)
         }

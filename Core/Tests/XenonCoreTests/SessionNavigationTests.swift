@@ -384,6 +384,47 @@ extension BrowserSessionTests {
         }
     }
 
+    func testPrivateReaderAppliesTheSavedFontOnlyAfterUnlock() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Mono", forKey: "xenon.reader.font")
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.setPrivateLock(true)
+        await browser.prepareContentRules()
+        let article = try LocalPageFixture { _ in
+            let prose = String(repeating: "The river winds past the village, then turns towards the mountains. ", count: 10)
+            return ("text/html", Data("<article><h1>Crossing the pass</h1><p>\(prose)</p></article>".utf8))
+        }
+        defer { withExtendedLifetime(article) {} }
+        let tab = browser.newTab(isPrivate: true, url: try article.url())
+        await completedNavigation(of: tab) { _ = tab.displayWebView() }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        let shown = expectation(description: "Reader opened the private article")
+        let reader = tab.$isReader.first(where: { $0 }).sink { _ in shown.fulfill() }
+        defer { reader.cancel() }
+        tab.toggleReader()
+        await fulfillment(of: [shown], timeout: 15)
+        let face = "getComputedStyle(document.body).fontFamily"
+        let original = try await view.evaluateJavaScript(face) as? String
+        XCTAssertEqual(original, "ui-monospace, monospace")
+
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        XCTAssertTrue(browser.isLocked(tab))
+        fixture.defaults.set("family:American Typewriter", forKey: "xenon.reader.font")
+        // Force an appearance update while locked, even if defaults delivery is deferred.
+        tab.readerInsets.left += 1
+        let locked = try await view.evaluateJavaScript(face) as? String
+        XCTAssertEqual(locked, original, "A locked Reader must defer the new font until unlock")
+        let changed = expectation(description: "Reader picked up the saved family on unlock")
+        let selection = tab.$readerFamily.first(where: { $0 == "American Typewriter" }).sink { _ in changed.fulfill() }
+        defer { selection.cancel() }
+        await browser.unlockPrivate()
+        await fulfillment(of: [changed], timeout: 15)
+        let unlocked = try await view.evaluateJavaScript(face) as? String
+        XCTAssertTrue(unlocked?.contains("American Typewriter") == true, "The article kept its fallback after unlock")
+    }
+
     func testReaderSuppressesImageAndLinkReferrers() async throws {
         try await checkReaderReferrers(automatic: false)
     }

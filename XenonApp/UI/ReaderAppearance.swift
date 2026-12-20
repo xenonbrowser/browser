@@ -39,12 +39,22 @@ struct ReaderAppearance: View {
     private static let scaleKey = "xenon.reader.scale"
     private static let sizes = 75...200
 
-    static func preferences(_ defaults: UserDefaults, traits: UITraitCollection) -> [String: Any] {
+    // Keep the original preset values distinct from installed families with the same name.
+    private static let familyPrefix = "family:"
+
+    static func installedFamily(in defaults: UserDefaults) -> String? {
+        guard let choice = defaults.string(forKey: faceKey), choice.hasPrefix(familyPrefix) else { return nil }
+        let family = String(choice.dropFirst(familyPrefix.count))
+        return family.isEmpty ? nil : family
+    }
+
+    static func preferences(_ defaults: UserDefaults, traits: UITraitCollection, family: String?) -> [String: Any] {
         let paper = defaults.string(forKey: paperKey).flatMap(Paper.init(rawValue:)) ?? .auto
         let face = defaults.string(forKey: faceKey).flatMap(Face.init(rawValue:)) ?? .serif
         let scale = defaults.integer(forKey: scaleKey)
         let base = UIFontMetrics(forTextStyle: .body).scaledValue(for: 19, compatibleWith: traits)
         var values: [String: Any] = ["face": face.css, "size": base * CGFloat(sizes.contains(scale) ? scale : 100) / 100]
+        if let family, family == installedFamily(in: defaults) { values["family"] = family }
         if let colors = paper.colors {
             values["paper"] = String(format: "#%06x", colors.paper)
             values["ink"] = String(format: "#%06x", colors.ink)
@@ -52,23 +62,56 @@ struct ReaderAppearance: View {
         return values
     }
 
-    @AppStorage(faceKey) private var face = Face.serif
+    @AppStorage(faceKey) private var face = Face.serif.rawValue
+    @EnvironmentObject private var browser: BrowserStore
+    @State private var choosingFont = false
     @AppStorage(scaleKey) private var scale = 100
     @Environment(\.browserAnimation) private var motion
+    let family: String?
     let hide: () -> Void
+
+    private var preset: Face { Face(rawValue: face) ?? .serif }
+    private var fontName: String { family ?? preset.rawValue }
 
     var body: some View {
         BrowserPopover { controls }
+            .sheet(isPresented: $choosingFont) {
+                InstalledFontPicker { name in
+                    let choice = Self.familyPrefix + name
+                    guard face != choice else { return }
+                    face = choice
+                    browser.haptics.play(.tap)
+                }
+            }
     }
 
     private var controls: some View {
         VStack(spacing: 10) {
             HStack {
-                Picker("Font", selection: $face) {
-                    ForEach(Face.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Menu {
+                    Picker("Font", selection: Binding {
+                        family.map { Self.familyPrefix + $0 } ?? preset.rawValue
+                    } set: { face = $0 }) {
+                        ForEach(Face.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
+                        if let family { Text(family).tag(Self.familyPrefix + family) }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(fontName).lineLimit(1).truncationMode(.tail)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .pickerStyle(.menu)
-                Spacer()
+                .accessibilityLabel("Font")
+                .accessibilityValue(fontName)
+                .help("Font")
+                .animation(motion, value: fontName)
+                BrowserControl(title: "Installed Fonts", symbol: "textformat", feedback: .actionOwned) {
+                    choosingFont = true
+                }
+                .accessibilityValue(family ?? "")
                 BrowserControl(title: "Hide Reader", symbol: "doc.plaintext", feedback: .actionOwned, action: hide)
             }
             Divider()
@@ -127,6 +170,46 @@ struct ReaderAppearance: View {
                     .help(option.rawValue.capitalized)
                 }
             }
+        }
+    }
+}
+
+/// System selection includes provider fonts that iOS omits from the enumerable family list.
+struct InstalledFontPicker: UIViewControllerRepresentable {
+    @Environment(\.dismiss) private var dismiss
+    let select: (String) -> Void
+
+    nonisolated static func available(_ name: String) async -> Bool {
+        await Task.detached {
+            if UIFont.familyNames.contains(name) { return true }
+            let descriptor = UIFontDescriptor(fontAttributes: [.family: name])
+            return UIFont(descriptor: descriptor, size: 17).familyName == name
+        }.value
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIFontPickerViewController {
+        let picker = UIFontPickerViewController(configuration: UIFontPickerViewController.Configuration())
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIFontPickerViewController, context: Context) {}
+
+    @MainActor final class Coordinator: NSObject, UIFontPickerViewControllerDelegate {
+        private let owner: InstalledFontPicker
+
+        init(_ owner: InstalledFontPicker) { self.owner = owner }
+
+        func fontPickerViewControllerDidCancel(_ viewController: UIFontPickerViewController) {
+            owner.dismiss()
+        }
+
+        func fontPickerViewControllerDidPickFont(_ viewController: UIFontPickerViewController) {
+            defer { owner.dismiss() }
+            guard let descriptor = viewController.selectedFontDescriptor else { return }
+            owner.select(UIFont(descriptor: descriptor, size: 17).familyName)
         }
     }
 }
