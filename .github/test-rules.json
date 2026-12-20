@@ -190,6 +190,12 @@
       "patterns": ["\\.waitForNonExistence\\("],
       "message": "test-audit heavy: XCTest's disappearance wait looks again only after a whole second, so a submenu row or keyboard that leaves in tenths costs a second at each step. Use disappears(within:), which looks every quarter second under the same ceiling."
     },
+    "heavy-fixture-tab-walk": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["func (?!test)\\w+\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?openTab\\(named: \"New Tab\"\\)(?:\\s|//[^\\n]*\\n)*endAddressEditing\\(\\)"],
+      "message": "test-audit heavy: start a shared fixture from the start page the launch shows. A tab opened and cancelled only to reach it costs every caller the tab menu, the keyboard and the address sliding back, about 17 s on a hosted iPad."
+    },
     "heavy-relaunch-built-session": {
       "paths": ["UITests"],
       "patterns": ["relaunchUsingSavedValue\\(for:\\s*\"-browser\\.session\\.v1\""],

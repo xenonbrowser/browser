@@ -1,9 +1,12 @@
 import XCTest
 
 final class StartPageUITests: BrowserUITests {
-    @MainActor private func openScrollableStartPage(favoriteCount: Int = 180, secondTitle: String = "Tile 2") throws {
+    /// XCTest reads every favorite's tile into the tree each query snapshots, about four elements apiece, so seed only
+    /// what the scroll needs: at most 8 tiles share a row of the 700-point column, rows stand 94.5 points apart from
+    /// 228 points down, and 15 rows run about 250 points past the bottom of a 13-inch iPad in portrait, the tallest
+    /// window, leaving two full drags. 180 favorites cost every query about 0.4 s on a hosted iPad (XEN-334).
+    @MainActor private func openScrollableStartPage(favoriteCount: Int = 120, secondTitle: String = "Tile 2") throws {
         XCUIDevice.shared.orientation = .portrait
-        // Leave enough rows to scroll a full drag even in the widest iPad grid.
         let favorites = (1...favoriteCount).map { index in
             ["id": UUID().uuidString, "title": index == 2 ? secondTitle : "Tile \(index)",
              "address": "https://example.test/\(index)",
@@ -15,11 +18,8 @@ final class StartPageUITests: BrowserUITests {
                    "-xenon.pill.bottom": "NO",
                    "-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "0.14",
                    "-xenon.defaultBrowser.offerDone": "YES", "-xenon.support.theme": "Default"])
-        // A reconnected window can restore a website independently of the profile session.
-        openTab(named: "New Tab")
-        // The address rides the keyboard down. A drag that starts on it while it is still raised pulls it toward
-        // the middle, which spreads the tabs out instead of scrolling the page.
-        endAddressEditing()
+        // The launch's empty session shows a new tab's start page at rest. Opening another tab and cancelling its
+        // address only to come back to that page cost about 17 s on a hosted iPad.
         XCTAssertTrue(app.buttons["Add favorite"].appears())
     }
 
@@ -122,8 +122,8 @@ final class StartPageUITests: BrowserUITests {
         let scrolled = add.frame.midY
         XCTAssertLessThan(scrolled, top - 50)
 
-        // Open the next tab from the page menu. From the overview, its New tab page flies out over two live
-        // 180-favorite cards before the address takes the keyboard, and XCTest's idle wait ends before that flight
+        // Open the next tab from the page menu. From the overview, its New tab page flies out over two live cards
+        // full of favorites before the address takes the keyboard, and XCTest's idle wait ends before that flight
         // does: on a hosted iPad the flight used the keyboard's whole ceiling. The overview's New tab is covered in
         // TabOverviewUITests.
         openTab(named: "New Tab")
