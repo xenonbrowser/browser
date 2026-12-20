@@ -24,7 +24,11 @@ final class AddressUITests: BrowserUITests {
         XCTAssertEqual(dismiss.count, 1)
         dismiss.firstMatch.tap()
         XCTAssertTrue(dismiss.firstMatch.disappears())
-        app.buttons["Connection is not secure"].firstMatch.tap()
+        // The notice's controls leave the tree as its exit starts. Tap the lock once the retracting notice has
+        // stopped moving it.
+        let connection = app.buttons["Connection is not secure"].firstMatch
+        connection.waitForRest()
+        connection.tap()
         XCTAssertTrue(app.navigationBars["Connection"].appears())
         let blocked = app.buttons["Blocked Pop-ups"].firstMatch
         XCTAssertTrue(blocked.appears())
