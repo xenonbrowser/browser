@@ -171,7 +171,8 @@ const owners = {
     journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address,
     journey("Settings", "testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage"), toolbarPractice],
   "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
-  "UI/ToolbarEditor": [rail, search, editingInReader, journey("EdgeToolbar", "testKeepAnExtraButtonInMoreFromTheHandle"),
+  "UI/ToolbarEditor": [rail, search, editingInReader, toolbarPractice,
+    journey("EdgeToolbar", "testTapToAddAndRemoveToolbarButton"), journey("EdgeToolbar", "testKeepAnExtraButtonInMoreFromTheHandle"),
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesPageOnFromYoureSet",
     "TabLayoutCarriesIntoSettings", "ReplaysFromAboutAndEditsLiveSettings"].map(name => journey("Settings", "testWalkthrough" + name))
