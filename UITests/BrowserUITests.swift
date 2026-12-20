@@ -327,12 +327,15 @@ class BrowserUITests: XCTestCase {
         return element.frame
     }
 
-    func revealSettingsControl(_ control: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    /// Scrolls Settings until `control` can be tapped, or only until it is in the list when the test is `reading` its
+    /// value. A row partly below the edge already reads, and the extra drag and hit test cost 4 s on a hosted iPad.
+    func revealSettingsControl(_ control: XCUIElement, reading: Bool = false,
+                               file: StaticString = #filePath, line: UInt = #line) {
         expandSheet(file: file, line: line)
         // Even a slow fling can skip an entire section on a landscape phone.
         let list = app.collectionViews.firstMatch
         for _ in 0..<12 {
-            guard !control.exists || !control.isHittable else { return }
+            guard !control.exists || !(reading || control.isHittable) else { return }
             let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
             // Each drag moves the list less than its height, so the control cannot pass the top between two looks,
             // and the farther reach needs fewer drags, each a second or more.

@@ -273,7 +273,8 @@ Find the test that would catch the regression and extend it first. Give each add
   when persistence across a restart is the behavior under test. A launch argument hides edits to its value, so
   edit a saved choice on a launch without it. Give a preference other tests read a launch argument in
   `BrowserUITests`, and let the test that edits it opt out with `usingSavedValuesFor`, so nothing needs
-  restoring. Wait for the field or rendered element the next
+  restoring. Open a Settings page whose list route the test does not check through Settings search, and pass
+  `reading: true` to `revealSettingsControl` for a row the test only reads. Wait for the field or rendered element the next
   action uses. Use `appears()` to check immediately and wait under the shared ceiling only when needed.
   Wrap an action that loads a fixture page in `awaitFixtureResponse(for:)`, then check the rendered page,
   so the request and the drawing each get the ceiling and a failure names the stage that stalled.
