@@ -1399,10 +1399,17 @@ private struct FillingField: View {
     @State private var prefix: String?
 
     var body: some View {
-        TextField("Search or enter website", text: $text.submittingAddress(selection: selection, submit),
-                  selection: $selection.valid(in: text),
-                  prompt: startPrompt ? Text("Search or enter website").foregroundColor(theme.ink.opacity(0.72)) : nil,
-                  axis: .vertical)
+        // The native editor can keep the narrow display's line count after unfolding.
+        // Let text at the current width size it without replacing the focused field.
+        Text(verbatim: editing && !text.isEmpty ? text : " ")
+            .hidden()
+            .frame(maxWidth: .infinity)
+            .overlay {
+                TextField("Search or enter website", text: $text.submittingAddress(selection: selection, submit),
+                          selection: $selection.valid(in: text),
+                          prompt: startPrompt ? Text("Search or enter website").foregroundColor(theme.ink.opacity(0.72)) : nil,
+                          axis: .vertical)
+            }
             .lineLimit(1...(editing ? 4 : 1))
             .onChange(of: text) { _, new in
                 guard text == new else { return }
