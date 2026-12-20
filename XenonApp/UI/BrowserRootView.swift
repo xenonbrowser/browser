@@ -414,18 +414,19 @@ struct BrowserRootView: View {
         tab.isPrivate ? privateTheme : regularTheme
     }
 
-    private func snowRegions(_ primary: CGRect, companion: CGRect?, in proxy: GeometryProxy) -> [UUID: CGRect] {
-        guard regularTheme.collection == .christmas else { return [:] }
+    private func snowRegions(_ primary: CGRect, companion: CGRect?, in proxy: GeometryProxy) -> [(tab: BrowserTab, frame: CGRect)] {
+        guard regularTheme.collection == .christmas else { return [] }
         func extended(_ frame: CGRect) -> CGRect {
             let bleed = pageBleed(frame, in: proxy)
             return CGRect(x: frame.minX - bleed.leading, y: frame.minY - bleed.top,
                           width: frame.width + bleed.leading + bleed.trailing,
                           height: frame.height + bleed.top + bleed.bottom)
         }
-        var regions: [UUID: CGRect] = [:]
+        var regions: [(tab: BrowserTab, frame: CGRect)] = []
         func include(_ tab: BrowserTab?, in frame: CGRect?) {
-            guard let tab, let frame, palette(for: tab).collection == .christmas, !browser.isLocked(tab) else { return }
-            regions[tab.id] = extended(frame)
+            guard let tab, let frame, palette(for: tab).collection == .christmas, !browser.isLocked(tab),
+                  !regions.contains(where: { $0.tab === tab }) else { return }
+            regions.append((tab, extended(frame)))
         }
         include(browser.selectedTab, in: primary)
         include(browser.splitTab, in: companion)
