@@ -1358,14 +1358,23 @@ struct AddressField<Leading: View>: View {
 extension Binding where Value == String {
     // A vertical field can deliver Return as a replacement anywhere in the text,
     // including over a selected completion. Submit the address before that edit.
-    @MainActor func submittingAddress(_ submit: @escaping () -> Void) -> Self {
+    @MainActor func submittingAddress(selection: TextSelection?, _ submit: @escaping () -> Void) -> Self {
         Binding { wrappedValue } set: { value in
             guard let newline = value.firstIndex(where: \.isNewline) else {
                 wrappedValue = value
                 return
             }
-            let text = wrappedValue
-            if text.hasPrefix(value[..<newline]), text.hasSuffix(value[value.index(after: newline)...]) {
+            // A paste may have the same prefix and suffix as the old query.
+            // Only submit when the entire edit is a single Return.
+            var previous = wrappedValue
+            var proposed = value
+            if case .selection(let range) = selection?.indices, !range.isEmpty,
+               range.upperBound <= previous.endIndex {
+                previous.replaceSubrange(range, with: "\n")
+            } else {
+                proposed.remove(at: newline)
+            }
+            if proposed == previous {
                 submit()
             } else {
                 // Pasted lines form a single query. Keeping the field free of
@@ -1390,7 +1399,7 @@ private struct FillingField: View {
     @State private var prefix: String?
 
     var body: some View {
-        TextField("Search or enter website", text: $text.submittingAddress(submit),
+        TextField("Search or enter website", text: $text.submittingAddress(selection: selection, submit),
                   selection: $selection.valid(in: text),
                   prompt: startPrompt ? Text("Search or enter website").foregroundColor(theme.ink.opacity(0.72)) : nil,
                   axis: .vertical)

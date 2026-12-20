@@ -3,9 +3,10 @@ import XCTest
 final class AddressUITests: BrowserUITests {
     func testReturnOpensTheAddressEditedOnAWrappedLine() throws {
         let page = try readingFixture()
-        launchOntoRestoredPage(page, title: "Reading fixture")
+        launchOntoRestoredPage(page.appendingPathComponent("primary"), title: "Primary fixture")
+        XCTAssertTrue(app.webViews.staticTexts["Primary page"].appears())
         let url = page.appendingPathComponent(String(repeating: "chapter/", count: 22) + "end")
-        let address = app.textFields.firstMatch
+        let address = app.textFields["Address"].firstMatch
         address.waitForRest()
         let singleLine = address.frame.height
         address.tap()
@@ -32,6 +33,7 @@ final class AddressUITests: BrowserUITests {
         let route = try XCTUnwrap(URL(string: edited)).path
         XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready").firstMatch.appears())
         awaitFixtureResponse(for: route, submitsAddress: true) { address.typeText("\n") }
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
         waitForKeyboardDismissal()
         address.waitForRest()
         XCTAssertEqual(address.frame.height, singleLine, accuracy: 1)
