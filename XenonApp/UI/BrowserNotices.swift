@@ -9,6 +9,7 @@ struct BrowserNotices: View {
     @Environment(\.showSheet) private var showSheet
     @ObservedObject var tab: BrowserTab
     @ObservedObject var downloads: DownloadStore
+    @State private var opened: URL?
 
     var body: some View {
         let primary = browser.selectedTabID == tab.id
@@ -46,6 +47,7 @@ struct BrowserNotices: View {
         .animation(noticeMotion, value: tab.translation)
         .animation(noticeMotion, value: downloads.completed)
         .animation(noticeMotion, value: downloads.transfers.last?.id)
+        .opensDownload($opened)
     }
 
     @ViewBuilder private var pageNotice: some View {
@@ -108,6 +110,12 @@ struct BrowserNotices: View {
                 showSheet(.downloads, tab)
             }), dismiss: dismiss) {
                 Text(completed.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                if let add = AddableFile(file: completed)?.action {
+                    BrowserControl(title: add.title, symbol: add.symbol) {
+                        dismiss()
+                        opened = completed
+                    }
+                }
                 BrowserControl(dismissing: "Dismiss", action: dismiss)
             }
             .noticeLifetime(.downloadComplete, id: completed, dismiss: dismiss)
