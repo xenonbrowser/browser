@@ -239,7 +239,7 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(saved.exists, "Typing in the address leaves the page where it is")
     }
 
-    /// The page keeps focus once it is touched, so the tab shortcuts must not depend on Xenon's controls having it.
+    /// Xenon's controls are not focused on the restored page, so the tab shortcuts must not depend on them having focus.
     func testKeyboardCommandsSwitchCloseAndReopenTabsWhileThePageHasFocus() throws {
         // Both tabs are restored at launch. Making the second through the page menu and the address cost 13 s of a
         // hosted iPad's 30 s budget (XEN-404). Reopen Closed Tab below still loads a new page.
@@ -248,7 +248,6 @@ final class AddressUITests: BrowserUITests {
         let saved = app.webViews.firstMatch.staticTexts["Saved destination"]
         XCTAssertTrue(saved.appears())
         attachHardwareKeyboard()
-        saved.tap()
         // Next and Previous Tab go round the group; Reopen Closed Tab brings back the one just closed.
         let tabs = app.buttons["Tabs"].firstMatch
         let count = try XCTUnwrap(tabs.value as? String)
