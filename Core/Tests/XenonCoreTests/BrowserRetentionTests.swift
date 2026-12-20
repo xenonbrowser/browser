@@ -7,6 +7,52 @@ import XenonCore
 
 @MainActor
 final class BrowserRetentionTests: XCTestCase {
+    func testProfilesKeepSameOriginSignInsAndStorageAcrossReconnection() async throws {
+        try await usingPersistentWebData { legacy in
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let local = try LocalPageFixture { _ in ("text/html", Data("<title>Profile</title>".utf8)) }
+            let url = try local.url("/profile")
+            let original = await fixture.browser(data: legacy)
+            let profiles = BrowserProfiles(original: original.profile, support: fixture.directory)
+            let id = profiles.create()
+            let other = try XCTUnwrap(profiles.assign(id, to: "other"))
+            var windows: [UIWindow] = []
+            defer { for window in windows { window.isHidden = true } }
+            @MainActor func open(_ browser: BrowserStore) async throws -> WKWebView {
+                await browser.finishRestoration()
+                await browser.prepareContentRules()
+                let tab = browser.newTab(url: url)
+                await completedNavigation(of: tab) {
+                    if let window = try? self.showing(tab.displayWebView()) { windows.append(window) }
+                }
+                return try XCTUnwrap(tab.loadedWebView)
+            }
+            let first = try await open(original)
+            let second = try await open(other)
+            XCTAssertEqual(original.handoffURL(for: try XCTUnwrap(original.selectedTab)), url)
+            XCTAssertNil(other.handoffURL(for: try XCTUnwrap(other.selectedTab)))
+            for (view, name) in [(first, "original"), (second, "other")] {
+                _ = try await view.callAsyncJavaScript("""
+                    document.cookie = "account=" + name + "; path=/; max-age=3600";
+                    localStorage.setItem("account", name);
+                    """, arguments: ["name": name], contentWorld: .page)
+            }
+            await original.noteLeaving().value
+            await other.noteLeaving().value
+            let reopened = BrowserProfiles(original: fixture.launch(data: legacy).profile, support: fixture.directory)
+            for (scene, name) in [("single", "original"), ("other", "other")] {
+                let browser = reopened.connect(scene)
+                let view = try await open(browser)
+                let result = try await view.evaluateJavaScript("document.cookie + ':' + localStorage.getItem('account')")
+                XCTAssertEqual(result as? String, "account=\(name):\(name)")
+            }
+            await reopened.remove(id)
+            let kept = try await first.evaluateJavaScript("document.cookie")
+            XCTAssertEqual(kept as? String, "account=original")
+        }
+    }
+
     func testHistoryClearRemovesAnotherWindowsVisibleLaunchPictureAndOrphanedFiles() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

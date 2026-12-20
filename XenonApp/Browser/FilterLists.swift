@@ -71,6 +71,7 @@ final class FilterLists: ObservableObject {
     // A saved snapshot alone is no proof of coverage after a cold cache miss.
     private var liveOwners = Set<String>()
     private var revision = 0
+    private var disposed = false
     private var operation: Task<[Part]?, Never>?
 
     init(
@@ -105,6 +106,14 @@ final class FilterLists: ObservableObject {
         self.compiler = compiler
         choices = defaults.dictionary(forKey: Self.choicesKey) as? [String: Bool] ?? [:]
         snapshot = defaults.data(forKey: Self.snapshotKey).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) } ?? Snapshot()
+    }
+
+    func dispose() async {
+        disposed = true
+        revision += 1
+        operation?.cancel()
+        _ = await operation?.value
+        didCommit = nil
     }
 
     func isEnabled(_ source: Source) -> Bool { choices[source.id] ?? source.defaultOn }
@@ -156,7 +165,7 @@ final class FilterLists: ObservableObject {
     @discardableResult
     func refresh(settings: PrivacySettings = .init()) async -> [Part]? {
         let checked = now().timeIntervalSince1970
-        guard checked - defaults.double(forKey: Self.checkedKey) > 86_400 else { return nil }
+        guard !disposed, checked - defaults.double(forKey: Self.checkedKey) > 86_400 else { return nil }
         defaults.set(checked, forKey: Self.checkedKey)
         return await rebuild(settings, downloading: Set(selected(settings).map(\.id))).value
     }
@@ -167,6 +176,7 @@ final class FilterLists: ObservableObject {
     }
 
     func setEnabled(_ enabled: Bool, for source: Source) {
+        guard !disposed else { return }
         choices[source.id] = enabled
         defaults.set(choices, forKey: Self.choicesKey)
         failed.remove(source.id)
@@ -176,6 +186,7 @@ final class FilterLists: ObservableObject {
     /// Invalidate old work in the same actor turn as the edit. Only the worker waits for prior WebKit writes.
     @discardableResult
     func rebuild(_ settings: PrivacySettings, downloading: Set<String> = []) -> Task<[Part]?, Never> {
+        guard !disposed else { return Task { nil } }
         revision += 1
         let request = revision
         let previous = operation
@@ -373,10 +384,11 @@ final class FilterLists: ObservableObject {
     }
 
     func builtInRules(_ json: String) async throws -> WKContentRuleList {
-        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        guard !disposed, let store else { throw CocoaError(.fileWriteUnknown) }
         let id = "dev.kil.xenon.shields." + Self.digest(Data(json.utf8))
         if let cached = try? await lookup(store, id) { return cached }
         guard let list = try await compiler(store, id, json) else { throw CocoaError(.fileWriteUnknown) }
+        guard !disposed else { throw CancellationError() }
         let previous = defaults.string(forKey: Self.shieldsKey) ?? "dev.kil.xenon.shields"
         defaults.set(id, forKey: Self.shieldsKey)
         if previous != id { try? await removeList(store, previous) }

@@ -9,8 +9,6 @@ struct XenonApp: App {
     @UIApplicationDelegateAdaptor(BrowserApplication.self) private var application
     static let windowID = "browser"
 
-    @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
-
     @Environment(\.scenePhase) private var phase
     // Hosted tests own their StoreKit session, including its listener and catalog.
     private static let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -28,7 +26,6 @@ struct XenonApp: App {
                 .task(id: phase) {
                     if phase == .active, !Self.testing { await SupportStore.shared.refresh() }
                 }
-                .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
         }
         .commands { BrowserCommands() }
     }
@@ -36,13 +33,15 @@ struct XenonApp: App {
 
 /// UIKit owns the persistent identifier, including when a disconnected scene returns.
 final class BrowserApplication: NSObject, UIApplicationDelegate {
-    static let profile = BrowserStore.Profile(supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes)
+    static let profiles = BrowserProfiles(original: BrowserStore.Profile(
+        supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes, systemLibrary: SystemLibrary()))
+    static var profile: BrowserStore.Profile { profiles.original }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         Self.profile.downloads.reconnect()
         // The same binary can move from TestFlight to the App Store. Resolve each launch without delaying it.
         Task {
-            if await Self.detectTestFlight() { Self.profile.isTestFlight = true }
+            if await Self.detectTestFlight() { Self.profiles.markTestFlight() }
         }
         return true
     }
@@ -61,11 +60,12 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
-        Self.profile.downloads.backgroundCompletion = completionHandler
+        guard let downloads = Self.profiles.downloads(for: identifier) else { completionHandler(); return }
+        downloads.backgroundCompletion = completionHandler
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
-        Self.profile.endForegroundSession()
+        Self.profiles.endForegroundSession()
     }
 
     static var deferredEntry: URL?
@@ -99,8 +99,12 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
     static func discard(sceneIDs: some Sequence<String>, connected: Set<String>,
                         in profile: BrowserStore.Profile = BrowserApplication.profile) {
         for sceneID in sceneIDs where !connected.contains(sceneID) {
-            if profile === Self.profile { BrowserScene.disconnected.removeValue(forKey: sceneID) }
-            profile.discard(sceneID: sceneID)
+            if profile === Self.profile {
+                BrowserScene.disconnected.removeValue(forKey: sceneID)
+                profiles.discard(sceneID)
+            } else {
+                profile.discard(sceneID: sceneID)
+            }
         }
     }
 
@@ -127,7 +131,7 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
         sessionID = session.persistentIdentifier
         didDisconnect = false
         Self.activeScenes.add(self)
-        let connected = BrowserApplication.profile.connect(session.persistentIdentifier)
+        let connected = BrowserApplication.profiles.connect(session.persistentIdentifier)
         if scene.activationState == .background {
             connected.noteBackgrounding()
         } else {
@@ -172,6 +176,20 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
 
 private struct BrowserSceneRoot: View {
     @EnvironmentObject private var scene: BrowserScene
+
+    var body: some View {
+        if let browser = scene.browser {
+            ProfileScene()
+                .defaultAppStorage(browser.profile.defaults)
+                .environment(\.profileIcons, browser.profile.siteIcons)
+                .id(ObjectIdentifier(browser))
+        }
+    }
+}
+
+private struct ProfileScene: View {
+    @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
+    @EnvironmentObject private var scene: BrowserScene
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserAnimation) private var motion
     @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
@@ -198,6 +216,7 @@ private struct BrowserSceneRoot: View {
             BrowserRootView(windowScene: scene.windowScene)
                 .environmentObject(browser)
                 .focusedSceneObject(browser)
+                .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
                 .browserPalette(regular.palette)
                 .environment(\.christmasWeek, christmasWeek)
                 .environment(\.regularCollection, regular)

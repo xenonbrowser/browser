@@ -235,7 +235,7 @@ struct SettingsView: View {
         case .tabGroups: TabGroupSettings()
         case .importExport: ImportExportSettings()
         case .browserTheme:
-            ThemeSettings(selection: Binding(get: { collection }, set: { ($0 ?? .standard).apply() }))
+            ThemeSettings(selection: Binding(get: { collection }, set: { ($0 ?? .standard).apply(in: browser.profile.defaults) }))
         case .appIcon: AppIconSettings()
         case .startPage: StartPageSettings(path: $path)
         case .toolbars: ToolbarSettings()

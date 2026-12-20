@@ -32,7 +32,9 @@ final class DownloadStore: NSObject, ObservableObject {
     @Published var completed: URL?
     static let folder = URL.documentsDirectory.appending(path: "Downloads")
     private let disk: DownloadFiles
-    private let sessionID: String
+    let sessionID: String
+    private var disposed = false
+    private var connected = false
     private let journal: UserDefaults?
     private var cancelled = Set<Int>()
     private var publishing = 0
@@ -51,17 +53,22 @@ final class DownloadStore: NSObject, ObservableObject {
     private var inventoryRequested = false
     private var inventoryGeneration = 0
 
-    init(directory: URL = DownloadStore.folder) {
+    static func identifier(for profileID: UUID?) -> String {
+        (Bundle.main.bundleIdentifier ?? "Xenon") + ".downloads." + (profileID?.uuidString ?? "main")
+    }
+
+    init(directory: URL = DownloadStore.folder, profileID: UUID? = nil, journal: UserDefaults? = nil) {
         disk = DownloadFiles(directory: directory)
         let persistent = directory == Self.folder
-        sessionID = (Bundle.main.bundleIdentifier ?? "Xenon") + ".downloads." + (persistent ? "main" : UUID().uuidString)
-        journal = persistent ? .standard : nil
+        sessionID = Self.identifier(for: persistent ? nil : profileID ?? UUID())
+        self.journal = persistent ? .standard : journal
         super.init()
     }
 
     /// Reconnect to system-owned transfers without submitting another request.
     func reconnect() {
-        guard let journal else { return }
+        guard !connected, !disposed, let journal else { return }
+        connected = true
         for (address, message) in journal.dictionary(forKey: sessionID) as? [String: String] ?? [:] {
             guard let url = URL(string: address), BrowserEntry.web(url) else { continue }
             transfers.append(Transfer(name: url.lastPathComponent, original: url, failure: message))
@@ -73,7 +80,19 @@ final class DownloadStore: NSObject, ObservableObject {
         }
     }
 
+    func dispose() async {
+        disposed = true
+        let active = transfers.compactMap(\.download)
+        transfers.removeAll()
+        for download in active { _ = await download.cancel() }
+        if connected { session.invalidateAndCancel() }
+        backgroundCompletion?()
+        backgroundCompletion = nil
+        await disk.dispose()
+    }
+
     private func rememberFailures() {
+        guard !disposed else { return }
         var failures: [String: String] = [:]
         for item in transfers {
             if let url = item.original, let failure = item.failure { failures[url.absoluteString] = failure }
@@ -91,7 +110,7 @@ final class DownloadStore: NSObject, ObservableObject {
               request.value(forHTTPHeaderField: "Cookie") == nil,
               let host = url.host?.lowercased() else { return false }
         let cookies = await view.configuration.websiteDataStore.httpCookieStore.allCookies()
-        guard !cookies.contains(where: { host.isHost(within: $0.domain) }) else { return false }
+        guard !disposed, !cookies.contains(where: { host.isHost(within: $0.domain) }) else { return false }
         start(url)
         return true
     }
@@ -104,7 +123,7 @@ final class DownloadStore: NSObject, ObservableObject {
     }
 
     private func attach(_ task: URLSessionDownloadTask) -> Int? {
-        guard !cancelled.contains(task.taskIdentifier), let url = task.originalRequest?.url else { return nil }
+        guard !disposed, !cancelled.contains(task.taskIdentifier), let url = task.originalRequest?.url else { return nil }
         if let index = transfers.firstIndex(where: { $0.background?.taskIdentifier == task.taskIdentifier }) { return index }
         let name = url.lastPathComponent
         transfers.append(Transfer(name: name.isEmpty ? "Download" : name, background: task, original: url))
@@ -112,6 +131,7 @@ final class DownloadStore: NSObject, ObservableObject {
     }
 
     func track(_ download: WKDownload, fromForm: Bool = false) {
+        guard !disposed else { download.cancel { _ in }; return }
         let name = download.originalRequest?.url?.lastPathComponent ?? ""
         transfers.append(Transfer(name: name.isEmpty ? "Download" : name, download: download, fromForm: fromForm))
         completed = nil
@@ -184,6 +204,7 @@ final class DownloadStore: NSObject, ObservableObject {
             defer { publishing -= 1; finishEvents() }
             do {
                 let file = try await disk.publishBackground(result.get(), name: name, mimeType: type)
+                guard !disposed else { return }
                 transfers.removeAll { $0.id == id }
                 completed = file
                 if inventoryRequested { await refresh() }
@@ -226,6 +247,7 @@ final class DownloadStore: NSObject, ObservableObject {
             Task {
                 do {
                     try await disk.publish(file)
+                    guard !disposed else { return }
                     transfers.removeAll { $0.id == item.id }
                     completed = file
                     if inventoryRequested { await refresh() }
@@ -370,7 +392,14 @@ enum DownloadOpening<Pass> {
 /// Keeps filesystem operations and in-flight filename reservations in one serial executor.
 private actor DownloadFiles {
     let directory: URL
+    private var disposed = false
     private var reserved: [URL: URL] = [:]
+
+    func dispose() {
+        disposed = true
+        for file in reserved.values { discard(file) }
+        reserved.removeAll()
+    }
 
     init(directory: URL) { self.directory = directory }
 
@@ -395,6 +424,7 @@ private actor DownloadFiles {
     }
 
     func reserve(_ suggestedFilename: String, mimeType: String? = nil) throws -> (URL, URL) {
+        guard !disposed else { throw CancellationError() }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         // The server names the file; only its last path component is trusted.
         let name = URL(filePath: suggestedFilename).lastPathComponent
@@ -427,6 +457,7 @@ private actor DownloadFiles {
     }
 
     func publish(_ destination: URL) throws {
+        guard !disposed else { throw CancellationError() }
         guard let temporary = reserved[destination] else { throw CocoaError(.fileNoSuchFile) }
         defer { release(destination) }
         try FileManager.default.moveItem(at: temporary, to: destination)

@@ -162,6 +162,7 @@
 		F2E8477B1E3FF2A8C0302C49 /* AlpineIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 98F9DF623A70BAF4E54040AC /* AlpineIcon.icon */; };
 		F5C901627F0F298C7B1B5893 /* PrideIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = FBC6E4C3D398601A28451824 /* PrideIcon.icon */; };
 		F9C155780494DD1413B7B752 /* FeedbackIntakeClient in Frameworks */ = {isa = PBXBuildFile; productRef = BBA80F6310DD76B2CAB5A139 /* FeedbackIntakeClient */; };
+		FD25B6A6487766581A47745D /* BrowserProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3BEFF3253BD8D12ADCF9B67 /* BrowserProfiles.swift */; };
 		FD3ADD470D7A2174C5FEB84C /* ActionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 479C1EC457628614B2A7D825 /* ActionController.swift */; };
 		FDE7FBC9EDD3672090F5A314 /* PrivateLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 439F11B1D0D45F807C560E93 /* PrivateLock.swift */; };
 		FF9E81F21940514E42A6BE18 /* ArcadeIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 15290C57AF894BB6ED7AC63D /* ArcadeIcon.icon */; };
@@ -384,6 +385,7 @@
 		CD261F929C711A67BF3EEBA1 /* DefaultBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultBrowser.swift; sourceTree = "<group>"; };
 		CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserChrome.swift; sourceTree = "<group>"; };
 		D1F2521878A6DE87CD9E01D6 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
+		D3BEFF3253BD8D12ADCF9B67 /* BrowserProfiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserProfiles.swift; sourceTree = "<group>"; };
 		D5B8B155CB05BFAC44BC8D25 /* LocalPageFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPageFixture.swift; sourceTree = "<group>"; };
 		DAAC1FAA06560DAAE03E5B4C /* ReleaseNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseNotesTests.swift; sourceTree = "<group>"; };
 		DAE84E9CEB6D8A390DDF0F0F /* AdblockFFI.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = AdblockFFI.xcframework; path = .build/AdblockFFI.xcframework; sourceTree = "<group>"; };
@@ -670,6 +672,7 @@
 			children = (
 				03592A2AACDDB536D3DEB9AB /* AppLinks.swift */,
 				E7759F6F52AB220F1BA448A4 /* BrowserHaptics.swift */,
+				D3BEFF3253BD8D12ADCF9B67 /* BrowserProfiles.swift */,
 				2C33F4B455C7DFCD78E8E167 /* BrowserStore.swift */,
 				67FBA4DE4E769263BCA3E150 /* BrowserTab.swift */,
 				F0BF90D70F2B3D9492BD8EE9 /* BrowserWebView.swift */,
@@ -1145,6 +1148,7 @@
 				B6995CE86DF334CA8AC3B52C /* BrowserEntry.swift in Sources */,
 				40957F83D2A49AA9C08A473E /* BrowserHaptics.swift in Sources */,
 				09D6B23C3B76F7856A89288D /* BrowserNotices.swift in Sources */,
+				FD25B6A6487766581A47745D /* BrowserProfiles.swift in Sources */,
 				EF0CF296A9BCB23848123BAD /* BrowserRootView.swift in Sources */,
 				696C5E7FC9A99F98D1306523 /* BrowserStore.swift in Sources */,
 				279EAF69811E7A31F723442C /* BrowserTab.swift in Sources */,

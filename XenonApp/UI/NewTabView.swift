@@ -641,6 +641,7 @@ extension StartSection {
 
 /// A mounted start page sleeps between flights. Nothing ticks while the sleigh is offscreen.
 struct SleighRide: View {
+    @EnvironmentObject private var browser: BrowserStore
     static let key = "xenon.appearance.sleigh"
     @AppStorage(SleighRide.key) private var enabled = true
     @Environment(\.regularCollection) private var regular
@@ -691,7 +692,7 @@ struct SleighRide: View {
                 while !Task.isCancelled {
                     do {
                         try await Task.sleep(for: .seconds(delay))
-                        departure = (.now, .depart(isPrivate: isPrivate))
+                        departure = (.now, .depart(isPrivate: isPrivate, in: browser.profile.defaults))
                         try await Task.sleep(for: .seconds(9))
                         departure = nil
                         delay = Int.random(in: 240...480)
@@ -1035,7 +1036,7 @@ struct FavoriteIcon: View {
     let fetches: Bool
     static let side: CGFloat = 60
     var size: CGFloat = Self.side
-    @ObservedObject private var icons = SiteIcons.shared
+    @Environment(\.profileIcons) private var profileIcons
 
     /// The colours a mark can stand on. A favorite names one by its place, so new ones go at the end.
     static let colours: [(name: String, colour: Color)] = [
@@ -1044,6 +1045,10 @@ struct FavoriteIcon: View {
     ]
 
     var body: some View {
+        ObservingIcons(icons: profileIcons ?? .shared, content: tile)
+    }
+
+    private func tile(_ icons: SiteIcons) -> some View {
         Group {
             if case .mark(let mark, let colour) = favorite.icon {
                 Text(mark)

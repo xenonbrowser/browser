@@ -145,6 +145,13 @@ const owners = {
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
   "Browser/BrowserStore": shared,
+  "Browser/BrowserProfiles": [
+    session + "/testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow",
+    session + "/testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints",
+    session + "/testDownloadInventoriesAndAppearanceStayWithTheirProfile",
+    session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity",
+    hosted + "/BrowserRetentionTests/testProfilesKeepSameOriginSignInsAndStorageAcrossReconnection"],
+  "Browser/SystemLibrary": [session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity"],
   // A History row with no tab open creates the web view, so WebKit launches its page process at the load.
   "Browser/BrowserTab": [...shared, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
