@@ -120,6 +120,7 @@ const manageProfiles = journey("Settings", "testManageProfilesFromSettings");
 const quickProfiles = [journey("EdgeToolbar", "testSideToolbarSwitchesProfileInPlace"),
   journey("EdgeToolbar", "testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar"),
   journey("Settings", "testEditProfileSymbolAndShowItInTheAddressBar")];
+const returningProfile = journey("EdgeToolbar", "testReturningToLoadedProfileShowsTheDocumentEvenAfterReload");
 const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
 const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
@@ -138,6 +139,7 @@ const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRe
 const reader = ["testReaderChoosesAnInstalledFont", "testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderRestoresTheOriginalPageScrollPosition",
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
+  XenonApp: [...hostedSmoke, ...uiSmoke, returningProfile],
   "Browser/PageOutput": [screenshot, ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
     "PrivateLockCancelsPendingScreenshotEvenAfterUnlock", "OversizedPageRefusesScreenshotWithoutSharingAPartialImage",
     "PrivateLockDismissesMarkup", "PrivateLockDismissesExport"].map(name => session + "/test" + name)],
@@ -155,7 +157,7 @@ const owners = {
   "Browser/BrowserStore": [...shared, ...profilePages],
   "UI/ProfileSettings": [manageProfiles, ...quickProfiles,
     hosted + "/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"],
-  "Browser/BrowserProfiles": [...profilePages, journey("EdgeToolbar", "testFirstAddressLoadsAfterSwitchingIntoAProfile"),
+  "Browser/BrowserProfiles": [...profilePages, returningProfile, journey("EdgeToolbar", "testFirstAddressLoadsAfterSwitchingIntoAProfile"),
     session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
     session + "/testProfileLockRejectsCancelledAndStaleSwitchesAndProtectsOtherWindows",
     manageProfiles,
@@ -169,7 +171,7 @@ const owners = {
   "Browser/BrowserTab": [...shared, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt")],
-  "Browser/BrowserWebView": [...shared, viewport],
+  "Browser/BrowserWebView": [...shared, viewport, returningProfile],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": [...chrome, typing, wrappedAddress],
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
@@ -254,7 +256,7 @@ hostedTests.set("SiteIconsTests", "SiteIconLifecycleTests");
 hostedTests.set("LibraryModelsTests", "SnapshotOrderingTests");
 const packageTests = new Set(["AdultSiteList", "BrowserLayout", "BrowserMenus", "CertificateSummary", "DefaultBrowser",
   "FilterList", "NavigationFailure", "PageColour", "Privacy", "ReleaseNotes"].map(key => key + "Tests"));
-const phoneOwners = new Set(["Browser/BrowserStore", "Browser/BrowserWebView", "Browser/BrowserTab", "UI/BrowserRootView",
+const phoneOwners = new Set(["XenonApp", "Browser/BrowserStore", "Browser/BrowserWebView", "Browser/BrowserTab", "UI/BrowserRootView",
   "UI/BrowserChrome", "UI/TabOverview", "UI/AddressSuggestionsPage", "UI/ToolbarEditor", "BrowserLayout", "LibraryModels", "AddressResolution"]);
 
 // Drop a child only when the parent selector really runs it.

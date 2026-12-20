@@ -1,3 +1,5 @@
+import os
+import UIKit
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
@@ -47,6 +49,69 @@ final class EdgeToolbarUITests: BrowserUITests {
                       "The first page must render without opening a second tab")
     }
 
+    func testReturningToLoadedProfileShowsTheDocumentEvenAfterReload() throws {
+        launchWithWorkProfile()
+        let hinge = simulatorHinge
+        hinge?.setValue(CGFloat.pi, forKey: "angle")
+        defer { hinge?.setValue(CGFloat.zero, forKey: "angle") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let first = OSAllocatedUnfairLock(initialState: true)
+        let local = try LocalPageFixture { path in
+            let color: String
+            if path == "/home" {
+                let original = first.withLock { initial in
+                    defer { initial = false }
+                    return initial
+                }
+                color = original ? "#00ff00" : "#00ffff"
+            } else { color = "#ff0000" }
+            let html = """
+                <meta name="viewport" content="width=device-width">
+                <meta name="theme-color" content="#131e47">
+                <style>html,body{margin:0;background:#131e47}main{position:fixed;inset:15%;background:\(color)}</style>
+                <main>\(path == "/home" ? "Home document" : "Work document")</main>
+                """
+            return ("text/html", Data(html.utf8))
+        }
+        origin = local
+        launchOntoRestoredPage(try local.url("/home"), title: "Home")
+        // A completed request and a live DOM can both belong to a detached web view.
+        // Sample the center of the real window, away from the toolbars and status band.
+        func showsHome(reloaded: Bool = false) -> Bool {
+            guard let image = app.screenshot().image.cgImage else { return false }
+            let rect = CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
+            guard let pixel = image.cropping(to: rect),
+                  let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+                  let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return bytes[1] > 180 && bytes[0] < 100 && (reloaded ? bytes[2] > 180 : bytes[2] < 100)
+        }
+        guard settles({ showsHome() }) else { return XCTFail("Initial profile never displayed its green document") }
+        let control = app.buttons["Switch Profile"].firstMatch
+        func choose(_ name: String) {
+            control.tap()
+            let target = app.buttons["Switch to " + name]
+            XCTAssertTrue(target.appears())
+            target.tap()
+            XCTAssertTrue(settles { control.value as? String == name })
+        }
+        choose("Work")
+        let address = app.textFields["Address"].firstMatch
+        address.tap()
+        waitForAddressKeyboard()
+        address.typeText(try local.url("/work").absoluteString)
+        awaitFixtureResponse(for: "/work", submitsAddress: true) { address.typeText("\n") }
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Work document"].appears())
+        waitForKeyboardDismissal(resting: control)
+        choose("Default")
+        let visibleBeforeReload = settles { showsHome() }
+        awaitFixtureResponse(for: "/home", commits: false) { app.buttons["Reload"].firstMatch.tap() }
+        XCTAssertTrue(settles { showsHome(reloaded: true) }, "The returning profile stayed blank after Reload")
+        XCTAssertTrue(visibleBeforeReload, "The returning profile lost its already loaded document")
+    }
+
     func testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar() {
         launchWithWorkProfile()
         let control = app.buttons["Switch Profile"].firstMatch
@@ -64,8 +129,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         let confirm = app.buttons["Remove from This Device"]
         XCTAssertTrue(confirm.appears())
         confirm.tap()
+        XCTAssertTrue(remove.disappears())
+        XCTAssertTrue(edit.disappears())
         XCTAssertTrue(app.buttons["Edit Default"].appears())
-        XCTAssertFalse(edit.exists)
     }
 
     func testEditingInReaderShowsTheUsualButtonsAndMore() throws {

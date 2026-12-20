@@ -358,6 +358,10 @@ test("profile navigation follows the switcher and settings entry points", () => 
     if (!path.endsWith("/BrowserChrome.swift")) assert.ok(pad.includes(manage), path);
   }
   assert.equal(plan(paths).pad.filter(id => id === gear).length, 1);
+  for (const owner of ["XenonApp", "Browser/BrowserProfiles", "Browser/BrowserWebView"]) {
+    assert.ok(affected(["XenonApp/" + owner + ".swift"]).some(id =>
+      id.endsWith("/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload")), owner);
+  }
 });
 
 test("mixed package and app tests also run the hosted suite on a test-only change", () => {

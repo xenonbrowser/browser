@@ -144,6 +144,18 @@
       "patterns": ["let (\\w+) = try XCTUnwrap\\(RecordingDefaults\\([^\\n]*\\n(?:(?!\\n    \\})[\\s\\S])*?KagiSession\\(read: \\{ \\1\\."],
       "message": "test-audit host: back the synthetic session callbacks with a Sendable value store instead of capturing RecordingDefaults."
     },
+    "ready-return-to-profile": {
+      "paths": ["UITests/EdgeToolbarUITests.swift"],
+      "multiline": true,
+      "patterns": ["awaitFixtureResponse\\([^\\n]+submitsAddress: true[^\\n]*\\n(?:(?!\\n    \\}|waitForKeyboardDismissal\\()[\\s\\S])*?\\n        choose\\(\"Default\"\\)"],
+      "message": "test-audit ready: after submitting an address wait for keyboard dismissal and the profile switcher to settle before switching back."
+    },
+    "ready-profile-removal": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = app\\.buttons\\[\"Remove from This Device\"\\](?:(?!\\n    \\})[\\s\\S])*?\\b\\1\\.tap\\(\\)(?:(?!\\n    \\}|\\.disappears\\()[\\s\\S])*?XCTAssertFalse\\(\\w+\\.exists\\)"],
+      "message": "test-audit ready: wait for the editor and removed profile row to disappear after confirming local removal."
+    },
     "ready-dismiss-searched-settings": {
       "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,

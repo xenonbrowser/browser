@@ -263,7 +263,7 @@ private struct BrowserSceneRoot: View {
                     }
                     .onDisappear { scene.lockVisible = false }
                 } else {
-                    ProfileScene()
+                    ProfileScene(browser: browser, windowScene: scene.windowScene)
                         .onAppear { browser.uncoverProfile() }
                         .defaultAppStorage(browser.profile.defaults)
                         .environment(\.profileIcons, browser.profile.siteIcons)
@@ -294,7 +294,11 @@ private struct BrowserSceneRoot: View {
 
 private struct ProfileScene: View {
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
-    @EnvironmentObject private var scene: BrowserScene
+    // SwiftUI may update the outgoing subtree while the new one mounts.
+    // Keep each subtree bound to the same store as its identity so it can
+    // never reparent the incoming tab’s live web view into a departing host.
+    let browser: BrowserStore
+    weak var windowScene: UIWindowScene?
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserAnimation) private var motion
     @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
@@ -310,50 +314,48 @@ private struct ProfileScene: View {
     @State private var previousAppearance: UIView?
 
     var body: some View {
-        if let browser = scene.browser {
-            let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
-            let holiday = XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek,
-                                                        automatic: automaticHolidays, christmas: christmas)
-            let regular = holiday ?? theme.available
-            let snowing = regular == .christmas && motion != nil && amount != .off
-            let playback = snow.playback(enabled: snowing, phase: phase)
-            let followsDevice = playback.running && movement
-            BrowserRootView(windowScene: scene.windowScene)
-                .environmentObject(browser)
-                .focusedSceneObject(browser)
-                .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
-                .browserPalette(regular.palette)
-                .environment(\.christmasWeek, christmasWeek)
-                .environment(\.regularCollection, regular)
-                .environment(\.snowpack, playback.owner)
-                .environment(\.snowRunning, playback.running)
-                .environment(\.snowAmount, amount)
-                .environment(\.snowSettles, settles)
-                .task(id: followsDevice) {
-                    snow.resetMotion()
-                    if followsDevice {
-                        let window = scene.windowScene?.keyWindow ?? scene.windowScene?.windows.first
-                        try? await snow.observeMovement(relativeTo: window)
-                    }
+        let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
+        let holiday = XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek,
+                                                    automatic: automaticHolidays, christmas: christmas)
+        let regular = holiday ?? theme.available
+        let snowing = regular == .christmas && motion != nil && amount != .off
+        let playback = snow.playback(enabled: snowing, phase: phase)
+        let followsDevice = playback.running && movement
+        BrowserRootView(windowScene: windowScene)
+            .environmentObject(browser)
+            .focusedSceneObject(browser)
+            .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
+            .browserPalette(regular.palette)
+            .environment(\.christmasWeek, christmasWeek)
+            .environment(\.regularCollection, regular)
+            .environment(\.snowpack, playback.owner)
+            .environment(\.snowRunning, playback.running)
+            .environment(\.snowAmount, amount)
+            .environment(\.snowSettles, settles)
+            .task(id: followsDevice) {
+                snow.resetMotion()
+                if followsDevice {
+                    let window = windowScene?.keyWindow ?? windowScene?.windows.first
+                    try? await snow.observeMovement(relativeTo: window)
                 }
-                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: regular, selection: privateTheme))
-                .onChange(of: [regular, privateTheme, background]) { blendAppearance() }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                    date = XenonTheme.Collection.appearanceDate
-                }
-                .onChange(of: phase, initial: true) {
-                    if phase == .active { date = XenonTheme.Collection.appearanceDate } else { endBlend() }
-                }
-                .onReceive(browser.$selectedTabID.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
-                    .dropFirst()) { _ in endBlend() }
-                .onDisappear { endBlend() }
-        }
+            }
+            .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: regular, selection: privateTheme))
+            .onChange(of: [regular, privateTheme, background]) { blendAppearance() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                date = XenonTheme.Collection.appearanceDate
+            }
+            .onChange(of: phase, initial: true) {
+                if phase == .active { date = XenonTheme.Collection.appearanceDate } else { endBlend() }
+            }
+            .onReceive(browser.$selectedTabID.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
+                .dropFirst()) { _ in endBlend() }
+            .onDisappear { endBlend() }
     }
 
     /// A single rendered view keeps glass controls, presented sheets and the page in sync.
     /// Never wait for a redraw or block touches while the live window takes over.
     private func blendAppearance() {
-        guard phase == .active, motion != nil, let window = scene.windowScene?.keyWindow,
+        guard phase == .active, motion != nil, let window = windowScene?.keyWindow,
               let previous = window.snapshotView(afterScreenUpdates: false) else { return }
         endBlend()
         previous.isUserInteractionEnabled = false

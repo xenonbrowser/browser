@@ -253,6 +253,18 @@ class BrowserUITests: XCTestCase {
     // XCTest reports the application in layout points, but visible descendants in
     // display coordinates. A scaled iPad window can have margins on either axis.
     var windowFrame: CGRect { app.windows.firstMatch.frame }
+
+    var simulatorHinge: NSObject? {
+        // The simulator has a hinge API in Xcode 27.3. CI also builds this test with 27.2.
+        #if targetEnvironment(simulator)
+        let device = XCUIDevice.shared
+        if device.responds(to: NSSelectorFromString("hinge")) {
+            return device.value(forKey: "hinge") as? NSObject
+        }
+        #endif
+        return nil
+    }
+
     var windowScale: CGFloat { windowFrame.width / app.frame.width }
 
     func assertVHMatchesWindow(in page: XCUIElement, zoom: Int, file: StaticString = #filePath,

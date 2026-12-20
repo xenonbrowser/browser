@@ -535,16 +535,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(height.appears())
         captureHighlight("Narrow window")
         let narrow = height.frame
-        // The simulator has a hinge API in Xcode 27.3. CI also builds this test with 27.2.
-        let hinge: NSObject? = {
-            #if targetEnvironment(simulator)
-            let device = XCUIDevice.shared
-            if device.responds(to: NSSelectorFromString("hinge")) {
-                return device.value(forKey: "hinge") as? NSObject
-            }
-            #endif
-            return nil
-        }()
+        let hinge = simulatorHinge
         if let hinge {
             let foldedWidth = windowFrame.width
             hinge.setValue(CGFloat.pi, forKey: "angle")
