@@ -10,6 +10,25 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    /// Runs `step`, then waits under the shared ceiling for the page to report a band `matching`. Only a report made
+    /// after the step starts counts, so a band an earlier step left showing cannot stand in for this step's report.
+    /// Throws, ending the test, when no such report arrives.
+    @MainActor func reportBand(of tab: BrowserTab, at moment: String, matching: @escaping (UIColor) -> Bool,
+                               after step: @MainActor () async throws -> Void) async throws {
+        let view = try XCTUnwrap(tab.loadedWebView)
+        let reported = XCTestExpectation(description: "The page reported the band at \(moment)")
+        reported.assertForOverFulfill = false
+        // The page's report sets the under-page colour.
+        let reports = view.publisher(for: \.underPageBackgroundColor, options: [.new]).sink { _ in
+            if matching(tab.bandColour) { reported.fulfill() }
+        }
+        defer { reports.cancel() }
+        try await step()
+        guard await XCTWaiter().fulfillment(of: [reported], timeout: 15) == .completed else {
+            throw BandUnreported(moment: moment, shown: tab.bandColour)
+        }
+    }
+
     func testDarkPagesThemeTheFirstFrameAndKeepTheHeader() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -136,36 +155,29 @@ extension BrowserSessionTests {
         let window = try showing(view, style: .light)
         defer { window.isHidden = true; window.rootViewController = nil }
         let page = try local.url()
-        await completedNavigation(of: tab) { tab.load(page) }
-        func checkBand(at offset: Int, blue: Int) async throws {
-            func matches(_ colour: UIColor) -> Bool {
+        // Each step changes the band, so the page's report of the new colour shows the step took effect.
+        func checkBand(at offset: Int, blue: Int, after step: (@MainActor () async throws -> Void)? = nil) async throws {
+            func scroll() async throws {
+                let position = try await view.callAsyncJavaScript("scrollTo(0, target); return scrollY",
+                                                                 arguments: ["target": offset], contentWorld: .page)
+                XCTAssertEqual(position as? Int, offset)
+            }
+            // WebKit's UI process confirms a script's scroll, so on a loaded host the band confirms its new colour
+            // frames after the script returns. The page's report, not the script's return, shows the band moved.
+            try await reportBand(of: tab, at: "offset \(offset)", matching: { colour in
                 var r: CGFloat = 0, b: CGFloat = 0
                 return colour.getRed(&r, green: nil, blue: &b, alpha: nil) && r < 0.01 && abs(b * 255 - CGFloat(blue)) <= 1
-            }
-            // WebKit's UI process confirms a script's scroll: on a fresh page the first scroll event can still read
-            // the old position, so the band's two-frame confirmation lands frames later on a loaded host. Wait for
-            // the page's report, which sets the under-page colour, instead of counting frames.
-            let reported = XCTestExpectation(description: "The page reported the band at \(offset)")
-            reported.assertForOverFulfill = false
-            let reports = view.publisher(for: \.underPageBackgroundColor).sink { _ in
-                if matches(tab.bandColour) { reported.fulfill() }
-            }
-            defer { reports.cancel() }
-            let position = try await view.callAsyncJavaScript("""
-                scrollTo(0, target);
-                await new Promise(resolve => requestAnimationFrame(() =>
-                  requestAnimationFrame(() => requestAnimationFrame(resolve))));
-                return scrollY;
-                """, arguments: ["target": offset], contentWorld: .page)
-            XCTAssertEqual(position as? Int, offset)
-            _ = await XCTWaiter().fulfillment(of: [reported], timeout: 15)
+            }, after: step ?? scroll)
             var r: CGFloat = 0, b: CGFloat = 0
             XCTAssertTrue(tab.bandColour.getRed(&r, green: nil, blue: &b, alpha: nil))
             XCTAssertEqual(r, 0, accuracy: 0.01, "The white body must not replace the top edge at \(offset)")
             XCTAssertEqual(b * 255, CGFloat(blue), accuracy: 1, "Wrong header colour at \(offset)")
         }
-        try await checkBand(at: 0, blue: 0)
+        try await checkBand(at: 0, blue: 0) {
+            guard await self.completedNavigation(of: tab, action: { tab.load(page) }) else { throw CancellationError() }
+        }
         try await checkBand(at: 60, blue: 143)
+        try await checkBand(at: 0, blue: 0)
         // While the viewport shrinks, the sticky bar can still cover the
         // edge even though WebKit reports its top several pixels above it.
         _ = try await view.evaluateJavaScript("document.querySelector('nav').style.transform = 'translateY(-9px)'")
@@ -177,7 +189,6 @@ extension BrowserSessionTests {
             var red: CGFloat = 0
             if color?.getRed(&red, green: nil, blue: nil, alpha: nil) == true && red > 0.9 { flashedWhite = true }
         }
-        defer { paints.cancel() }
         _ = try await view.callAsyncJavaScript("""
             const nav = document.querySelector('nav');
             nav.style.visibility = 'hidden';
@@ -190,13 +201,16 @@ extension BrowserSessionTests {
             document.body.classList.remove('scrolling');
             scrollTo(0, 58);
             """, contentWorld: .page)
-        try await checkBand(at: 26, blue: 143)
-        XCTAssertFalse(flashedWhite, "A transient gap must not flash the page background behind the status icons")
+        // The page reports in order, so its report of the banner here follows anything the gap made it report.
+        // At 22 the banner covers the edge wherever WebKit has the sticky bar, so this scroll cannot paint white.
         try await checkBand(at: 22, blue: 0)
+        paints.cancel()
+        XCTAssertFalse(flashedWhite, "A transient gap must not flash the page background behind the status icons")
+        try await checkBand(at: 26, blue: 143)
         tab.toggleDarkPage()
         try await checkBand(at: 0, blue: 0)
         tab.toggleDarkPage()
-        try await checkBand(at: 0, blue: 0)
+        try await checkBand(at: 26, blue: 143)
     }
 
     func testDarkStatusBandMatchesTheStripAboveTheSiteHeader() async throws {
@@ -217,10 +231,14 @@ extension BrowserSessionTests {
         let view = tab.displayWebView()
         view.scrollView.contentInsetAdjustmentBehavior = .never
         let window = try showing(view)
-        window.makeKeyAndVisible()
-        view.becomeFirstResponder()
         defer { window.isHidden = true; window.rootViewController = nil }
-        await completedNavigation(of: tab) { tab.load(page) }
+        let black: (UIColor) -> Bool = { colour in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            return colour.getRed(&r, green: &g, blue: &b, alpha: nil) && max(r, g, b) < 0.5 / 255
+        }
+        try await reportBand(of: tab, at: "the strip", matching: black) {
+            guard await self.completedNavigation(of: tab, action: { tab.load(page) }) else { throw CancellationError() }
+        }
         let result = try await view.callAsyncJavaScript("""
             await document.fonts.ready;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -246,15 +264,22 @@ extension BrowserSessionTests {
         XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
         XCTAssertEqual([r, g, b], [0, 0, 0], "Pulling down must not replace the black strip with the body colour")
         view.scrollView.contentOffset.y = 0
-        let focused = try await view.callAsyncJavaScript("""
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            const control = document.querySelector('nav input');
-            control.focus({preventScroll: true});
-            if (document.activeElement !== control) throw new Error('Focus did not move');
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            if (getComputedStyle(document.querySelector('#strip')).visibility !== 'hidden') throw new Error('Strip still present');
-            return getComputedStyle(document.querySelector('nav')).backgroundColor.match(/[0-9]+/g).map(Number);
-            """, contentWorld: .page)
+        // Focus within the page needs the web view to be first responder. Taken before the load, it made an
+        // iPhone set up its keyboard while WebKit launched the page's process.
+        window.makeKeyAndVisible()
+        view.becomeFirstResponder()
+        var focused: Any?
+        try await reportBand(of: tab, at: "the focused header", matching: { !black($0) }) {
+            focused = try await view.callAsyncJavaScript("""
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const control = document.querySelector('nav input');
+                control.focus({preventScroll: true});
+                if (document.activeElement !== control) throw new Error('Focus did not move');
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                if (getComputedStyle(document.querySelector('#strip')).visibility !== 'hidden') throw new Error('Strip still present');
+                return getComputedStyle(document.querySelector('nav')).backgroundColor.match(/[0-9]+/g).map(Number);
+                """, contentWorld: .page)
+        }
         let color = try XCTUnwrap(focused as? [Int])
         XCTAssertGreaterThan(try XCTUnwrap(color.last), 0)
         XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
@@ -336,5 +361,11 @@ extension BrowserSessionTests {
             """, contentWorld: .page)
         XCTAssertEqual(result as? [String], ["rgb(24, 26, 27)", "rgb(24, 26, 27)"])
     }
+}
+
+struct BandUnreported: Error, CustomStringConvertible {
+    let moment: String
+    let shown: UIColor
+    var description: String { "The page did not report the band at \(moment) within 15 s; it shows \(shown)" }
 }
 #endif
