@@ -269,8 +269,11 @@ Find the test that would catch the regression and extend it first. Give each add
   For WebKit, use `LocalPageFixture` and register for the event before the action that produces it.
 - For a gesture, real keyboard or accessibility interaction, extend the matching `UITests/*UITests.swift`
   class. Use `BrowserUITests` actions. Call `configure(["-xenon.tabs.layout": "Tiles"])` or `seedLibrary`
-  before first touching `app`. The first access launches once. Only use `relaunchUsingSavedValue` when
-  persistence across a restart is the behavior under test. Wait for the field or rendered element the next
+  before first touching `app`. The first access launches once. Only use `relaunch` or `relaunchUsingSavedValue`
+  when persistence across a restart is the behavior under test. A launch argument hides edits to its value, so
+  edit a saved choice on a launch without it. Give a preference other tests read a launch argument in
+  `BrowserUITests`, and let the test that edits it opt out with `usingSavedValuesFor`, so nothing needs
+  restoring. Wait for the field or rendered element the next
   action uses. Use `appears()` to check immediately and wait under the shared ceiling only when needed.
   Wrap an action that loads a fixture page in `awaitFixtureResponse(for:)`, then check the rendered page,
   so the request and the drawing each get the ceiling and a failure names the stage that stalled.
