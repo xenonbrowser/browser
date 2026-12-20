@@ -13,14 +13,16 @@ final class ViewportUITests: BrowserUITests {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Requires the docked iPhone keyboard")
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom",
+                   "-xenon.pill.buttons": "backForward,handle,share,tabs", "-xenon.pill.overflow": "reload",
                    "-xenon.pill.onRight": "YES", "-xenon.pill.bottom": "NO", "-xenon.pill.fraction": "1"])
-        // End both documents a quarter screen below the input. In the taller one a real swipe
-        // tucks the controls and reaches the scroll limit before WebKit tries to reveal the field.
+        // A real swipe on the taller page tucks the controls at the scroll limit. On a short
+        // cover display leave room to tap the field above the address before the keyboard rises.
+        let top = hidden ? "120vh" : "min(75vh, calc(100vh - 200px))"
         let html = """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
         <body style="margin:0;height:\(hidden ? 145 : 100)vh">
         <form onsubmit="document.activeElement.blur();return false">
-        <input aria-label="Email" autocapitalize="none" style="position:absolute;left:20%;width:60%;height:44px;font-size:18px;top:\(hidden ? 120 : 75)vh">
+        <input aria-label="Email" autocapitalize="none" style="position:absolute;left:20%;width:60%;height:44px;font-size:18px;top:\(top)">
         </form><p style="position:fixed;top:20vh" id="size"></p>
         <script>function measure(){document.querySelector('#size').textContent='Height '+Math.round(visualViewport.height)}
         visualViewport.addEventListener('resize',measure); measure()</script>
@@ -59,18 +61,20 @@ final class ViewportUITests: BrowserUITests {
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.lifetime = .keepAlways
         add(image)
-        if !hidden {
-            let share = app.buttons["Share"].firstMatch
-            XCTAssertTrue(share.appears())
-            let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
-            let address = app.textFields.matching(NSPredicate(format: "value == %@", "127.0.0.1")).firstMatch
-            let controls = [share, handle, app.buttons["Tabs"].firstMatch, address]
-            let typed = field.frame
-            let overlap = controls.first { $0.exists && $0.frame.intersects(typed) }
-            XCTAssertNil(overlap, "A toolbar control covers \(typed)")
+        let recall = app.buttons["Show toolbars"].firstMatch
+        XCTAssertTrue(recall.appears(), "The address and toolbar must tuck away from a web form")
+        XCTAssertFalse(recall.frame.intersects(field.frame), "The edge tab covers the field")
+        if hidden {
+            app.typeText("\n")
+            waitForKeyboardDismissal(resting: field)
+            XCTAssertTrue(recall.exists)
+        } else {
+            recall.tap()
+            waitForKeyboardDismissal(resting: field)
+            let more = app.buttons["More Toolbar Buttons"].firstMatch
+            XCTAssertTrue(more.appears() && more.isHittable, "The edge tab must restore saved More actions")
+            XCTAssertTrue(app.buttons["Share"].firstMatch.isHittable)
         }
-        app.typeText("\n")
-        waitForKeyboardDismissal(resting: field)
         XCTAssertTrue(settles { height.label == viewport }, "Viewport stayed at \(height.label), expected \(viewport)")
     }
 

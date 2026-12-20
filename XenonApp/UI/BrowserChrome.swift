@@ -450,18 +450,9 @@ struct BrowserChrome: View {
         let order = toolbarButtons.order
         let actions = customizing ? [] : contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id, aside: aside)
         var layout = ToolbarButton.Layout.empty
-        // A side rail can cover the end of a line as WebKit centers the focused field.
-        // Use the existing button row while typing on a page, without changing the saved edge.
-        let typingOnPage: Bool
-        if #available(iOS 26, *), !onStartPage, tab.pageError == nil, !isEditing, !customizing,
-           tab.controls == .shown, size.height > 3 * BrowserLayout.addressHeight {
-            typingOnPage = BrowserLayout.hasKeyboard(safeBottom: safeBottom)
-        } else {
-            typingOnPage = false
-        }
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
-                                              atBottom: atBottom || typingOnPage, beside: beside, onRight: onRight, fraction: fraction,
+                                              atBottom: atBottom, beside: beside, onRight: onRight, fraction: fraction,
                                               handle: hasHandle, aside: aside) { room, bar in
             layout = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
                                           overflow: order.moreValue, contextual: actions)
@@ -477,6 +468,19 @@ struct BrowserChrome: View {
     /// Each name is short enough for one line of the menu's row of three.
     private var asideTitle: String { tab.controlsAside ? ContextualButton.putBack.title : PageMenuItem.moveAside.title }
 
+    // A field can occupy the whole width above the keyboard. Leave only the edge tab
+    // until editing ends, without changing the toolbar state that scrolling selected.
+    private var typingOnPage: Bool {
+        guard #available(iOS 26, *), !onStartPage, tab.pageError == nil, !isEditing, !customizing else { return false }
+        return BrowserLayout.hasKeyboard(safeBottom: safeBottom)
+    }
+
+    private func showToolbars() {
+        // Either pane in this window can own the keyboard.
+        if typingOnPage { tab.loadedWebView?.window?.endEditing(true) }
+        tab.controls = .shown
+    }
+
     var body: some View {
         let (controls, buttons) = placement
         let buttonSlots = buttons.slots(forward: tab.canGoForward)
@@ -491,7 +495,8 @@ struct BrowserChrome: View {
         let pill = controls.buttons
         // Frames are in pane coordinates. An address in the status band sits above the pane.
         let band = max(0, -rest.minY)
-        let hidden = tab.controls != .shown && !isEditing
+        let tucked = tab.controls != .shown && !isEditing
+        let hidden = tucked || typingOnPage
         let pageControls = PageControls(controls, in: size, hasButtons: buttonSlots > 0, direction: direction,
                                         editingAddress: isEditing || tab.wantsAddressFocus, editingToolbar: customizing,
                                         offersFeedbackIntro: !browser.profile.feedbackTipSeen && !tab.isPrivate && !hidden
@@ -528,10 +533,10 @@ struct BrowserChrome: View {
                     .offset(y: band / 2)
                     .transition(XenonTheme.fade)
             }
-            if hidden && recall.style == .addressPill {
+            if hidden && !typingOnPage && recall.style == .addressPill {
                 BrowserControl.showToolbars(onRight: controls.onRight, size: recall.size,
                                             host: tab.displayHost ?? "Start Page", isPrivate: tab.isPrivate,
-                                            action: browser.haptics.action { tab.controls = .shown })
+                                            action: browser.haptics.action { showToolbars() })
                     .frame(maxWidth: alone.width)
                     .accessibilityValue(tab.displayHost ?? "")
                     .accessibilityAction(named: asideTitle) {
@@ -545,7 +550,7 @@ struct BrowserChrome: View {
                 let nub = BrowserLayout.recallNubFrame(pane: size, placement: controls, size: recall.size)
                 let inward: CGFloat = controls.onRight ? -1 : 1
                 BrowserControl.showToolbars(onRight: controls.onRight, size: nub.size, isPrivate: tab.isPrivate,
-                                            action: browser.haptics.action { tab.controls = .shown })
+                                            action: browser.haptics.action { showToolbars() })
                 // The nub follows the finger, though not off its own edge.
                 .offset(x: inward * max(inward * drag.width, 0), y: drag.height)
                 .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
@@ -557,7 +562,7 @@ struct BrowserChrome: View {
                         if across || abs(move.height) >= abs(move.width) {
                             putDown(buttonsAt: drop)
                         } else if inward * move.width > 24 {
-                            tab.controls = .shown
+                            showToolbars()
                             browser.haptics.play(.tap)
                         }
                     })
@@ -660,13 +665,13 @@ struct BrowserChrome: View {
         .animation(motion, value: address)
         .animation(motion, value: buttons)
         .animation(motion, value: buttonSlots)
-        .animation(motion, value: controls.bar)
+        .animation(motion, value: atBottom)
         .animation(motion, value: tab.controlsAside)
         // Moved aside for a page, the controls return to their places with the next one.
         .onChange(of: tab.url) { tab.controlsAside = false; finishCustomizing() }
         // A page opened from the start page under the keyboard ends the typing.
         .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false; finishCustomizing() } }
-        .statusBarHidden(hidden)
+        .statusBarHidden(tucked)
         // The page keeps its own bottom bars clear of what these controls take of its bottom edge. A tab that
         // takes this pane's place is told too, whatever the tab before it was told.
         .onChange(of: pageControls.insets, initial: true) { updateReaderInsets(pageControls.insets) }
