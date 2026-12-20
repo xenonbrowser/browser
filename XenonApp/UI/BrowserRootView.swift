@@ -21,6 +21,7 @@ struct BrowserRootView: View {
     /// when the app opens, not on their way there.
     @State private var hasOpened = false
     @State private var sheet: BrowserSheet.Presentation?
+    @State private var openedDownload: URL?
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
     @State private var settingsFromPrivate = false
@@ -360,6 +361,8 @@ struct BrowserRootView: View {
             .environment(\.showSheet) { destination, tab in
                 sheet = .init(destination: destination, tab: tab)
             }
+            .environment(\.openDownload) { openedDownload = $0 }
+            .opensDownload($openedDownload)
             .onChange(of: browser.tabs.map(\.id)) { _, ids in
                 if let sheet, sheet.destination != .tabs, !ids.contains(sheet.tab.id) { self.sheet = nil }
                 if let tab = pageFeedbackTab, !ids.contains(tab.id) {
@@ -711,6 +714,8 @@ extension EnvironmentValues {
     @Entry var tabOverviewPresented: Binding<Bool>?
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
     @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }
+    /// Opens a finished download from the window, for a notice that comes and goes with its pane.
+    @Entry var openDownload: (URL) -> Void = { _ in }
     @Entry var browserWindow = BrowserWindow(size: ToolbarLayout.compact.sample(folds: false), folds: false)
 }
 

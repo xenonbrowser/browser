@@ -7,9 +7,9 @@ struct BrowserNotices: View {
     @Environment(\.noticeMotion) private var noticeMotion
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.showSheet) private var showSheet
+    @Environment(\.openDownload) private var openDownload
     @ObservedObject var tab: BrowserTab
     @ObservedObject var downloads: DownloadStore
-    @State private var opened: URL?
 
     var body: some View {
         let primary = browser.selectedTabID == tab.id
@@ -47,7 +47,6 @@ struct BrowserNotices: View {
         .animation(noticeMotion, value: tab.translation)
         .animation(noticeMotion, value: downloads.completed)
         .animation(noticeMotion, value: downloads.transfers.last?.id)
-        .opensDownload($opened)
     }
 
     @ViewBuilder private var pageNotice: some View {
@@ -113,7 +112,7 @@ struct BrowserNotices: View {
                 if let add = AddableFile(file: completed)?.action {
                     BrowserControl(title: add.title, symbol: add.symbol) {
                         dismiss()
-                        opened = completed
+                        openDownload(completed)
                     }
                 }
                 BrowserControl(dismissing: "Dismiss", action: dismiss)
