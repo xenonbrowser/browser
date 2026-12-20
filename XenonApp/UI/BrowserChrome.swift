@@ -469,7 +469,7 @@ struct BrowserChrome: View {
     private var asideTitle: String { tab.controlsAside ? ContextualButton.putBack.title : PageMenuItem.moveAside.title }
 
     // A field can occupy the whole width above the keyboard. Leave only the edge tab
-    // until editing ends, without changing the toolbar state that scrolling selected.
+    // until editing ends.
     private var typingOnPage: Bool {
         guard #available(iOS 26, *), !onStartPage, tab.pageError == nil, !isEditing, !customizing else { return false }
         return BrowserLayout.hasKeyboard(safeBottom: safeBottom)
@@ -650,6 +650,13 @@ struct BrowserChrome: View {
             }
         }
         .offset(y: -band)
+        .onChange(of: typingOnPage) { _, typing in
+            // Dismissing the keyboard brings back auto-hidden controls just like scrolling up.
+            // A deliberate hide or Until tapped still needs the edge tab.
+            if !typing, !BrowserLayout.hasKeyboard(safeBottom: safeBottom) {
+                tab.controls = tab.controls.scrolledUp
+            }
+        }
         .onChange(of: tab.id) { finishCustomizing() }
         .onChange(of: scenePhase) { if scenePhase == .background { finishCustomizing() } }
         .onChange(of: hidden || isEditing || !showsNotices || !hasHandle || controls.bar) { _, unavailable in

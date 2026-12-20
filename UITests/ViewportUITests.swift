@@ -33,16 +33,17 @@ final class ViewportUITests: BrowserUITests {
         let page = app.webViews.firstMatch
         let field = page.textFields["Email"]
         XCTAssertTrue(field.appears())
+        let tabs = app.buttons["Tabs"].firstMatch
+        XCTAssertTrue(tabs.appears())
+        let height = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Height '")).firstMatch
+        let viewport = height.label
         if hidden {
             page.swipeUp()
             XCTAssertTrue(app.buttons["Show toolbars"].appears())
-        } else {
-            XCTAssertTrue(app.buttons["Tabs"].firstMatch.appears())
+            XCTAssertTrue(tabs.disappears())
         }
         field.waitForRest()
         let before = field.frame
-        let height = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Height '")).firstMatch
-        let viewport = height.label
         XCTAssertTrue(field.isHittable)
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let keyboard = app.keyboards.firstMatch
@@ -64,17 +65,13 @@ final class ViewportUITests: BrowserUITests {
         let recall = app.buttons["Show toolbars"].firstMatch
         XCTAssertTrue(recall.appears(), "The address and toolbar must tuck away from a web form")
         XCTAssertFalse(recall.frame.intersects(field.frame), "The edge tab covers the field")
-        if hidden {
-            app.typeText("\n")
-            waitForKeyboardDismissal(resting: field)
-            XCTAssertTrue(recall.exists)
-        } else {
-            recall.tap()
-            waitForKeyboardDismissal(resting: field)
-            let more = app.buttons["More Toolbar Buttons"].firstMatch
-            XCTAssertTrue(more.appears() && more.isHittable, "The edge tab must restore saved More actions")
-            XCTAssertTrue(app.buttons["Share"].firstMatch.isHittable)
-        }
+        if hidden { app.typeText("\n") } else { recall.tap() }
+        waitForKeyboardDismissal(resting: field)
+        XCTAssertTrue(tabs.appears(), "Keyboard dismissal must bring back the auto-hidden toolbar")
+        XCTAssertTrue(recall.disappears())
+        let more = app.buttons["More Toolbar Buttons"].firstMatch
+        XCTAssertTrue(more.appears() && more.isHittable, "Restoring the toolbar must restore saved More actions")
+        XCTAssertTrue(app.buttons["Share"].firstMatch.isHittable)
         XCTAssertTrue(settles { height.label == viewport }, "Viewport stayed at \(height.label), expected \(viewport)")
     }
 
