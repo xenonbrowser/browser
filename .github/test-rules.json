@@ -16,6 +16,12 @@
       "patterns": ["let (\\w+) = app\\.buttons\\[\"Sheet Grabber\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\("],
       "message": "test-audit ready: wait for the sheet grabber to rest before tapping it, then check that it moved up. The accessibility value can lag the sheet."
     },
+    "ready-keyboard-after-field": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = app\\.(?:textFields|searchFields|textViews)\\[[^\\n]*\\n(?:(?!\\n    \\})[\\s\\S])*?\\b\\1\\.disappears\\([^\\n]*\\n(?:(?!    \\}\\n|[^\\n]*waitForKeyboardDismissal\\()[^\\n]*\\n)*?[^\\n]*?\\b\\w+\\.tap\\("],
+      "message": "test-audit ready: a text field leaves before its keyboard, and on iPad the form sheet stays raised until the keyboard has gone. Call waitForKeyboardDismissal(resting:) with the control you tap next."
+    },
     "snapshot-elements-bound-by-index": {
       "paths": ["UITests"],
       "patterns": ["\\ballElementsBoundByIndex\\s*\\.\\s*(?:flatMap|compactMap|map|contains|filter|reduce)\\b"],
@@ -152,7 +158,7 @@
     "ready-filter-chip-rest": {
       "paths": ["UITests"],
       "multiline": true,
-      "patterns": ["let (\\w+) = app\\.buttons\\[\"Remove filter[^\"\\n]*\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\(\\)"],
+      "patterns": ["let (\\w+) = app\\.buttons\\[\"Remove filter[^\"\\n]*\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\(|\\bresting: \\1\\))[\\s\\S])*?\\b\\1\\.tap\\(\\)"],
       "message": "test-audit ready: wait for the keyboard to leave and the filter chip to rest before tapping it."
     },
     "ready-address-cancel": {
