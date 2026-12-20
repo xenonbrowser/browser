@@ -21,7 +21,9 @@ final class AddressUITests: BrowserUITests {
 
         address.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.38)).tap()
         address.typeText("z")
-        XCTAssertTrue(settles { (address.value as? String)?.contains("z") == true })
+        guard settles({ (address.value as? String)?.contains("z") == true }) else {
+            return XCTFail("The address did not show the inserted character")
+        }
         let edited = try XCTUnwrap(address.value as? String)
         let insertion = try XCTUnwrap(edited.firstIndex(of: "z"))
         XCTAssertTrue(edited[..<insertion].contains("chapter"))
