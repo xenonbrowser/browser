@@ -204,13 +204,15 @@ final class ViewportUITests: BrowserUITests {
         chooseMenuItem("Move Aside")
         // The page does not scroll, and every target takes a tap once the controls stand aside.
         XCTAssertTrue(settles { !pill.frame.matches(tabs) }, "The buttons stayed at \(tabs)")
-        // The controls share one spring: read them once they hold still between two looks.
-        var aside = controlFrames()
+        // The controls share one spring: read them once they hold still between two looks a quarter second apart. The
+        // first look only records them, because settles looks again at once.
+        var last: [CGRect]?
         XCTAssertTrue(settles {
             let now = controlFrames()
-            defer { aside = now }
-            return now == aside
+            defer { last = now }
+            return now == last
         }, "The controls kept moving aside")
+        let aside = last ?? []
         let moved = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         moved.name = "Controls moved aside"
         moved.lifetime = .keepAlways
