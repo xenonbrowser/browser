@@ -136,8 +136,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     /// Live scene delegates that connected in this launch and have not disconnected.
     static let activeScenes = NSHashTable<BrowserScene>.weakObjects()
     @Published private(set) var browser: BrowserStore?
-    // Only palette artwork crosses a switch, never a snapshot of the departing account.
-    @Published var switchBackdrop: XenonTheme?
+    private var previousAppearance: UIView?
     private(set) var sessionID: String?
     private(set) var didDisconnect = false
 
@@ -164,9 +163,34 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         Self.disconnected.removeValue(forKey: session.persistentIdentifier)
     }
 
+    /// A single rendered view keeps glass controls, presented sheets and the page in sync.
+    /// Never wait for a redraw or block touches while the live window takes over.
+    func blendAppearance() {
+        endBlend()
+        guard !UIAccessibility.isReduceMotionEnabled, !lockVisible, shield == nil,
+              windowScene?.activationState == .foregroundActive, let window = windowScene?.keyWindow,
+              let previous = window.snapshotView(afterScreenUpdates: false) else { return }
+        previous.isUserInteractionEnabled = false
+        previous.accessibilityElementsHidden = true
+        window.addSubview(previous)
+        previousAppearance = previous
+        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            previous.alpha = 0
+        } completion: { [weak self] _ in
+            if self?.previousAppearance === previous { self?.endBlend() }
+        }
+    }
+
+    func endBlend() {
+        guard let previousAppearance else { return }
+        previousAppearance.removeFromSuperview()
+        self.previousAppearance = nil
+    }
+
     private var shield: UIView?
     var lockVisible = false {
         didSet {
+            if lockVisible { endBlend() }
             if lockVisible && windowScene?.activationState == .foregroundActive { removeShield() }
         }
     }
@@ -177,6 +201,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
+        endBlend()
         guard let browser, BrowserApplication.profiles.identity(browser.profile.id).locked,
               let window = windowScene?.keyWindow ?? windowScene?.windows.first, shield == nil else { return }
         let cover = UIView(frame: window.bounds)
@@ -199,7 +224,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         }
     }
 
-    func select(_ id: UUID?, opening url: URL? = nil, backdrop: XenonTheme? = nil) async {
+    func select(_ id: UUID?, opening url: URL? = nil) async {
         guard let sessionID, let before = browser,
               let next = await BrowserApplication.profiles.select(id, in: sessionID),
               self.sessionID == sessionID, browser === before else { return }
@@ -207,8 +232,17 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         next.haptics.play(.tap)
         next.uncoverProfile()
         if let url { next.pendingEntry = url }
-        switchBackdrop = next.selectedTab?.url == nil && next.selectedTab?.isPrivate == false &&
-            next.splitTab == nil && url == nil ? backdrop : nil
+        // Keep the blend on the scene so replacing the profile view cannot tear it down.
+        // Never carry a private pane or a protected profile across the switch.
+        let profiles = BrowserApplication.profiles
+        if before !== next, url == nil, !profiles.identity(before.profile.id).locked,
+           !profiles.identity(next.profile.id).locked,
+           before.selectedTab?.isPrivate == false, before.splitTab?.isPrivate != true,
+           next.selectedTab?.isPrivate == false, next.splitTab?.isPrivate != true {
+            blendAppearance()
+        } else {
+            endBlend()
+        }
         browser = next
     }
 
@@ -231,6 +265,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        endBlend()
         if let sessionID { BrowserApplication.profiles.background(sessionID) }
         didDisconnect = true
         sessionID = nil
@@ -246,7 +281,6 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
 
 private struct BrowserSceneRoot: View {
     @EnvironmentObject private var scene: BrowserScene
-    @Environment(\.browserAnimation) private var motion
 
     @ObservedObject private var profiles = BrowserApplication.profiles
 
@@ -268,23 +302,8 @@ private struct BrowserSceneRoot: View {
                     }
                     .onDisappear { scene.lockVisible = false }
                 } else {
-                    ProfileScene(browser: browser, windowScene: scene.windowScene)
-                        .overlay {
-                            if let backdrop = scene.switchBackdrop, motion != nil {
-                                backdrop.startCanvas(sparse: true)
-                                    .overlay(alignment: .top) { backdrop.horizon().frame(height: 212) }
-                                    .ignoresSafeArea()
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
-                                    .transition(.opacity)
-                            }
-                        }
-                        .onAppear {
-                            browser.uncoverProfile()
-                            if scene.switchBackdrop != nil {
-                                withAnimation(motion) { scene.switchBackdrop = nil }
-                            }
-                        }
+                    ProfileScene(browser: browser, scene: scene)
+                        .onAppear { browser.uncoverProfile() }
                         .defaultAppStorage(browser.profile.defaults)
                         .environment(\.profileIcons, browser.profile.siteIcons)
                         .environment(\.addressProfile, profiles.showsIcon ? profiles.identity(browser.profile.id) : nil)
@@ -318,7 +337,8 @@ private struct ProfileScene: View {
     // Keep each subtree bound to the same store as its identity so it can
     // never reparent the incoming tab’s live web view into a departing host.
     let browser: BrowserStore
-    weak var windowScene: UIWindowScene?
+    let scene: BrowserScene
+    private var windowScene: UIWindowScene? { scene.windowScene }
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserAnimation) private var motion
     @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
@@ -331,7 +351,6 @@ private struct ProfileScene: View {
     @AppStorage(Snowfall.Amount.movementKey) private var movement = true
     @State private var snow = SnowMotion()
     @State private var date = XenonTheme.Collection.appearanceDate
-    @State private var previousAppearance: UIView?
     @State private var themePreview: XenonTheme.Collection?
 
     var body: some View {
@@ -363,39 +382,18 @@ private struct ProfileScene: View {
                 }
             }
             .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: regular, selection: privateTheme))
-            .onChange(of: [regular, privateTheme, background]) { blendAppearance() }
+            .onChange(of: [regular, privateTheme, background]) {
+                if scene.browser === browser, motion != nil { scene.blendAppearance() }
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 date = XenonTheme.Collection.appearanceDate
             }
             .onChange(of: phase, initial: true) {
-                if phase == .active { date = XenonTheme.Collection.appearanceDate } else { endBlend() }
+                if phase == .active { date = XenonTheme.Collection.appearanceDate } else { scene.endBlend() }
             }
             .onReceive(browser.$selectedTabID.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
-                .dropFirst()) { _ in endBlend() }
-            .onDisappear { endBlend() }
-    }
-
-    /// A single rendered view keeps glass controls, presented sheets and the page in sync.
-    /// Never wait for a redraw or block touches while the live window takes over.
-    private func blendAppearance() {
-        guard phase == .active, motion != nil, let window = windowScene?.keyWindow,
-              let previous = window.snapshotView(afterScreenUpdates: false) else { return }
-        endBlend()
-        previous.isUserInteractionEnabled = false
-        previous.accessibilityElementsHidden = true
-        window.addSubview(previous)
-        previousAppearance = previous
-        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
-            previous.alpha = 0
-        } completion: { _ in
-            if previousAppearance === previous { endBlend() }
-        }
-    }
-
-    private func endBlend() {
-        guard let previousAppearance else { return }
-        previousAppearance.removeFromSuperview()
-        self.previousAppearance = nil
+                .dropFirst()) { _ in if scene.browser === browser { scene.endBlend() } }
+            .onDisappear { if scene.browser === browser { scene.endBlend() } }
     }
 }
 

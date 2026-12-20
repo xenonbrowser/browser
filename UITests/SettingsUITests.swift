@@ -102,10 +102,21 @@ final class SettingsUITests: BrowserUITests {
         let choice = app.buttons["T3 Code"].firstMatch
         XCTAssertTrue(choice.appears())
         choice.tap()
-        XCTAssertTrue(settles { row.exists && row.value as? String == "T3 Code" })
+        let gallery = app.navigationBars["Browser Theme"]
+        guard settles({ gallery.exists && choice.exists && choice.isSelected }) else {
+            return XCTFail("Choosing a theme must keep Browser Theme open for another selection")
+        }
         XCTAssertTrue(settles { sky().map { $0 < original - 35 } == true },
                       "Choosing a theme must repaint the active browser before Save")
         captureHighlight("Live theme in active profile")
+        let standard = app.buttons["Default"].firstMatch
+        standard.tap()
+        XCTAssertTrue(settles { standard.isSelected && sky().map { abs($0 - original) < 15 } == true })
+        choice.tap()
+        XCTAssertTrue(settles { choice.isSelected && sky().map { $0 < original - 35 } == true })
+        gallery.buttons.firstMatch.tap()
+        XCTAssertTrue(row.appears())
+        XCTAssertEqual(row.value as? String, "T3 Code")
         let cancel = app.buttons["Cancel"].firstMatch
         cancel.waitForRest()
         cancel.tap()
@@ -131,7 +142,9 @@ final class SettingsUITests: BrowserUITests {
             let choice = app.buttons[name].firstMatch
             XCTAssertTrue(choice.appears())
             choice.tap()
-            XCTAssertTrue(settles { theme.value as? String == name })
+            XCTAssertTrue(settles { choice.exists && choice.isSelected })
+            app.navigationBars["Browser Theme"].buttons.firstMatch.tap()
+            XCTAssertTrue(settles { theme.exists && theme.value as? String == name })
         }
         choose("T3 Code")
         captureHighlight("New profile theme")

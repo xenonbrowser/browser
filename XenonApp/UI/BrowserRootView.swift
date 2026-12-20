@@ -24,8 +24,6 @@ struct BrowserRootView: View {
     @State private var openedDownload: URL?
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
-    @AppStorage(StartSection.glowKey) private var startArtwork = true
-    @AppStorage(XenonTheme.Collection.groundKey) private var startBackground: XenonTheme.Collection?
     @State private var settingsFromPrivate = false
     @State private var settingsTabID: UUID?
     @State private var settingsPage: SettingsPage?
@@ -147,10 +145,7 @@ struct BrowserRootView: View {
         case .profile(let id):
             Task {
                 guard scenePhase == .active, !scene.didDisconnect, scene.browser === browser else { return }
-                let start = browser.selectedTab
-                let canBlend = motion != nil && startArtwork && start?.url == nil && start?.isPrivate == false &&
-                    browser.splitTab == nil && !showsTabOverview
-                await scene.select(id, backdrop: canBlend ? regularTheme.background(startBackground) : nil)
+                await scene.select(id)
             }
         case .releaseNotes:
             browser.showReleaseNotes()

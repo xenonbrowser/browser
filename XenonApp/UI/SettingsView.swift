@@ -1572,7 +1572,6 @@ struct ThemeSettings: View {
     var matching: XenonTheme?
     var privateBrowsing = false
     var pickingForProfile = false
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.browserTheme) private var theme
     @Environment(\.dynamicTypeSize) private var textSize
     private let store = SupportStore.shared
@@ -1714,7 +1713,6 @@ struct ThemeSettings: View {
                                  locked: locked, tipTier: tier, choose: {
                     guard store.offers(item), !privateBrowsing || store.active else { return }
                     selection = item
-                    if pickingForProfile { dismiss() }
                 }) {
                     (privateBrowsing ? item.privateVariant : item.palette).preview(markSize: 48).frame(height: 91)
                 }
