@@ -602,7 +602,9 @@ final class BrowserStore: ObservableObject {
 
     private func suspendWorkspace() {
         noteBackgrounding()
-        privacyUpdateTask?.cancel()
+        // A switch can resume this same worker before rule lookup returns.
+        // Only permanent retirement can cancel its pending update.
+        if discarded { privacyUpdateTask?.cancel() }
         appScan?.cancel()
         deferHighlights()
         for tab in tabs {
@@ -2549,7 +2551,7 @@ final class BrowserStore: ObservableObject {
     private func schedulePrivacyUpdate(reload tabToReload: BrowserTab? = nil) {
         if let tabToReload, tabToReload.loadedWebView != nil { pendingSettingsReloads[tabToReload.id] = .privacy }
         privacyUpdateNeeded = true
-        guard profile.filtersReady, privacyUpdateTask == nil else { return }
+        guard !retired, profile.filtersReady, privacyUpdateTask == nil else { return }
         privacyUpdateTask = Task { [weak self] in
             await self?.applyPendingPrivacyUpdates()
         }
@@ -2557,7 +2559,7 @@ final class BrowserStore: ObservableObject {
 
     private func applyPendingPrivacyUpdates() async {
         defer { privacyUpdateTask = nil }
-        while privacyUpdateNeeded, !Task.isCancelled {
+        while privacyUpdateNeeded, !retired, !Task.isCancelled {
             privacyUpdateNeeded = false
             let settings = preferences.privacy
             let exceptions = Array(shieldExceptions)
@@ -2573,7 +2575,7 @@ final class BrowserStore: ObservableObject {
             } catch {
                 if !Task.isCancelled { privacyError = error.localizedDescription }
             }
-            guard !Task.isCancelled else { return }
+            guard !retired, !Task.isCancelled else { return }
             guard !privacyUpdateNeeded else { continue }
             rulesReady = true
             applyPrivacyToTabs()
@@ -2603,6 +2605,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private func applyPrivacyToTabs() {
+        guard !retired else { return }
         for tab in tabs { configure(tab) }
     }
 

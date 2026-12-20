@@ -449,8 +449,16 @@ final class BrowserPrivacyTests: XCTestCase {
         try edition("1", rule: "/ad.png$image").write(to: ads)
         var compiled = false
         var tab: BrowserTab?
+        var switchDuringLookup: (() -> Void)?
         let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
                                   bundled: ["easylist": ads], store: fixture.ruleStore,
+                                  lookup: { store, id in
+            if id.contains(".shields."), let switchProfiles = switchDuringLookup {
+                switchDuringLookup = nil
+                switchProfiles()
+            }
+            return try await store.contentRuleList(forIdentifier: id)
+        },
                                   compiler: { store, id, json in
             if id.contains(".filters.") {
                 XCTAssertTrue(tab?.readyToLoad == true,
@@ -473,9 +481,19 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(opened.loadedWebView?.accessibilityIdentifier, "Page.ready",
                        "BrowserTab must sync Page.ready onto the web view without waiting for SwiftUI updateUIView")
 
+        // Switch back before the original built-in lookup can release its task.
+        let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
+        let other = profiles.create()
+        switchDuringLookup = {
+            XCTAssertNotNil(profiles.assign(other, to: "single"))
+            XCTAssertTrue(profiles.assign(nil, to: "single") === browser)
+            browser.returnToForeground()
+        }
         await browser.prepareContentRules()
+        await profiles.remove(other)
+        XCTAssertNil(switchDuringLookup)
         XCTAssertTrue(compiled)
-        XCTAssertTrue(opened.readyToLoad)
+        XCTAssertTrue(opened.readyToLoad, "Switching back during lookup must release the page waiting for rules")
         let sent = local.nextResponse(for: "/")
         browser.navigate(try local.url("/").absoluteString, in: opened)
         await fulfillment(of: [sent], timeout: 5)
