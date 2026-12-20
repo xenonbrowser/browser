@@ -280,6 +280,16 @@ class BrowserUITests: XCTestCase {
         return page
     }
 
+    /// Launches onto the scrollable fixture as a regular tab the saved session restores, and returns its web view.
+    /// Opening a tab through the page menu and typing its address cost 13 to 16 s of a hosted iPad's 30 s budget
+    /// (XEN-400). Use `openReadingFixture` when the page must be private.
+    func launchOntoReadingFixture(path: String = "") throws -> XCUIElement {
+        launchOntoRestoredPage(try readingFixture().appendingPathComponent(path), title: "Reading fixture")
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["Long article"].appears(), "The article did not draw")
+        return page
+    }
+
     /// A suite that opens private tabs to set up its checks places the toolbar's New Private Tab at launch, and this
     /// taps it: the page menu and its Tab Actions submenu cost 5 to 8 s of each hosted iPad test (XEN-335). Both run
     /// the same action on the same pane.
