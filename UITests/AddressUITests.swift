@@ -23,8 +23,12 @@ final class AddressUITests: BrowserUITests {
         let dismiss = app.buttons.matching(identifier: "Dismiss pop-up")
         XCTAssertEqual(dismiss.count, 1)
         dismiss.firstMatch.tap()
-        XCTAssertTrue(dismiss.firstMatch.waitForNonExistence(timeout: uiTimeout))
-        app.buttons["Connection is not secure"].firstMatch.tap()
+        XCTAssertTrue(dismiss.firstMatch.disappears())
+        // The notice's controls leave the tree as its exit starts. Tap the lock once the retracting notice has
+        // stopped moving it.
+        let connection = app.buttons["Connection is not secure"].firstMatch
+        connection.waitForRest()
+        connection.tap()
         XCTAssertTrue(app.navigationBars["Connection"].appears())
         let blocked = app.buttons["Blocked Pop-ups"].firstMatch
         XCTAssertTrue(blocked.appears())
@@ -65,7 +69,7 @@ final class AddressUITests: BrowserUITests {
         chooseMenuItem("Website Settings")
         XCTAssertTrue(app.navigationBars["Website Settings"].appears())
         app.buttons["Close"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Website Settings"].waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.navigationBars["Website Settings"].disappears())
 
         openPageMenu()
         chooseMenuItem("More Page Tools", status)
@@ -87,13 +91,10 @@ final class AddressUITests: BrowserUITests {
 
     func testPrivateAddressSuggestionsOmitRegularVisits() throws {
         let title = "Regular suggestion fixture"
-        let url = try readingFixture(title: title)
-        openTab(named: "New Tab")
-        openAddress(url.absoluteString)
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
-        openPageMenu()
-        chooseMenuItem("Tab Actions")
-        app.buttons["Close Tab"].tap()
+        // A regular tab's visit, as History keeps it. Opening the page first cost 20 s on hosted iPads (XEN-333).
+        seedLibrary("-browser.history.v1", Data("""
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"\(title)","url":"http://127.0.0.1:8080/","lastVisitedAt":720014400,"visitCount":1}]
+        """.utf8))
         openTab(named: "New Tab")
         app.textFields.firstMatch.typeText(title)
         let visit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@",
@@ -182,7 +183,7 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(saved.appears())
         // Back and Forward.
         app.typeKey("[", modifierFlags: .command)
-        XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.disappears())
         app.typeKey("]", modifierFlags: .command)
         XCTAssertTrue(saved.appears())
         // Reload asks the page again.
@@ -194,13 +195,9 @@ final class AddressUITests: BrowserUITests {
         // Command-L puts the address in front, and letters typed there stay letters.
         let address = app.textFields.firstMatch
         app.typeKey("l", modifierFlags: .command)
-        let focused = NSPredicate { _, _ in address.value(forKey: "hasKeyboardFocus") as? Bool == true }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: nil)], timeout: uiTimeout),
-                       .completed)
+        XCTAssertTrue(settles { address.value(forKey: "hasKeyboardFocus") as? Bool == true })
         app.typeText("frt")
-        let typed = NSPredicate { _, _ in (address.value as? String)?.hasSuffix("frt") == true }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: typed, object: nil)], timeout: uiTimeout),
-                       .completed)
+        XCTAssertTrue(settles { (address.value as? String)?.hasSuffix("frt") == true })
         XCTAssertTrue(saved.exists, "Typing in the address leaves the page where it is")
     }
 
@@ -217,12 +214,12 @@ final class AddressUITests: BrowserUITests {
         let count = try XCTUnwrap(tabs.value as? String)
         XCTAssertGreaterThan(Int(count) ?? 0, 1)
         app.typeKey("]", modifierFlags: [.command, .shift])
-        XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.disappears())
         app.typeKey("[", modifierFlags: [.command, .shift])
         XCTAssertTrue(saved.appears())
         openPageMenu()
         chooseMenuItem("Tab Actions", "Close Tab")
-        XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.disappears())
         awaitFixtureResponse(for: "/saved", createsPage: true) { app.typeKey("t", modifierFlags: [.command, .shift]) }
         XCTAssertTrue(saved.appears())
         XCTAssertEqual(tabs.value as? String, count)

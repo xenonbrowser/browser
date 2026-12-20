@@ -277,7 +277,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let preview = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "http://127.0.0.1")).firstMatch
         XCTAssertTrue(preview.appears())
         share.flipSwitch()
-        XCTAssertTrue(preview.waitForNonExistence(timeout: controlTimeout))
+        XCTAssertTrue(preview.disappears(within: controlTimeout))
     }
 
     func testASitesBottomTabBarStandsAboveTheAddressAndTakesTaps() throws {

@@ -12,7 +12,7 @@ final class LibraryUITests: BrowserUITests {
         // With no tab to reuse, the choice also creates the web view and its content process.
         awaitFixtureResponse(for: "/saved", createsPage: true) { row.tap() }
         XCTAssertTrue(app.webViews.staticTexts["Saved destination"].appears())
-        XCTAssertTrue(app.buttons["Tab options"].waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Tab options"].disappears())
         XCTAssertTrue(app.buttons["Tabs"].firstMatch.isHittable)
     }
 
@@ -61,7 +61,7 @@ final class LibraryUITests: BrowserUITests {
         XCTAssertLessThan(app.frame.maxY - bottom, close.frame.height * 1.5,
                           "Keep the library actions at the bottom of the rail")
         close.tap()
-        XCTAssertTrue(filter.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(filter.disappears())
     }
 
     @MainActor func testLibraryFilterClosesWithoutDiscardingTheQuery() throws {
@@ -89,13 +89,13 @@ final class LibraryUITests: BrowserUITests {
         XCTAssertLessThanOrEqual(field.frame.maxY, bottom)
         let dismiss = app.buttons["Close filter"]
         dismiss.tap()
-        XCTAssertTrue(field.waitForNonExistence(timeout: controlTimeout), "The X should dismiss an empty filter")
+        XCTAssertTrue(field.disappears(within: controlTimeout), "The X should dismiss an empty filter")
 
         filter.tap()
         XCTAssertTrue(keyboard.appears())
         app.typeText("Atlas")
         dismiss.tap()
-        XCTAssertTrue(field.waitForNonExistence(timeout: controlTimeout))
+        XCTAssertTrue(field.disappears(within: controlTimeout))
         let remove = app.buttons["Remove filter Atlas"]
         XCTAssertTrue(remove.isHittable)
         XCTAssertTrue(app.buttons["Atlas, a.test"].exists)
@@ -110,7 +110,7 @@ final class LibraryUITests: BrowserUITests {
         waitForKeyboardDismissal()
         replacement.waitForRest()
         replacement.tap()
-        XCTAssertTrue(replacement.waitForNonExistence(timeout: controlTimeout), "Removing the filter must clear the query")
+        XCTAssertTrue(replacement.disappears(within: controlTimeout), "Removing the filter must clear the query")
         let atlas = app.buttons["Atlas, a.test"]
         let birch = app.buttons["Birch, b.test"]
         XCTAssertTrue(atlas.appears(within: controlTimeout) && birch.appears(within: controlTimeout),
@@ -132,7 +132,7 @@ final class LibraryUITests: BrowserUITests {
         XCTAssertTrue(clear.appears(), "Offer a date range before clearing history")
         clear.tap()
         app.buttons["Confirm Clear"].tap()
-        XCTAssertTrue(latest.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(latest.disappears())
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Earlier,'")).firstMatch.exists)
     }
 
