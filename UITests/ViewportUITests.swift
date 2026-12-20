@@ -29,11 +29,14 @@ final class ViewportUITests: BrowserUITests {
         picker.tap()
         XCTAssertTrue(app.buttons["Default (100%)"].appears())
         app.buttons["125%"].tap()
+        let increase = app.buttons["Increase page zoom"]
+        XCTAssertTrue(increase.appears())
+        increase.tap()
         app.buttons["Close"].firstMatch.tap()
-        assertVHMatchesWindow(in: page, zoom: 125)
+        assertVHMatchesWindow(in: page, zoom: 130)
         openPageMenu()
         app.buttons["Page Zoom"].tap()
-        XCTAssertTrue(app.buttons["125%"].isSelected, "The menu must mark the 125% active on the page")
+        XCTAssertTrue(app.buttons["130%"].isSelected, "The menu must mark the 130% active on the page")
     }
 
     func testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck() throws {
