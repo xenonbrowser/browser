@@ -119,7 +119,8 @@ struct BrowserNotices: View {
             }
             .noticeLifetime(.downloadComplete, id: completed, dismiss: dismiss)
         } else if let item = downloads.transfers.last {
-            NoticePill(symbol: "arrow.down", badgeAction: ("Show Downloads", { showSheet(.downloads, tab) })) {
+            NoticePill(symbol: "arrow.down", badgeAction: ("Show Downloads", { showSheet(.downloads, tab) }),
+                       vanishes: item.finishing) {
                 TransferRow(downloads: downloads, item: item)
             }
             .noticeLifetime(item.failure == nil ? .downloading : .downloadFailed, id: item.id)
@@ -225,6 +226,8 @@ private struct NoticePill<Content: View>: View {
     var trigger: UUID?
     var badgeAction: (title: String, perform: () -> Void)?
     var dismiss: (() -> Void)?
+    /// A pill the next notice replaces leaves at once, so the two never stack while one slides under the address.
+    var vanishes = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -275,6 +278,7 @@ private struct NoticePill<Content: View>: View {
     }
 
     private var removal: AnyTransition {
+        if vanishes { return .identity }
         guard drag != .zero else { return .notice(from: edge) }
         let exit: Edge = drag.height > 0 ? .bottom : drag.width < 0 ? .leading : .trailing
         return .move(edge: exit).combined(with: .opacity)
