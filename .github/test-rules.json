@@ -108,6 +108,11 @@
       "patterns": ["publisher\\(for: \\\\\\.underPageBackgroundColor\\)\\.sink\\b(?:(?!\\n    \\})[\\s\\S])*?\\.fulfill\\(\\)"],
       "message": "test-audit clock: wait for a band report the step itself causes (reportBand, or options: [.new]). A wait that takes the colour already showing returns before the page reports and reads the band early."
     },
+    "clock-band-baseline-from-host": {
+      "paths": ["Core/Tests"],
+      "patterns": ["\\blet \\w+ = \\w+\\.backgroundColor\\s*$"],
+      "message": "test-audit clock: compare the band with the colour the page reports (wait for it with reportBand), never with the colour the host shows when the check starts. The page's report can land after that, and the band catching up reads as a flash."
+    },
     "heavy-first-responder-before-load": {
       "paths": ["Core/Tests"],
       "multiline": true,
