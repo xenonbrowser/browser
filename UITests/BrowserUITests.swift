@@ -119,6 +119,8 @@ class BrowserUITests: XCTestCase {
         "-xenon.toolbars.hide": "When scrolling down", "-xenon.toolbars.hide.open": "When scrolling down",
         "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",
         "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",
+        // Every contextual button shows. The test that edits the choice opts out and leaves its edit behind.
+        "-xenon.toolbars.hiddenContextualButtons": "",
         "-xenon.address.fillIn": "YES",
         "-xenon.filters.checked": String(Date.distantFuture.timeIntervalSince1970),
         // The test bundle shares the app's marketing version. Ordinary launches have
@@ -198,12 +200,16 @@ class BrowserUITests: XCTestCase {
         running = application
     }
 
-    /// Keep the same proxy so elements queried before the restart still refer to this application.
     func relaunchUsingSavedValue(for key: String, overriding overrides: [String: String] = [:]) throws {
-        let application = try XCTUnwrap(running)
-        application.terminate()
         _ = try XCTUnwrap(arguments.removeValue(forKey: key))
         arguments.merge(overrides) { _, value in value }
+        try relaunch()
+    }
+
+    /// Keep the same proxy so elements queried before the restart still refer to this application.
+    func relaunch() throws {
+        let application = try XCTUnwrap(running)
+        application.terminate()
         launch(application)
     }
 
