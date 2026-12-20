@@ -40,16 +40,15 @@ extension XCUIElement {
     }
 
     /// XCTest can report the app idle while a control still slides after a keyboard or overlay leaves, then tap
-    /// where it was. Read only the frame on each poll, so a loaded runner still fits two reads inside the ceiling.
+    /// where it was. Read only the frame, a quarter second apart: XCTest's predicate wait read it again only after a
+    /// whole second, which every press on the toolbar handle paid before the editor opened.
     func waitForRest(file: StaticString = #filePath, line: UInt = #line) {
         var previous = CGRect.null
-        let resting = NSPredicate { _, _ in
+        XCTAssertTrue(settles {
             let frame = self.frame
             defer { previous = frame }
             return frame == previous
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: resting, object: nil)],
-                                      timeout: uiTimeout), .completed, "\(self) kept moving", file: file, line: line)
+        }, "\(self) kept moving", file: file, line: line)
     }
 
     /// Turns a paging scroll view to its next page by dragging across this element's row.
