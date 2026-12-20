@@ -174,11 +174,13 @@ class BrowserUITests: XCTestCase {
         configure([key: "<" + data.map { String(format: "%02x", $0) }.joined() + ">"])
     }
 
-    /// Launches onto `url` as the tab a saved session left in front, and waits for its response. Configure the rest
-    /// of the scenario first.
-    func launchOntoRestoredPage(_ url: URL, title: String) {
+    /// Launches onto `url` as the tab a saved session left in front, and waits for its response. Pass `afterBlankTab`
+    /// to restore an empty tab before it, so a tab journey starts with two tabs instead of making one through the
+    /// page menu and the address. Configure the rest of the scenario first.
+    func launchOntoRestoredPage(_ url: URL, title: String, afterBlankTab: Bool = false) {
+        let blank = afterBlankTab ? #"{"title":"New Tab"},"# : ""
         seedLibrary("-browser.session.v1", Data("""
-            [{"title":"\(title)","url":"\(url.absoluteString)","selected":true}]
+            [\(blank){"title":"\(title)","url":"\(url.absoluteString)","selected":true}]
             """.utf8))
         awaitFixtureResponse(for: url.path.isEmpty ? "/" : url.path, relaunches: true) { _ = app }
     }
