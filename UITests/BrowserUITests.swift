@@ -414,7 +414,8 @@ class BrowserUITests: XCTestCase {
                 guard !hittable, menu.exists else { break }
                 let visible = menu.frame.intersection(app.frame)
                 let row = item.frame
-                guard !visible.isEmpty, !row.isEmpty, row.midY >= visible.maxY else { break }
+                // On a landscape phone the menu can clip a row whose midpoint is still on screen.
+                guard !visible.isEmpty, !row.isEmpty, row.maxY > visible.maxY else { break }
                 menu.swipeUp(velocity: .slow)
                 hittable = item.isHittable
             }

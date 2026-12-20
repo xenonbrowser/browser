@@ -29,12 +29,16 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }()
 
     func play(_ tab: BrowserTab) async {
+        guard !Task.isCancelled, tab.isDisplayedInWindow(), !tab.isPrivateLocked() else { return }
         stop()
         let token = request
         let url = tab.url
+        let document = tab.documents
         var stillCurrent: Bool {
-            request == token && tab.url == url && tab.isDisplayedInWindow() && !tab.isPrivateLocked()
+            !Task.isCancelled && request == token && tab.documents == document && tab.url == url
+                && tab.isDisplayedInWindow() && !tab.isPrivateLocked()
         }
+        tab.readerUnavailable = false
         let preference = tab.readingVoice
         let articleVoice = await AVSpeechSynthesisVoice.articleVoice(preference: preference)
         guard stillCurrent else { return }
