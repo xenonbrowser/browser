@@ -285,10 +285,11 @@ extension BrowserSessionTests {
         let pin = tab.$pinsItsTop.first(where: { $0 }).sink { _ in pinned.fulfill() }
         defer { pin.cancel() }
         let scroll = view.scrollView
-        _ = try await view.callAsyncJavaScript("""
-            scrollTo(0, 200);
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            """, contentWorld: .page)
+        // The band is blue before the pull, so any other colour it shows after is a flash.
+        let navy = UIColor(red: 0, green: 0, blue: 128 / 255, alpha: 1)
+        try await reportBand(of: tab, at: "the pinned bar", matching: { $0 == navy }) {
+            _ = try await view.evaluateJavaScript("scrollTo(0, 200)")
+        }
         tab.notePinnedTop()
         await fulfillment(of: [pinned], timeout: 15)
         let y = try await view.evaluateJavaScript("document.querySelector('nav').getBoundingClientRect().top")
@@ -313,9 +314,9 @@ extension BrowserSessionTests {
         // The exposed edge can be white at an intermediate viewport height.
         // It must not replace the blue band when the final height arrives.
         let host = try XCTUnwrap(view.superview as? BrowserWebView.PageHost)
-        let backdrop = host.backgroundColor
-        var changed = false
-        let paint = host.publisher(for: \.backgroundColor).sink { if $0 != backdrop { changed = true } }
+        let coordinator = try XCTUnwrap(scroll.delegate as? BrowserWebView.Coordinator)
+        var paints: [UIColor?] = []
+        let paint = host.publisher(for: \.backgroundColor, options: [.new]).sink { paints.append($0) }
         defer { paint.cancel() }
         _ = try await view.evaluateJavaScript("""
             const heightBefore = visualViewport.height;
@@ -340,7 +341,14 @@ extension BrowserSessionTests {
                 return intermediate && getComputedStyle(nav).backgroundColor === 'rgb(0, 0, 128)';
                 """, contentWorld: .page)
             XCTAssertEqual(settled as? Bool, true)
-            XCTAssertFalse(changed, "The status band flashed an intermediate colour at the end of the slide")
+            // The slide keeps its backdrop until the page reports its settled edge, then hands the band over.
+            let handedOver = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                MainActor.assumeIsolated { coordinator.slidingTo == nil }
+            }, object: nil)
+            await fulfillment(of: [handedOver], timeout: 15)
+            XCTAssertEqual(host.backgroundColor, navy, "The status band ended the slide off the pinned bar's blue")
+            XCTAssertTrue(paints.allSatisfy { $0 == navy },
+                          "The status band flashed an intermediate colour at the end of the slide: \(paints)")
         } else {
             XCTAssertEqual(view.frame.minY, 82, accuracy: 1)
         }
