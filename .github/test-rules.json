@@ -173,6 +173,18 @@
       "patterns": ["relaunchUsingSavedValue\\((?:(?!\\n    \\})[\\s\\S])*?relaunchUsingSavedValue\\("],
       "message": "test-audit heavy: each XCTest launch adds about 10 s on a hosted iPad, on top of the 30 s budget for the test's own stages. Prove one lifecycle transition per test and seed any other restored state at launch."
     },
+    "heavy-rest-wait-per-second": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["defer \\{ previous = frame \\}(?:(?!\\n    \\})[\\s\\S])*?XCTNSPredicateExpectation"],
+      "message": "test-audit heavy: compare a control's frame a quarter second apart through settles. XCTest's predicate wait rereads it only after a whole second, which every press after a rest wait pays."
+    },
+    "ready-swipe-before-rest": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = [^\\n]+\\n(?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?if [^\\n{]*!\\1\\.isHittable[^\\n{]*\\{\\s*\\w+\\.swipe(?:Up|Down|Left|Right)\\("],
+      "message": "test-audit ready: wait for the control to rest before deciding from its hittability to swipe. During the slide that brought it in it reads as clipped, and a swipe on a container that fits drags what it lands on."
+    },
     "heavy-relaunch-built-session": {
       "paths": ["UITests"],
       "patterns": ["relaunchUsingSavedValue\\(for:\\s*\"-browser\\.session\\.v1\""],

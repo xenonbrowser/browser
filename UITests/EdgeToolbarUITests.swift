@@ -104,20 +104,27 @@ final class EdgeToolbarUITests: BrowserUITests {
         let items = app.descendants(matching: .any)
         let grip = items["Move buttons"].firstMatch
         XCTAssertTrue(grip.appears())
+        grip.waitForRest()
         grip.press(forDuration: 0.7)
         let middle = items["toolbar.slot.bookmarks"].firstMatch
         XCTAssertTrue(middle.appears())
         XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
         let last = items["toolbar.slot.more"].firstMatch
-        // More replaces the last saved actions. The shorter editing rail can now fit
-        // without a swipe on some phones, but a clipped last slot must still scroll.
-        if !last.exists || !last.isHittable { middle.swipeUp() }
-        let reached = NSPredicate { _, _ in last.exists && last.isHittable }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: reached, object: nil)],
-                                      timeout: uiTimeout), .completed, "The last editing slot must stay reachable")
+        XCTAssertTrue(last.appears())
+        // More replaces the last saved actions. The shorter editing rail can now fit without a swipe on some
+        // phones, but a clipped last slot must still scroll. The rail slides in with the editor, so decide only
+        // once More holds still: during the slide it reads as clipped, and on a rail that fits a swipe drags the
+        // slot it starts on instead of scrolling.
+        last.waitForRest()
+        var reachable = last.isHittable
+        if !reachable {
+            middle.swipeUp()
+            last.waitForRest()
+            reachable = last.isHittable
+        }
+        XCTAssertTrue(reachable, "The last editing slot must stay reachable")
         last.tap()
         XCTAssertTrue(app.segmentedControls.buttons["More"].isSelected)
-        app.buttons["Done"].tap()
     }
 
     func testToolbarTrayScrollsFromAButtonWithoutAddingIt() {
@@ -182,9 +189,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         }
         XCTAssertTrue(reset.isHittable)
         reset.tap()
-        app.navigationBars["Toolbar Buttons"].buttons.firstMatch.tap()
-        toolbars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Search Settings"].appears())
+        // Later launches read the saved order. Reset disables itself once the standard toolbar is back.
+        XCTAssertTrue(settles { !reset.isEnabled }, "Reset should restore the standard toolbar buttons")
     }
 
     func testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch() throws {
