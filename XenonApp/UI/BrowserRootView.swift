@@ -8,7 +8,6 @@ struct BrowserRootView: View {
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.verticalSizeClass) private var vertical
     @EnvironmentObject private var browser: BrowserStore
-    @EnvironmentObject private var scene: BrowserScene
     @Environment(\.browserAnimation) private var motion
     @State private var activePane: UUID?
     @State private var showsTabOverview = false
@@ -24,16 +23,8 @@ struct BrowserRootView: View {
     @State private var openedDownload: URL?
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
-    @State private var settingsFromPrivate = false
-    @State private var settingsTabID: UUID?
-    @State private var settingsPage: SettingsPage?
-    @State private var showsSettings = false
-    // Replacing the profile also removes the presenter. Let Settings finish
-    // its native dismissal before switching or presenting the next surface.
-    private enum AfterSettings {
-        case releaseNotes, feedback, profile(UUID?)
-    }
-    @State private var afterSettings: AfterSettings?
+    var settings = SettingsView.Presentation()
+    private var showsSettings: Bool { settings.isPresented }
     @State private var opensFeedbackAfterShields = false
     @State private var feedbackPresentation: XenonFeedbackMode?
     @State private var pageFeedbackTab: BrowserTab?
@@ -74,8 +65,13 @@ struct BrowserRootView: View {
         .fullScreenCover(isPresented: $browser.showsWalkthrough) {
             BrowserWalkthrough(includesFeedback: !browser.profile.feedbackTipSeen)
         }
-        .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds,
-                                                    usesBottomSheet: horizontal == .compact && vertical == .regular))
+        .environment(\.browserWindow, browserWindow)
+        .onChange(of: browserWindow, initial: true) { settings.window = browserWindow }
+        .onChange(of: settings.action) { _, action in
+            guard let action else { return }
+            settings.action = nil
+            handleSettingsAction(action)
+        }
         .onChange(of: browser.handoffTab, initial: true) { _, id in
             guard let id else { return }
             browser.handoffTab = nil
@@ -131,32 +127,32 @@ struct BrowserRootView: View {
         }
     }
 
-    private func openSettings(isPrivate: Bool, tab: BrowserTab?, page: SettingsPage? = nil) {
-        settingsPage = page
-        settingsTabID = tab?.isPrivate == isPrivate ? tab?.id : nil
-        settingsFromPrivate = isPrivate
-        showsSettings = true
+    private var browserWindow: BrowserWindow {
+        BrowserWindow(size: viewportSize, folds: deviceFolds,
+                      usesBottomSheet: horizontal == .compact && vertical == .regular)
     }
 
-    private func settingsDismissed() {
-        let action = afterSettings
-        afterSettings = nil
+    private func openSettings(isPrivate: Bool, tab: BrowserTab?, page: SettingsPage? = nil) {
+        settings.page = page
+        settings.tabID = tab?.isPrivate == isPrivate ? tab?.id : nil
+        settings.fromPrivate = isPrivate
+        settings.isPresented = true
+    }
+
+    private func handleSettingsAction(_ action: SettingsView.Presentation.Action) {
         switch action {
-        case .profile(let id):
-            Task {
-                guard scenePhase == .active, !scene.didDisconnect, scene.browser === browser else { return }
-                await scene.select(id)
-            }
+        case .showPage:
+            revealPage()
         case .releaseNotes:
+            revealPage()
             browser.showReleaseNotes()
         case .feedback:
-            if let tab = browser.tabs.first(where: { $0.id == settingsTabID }), !browser.isLocked(tab) {
+            if let tab = browser.tabs.first(where: { $0.id == settings.tabID }), !browser.isLocked(tab) {
                 sheet = .init(destination: .feedback, tab: tab)
             } else {
                 // Settings is also reachable from an empty tab overview.
                 feedbackPresentation = .general
             }
-        case nil: break
         }
     }
 
@@ -165,7 +161,7 @@ struct BrowserRootView: View {
         browser.showsWalkthrough = false
         showsTabOverview = false
         overviewCovers = false
-        showsSettings = false
+        settings.isPresented = false
         sheet = nil
     }
 
@@ -373,7 +369,7 @@ struct BrowserRootView: View {
                 let mode = feedbackPresentation ?? .general
                 let tab = mode == .pageProblem ? pageFeedbackTab : nil
                 feedbackSheet(for: tab, mode: mode)
-                    .browserPalette((tab?.isPrivate ?? settingsFromPrivate) ? privateTheme : regularTheme)
+                    .browserPalette((tab?.isPrivate ?? settings.fromPrivate) ? privateTheme : regularTheme)
             }
             .environment(\.showSheet) { destination, tab in
                 sheet = .init(destination: destination, tab: tab)
@@ -387,25 +383,6 @@ struct BrowserRootView: View {
                     opensFeedbackAfterShields = false
                     feedbackPresentation = nil
                 }
-            }
-            .sheet(isPresented: $showsSettings, onDismiss: settingsDismissed) {
-                SettingsView(
-                    page: settingsPage,
-                    onShowPage: revealPage,
-                    onSwitchProfile: { id in
-                        afterSettings = .profile(id)
-                        showsSettings = false
-                    },
-                    onShowReleaseNotes: {
-                        afterSettings = .releaseNotes
-                        revealPage()
-                    },
-                    onSendFeedback: {
-                        afterSettings = .feedback
-                        showsSettings = false
-                    }
-                )
-                .browserPalette(settingsFromPrivate ? privateTheme : regularTheme)
             }
         }
         .background(XenonTheme.window.ignoresSafeArea())

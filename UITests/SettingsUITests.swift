@@ -25,7 +25,13 @@ final class SettingsUITests: BrowserUITests {
         research.waitForRest()
         captureHighlight("Profiles")
         research.tap()
-        XCTAssertTrue(app.navigationBars["Profiles"].disappears())
+        let home = app.buttons["Switch to Default"]
+        guard home.appears() else { return XCTFail("Switching must leave Profiles open with the previous profile selectable") }
+        XCTAssertTrue(app.navigationBars["Profiles"].exists)
+        XCTAssertFalse(research.exists)
+        captureHighlight("Research selected in Profiles")
+        app.navigationBars["Profiles"].buttons.firstMatch.tap()
+        dismissSearchedSettings()
         let tabs = app.buttons["Tabs"].firstMatch
         XCTAssertTrue(tabs.appears())
         tabs.tap()

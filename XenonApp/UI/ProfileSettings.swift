@@ -6,7 +6,7 @@ import XenonCore
 struct ProfileSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @EnvironmentObject private var profiles: BrowserProfiles
-    let onSwitchProfile: (UUID?) -> Void
+    @EnvironmentObject private var scene: BrowserScene
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
@@ -21,7 +21,10 @@ struct ProfileSettings: View {
                     let active = item.id == browser.profile.id
                     HStack(spacing: 8) {
                         ProfileRow(item: item, active: active) {
-                            onSwitchProfile(item.id)
+                            Task {
+                                guard phase == .active, !scene.didDisconnect, scene.browser === browser else { return }
+                                await scene.select(item.id)
+                            }
                         }
                         BrowserControl(title: "Edit " + item.name, symbol: "pencil") { editing = item }
                     }
@@ -32,6 +35,7 @@ struct ProfileSettings: View {
             }
         }
         .animation(motion, value: profiles.choices)
+        .animation(motion, value: browser.profile.id)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 BrowserControl(title: "Add profile", symbol: "plus") {

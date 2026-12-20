@@ -9,6 +9,19 @@ import XenonCore
 
 /// Xenon's settings, a sheet over the page.
 struct SettingsView: View {
+    // The window presents Settings. The selected workspace handles actions
+    // after dismissal, without keeping a reference to the previous store.
+    @MainActor @Observable
+    final class Presentation {
+        enum Action { case showPage, releaseNotes, feedback }
+        var isPresented = false
+        var fromPrivate = false
+        var tabID: UUID?
+        var page: SettingsPage?
+        var window = BrowserWindow(size: .zero, folds: false)
+        var action: Action?
+    }
+
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
@@ -24,16 +37,14 @@ struct SettingsView: View {
     @Environment(\.browserAnimation) private var motion
     @State private var path: NavigationPath
     let onShowPage: () -> Void
-    let onSwitchProfile: (UUID?) -> Void
     let onShowReleaseNotes: () -> Void
     var onSendFeedback: (() -> Void)?
 
     init(page: SettingsPage? = nil, onShowPage: @escaping () -> Void,
-         onSwitchProfile: @escaping (UUID?) -> Void, onShowReleaseNotes: @escaping () -> Void,
+         onShowReleaseNotes: @escaping () -> Void,
          onSendFeedback: (() -> Void)? = nil) {
         _path = State(initialValue: NavigationPath(page.map { [$0] } ?? []))
         self.onShowPage = onShowPage
-        self.onSwitchProfile = onSwitchProfile
         self.onShowReleaseNotes = onShowReleaseNotes
         self.onSendFeedback = onSendFeedback
     }
@@ -229,7 +240,7 @@ struct SettingsView: View {
                 browser.newTab(url: url)
                 onShowPage()
             }
-        case .profiles: ProfileSettings(onSwitchProfile: onSwitchProfile)
+        case .profiles: ProfileSettings()
         case .privacy: PrivacySettings()
         case .privateBrowsing: PrivateBrowsingSettings()
         case .bookmarks: library(.bookmarks)

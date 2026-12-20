@@ -137,6 +137,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     static let activeScenes = NSHashTable<BrowserScene>.weakObjects()
     @Published private(set) var browser: BrowserStore?
     private var previousAppearance: UIView?
+    private(set) var canBlendProfiles = false
     private(set) var sessionID: String?
     private(set) var didDisconnect = false
 
@@ -232,17 +233,13 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         next.haptics.play(.tap)
         next.uncoverProfile()
         if let url { next.pendingEntry = url }
-        // Keep the blend on the scene so replacing the profile view cannot tear it down.
-        // Never carry a private pane or a protected profile across the switch.
+        // Never carry a private pane or protected profile across a switch.
+        endBlend()
         let profiles = BrowserApplication.profiles
-        if before !== next, url == nil, !profiles.identity(before.profile.id).locked,
-           !profiles.identity(next.profile.id).locked,
-           before.selectedTab?.isPrivate == false, before.splitTab?.isPrivate != true,
-           next.selectedTab?.isPrivate == false, next.splitTab?.isPrivate != true {
-            blendAppearance()
-        } else {
-            endBlend()
-        }
+        canBlendProfiles = before !== next && url == nil &&
+            !profiles.identity(before.profile.id).locked && !profiles.identity(next.profile.id).locked &&
+            before.selectedTab?.isPrivate == false && before.splitTab?.isPrivate != true &&
+            next.selectedTab?.isPrivate == false && next.splitTab?.isPrivate != true
         browser = next
     }
 
@@ -307,7 +304,6 @@ private struct BrowserSceneRoot: View {
                         .defaultAppStorage(browser.profile.defaults)
                         .environment(\.profileIcons, browser.profile.siteIcons)
                         .environment(\.addressProfile, profiles.showsIcon ? profiles.identity(browser.profile.id) : nil)
-                        .id(ObjectIdentifier(browser))
                 }
             }
         }
@@ -333,9 +329,6 @@ private struct BrowserSceneRoot: View {
 
 private struct ProfileScene: View {
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
-    // SwiftUI may update the outgoing subtree while the new one mounts.
-    // Keep each subtree bound to the same store as its identity so it can
-    // never reparent the incoming tab’s live web view into a departing host.
     let browser: BrowserStore
     let scene: BrowserScene
     private var windowScene: UIWindowScene? { scene.windowScene }
@@ -352,6 +345,21 @@ private struct ProfileScene: View {
     @State private var snow = SnowMotion()
     @State private var date = XenonTheme.Collection.appearanceDate
     @State private var themePreview: XenonTheme.Collection?
+    @State private var settings = SettingsView.Presentation()
+    @State private var afterSettings: SettingsView.Presentation.Action?
+
+    private struct Appearance: Equatable {
+        let profile: UUID?
+        let regular: XenonTheme.Collection
+        let privateTheme: XenonTheme.Collection?
+        let background: XenonTheme.Collection?
+        let style: String
+    }
+
+    private func closeSettings(_ action: SettingsView.Presentation.Action) {
+        afterSettings = action
+        settings.isPresented = false
+    }
 
     var body: some View {
         let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
@@ -362,8 +370,26 @@ private struct ProfileScene: View {
         let snowing = regular == .christmas && motion != nil && amount != .off
         let playback = snow.playback(enabled: snowing, phase: phase)
         let followsDevice = playback.running && movement
-        BrowserRootView(windowScene: windowScene)
+        let privatePalette = SupportStore.shared.privatePalette(matching: regular, selection: privateTheme)
+        let visible = Appearance(profile: browser.profile.id, regular: regular, privateTheme: privateTheme,
+                                 background: background, style: appearance)
+        // Keep each web view attached to its own store. Settings belongs to
+        // the window, so its navigation and scroll position survive a switch.
+        BrowserRootView(windowScene: windowScene, settings: settings)
             .environmentObject(browser)
+            .id(ObjectIdentifier(browser))
+            .sheet(isPresented: $settings.isPresented, onDismiss: {
+                settings.action = afterSettings
+                afterSettings = nil
+            }) {
+                SettingsView(page: settings.page,
+                             onShowPage: { closeSettings(.showPage) },
+                             onShowReleaseNotes: { closeSettings(.releaseNotes) },
+                             onSendFeedback: { closeSettings(.feedback) })
+                    .environmentObject(browser)
+                    .environment(\.browserWindow, settings.window)
+                    .browserPalette(settings.fromPrivate ? privatePalette : preview ?? regular.palette)
+            }
             .focusedSceneObject(browser)
             .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
             .browserPalette(preview ?? regular.palette)
@@ -381,9 +407,18 @@ private struct ProfileScene: View {
                     try? await snow.observeMovement(relativeTo: window)
                 }
             }
-            .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: regular, selection: privateTheme))
-            .onChange(of: [regular, privateTheme, background]) {
-                if scene.browser === browser, motion != nil { scene.blendAppearance() }
+            .environment(\.privateBrowserTheme, privatePalette)
+            .onChange(of: visible) { before, after in
+                guard scene.browser === browser else { return }
+                if before.profile != after.profile {
+                    themePreview = nil
+                    settings.fromPrivate = browser.selectedTab?.isPrivate == true
+                    settings.tabID = browser.selectedTab?.id
+                    guard scene.canBlendProfiles,
+                          before.regular != after.regular || before.background != after.background ||
+                          before.style != after.style else { return }
+                }
+                if motion != nil { scene.blendAppearance() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 date = XenonTheme.Collection.appearanceDate
