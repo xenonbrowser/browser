@@ -1,3 +1,4 @@
+import PassKit
 import QuickLook
 import SwiftUI
 import XenonCore
@@ -663,7 +664,7 @@ struct DownloadsList: View {
 
     var body: some View {
         DownloadRows(downloads: browser.downloads, previewed: $previewed)
-            .quickLookPreview($previewed)
+            .opensDownload($previewed)
     }
 
     private struct DownloadRows: View {
@@ -815,5 +816,69 @@ struct LibraryRow: View {
         } else {
             XenonTheme.glyph(symbol, color: tint, styled: true)
         }
+    }
+}
+
+extension View {
+    /// Opens a saved download the same way from the Downloads list and the finished-download notice.
+    func opensDownload(_ file: Binding<URL?>) -> some View { modifier(DownloadOpener(file: file)) }
+}
+
+private struct DownloadOpener: ViewModifier {
+    private struct Wallet: Identifiable {
+        let id = UUID()
+        let sheet: PKAddPassesViewController
+    }
+
+    @Binding var file: URL?
+    @State private var previewed: URL?
+    @State private var wallet: Wallet?
+    @State private var problem: String?
+
+    func body(content: Content) -> some View {
+        content
+            .quickLookPreview($previewed)
+            .sheet(item: $wallet) { WalletSheet(sheet: $0.sheet) { wallet = nil }.ignoresSafeArea() }
+            .alert("Couldn’t add pass", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }) {
+                Button("OK") {}
+            } message: {
+                Text(problem ?? "")
+            }
+            .onChange(of: file) { _, opened in
+                guard let opened else { return }
+                file = nil
+                Task {
+                    switch await DownloadOpening.of(opened, canAddPasses: PKAddPassesViewController.canAddPasses(),
+                                                    validate: { try PKPass(data: $0) }) {
+                    case .preview(let file): previewed = file
+                    case .wallet(let pass):
+                        if let sheet = PKAddPassesViewController(pass: pass) { wallet = Wallet(sheet: sheet) }
+                    case .failed(let message): problem = message
+                    }
+                }
+            }
+    }
+}
+
+/// Wallet's own Add sheet. It tells its delegate when the person adds or cancels.
+private struct WalletSheet: UIViewControllerRepresentable {
+    let sheet: PKAddPassesViewController
+    let finish: () -> Void
+
+    func makeUIViewController(context: Context) -> PKAddPassesViewController {
+        sheet.delegate = context.coordinator
+        return sheet
+    }
+
+    func updateUIViewController(_ controller: PKAddPassesViewController, context: Context) {
+        context.coordinator.finish = finish
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+    final class Coordinator: NSObject, PKAddPassesViewControllerDelegate {
+        var finish: () -> Void
+        init(finish: @escaping () -> Void) { self.finish = finish }
+        func addPassesViewControllerDidFinish(_ controller: PKAddPassesViewController) { finish() }
     }
 }
