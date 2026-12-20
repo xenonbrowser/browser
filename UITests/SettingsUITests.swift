@@ -5,12 +5,21 @@ final class SettingsUITests: BrowserUITests {
         openSettings()
         openSettingsSearchResult("Profiles, in Profiles", typing: "profiles")
         XCTAssertTrue(app.navigationBars["Profiles"].appears())
+        let add = app.buttons["Add profile"]
+        guard add.appears(), add.isEnabled else { return XCTFail("Creating a profile must open customization before typing a name") }
+        add.tap()
+        XCTAssertTrue(app.buttons["Choose symbol"].appears())
+        XCTAssertTrue(app.buttons["Create profile"].isEnabled, "A name is suggested for an untitled profile")
+        captureHighlight("Customize profile")
         let name = app.textFields["New profile name"]
         revealSettingsControl(name)
         name.waitForRest()
         name.tap()
         name.typeText("Research")
-        app.buttons["Add profile"].tap()
+        app.buttons["Create profile"].tap()
+        XCTAssertTrue(name.disappears())
+        waitForKeyboardDismissal(resting: app.buttons["Edit Default"])
+        XCTAssertTrue(app.buttons["Edit Default"].appears(), "Saving must leave the current profile selected")
         let research = app.buttons["Switch to Research"]
         revealSettingsControl(research)
         research.waitForRest()
@@ -22,6 +31,35 @@ final class SettingsUITests: BrowserUITests {
         tabs.tap()
         chooseTabOption("Profiles, Research")
         XCTAssertTrue(app.buttons["Default"].firstMatch.appears())
+    }
+
+    func testEditProfileSymbolAndShowItInTheAddressBar() {
+        openSettings()
+        openSettingsSearchResult("Profiles, in Profiles", typing: "profiles")
+        let edit = app.buttons["Edit Default"]
+        guard edit.appears() else { return XCTFail("Each profile needs a separate editor") }
+        let show = app.switches["Show Profile Icon in Address Bar"].firstMatch
+        revealSettingsControl(show)
+        show.setSwitch(on: true)
+        revealSettingsControl(edit)
+        edit.tap()
+        let choose = app.buttons["Choose symbol"]
+        XCTAssertTrue(choose.appears())
+        choose.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.appears())
+        search.tap()
+        search.typeText("airplane")
+        let plane = app.buttons["airplane"].firstMatch
+        XCTAssertTrue(plane.appears())
+        plane.tap()
+        let save = app.buttons["Save profile"]
+        XCTAssertTrue(save.appears())
+        save.tap()
+        XCTAssertTrue(edit.appears())
+        app.navigationBars["Profiles"].buttons.firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.images["Current profile, Default, airplane"].firstMatch.appears())
     }
 
     func testPrivacyHelpLeavesTheSwitchUnchanged() throws {

@@ -1097,6 +1097,7 @@ extension EnvironmentValues {
     @Entry var snowpack: SnowMotion?
     @Entry var snowRunning = false
     @Entry var snowPane: UUID?
+    @Entry var addressProfile: BrowserProfiles.Identity? = nil
     @Entry var profileIcons: SiteIcons? = nil
     @Entry var browserTheme: XenonTheme = .standard
     /// Settings may be presented in the private palette while editing the regular appearance.

@@ -102,6 +102,22 @@ extension BrowserSessionTests {
         XCTAssertFalse(acknowledged.beginHighlights())
         XCTAssertFalse(acknowledged.profile.replayHighlights.isEmpty)
         XCTAssertFalse(fixture.defaults.bool(forKey: BrowserTab.cookiePopupsKey))
+
+        // An older profile may still have its own version stamp from before
+        // highlights belonged to the installation. Switching is not an upgrade.
+        let profiles = BrowserProfiles(original: acknowledged.profile, support: fixture.directory)
+        let work = profiles.create(name: "Work")
+        let window = try XCTUnwrap(profiles.assign(work, to: "single"))
+        await window.finishRestoration()
+        window.profile.defaults.set("0.0.0", forKey: "xenon.version")
+        _ = profiles.assign(nil, to: "single")
+        let reopened = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        let switched = try XCTUnwrap(reopened.assign(work, to: "single"))
+        await switched.finishRestoration()
+        XCTAssertFalse(switched.hasPendingUpdate, "Switching profiles must not queue What’s New again")
+        XCTAssertFalse(switched.beginHighlights())
+        XCTAssertEqual(switched.profile.replayHighlights.map(\.id), acknowledged.profile.replayHighlights.map(\.id))
+        await reopened.remove(work)
     }
 
     func testRendererLossBeforeFirstPaintOffersRecoveryWithoutReplayingThePage() async throws {

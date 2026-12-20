@@ -1,3 +1,4 @@
+import ImageIO
 import PhotosUI
 import SwiftUI
 import XenonCore
@@ -1048,6 +1049,18 @@ struct FavoriteIcon: View {
         ObservingIcons(icons: profileIcons ?? .shared, content: tile)
     }
 
+    static func picture(_ data: Data, title: String, size: CGFloat, icons: SiteIcons) -> some View {
+        Color.clear.frame(width: size, height: size)
+            .overlay {
+                if let picture = icons.picture(for: data) {
+                    Image(uiImage: picture).resizable().scaledToFill()
+                } else {
+                    Text(title.prefix(1).uppercased()).font(.headline)
+                }
+            }
+            .task(id: data) { await icons.prepare([data]) }
+    }
+
     private func tile(_ icons: SiteIcons) -> some View {
         Group {
             if case .mark(let mark, let colour) = favorite.icon {
@@ -1058,16 +1071,7 @@ struct FavoriteIcon: View {
                     .frame(width: size, height: size)
                     .background(Self.colours[Self.colours.indices.contains(colour) ? colour : 0].colour.gradient)
             } else if case .picture(let data) = favorite.icon {
-                Color.clear.frame(width: size, height: size)
-                    .overlay {
-                        if let picture = icons.picture(for: data) {
-                            Image(uiImage: picture).resizable().scaledToFill()
-                        } else {
-                            Text(favorite.title.prefix(1).uppercased()).font(.headline)
-                        }
-                    }
-                    // Launch decodes the pictures kept then. One chosen since is decoded here, once for every tile.
-                    .task(id: data) { await icons.prepare([data]) }
+                Self.picture(data, title: favorite.title, size: size, icons: icons)
             } else {
                 // The icon is the one kept from a visit, or the site's own apple-touch-icon, asked for once
                 // and never from a private tab.
@@ -1088,24 +1092,42 @@ final class FavoritePhoto {
     private var current: UUID?
     var loading: Bool { current != nil }
 
-    func reset() { current = nil }
+    private(set) var failed = false
+
+    func reset() {
+        current = nil
+        failed = false
+    }
 
     @discardableResult
     func load(_ data: @escaping @MainActor () async -> Data?,
               apply: @escaping @MainActor (QuickLink.Icon) -> Void) -> Task<Void, Never> {
         let request = UUID()
         current = request
+        failed = false
         return Task {
-            defer { if current == request { reset() } }
-            guard let data = await data(), current == request, !Task.isCancelled,
-                  let picture = UIImage(data: data) else { return }
-            // ponytail: the picture is kept with the favorite in the app's settings, cut down to a tile's
-            // size. Keep it in a file of its own if favorites come to hold many.
-            let scale = 120 / min(picture.size.width, picture.size.height)
-            let size = CGSize(width: picture.size.width * scale, height: picture.size.height * scale)
-            if let small = (picture.preparingThumbnail(of: size) ?? picture).jpegData(compressionQuality: 0.8) {
-                apply(.picture(small))
-            }
+            defer { if current == request { current = nil } }
+            let source = await data()
+            guard current == request, !Task.isCancelled else { return }
+            let thumbnail = await Task.detached(priority: .userInitiated) { () -> Data? in
+                guard let source, let image = CGImageSourceCreateWithData(source as CFData, nil) else { return nil }
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 240
+                ]
+                guard let small = CGImageSourceCreateThumbnailAtIndex(image, 0, options as CFDictionary) else { return nil }
+                // Only keep the visible square, with transparency but without source metadata.
+                let side = min(small.width, small.height)
+                let rect = CGRect(x: (small.width - side) / 2, y: (small.height - side) / 2, width: side, height: side)
+                guard let square = small.cropping(to: rect) else { return nil }
+                let cropped = UIImage(cgImage: square)
+                let tile = side > 120 ? cropped.preparingThumbnail(of: CGSize(width: 120, height: 120)) : cropped
+                return tile?.pngData()
+            }.value
+            guard current == request, !Task.isCancelled else { return }
+            if let thumbnail { apply(.picture(thumbnail)) }
+            else { failed = true }
         }
     }
 }

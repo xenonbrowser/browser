@@ -33,6 +33,66 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    /// A version change belongs to the installation. Selecting a different
+    /// data store must neither offer the same update nor acknowledge it.
+    @MainActor
+    final class UpdateNotices: ObservableObject {
+        let needsWalkthrough: Bool
+        private let defaults: UserDefaults
+        let replayHighlights: [ReleaseNotes.Highlight]
+        @Published private(set) var highlights: [ReleaseNotes.Highlight]
+        @Published var highlightWindow: ObjectIdentifier?
+        private var highlightHistory: ReleaseNotes.HighlightHistory
+
+        private func saveHighlights() {
+            defaults.set(Array(highlightHistory.seen), forKey: Keys.seenHighlights)
+            defaults.set(Array(highlightHistory.pending), forKey: Keys.pendingHighlights)
+        }
+
+        func acknowledgeHighlights() {
+            highlightHistory.dismiss()
+            saveHighlights()
+            highlights = []
+            highlightWindow = nil
+        }
+
+        @Published var owesNotes: Bool { didSet { defaults.set(owesNotes, forKey: Keys.owesNotes) } }
+
+        init(defaults: UserDefaults) {
+            self.defaults = defaults
+            let last = defaults.string(forKey: Keys.version)
+            let legacyInstall = last == nil && defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty == false
+            // An upgrade has already used Xenon, even if it predates version tracking.
+            if defaults.object(forKey: Keys.walkthroughSeen) == nil {
+                defaults.set(last != nil || legacyInstall, forKey: Keys.walkthroughSeen)
+            }
+            let running = BrowserStore.version
+            var history = ReleaseNotes.HighlightHistory(
+                seen: defaults.stringArray(forKey: Keys.seenHighlights) ?? [],
+                pending: defaults.stringArray(forKey: Keys.pendingHighlights) ?? []
+            )
+            let pending = history.update(ReleaseNotes.highlights, running: running, last: last, usedBefore: legacyInstall)
+            highlightHistory = history
+            replayHighlights = ReleaseNotes.replayHighlights(running: running)
+            #if XENON_DEV && XENON_PREVIEW_HIGHLIGHTS
+            // Preview the actual sheet on each cold launch without resetting history or user choices.
+            needsWalkthrough = false
+            highlights = replayHighlights
+            #else
+            needsWalkthrough = !defaults.bool(forKey: Keys.walkthroughSeen)
+            highlights = pending
+            #endif
+            if !pending.isEmpty {
+                defaults.set(false, forKey: Keys.owesNotes)
+            } else if ReleaseNotes.owed(running: running, last: last, usedBefore: legacyInstall) {
+                defaults.set(true, forKey: Keys.owesNotes)
+            }
+            defaults.set(BrowserStore.version, forKey: Keys.version)
+            owesNotes = pending.isEmpty && defaults.bool(forKey: Keys.owesNotes)
+            saveHighlights()
+        }
+    }
+
     /// Library and settings have one writer per profile. A window never copies another
     /// window's tabs or waits for a defaults notification to see an edit.
     @MainActor
@@ -154,24 +214,9 @@ final class BrowserStore: ObservableObject {
                 }
             }
         }
-        let replayHighlights: [ReleaseNotes.Highlight]
-        @Published private(set) var highlights: [ReleaseNotes.Highlight]
-        @Published var highlightWindow: ObjectIdentifier?
-        private var highlightHistory: ReleaseNotes.HighlightHistory
-
-        private func saveHighlights() {
-            defaults.set(Array(highlightHistory.seen), forKey: Keys.seenHighlights)
-            defaults.set(Array(highlightHistory.pending), forKey: Keys.pendingHighlights)
-        }
-
-        func acknowledgeHighlights() {
-            highlightHistory.dismiss()
-            saveHighlights()
-            highlights = []
-            highlightWindow = nil
-        }
-
-        @Published var owesNotes: Bool { didSet { defaults.set(owesNotes, forKey: Keys.owesNotes) } }
+        let updates: UpdateNotices
+        var replayHighlights: [ReleaseNotes.Highlight] { updates.replayHighlights }
+        var highlights: [ReleaseNotes.Highlight] { updates.highlights }
         @Published var savingArticles: Set<UUID> = []
         /// Saves whose parser page process has answered. A slow machine can take seconds to launch one.
         @Published var parsingArticles: Set<UUID> = []
@@ -194,6 +239,7 @@ final class BrowserStore: ObservableObject {
 
         init(
             id: UUID? = nil,
+            updates: UpdateNotices? = nil,
             defaults: UserDefaults = .standard,
             cachesDirectory: URL = .cachesDirectory,
             supportsMultipleScenes: Bool,
@@ -260,42 +306,15 @@ final class BrowserStore: ObservableObject {
             siteSettings = BrowserStore.read(defaults, [String: SiteSettings].self, key: Keys.sites) ?? [:]
             linkRules = BrowserStore.read(defaults, LinkRules.self, key: Keys.links) ?? LinkRules()
             // Nothing is kept before the first launch ends, so anything kept at all means Xenon ran before.
-            let last = defaults.string(forKey: Keys.version)
-            let legacyInstall = last == nil && defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty == false
-            // An upgrade has already used Xenon, even if it predates version tracking.
-            if defaults.object(forKey: Keys.walkthroughSeen) == nil {
-                defaults.set(last != nil || legacyInstall, forKey: Keys.walkthroughSeen)
-            }
+            let notices = updates ?? UpdateNotices(defaults: defaults)
+            self.updates = notices
+            needsWalkthrough = id == nil && notices.needsWalkthrough
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
-            let running = BrowserStore.version
-            var history = ReleaseNotes.HighlightHistory(
-                seen: defaults.stringArray(forKey: Keys.seenHighlights) ?? [],
-                pending: defaults.stringArray(forKey: Keys.pendingHighlights) ?? []
-            )
-            let pending = history.update(ReleaseNotes.highlights, running: running, last: last, usedBefore: legacyInstall)
-            highlightHistory = history
-            replayHighlights = ReleaseNotes.replayHighlights(running: running)
-            #if XENON_DEV && XENON_PREVIEW_HIGHLIGHTS
-            // Preview the actual sheet on each cold launch without resetting history or user choices.
-            needsWalkthrough = false
-            highlights = replayHighlights
-            #else
-            needsWalkthrough = id == nil && !defaults.bool(forKey: Keys.walkthroughSeen)
-            highlights = pending
-            #endif
-            if !pending.isEmpty {
-                defaults.set(false, forKey: Keys.owesNotes)
-            } else if ReleaseNotes.owed(running: running, last: last, usedBefore: legacyInstall) {
-                defaults.set(true, forKey: Keys.owesNotes)
-            }
-            defaults.set(BrowserStore.version, forKey: Keys.version)
-            owesNotes = pending.isEmpty && defaults.bool(forKey: Keys.owesNotes)
             Task { [weak self] in
                 await AdultSiteList.loading.value
                 guard let self, !self.disposed else { return }
                 self.reconcileAdultSiteExclusion()
             }
-            saveHighlights()
             self.filterLists.didCommit = { [weak self] parts in
                 self?.filters = parts
                 self?.applyFilters()
@@ -455,7 +474,7 @@ final class BrowserStore: ObservableObject {
     @Published private var deferredHighlights = false
 
     var canOfferHighlights: Bool {
-        !profile.highlights.isEmpty && profile.highlightWindow == nil && !deferredHighlights &&
+        !profile.highlights.isEmpty && profile.updates.highlightWindow == nil && !deferredHighlights &&
             !profile.needsWalkthrough && !showsWalkthrough && !isBackgrounded && !retired &&
             pendingEntry == nil && startPageReady && selectedTab?.isPrivate == false && splitTab?.isPrivate != true
     }
@@ -463,18 +482,18 @@ final class BrowserStore: ObservableObject {
     // Reserve on the main actor. Another root may have observed eligibility in the same render.
     func beginHighlights() -> Bool {
         guard canOfferHighlights else { return false }
-        profile.highlightWindow = ObjectIdentifier(self)
+        profile.updates.highlightWindow = ObjectIdentifier(self)
         return true
     }
 
     func deferHighlights() {
         deferredHighlights = true
-        if profile.highlightWindow == ObjectIdentifier(self) { profile.highlightWindow = nil }
+        if profile.updates.highlightWindow == ObjectIdentifier(self) { profile.updates.highlightWindow = nil }
     }
 
     func dismissHighlights() {
-        guard profile.highlightWindow == ObjectIdentifier(self) else { return }
-        profile.acknowledgeHighlights()
+        guard profile.updates.highlightWindow == ObjectIdentifier(self) else { return }
+        profile.updates.acknowledgeHighlights()
     }
 
     @Published var showsWalkthrough = false {
@@ -532,8 +551,8 @@ final class BrowserStore: ObservableObject {
         set { if !retired { profile.linkRules = newValue } }
     }
     var owesNotes: Bool {
-        get { profile.owesNotes }
-        set { if !retired { profile.owesNotes = newValue } }
+        get { profile.updates.owesNotes }
+        set { if !retired { profile.updates.owesNotes = newValue } }
     }
     var hasPendingUpdate: Bool { owesNotes || !profile.highlights.isEmpty }
     private(set) var savingArticles: Set<UUID> {
@@ -698,7 +717,7 @@ final class BrowserStore: ObservableObject {
         groups = profile.snapshots.pendingValue(forKey: session.groups)
             ?? Self.read(defaults, [TabGroup].self, key: session.groups) ?? []
         profile.windows.add(self)
-        profileChanges = profile.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+        profileChanges = profile.objectWillChange.merge(with: profile.updates.objectWillChange).sink { [weak self] in self?.objectWillChange.send() }
 
         let start = makeTab()
         tabs = [start]

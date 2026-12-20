@@ -1594,9 +1594,11 @@ struct ProfileMenu: View {
             openMenu(link)
         } else {
             let current = profiles.identity(browser.profile.id)
-            Menu(current.name, systemImage: current.symbol) {
+            Menu {
                 Section("Switch Profile") { targets() }
                 if let page, !browser.isLocked(page), let url = page.url { openMenu(url) }
+            } label: {
+                Label { Text(current.name) } icon: { ProfileIcon(item: current, size: 22) }
             }
             .accessibilityLabel("Profiles, " + current.name)
             .help("Switch Profile")
@@ -1613,9 +1615,14 @@ struct ProfileMenu: View {
 
     private func targets(_ url: URL? = nil) -> some View {
         ForEach(profiles.choices.filter { $0.id != browser.profile.id }) { item in
-            Button(item.name, systemImage: item.locked ? "lock" : item.symbol) {
+            Button {
                 perform {
                     Task { await scene.select(item.id, opening: url) }
+                }
+            } label: {
+                Label { Text(item.name) } icon: {
+                    if item.locked { Image(systemName: "lock") }
+                    else { ProfileIcon(item: item, size: 22) }
                 }
             }
         }

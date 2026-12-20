@@ -641,11 +641,9 @@ extension BrowserSessionTests {
     func testSessionSettingStaysOutOfPublicAndSavedAddresses() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let name = "KagiTests." + UUID().uuidString
-        let defaults = try XCTUnwrap(RecordingDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let isolated = KagiSession(read: { defaults.string(forKey: "synthetic-session") },
-                                   write: { defaults.set($0, forKey: "synthetic-session") })
+        let token = OSAllocatedUnfairLock(initialState: String?.none)
+        let isolated = KagiSession(read: { token.withLock { $0 } },
+                                   write: { value in token.withLock { $0 = value } })
         let browser = await fixture.browser(kagi: isolated)
         let first = UUID().uuidString
         let marker = UUID().uuidString
@@ -655,7 +653,7 @@ extension BrowserSessionTests {
         XCTAssertTrue(firstToken)
         let rejected = await browser.setKagiSession("not a link")
         XCTAssertFalse(rejected)
-        XCTAssertEqual(defaults.string(forKey: "synthetic-session"), first)
+        XCTAssertEqual(token.withLock { $0 }, first)
         let updated = await browser.setKagiSession(marker)
         XCTAssertTrue(updated)
         let latestToken = await fixture.browser(kagi: isolated).kagiToken == marker

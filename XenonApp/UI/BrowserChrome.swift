@@ -1160,6 +1160,7 @@ private struct SharePageButton: View {
 }
 
 struct AddressField<Leading: View>: View {
+    @Environment(\.addressProfile) private var addressProfile
     @Environment(\.tabOverviewPresented) private var overview
     @Environment(\.layoutDirection) private var direction
     @Environment(\.browserAnimation) private var motion
@@ -1190,6 +1191,11 @@ struct AddressField<Leading: View>: View {
                         .labelStyle(.iconOnly)
                         .buttonStyle(BrowserIconButtonStyle())
                         .frame(width: 44)
+                    if let addressProfile {
+                        ProfileIcon(item: addressProfile, size: 20)
+                            .padding(.trailing, 4)
+                            .allowsHitTesting(false)
+                    }
                 } else {
                     Image(systemName: tab.isPrivate ? "hand.raised.fill" : "magnifyingglass")
                         .font(.subheadline)

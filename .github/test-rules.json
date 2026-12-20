@@ -138,6 +138,12 @@
       "patterns": ["openSettingsPage\\(\"(?!Replay Walkthrough\")[^\"]+\"\\)(?:(?!\\n    \\}|openSettingsPage\\(\"Replay Walkthrough\"\\)|app\\.buttons\\[\"Done\"\\])[\\s\\S])*?app\\.buttons\\[\"Back\"\\]\\.firstMatch\\.tap\\(\\)"],
       "message": "test-audit host: return from a pushed Settings page through its navigation bar. The browser behind the sheet also has a Back button."
     },
+    "host-session-store-capture": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = try XCTUnwrap\\(RecordingDefaults\\([^\\n]*\\n(?:(?!\\n    \\})[\\s\\S])*?KagiSession\\(read: \\{ \\1\\."],
+      "message": "test-audit host: back the synthetic session callbacks with a Sendable value store instead of capturing RecordingDefaults."
+    },
     "ready-profile-editor": {
       "paths": ["UITests"],
       "multiline": true,

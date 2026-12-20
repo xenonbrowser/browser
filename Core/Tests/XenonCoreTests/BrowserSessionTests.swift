@@ -83,8 +83,13 @@ final class BrowserSessionTests: XCTestCase {
         let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
         let neighbor = profiles.connect("second")
         let work = profiles.create(name: "Work")
-        profiles.edit(work, name: "Studio", symbol: "briefcase")
-        let enabled = await profiles.setLock(true, in: "single")
+        let original = profiles.identity(nil)
+        let edited = await profiles.save(.init(id: work, name: "Studio", symbol: "briefcase"),
+                                         replacing: profiles.identity(work), in: "single")
+        XCTAssertTrue(edited)
+        var locked = original
+        locked.locked = true
+        let enabled = await profiles.save(locked, replacing: original, in: "single")
         XCTAssertTrue(enabled)
         XCTAssertFalse(profiles.isLocked("single"))
         XCTAssertTrue(profiles.isLocked("second"))
@@ -125,6 +130,36 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(removed)
         XCTAssertNil(profiles.assign(work, to: "second"))
         XCTAssertTrue(profiles.connect("second") === neighbor)
+    }
+
+    func testProtectedProfileCreationSavesItsPhotoWithoutSwitching() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var approve = false
+        let window = await fixture.browser(authenticateOwner: { _ in approve })
+        let profiles = BrowserProfiles(original: window.profile, support: fixture.directory)
+        var draft = BrowserProfiles.Identity(id: UUID(), name: profiles.suggestedName, locked: true)
+        let photos = FavoritePhoto()
+        await photos.load({ LocalPageFixture.pixel }) { icon in
+            if case .picture(let bytes) = icon { draft.picture = bytes }
+        }.value
+        let picture = try XCTUnwrap(draft.picture)
+        let refused = await profiles.save(draft, replacing: nil, in: "single")
+        XCTAssertFalse(refused)
+        XCTAssertFalse(profiles.hasAlternatives)
+        approve = true
+        let saved = await profiles.save(draft, replacing: nil, in: "single")
+        XCTAssertTrue(saved)
+        XCTAssertTrue(profiles.connect("single") === window)
+        XCTAssertFalse(profiles.showsIcon)
+        profiles.showsIcon = true
+        let reopened = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        XCTAssertTrue(reopened.showsIcon)
+        let work = try XCTUnwrap(reopened.choices.first { $0.name == draft.name })
+        XCTAssertEqual(work.picture, picture)
+        XCTAssertTrue(work.locked)
+        let denied = await reopened.select(work.id, in: "second")
+        XCTAssertNil(denied)
     }
 
     func testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints() async throws {
@@ -312,6 +347,25 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(returned.selectedTab?.url, link)
         XCTAssertEqual(returned.tabOpenEvents, 0)
         await returned.noteLeaving().value
+    }
+
+    func testReplacementSceneKeepsTheResumedAndParkedProfilesAfterLateDiscard() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = fixture.launch(sceneID: "old", supportsMultipleScenes: false)
+        await first.finishRestoration()
+        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let work = profiles.create()
+        let other = try XCTUnwrap(profiles.assign(work, to: "old"))
+        await other.finishRestoration()
+        let replacement = profiles.connect("new")
+        await replacement.finishRestoration()
+        let resumed = try XCTUnwrap(profiles.assign(nil, to: "new"))
+        XCTAssertTrue(resumed === first)
+        profiles.discard("old")
+        XCTAssertTrue(profiles.connect("new") === resumed, "A late discard must not retire the active profile")
+        XCTAssertTrue(profiles.assign(work, to: "new") === replacement, "The other live workspace must survive too")
+        await profiles.remove(work)
     }
 
     func testFallbackSessionKeepsAnIncomingAddressDuringRestore() async throws {

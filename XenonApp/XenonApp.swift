@@ -267,6 +267,7 @@ private struct BrowserSceneRoot: View {
                         .onAppear { browser.uncoverProfile() }
                         .defaultAppStorage(browser.profile.defaults)
                         .environment(\.profileIcons, browser.profile.siteIcons)
+                        .environment(\.addressProfile, profiles.showsIcon ? profiles.identity(browser.profile.id) : nil)
                         .id(ObjectIdentifier(browser))
                 }
             }

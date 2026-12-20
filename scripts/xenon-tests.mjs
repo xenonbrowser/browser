@@ -145,7 +145,11 @@ const owners = {
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
   "Browser/BrowserStore": shared,
+  "UI/ProfileSettings": [journey("Settings", "testManageProfilesFromSettings"),
+    journey("Settings", "testEditProfileSymbolAndShowItInTheAddressBar"),
+    hosted + "/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"],
   "Browser/BrowserProfiles": [
+    session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
     session + "/testProfileLockRejectsCancelledAndStaleSwitchesAndProtectsOtherWindows",
     journey("Settings", "testManageProfilesFromSettings"),
     session + "/testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow",
