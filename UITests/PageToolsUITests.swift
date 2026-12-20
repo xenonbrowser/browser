@@ -1,6 +1,38 @@
 import XCTest
 
 final class PageToolsUITests: BrowserUITests {
+    func testReaderChoosesAnInstalledFont() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "reader",
+                   "-xenon.pill.buttons": "tabs,handle,share"], usingSavedValuesFor: ["-xenon.reader.font"])
+        launchOntoRestoredPage(try readingFixture().appendingPathComponent("reader-auto"), title: "Reading fixture")
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears(), "The article did not draw")
+        openPageMenu()
+        chooseMenuItem("Show Reader")
+        let appearance = app.buttons["Reader Appearance"]
+        XCTAssertTrue(appearance.appears(), "Reader did not open")
+        appearance.waitForRest()
+        appearance.tap()
+        XCTAssertTrue(app.buttons["Sepia"].appears(), "Reader Appearance did not open")
+        let fonts = app.buttons["Installed Fonts"]
+        XCTAssertTrue(fonts.appears(), "Reader must offer fonts beyond its five presets")
+        fonts.tap()
+        let family = app.staticTexts["American Typewriter"].firstMatch
+        XCTAssertTrue(family.appears(), "The font picker did not show installed families")
+        family.waitForRest()
+        let picker = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picker.name = "Installed fonts"
+        picker.lifetime = .keepAlways
+        add(picker)
+        family.tap()
+        XCTAssertTrue(settles { fonts.exists && fonts.value as? String == "American Typewriter" },
+                      "Reader Appearance did not adopt the selected family")
+        let selected = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        selected.name = "Reader with American Typewriter"
+        selected.lifetime = .keepAlways
+        add(selected)
+    }
+
     func testFullPageScreenshotOpensShareSheet() throws {
         _ = try openReadingFixture(path: "reader-scroll")
         openPageMenu()

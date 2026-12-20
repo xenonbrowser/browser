@@ -62,7 +62,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Set while the address field is focused for this tab.
     @Published var editingAddress = false
     @Published var wantsAddressFocus = false
-    @Published private(set) var isReader = false
+    @Published private(set) var isReader = false {
+        didSet {
+            guard oldValue != isReader else { return }
+            if isReader {
+                refreshReaderAppearance()
+            } else {
+                resetReaderFont()
+            }
+        }
+    }
+    @Published private(set) var readerFamily: String?
+    private var requestedFamily: String?
+    private var fontChanges: AnyCancellable?
+    private var fontLookup: Task<Void, Never>?
     @Published var readerUnavailable = false
     @Published var offersVoiceDownload = false
     private var changingReader = false
@@ -1189,7 +1202,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func readerAppearance(in view: WKWebView) -> [String: Any] {
-        var values = ReaderAppearance.preferences(defaults, traits: view.traitCollection)
+        var values = ReaderAppearance.preferences(defaults, traits: view.traitCollection, family: readerFamily)
         let zoom = max(0.1, effectiveZoom)
         values["left"] = readerInsets.left / zoom
         values["right"] = readerInsets.right / zoom
@@ -1197,8 +1210,37 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return values
     }
 
+    private func resetReaderFont() {
+        fontLookup?.cancel()
+        fontLookup = nil
+        fontChanges = nil
+        requestedFamily = nil
+        if readerFamily != nil { readerFamily = nil }
+    }
+
     private func refreshReaderAppearance() {
         guard isReader, let view = loadedWebView else { return }
+        let family = ReaderAppearance.installedFamily(in: defaults)
+        if family != requestedFamily {
+            resetReaderFont()
+            if let family {
+                requestedFamily = family
+                fontChanges = NotificationCenter.default.publisher(
+                    for: Notification.Name(kCTFontManagerRegisteredFontsChangedNotification as String))
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] _ in
+                        self?.resetReaderFont()
+                        self?.refreshReaderAppearance()
+                    }
+                // Show the article immediately. Never join a font lookup on the presentation path.
+                fontLookup = Task { [weak self] in
+                    guard await InstalledFontPicker.available(family), !Task.isCancelled,
+                          let self, isReader, !isPrivateLocked() else { return }
+                    readerFamily = family
+                    refreshReaderAppearance()
+                }
+            }
+        }
         view.callAsyncJavaScript("globalThis.__xenonReader?.apply(appearance)",
                                  arguments: ["appearance": readerAppearance(in: view)],
                                  in: nil, in: .defaultClient, completionHandler: nil)

@@ -61,6 +61,21 @@ struct PageToolsTests {
         }
     }
 
+    @Test func readerTreatsAnInstalledFamilyAsOneNameAndRestoresThePreset() async throws {
+        let view = await page("""
+        <article><h1>Crossing the pass</h1>
+        <p>The route turns towards the river, then climbs past the village to the foot of the mountain.</p></article>
+        """)
+        try await installReader(in: view)
+        let appearance = ["family": "Ink, Paper"]
+        #expect(try await run(PageTools.reader, in: view, with: ["appearance": appearance]) as? Bool == true)
+        let face = "getComputedStyle(document.body).fontFamily"
+        let installed = try #require(try await run(face, in: view) as? String)
+        #expect(installed.hasPrefix(#""Ink, Paper", ui-serif"#))
+        try await run("globalThis.__xenonReader.apply({face:'ui-monospace, monospace'})", in: view)
+        #expect(try await run(face, in: view) as? String == "ui-monospace, monospace")
+    }
+
     @Test func readerPreservesNumberingAndMergedCells() async throws {
         let view = await page("""
         <article><h1>Crossing the pass</h1>

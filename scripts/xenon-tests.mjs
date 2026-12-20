@@ -125,7 +125,7 @@ const library = journey("Library", "testHistoryFromEmptyOverviewSettingsShowsThe
 const typing = journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix");
 const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRequest";
 
-const reader = ["testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderRestoresTheOriginalPageScrollPosition",
+const reader = ["testReaderChoosesAnInstalledFont", "testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderRestoresTheOriginalPageScrollPosition",
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
   "Browser/PageOutput": [screenshot, ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
