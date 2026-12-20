@@ -30,7 +30,10 @@ extension ReleaseNotes {
                   preview: .fullPageScreenshot),
         Highlight(id: "notifications", after: "1.6.0", title: "Choose which notices appear",
                   detail: "Turn individual banners on or off in Settings → Notifications. Choose how long they stay on screen.",
-                  preview: .notifications)
+                  preview: .notifications),
+        Highlight(id: "window-profiles", after: "1.7.0", title: "A profile for each window",
+                  detail: "Keep work and personal sign-ins separate. Create profiles in Settings, then switch from Tab options.",
+                  preview: .profiles)
     ]
 
     private static func isPreview(_ running: String) -> Bool {
@@ -41,7 +44,7 @@ extension ReleaseNotes {
         #endif
     }
 
-    /// Settings follows the installed release, independent of the last version this profile opened.
+    /// Settings follows the installed release, independent of the last version this installation opened.
     public static func replayHighlights(running: String) -> [Highlight] {
         var previous = Bundle.main.object(forInfoDictionaryKey: "XenonPreviousRelease") as? String ?? ""
         #if XENON_DEV
@@ -59,7 +62,7 @@ extension ReleaseNotes {
     public struct Highlight: Hashable, Identifiable, Sendable {
         public enum Preview: Sendable {
             case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance, toolbarOverflow, contextualButtons, unrecordedSites
-            case fullPageScreenshot, notifications
+            case fullPageScreenshot, notifications, profiles
         }
         public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 

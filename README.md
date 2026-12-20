@@ -506,8 +506,8 @@ people who skip releases. Written notes still use `changelog.d/` and open separa
 
 Set `after` to the last shipped tag without the feature, without the v. Keep that boundary fixed for each batch.
 Check the tag again before merging if a release shipped during review. The first newer version containing the
-catalog entry introduces it. The automatic popup includes missed releases. The profile retains pending IDs
-until dismissal and remembers acknowledgements across rollbacks.
+catalog entry introduces it. The automatic popup includes missed releases. The installation shares pending IDs across profiles
+until dismissal and remembers acknowledgements across rollbacks. Switching profiles never triggers a presentation.
 
 Settings → About → What’s New replays only the installed version’s batch, even after dismissal. During archiving,
 the reserved release history supplies `XenonPreviousRelease`, the highest stable tag below the marketing version.

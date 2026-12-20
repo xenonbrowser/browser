@@ -18,25 +18,8 @@ struct ProfileSettings: View {
                 ForEach(profiles.choices) { item in
                     let active = item.id == browser.profile.id
                     HStack(spacing: 8) {
-                        let label = HStack {
-                            ProfileIcon(item: item, size: 32).accessibilityHidden(true)
-                            Text(item.name).fontWeight(active ? .semibold : .regular)
-                            if item.locked { Image(systemName: "lock.fill").foregroundStyle(.secondary) }
-                            Spacer(minLength: 0)
-                            if active { Image(systemName: "checkmark").foregroundStyle(theme.tint) }
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                        if active {
-                            label.accessibilityElement(children: .ignore)
-                                .accessibilityLabel(item.name)
-                                .accessibilityValue(item.locked ? "Locked" : "")
-                                .accessibilityAddTraits(.isSelected)
-                        } else {
-                            Button { Task { await scene.select(item.id) } } label: { label }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Switch to " + item.name)
-                                .accessibilityValue(item.locked ? "Locked" : "")
+                        ProfileRow(item: item, active: active) {
+                            Task { await scene.select(item.id) }
                         }
                         BrowserControl(title: "Edit " + item.name, symbol: "pencil") { editing = item }
                     }
@@ -59,6 +42,37 @@ struct ProfileSettings: View {
             ProfileEditor(draft: item, original: item.name.isEmpty ? nil : item,
                           suggestion: profiles.suggestedName)
                 .browserPalette(theme)
+        }
+    }
+}
+
+/// Shared with the local example in What’s New. The caller owns selection.
+struct ProfileRow: View {
+    @Environment(\.browserTheme) private var theme
+    let item: BrowserProfiles.Identity
+    let active: Bool
+    let select: () -> Void
+
+    var body: some View {
+        let label = HStack {
+            ProfileIcon(item: item, size: 32).accessibilityHidden(true)
+            Text(item.name).fontWeight(active ? .semibold : .regular)
+            if item.locked { Image(systemName: "lock.fill").foregroundStyle(.secondary) }
+            Spacer(minLength: 0)
+            if active { Image(systemName: "checkmark").foregroundStyle(theme.tint) }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        if active {
+            label.accessibilityElement(children: .ignore)
+                .accessibilityLabel(item.name)
+                .accessibilityValue(item.locked ? "Locked" : "")
+                .accessibilityAddTraits(.isSelected)
+        } else {
+            Button(action: select) { label }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Switch to " + item.name)
+                .accessibilityValue(item.locked ? "Locked" : "")
         }
     }
 }
