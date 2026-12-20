@@ -136,6 +136,8 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     /// Live scene delegates that connected in this launch and have not disconnected.
     static let activeScenes = NSHashTable<BrowserScene>.weakObjects()
     @Published private(set) var browser: BrowserStore?
+    // Only palette artwork crosses a switch, never a snapshot of the departing account.
+    @Published var switchBackdrop: XenonTheme?
     private(set) var sessionID: String?
     private(set) var didDisconnect = false
 
@@ -197,7 +199,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         }
     }
 
-    func select(_ id: UUID?, opening url: URL? = nil) async {
+    func select(_ id: UUID?, opening url: URL? = nil, backdrop: XenonTheme? = nil) async {
         guard let sessionID, let before = browser,
               let next = await BrowserApplication.profiles.select(id, in: sessionID),
               self.sessionID == sessionID, browser === before else { return }
@@ -205,6 +207,8 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         next.haptics.play(.tap)
         next.uncoverProfile()
         if let url { next.pendingEntry = url }
+        switchBackdrop = next.selectedTab?.url == nil && next.selectedTab?.isPrivate == false &&
+            next.splitTab == nil && url == nil ? backdrop : nil
         browser = next
     }
 
@@ -242,6 +246,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
 
 private struct BrowserSceneRoot: View {
     @EnvironmentObject private var scene: BrowserScene
+    @Environment(\.browserAnimation) private var motion
 
     @ObservedObject private var profiles = BrowserApplication.profiles
 
@@ -264,7 +269,22 @@ private struct BrowserSceneRoot: View {
                     .onDisappear { scene.lockVisible = false }
                 } else {
                     ProfileScene(browser: browser, windowScene: scene.windowScene)
-                        .onAppear { browser.uncoverProfile() }
+                        .overlay {
+                            if let backdrop = scene.switchBackdrop, motion != nil {
+                                backdrop.startCanvas(sparse: true)
+                                    .overlay(alignment: .top) { backdrop.horizon().frame(height: 212) }
+                                    .ignoresSafeArea()
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                                    .transition(.opacity)
+                            }
+                        }
+                        .onAppear {
+                            browser.uncoverProfile()
+                            if scene.switchBackdrop != nil {
+                                withAnimation(motion) { scene.switchBackdrop = nil }
+                            }
+                        }
                         .defaultAppStorage(browser.profile.defaults)
                         .environment(\.profileIcons, browser.profile.siteIcons)
                         .environment(\.addressProfile, profiles.showsIcon ? profiles.identity(browser.profile.id) : nil)

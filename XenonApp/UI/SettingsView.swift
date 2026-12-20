@@ -24,13 +24,16 @@ struct SettingsView: View {
     @Environment(\.browserAnimation) private var motion
     @State private var path: NavigationPath
     let onShowPage: () -> Void
+    let onSwitchProfile: (UUID?) -> Void
     let onShowReleaseNotes: () -> Void
     var onSendFeedback: (() -> Void)?
 
     init(page: SettingsPage? = nil, onShowPage: @escaping () -> Void,
-         onShowReleaseNotes: @escaping () -> Void, onSendFeedback: (() -> Void)? = nil) {
+         onSwitchProfile: @escaping (UUID?) -> Void, onShowReleaseNotes: @escaping () -> Void,
+         onSendFeedback: (() -> Void)? = nil) {
         _path = State(initialValue: NavigationPath(page.map { [$0] } ?? []))
         self.onShowPage = onShowPage
+        self.onSwitchProfile = onSwitchProfile
         self.onShowReleaseNotes = onShowReleaseNotes
         self.onSendFeedback = onSendFeedback
     }
@@ -226,7 +229,7 @@ struct SettingsView: View {
                 browser.newTab(url: url)
                 onShowPage()
             }
-        case .profiles: ProfileSettings()
+        case .profiles: ProfileSettings(onSwitchProfile: onSwitchProfile)
         case .privacy: PrivacySettings()
         case .privateBrowsing: PrivateBrowsingSettings()
         case .bookmarks: library(.bookmarks)

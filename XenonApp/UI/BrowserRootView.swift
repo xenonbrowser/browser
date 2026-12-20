@@ -8,6 +8,7 @@ struct BrowserRootView: View {
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.verticalSizeClass) private var vertical
     @EnvironmentObject private var browser: BrowserStore
+    @EnvironmentObject private var scene: BrowserScene
     @Environment(\.browserAnimation) private var motion
     @State private var activePane: UUID?
     @State private var showsTabOverview = false
@@ -23,14 +24,18 @@ struct BrowserRootView: View {
     @State private var openedDownload: URL?
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
+    @AppStorage(StartSection.glowKey) private var startArtwork = true
+    @AppStorage(XenonTheme.Collection.groundKey) private var startBackground: XenonTheme.Collection?
     @State private var settingsFromPrivate = false
     @State private var settingsTabID: UUID?
     @State private var settingsPage: SettingsPage?
     @State private var showsSettings = false
-    /// Deferred until the Settings sheet finishes dismissing so a freshly mounted `WKWebView`
-    /// paints into an unoccluded window instead of stalling behind the sheet transition.
-    @State private var opensReleaseNotes = false
-    @State private var opensFeedbackAfterSettings = false
+    // Replacing the profile also removes the presenter. Let Settings finish
+    // its native dismissal before switching or presenting the next surface.
+    private enum AfterSettings {
+        case releaseNotes, feedback, profile(UUID?)
+    }
+    @State private var afterSettings: AfterSettings?
     @State private var opensFeedbackAfterShields = false
     @State private var feedbackPresentation: XenonFeedbackMode?
     @State private var pageFeedbackTab: BrowserTab?
@@ -133,6 +138,31 @@ struct BrowserRootView: View {
         settingsTabID = tab?.isPrivate == isPrivate ? tab?.id : nil
         settingsFromPrivate = isPrivate
         showsSettings = true
+    }
+
+    private func settingsDismissed() {
+        let action = afterSettings
+        afterSettings = nil
+        switch action {
+        case .profile(let id):
+            Task {
+                guard scenePhase == .active, !scene.didDisconnect, scene.browser === browser else { return }
+                let start = browser.selectedTab
+                let canBlend = motion != nil && startArtwork && start?.url == nil && start?.isPrivate == false &&
+                    browser.splitTab == nil && !showsTabOverview
+                await scene.select(id, backdrop: canBlend ? regularTheme.background(startBackground) : nil)
+            }
+        case .releaseNotes:
+            browser.showReleaseNotes()
+        case .feedback:
+            if let tab = browser.tabs.first(where: { $0.id == settingsTabID }), !browser.isLocked(tab) {
+                sheet = .init(destination: .feedback, tab: tab)
+            } else {
+                // Settings is also reachable from an empty tab overview.
+                feedbackPresentation = .general
+            }
+        case nil: break
+        }
     }
 
     /// Page-opening actions leave the overview. Simply dismissing Settings keeps it in place.
@@ -363,29 +393,20 @@ struct BrowserRootView: View {
                     feedbackPresentation = nil
                 }
             }
-            .sheet(isPresented: $showsSettings, onDismiss: {
-                if opensReleaseNotes {
-                    opensReleaseNotes = false
-                    browser.showReleaseNotes()
-                } else if opensFeedbackAfterSettings {
-                    opensFeedbackAfterSettings = false
-                    if let tab = browser.tabs.first(where: { $0.id == settingsTabID }), !browser.isLocked(tab) {
-                        sheet = .init(destination: .feedback, tab: tab)
-                    } else {
-                        // Settings is also reachable from an empty tab overview.
-                        feedbackPresentation = .general
-                    }
-                }
-            }) {
+            .sheet(isPresented: $showsSettings, onDismiss: settingsDismissed) {
                 SettingsView(
                     page: settingsPage,
                     onShowPage: revealPage,
+                    onSwitchProfile: { id in
+                        afterSettings = .profile(id)
+                        showsSettings = false
+                    },
                     onShowReleaseNotes: {
-                        opensReleaseNotes = true
+                        afterSettings = .releaseNotes
                         revealPage()
                     },
                     onSendFeedback: {
-                        opensFeedbackAfterSettings = true
+                        afterSettings = .feedback
                         showsSettings = false
                     }
                 )

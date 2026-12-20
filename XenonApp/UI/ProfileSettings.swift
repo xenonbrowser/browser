@@ -6,7 +6,7 @@ import XenonCore
 struct ProfileSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @EnvironmentObject private var profiles: BrowserProfiles
-    @EnvironmentObject private var scene: BrowserScene
+    let onSwitchProfile: (UUID?) -> Void
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
@@ -21,7 +21,7 @@ struct ProfileSettings: View {
                     let active = item.id == browser.profile.id
                     HStack(spacing: 8) {
                         ProfileRow(item: item, active: active) {
-                            Task { await scene.select(item.id) }
+                            onSwitchProfile(item.id)
                         }
                         BrowserControl(title: "Edit " + item.name, symbol: "pencil") { editing = item }
                     }
