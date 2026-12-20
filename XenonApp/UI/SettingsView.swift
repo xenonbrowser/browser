@@ -331,6 +331,8 @@ private struct SettingsSurface: ViewModifier {
 
     @State private var activeHelp: UUID?
     @State private var helpHeight: CGFloat?
+    @State private var headerHeight: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.browserAnimation) private var motion
 
     func body(content: Content) -> some View {
@@ -364,28 +366,37 @@ private struct SettingsSurface: ViewModifier {
         let left = button.midX > size.width / 2
         let space = left ? button.minX : size.width - button.maxX
         let width = min(BrowserLayout.popoverWidth, max(0, space - 20))
-        let height = min(helpHeight ?? size.height, max(0, size.height - 16))
+        let height = min(headerHeight + (helpHeight ?? size.height), max(0, size.height - 16))
         let x = left ? button.minX - width - 12 : button.maxX + 12
         let y = max(8, min(button.midY - height / 2, size.height - height - 8))
-        return BrowserPopover(width: width, anchor: CGPoint(x: button.midX - x, y: button.midY - y)) {
+        let title = Text(help.title).font(.headline).accessibilityAddTraits(.isHeader)
+        // Keep room for the text even when the heading wraps to several lines.
+        let scrollTitle = typeSize.isAccessibilitySize || width < BrowserLayout.popoverWidth
+        let anchor = CGPoint(x: button.midX - x, y: button.midY - y)
+        return BrowserPopover(width: width, anchor: anchor, header: {
+            HStack(alignment: .top, spacing: 4) {
+                if !scrollTitle { title.padding(.top, 10) }
+                Spacer(minLength: 0)
+                BrowserControl(dismissing: "Close help") { activeHelp = nil }
+            }
+            .padding(.leading, 16)
+            .padding([.top, .trailing], 6)
+            .background(theme.paper)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { headerHeight = $0 }
+        }) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 4) {
-                    Text(help.title).font(.headline).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
-                    BrowserControl(dismissing: "Close help") { activeHelp = nil }
-                        .padding(.top, -10)
-                        .padding(.trailing, -10)
-                }
+                if scrollTitle { title }
                 Text(help.explanation).font(.body)
             }
-            .lineLimit(nil)
-            .multilineTextAlignment(.leading)
-            .foregroundStyle(theme.ink)
-            .padding(16)
-            .frame(width: width)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
             .background(theme.paper)
             .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { helpHeight = $0 }
         }
+        .lineLimit(nil)
+        .multilineTextAlignment(.leading)
+        .foregroundStyle(theme.ink)
         .frame(height: height)
         .position(x: x + width / 2, y: y + height / 2)
         .accessibilityAction(.escape) { activeHelp = nil }

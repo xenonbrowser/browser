@@ -107,6 +107,7 @@ const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenAct
 const screenshotHighlight = journey("Settings", "testScreenshotHighlightShowsThePageMenuRoute");
 const notificationsHighlight = journey("Settings", "testNotificationsHighlightEditsTheSettingsDuration");
 const privacyHelp = journey("Settings", "testPrivacyHelpLeavesTheSwitchUnchanged");
+const closeHelp = journey("Settings", "testCloseHelpStaysVisibleWhenReadingLargeText");
 const blockedPopUps = journey("Address", "testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal");
 const unrecordedHighlight = journey("Settings", "testUnrecordedSitesHighlightPracticesWithoutChangingTheList");
 const contextualHighlight = journey("Settings", "testContextualHighlightOffersTheSharedSetting");
@@ -156,7 +157,7 @@ const owners = {
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
-    privacyHelp,
+    privacyHelp, closeHelp,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
@@ -329,7 +330,7 @@ export function plan(paths, methods = new Map()) {
     }
   }
   onPhone([topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
-    privacyHelp, blockedPopUps, crashReview, siteZoom].filter(id => chosen.has(id)));
+    privacyHelp, closeHelp, blockedPopUps, crashReview, siteZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

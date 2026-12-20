@@ -40,6 +40,33 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(cleaning.value as? String, originalCleaning)
     }
 
+    func testCloseHelpStaysVisibleWhenReadingLargeText() throws {
+        configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityL"])
+        openSettings()
+        openSettingsPage("Privacy & Security")
+        let control = app.switches["Global Privacy Control"].firstMatch
+        let help = app.buttons["About Global Privacy Control"]
+        revealSettingsControl(help)
+        let original = try XCTUnwrap(control.value as? String)
+        help.tap()
+        let explanation = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sell or share'")).firstMatch
+        XCTAssertTrue(explanation.appears())
+        let close = app.buttons["Close help"]
+        close.waitForRest()
+        let start = close.frame
+        let reader = app.scrollViews.containing(.staticText, identifier: explanation.label).firstMatch
+        XCTAssertTrue(reader.appears())
+        reader.swipeUp()
+        explanation.waitForRest()
+        XCTAssertLessThanOrEqual(explanation.frame.maxY, reader.frame.maxY + 1, "The last line must be readable")
+        captureHighlight("End of large text help")
+        XCTAssertTrue(close.isHittable, "Close help must stay within reach after scrolling to the last line")
+        XCTAssertEqual(close.frame.midY, start.midY, accuracy: 1)
+        close.tap()
+        XCTAssertTrue(explanation.disappears())
+        XCTAssertEqual(control.value as? String, original)
+    }
+
     func testWebsiteSettingsExcludesTheCurrentSite() throws {
         XCUIDevice.shared.orientation = .portrait
         let url = try readingFixture()
