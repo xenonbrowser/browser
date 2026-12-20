@@ -171,13 +171,11 @@ struct OpenLinksSettings: View {
                     let sites = browser.linkRules.sites.keys.sorted()
                     rows.forEach { browser.linkRules.sites[sites[$0]] = nil }
                 }
-                others($browser.linkRules.otherSites, title: "Site Links",
-                       explanation: "Choose what happens to web links without a saved rule. Ask lets you pick each time. Deny keeps them in Xenon.")
+                others($browser.linkRules.otherSites)
                 NavigationLink("Your Apps") { YourApps().settingsPage("Your Apps") }
             } header: {
-                Text("Site Links")
-            } footer: {
-                Text(Self.note(browser.linkRules.otherSites, asks: "before opening a link in an app it offers"))
+                SettingHelpLabel(title: "Site Links",
+                                 explanation: "Ask lets you decide before opening web links in an app. Allow skips the prompt. Deny keeps links in Xenon. Saved site choices override Other links.")
             }
             Section {
                 ForEach(browser.linkRules.schemes.keys.sorted(), id: \.self) { scheme in
@@ -190,12 +188,10 @@ struct OpenLinksSettings: View {
                     let schemes = browser.linkRules.schemes.keys.sorted()
                     rows.forEach { browser.linkRules.schemes[schemes[$0]] = nil }
                 }
-                others($browser.linkRules.otherSchemes, title: "Pages Opening Apps",
-                       explanation: "Some links start with an app’s name instead of https. Ask prompts before launching the app. Deny stops it opening.")
+                others($browser.linkRules.otherSchemes)
             } header: {
-                Text("Pages Opening Apps")
-            } footer: {
-                Text(Self.note(browser.linkRules.otherSchemes, asks: "before a page opens another app"))
+                SettingHelpLabel(title: "Pages Opening Apps",
+                                 explanation: "Links such as mailto: can open another app. Ask checks with you first. Allow opens the app directly. Deny blocks the handoff. Saved choices override Other links.")
             }
             Button("Reset All App Link Settings", systemImage: "arrow.counterclockwise", role: .destructive) {
                 confirmsReset = true
@@ -216,10 +212,9 @@ struct OpenLinksSettings: View {
             Text(yes).tag(LinkChoice.allow)
             Text(no).tag(LinkChoice.deny)
         }
-        .settingHelp(title, "This choice overrides Other links. Choose Ask to decide each time or swipe to remove the saved rule.")
     }
 
-    private func others(_ choice: Binding<LinkChoice>, title: String, explanation: String) -> some View {
+    private func others(_ choice: Binding<LinkChoice>) -> some View {
         LabeledContent("Other links") {
             Picker("Other links", selection: choice) {
                 ForEach(LinkChoice.allCases) { Text($0.title).tag($0) }
@@ -228,16 +223,6 @@ struct OpenLinksSettings: View {
             .labelsHidden()
             .fixedSize()
         }
-        .settingHelp(title, explanation)
-    }
-
-    private static func note(_ choice: LinkChoice, asks: String) -> String {
-        let behavior = switch choice {
-        case .ask: "Xenon asks \(asks)."
-        case .allow: "Xenon opens these in their app without asking."
-        case .deny: "Xenon keeps these links to itself."
-        }
-        return behavior + " Swipe a setting right-to-left to remove."
     }
 }
 
@@ -269,10 +254,8 @@ private struct YourApps: View {
                     }
                 }
             } header: {
-                Text("Xenon can't see every app you have installed. Turn on the apps you have, "
-                     + "and Xenon will ask whether to open their links there.")
-                    .font(.footnote)
-                    .textCase(nil)
+                SettingHelpLabel(title: "Available Apps",
+                                 explanation: "Xenon can’t detect every installed app. Turn one on to include it when you open links.")
             }
         }
         .searchable(text: $search)

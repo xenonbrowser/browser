@@ -397,13 +397,24 @@ extension View {
 }
 
 /// Keep help outside the control so VoiceOver and taps can reach each action independently.
-private struct SettingInfoButton: View {
+struct SettingHelpLabel: View {
     @Environment(\.browserTheme) private var theme
     @State private var presented = false
     let title: String
     let explanation: String
 
+    var isControlLabel = false
+
     var body: some View {
+        HStack(spacing: 0) {
+            Text(title).lineLimit(nil).accessibilityHidden(isControlLabel)
+            button
+                // Use the Form's existing row padding for the 44-point target.
+                .padding(.vertical, isControlLabel ? -10 : 0)
+        }
+    }
+
+    private var button: some View {
         BrowserControl(title: "About \(title)", symbol: "info.circle") { presented = true }
             .foregroundStyle(theme.tint)
             .popover(isPresented: $presented) {
@@ -423,6 +434,8 @@ private struct SettingInfoButton: View {
                     .foregroundStyle(theme.ink)
                     .padding(16)
                 }
+                .font(.body)
+                .textCase(nil)
                 .browserPalette(theme)
                 .presentationBackground(theme.paper)
             }
@@ -430,13 +443,19 @@ private struct SettingInfoButton: View {
 }
 
 extension View {
-    func settingHelp(_ title: String, _ explanation: String) -> some View {
-        HStack(spacing: 4) {
-            self.lineLimit(nil).frame(maxWidth: .infinity, alignment: .leading)
-            SettingInfoButton(title: title, explanation: explanation)
-                // The Form already pads its rows. Keep the full 44-point target inside the 50-point row.
-                .padding(.vertical, -10)
-                .padding(.trailing, -8)
+    func settingHelp(_ title: String, picker: Bool = false, _ explanation: String) -> some View {
+        let label = SettingHelpLabel(title: title, explanation: explanation, isControlLabel: true)
+        return Group {
+            if picker {
+                // Long values can flow below the name, unlike a fixed-width switch.
+                LabeledContent { self.labelsHidden() } label: { label }
+            } else {
+                HStack(spacing: 0) {
+                    label
+                    Spacer(minLength: 4)
+                    self.labelsHidden().fixedSize()
+                }
+            }
         }
         .accessibilityElement(children: .contain)
     }
@@ -482,22 +501,15 @@ private struct SearchSettings: View {
                 .pickerStyle(.inline)
             if browser.preferences.searchEngine == .kagi { kagi }
             Section {
-                Toggle("Search Suggestions", isOn: $suggestions)
-                    .settingHelp("Search Suggestions",
-                                 "Your search engine receives what you type before you press Go so it can suggest searches. Private tabs skip this step.")
-            } footer: {
-                Text("What you type in the address field is sent to \(browser.preferences.searchEngine.displayName) "
-                     + "as you type. Private tabs never send it.")
+                settingToggle("Search Suggestions", isOn: $suggestions,
+                    "Sends what you type to \(browser.preferences.searchEngine.displayName) for suggestions before you press Go. Private tabs never send it.")
             }
             Section("Address Field") {
                 settingToggle("Past Searches", isOn: $pastSearches,
                     "Suggests earlier searches as you type. Turning this off hides suggestions but keeps saving searches in regular tabs.")
-                settingToggle("Open Tabs", isOn: $openTabs,
-                    "Suggests matching tabs so you can switch to them. Regular and private tabs stay separate.")
-                settingToggle("Fill In Addresses", isOn: $fillIn,
-                    "Completes a matching address as you type. Keep typing to replace the suggested ending.")
-                settingToggle("Show Start Page When Tapped", isOn: $startPage,
-                    "Shows the start page behind suggestions when you tap the address field. Your current page stays open.")
+                Toggle("Open Tabs", isOn: $openTabs)
+                Toggle("Fill In Addresses", isOn: $fillIn)
+                Toggle("Show Start Page When Tapped", isOn: $startPage)
                 settingToggle("Standard Keyboard", isOn: $standardKeyboard,
                     "Uses the regular keyboard in the address field. Web shortcuts such as the period key may move.")
             }
@@ -530,21 +542,16 @@ private extension SearchSettings {
                 }
             }
         } header: {
-            Text("Kagi in Private Tabs")
+            SettingHelpLabel(title: "Kagi in Private Tabs",
+                             explanation: "A Session Link signs private tabs in to your account. Xenon stores it in this device’s keychain. Signing out on Kagi ends the link.")
         } footer: {
             if linkRejected {
                 Text("That is not a Kagi Session Link. Copy it from Kagi's account settings.").foregroundStyle(.red)
-            } else {
-                Text("A Session Link signs private tabs in to Kagi. It opens your account, so Xenon keeps it in "
-                     + "the keychain on this device and never shows it. Signing out on Kagi ends the link.")
             }
         }
         Section {
             Button("Sign In to Kagi", systemImage: "person.crop.circle") { open(Kagi.signIn) }
             Button("Kagi Settings", systemImage: "slider.horizontal.3") { open(Kagi.settings) }
-        } footer: {
-            Text("Regular tabs stay signed in once you sign in. Bangs go to Kagi, your own included, and the page "
-                 + "menu gains Summarize with Kagi and Translate with Kagi.")
         }
     }
 
@@ -563,13 +570,22 @@ func blockerToggle(_ level: Binding<ShieldLevel>) -> some View {
 struct CookiePopupToggle: View {
     @EnvironmentObject private var browser: BrowserStore
     @AppStorage(BrowserTab.cookiePopupsKey) private var enabled = BrowserTab.cookiePopupsDefault
+    var showsHelp = false
 
     var body: some View {
-        Toggle(isOn: $enabled) {
-            Text("Answer Cookie Popups")
-            Text("Xenon declines optional cookies on supported sites.")
+        let title = "Answer Cookie Popups"
+        let explanation = "Xenon declines optional cookies on supported sites."
+        Group {
+            if showsHelp {
+                settingToggle(title, isOn: $enabled, explanation)
+            } else {
+                Toggle(isOn: $enabled) {
+                    Text(title)
+                    Text(explanation)
+                }
+                .accessibilityIdentifier(title)
+            }
         }
-        .accessibilityIdentifier("Answer Cookie Popups")
         .onChange(of: enabled) { browser.refreshPrivacy() }
     }
 }
@@ -583,13 +599,9 @@ private struct PrivacySettings: View {
         Form {
             Section {
                 blockerToggle($browser.preferences.privacy.shieldLevel)
-                    .settingHelp("Block Ads and Trackers",
-                                 "Turns on Standard protection. If a page breaks, you can pause blocking for just that site in Website Settings.")
                 PrivacyControls.globalControl($browser.preferences.privacy.sendGlobalPrivacyControl)
                 PrivacyControls.trackingToggle($browser.preferences.privacy.stripTrackingParameters, showsHelp: true)
-                CookiePopupToggle()
-                    .settingHelp("Answer Cookie Popups",
-                                 "Xenon chooses the options that decline optional cookies. On sites it doesn’t recognize, you’ll still need to answer.")
+                CookiePopupToggle(showsHelp: true)
                 NavigationLink("Filter Lists") {
                     Form {
                         PrivacyControls()
@@ -604,8 +616,6 @@ private struct PrivacySettings: View {
                     UnrecordedSitesSettings().settingsPage("Unrecorded Sites")
                 }
                 PrivateLockToggle(.history)
-                    .settingHelp("Lock History",
-                                 "Requires authentication to see History. While locked, visits and past searches stay out of suggestions.")
                 NavigationLink("Website Data") { WebsiteDataSettings().settingsPage("Website Data") }
                 Button("Clear History and Website Data", role: .destructive) { confirmsClear = true }
                     .disabled(isClearing)
@@ -730,24 +740,19 @@ private struct UnrecordedSitesSettings: View {
                     .onDelete { indices in
                         for index in indices { Task { await browser.removeUnrecordedSite(sites[index]) } }
                     }
-                } footer: {
-                    Text("These sites and their subdomains never appear in History or Recently Closed. Adding a site removes earlier visits, too.")
+                } header: {
+                    SettingHelpLabel(title: "Excluded Websites",
+                                     explanation: "These sites and their subdomains stay out of History and Recently Closed. Adding a site removes earlier visits, too.")
                 }
                 Section {
                     Toggle("Automatically Exclude Adult Sites", isOn: Binding { browser.excludeAdultSites } set: {
                         browser.setExcludeAdultSites($0)
                     })
                     .settingHelp("Automatically Exclude Adult Sites",
-                                 "Keeps sites on a built-in list out of History and Recently Closed. The list may miss sites or include others by mistake.")
-                } footer: {
-                    Text("Checks website addresses on this device using the bundled OISD list without sending them anywhere.")
+                                 "Checks addresses on this device against the OISD list. Matching sites stay out of History and Recently Closed. The list can miss sites.")
                 }
                 Section {
                     PrivateLockToggle(.unrecordedSites)
-                        .settingHelp("Lock Unrecorded Sites",
-                                     "Requires authentication to view the list when you return. Xenon still excludes those sites while the list is locked.")
-                } footer: {
-                    Text("When locked, the list stays hidden until you unlock it each time Xenon comes back to the screen.")
                 }
             }
         }
@@ -761,37 +766,26 @@ private struct PrivateBrowsingSettings: View {
 
     var body: some View {
         Form {
-            Section {
-                PrivateThemeLink()
-                    .settingHelp("Private Theme",
-                                 "Give private tabs a distinct look so they’re easier to spot. Website colors stay the same.")
-            }
+            Section { PrivateThemeLink() }
             Section {
                 Toggle("Always Open Private Tabs", isOn: Binding { browser.alwaysOpenPrivateTabs } set: {
                     browser.setAlwaysOpenPrivateTabs($0)
                 })
                 .settingHelp("Always Open Private Tabs",
-                             "Links from other apps and bookmarks open in private tabs. These visits won’t appear in History.")
+                             "Links from other apps, widgets, Shortcuts and bookmarks open in private tabs. These visits won’t appear in History.")
                 Toggle("Show Favorites in Private Search", isOn: Binding { browser.showsFavoritesInPrivate } set: {
                     browser.setShowsFavoritesInPrivate($0)
                 })
-                .settingHelp("Show Favorites in Private Search",
-                             "Includes your saved favorites in private suggestions. Regular browsing history stays hidden.")
-            } footer: {
-                Text("When Always Open Private Tabs is on, links from other apps, widgets, Shortcuts, and bookmarks open in private tabs.")
             }
             Section {
-                settingToggle("Block Ads and Trackers", isOn: $blocks,
-                    "Uses your content filters in private tabs too. Turning this off can let more ads and trackers load there.")
+                Toggle("Block Ads and Trackers", isOn: $blocks)
                 settingToggle("Dark Pages", isOn: $darkPages,
                     "Turns bright pages dark in private tabs even in Light Mode. Turn this off to follow Website Settings.")
             }
             Section {
                 PrivateLockToggle()
-                    .settingHelp("Lock Private Tabs",
+                    .settingHelp("Lock Private Tabs with " + PrivateLock.method.name,
                                  "Requires authentication to reopen existing private tabs when you return. You can still start a new private search.")
-            } footer: {
-                Text("Existing private tabs stay hidden until you unlock them, each time Xenon comes back to the screen. Starting a new private search stays immediate.")
             }
         }
         .onChange(of: blocks) { browser.refreshPrivacy() }
@@ -853,7 +847,7 @@ private struct ImportExportSettings: View {
                     }
                 }.disabled(browser.bookmarks.isEmpty && browser.folders.isEmpty)
             } footer: {
-                Text(result ?? "Bookmarks travel as the HTML file other browsers import and export.")
+                if let result { Text(result) }
             }
             .disabled(transfer != nil)
             if let transfer {
@@ -977,25 +971,19 @@ extension HiddenToolbarPreferences {
             .accessibilityValue(style.rawValue)
     }
 
-    @ViewBuilder func dimensions(haptics: BrowserHaptics, showsHelp: Bool = false) -> some View {
+    @ViewBuilder func dimensions(haptics: BrowserHaptics) -> some View {
         if style == .edgeTab {
             dimension("Edge Tab Width", Binding { size.width } set: { width = $0 },
-                      in: HiddenToolbars.widths, haptics: haptics, showsHelp: showsHelp)
+                      in: HiddenToolbars.widths, haptics: haptics)
             dimension("Edge Tab Height", Binding { size.height } set: { height = $0 },
-                      in: HiddenToolbars.heights, haptics: haptics, showsHelp: showsHelp)
+                      in: HiddenToolbars.heights, haptics: haptics)
         }
     }
 
-    private func dimension(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double>,
-                           haptics: BrowserHaptics, showsHelp: Bool) -> some View {
+    private func dimension(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double>, haptics: BrowserHaptics) -> some View {
         VStack(alignment: .leading) {
-            let label = LabeledContent(title, value: "\(Int(value.wrappedValue)) pt").monospacedDigit()
+            LabeledContent(title, value: "\(Int(value.wrappedValue)) pt").monospacedDigit()
                 .accessibilityHidden(true)
-            if showsHelp {
-                label.settingHelp(title, "A larger tab is easier to tap when the toolbars are hidden, but covers more of the page.")
-            } else {
-                label
-            }
             Slider(value: Binding { value.wrappedValue } set: { next in
                 guard next != value.wrappedValue else { return }
                 value.wrappedValue = next
@@ -1077,34 +1065,24 @@ private struct ToolbarSettings: View {
                 .pickerStyle(.segmented)
                 choice("Address", compact ? $foldedAddress : $openAddress, AddressPosition.choices)
                 ToolbarHidingPicker(compact: compact)
-                    .settingHelp("Hide Toolbars",
-                                 "Choose when the controls move out of the way on this display. Never keeps them visible while you read.")
                 if canHide {
                     recall.picker
-                        .settingHelp("Hidden Toolbars",
-                                     "Keep a small tab at the edge or the address pill on screen. Tap it to bring the controls back.")
-                    recall.dimensions(haptics: browser.haptics, showsHelp: true)
+                        .settingHelp("Hidden Toolbars", picker: true,
+                                     "Tap the edge tab or address pill to bring the controls back. A larger edge tab is easier to hit but covers more of the page.")
+                    recall.dimensions(haptics: browser.haptics)
                 }
                 Toggle("Move Buttons Clear of Camera", isOn: compact ? $clearsCameraFolded : $clearsCameraOpen)
                     .settingHelp("Move Buttons Clear of Camera",
                                  "Keeps buttons at the top of a website below the status icons. You can change this for one site in Website Settings.")
                 if !compact {
                     Toggle("Address Beside Buttons", isOn: $beside).disabled(!atBottom)
-                        .settingHelp("Address Beside Buttons",
-                                     "Places the address field and buttons on one row when the toolbar is at the bottom, leaving more room for the page.")
                 }
             } header: {
-                Text("Layout")
-            } footer: {
-                Text("Xenon is using the \(window.layout.title(folds: window.folds)) layout now.")
+                LabeledContent("Layout", value: "\(window.layout.title(folds: window.folds)) in use")
             }
             Section {
                 choice("Show Tabs Opens", $tabsOpen, ToolbarOptions.tabsOpen)
-                    .settingHelp("Show Tabs Opens",
-                                 "Choose whether tapping Tabs shows a visual overview or a list of page titles.")
                 TabLayoutPicker()
-                    .settingHelp("Tab Layout",
-                                 "Stack overlaps tab previews. Tiles shows them side by side so you can see more pages at once.")
             }
         }
     }
@@ -1273,7 +1251,7 @@ extension StartSection: ShownItem {
 }
 
 /// The shown items of such a setting, to put in order and take away, over the rest, to add.
-private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View {
+private struct ShownItemsEditor<Item: ShownItem, More: View>: View {
     @Environment(\.browserTheme) private var theme
     let shown: [Item]
     /// The title over the items left to add.
@@ -1282,8 +1260,8 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
     var choices = Array(Item.allCases)
     var unlimited = false
     var canAdd: ((Item) -> Bool)?
+    var usage: String?
     let save: (String) -> Void
-    @ViewBuilder let footer: () -> Footer
     /// The sections under the two lists.
     @ViewBuilder let more: () -> More
 
@@ -1302,9 +1280,13 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
                     save(Item.remove(offsets.map { shown[$0] }, from: shown))
                 }
             } header: {
-                Text("Shown, top to bottom")
-            } footer: {
-                footer()
+                HStack {
+                    Text("Shown, top to bottom")
+                    if let usage {
+                        Spacer()
+                        Text(usage).foregroundStyle(.secondary)
+                    }
+                }
             }
             .listRowBackground(theme.panel)
             if !hidden.isEmpty {
@@ -1333,11 +1315,10 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
 
     private func row(_ item: Item) -> some View {
         Label {
-            VStack(alignment: .leading, spacing: 2) {
+            if let detail = item.detail {
+                SettingHelpLabel(title: item.title, explanation: detail)
+            } else {
                 Text(item.title)
-                if let detail = item.detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
-                }
             }
         } icon: {
             XenonTheme.glyph(item.symbol, color: item.tint, styled: styled)
@@ -1356,19 +1337,14 @@ private struct ToolbarButtonSettings: View {
             ? ToolbarButton.overflow(ToolbarButton.allCases, excluding: order.pinned)
             : ToolbarButton.allCases.filter { $0 != .feedback && !order.more.contains($0) }
 
+        let used = order.pinned.reduce(0) { $0 + $1.weight }
         ShownItemsEditor(shown: shown, rest: "More Buttons", choices: choices,
-                         unlimited: editingOverflow, canAdd: order.canPin, save: { updated in
+                         unlimited: editingOverflow, canAdd: order.canPin,
+                         usage: editingOverflow ? nil : "\(used) of \(order.capacity)", save: { updated in
             toolbarButtons.order = editingOverflow
                 ? order.replacingMore(updated)
                 : order.replacingToolbar(updated)
         }) {
-            if editingOverflow {
-                Text("These buttons stay in More on the side toolbar. Buttons that don’t fit on the toolbar appear there too.")
-            } else {
-                let used = order.pinned.reduce(0) { $0 + $1.weight }
-                Text("\(used) of \(order.capacity), Back and Forward counting as two.")
-            }
-        } more: {
             Section {
                 if editingOverflow {
                     Button("Reset More Toolbar Buttons") {
@@ -1551,8 +1527,6 @@ private struct ThemeSettings: View {
             } footer: {
                 if reduceMotion {
                     Text("Reduce Motion keeps the scene still.")
-                } else {
-                    Text("Snow can collect on favorites and toolbars. Tilt your device to slide it off.")
                 }
             }
             .disabled(snowfall == .off)
@@ -1675,8 +1649,6 @@ struct StartPageSettings: View {
     var body: some View {
         ShownItemsEditor(shown: StartSection.named(stored), rest: "More Sections", styled: true,
                          save: { stored = $0 }) {
-            Text("A section with nothing in it yet is left off the start page.")
-        } more: {
             Section {
                 // A link is disabled while the sections above it are in edit mode, so a button pushes the page.
                 // A presentation flag over a stack with a path left SwiftUI requeuing the push on every update on
@@ -1696,8 +1668,6 @@ struct StartPageSettings: View {
                 Toggle(isOn: $glow) {
                     Label { Text("Artwork") } icon: { XenonTheme.glyph("photo", color: theme.secondary, styled: true) }
                 }
-            } footer: {
-                Text("Show the sky and landscape behind your start page.")
             }
             Section {
                 Button {
@@ -1747,8 +1717,6 @@ private struct ContextualButtonSettings: View {
                 choices.toggle
                     .settingHelp("Show Contextual Buttons",
                                  "Adds shortcuts to the side toolbar while you read or listen. Choose which shortcuts appear under Contexts.")
-            } footer: {
-                Text("Buttons appear on the side toolbar while you read or listen. Turning them off keeps your choices and leaves the page menu available.")
             }
             Section("Contexts") {
                 ForEach(ContextualButton.Context.allCases, id: \.self) { context in
@@ -1791,17 +1759,16 @@ private struct PageMenuSettings: View {
                         }
                     }
                 } header: {
-                    Text(section.title)
-                } footer: {
                     if let more = section.moreTitle, !section.more.isEmpty {
-                        Text("\(section.items.map(\.title).formatted()) show at the top of the menu. The rest open from \(more).")
+                        SettingHelpLabel(title: section.title,
+                                         explanation: "\(section.items.map(\.title).formatted()) show at the top of the menu. The rest open from \(more).")
+                    } else {
+                        Text(section.title)
                     }
                 }
             }
             Section {
                 Button("Show All") { stored = "" }.disabled(stored.isEmpty)
-            } footer: {
-                Text("Settings always shows.")
             }
         }
     }
@@ -1829,10 +1796,8 @@ private struct NotificationSettings: View {
         Form {
             Section {
                 BannerDurationPicker()
-                    .settingHelp(NoticeKind.durationTitle,
-                                 "Sets how long banners marked Default stay on screen. A duration you choose for one banner takes priority.")
-            } footer: {
-                Text("Default uses this duration. Keep leaves a notice visible until you dismiss it or the task finishes.")
+                    .settingHelp(NoticeKind.durationTitle, picker: true,
+                                 "Banners set to Default use this duration. Keep leaves a banner on screen until you dismiss it or its task ends.")
             }
             Section("Browsing") {
                 rows(.undoClose, .popUps, .reader, .appLinkFailure, .unexpectedClose)
@@ -1848,8 +1813,6 @@ private struct NotificationSettings: View {
                 rows(.downloading, .downloadComplete, .downloadFailed)
             } header: {
                 Text("Downloads")
-            } footer: {
-                Text("Hiding a banner leaves the download running. You can still check it in Downloads.")
             }
             Section {
                 DownloadAlertToggle()
@@ -1857,8 +1820,6 @@ private struct NotificationSettings: View {
                                  "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
             } header: {
                 Text("System Notifications")
-            } footer: {
-                Text("iOS controls where system notifications appear and how long they stay.")
             }
         }
     }
@@ -1947,7 +1908,7 @@ private struct WebsiteSettings: View {
         Form {
             Section {
                 choice("Dark Pages", $darkPages, BrowserTab.darkPagesChoices)
-                    .settingHelp("Dark Pages",
+                    .settingHelp("Dark Pages", picker: true,
                                  "Match System darkens bright pages in Dark Mode. On keeps them dark even in Light Mode. Some colors may look different.")
             }
             Section {
@@ -1955,8 +1916,6 @@ private struct WebsiteSettings: View {
                 zoom(ToolbarLayout.wide.title(folds: window.folds), $openZoom)
             } header: {
                 Text("Page Zoom")
-            } footer: {
-                Text("These apply to all websites. Website Settings in the page menu changes one site.")
             }
             Section {
                 settingToggle("Scroll Bounce", isOn: $bounces,
@@ -1965,9 +1924,7 @@ private struct WebsiteSettings: View {
             Section {
                 Toggle(SettingsPage.popUpBannerTitle, isOn: $popUpBanners)
                     .settingHelp(SettingsPage.popUpBannerTitle,
-                                 "Shows a notice when Xenon blocks a pop-up. Turning the notice off still blocks the pop-up.")
-            } footer: {
-                Text("Even with the banner off, Xenon blocks automatic pop-ups. Tap the connection icon in the address bar to see them.")
+                                 "Turning this off hides the banner. Xenon still blocks pop-ups. Tap the connection icon in the address bar to see them.")
             }
             if !browser.siteSettings.isEmpty {
                 Section {
@@ -1979,8 +1936,6 @@ private struct WebsiteSettings: View {
                     }
                 } header: {
                     Text("Websites")
-                } footer: {
-                    Text("Change a site's settings from the page menu while you are on it.")
                 }
             }
         }
@@ -1996,7 +1951,6 @@ private struct WebsiteSettings: View {
         Picker(title, selection: selection) {
             ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag($0) }
         }
-        .settingHelp("Page Zoom, \(title)", "Sets the size of text and images on this display. A zoom level saved for one site takes priority.")
     }
 }
 
@@ -2049,15 +2003,14 @@ private struct FeatureSettings: View {
             Section {
                 settingToggle("Link Previews", isOn: $linkPreviews,
                     "Touch and hold a link to preview its destination. Loading the preview can contact the site.")
-                settingToggle("Tab Previews", isOn: $tabPreviews,
-                    "Shows snapshots of pages in the tab overview. Turn this off to hide page contents there.")
+                Toggle("Tab Previews", isOn: $tabPreviews)
             }
             Section {
                 Picker("Open Start Page After", selection: $startPageAfter) {
                     Text("Never").tag(0)
                     ForEach([5, 10, 15, 30], id: \.self) { Text("\($0) Minutes").tag($0) }
                 }
-                .settingHelp("Open Start Page After",
+                .settingHelp("Open Start Page After", picker: true,
                              "When you return after this long away from a website, Xenon opens a new tab. Your previous page stays in its tab.")
             }
             Section {
@@ -2067,8 +2020,6 @@ private struct FeatureSettings: View {
                         Text(Locale.current.localizedString(forIdentifier: $0) ?? $0).tag($0)
                     }
                 }
-                .settingHelp("Translate Pages Into",
-                             "Sets the language used when you choose Translate on a page. Pages stay in their original language until you ask.")
             }
             Section {
                 Picker("Reading Voice", selection: $readingVoice) {
@@ -2084,13 +2035,10 @@ private struct FeatureSettings: View {
                 .accessibilityIdentifier("Reading Voice")
                 .accessibilityValue(voiceValue)
                 .disabled(awaitsCatalog && !readingVoice.isEmpty)
-                .settingHelp("Reading Voice",
-                             "Choose the voice for Listen to Page. Automatic chooses an available voice for you. System Voice uses the iOS default.")
+                .settingHelp("Reading Voice", picker: true,
+                             "Automatic picks an installed voice. System Voice uses the iOS default. " + SpokenArticle.voiceInstructions)
                 if missingVoice {
                     Text("This voice is no longer installed. Xenon will use Automatic.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else if readingVoice.isEmpty, let catalog {
-                    Text(catalog.automatic?.readingLabel ?? "Using the iOS speech default.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if speech.previewing {
@@ -2106,8 +2054,6 @@ private struct FeatureSettings: View {
                 }
             } header: {
                 Text("Listen to Page Voices")
-            } footer: {
-                Text(SpokenArticle.voiceInstructions)
             }
         }
         .task(id: revision) {

@@ -34,7 +34,7 @@ struct SiteSettingsPanel: View {
     /// The Default choice, naming the value a site without its own setting gets.
     private func inherited(_ value: String) -> Text { Text("Default (\(value))") }
 
-    private func siteChoice(_ title: String, symbol: String, selection: Binding<Bool?>, defaultValue: String, explanation: String) -> some View {
+    private func siteChoice(_ title: String, symbol: String, selection: Binding<Bool?>, defaultValue: String) -> some View {
         Picker(selection: selection) {
             inherited(defaultValue).tag(Bool?.none)
             Text("On").tag(Bool?.some(true))
@@ -42,7 +42,6 @@ struct SiteSettingsPanel: View {
         } label: {
             Label(title, systemImage: symbol)
         }
-        .settingHelp(title, explanation)
     }
 
     var body: some View {
@@ -54,8 +53,6 @@ struct SiteSettingsPanel: View {
                         Label("Content Blockers", systemImage: "shield.lefthalf.filled")
                     }
                     .disabled(browser.preferences.privacy.shieldLevel == .off)
-                    .settingHelp("Content Blockers",
-                                 "Pause blocking on this site if a page won’t load correctly. Turn on protection in Privacy & Security to use this switch.")
                     if !tab.isPrivate, let host = tab.url?.host, !host.isEmpty {
                         let manuallyExcluded = browser.isManuallyUnrecorded(tab.url)
                         let autoExcluded = browser.isAutomaticallyUnrecorded(tab.url)
@@ -68,8 +65,6 @@ struct SiteSettingsPanel: View {
                             }
                         })
                         .disabled(autoOnly)
-                        .settingHelp("Don’t Record",
-                                     "Removes this site and its subdomains from History and Recently Closed. Cookies and website storage are separate.")
                         .confirmationDialog(autoExcluded ? "Remove manual exclusion?" : "Resume recording this site?", isPresented: Binding {
                             resumeRecording != nil
                         } set: { if !$0 { resumeRecording = nil } }, titleVisibility: .visible,
@@ -90,46 +85,36 @@ struct SiteSettingsPanel: View {
                     }) {
                         Label("Use Reader Automatically", systemImage: PageMenuItem.reader.symbol)
                     }
-                    .settingHelp("Use Reader Automatically",
-                                 "Opens articles on this site in Reader when available. Other pages keep their usual layout.")
                     siteChoice(SettingsPage.popUpBannerTitle, symbol: "rectangle.on.rectangle",
                                selection: Binding { tab.popUpBannerOverride } set: { browser.setPopUpBanners($0, for: tab) },
-                               defaultValue: popUpBanners ? "On" : "Off",
-                               explanation: "Choose whether to show a banner when this site tries to open a pop-up. Xenon still blocks it either way.")
+                               defaultValue: popUpBanners ? "On" : "Off")
                     siteChoice("Dark Page", symbol: "moon", selection: binding(\.darkPage),
-                               defaultValue: tab.isPrivate && privateDarkPages ? "On" : darkPages,
-                               explanation: "Override Dark Pages for this site if text or images are hard to see. Default follows your browser settings.")
+                               defaultValue: tab.isPrivate && privateDarkPages ? "On" : darkPages)
                     Picker(selection: binding(\.zoom)) {
                         inherited((compact ? foldedZoom : openZoom).formatted(.percent)).tag(Double?.none)
                         ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag(Double?.some($0)) }
                     } label: {
                         Label("Page Zoom", systemImage: "plus.magnifyingglass")
                     }
-                    .settingHelp("Page Zoom",
-                                 "Changes text and image sizes on this site. Default follows the zoom level for the current display.")
                     siteChoice("Move Buttons Clear of Camera", symbol: "camera.metering.none", selection: binding(\.clearCamera),
-                               defaultValue: (compact ? clearsCameraFolded : clearsCameraOpen) ? "On" : "Off",
-                               explanation: "Keep this site’s top buttons below the status icons. Default follows the layout for this display.")
+                               defaultValue: (compact ? clearsCameraFolded : clearsCameraOpen) ? "On" : "Off")
                     Toggle(isOn: Binding { site.desktop == true } set: { on in
                         browser.updateSite(for: tab.url) { $0.desktop = on ? true : nil }
                     }) {
                         Label("Request Desktop Website", systemImage: "desktopcomputer")
                     }
-                    .settingHelp("Request Desktop Website",
-                                 "Asks for the version designed for a computer. The site may ignore the request or show smaller text and wider pages.")
                     Button("Reset This Website", systemImage: "arrow.counterclockwise", role: .destructive) {
                         browser.resetSite(for: tab)
                     }
                     .disabled(!browser.siteHasOwnSettings(tab.url, in: tab))
                 } header: {
-                    Text(tab.displayHost ?? "")
+                    SettingHelpLabel(title: tab.displayHost ?? "This Website",
+                                     explanation: "Default follows Website Settings. Request Desktop Website asks for a computer layout, which may make text smaller."
+                                        + (tab.isPrivate ? " Automatic Reader and pop-up banners change only for this private tab." : ""))
                 } footer: {
-                    if tab.isPrivate { Text("Automatic Reader and the pop-up banner choice apply only to this private tab.") }
                     if !tab.isPrivate, browser.isAutomaticallyUnrecorded(tab.url) {
                         Text("Excluded automatically by Automatically Exclude Adult Sites in Settings.")
                     }
-                    Text("These settings apply to \(tab.displayHost ?? "this website") only. "
-                         + "Default uses the choice Settings makes for all websites, named beside it.")
                 }
                 Section {
                     DisclosureGroup(isExpanded: $showsDetails) {
@@ -141,8 +126,7 @@ struct SiteSettingsPanel: View {
                     }
                 } header: {
                     Text("All Websites")
-                } footer: {
-                    Text("Protection details apply to all websites, not only \(tab.displayHost ?? "this one").")
+                        .accessibilityLabel("Protection details apply to all websites")
                 }
                 if let onReportProblem {
                     Section {
@@ -188,12 +172,10 @@ struct PrivacyControls: View {
             Picker("Protection level", selection: $browser.preferences.privacy.shieldLevel) {
                 ForEach(ShieldLevel.allCases) { Text($0.title).tag($0) }
             }
-            .settingHelp("Protection level",
+            .settingHelp("Protection level", picker: true,
                          "Standard uses your filters. Aggressive also blocks some social widgets, which can hide comments and share buttons. Off disables content blocking.")
-            settingToggle("Block ads", isOn: $browser.preferences.privacy.blockAds,
-                "Stops ads on your filter lists from loading. Some sites may ask you to turn blocking off.")
-            settingToggle("Block trackers", isOn: $browser.preferences.privacy.blockTrackers,
-                "Blocks known trackers that follow you across sites. Some embedded content may stop working.")
+            Toggle("Block ads", isOn: $browser.preferences.privacy.blockAds)
+            Toggle("Block trackers", isOn: $browser.preferences.privacy.blockTrackers)
             Self.trackingToggle($browser.preferences.privacy.stripTrackingParameters, showsHelp: true)
             settingToggle("Block third-party cookies", isOn: $browser.preferences.privacy.blockThirdPartyCookies,
                 "Limits cookies from other sites embedded in a page. This can disrupt sign-in or embedded tools.")

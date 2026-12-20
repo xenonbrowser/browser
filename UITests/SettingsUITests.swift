@@ -9,6 +9,8 @@ final class SettingsUITests: BrowserUITests {
         let original = try XCTUnwrap(control.value as? String)
         let help = app.buttons["About Global Privacy Control"]
         XCTAssertTrue(help.isHittable, "Help must be a separate action beside the switch")
+        XCTAssertLessThanOrEqual(help.frame.maxX, control.switches.firstMatch.frame.minX,
+                                 "Help belongs beside the name, before the switch")
         help.tap()
         let explanation = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sell or share'")).firstMatch
         XCTAssertTrue(explanation.appears())
