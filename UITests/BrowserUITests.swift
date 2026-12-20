@@ -278,8 +278,15 @@ class BrowserUITests: XCTestCase {
         return page
     }
 
+    /// A suite that opens private tabs to set up its checks places the toolbar's New Private Tab at launch, and this
+    /// taps it: the page menu and its Tab Actions submenu cost 5 to 8 s of each hosted iPad test (XEN-335). Both run
+    /// the same action on the same pane.
     func openPrivateTab() {
-        openTab(named: "New Private Tab")
+        guard arguments["-xenon.pill.buttons"]?.split(separator: ",").contains("newPrivateTab") == true else {
+            return openTab(named: "New Private Tab")
+        }
+        ready(app.buttons["New Private Tab"].firstMatch).tap()
+        waitForAddressKeyboard()
     }
 
     /// XCTest attaches the simulator's hardware keyboard at the first key it sends. After the on-screen keyboard has

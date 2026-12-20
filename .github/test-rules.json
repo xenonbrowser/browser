@@ -152,6 +152,18 @@
       ],
       "message": "test-audit ready: reveal the entire slider, drag the thumb past the track end and verify the selected value before checking its effect."
     },
+    "heavy-overview-tab-round-trip": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["buttons\\[\"New (?:private )?tab\"\\](?:\\.firstMatch)?\\.tap\\(\\)\\s*waitForAddressKeyboard\\(\\)\\s*endAddressEditing\\(\\)"],
+      "message": "test-audit heavy: open the blank tab a stack check needs with openBlankPrivateTab, from the toolbar button the suite places, not through the overview's New tab and back. Each round trip adds a Tabs tap and the overview's presentation."
+    },
+    "heavy-trailing-menu-walk": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["openPageMenu\\([^\\n]*\\)\\s*\\n\\s*chooseMenuItem\\([^\\n]*\\)\\s*\\n(?:\\s*app\\.buttons\\[[^\\n]*\\](?:\\.firstMatch)?\\.tap\\(\\)\\s*\\n)?    \\}"],
+      "message": "test-audit heavy: end a journey at its last check. A menu walk after it only undoes what the next launch resets, about 5 s of a hosted iPad's budget."
+    },
     "heavy-lazy-swipe-target": {
       "paths": ["UITests"],
       "patterns": ["for\\s+_\\s+in\\s+[^\\n{]+\\s+where\\s+!\\w+\\.isHittable\\s*\\{\\s*\\w+\\.swipeUp\\(velocity:\\s*\\.fast\\)"],
