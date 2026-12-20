@@ -11,6 +11,21 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testReturnSubmitsTheWholePastedSearch() {
+        var text = ""
+        var submissions: [String] = []
+        let field = Binding(get: { text }, set: { text = $0 })
+        let input = field.submittingAddress(selection: nil) { submissions.append(text) }
+        input.wrappedValue = "first\nsecond"
+        XCTAssertTrue(submissions.isEmpty)
+        // Replacing the query with the same paste still isn't a Return.
+        let all = TextSelection(range: text.startIndex..<text.endIndex)
+        field.submittingAddress(selection: all) { submissions.append(text) }.wrappedValue = "first\nsecond"
+        XCTAssertTrue(submissions.isEmpty)
+        input.wrappedValue = text + "\n"
+        XCTAssertEqual(submissions, ["first second"])
+    }
+
     func testOneTrustSavesOnlyRequiredCookies() async throws {
         try await checkOneTrust(inPrivateFrame: false)
     }

@@ -123,6 +123,7 @@ const filters = [privacy + "/testFreshInstallCompilesBundledFiltersOffline",
   privacy + "/testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation"];
 const library = journey("Library", "testHistoryFromEmptyOverviewSettingsShowsTheChosenPage");
 const typing = journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix");
+const wrappedAddress = journey("Address", "testReturnOpensTheAddressEditedOnAWrappedLine");
 const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRequest";
 
 const reader = ["testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderRestoresTheOriginalPageScrollPosition",
@@ -149,7 +150,7 @@ const owners = {
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt")],
   "Browser/BrowserWebView": [...shared, viewport],
   "UI/BrowserRootView": chrome,
-  "UI/BrowserChrome": chrome,
+  "UI/BrowserChrome": [...chrome, typing, wrappedAddress],
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
@@ -323,7 +324,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([topAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight, blockedPopUps, crashReview].filter(id => chosen.has(id)));
+  onPhone([topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight, blockedPopUps, crashReview].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

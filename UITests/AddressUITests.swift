@@ -1,6 +1,44 @@
 import XCTest
 
 final class AddressUITests: BrowserUITests {
+    func testReturnOpensTheAddressEditedOnAWrappedLine() throws {
+        let page = try readingFixture()
+        launchOntoRestoredPage(page.appendingPathComponent("primary"), title: "Primary fixture")
+        XCTAssertTrue(app.webViews.staticTexts["Primary page"].appears())
+        let url = page.appendingPathComponent(String(repeating: "chapter/", count: 22) + "end")
+        let address = app.textFields["Address"].firstMatch
+        address.waitForRest()
+        let singleLine = address.frame.height
+        address.tap()
+        waitForAddressKeyboard()
+        address.typeText(url.absoluteString)
+        waitForAddress(address, toEqual: url.absoluteString)
+        address.waitForRest()
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "Long address while editing"
+        picture.lifetime = .keepAlways
+        add(picture)
+        XCTAssertGreaterThan(address.frame.height, singleLine, "The address must grow to show wrapped text")
+
+        address.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.38)).tap()
+        address.typeText("z")
+        guard settles({ (address.value as? String)?.contains("z") == true }) else {
+            return XCTFail("The address did not show the inserted character")
+        }
+        let edited = try XCTUnwrap(address.value as? String)
+        let insertion = try XCTUnwrap(edited.firstIndex(of: "z"))
+        XCTAssertTrue(edited[..<insertion].contains("chapter"))
+        XCTAssertTrue(edited[insertion...].contains("chapter"))
+        XCTAssertEqual(edited.replacingOccurrences(of: "z", with: ""), url.absoluteString)
+        let route = try XCTUnwrap(URL(string: edited)).path
+        XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready").firstMatch.appears())
+        awaitFixtureResponse(for: route, submitsAddress: true) { address.typeText("\n") }
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
+        waitForKeyboardDismissal()
+        address.waitForRest()
+        XCTAssertEqual(address.frame.height, singleLine, accuracy: 1)
+    }
+
     func testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal() throws {
         let local = try LocalPageFixture(timeout: uiTimeout) { path in
             let html = switch path {
