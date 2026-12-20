@@ -33,6 +33,26 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Default"].firstMatch.appears())
     }
 
+    func testNewProfileOpensTheThemeGalleryWithOnlyDefaultUnlocked() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.appearance.t3Unlocked": "NO"])
+        openSettings()
+        openSettingsPage("Profiles")
+        let add = app.buttons["Add profile"]
+        XCTAssertTrue(add.appears())
+        add.tap()
+        let theme = app.buttons["Profile browser theme"].firstMatch
+        XCTAssertTrue(theme.appears())
+        guard theme.isEnabled else { return XCTFail("Default-only profiles must still open the theme gallery") }
+        theme.tap()
+        XCTAssertTrue(app.navigationBars["Browser Theme"].appears())
+        XCTAssertTrue(app.buttons["Aurora"].appears())
+        XCTAssertFalse(app.buttons["T3 Code"].exists)
+        XCTAssertFalse(app.buttons["Private Theme"].exists)
+        captureHighlight("Profile theme gallery")
+        tryLockedChoice("Aurora", selected: "Default", on: "Browser Theme")
+    }
+
     func testChooseBrowserThemeWhenCreatingAndEditingAProfile() {
         configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z"])
         openSettings()
@@ -45,6 +65,7 @@ final class SettingsUITests: BrowserUITests {
         func choose(_ name: String) {
             theme.waitForRest()
             theme.tap()
+            XCTAssertTrue(app.navigationBars["Browser Theme"].appears())
             let choice = app.buttons[name].firstMatch
             XCTAssertTrue(choice.appears())
             choice.tap()

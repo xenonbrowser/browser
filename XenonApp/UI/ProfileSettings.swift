@@ -116,20 +116,24 @@ private struct ProfileEditor: View {
                     }
                 }
                 Section {
-                    let choices = profiles.original.support.availableThemes
-                    let selected = chosenTheme ?? savedTheme
-                    let shown = choices.contains(selected) ? selected : .standard
-                    Picker(selection: Binding(get: { shown }, set: { chosenTheme = $0 })) {
-                        ForEach(choices, id: \.self) { Text($0.rawValue).tag($0) }
+                    let shown = (chosenTheme ?? savedTheme).available
+                    NavigationLink {
+                        ThemeSettings(selection: Binding(get: { chosenTheme ?? savedTheme },
+                                                         set: { chosenTheme = $0 }),
+                                      pickingForProfile: true)
+                            .settingsPage(SettingsPage.browserTheme.title)
                     } label: {
-                        Label { Text(SettingsPage.browserTheme.title) } icon: {
-                            shown.palette.swatch.animation(motion, value: shown)
+                        LabeledContent {
+                            Text(shown.rawValue)
+                        } label: {
+                            Label { Text(SettingsPage.browserTheme.title) } icon: {
+                                shown.palette.swatch.animation(motion, value: shown)
+                            }
                         }
                     }
                     .accessibilityIdentifier("Profile browser theme")
                     .accessibilityLabel(SettingsPage.browserTheme.title)
                     .accessibilityValue(shown.rawValue)
-                    .disabled(choices.count < 2)
                 }
                 Section("Profile Icon") {
                     NavigationLink {

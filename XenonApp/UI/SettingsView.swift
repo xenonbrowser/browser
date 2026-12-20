@@ -1555,7 +1555,7 @@ private struct PrivateThemeLink: View {
     }
 }
 
-private struct ThemeSettings: View {
+struct ThemeSettings: View {
     @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
     @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
     @AppStorage(Snowfall.Amount.key) private var snowfall = Snowfall.Amount.medium
@@ -1568,9 +1568,15 @@ private struct ThemeSettings: View {
     @Binding var selection: XenonTheme.Collection?
     var matching: XenonTheme?
     var privateBrowsing = false
+    var pickingForProfile = false
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.browserTheme) private var theme
     @Environment(\.dynamicTypeSize) private var textSize
     private let store = SupportStore.shared
+
+    // Holiday and private settings write through to the current window.
+    // A profile draft must only change its own regular theme selection.
+    private var showsBrowserOptions: Bool { matching == nil && !pickingForProfile }
 
     private var selected: XenonTheme.Collection? {
         if privateBrowsing, let selection, !store.offers(selection) { return nil }
@@ -1656,7 +1662,7 @@ private struct ThemeSettings: View {
     private func gallery(_ palette: XenonTheme) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if matching == nil {
+                if showsBrowserOptions {
                     if christmasWeek { holidayOptions(palette) }
                     PrivateThemeLink(showsChevron: true)
                         .buttonStyle(.plain)
@@ -1679,7 +1685,7 @@ private struct ThemeSettings: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected == nil ? .isSelected : [])
                 }
-                if matching == nil, regular == .christmas {
+                if showsBrowserOptions, regular == .christmas {
                     Text("Usual Theme").font(.headline).accessibilityAddTraits(.isHeader)
                 }
                 choices(tips: false)
@@ -1703,7 +1709,9 @@ private struct ThemeSettings: View {
                 let tier = store.tipIcon(for: item)?.minimumTipTier
                 AppearanceChoice(title: item.rawValue, selected: selected == item,
                                  locked: locked, tipTier: tier, choose: {
-                    if store.offers(item), !privateBrowsing || store.active { selection = item }
+                    guard store.offers(item), !privateBrowsing || store.active else { return }
+                    selection = item
+                    if pickingForProfile { dismiss() }
                 }) {
                     (privateBrowsing ? item.privateVariant : item.palette).preview(markSize: 48).frame(height: 91)
                 }
