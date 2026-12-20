@@ -329,11 +329,81 @@ private struct SettingsSurface: ViewModifier {
     let overSky: Bool
     @Environment(\.browserTheme) private var theme
 
+    @State private var activeHelp: UUID?
+    @State private var helpHeight: CGFloat?
+    @Environment(\.browserAnimation) private var motion
+
     func body(content: Content) -> some View {
         content
             .formStyle(SettingsFormStyle(theme: theme))
             .scrollContentBackground(.hidden)
             .background { if !overSky { theme.settingsCanvas } }
+            .environment(\.activeSettingHelp, $activeHelp)
+            .overlayPreferenceValue(SettingHelp.self) { buttons in
+                if let activeHelp, let help = buttons[activeHelp] {
+                    GeometryReader { proxy in
+                        // Leave holes for the real buttons. All other taps dismiss without reaching the row.
+                        let outside = Path { path in
+                            path.addRect(CGRect(origin: .zero, size: proxy.size))
+                            for button in buttons.values { path.addRect(proxy[button.bounds]) }
+                        }
+                        Color.clear.contentShape(outside, eoFill: true)
+                            .onTapGesture { self.activeHelp = nil }
+                            .accessibilityHidden(true)
+                        popover(help, at: proxy[help.bounds], in: proxy.size)
+                            .id(activeHelp)
+                            .transition(.identity)
+                    }
+                }
+            }
+            .animation(motion, value: activeHelp)
+            .onDisappear { activeHelp = nil }
+    }
+
+    private func popover(_ help: SettingHelp, at button: CGRect, in size: CGSize) -> some View {
+        let left = button.midX > size.width / 2
+        let space = left ? button.minX : size.width - button.maxX
+        let width = min(BrowserLayout.popoverWidth, max(0, space - 20))
+        let height = min(helpHeight ?? size.height, max(0, size.height - 16))
+        let x = left ? button.minX - width - 12 : button.maxX + 12
+        let y = max(8, min(button.midY - height / 2, size.height - height - 8))
+        return BrowserPopover(width: width, anchor: CGPoint(x: button.midX - x, y: button.midY - y)) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 4) {
+                    Text(help.title).font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    BrowserControl(dismissing: "Close help") { activeHelp = nil }
+                        .padding(.top, -10)
+                        .padding(.trailing, -10)
+                }
+                Text(help.explanation).font(.body)
+            }
+            .lineLimit(nil)
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(theme.ink)
+            .padding(16)
+            .frame(width: width)
+            .background(theme.paper)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { helpHeight = $0 }
+        }
+        .frame(height: height)
+        .position(x: x + width / 2, y: y + height / 2)
+        .accessibilityAction(.escape) { activeHelp = nil }
+    }
+}
+
+private extension EnvironmentValues {
+    @Entry var activeSettingHelp: Binding<UUID?> = .constant(nil)
+}
+
+private struct SettingHelp: PreferenceKey {
+    let title: String
+    let explanation: String
+    let bounds: Anchor<CGRect>
+
+    static var defaultValue: [UUID: Self] { [:] }
+    static func reduce(value: inout [UUID: Self], nextValue: () -> [UUID: Self]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 
@@ -399,7 +469,8 @@ extension View {
 /// Keep help outside the control so VoiceOver and taps can reach each action independently.
 struct SettingHelpLabel: View {
     @Environment(\.browserTheme) private var theme
-    @State private var presented = false
+    @Environment(\.activeSettingHelp) private var activeHelp
+    @State private var id = UUID()
     let title: String
     let explanation: String
 
@@ -415,30 +486,14 @@ struct SettingHelpLabel: View {
     }
 
     private var button: some View {
-        BrowserControl(title: "About \(title)", symbol: "info.circle") { presented = true }
-            .foregroundStyle(theme.tint)
-            .popover(isPresented: $presented) {
-                BrowserPopover {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .top, spacing: 4) {
-                            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                            Spacer(minLength: 0)
-                            BrowserControl(dismissing: "Close help") { presented = false }
-                                .padding(.top, -10)
-                                .padding(.trailing, -10)
-                        }
-                        Text(explanation).font(.body)
-                    }
-                    .lineLimit(nil)
-                    .multilineTextAlignment(.leading)
-                    .foregroundStyle(theme.ink)
-                    .padding(16)
-                }
-                .font(.body)
-                .textCase(nil)
-                .browserPalette(theme)
-                .presentationBackground(theme.paper)
-            }
+        BrowserControl(title: "About \(title)", symbol: "info.circle") {
+            activeHelp.wrappedValue = id
+        }
+        .foregroundStyle(theme.tint)
+        .onDisappear { if activeHelp.wrappedValue == id { activeHelp.wrappedValue = nil } }
+        .anchorPreference(key: SettingHelp.self, value: .bounds) { bounds in
+            [id: SettingHelp(title: title, explanation: explanation, bounds: bounds)]
+        }
     }
 }
 

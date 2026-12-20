@@ -7,16 +7,37 @@ final class SettingsUITests: BrowserUITests {
         let control = app.switches["Global Privacy Control"].firstMatch
         XCTAssertTrue(control.appears())
         let original = try XCTUnwrap(control.value as? String)
+        let cleaning = app.switches["Clean Tracking Links"].firstMatch
+        let originalCleaning = try XCTUnwrap(cleaning.value as? String)
+        let cleaningHelp = app.buttons["About Clean Tracking Links"]
+        XCTAssertTrue(cleaningHelp.isHittable)
         let help = app.buttons["About Global Privacy Control"]
         XCTAssertTrue(help.isHittable, "Help must be a separate action beside the switch")
         XCTAssertLessThanOrEqual(help.frame.maxX, control.switches.firstMatch.frame.minX,
                                  "Help belongs beside the name, before the switch")
+        // Tap the visible button's position even when a modal popover hides it from accessibility.
+        let bounds = app.frame
+        let target = cleaningHelp.frame
+        let secondTap = app.coordinate(withNormalizedOffset: CGVector(
+            dx: (target.midX - bounds.minX) / bounds.width, dy: (target.midY - bounds.minY) / bounds.height))
         help.tap()
         let explanation = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sell or share'")).firstMatch
         XCTAssertTrue(explanation.appears())
+        captureHighlight("Global Privacy Control help")
+        secondTap.tap()
+        let tracking = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'tracking tags'")).firstMatch
+        XCTAssertTrue(tracking.appears(), "One tap on Clean Tracking Links help must replace the open explanation")
+        XCTAssertTrue(app.staticTexts["Clean Tracking Links"].exists)
+        XCTAssertFalse(explanation.exists)
+        captureHighlight("Clean Tracking Links help")
+        help.tap()
+        XCTAssertTrue(explanation.appears())
+        XCTAssertTrue(app.staticTexts["Global Privacy Control"].exists)
+        XCTAssertFalse(tracking.exists)
         app.buttons["Close help"].tap()
         XCTAssertTrue(explanation.disappears())
         XCTAssertEqual(control.value as? String, original)
+        XCTAssertEqual(cleaning.value as? String, originalCleaning)
     }
 
     func testWebsiteSettingsExcludesTheCurrentSite() throws {

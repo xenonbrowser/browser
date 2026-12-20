@@ -106,6 +106,7 @@ const replayHighlights = journey("Settings", "testAboutReplaysThisReleasesHighli
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
 const screenshotHighlight = journey("Settings", "testScreenshotHighlightShowsThePageMenuRoute");
 const notificationsHighlight = journey("Settings", "testNotificationsHighlightEditsTheSettingsDuration");
+const privacyHelp = journey("Settings", "testPrivacyHelpLeavesTheSwitchUnchanged");
 const blockedPopUps = journey("Address", "testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal");
 const unrecordedHighlight = journey("Settings", "testUnrecordedSitesHighlightPracticesWithoutChangingTheList");
 const contextualHighlight = journey("Settings", "testContextualHighlightOffersTheSharedSetting");
@@ -155,7 +156,7 @@ const owners = {
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
-    journey("Settings", "testPrivacyHelpLeavesTheSwitchUnchanged"),
+    privacyHelp,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
@@ -327,7 +328,8 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight, blockedPopUps, crashReview, siteZoom].filter(id => chosen.has(id)));
+  onPhone([topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
+    privacyHelp, blockedPopUps, crashReview, siteZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;
