@@ -358,9 +358,11 @@ test("profile navigation follows the switcher and settings entry points", () => 
     if (!path.endsWith("/BrowserChrome.swift")) assert.ok(pad.includes(manage), path);
   }
   assert.equal(plan(paths).pad.filter(id => id === gear).length, 1);
+  const returning = "XenonUITests/EdgeToolbarUITests/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload";
   for (const owner of ["XenonApp", "Browser/BrowserProfiles", "Browser/BrowserWebView"]) {
-    assert.ok(affected(["XenonApp/" + owner + ".swift"]).some(id =>
-      id.endsWith("/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload")), owner);
+    const { pad, handset } = plan(["XenonApp/" + owner + ".swift"]);
+    assert.ok(pad.includes(returning), owner);
+    assert.ok(handset.includes(returning), owner + " on iPhone");
   }
 });
 

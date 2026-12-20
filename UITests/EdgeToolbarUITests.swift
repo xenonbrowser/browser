@@ -54,7 +54,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let hinge = simulatorHinge
         hinge?.setValue(CGFloat.pi, forKey: "angle")
         defer { hinge?.setValue(CGFloat.zero, forKey: "angle") }
-        XCUIDevice.shared.orientation = .landscapeLeft
+        if hinge == nil { XCUIDevice.shared.orientation = .landscapeLeft }
         let first = OSAllocatedUnfairLock(initialState: true)
         let local = try LocalPageFixture { path in
             let color: String
@@ -75,14 +75,19 @@ final class EdgeToolbarUITests: BrowserUITests {
         }
         origin = local
         launchOntoRestoredPage(try local.url("/home"), title: "Home")
+        if hinge != nil {
+            // The upright Duo opens to a landscape interface on its inner display.
+            app.windows.firstMatch.waitForFrame { $0.width > $0.height && $0.height > 600 }
+        }
         // A completed request and a live DOM can both belong to a detached web view.
-        // Sample the center of the real window, away from the toolbars and status band.
+        // Sample the display directly. An app-only capture can be black on a landscape phone.
         func showsHome(reloaded: Bool = false) -> Bool {
-            guard let image = app.screenshot().image.cgImage else { return false }
+            guard let image = XCUIScreen.main.screenshot().image.cgImage else { return false }
             let rect = CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
             guard let pixel = image.cropping(to: rect),
+                  let space = CGColorSpace(name: CGColorSpace.sRGB),
                   let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          space: space,
                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
                   let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
             context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))

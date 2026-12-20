@@ -144,6 +144,18 @@
       "patterns": ["let (\\w+) = try XCTUnwrap\\(RecordingDefaults\\([^\\n]*\\n(?:(?!\\n    \\})[\\s\\S])*?KagiSession\\(read: \\{ \\1\\."],
       "message": "test-audit host: back the synthetic session callbacks with a Sendable value store instead of capturing RecordingDefaults."
     },
+    "snapshot-display-pixels": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\bapp\\.screenshot\\(\\)\\.image\\.cgImage(?:(?!\\n    \\})[\\s\\S])*?\\.cropping\\(to:"],
+      "message": "test-audit snapshot: sample rendered pixels from XCUIScreen.main. A landscape app capture can be black even when the display shows the document."
+    },
+    "ready-unfolded-landscape": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["hinge\\?\\.setValue\\(CGFloat\\.pi, forKey: \"angle\"\\)(?:(?!\\n    \\}|if hinge == nil)[\\s\\S])*?XCUIDevice\\.shared\\.orientation = \\.landscape"],
+      "message": "test-audit ready: check the unfolded window dimensions. A landscape device rotation can turn the inner display to portrait."
+    },
     "ready-return-to-profile": {
       "paths": ["UITests/EdgeToolbarUITests.swift"],
       "multiline": true,
