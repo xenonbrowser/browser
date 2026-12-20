@@ -209,12 +209,7 @@ extension BrowserSessionTests {
         XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1").map(\.url), [second])
     }
 
-    func testAWindowsStartPageWaitsForItsOwnSavedTabs() async throws {
-        let fixture = try BrowserFixture()
-        defer { fixture.remove() }
-        let page = try XCTUnwrap(URL(string: "https://front.example/"))
-        try fixture.write([BrowserFixture.Tab(title: "Front", url: page, group: nil, selected: true)],
-                          key: "browser.session.v1")
+    private func launchHoldingSession(_ fixture: BrowserFixture) async -> (BrowserStore, DispatchSemaphore) {
         let reading = expectation(description: "The saved tabs are being read")
         let held = DispatchSemaphore(value: 0)
         let first = OSAllocatedUnfairLock(initialState: true)
@@ -224,9 +219,19 @@ extension BrowserSessionTests {
             reading.fulfill()
             if !Self.signalled(held) { XCTFail("The saved tabs were never released") }
         }
-        defer { held.signal() }
         let browser = fixture.launch()
         await fulfillment(of: [reading], timeout: 15)
+        return (browser, held)
+    }
+
+    func testAWindowsStartPageWaitsForItsOwnSavedTabs() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let page = try XCTUnwrap(URL(string: "https://front.example/"))
+        try fixture.write([BrowserFixture.Tab(title: "Front", url: page, group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let (browser, held) = await launchHoldingSession(fixture)
+        defer { held.signal() }
         // Another window of the profile is ready, so this one still owes only its own saved tabs.
         let other = fixture.launch(sceneID: "other", sharing: browser)
         await other.finishRestoration()
@@ -242,6 +247,86 @@ extension BrowserSessionTests {
         XCTAssertEqual(browser.tabs.map(\.url), [page])
         XCTAssertEqual(browser.selectedTab?.url, page)
         XCTAssertTrue(browser.startPageReady)
+    }
+
+    private func seedLaunchPicture(in fixture: BrowserFixture, matching: Bool = true,
+                                   image: Data? = LocalPageFixture.pixel) throws -> URL {
+        let page = try XCTUnwrap(URL(string: "https://front.example/"))
+        try fixture.write([BrowserFixture.Tab(title: "Start", url: nil, group: nil, selected: nil),
+                           BrowserFixture.Tab(title: "Front", url: page, group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let metadata: [String: Any] = ["url": matching ? page.absoluteString : "https://other.example/", "top": 42]
+        fixture.defaults.set(try JSONSerialization.data(withJSONObject: metadata), forKey: "browser.launchPicture.v1")
+        try image?.write(to: fixture.directory.appending(path: "LaunchPicture.jpg"))
+        return page
+    }
+
+    func testRestoredWebsiteHasItsPictureAtFirstSelection() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let page = try seedLaunchPicture(in: fixture)
+        let browser = fixture.launch()
+        var picture: UIImage?
+        let selection = browser.$selectedTabID.dropFirst().first().sink { id in
+            picture = browser.tabs.first { $0.id == id }?.launchPicture
+        }
+        defer { selection.cancel() }
+        await browser.finishRestoration()
+        XCTAssertEqual(browser.selectedTab?.url, page)
+        XCTAssertNotNil(picture, "The first selection published a website without its saved picture")
+    }
+
+    func testUnavailableOrDisabledLaunchPictureStillRestoresTheWebsite() async throws {
+        let cases: [(image: Data?, matching: Bool, previews: Bool)] = [
+            (nil, true, true), (Data([0]), true, true),
+            (LocalPageFixture.pixel, false, true), (LocalPageFixture.pixel, true, false)
+        ]
+        for (image, matching, previews) in cases {
+            let reason = "bytes=\(image?.count ?? 0) matching=\(matching) previews=\(previews)"
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let page = try seedLaunchPicture(in: fixture, matching: matching, image: image)
+            fixture.defaults.set(previews, forKey: BrowserTab.previewSettingKey)
+            let browser = await fixture.browser()
+            XCTAssertEqual(browser.selectedTab?.url, page, reason)
+            XCTAssertNil(browser.selectedTab?.launchPicture, reason)
+        }
+    }
+
+    func testInvalidatingPreviewsDuringRestoreDiscardsThePreparedPicture() async throws {
+        for clearHistory in [true, false] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let page = try seedLaunchPicture(in: fixture)
+            let (browser, held) = await launchHoldingSession(fixture)
+            defer { held.signal() }
+            if clearHistory {
+                browser.clearHistory()
+            } else {
+                // Turning previews off invalidates the visible tabs, even if enabled again before the read returns.
+                fixture.defaults.set(false, forKey: BrowserTab.previewSettingKey)
+                browser.tabs.forEach { $0.clearPagePreview() }
+                fixture.defaults.set(true, forKey: BrowserTab.previewSettingKey)
+            }
+            held.signal()
+            await browser.finishRestoration()
+            XCTAssertEqual(browser.selectedTab?.url, page)
+            XCTAssertNil(browser.selectedTab?.launchPicture, clearHistory ? "History cleared" : "Previews invalidated")
+        }
+    }
+
+    func testPrivateTabOpenedDuringRestoreDoesNotInheritTheSameSitesPicture() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let page = try seedLaunchPicture(in: fixture)
+        let (browser, held) = await launchHoldingSession(fixture)
+        defer { held.signal() }
+        let front = browser.newTab(isPrivate: true, url: page)
+        held.signal()
+        await browser.finishRestoration()
+        XCTAssertTrue(browser.selectedTab === front)
+        XCTAssertTrue(browser.tabs.contains { !$0.isPrivate && $0.url == page })
+        XCTAssertTrue(browser.tabs.allSatisfy { $0.launchPicture == nil })
     }
 
     func testTheStartPageIsReadyOnceItsKeptIconsAndPicturesAreInMemory() async throws {
