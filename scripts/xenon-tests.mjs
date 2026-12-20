@@ -155,6 +155,7 @@ const owners = {
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
+    journey("Settings", "testPrivacyHelpLeavesTheSwitchUnchanged"),
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],

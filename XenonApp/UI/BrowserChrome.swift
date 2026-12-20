@@ -207,17 +207,8 @@ extension ToolbarButton {
     /// What the button does, where its name leaves that open.
     var detail: String? {
         switch self {
-        case .backForward: "Forward shows only when there's a page ahead."
+        case .backForward: "Back and Forward take two toolbar spaces. Forward appears only when there’s a page ahead."
         case .handle: "Tap to hide the toolbars. Drag to move the buttons. Hold to customize the toolbar."
-        case .search: "Starts typing an address."
-        case .bookmarks: "Opens your bookmarks."
-        case .reload: "Stops a page that's still loading."
-        case .reader: "Shows the article alone, where a page has one."
-        case .addBookmark: "Saves the page, or removes its bookmark."
-        case .addReadingList: "Saves the page for later, or takes it out."
-        case .darkPage: "Turns this page dark or back."
-        case .desktopSite: "Asks the site for its desktop or mobile layout."
-        case .contentBlockers: "Turns blocking off or on for this page."
         case .moveAside: "Moves the toolbars to their other edges until the next page, or until tapped again."
         default: nil
         }

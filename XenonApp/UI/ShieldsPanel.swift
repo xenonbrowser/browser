@@ -167,14 +167,13 @@ struct SiteSettingsPanel: View {
                     }
                     .disabled(!browser.siteHasOwnSettings(tab.url, in: tab))
                 } header: {
-                    Text(tab.displayHost ?? "")
+                    SettingHelpLabel(title: tab.displayHost ?? "This Website",
+                                     explanation: "Default follows Website Settings. Request Desktop Website asks for a computer layout, which may make text smaller."
+                                        + (tab.isPrivate ? " Automatic Reader and pop-up banners change only for this private tab." : ""))
                 } footer: {
-                    if tab.isPrivate { Text("Automatic Reader and the pop-up banner choice apply only to this private tab.") }
                     if !tab.isPrivate, browser.isAutomaticallyUnrecorded(tab.url) {
                         Text("Excluded automatically by Automatically Exclude Adult Sites in Settings.")
                     }
-                    Text("These settings apply to \(tab.displayHost ?? "this website") only. "
-                         + "Default uses the choice Settings makes for all websites, named beside it.")
                 }
                 Section {
                     DisclosureGroup(isExpanded: $showsDetails) {
@@ -186,8 +185,7 @@ struct SiteSettingsPanel: View {
                     }
                 } header: {
                     Text("All Websites")
-                } footer: {
-                    Text("Protection details apply to all websites, not only \(tab.displayHost ?? "this one").")
+                        .accessibilityLabel("Protection details apply to all websites")
                 }
                 if let onReportProblem {
                     Section {
@@ -213,8 +211,19 @@ struct SiteSettingsPanel: View {
 struct PrivacyControls: View {
     @EnvironmentObject private var browser: BrowserStore
 
-    static func trackingToggle(_ enabled: Binding<Bool>) -> some View {
-        Toggle("Clean Tracking Links", isOn: enabled)
+    static func globalControl(_ enabled: Binding<Bool>) -> some View {
+        settingToggle("Global Privacy Control", isOn: enabled,
+            "Asks sites not to sell or share your personal information. Sites can still collect data.")
+    }
+
+    @ViewBuilder static func trackingToggle(_ enabled: Binding<Bool>, showsHelp: Bool = false) -> some View {
+        let title = "Clean Tracking Links"
+        if showsHelp {
+            settingToggle(title, isOn: enabled,
+                "Removes known tracking tags from links before opening them. Some links may lose a referral or discount code.")
+        } else {
+            Toggle(title, isOn: enabled)
+        }
     }
 
     var body: some View {
@@ -222,15 +231,22 @@ struct PrivacyControls: View {
             Picker("Protection level", selection: $browser.preferences.privacy.shieldLevel) {
                 ForEach(ShieldLevel.allCases) { Text($0.title).tag($0) }
             }
+            .settingHelp("Protection level", picker: true,
+                         "Standard uses your filters. Aggressive also blocks some social widgets, which can hide comments and share buttons. Off disables content blocking.")
             Toggle("Block ads", isOn: $browser.preferences.privacy.blockAds)
             Toggle("Block trackers", isOn: $browser.preferences.privacy.blockTrackers)
-            Self.trackingToggle($browser.preferences.privacy.stripTrackingParameters)
-            Toggle("Block third-party cookies", isOn: $browser.preferences.privacy.blockThirdPartyCookies)
-            Toggle("Fingerprint protection", isOn: $browser.preferences.privacy.blockFingerprinting)
-            Toggle("Upgrade connections to HTTPS", isOn: $browser.preferences.privacy.upgradeConnections)
-            Toggle("Block all scripts", isOn: $browser.preferences.privacy.blockScripts)
-            Toggle("Global Privacy Control", isOn: $browser.preferences.privacy.sendGlobalPrivacyControl)
-            Toggle("Do Not Track", isOn: $browser.preferences.privacy.sendDoNotTrack)
+            Self.trackingToggle($browser.preferences.privacy.stripTrackingParameters, showsHelp: true)
+            settingToggle("Block third-party cookies", isOn: $browser.preferences.privacy.blockThirdPartyCookies,
+                "Limits cookies from other sites embedded in a page. This can disrupt sign-in or embedded tools.")
+            settingToggle("Fingerprint protection", isOn: $browser.preferences.privacy.blockFingerprinting,
+                "Makes it harder to recognize your device from browser details. Some sites may display differently.")
+            settingToggle("Upgrade connections to HTTPS", isOn: $browser.preferences.privacy.upgradeConnections,
+                "Tries an encrypted connection first. If that fails, the page may still open over unencrypted HTTP.")
+            settingToggle("Block all scripts", isOn: $browser.preferences.privacy.blockScripts,
+                "Stops websites from running JavaScript. Menus, sign-ins and entire pages may stop working.")
+            Self.globalControl($browser.preferences.privacy.sendGlobalPrivacyControl)
+            settingToggle("Do Not Track", isOn: $browser.preferences.privacy.sendDoNotTrack,
+                "Asks websites not to track you. Sites can ignore this request.")
         }
     }
 }
