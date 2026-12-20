@@ -1,6 +1,40 @@
 import XCTest
 
 final class AddressUITests: BrowserUITests {
+    func testReturnOpensTheAddressEditedOnAWrappedLine() throws {
+        let page = try readingFixture()
+        launchOntoRestoredPage(page, title: "Reading fixture")
+        let url = page.appendingPathComponent(String(repeating: "chapter/", count: 22) + "end")
+        let address = app.textFields.firstMatch
+        address.waitForRest()
+        let singleLine = address.frame.height
+        address.tap()
+        waitForAddressKeyboard()
+        address.typeText(url.absoluteString)
+        waitForAddress(address, toEqual: url.absoluteString)
+        address.waitForRest()
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "Long address while editing"
+        picture.lifetime = .keepAlways
+        add(picture)
+        XCTAssertGreaterThan(address.frame.height, singleLine, "The address must grow to show wrapped text")
+
+        address.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.38)).tap()
+        address.typeText("z")
+        XCTAssertTrue(settles { (address.value as? String)?.contains("z") == true })
+        let edited = try XCTUnwrap(address.value as? String)
+        let insertion = try XCTUnwrap(edited.firstIndex(of: "z"))
+        XCTAssertTrue(edited[..<insertion].contains("chapter"))
+        XCTAssertTrue(edited[insertion...].contains("chapter"))
+        XCTAssertEqual(edited.replacingOccurrences(of: "z", with: ""), url.absoluteString)
+        let route = try XCTUnwrap(URL(string: edited)).path
+        XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready").firstMatch.appears())
+        awaitFixtureResponse(for: route, submitsAddress: true) { address.typeText("\n") }
+        waitForKeyboardDismissal()
+        address.waitForRest()
+        XCTAssertEqual(address.frame.height, singleLine, accuracy: 1)
+    }
+
     func testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal() throws {
         let local = try LocalPageFixture(timeout: uiTimeout) { path in
             let html = switch path {
