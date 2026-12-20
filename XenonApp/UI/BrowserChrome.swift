@@ -450,9 +450,18 @@ struct BrowserChrome: View {
         let order = toolbarButtons.order
         let actions = customizing ? [] : contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id, aside: aside)
         var layout = ToolbarButton.Layout.empty
+        // A side rail can cover the end of a line as WebKit centers the focused field.
+        // Use the existing button row while typing on a page, without changing the saved edge.
+        let typingOnPage: Bool
+        if #available(iOS 26, *), !onStartPage, tab.pageError == nil, !isEditing, !customizing,
+           tab.controls == .shown, size.height > 3 * BrowserLayout.addressHeight {
+            typingOnPage = BrowserLayout.hasKeyboard(safeBottom: safeBottom)
+        } else {
+            typingOnPage = false
+        }
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
-                                              atBottom: atBottom, beside: beside, onRight: onRight, fraction: fraction,
+                                              atBottom: atBottom || typingOnPage, beside: beside, onRight: onRight, fraction: fraction,
                                               handle: hasHandle, aside: aside) { room, bar in
             layout = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
                                           overflow: order.moreValue, contextual: actions)
@@ -651,7 +660,7 @@ struct BrowserChrome: View {
         .animation(motion, value: address)
         .animation(motion, value: buttons)
         .animation(motion, value: buttonSlots)
-        .animation(motion, value: atBottom)
+        .animation(motion, value: controls.bar)
         .animation(motion, value: tab.controlsAside)
         // Moved aside for a page, the controls return to their places with the next one.
         .onChange(of: tab.url) { tab.controlsAside = false; finishCustomizing() }

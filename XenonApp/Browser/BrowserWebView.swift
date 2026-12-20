@@ -36,7 +36,8 @@ struct BrowserWebView: UIViewRepresentable {
         host.addSubview(webView)
         if #available(iOS 26, *) {
             host.addSubview(host.cover)
-            for event in [UIResponder.keyboardWillHideNotification, UIResponder.keyboardWillShowNotification] {
+            for event in [UIResponder.keyboardWillHideNotification, UIResponder.keyboardWillShowNotification,
+                          UIResponder.keyboardWillChangeFrameNotification] {
                 NotificationCenter.default.addObserver(host, selector: #selector(PageHost.keyboardChanged),
                                                        name: event, object: nil)
             }
@@ -151,18 +152,18 @@ struct BrowserWebView: UIViewRepresentable {
         /// Whether WebKit has yet to seat the page that just took the web view, which it does at the top it is
         /// told of. Until then that top is the whole band, wherever the page before it was scrolled to.
         private var seating = false
-        private var hiddenKeyboard: (screen: UIScreen, bounds: CGRect, frame: CGRect)?
+        private var keyboard: (screen: UIScreen, bounds: CGRect, frame: CGRect, hiding: Bool)?
 
         @objc func keyboardChanged(_ note: Notification) {
             guard let screen = window?.windowScene?.screen else { return }
             if let source = note.object as? UIScreen, source !== screen { return }
-            hiddenKeyboard = nil
-            if note.name == UIResponder.keyboardWillHideNotification,
-               let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+            keyboard = nil
+            if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
                frame.intersects(screen.bounds) {
-                hiddenKeyboard = (screen, screen.bounds, frame)
+                keyboard = (screen, screen.bounds, frame, note.name == UIResponder.keyboardWillHideNotification)
             }
-            setNeedsLayout()
+            // WebKit starts revealing the focused field before the next layout pass.
+            layoutPageIfReady()
         }
 
         /// A new page has taken the web view.
@@ -229,12 +230,25 @@ struct BrowserWebView: UIViewRepresentable {
                     }
                 }
                 var coveredBottom = shownBottom
-                if !controlsShown, scroll.clipsToBounds, let keyboard = hiddenKeyboard, let window,
-                   keyboard.screen === window.windowScene?.screen, keyboard.bounds == keyboard.screen.bounds {
-                    coveredBottom = BrowserLayout.obscuredBottom(
-                        shown: shownBottom, page: convert(bounds, to: window),
-                        hiddenKeyboard: window.convert(keyboard.frame, from: keyboard.screen.coordinateSpace),
-                        scrolling: scroll.isDragging || scroll.isDecelerating)
+                var keyboardInset: CGFloat = 0
+                if let keyboard, let window, keyboard.screen === window.windowScene?.screen,
+                   keyboard.bounds == keyboard.screen.bounds {
+                    let frame = window.convert(keyboard.frame, from: keyboard.screen.coordinateSpace)
+                    let pane = convert(bounds, to: window)
+                    if keyboard.hiding {
+                        if !controlsShown, scroll.clipsToBounds {
+                            coveredBottom = BrowserLayout.obscuredBottom(
+                                shown: shownBottom, page: pane, hiddenKeyboard: frame,
+                                scrolling: scroll.isDragging || scroll.isDecelerating)
+                        }
+                    } else if frame.maxY >= pane.maxY, frame.minX <= pane.minX, frame.maxX >= pane.maxX {
+                        keyboardInset = pane.intersection(frame).height
+                    }
+                }
+                // WebKit picks the offset. With automatic adjustment off, allow it to scroll
+                // the end of the document above a docked keyboard without resizing the page.
+                if scroll.contentInset.bottom != keyboardInset {
+                    scroll.contentInset.bottom = keyboardInset
                 }
                 if page.obscuredContentInsets.bottom != coveredBottom {
                     page.obscuredContentInsets.bottom = coveredBottom

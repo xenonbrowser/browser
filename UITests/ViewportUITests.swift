@@ -1,6 +1,79 @@
 import XCTest
 
 final class ViewportUITests: BrowserUITests {
+    func testLowWebFieldBottomHidden() throws {
+        try checkLowField(hidden: true)
+    }
+
+    func testLowWebFieldBottomShown() throws {
+        try checkLowField(hidden: false)
+    }
+
+    private func checkLowField(hidden: Bool) throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Requires the docked iPhone keyboard")
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom",
+                   "-xenon.pill.onRight": "YES", "-xenon.pill.bottom": "NO", "-xenon.pill.fraction": "1"])
+        // End both documents a quarter screen below the input. In the taller one a real swipe
+        // tucks the controls and reaches the scroll limit before WebKit tries to reveal the field.
+        let html = """
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <body style="margin:0;height:\(hidden ? 145 : 100)vh">
+        <form onsubmit="document.activeElement.blur();return false">
+        <input aria-label="Email" autocapitalize="none" style="position:absolute;left:20%;width:60%;height:44px;font-size:18px;top:\(hidden ? 120 : 75)vh">
+        </form><p style="position:fixed;top:20vh" id="size"></p>
+        <script>function measure(){document.querySelector('#size').textContent='Height '+Math.round(visualViewport.height)}
+        visualViewport.addEventListener('resize',measure); measure()</script>
+        """
+        let server = try LocalPageFixture(timeout: uiTimeout) { _ in ("text/html", Data(html.utf8)) }
+        origin = server
+        launchOntoRestoredPage(try server.url(), title: "Sign in")
+        let page = app.webViews.firstMatch
+        let field = page.textFields["Email"]
+        XCTAssertTrue(field.appears())
+        if hidden {
+            page.swipeUp()
+            XCTAssertTrue(app.buttons["Show toolbars"].appears())
+        } else {
+            XCTAssertTrue(app.buttons["Tabs"].firstMatch.appears())
+        }
+        field.waitForRest()
+        let before = field.frame
+        let height = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Height '")).firstMatch
+        let viewport = height.label
+        XCTAssertTrue(field.isHittable)
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.appears())
+        XCTAssertTrue(keyboard.keys.firstMatch.appears())
+        keyboard.waitForRest()
+        let edge = keyboard.frame.minY
+        XCTAssertGreaterThan(before.minY, edge)
+        field.waitForRest()
+        let clear = settles { field.frame.maxY <= edge && field.isHittable }
+        XCTAssertTrue(clear, "Field \(field.frame) behind keyboard at \(edge)")
+        app.typeText("test")
+        XCTAssertEqual(field.value as? String, "test")
+        XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY)
+        XCTAssertTrue(field.isHittable)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.lifetime = .keepAlways
+        add(image)
+        if !hidden {
+            let share = app.buttons["Share"].firstMatch
+            XCTAssertTrue(share.appears())
+            let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+            let address = app.textFields.matching(NSPredicate(format: "value == %@", "127.0.0.1")).firstMatch
+            let controls = [share, handle, app.buttons["Tabs"].firstMatch, address]
+            let typed = field.frame
+            let overlap = controls.first { $0.exists && $0.frame.intersects(typed) }
+            XCTAssertNil(overlap, "A toolbar control covers \(typed)")
+        }
+        app.typeText("\n")
+        waitForKeyboardDismissal(resting: field)
+        XCTAssertTrue(settles { height.label == viewport }, "Viewport stayed at \(height.label), expected \(viewport)")
+    }
+
     func testAddressFloatsOverTheFullPageAndZoomKeepsItsHeight() throws {
         let page = try openReadingFixture()
         let address = app.textFields.firstMatch

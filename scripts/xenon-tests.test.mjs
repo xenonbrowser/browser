@@ -515,9 +515,9 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
   assert.deepEqual(suites, files.filter(([file]) => file !== "BrowserUITests.swift")
     .map(([file]) => "XenonUITests/" + file.replace(/\.swift$/, "")).sort());
   assert.equal(shards.flatMap(s => s.pad).filter(id => id === "XenonTests").length, 1);
-  const pr = plan(["XenonApp/Browser/BrowserStore.swift"]);
+  const pr = plan(["XenonApp/Browser/BrowserWebView.swift"]);
   const expectedPhone = ["XenonTests/BrowserSessionTests", ...pr.handset.filter(id => id.startsWith("XenonUITests/"))];
-  assert.equal(expectedPhone.length, 5);
+  assert.equal(expectedPhone.length, 7);
   assert.ok(!pr.handset.includes("XenonTests/BrowserSessionTests"));
   assert.deepEqual(shards.at(-1).handset, expectedPhone);
   assert.deepEqual(shards.flatMap(s => s.handset), expectedPhone);
