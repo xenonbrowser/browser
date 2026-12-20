@@ -81,8 +81,20 @@
     "clock-band-after-scroll": {
       "paths": ["Core/Tests"],
       "multiline": true,
-      "patterns": ["scrollTo\\((?:(?!\\n    \\}|fulfillment\\()[\\s\\S])*?\\.bandColour\\b"],
+      "patterns": ["scrollTo\\((?:(?!\\n    \\}|fulfillment\\(|reportBand\\()[\\s\\S])*?\\.bandColour\\b"],
       "message": "test-audit clock: after a script scrolls the page, wait for the page's band report (its under-page colour) under the shared ceiling before reading bandColour. WebKit's UI process confirms the scroll, so a frame count can read the old band."
+    },
+    "clock-band-earlier-report": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["publisher\\(for: \\\\\\.underPageBackgroundColor\\)\\.sink\\b(?:(?!\\n    \\})[\\s\\S])*?\\.fulfill\\(\\)"],
+      "message": "test-audit clock: wait for a band report the step itself causes (reportBand, or options: [.new]). A wait that takes the colour already showing returns before the page reports and reads the band early."
+    },
+    "heavy-first-responder-before-load": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["becomeFirstResponder\\(\\)(?:(?!\\n    \\})[\\s\\S])*?\\bcompletedNavigation\\("],
+      "message": "test-audit heavy: make the web view first responder after its page loads, just before the step that needs focus. On iPhone it sets up the keyboard on the main thread while WebKit launches the page's process."
     },
     "ready-modal-toolbar-editor": {
       "paths": ["UITests/SettingsUITests.swift"],
