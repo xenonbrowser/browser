@@ -10,6 +10,7 @@ struct BrowserNotices: View {
     @Environment(\.openDownload) private var openDownload
     @ObservedObject var tab: BrowserTab
     @ObservedObject var downloads: DownloadStore
+    @State private var slowTransfer: DownloadStore.Transfer.ID?
 
     var body: some View {
         let primary = browser.selectedTabID == tab.id
@@ -47,6 +48,13 @@ struct BrowserNotices: View {
         .animation(noticeMotion, value: tab.translation)
         .animation(noticeMotion, value: downloads.completed)
         .animation(noticeMotion, value: downloads.transfers.last?.id)
+        .animation(noticeMotion, value: slowTransfer)
+        .task(id: downloads.transfers.last?.id) {
+            // A quick download goes straight to its finished notice. Progress appears once it takes a moment.
+            guard let id = downloads.transfers.last?.id else { return }
+            try? await Task.sleep(for: .seconds(0.6))
+            if !Task.isCancelled { slowTransfer = id }
+        }
     }
 
     @ViewBuilder private var pageNotice: some View {
@@ -118,7 +126,7 @@ struct BrowserNotices: View {
                 BrowserControl(dismissing: "Dismiss", action: dismiss)
             }
             .noticeLifetime(.downloadComplete, id: completed, dismiss: dismiss)
-        } else if let item = downloads.transfers.last {
+        } else if let item = downloads.transfers.last, item.id == slowTransfer || item.failure != nil {
             NoticePill(symbol: "arrow.down", badgeAction: ("Show Downloads", { showSheet(.downloads, tab) }),
                        vanishes: item.finishing) {
                 TransferRow(downloads: downloads, item: item)
