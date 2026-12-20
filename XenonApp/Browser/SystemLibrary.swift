@@ -5,8 +5,22 @@ import XenonCore
 
 /// Serialize the app group's one-shot handoffs and the projection of the saved library.
 actor SystemLibrary {
+    private let incoming: @Sendable () throws -> URL
+    private let reload: @Sendable () -> Void
+    private let searchIndex: @Sendable () -> CSSearchableIndex?
+
+    init(incoming: @escaping @Sendable () throws -> URL = { try BrowserEntry.directory() },
+         reload: @escaping @Sendable () -> Void = { WidgetCenter.shared.reloadTimelines(ofKind: "Xenon.Search") },
+         searchIndex: @escaping @Sendable () -> CSSearchableIndex? = {
+             CSSearchableIndex.isIndexingAvailable() ? .default() : nil
+         }) {
+        self.incoming = incoming
+        self.reload = reload
+        self.searchIndex = searchIndex
+    }
+
     func redeem(_ id: UUID) -> URL? {
-        guard let directory = try? BrowserEntry.directory() else { return nil }
+        guard let directory = try? incoming() else { return nil }
         let file = directory.appending(path: id.uuidString + ".open")
         guard let item = try? BrowserEntry.read(file), item.action == .open,
               (try? FileManager.default.removeItem(at: file)) != nil,
@@ -15,7 +29,7 @@ actor SystemLibrary {
     }
 
     func savedPages() -> [(URL, BrowserEntry.Receipt)] {
-        guard let directory = try? BrowserEntry.directory(),
+        guard let directory = try? incoming(),
               let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
         else { return [] }
         return files.filter { BrowserEntry.Action(rawValue: $0.pathExtension) != nil }.compactMap { file in
@@ -27,7 +41,7 @@ actor SystemLibrary {
     }
 
     func readingChanges() -> [(URL, BrowserEntry.ReadingChange)] {
-        (try? BrowserEntry.ReadingChange.pending(in: BrowserEntry.directory())) ?? []
+        (try? BrowserEntry.ReadingChange.pending(in: incoming())) ?? []
     }
 
     func remove(_ files: [URL]) {
@@ -67,17 +81,16 @@ actor SystemLibrary {
         defer { publishing = false }
         while let (bookmarks, reading, favorites) = pending {
             pending = nil
-            if let directory = try? BrowserEntry.directory() {
+            if let directory = try? incoming() {
                 do {
                     if try Self.publishWidget(in: directory, bookmarks: bookmarks, reading: reading, favorites: favorites) {
-                        WidgetCenter.shared.reloadTimelines(ofKind: "Xenon.Search")
+                        reload()
                     }
                 } catch {
                     // Protected data can be unavailable until the next unlock.
                 }
             }
-            guard CSSearchableIndex.isIndexingAvailable() else { continue }
-            let index = CSSearchableIndex.default()
+            guard let index = searchIndex() else { continue }
             let domain = "SavedPages"
             var items: [CSSearchableItem] = []
             for (kind, pages) in [("bookmark", bookmarks), ("reading", reading)] {

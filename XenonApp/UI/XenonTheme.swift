@@ -1097,6 +1097,7 @@ extension EnvironmentValues {
     @Entry var snowpack: SnowMotion?
     @Entry var snowRunning = false
     @Entry var snowPane: UUID?
+    @Entry var profileIcons: SiteIcons? = nil
     @Entry var browserTheme: XenonTheme = .standard
     /// Settings may be presented in the private palette while editing the regular appearance.
     @Entry var christmasWeek = false
@@ -1346,7 +1347,7 @@ struct IconTile: View {
     let size: CGFloat
     /// The icon a fetch brought back, and the site it is for: the tile is reused as the site changes.
     @State private var fetched: (site: String, icon: UIImage, generation: Int)?
-    @ObservedObject private var icons = SiteIcons.shared
+    @Environment(\.profileIcons) private var profileIcons
 
     /// Where a site keeps the icon it offers for a home screen. Asking for it tells the site it was asked.
     static func siteIcon(host: String?) -> URL? {
@@ -1354,6 +1355,10 @@ struct IconTile: View {
     }
 
     var body: some View {
+        ObservingIcons(icons: profileIcons ?? .shared, content: tile)
+    }
+
+    private func tile(_ icons: SiteIcons) -> some View {
         Group {
             let shown = fetched?.site == site && fetched?.generation == icons.generation ? fetched?.icon : nil
             if let icon = icons.kept(for: site) ?? shown {
@@ -1384,6 +1389,13 @@ struct IconTile: View {
             fetched = image.map { (site, $0, generation) }
         }
     }
+}
+
+/// Observe the cache chosen by the scene, including in sheets and standalone previews.
+struct ObservingIcons<Content: View>: View {
+    @ObservedObject var icons: SiteIcons
+    let content: (SiteIcons) -> Content
+    var body: some View { content(icons) }
 }
 
 /// Site icons kept on the device, so that a tile shows one at once and asks the site for it once.
@@ -1497,7 +1509,9 @@ struct IconTile: View {
 
     /// What `url` answers with, given up on once it is larger than an icon has reason to be.
     private nonisolated static func picture(from url: URL, limit: Int = 1_000_000) async -> Data? {
-        guard let (bytes, answer) = try? await URLSession.shared.bytes(from: url),
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        guard let (bytes, answer) = try? await session.bytes(from: url),
               answer.expectedContentLength <= Int64(limit) else { return nil }
         var data = Data()
         do {

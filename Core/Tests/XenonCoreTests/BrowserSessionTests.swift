@@ -12,6 +12,175 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let url = URL(string: "https://legacy.example/")!
+        let folder = [Bookmark.Folder("Imported", occurrence: 2)]
+        var page = Bookmark(title: "Kept", url: url)
+        page.path = folder
+        try fixture.write([folder], key: "browser.bookmarkFolders.v1")
+        try fixture.write([page], key: "browser.bookmarks.v1")
+        try fixture.write([BrowserFixture.Tab(title: "Old", url: url, group: nil, selected: true)],
+                          key: "browser.session.v1")
+        var preferences = BrowserPreferences()
+        preferences.searchEngine = .brave
+        try fixture.write(preferences, key: "browser.preferences.v1")
+
+        // Stop after registering a second identity, before opening any window in it.
+        let initial = fixture.launch(sceneID: "one")
+        let catalog = BrowserProfiles(original: initial.profile, support: fixture.directory)
+        let id = catalog.create()
+        await initial.finishRestoration()
+        let profiles = BrowserProfiles(original: fixture.launch(sceneID: "one").profile, support: fixture.directory)
+        let original = profiles.connect("one")
+        await original.finishRestoration()
+        XCTAssertEqual(original.selectedTab?.url, url)
+        XCTAssertEqual(original.bookmarks, [page])
+        XCTAssertEqual(original.folders, [folder])
+        XCTAssertEqual(original.preferences.searchEngine, .brave)
+        let neighbor = profiles.connect("two")
+        await neighbor.finishRestoration()
+        let other = try XCTUnwrap(profiles.assign(id, to: "one"))
+        await other.finishRestoration()
+        XCTAssertTrue(other.bookmarks.isEmpty)
+        XCTAssertNil(other.selectedTab?.url)
+        XCTAssertEqual(other.preferences.searchEngine, BrowserPreferences().searchEngine)
+        let site = URL(string: "https://second.example/")!
+        other.updateSite(for: url) { $0.desktop = true }
+        other.toggleBookmark("Second", site)
+        other.open(site)
+        other.newTab(isPrivate: true, url: url)
+        original.toggleBookmark("Stale", site)
+        XCTAssertFalse(neighbor.isBookmarked(site))
+        XCTAssertEqual(neighbor.site(for: url), SiteSettings())
+        await other.noteLeaving().value
+        let again = BrowserProfiles(original: fixture.launch(sceneID: "two").profile, support: fixture.directory)
+        let reopened = again.connect("one")
+        await reopened.finishRestoration()
+        XCTAssertEqual(reopened.tabs.compactMap(\.url), [site])
+        XCTAssertEqual(reopened.site(for: url).desktop, true)
+        XCTAssertEqual(reopened.bookmarks.map(\.url), [site])
+        let back = try XCTUnwrap(again.assign(nil, to: "one"))
+        await back.finishRestoration()
+        XCTAssertEqual(back.selectedTab?.url, url)
+        XCTAssertEqual(back.bookmarks, [page])
+        await again.remove(id)
+        XCTAssertNil(again.assign(id, to: "one"))
+        XCTAssertTrue(again.connect("one") === back)
+        XCTAssertEqual(back.folders, [folder])
+    }
+
+    func testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let id = profiles.create()
+        let other = try XCTUnwrap(profiles.assign(id, to: "second"))
+        await other.finishRestoration()
+        let sync = other.profile.sync
+        let account = UUID()
+        let endpoint = URL(string: "https://sync.example/")!
+        sync.bind(account: account, endpoint: endpoint)
+        let url = URL(string: "https://saved.example/")!
+        first.toggleFavorite("Only local", url)
+        other.toggleFavorite("Queued", url)
+        await first.profile.sync.flush { _ in XCTFail("Implicit opt-in"); return "unexpected" }
+        await other.noteLeaving().value
+
+        let restarted = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let owner = restarted.connect("second")
+        let sibling = try XCTUnwrap(restarted.assign(id, to: "third"))
+        await owner.finishRestoration()
+        await sibling.finishRestoration()
+        var sent = 0
+        await owner.profile.sync.flush { request in
+            sent += 1
+            XCTAssertEqual(request.account, account)
+            XCTAssertEqual(request.endpoint, endpoint)
+            XCTAssertEqual(request.collection, .favorites)
+            await sibling.profile.sync.flush { _ in XCTFail("Duplicate delivery"); return "unexpected" }
+            return "accepted"
+        }
+        XCTAssertEqual(sent, 1)
+        sibling.toggleReadingList("Next", url)
+        await owner.profile.sync.flush { request in
+            sent += 1
+            XCTAssertEqual(request.checkpoint, "accepted")
+            owner.profile.sync.bind(account: UUID(), endpoint: endpoint)
+            return "obsolete"
+        }
+        XCTAssertEqual(sent, 2)
+        XCTAssertNil(owner.profile.sync.checkpoint)
+        await restarted.remove(id)
+    }
+
+    func testOnlyOriginalProfileHandlesUnscopedSystemActivity() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let incoming = fixture.directory.appending(path: "Incoming")
+        try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
+        let system = SystemLibrary(incoming: { incoming }, reload: {}, searchIndex: { nil })
+        let browser = fixture.launch(systemLibrary: system)
+        await browser.finishRestoration()
+        let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
+        let id = profiles.create()
+        let other = try XCTUnwrap(profiles.assign(id, to: "second"))
+        await other.finishRestoration()
+        let imported = URL(string: "https://shared.example/")!
+        let receipt = BrowserEntry.Receipt(action: .bookmark, page: imported)
+        let file = incoming.appending(path: "shared.bookmark")
+        try JSONEncoder().encode(receipt).write(to: file)
+        browser.activate()
+        await browser.profile.importing?.value
+        XCTAssertTrue(browser.isBookmarked(imported))
+        XCTAssertFalse(other.isBookmarked(imported))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        other.toggleBookmark("Other only", URL(string: "https://other.example/")!)
+        await other.profile.indexing?.value
+        let widget = try BrowserEntry.widgetPages(in: incoming)
+        XCTAssertEqual(widget["bookmark"]?.map(\.id), browser.bookmarks.map(\.id))
+        let url = URL(string: "https://saved.example/")!
+        let page = Bookmark(title: "Same identifier", url: url)
+        let link = BrowserEntry.link("bookmark/" + page.id.uuidString)
+        for window in [browser, other] {
+            window.keepBookmark(page)
+            window.open(link)
+        }
+        XCTAssertEqual(browser.selectedTab?.url, url)
+        XCTAssertNil(other.selectedTab?.url, "Spotlight and widget identifiers belong to the original profile")
+        await profiles.remove(id)
+    }
+
+    func testDownloadInventoriesAndAppearanceStayWithTheirProfile() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let a = profiles.create()
+        let b = profiles.create()
+        let one = try XCTUnwrap(profiles.assign(a, to: "one"))
+        let two = try XCTUnwrap(profiles.assign(b, to: "two"))
+        one.profile.defaults.set("Dark", forKey: SettingsView.appearanceKey)
+        let directory = fixture.directory.appending(path: "Profiles/\(a.uuidString)/Downloads")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appending(path: "kept.txt")
+        try Data("kept".utf8).write(to: file)
+        await two.downloads.delete(file)
+        await one.downloads.refresh()
+        XCTAssertTrue(two.downloads.files.isEmpty)
+        XCTAssertEqual(one.downloads.files.map(\.lastPathComponent), ["kept.txt"])
+        await profiles.remove(b)
+        let relaunched = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let window = relaunched.connect("one")
+        await window.downloads.refresh()
+        XCTAssertEqual(window.downloads.files.map(\.lastPathComponent), ["kept.txt"])
+        XCTAssertEqual(window.profile.defaults.string(forKey: SettingsView.appearanceKey), "Dark")
+        XCTAssertNil(fixture.defaults.string(forKey: SettingsView.appearanceKey))
+        await relaunched.remove(a)
+    }
+
     func testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights() {
         let tour = BrowserWalkthrough(highlights: ReleaseNotes.highlights)
         let window = BrowserWindow(size: CGSize(width: 580, height: 800), folds: false, usesBottomSheet: true)
@@ -365,6 +534,11 @@ final class BrowserSessionTests: XCTestCase {
         let retained = URL(string: "https://retained.example/")!
         first.newTab(url: URL(string: "https://closed.example/"))
         first.profile.discard(sceneID: "first")
+        // A dismissed editor or import may still hold the window after its scene has moved on.
+        first.updateSite(for: retained) { $0.desktop = true }
+        first.toggleBookmark("Late", retained)
+        XCTAssertEqual(second.site(for: retained), SiteSettings())
+        XCTAssertFalse(second.isBookmarked(retained))
         await first.noteLeaving().value
         second.open(retained)
         await second.noteLeaving().value
@@ -372,6 +546,8 @@ final class BrowserSessionTests: XCTestCase {
         let restored = fixture.launch(sceneID: "second")
         await restored.finishRestoration()
         XCTAssertEqual(restored.tabs.map(\.url), [retained])
+        XCTAssertEqual(restored.site(for: retained), SiteSettings())
+        XCTAssertFalse(restored.isBookmarked(retained))
     }
 
     func testDiscardForConnectedSceneLeavesItsWindowLiveAndLoading() async throws {

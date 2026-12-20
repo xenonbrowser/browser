@@ -29,7 +29,7 @@ for (const file of globSync(["XenonApp/**/*.swift", "Core/Sources/**/*.swift"]))
   ]);
 }
 
-for (const owner of ["Browser/BrowserStore", "Core/Sources/XenonCore/LibraryModels"]) {
+for (const owner of ["Browser/BrowserStore", "Browser/BrowserProfiles", "Core/Sources/XenonCore/LibraryModels"]) {
   check(owner, [[/\.sync\s*[{(]|\.wait\s*\(/, "Never join storage from a scene or clear action."]]);
 }
 check("Browser/BrowserStore", [
@@ -112,6 +112,9 @@ const outsideDetachedTask = call => ({
     return null;
   },
 });
+check("Browser/BrowserProfiles", [
+  [outsideDetachedTask("FileManager.default"), "Remove profile files off the main actor."],
+]);
 check("Core/Sources/XenonCore/PublicSuffixList", [
   [outsideDetachedTask("String(contentsOf:"), "Read the bundled suffix list off the main actor."],
   [outsideDetachedTask("PublicSuffixList("), "Parse the suffix list in the detached loading task."],

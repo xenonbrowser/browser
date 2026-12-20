@@ -51,6 +51,7 @@ struct BrowserFixture {
         sceneID: String = "single",
         supportsMultipleScenes: Bool = true,
         sharing: BrowserStore? = nil,
+        systemLibrary: SystemLibrary? = nil,
         clock: any Clock<Duration> = ContinuousClock(),
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
@@ -66,7 +67,7 @@ struct BrowserFixture {
             support: SupportStore(defaults: defaults),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
-            handLink: handLink, authenticateOwner: authenticateOwner
+            systemLibrary: systemLibrary, handLink: handLink, authenticateOwner: authenticateOwner
         )
         return profile.connect(sceneID)
     }

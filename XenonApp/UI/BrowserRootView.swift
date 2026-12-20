@@ -76,7 +76,7 @@ struct BrowserRootView: View {
                                                     usesBottomSheet: horizontal == .compact && vertical == .regular))
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-            guard let url = activity.webpageURL, BrowserEntry.web(url) else { return }
+            guard browser.profile.ownsSystemActivity, let url = activity.webpageURL, BrowserEntry.web(url) else { return }
             if !browser.alwaysOpenPrivateTabs,
                let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
                 browser.deferHighlights()
@@ -756,9 +756,10 @@ private struct HighlightEntrance: UIViewControllerRepresentable {
 }
 
 private struct PageActivity: View {
+    @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
     var body: some View {
-        Color.clear.userActivity(NSUserActivityTypeBrowsingWeb, element: tab.continuationURL) { url, activity in
+        Color.clear.userActivity(NSUserActivityTypeBrowsingWeb, element: browser.handoffURL(for: tab)) { url, activity in
             activity.webpageURL = url
             activity.isEligibleForHandoff = true
             activity.isEligibleForSearch = false
