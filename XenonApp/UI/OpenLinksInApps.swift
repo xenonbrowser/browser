@@ -58,12 +58,12 @@ struct PagePromptCard: View {
     @ObservedObject var tab: BrowserTab
     @EnvironmentObject private var browser: BrowserStore
     @State private var chosen: String?
-    @State private var failed = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if let prompt = tab.linkPrompt {
             let app = prompt.apps.first { $0.name == chosen } ?? prompt.apps.first
+            let failed = prompt.failed
             card(close: { tab.linkPrompt = nil }) {
                 IconTile(url: app?.icon, initial: app?.name.prefix(1).uppercased() ?? "↗", size: 48)
             } message: {
@@ -118,7 +118,7 @@ struct PagePromptCard: View {
                 BrowserControl(dismissing: "Close", action: close)
                     .padding(-10)
             }
-            if !failed {
+            if tab.linkPrompt?.failed != true {
                 // Keep the answers legible at accessibility sizes.
                 let large = typeSize.isAccessibilitySize
                 let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
@@ -137,7 +137,7 @@ struct PagePromptCard: View {
 
     private func question(_ prompt: LinkPrompt, app: LinkApp?) -> Text {
         let name = app?.name ?? "another app"
-        if failed { return Text(app == nil ? "No app opened this link." : "\(name) did not open this link.") }
+        if prompt.failed { return Text(app == nil ? "No app opened this link." : "\(name) did not open this link.") }
         return prompt.isScheme
             ? Text("Open \(Text(prompt.key + "://").bold()) links in \(name)?")
             : Text("Open links to \(Text(prompt.key).bold()) in \(name)?")
@@ -148,7 +148,7 @@ struct PagePromptCard: View {
             guard tab.linkPrompt == prompt, browser.linkRules.canAnswer(prompt) else { return }
             let opened = await browser.open(prompt, in: app, always: always)
             guard tab.linkPrompt == prompt else { return }
-            if opened { tab.linkPrompt = nil } else { failed = true }
+            if opened { tab.linkPrompt = nil } else { tab.linkPrompt?.failed = true }
         }
     }
 }
