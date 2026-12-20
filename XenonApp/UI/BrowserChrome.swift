@@ -433,6 +433,7 @@ struct BrowserChrome: View {
     @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag = CGSize.zero
     @State private var isEditing = false
     @State private var editorHeight = BrowserLayout.addressHeight
+    @State private var handoffInset: CGFloat?
     /// What has been typed into the address since it took the keyboard.
     @State private var typed = ""
     /// A suggestion to put in the address field, to be typed on to.
@@ -476,7 +477,11 @@ struct BrowserChrome: View {
         let buttonSlots = buttons.slots(forward: tab.canGoForward)
         let atTop = controls.addressAtTop
         let rest = controls.address, alone = controls.alone
-        let address = isEditing ? BrowserLayout.addressFrame(pane: size, lane: lane, atTop: atTop, editing: true,
+        // Keep the bar and suggestions above the keyboard's old edge during
+        // the gap between Split View letting go and the full window taking focus.
+        let held = isEditing && !atTop ? max(0, (handoffInset ?? 0) - safeBottom) : 0
+        let editingSize = CGSize(width: size.width, height: max(editorHeight, size.height - held))
+        let address = isEditing ? BrowserLayout.addressFrame(pane: editingSize, lane: lane, atTop: atTop, editing: true,
                                                              safeBottom: safeBottom) : rest
         let pill = controls.buttons
         // Frames are in pane coordinates. An address in the status band sits above the pane.
@@ -493,7 +498,7 @@ struct BrowserChrome: View {
         let controlsEdge = atTop ? VerticalEdge.top : .bottom
         // Keep the outside edge anchored to the status band or keyboard as lines wrap.
         let growth = isEditing ? max(0, editorHeight - address.height) : 0
-        let controlsHeight = (alone.minY < 0 ? 0 : BrowserLayout.addressHeight + 12) + growth
+        let controlsHeight = (alone.minY < 0 ? 0 : BrowserLayout.addressHeight + 12) + growth + held
         ZStack {
             // A start page behind the field is left as it is, to be used or to show what is typed.
             let showStartPage = onStartPage || startPageWhenTapped
@@ -695,7 +700,8 @@ struct BrowserChrome: View {
     }
 
     private var addressPill: some View {
-        AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill) {
+        AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill,
+                     handoffInset: $handoffInset, safeBottom: safeBottom) {
             pageMenu.background {
                 if onStartPage { Circle().fill(theme.tint.opacity(0.12)).padding(2) }
             }
@@ -703,7 +709,7 @@ struct BrowserChrome: View {
         .id(tab.id)
         .popover(isPresented: presentsReaderOptions(.address)) { readerSettings }
         .onChange(of: tab.isReader) { if !tab.isReader { readerOptions = nil } }
-        .onChange(of: tab.id) { readerOptions = nil }
+        .onChange(of: tab.id) { readerOptions = nil; handoffInset = nil }
         // Pulling the address toward the middle of the screen spreads the tabs out.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
             let pull = addressAtTop ? drag.translation.height : -drag.translation.height
@@ -1166,6 +1172,8 @@ struct AddressField<Leading: View>: View {
     @Binding var typed: String
     /// A suggestion to show in place of what was typed; taken, then cleared.
     @Binding var refill: String?
+    @Binding var handoffInset: CGFloat?
+    let safeBottom: CGFloat
     @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
@@ -1256,6 +1264,7 @@ struct AddressField<Leading: View>: View {
             Task { @MainActor in isFocused = true }
         }
         .onChange(of: isEditing) { _, editing in
+            handoffInset = nil
             tab.editingAddress = editing
             if !editing { isFocused = false }
             if editing { tab.controls = .shown }
@@ -1268,7 +1277,21 @@ struct AddressField<Leading: View>: View {
             // tap belongs to the editor, even if the user hasn't typed anything yet.
             selection = editing && !text.isEmpty ? TextSelection(range: text.startIndex..<text.endIndex) : nil
         }
+        // Dragging the system Split View divider hides the keyboard and briefly
+        // takes focus before the resize begins. Keep the same edit when iOS
+        // returns focus, including the typed prefix and selected completion.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+            if isFocused, isEditing,
+               note.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool == false,
+               note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect == .zero {
+                handoffInset = safeBottom
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            handoffInset = nil
+        }
         .onChange(of: isFocused) { _, focused in
+            if !focused && handoffInset != nil { return }
             if isEditing != focused { isEditing = focused }
         }
     }
