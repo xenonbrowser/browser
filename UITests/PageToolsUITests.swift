@@ -106,6 +106,42 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertFalse(app.buttons["More Toolbar Buttons"].exists)
     }
 
+    func testListenRetryClearsTheUnavailableNoticeOnTheSamePage() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
+                   "-xenon.notifications.reader.seconds": "-1"])
+        let local = try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <meta name="viewport" content="width=device-width">
+                <main style="padding:120px 24px">
+                <button onclick="this.replaceWith(document.querySelector('template').content)">Show article</button>
+                <template><article><h1>The river walk</h1>
+                <p>The path follows the river from the bridge, past the old mill, and into the hills.
+                Follow the trail along the bank until you reach the stone steps beside the waterfall.</p></article></template>
+                </main>
+                """.utf8))
+        }
+        origin = local
+        launchOntoRestoredPage(try local.url(), title: "The river walk")
+        let reveal = app.webViews.buttons["Show article"]
+        XCTAssertTrue(reveal.appears())
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Listen to Page")
+        let notice = app.buttons["Dismiss Reader notice"]
+        XCTAssertTrue(notice.appears())
+        reveal.tap()
+        XCTAssertTrue(app.webViews.staticTexts["The river walk"].appears())
+        XCTAssertTrue(notice.exists)
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Listen to Page")
+        XCTAssertTrue(app.buttons["Stop Listening"].appears())
+        let retry = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        retry.name = "Listen after showing the article"
+        retry.lifetime = .keepAlways
+        add(retry)
+        XCTAssertFalse(notice.exists, "The previous failure must disappear when listening starts")
+        app.buttons["Stop Listening"].tap()
+    }
+
     func testReaderExplainsWhenThePageHasNoArticle() throws {
         configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom"])
         let page = try openReadingFixture()

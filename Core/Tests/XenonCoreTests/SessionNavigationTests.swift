@@ -322,6 +322,37 @@ extension BrowserSessionTests {
         XCTAssertNil(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other]))
     }
 
+    func testAbandonedListenRetryDoesNotRestoreThePreviousFailure() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(AVSpeechSynthesisVoice.systemVoice, forKey: AVSpeechSynthesisVoice.readingVoiceKey)
+        let browser = await fixture.browser()
+        defer { browser.noteLeaving() }
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<p>No article</p>".utf8)) }
+        defer { withExtendedLifetime(local) {} }
+        let tab = browser.newTab(url: try local.url())
+        guard await completedNavigation(of: tab, action: { _ = tab.displayWebView() }) else { return }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        let speech = SpokenArticle.shared
+        defer { speech.stop() }
+        for cancel in [true, false] {
+            await speech.play(tab)
+            XCTAssertTrue(tab.readerUnavailable)
+            let address = tab.url
+            // Interrupt the retry as it clears the notice, before extraction can fail again.
+            let retry = Task { await speech.play(tab) }
+            let observer = tab.$readerUnavailable.first(where: { !$0 }).sink { _ in
+                if cancel { retry.cancel() }
+                else { tab.webViewWebContentProcessDidTerminate(view) }
+            }
+            await retry.value
+            observer.cancel()
+            XCTAssertEqual(tab.url, address)
+            XCTAssertFalse(tab.readerUnavailable, "An abandoned retry must not report a failure")
+        }
+    }
+
     func testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings() async throws {
         for hasVoice in [false, true] {
             let fixture = try BrowserFixture()
