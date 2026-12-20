@@ -40,7 +40,7 @@ jobs:
         uses: MaudeCode/.github/actions/ios-release-build@718a14062b526a77077ab99b8f20a4a731addc6a
         with:
           tag: ${{ inputs.tag }}
-      - uses: MaudeCode/.github/actions/ios-testflight-public@670bbc2104ff9f662316716be4d6f25d2067db5d
+      - uses: MaudeCode/.github/actions/ios-testflight-public@2718c17fcbc5904efc1663b334c49e7384b3594d
         with:
           bundle-id: dev.kil.xenon
           group: Public

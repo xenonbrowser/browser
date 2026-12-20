@@ -69,7 +69,7 @@ jobs:
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: node .release-tools/scripts/archive-notes.mjs restore
       - id: signing
-        uses: MaudeCode/.github/actions/ios-signing@670bbc2104ff9f662316716be4d6f25d2067db5d
+        uses: MaudeCode/.github/actions/ios-signing@2718c17fcbc5904efc1663b334c49e7384b3594d
         with:
           bundle-ids: |
             ${{ env.BUNDLE_ID }}
@@ -113,7 +113,7 @@ jobs:
         run: |
           node .release-tools/scripts/archive-notes.mjs verify
           grep -qx 'verified=true' "$GITHUB_OUTPUT"
-      - uses: MaudeCode/.github/actions/ios-publish@670bbc2104ff9f662316716be4d6f25d2067db5d
+      - uses: MaudeCode/.github/actions/ios-publish@2718c17fcbc5904efc1663b334c49e7384b3594d
         with:
           archive: ${{ runner.temp }}/Xenon.xcarchive
           export-options: ${{ steps.signing.outputs.export-options }}
