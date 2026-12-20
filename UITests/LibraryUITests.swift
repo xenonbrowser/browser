@@ -90,12 +90,15 @@ final class LibraryUITests: BrowserUITests {
         let dismiss = app.buttons["Close filter"]
         dismiss.tap()
         XCTAssertTrue(field.disappears(within: controlTimeout), "The X should dismiss an empty filter")
+        waitForKeyboardDismissal(resting: filter)
 
         filter.tap()
         XCTAssertTrue(keyboard.appears())
         app.typeText("Atlas")
         dismiss.tap()
         XCTAssertTrue(field.disappears(within: controlTimeout))
+        // The chip and Filter ride the same sheet down as the keyboard leaves.
+        waitForKeyboardDismissal(resting: filter)
         let remove = app.buttons["Remove filter Atlas"]
         XCTAssertTrue(remove.isHittable)
         XCTAssertTrue(app.buttons["Atlas, a.test"].exists)
@@ -107,8 +110,7 @@ final class LibraryUITests: BrowserUITests {
         let replacement = app.buttons["Remove filter Birch"]
         XCTAssertTrue(replacement.appears(within: controlTimeout), "Reopening should select the existing query for replacement")
         // On iPad the sheet drops back as the keyboard leaves and carries the chip with it.
-        waitForKeyboardDismissal()
-        replacement.waitForRest()
+        waitForKeyboardDismissal(resting: replacement)
         replacement.tap()
         XCTAssertTrue(replacement.disappears(within: controlTimeout), "Removing the filter must clear the query")
         let atlas = app.buttons["Atlas, a.test"]

@@ -34,8 +34,7 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready").firstMatch.appears())
         awaitFixtureResponse(for: route, submitsAddress: true) { address.typeText("\n") }
         XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
-        waitForKeyboardDismissal()
-        address.waitForRest()
+        waitForKeyboardDismissal(resting: address)
         XCTAssertEqual(address.frame.height, singleLine, accuracy: 1)
     }
 

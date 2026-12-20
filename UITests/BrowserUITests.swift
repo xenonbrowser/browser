@@ -611,7 +611,12 @@ class BrowserUITests: XCTestCase {
 
     /// On iPadOS 27, hiding the keyboard can minimize it offscreen while leaving a zero-height Keyboard element
     /// in the accessibility tree, so accept a keyboard that is gone, empty, or outside the window.
-    func waitForKeyboardDismissal(file: StaticString = #filePath, line: UInt = #line) {
+    /// On iPad a form sheet rises with the keyboard and drops back only as it leaves, carrying every control in it.
+    /// Pass the control the test reaches for next to wait until it rests too: an editor's field leaves at once, while
+    /// the keyboard and the sheet are still moving, and a tap resolved then lands where the control was (XEN-398).
+    func waitForKeyboardDismissal(resting control: XCUIElement? = nil,
+                                  file: StaticString = #filePath, line: UInt = #line) {
+        defer { control?.waitForRest(file: file, line: line) }
         let keyboard = app.keyboards.firstMatch
         guard keyboard.exists, !keyboard.disappears(), keyboard.exists else { return }
         let frame = keyboard.frame
