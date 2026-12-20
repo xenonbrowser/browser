@@ -1923,6 +1923,12 @@ private struct FeatureSettings: View {
             catalog?.installed.contains { $0.identifier == readingVoice } != true
     }
 
+    /// Automatic and System Voice need no voice list, and System Voice previews without one. A cold device can take
+    /// seconds to list its voices, so only a stored installed voice waits for the catalog.
+    private var awaitsCatalog: Bool {
+        catalog == nil && readingVoice != AVSpeechSynthesisVoice.systemVoice
+    }
+
     private var voiceValue: String {
         if readingVoice.isEmpty { return "Automatic" }
         if readingVoice == AVSpeechSynthesisVoice.systemVoice { return "System Voice" }
@@ -1968,7 +1974,7 @@ private struct FeatureSettings: View {
                 }
                 .accessibilityIdentifier("Reading Voice")
                 .accessibilityValue(voiceValue)
-                .disabled(catalog == nil)
+                .disabled(awaitsCatalog && !readingVoice.isEmpty)
                 if missingVoice {
                     Text("This voice is no longer installed. Xenon will use Automatic.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -1982,7 +1988,7 @@ private struct FeatureSettings: View {
                     Button("Preview Voice", systemImage: "play.fill") {
                         speech.preview(catalog?.selected(readingVoice), haptics: browser.haptics)
                     }
-                    .disabled(catalog == nil || speech.tabID != nil)
+                    .disabled(awaitsCatalog || speech.tabID != nil)
                 }
                 Button("Open Settings", systemImage: "arrow.up.forward.app") {
                     SpokenArticle.openVoiceSettings(haptics: browser.haptics)
@@ -1995,7 +2001,8 @@ private struct FeatureSettings: View {
         }
         .task(id: revision) {
             let voices = await AVSpeechSynthesisVoice.readingVoices()
-            if !Task.isCancelled { catalog = voices }
+            // A newer refresh is on its way, but a superseded list still beats none while voices change.
+            if !Task.isCancelled || catalog == nil { catalog = voices }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in
             revision += 1
