@@ -569,7 +569,9 @@ function launchTime(bundle, id) {
   try {
     const activities = execFileSync("xcrun", ["xcresulttool", "get", "test-results", "activities", "--path", bundle,
       "--test-id", test], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
-    return Math.round(launchSeconds(JSON.parse(activities)) * 10) / 10;
+    const seconds = launchSeconds(JSON.parse(activities));
+    if (!Number.isFinite(seconds)) throw new Error("activity log has no step times");
+    return Math.round(seconds * 10) / 10;
   } catch (error) {
     // The whole duration then counts against the budget.
     console.warn("::warning::No activity log for " + id + ": " + error.message.split("\n")[0]);

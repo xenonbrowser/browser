@@ -159,7 +159,7 @@
       "paths": ["UITests"],
       "multiline": true,
       "patterns": ["relaunchUsingSavedValue\\((?:(?!\\n    \\})[\\s\\S])*?relaunchUsingSavedValue\\("],
-      "message": "test-audit heavy: each XCTest launch costs about 10 s of the 30 s budget on a hosted iPad. Prove one lifecycle transition per test and seed any other restored state at launch."
+      "message": "test-audit heavy: each XCTest launch adds about 10 s on a hosted iPad, on top of the 30 s budget for the test's own stages. Prove one lifecycle transition per test and seed any other restored state at launch."
     },
     "heavy-relaunch-built-session": {
       "paths": ["UITests"],

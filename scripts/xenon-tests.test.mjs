@@ -565,14 +565,14 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
       const launch = fs.readFileSync("calls", "utf8").trim().split("\\n").length;
       const attempt = ${JSON.stringify(startupOutcomes)}.includes(process.env.OUTCOME) ? launch - 1 : launch;
       const failing = attempt < 3 || process.env.OUTCOME === "persistent";
-      const methods = attempt === 1 ? ["ok", "slow", "one", "two"] : attempt === 2 ? ["one", "two"] : ["two"];
+      const methods = attempt === 1 ? ["ok", "slow", "untimed", "one", "two"] : attempt === 2 ? ["one", "two"] : ["two"];
       let testNodes = methods.map(name => {
         const failed = name === "two" && failing || name === "one" && attempt === 1;
         return {
           nodeType: "Test Case", result: failed ? "Failed"
             // A method that failed before reaching its device check skips on its retry.
             : name === "two" && process.env.OUTCOME === "skipped" ? "Skipped" : "Passed",
-          durationInSeconds: ["ok", "slow"].includes(name) ? 45 : 1,
+          durationInSeconds: ["ok", "slow", "untimed"].includes(name) ? 45 : 1,
           nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/" + name,
           children: failed ? [{ nodeType: "Failure Message", name: name === "one"
             ? "Application 'dev.kil.xenon' does not have a process ID" : "Xenon did not allow the navigation." }] : [],
@@ -599,13 +599,14 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
       fs.writeFileSync(bundle + "/report", JSON.stringify({ devices: [{ deviceId: "leased", modelName: "iPad", osVersion: "27.2" }], testNodes }));
       process.exitCode = process.env.OUTCOME === "infrastructure" ? 70 : failing ? 65 : 0;
     `);
-    // XCTest's launch takes 20 s of "ok" and 10 s of "slow", from opening the app to the test's first step.
+    // XCTest's launch takes 20 s of "ok" and 10 s of "slow", from opening the app to the test's first step. The log of
+    // "untimed" has no step times.
     command("xcrun", `
       const args = process.argv.slice(2);
       if (args.includes("activities")) {
-        const launch = args.at(-1) === "Forms/ok()" ? 20 : 10;
+        const launch = args.at(-1) === "Forms/ok()" ? 20 : args.at(-1) === "Forms/untimed()" ? undefined : 10;
         console.log(JSON.stringify({ testRuns: [{ activities: [{ title: "Set Up", startTime: 100 },
-          { title: "Open dev.kil.xenon", startTime: 100.5 }, { title: "Tap Button", startTime: 100.5 + launch }] }] }));
+          { title: "Open dev.kil.xenon", startTime: 100.5 }, { title: "Tap Button", startTime: launch && 100.5 + launch }] }] }));
       } else {
         console.log(require("node:fs").readFileSync(args.at(-1) + "/report", "utf8"));
       }
@@ -636,6 +637,8 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     assert.equal(entry("slow").slow, true);
     assert.equal(entry("slow").flaky, false);
     assert.equal(entry("slow").attempts[0].launch, 10);
+    // An unreadable launch counts the whole duration against the budget.
+    assert.equal(entry("untimed").slow, true);
     assert.equal(entry("two").flaky, recovered);
     assert.deepEqual(entry("two").attempts.map(a => a.result),
       outcome === "infrastructure" ? ["Failed"]
