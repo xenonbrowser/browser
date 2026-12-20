@@ -102,6 +102,12 @@
       "patterns": ["becomeFirstResponder\\(\\)(?:(?!\\n    \\})[\\s\\S])*?\\bcompletedNavigation\\("],
       "message": "test-audit heavy: make the web view first responder after its page loads, just before the step that needs focus. On iPhone it sets up the keyboard on the main thread while WebKit launches the page's process."
     },
+    "leak-toolbar-tray-tap": {
+      "paths": ["UITests/EdgeToolbarUITests.swift"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = [^\\n]*\\[\"toolbar\\.tray\\.(\\w+)\"\\]\\.firstMatch\\s+let (\\w+) = [^\\n]*\\[\"toolbar\\.slot\\.\\2\"\\]\\.firstMatch(?:(?!\\n    \\}|\\b\\3\\.(?:exists|appears\\(|tap\\())[\\s\\S])*?\\b\\1\\.tap\\(\\)"],
+      "message": "test-audit leak: check the saved slot before tapping its tray tile. A previous run can stop after adding the button and leave it pinned."
+    },
     "ready-modal-toolbar-editor": {
       "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,

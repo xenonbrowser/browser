@@ -159,6 +159,12 @@ final class EdgeToolbarUITests: BrowserUITests {
 
         let tile = items["toolbar.tray.search"].firstMatch
         let slot = items["toolbar.slot.search"].firstMatch
+        XCTAssertTrue(items["toolbar.slot.handle"].firstMatch.appears())
+        // An interrupted run can leave Search pinned after the first tap.
+        if slot.exists {
+            slot.waitForRest()
+            slot.tap()
+        }
         XCTAssertTrue(tile.appears())
         tile.waitForRest()
         tile.tap()
