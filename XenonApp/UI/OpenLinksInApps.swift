@@ -171,7 +171,8 @@ struct OpenLinksSettings: View {
                     let sites = browser.linkRules.sites.keys.sorted()
                     rows.forEach { browser.linkRules.sites[sites[$0]] = nil }
                 }
-                others($browser.linkRules.otherSites)
+                others($browser.linkRules.otherSites, title: "Site Links",
+                       explanation: "Choose what happens to web links without a saved rule. Ask lets you pick each time. Deny keeps them in Xenon.")
                 NavigationLink("Your Apps") { YourApps().settingsPage("Your Apps") }
             } header: {
                 Text("Site Links")
@@ -189,7 +190,8 @@ struct OpenLinksSettings: View {
                     let schemes = browser.linkRules.schemes.keys.sorted()
                     rows.forEach { browser.linkRules.schemes[schemes[$0]] = nil }
                 }
-                others($browser.linkRules.otherSchemes)
+                others($browser.linkRules.otherSchemes, title: "Pages Opening Apps",
+                       explanation: "Some links start with an app’s name instead of https. Ask prompts before launching the app. Deny stops it opening.")
             } header: {
                 Text("Pages Opening Apps")
             } footer: {
@@ -214,9 +216,10 @@ struct OpenLinksSettings: View {
             Text(yes).tag(LinkChoice.allow)
             Text(no).tag(LinkChoice.deny)
         }
+        .settingHelp(title, "This choice overrides Other links. Choose Ask to decide each time or swipe to remove the saved rule.")
     }
 
-    private func others(_ choice: Binding<LinkChoice>) -> some View {
+    private func others(_ choice: Binding<LinkChoice>, title: String, explanation: String) -> some View {
         LabeledContent("Other links") {
             Picker("Other links", selection: choice) {
                 ForEach(LinkChoice.allCases) { Text($0.title).tag($0) }
@@ -225,6 +228,7 @@ struct OpenLinksSettings: View {
             .labelsHidden()
             .fixedSize()
         }
+        .settingHelp(title, explanation)
     }
 
     private static func note(_ choice: LinkChoice, asks: String) -> String {

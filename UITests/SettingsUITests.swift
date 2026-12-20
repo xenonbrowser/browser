@@ -1,6 +1,22 @@
 import XCTest
 
 final class SettingsUITests: BrowserUITests {
+    func testPrivacyHelpLeavesTheSwitchUnchanged() throws {
+        openSettings()
+        openSettingsPage("Privacy & Security")
+        let control = app.switches["Global Privacy Control"].firstMatch
+        XCTAssertTrue(control.appears())
+        let original = try XCTUnwrap(control.value as? String)
+        let help = app.buttons["About Global Privacy Control"]
+        XCTAssertTrue(help.isHittable, "Help must be a separate action beside the switch")
+        help.tap()
+        let explanation = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sell or share'")).firstMatch
+        XCTAssertTrue(explanation.appears())
+        app.buttons["Close help"].tap()
+        XCTAssertTrue(explanation.disappears())
+        XCTAssertEqual(control.value as? String, original)
+    }
+
     func testWebsiteSettingsExcludesTheCurrentSite() throws {
         XCUIDevice.shared.orientation = .portrait
         let url = try readingFixture()
