@@ -52,7 +52,7 @@ final class StartPageUITests: BrowserUITests {
                 tile.waitForFrame { $0.maxX < first.frame.minX }
             } else {
                 remove.tap()
-                XCTAssertTrue(tile.waitForNonExistence(timeout: uiTimeout))
+                XCTAssertTrue(tile.disappears())
                 first.press(forDuration: 1)
                 XCTAssertTrue(remove.appears() && remove.isHittable)
                 XCTAssertFalse(menu.buttons["Move Earlier"].exists || menu.buttons["Move Later"].exists)
@@ -133,7 +133,7 @@ final class StartPageUITests: BrowserUITests {
         tabs.tap()
         app.buttons["Close Start Page"].firstMatch.tap()
         app.buttons["Start Page"].firstMatch.tap()
-        XCTAssertTrue(app.scrollViews["browser.previewGrid"].waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.scrollViews["browser.previewGrid"].disappears())
         XCTAssertEqual(add.frame.midY, scrolled, accuracy: 1, "The original tab must keep its scroll position")
     }
 
@@ -160,7 +160,7 @@ final class StartPageUITests: BrowserUITests {
         let offer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'What’s New in Xenon'")).firstMatch
         XCTAssertTrue(offer.appears())
         app.buttons["Close What’s New"].tap()
-        XCTAssertTrue(offer.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(offer.disappears())
     }
 
     func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() {

@@ -15,7 +15,7 @@ final class SettingsUITests: BrowserUITests {
         guard toggle.appears() else { return XCTFail("Regular sites need a recording switch") }
         toggle.setSwitch(on: true)
         app.buttons["Close"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Website Settings"].waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.navigationBars["Website Settings"].disappears())
         openSettings()
         openSettingsPage("Privacy & Security")
         openSettingsPage("Unrecorded Sites")
@@ -55,7 +55,7 @@ final class SettingsUITests: BrowserUITests {
         // A narrow row commits the full swipe. Wider rows expose the action.
         let delete = app.buttons["Delete"].firstMatch
         if delete.exists { delete.tap() }
-        XCTAssertTrue(host.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(host.disappears())
     }
 
     func testPrivateBrowsingControlsDefaultToCurrentBehavior() {
@@ -124,7 +124,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(duration.value as? String, changed)
         captureHighlight("Notifications in What’s New")
         app.buttons["Finish What’s New"].tap()
-        XCTAssertTrue(duration.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(duration.disappears())
         openSettings()
         openSettingsPage("Notifications")
         XCTAssertTrue(duration.appears())
@@ -148,7 +148,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertLessThanOrEqual(route.frame.maxY, finish.frame.minY)
         captureHighlight("Full Page Screenshot in What’s New")
         finish.tap()
-        XCTAssertTrue(route.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(route.disappears())
     }
 
     func testUnrecordedSitesHighlightPracticesWithoutChangingTheList() {
@@ -311,7 +311,7 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(title.appears(), "Dragging a button must not turn the page")
         app.buttons["Close What’s New"].tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(title.disappears())
     }
 
     func testAboutReplaysThisReleasesHighlights() {
@@ -444,7 +444,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
         captureHighlight("Reader appearance in What’s New")
         app.buttons["Close What’s New"].tap()
-        XCTAssertTrue(choice.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(choice.disappears())
 
         try relaunchUsingSavedValue(for: "-xenon.highlights.pending")
         _ = try openReadingFixture(path: "reader-scroll")
@@ -470,7 +470,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Choose what stays visible"].exists)
         XCTAssertEqual(picker.value as? String, changed)
         app.buttons["Close What’s New"].tap()
-        XCTAssertTrue(picker.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(picker.disappears())
 
         try relaunchUsingSavedValue(for: "-xenon.highlights.pending")
         openSettings()
@@ -538,7 +538,7 @@ final class SettingsUITests: BrowserUITests {
         let sample = app.staticTexts["example.org"]
         XCTAssertTrue(sample.appears())
         sample.dragLeft()
-        XCTAssertTrue(sample.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(sample.disappears())
         XCTAssertTrue(tabs.exists)
         next.tap()
         app.staticTexts["The page menu"].waitForFrame { abs($0.midX - center) <= 1 }
@@ -795,7 +795,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Search Settings"].appears())
         waitForKeyboardDismissal()
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Done"].disappears())
     }
 
     func testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite() throws {
@@ -938,7 +938,7 @@ final class SettingsUITests: BrowserUITests {
             XCTAssertTrue(app.navigationBars["Browser Theme"].appears(),
                           "Swiping back from \(fraction) of the page width should return to Browser Theme")
             XCTAssertTrue(choice.appears())
-            XCTAssertTrue(welcome.waitForNonExistence(timeout: uiTimeout))
+            XCTAssertTrue(welcome.disappears())
         }
 
         swipeBack(from: 0, velocity: .default)
@@ -1026,7 +1026,7 @@ final class SettingsUITests: BrowserUITests {
         }
         XCTAssertTrue(message.appears())
         app.buttons["Close"].firstMatch.tap()
-        XCTAssertTrue(message.waitForNonExistence(timeout: controlTimeout))
+        XCTAssertTrue(message.disappears(within: controlTimeout))
         XCTAssertFalse(review.exists)
     }
 
@@ -1067,7 +1067,7 @@ final class SettingsUITests: BrowserUITests {
         } else if keyboard.exists, !keyboard.frame.intersection(windowFrame).isEmpty {
             // With no Hide key, a downward drag can dismiss the whole sheet. Resume the draft from the TestFlight toolbar.
             app.buttons["Close"].firstMatch.tap()
-            XCTAssertTrue(message.waitForNonExistence(timeout: uiTimeout))
+            XCTAssertTrue(message.disappears())
             openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
             XCTAssertTrue(settles { message.exists && (message.value as? String)?.contains("General feedback") == true })
         }

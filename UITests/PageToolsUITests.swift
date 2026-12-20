@@ -129,7 +129,7 @@ final class PageToolsUITests: BrowserUITests {
             .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 58)),
                     withVelocity: XCUIGestureVelocity(480), thenHoldForDuration: 0)
-        XCTAssertTrue(dismiss.waitForNonExistence(timeout: uiTimeout), "A downward swipe must dismiss the notice")
+        XCTAssertTrue(dismiss.disappears(), "A downward swipe must dismiss the notice")
     }
 
     func testWebsiteReaderOpensArticlesOnTheNextVisit() throws {
@@ -160,11 +160,11 @@ final class PageToolsUITests: BrowserUITests {
 
         openPageMenu()
         app.buttons["Show Reader"].tap()
-        XCTAssertTrue(position.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(position.disappears())
         let hide = app.buttons["Hide Reader"]
         XCTAssertTrue(hide.appears(), "Reader should offer Hide Reader directly on the toolbar")
         hide.tap()
-        XCTAssertTrue(hide.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(hide.disappears())
         XCTAssertFalse(app.buttons["Reader Appearance"].exists)
 
         XCTAssertTrue(savedPosition.appears(),
@@ -274,7 +274,7 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertEqual(local.count(file), 2)
         saved.swipeLeft()
         app.buttons["Delete"].firstMatch.tap()
-        XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.disappears())
     }
 
     func testSecondPaneBookmarkKeepsTheFirstFormAndScroll() throws {

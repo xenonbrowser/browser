@@ -590,8 +590,7 @@ class BrowserUITests: XCTestCase {
         """
 
     func waitForAddress(_ address: XCUIElement, toEqual value: String) {
-        let match = NSPredicate(format: "value == %@", value)
-        wait(for: [XCTNSPredicateExpectation(predicate: match, object: address)], timeout: uiTimeout)
+        XCTAssertTrue(settles { address.value as? String == value }, "The address never read as expected")
     }
 
     func waitForAddressKeyboard() {
