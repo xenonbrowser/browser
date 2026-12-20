@@ -339,17 +339,16 @@ class BrowserUITests: XCTestCase {
         }
     }
 
-    /// A sheet resting at half height moves itself, not its list, under a drag on the list, and a drag too short or
-    /// slow to reach the next height springs back with the list unmoved. Raise it from its grabber and wait for the
-    /// grabber to say so, so drags scroll the list.
+    /// A drag on a half-height sheet moves the sheet itself. Its accessibility value can lag
+    /// the expansion, so wait for the grabber to move up and settle before scrolling the list.
     func expandSheet(file: StaticString = #filePath, line: UInt = #line) {
-        let half = "Half screen"
         let grabber = app.buttons["Sheet Grabber"]
-        guard grabber.exists, grabber.value as? String == half else { return }
+        guard grabber.exists, grabber.value as? String == "Half screen" else { return }
+        grabber.waitForRest(file: file, line: line)
+        let halfTop = grabber.frame.minY
         grabber.tap()
-        let raised = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", half), object: grabber)
-        XCTAssertEqual(XCTWaiter.wait(for: [raised], timeout: uiTimeout), .completed,
-                       "The sheet stayed at half height after its grabber was tapped", file: file, line: line)
+        grabber.waitForFrame({ $0.minY < halfTop }, file: file, line: line)
+        grabber.waitForRest(file: file, line: line)
     }
 
     // The overview presents its own popover. Only its submenus use the native collection.
