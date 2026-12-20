@@ -617,9 +617,14 @@ final class BrowserStore: ObservableObject {
         selectedTabID = start.id
         let source = SnapshotReader(defaults: defaults)
         let pending: [SavedTab]? = profile.snapshots.pendingValue(forKey: session.tabs)
+        let request = launchPictureRequest
+        let generation = start.previewGeneration
+        let previews = start.previewsEnabled
         restoreSession = Task {
-            let saved = await source.offPool { pending ?? $0.tabs(key: session.tabs) }
-            await restore(saved, replacing: start)
+            let (picture, saved) = await source.offPool { reader in
+                (previews ? reader.picture(for: session) : nil, pending ?? reader.tabs(key: session.tabs))
+            }
+            await restore(saved, replacing: start, picture: picture, request: request, generation: generation)
         }
         startPageReveal = Task { await revealStartPage() }
         guard !profile.started else { return }
@@ -652,6 +657,11 @@ final class BrowserStore: ObservableObject {
 
         func tabs(key: String) -> [SavedTab] { read(defaults, [SavedTab].self, key: key) ?? [] }
 
+        func picture(for session: Session) -> (metadata: LaunchPicture, image: UIImage?)? {
+            guard let metadata = read(defaults, LaunchPicture.self, key: session.picture) else { return nil }
+            return (metadata, UIImage(contentsOfFile: session.file.path)?.preparingForDisplay())
+        }
+
         func library() -> Library {
             let shortcuts = defaults.object(forKey: Keys.shortcuts) == nil
                 ? [QuickLink(title: "Xenon", address: "https://xenonbrowser.com",
@@ -673,7 +683,8 @@ final class BrowserStore: ObservableObject {
         let shortcuts: [QuickLink]
     }
 
-    private func restore(_ saved: [SavedTab], replacing start: BrowserTab) async {
+    private func restore(_ saved: [SavedTab], replacing start: BrowserTab,
+                         picture: (metadata: LaunchPicture, image: UIImage?)?, request: UUID, generation: Int) async {
         var restored: [BrowserTab] = []
         for entry in saved {
             restored.append(makeTab(url: entry.url, title: entry.title, isPrivate: false,
@@ -687,23 +698,18 @@ final class BrowserStore: ObservableObject {
             && !start.editingAddress && !start.wantsAddressFocus && start.group == nil && !start.isPinned
         restoreSession = nil
         if let front = zip(saved, restored).first(where: { $0.0.selected == true })?.1 ?? restored.first, untouched {
+            // Only the placeholder can receive preview invalidations before the restored tabs are published.
+            if let picture, launchPictureRequest == request, start.previewGeneration == generation,
+               front.url == picture.metadata.url, !front.isPrivate, front.previewsEnabled {
+                if let image = picture.image {
+                    front.showAtLaunch(image, scrolledTo: picture.metadata.top)
+                } else {
+                    front.restoreScroll(picture.metadata.top)
+                }
+            }
             tabs = restored
             selectedTabID = front.id
             currentGroup = front.group
-            if let picture = Self.read(defaults, LaunchPicture.self, key: session.picture),
-               front.url == picture.url, front.previewsEnabled {
-                let request = launchPictureRequest
-                let generation = front.previewGeneration
-                front.restoreScroll(picture.top)
-                let file = session.file
-                Task { [weak self, weak front] in
-                    let image = await Task.detached { UIImage(contentsOfFile: file.path)?.preparingForDisplay() }.value
-                    guard let self, let front, let image, launchPictureRequest == request,
-                          selectedTab === front, front.url == picture.url, front.previewsEnabled,
-                          front.previewGeneration == generation else { return }
-                    front.showAtLaunch(image, scrolledTo: picture.top)
-                }
-            }
         } else if !untouched {
             tabs = orderedByPin(restored + tabs)
             persistSession()
