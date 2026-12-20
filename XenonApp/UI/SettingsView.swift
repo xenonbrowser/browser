@@ -330,11 +330,101 @@ private struct SettingsSurface: ViewModifier {
     let overSky: Bool
     @Environment(\.browserTheme) private var theme
 
+    @State private var activeHelp: UUID?
+    @State private var helpHeight: CGFloat?
+    @State private var headerHeight: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.browserAnimation) private var motion
+
     func body(content: Content) -> some View {
         content
             .formStyle(SettingsFormStyle(theme: theme))
             .scrollContentBackground(.hidden)
             .background { if !overSky { theme.settingsCanvas } }
+            .environment(\.activeSettingHelp, $activeHelp)
+            .overlayPreferenceValue(SettingHelp.self) { buttons in
+                if let activeHelp, let help = buttons[activeHelp] {
+                    GeometryReader { proxy in
+                        let targets = buttons.values.map { proxy[$0.bounds] }
+                        // Leave holes for the real buttons. All other taps dismiss without reaching the row.
+                        let outside = Path { path in
+                            path.addRect(CGRect(origin: .zero, size: proxy.size))
+                            path.addRects(targets)
+                        }
+                        Color.clear.contentShape(outside, eoFill: true)
+                            .onTapGesture { self.activeHelp = nil }
+                            .accessibilityHidden(true)
+                        popover(help, at: proxy[help.bounds], in: proxy.size, avoiding: targets)
+                            .id(activeHelp)
+                            .transition(.identity)
+                    }
+                }
+            }
+            .animation(motion, value: activeHelp)
+            .onDisappear { activeHelp = nil }
+    }
+
+    private func popover(_ help: SettingHelp, at button: CGRect, in size: CGSize, avoiding targets: [CGRect]) -> some View {
+        let left = button.midX > size.width / 2
+        let space = left ? button.minX : size.width - button.maxX
+        let width = min(BrowserLayout.popoverWidth, max(0, space - 20))
+        let x = left ? button.minX - width - 12 : button.maxX + 12
+        // Section names can put the next button directly under this panel. Scroll the
+        // explanation within the gap, provided there is room for Close and the text.
+        let column = targets.filter { $0.maxX > x && $0.minX < x + width }
+        let above = column.filter { $0.midY < button.midY }.map(\.maxY).max() ?? 0
+        let below = column.filter { $0.midY > button.midY }.map(\.minY).min() ?? size.height
+        let fits = below - above >= 2 * button.height + 16
+        let top = fits ? max(8, above + 8) : 8
+        let bottom = (fits ? min(size.height, below) : size.height) - 8
+        let height = min(headerHeight + (helpHeight ?? size.height), max(0, bottom - top))
+        let y = max(top, min(button.midY - height / 2, bottom - height))
+        let title = Text(help.title).font(.headline).accessibilityAddTraits(.isHeader)
+        // Keep room for the text even when the heading wraps to several lines.
+        let scrollTitle = typeSize.isAccessibilitySize || width < BrowserLayout.popoverWidth
+        let anchor = CGPoint(x: button.midX - x, y: button.midY - y)
+        return BrowserPopover(width: width, anchor: anchor, header: {
+            HStack(alignment: .top, spacing: 4) {
+                if !scrollTitle { title.padding(.top, 10) }
+                Spacer(minLength: 0)
+                BrowserControl(dismissing: "Close help") { activeHelp = nil }
+            }
+            .padding(.leading, 16)
+            .padding([.top, .trailing], 6)
+            .background(theme.paper)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { headerHeight = $0 }
+        }) {
+            VStack(alignment: .leading, spacing: 8) {
+                if scrollTitle { title }
+                Text(help.explanation).font(.body)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+            .background(theme.paper)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { helpHeight = $0 }
+        }
+        .lineLimit(nil)
+        .multilineTextAlignment(.leading)
+        .foregroundStyle(theme.ink)
+        .frame(height: height)
+        .position(x: x + width / 2, y: y + height / 2)
+        .accessibilityAction(.escape) { activeHelp = nil }
+    }
+}
+
+private extension EnvironmentValues {
+    @Entry var activeSettingHelp: Binding<UUID?> = .constant(nil)
+}
+
+private struct SettingHelp: PreferenceKey {
+    let title: String
+    let explanation: String
+    let bounds: Anchor<CGRect>
+
+    static var defaultValue: [UUID: Self] { [:] }
+    static func reduce(value: inout [UUID: Self], nextValue: () -> [UUID: Self]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 
@@ -400,7 +490,8 @@ extension View {
 /// Keep help outside the control so VoiceOver and taps can reach each action independently.
 struct SettingHelpLabel: View {
     @Environment(\.browserTheme) private var theme
-    @State private var presented = false
+    @Environment(\.activeSettingHelp) private var activeHelp
+    @State private var id = UUID()
     let title: String
     let explanation: String
 
@@ -416,30 +507,14 @@ struct SettingHelpLabel: View {
     }
 
     private var button: some View {
-        BrowserControl(title: "About \(title)", symbol: "info.circle") { presented = true }
-            .foregroundStyle(theme.tint)
-            .popover(isPresented: $presented) {
-                BrowserPopover {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .top, spacing: 4) {
-                            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                            Spacer(minLength: 0)
-                            BrowserControl(dismissing: "Close help") { presented = false }
-                                .padding(.top, -10)
-                                .padding(.trailing, -10)
-                        }
-                        Text(explanation).font(.body)
-                    }
-                    .lineLimit(nil)
-                    .multilineTextAlignment(.leading)
-                    .foregroundStyle(theme.ink)
-                    .padding(16)
-                }
-                .font(.body)
-                .textCase(nil)
-                .browserPalette(theme)
-                .presentationBackground(theme.paper)
-            }
+        BrowserControl(title: "About \(title)", symbol: "info.circle") {
+            activeHelp.wrappedValue = id
+        }
+        .foregroundStyle(theme.tint)
+        .onDisappear { if activeHelp.wrappedValue == id { activeHelp.wrappedValue = nil } }
+        .anchorPreference(key: SettingHelp.self, value: .bounds) { bounds in
+            [id: SettingHelp(title: title, explanation: explanation, bounds: bounds)]
+        }
     }
 }
 
