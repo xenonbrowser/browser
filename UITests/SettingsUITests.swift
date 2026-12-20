@@ -288,9 +288,12 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.buttons["Dismiss feedback tip"].exists)
     }
 
-    func testUpgradeHighlightsOfferIsolatedToolbarPracticeAndReplayFromAbout() {
+    func testUpgradeHighlightsOfferIsolatedToolbarPractice() {
         XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
+        // The practice and its neighbour keep the pager without mounting every page since 0.0.0.
+        // testHighlightsPageBySwipeAndSideTap owns the upgrade itself.
+        configure(["-xenon.highlights.pending": "(\"side-toolbar-editor\",\"hidden-toolbars\")",
+                   "-xenon.highlights.seen": "()",
                    "-xenon.pill.bottom": "YES", "-xenon.pill.buttons": "tabs,share"])
         let title = app.staticTexts["Make the toolbar yours"]
         XCTAssertTrue(title.appears(), "An upgrade should offer practice even with a bottom toolbar")
@@ -309,9 +312,18 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(title.appears(), "Dragging a button must not turn the page")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(title.waitForNonExistence(timeout: uiTimeout))
+    }
 
+    func testAboutReplaysThisReleasesHighlights() {
+        XCUIDevice.shared.orientation = .portrait
         openSettings()
-        openSettingsPage("About")
+        // Search reaches About without scrolling the whole list. Other Settings tests open About from the list.
+        app.buttons["Search Settings"].tap()
+        waitForAddressKeyboard()
+        app.typeText("highlights")
+        let result = app.buttons["What’s New, in About"]
+        XCTAssertTrue(result.appears(), "Search should offer this release's highlights")
+        result.tap()
         XCTAssertTrue(app.buttons["Release Notes"].appears())
         openSettingsPage("What’s New")
         XCTAssertTrue(app.staticTexts["Read articles your way"].appears(), "Replay should start with this release")

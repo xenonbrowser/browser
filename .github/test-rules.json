@@ -204,6 +204,12 @@
       ],
       "message": "test-audit oversized: give each state of a preference its own test. Fix a state with its launch argument and spend one Settings visit on the edit under test, never one visit per state."
     },
+    "oversized-upgrade-seed-with-settings": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?\"-xenon\\.version\": \"0\\.0\\.0\"(?:(?!\\n    \\})[\\s\\S])*?\\bopenSettings(?:Page)?\\("],
+      "message": "test-audit oversized: open What’s New on the pages under test with -xenon.highlights.pending, not an upgrade seed that mounts every page, and give replay from Settings its own test."
+    },
     "leak-cookie-override": {
       "paths": ["UITests"],
       "multiline": true,

@@ -100,7 +100,8 @@ const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScroll
 const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
 const screenshot = journey("PageTools", "testFullPageScreenshotOpensShareSheet");
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
-const replayHighlights = journey("Settings", "testUpgradeHighlightsOfferIsolatedToolbarPracticeAndReplayFromAbout");
+const toolbarPractice = journey("Settings", "testUpgradeHighlightsOfferIsolatedToolbarPractice");
+const replayHighlights = journey("Settings", "testAboutReplaysThisReleasesHighlights");
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
 const screenshotHighlight = journey("Settings", "testScreenshotHighlightShowsThePageMenuRoute");
 const notificationsHighlight = journey("Settings", "testNotificationsHighlightEditsTheSettingsDuration");
@@ -149,7 +150,7 @@ const owners = {
   "UI/BrowserChrome": chrome,
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [...holidays, notificationsHighlight, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
+  "UI/SettingsView": [...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
@@ -165,7 +166,7 @@ const owners = {
   // TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.
   "UI/TabOverview": [held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
     journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address,
-    journey("Settings", "testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage"), replayHighlights],
+    journey("Settings", "testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage"), toolbarPractice],
   "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
   "UI/ToolbarEditor": [rail, search, editingInReader, journey("EdgeToolbar", "testKeepAnExtraButtonInMoreFromTheHandle"),
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
@@ -212,10 +213,10 @@ const core = {
   Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], Feedback: [crashReview],
   NavigationFailure: [], PageColour: [], PageTools: reader, ReleaseNotes: [], WellKnownSites: [],
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
-  BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
+  BrowserLayout: chrome, BrowserMenus: [settings, search, rail, replayHighlights], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], AdultSiteList: [session + "/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint"],
   LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
-  ReleaseHighlights: [replayHighlights, session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight, notificationsHighlight,
+  ReleaseHighlights: [toolbarPractice, replayHighlights, session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight, notificationsHighlight,
     journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };
