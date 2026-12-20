@@ -247,12 +247,7 @@ final class SettingsUITests: BrowserUITests {
         // A launch argument would hide each choice until a relaunch. Start from the saved one, show each choice
         // live, then relaunch once to read the last.
         openSettings()
-        app.buttons["Search Settings"].tap()
-        waitForAddressKeyboard()
-        app.typeText("vibration")
-        let result = app.buttons["Haptic Strength, in Haptics"]
-        XCTAssertTrue(result.appears())
-        result.tap()
+        openSettingsSearchResult("Haptic Strength, in Haptics", typing: "vibration")
         let preview = app.buttons["Try Haptics"]
         XCTAssertTrue(preview.appears())
         let picker = app.buttons["Haptic Strength"]
@@ -268,6 +263,17 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Haptics")
         XCTAssertTrue(preview.appears())
         XCTAssertFalse(preview.isEnabled)
+    }
+
+    /// Searches Settings for `query` and opens the page of `result`, one of its matches.
+    private func openSettingsSearchResult(_ result: String, typing query: String,
+                                          file: StaticString = #filePath, line: UInt = #line) {
+        app.buttons["Search Settings"].tap()
+        waitForAddressKeyboard()
+        app.typeText(query)
+        let match = app.buttons[result]
+        XCTAssertTrue(match.appears(), "Searching for \(query) should offer \(result)", file: file, line: line)
+        match.tap()
     }
 
     func testClearingSettingsSearchAcceptsANewQuery() {
@@ -339,12 +345,7 @@ final class SettingsUITests: BrowserUITests {
         XCUIDevice.shared.orientation = .portrait
         openSettings()
         // Search reaches About without scrolling the whole list. Other Settings tests open About from the list.
-        app.buttons["Search Settings"].tap()
-        waitForAddressKeyboard()
-        app.typeText("highlights")
-        let result = app.buttons["What’s New, in About"]
-        XCTAssertTrue(result.appears(), "Search should offer this release's highlights")
-        result.tap()
+        openSettingsSearchResult("What’s New, in About", typing: "highlights")
         XCTAssertTrue(app.buttons["Release Notes"].appears())
         openSettingsPage("What’s New")
         XCTAssertTrue(app.staticTexts["Read articles your way"].appears(), "Replay should start with this release")
@@ -649,10 +650,9 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Xenon menu"].appears())
         openSettings()
         openSettingsPage("Toolbars")
-        revealSettingsControl(picker)
+        // Every other test launches with its own layout, so the choice can stay as this run leaves it.
+        revealSettingsControl(picker, reading: true)
         XCTAssertEqual(picker.value as? String, choice)
-        picker.tap()
-        app.buttons[original].tap()
     }
 
     func testSkippedWalkthroughStaysClosedAfterRelaunch() throws {
@@ -672,18 +672,20 @@ final class SettingsUITests: BrowserUITests {
     func testWalkthroughReplaysFromAboutAndEditsLiveSettings() throws {
         XCUIDevice.shared.orientation = .portrait
         openSettings()
-        openSettingsPage("About")
+        // Search reaches About without dragging the whole list. testSettingsAboutOffersBothFeedbackTopics opens About
+        // from the list.
+        openSettingsSearchResult("Replay Walkthrough, in About", typing: "walkthrough")
         openSettingsPage("Replay Walkthrough")
         XCTAssertTrue(app.staticTexts["Welcome to Xenon"].appears(within: controlTimeout))
         let next = app.buttons["Next"]
-        showWalkthroughPage("Search", number: 5, of: 7)
-        XCTAssertTrue(app.buttons["Search Engine"].appears(within: controlTimeout))
-        next.tap()
+        showWalkthroughPage("Privacy", number: 6, of: 7)
         let blocker = app.switches["Block Ads and Trackers"].firstMatch
         XCTAssertTrue(blocker.appears(within: controlTimeout))
         let initial = try XCTUnwrap(blocker.value as? String)
         blocker.flipSwitch()
+        // Back to Search and Next again prove the edit survives paging.
         app.buttons["Back"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Search Engine"].appears(within: controlTimeout))
         next.tap()
         XCTAssertTrue(blocker.appears(within: controlTimeout))
         XCTAssertNotEqual(blocker.value as? String, initial)
@@ -838,7 +840,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(blockers.value as? String, "1")
         let global = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Protection details apply to all websites'"))
             .firstMatch
-        revealSettingsControl(global)
+        revealSettingsControl(global, reading: true)
         XCTAssertTrue(global.exists, "The protections every site shares say so")
     }
 

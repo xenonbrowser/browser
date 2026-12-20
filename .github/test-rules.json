@@ -202,6 +202,18 @@
       "patterns": ["\\.waitForExistence\\("],
       "message": "test-audit heavy: XCTest's existence wait looks again only after a whole second, so a control that arrives in tenths costs a second at each step. Use appears(within:), which looks every quarter second under the same ceiling."
     },
+    "heavy-restore-pinned-choice": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?usingSavedValuesFor:(?:(?!\\n    \\})[\\s\\S])*?let (\\w+) = try XCTUnwrap\\((\\w+)\\.value as\\? String\\)(?:(?!\\n    \\})[\\s\\S])*?\\b\\2\\.tap\\(\\)\\s*app\\.buttons\\[\\1\\]\\.tap\\(\\)\\s*\\n    \\}"],
+      "message": "test-audit heavy: end at the last check when every other test pins the choice by launch argument. Putting the original back opened the picker again for about 4 s of a hosted iPad's budget and asserted nothing."
+    },
+    "heavy-hittable-reveal-for-read": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["revealSettingsControl\\((\\w+)\\)\\s*XCTAssert(?:Equal|True)\\(\\1\\.(?:value|exists)\\b[^\\n]*\\n    \\}"],
+      "message": "test-audit heavy: pass reading: true when the test only reads the revealed row. Scrolling on until it is hittable cost one more drag and a hit test, about 4 s on a hosted iPad."
+    },
     "heavy-second-relaunch": {
       "paths": ["UITests"],
       "multiline": true,
