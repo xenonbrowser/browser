@@ -82,9 +82,12 @@ private struct ProfileEditor: View {
     @EnvironmentObject private var profiles: BrowserProfiles
     @EnvironmentObject private var scene: BrowserScene
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.browserAnimation) private var motion
     @State var draft: BrowserProfiles.Identity
     let original: BrowserProfiles.Identity?
     let suggestion: String
+    @State private var savedTheme = XenonTheme.Collection.standard
+    @State private var chosenTheme: XenonTheme.Collection?
     @State private var removing = false
     @State private var removalFailed = false
     @State private var photo: PhotosPickerItem?
@@ -111,6 +114,22 @@ private struct ProfileEditor: View {
                     if !name.isEmpty && !profiles.available(name, excluding: original) {
                         Text("That name is already in use.").foregroundStyle(.red)
                     }
+                }
+                Section {
+                    let choices = profiles.original.support.availableThemes
+                    let selected = chosenTheme ?? savedTheme
+                    let shown = choices.contains(selected) ? selected : .standard
+                    Picker(selection: Binding(get: { shown }, set: { chosenTheme = $0 })) {
+                        ForEach(choices, id: \.self) { Text($0.rawValue).tag($0) }
+                    } label: {
+                        Label { Text(SettingsPage.browserTheme.title) } icon: {
+                            shown.palette.swatch.animation(motion, value: shown)
+                        }
+                    }
+                    .accessibilityIdentifier("Profile browser theme")
+                    .accessibilityLabel(SettingsPage.browserTheme.title)
+                    .accessibilityValue(shown.rawValue)
+                    .disabled(choices.count < 2)
                 }
                 Section("Profile Icon") {
                     NavigationLink {
@@ -152,6 +171,10 @@ private struct ProfileEditor: View {
                                    symbol: "checkmark", feedback: .actionOwned, action: save)
                         .disabled(photos.loading || saving != nil || !profiles.available(name, excluding: original))
                 }
+            }
+            .task {
+                if let original { savedTheme = profiles.theme(for: original.id) }
+                await profiles.original.support.loadTipIcons()
             }
             .onChange(of: photo) { _, item in
                 if let item { load { try? await item.loadTransferable(type: Data.self) } }
@@ -210,7 +233,7 @@ private struct ProfileEditor: View {
         value.name = name
         saving = Task {
             defer { saving = nil }
-            if await profiles.save(value, replacing: original, in: session) {
+            if await profiles.save(value, replacing: original, in: session, theme: chosenTheme) {
                 browser.haptics.play(.tap)
                 dismiss()
             } else if !Task.isCancelled { failed = true }

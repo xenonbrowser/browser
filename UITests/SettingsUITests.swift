@@ -33,6 +33,43 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Default"].firstMatch.appears())
     }
 
+    func testChooseBrowserThemeWhenCreatingAndEditingAProfile() {
+        configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z"])
+        openSettings()
+        openSettingsPage("Profiles")
+        let add = app.buttons["Add profile"]
+        XCTAssertTrue(add.appears())
+        add.tap()
+        let theme = app.buttons["Profile browser theme"].firstMatch
+        guard theme.appears() else { return XCTFail("New Profile must offer a Browser Theme row") }
+        func choose(_ name: String) {
+            theme.waitForRest()
+            theme.tap()
+            let choice = app.buttons[name].firstMatch
+            XCTAssertTrue(choice.appears())
+            choice.tap()
+            XCTAssertTrue(settles { theme.value as? String == name })
+        }
+        choose("T3 Code")
+        captureHighlight("New profile theme")
+        app.buttons["Create profile"].tap()
+        XCTAssertTrue(theme.disappears())
+        let edit = app.buttons["Edit Profile 2"]
+        XCTAssertTrue(edit.appears())
+        XCTAssertTrue(app.buttons["Switch to Profile 2"].exists)
+        edit.tap()
+        XCTAssertTrue(theme.appears())
+        XCTAssertEqual(theme.value as? String, "T3 Code")
+        choose("Default")
+        captureHighlight("Edit profile theme")
+        app.buttons["Save profile"].tap()
+        XCTAssertTrue(theme.disappears())
+        edit.waitForRest()
+        edit.tap()
+        XCTAssertTrue(theme.appears())
+        XCTAssertEqual(theme.value as? String, "Default")
+    }
+
     func testEditProfileSymbolAndShowItInTheAddressBar() {
         openSettings()
         openSettingsSearchResult("Profiles, in Profiles", typing: "profiles")

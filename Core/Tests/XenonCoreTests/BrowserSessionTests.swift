@@ -148,7 +148,9 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertFalse(refused)
         XCTAssertFalse(profiles.hasAlternatives)
         approve = true
-        let saved = await profiles.save(draft, replacing: nil, in: "single")
+        let discovery = try XCTUnwrap(URL(string: "https://t3.codes/"))
+        XCTAssertTrue(window.profile.support.unlockAppearance(for: discovery))
+        let saved = await profiles.save(draft, replacing: nil, in: "single", theme: .t3)
         XCTAssertTrue(saved)
         XCTAssertTrue(profiles.connect("single") === window)
         XCTAssertFalse(profiles.showsIcon)
@@ -158,6 +160,11 @@ final class BrowserSessionTests: XCTestCase {
         let work = try XCTUnwrap(reopened.choices.first { $0.name == draft.name })
         XCTAssertEqual(work.picture, picture)
         XCTAssertTrue(work.locked)
+        XCTAssertEqual(reopened.theme(for: work.id), .t3)
+        XCTAssertNil(fixture.defaults.string(forKey: XenonTheme.Collection.themeKey))
+        let changed = await reopened.save(work, replacing: work, in: "single", theme: .standard)
+        XCTAssertFalse(changed)
+        XCTAssertEqual(reopened.theme(for: work.id), .t3, "Declining authentication must leave the saved theme intact")
         let denied = await reopened.select(work.id, in: "second")
         XCTAssertNil(denied)
     }

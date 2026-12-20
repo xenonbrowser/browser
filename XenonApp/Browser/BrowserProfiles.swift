@@ -90,7 +90,8 @@ final class BrowserProfiles: ObservableObject {
 
     /// Commit the identity and its protection together. A declined prompt
     /// must never leave an unprotected profile or change this window.
-    func save(_ draft: Identity, replacing previous: Identity?, in scene: String) async -> Bool {
+    func save(_ draft: Identity, replacing previous: Identity?, in scene: String,
+              theme: XenonTheme.Collection? = nil) async -> Bool {
         let key = slot(scene)
         guard !isLocked(scene) else { return false }
         let changingLock = draft.locked != (previous?.locked ?? false)
@@ -100,8 +101,10 @@ final class BrowserProfiles: ObservableObject {
             guard await confirm(scene, reason) else { return false }
         }
         guard !Task.isCancelled, !isLocked(scene), available(draft.name, excluding: previous) else { return false }
+        if let theme, !original.support.availableThemes.contains(theme) { return false }
         guard let previous else {
-            create(name: draft.name, symbol: draft.symbol, picture: draft.picture, locked: draft.locked)
+            let id = create(name: draft.name, symbol: draft.symbol, picture: draft.picture, locked: draft.locked)
+            theme?.apply(in: preferences(for: id))
             return true
         }
         guard draft.id == previous.id, choices.contains(previous) else { return false }
@@ -115,6 +118,7 @@ final class BrowserProfiles: ObservableObject {
             }
         }
         catalog.identities = (catalog.identities ?? []).filter { $0.id != draft.id } + [draft]
+        theme?.apply(in: preferences(for: draft.id))
         return true
     }
 
@@ -188,6 +192,17 @@ final class BrowserProfiles: ObservableObject {
         (Bundle.main.bundleIdentifier ?? "Xenon") + ".profile." + id.uuidString
     }
 
+    // Editing an inactive profile should not launch its web or download stores.
+    private func preferences(for id: UUID?) -> UserDefaults {
+        guard let id else { return original.defaults }
+        return loaded[id]?.defaults ?? UserDefaults(suiteName: suite(id))!
+    }
+
+    func theme(for id: UUID?) -> XenonTheme.Collection {
+        let value = preferences(for: id).string(forKey: XenonTheme.Collection.themeKey)
+        return value.flatMap(XenonTheme.Collection.init(rawValue:)) ?? .standard
+    }
+
     private func directory(_ root: URL, _ id: UUID) -> URL {
         root.appending(path: "Profiles/\(id.uuidString)", directoryHint: .isDirectory)
     }
@@ -198,7 +213,7 @@ final class BrowserProfiles: ObservableObject {
         let root = directory(support, id)
         let cache = directory(original.cachesDirectory, id)
         // Never fall back to the installation's defaults for an identified profile.
-        let defaults = UserDefaults(suiteName: suite(id))!
+        let defaults = preferences(for: id)
         let profile = BrowserStore.Profile(
             id: id, updates: original.updates, defaults: defaults, cachesDirectory: cache, supportsMultipleScenes: original.supportsMultipleScenes,
             kagiSession: .device(for: id), websiteDataStore: WKWebsiteDataStore(forIdentifier: id),

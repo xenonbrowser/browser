@@ -1438,8 +1438,8 @@ private struct ToolbarButtonSettings: View {
     }
 }
 
-private extension XenonTheme {
-    func preview(markSize: CGFloat) -> some View {
+extension XenonTheme {
+    fileprivate func preview(markSize: CGFloat) -> some View {
         horizon(markSize: markSize)
             .background(paper)
             .overlay { headerMark(size: markSize) }
