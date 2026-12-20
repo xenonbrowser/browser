@@ -17,23 +17,23 @@ final class ViewportUITests: BrowserUITests {
     }
 
     func testZoomPickerReflectsTheSitesZoom() throws {
+        // Each launch starts with no site settings, so the test ends with the page menu open instead of walking
+        // back to reset the site (XEN-336).
         let page = try openReadingFixture()
-        func chooseSiteZoom(_ value: String) {
-            openPageMenu()
-            chooseMenuItem("More Page Tools", "Website Settings")
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch.tap()
-            app.buttons[value].tap()
-            app.buttons["Close"].firstMatch.tap()
-        }
-        chooseSiteZoom("125%")
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Website Settings")
+        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch
+        picker.tap()
+        app.buttons["125%"].tap()
+        // Default names the zoom every site gets, even while this site uses its own.
+        picker.tap()
+        XCTAssertTrue(app.buttons["Default (100%)"].appears())
+        app.buttons["125%"].tap()
+        app.buttons["Close"].firstMatch.tap()
         assertVHMatchesWindow(in: page, zoom: 125)
         openPageMenu()
         app.buttons["Page Zoom"].tap()
-        let selected = app.buttons["125%"].isSelected
-        app.buttons["125%"].tap()
-        // Default names the zoom every site gets.
-        chooseSiteZoom("Default (100%)")
-        XCTAssertTrue(selected, "The menu must mark the 125% active on the page")
+        XCTAssertTrue(app.buttons["125%"].isSelected, "The menu must mark the 125% active on the page")
     }
 
     func testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck() throws {
@@ -116,24 +116,18 @@ final class ViewportUITests: BrowserUITests {
             let screen = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Screen '")).firstMatch
             let scale = windowScale
             let height = app.frame.height
-            let spansTheBars = NSPredicate { _, _ in
+            let spansTheBars = settles {
                 let covered = Int((height - (tabBar.frame.maxY - header.frame.minY) / scale).rounded())
                 return screen.exists && screen.label == "Screen \(covered) at 100%"
             }
-            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: spansTheBars, object: nil)],
-                                          timeout: uiTimeout), .completed,
-                           "\(screen.label) between a site bar at \(header.frame) and a tab bar at \(tabBar.frame)")
+            XCTAssertTrue(spansTheBars,
+                          "\(screen.label) between a site bar at \(header.frame) and a tab bar at \(tabBar.frame)")
         } else {
             XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].appears())
         }
-        func pageSettles(at top: CGFloat) -> Bool {
-            let there = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(header.frame.minY - top) < 1 },
-                                                  object: nil)
-            return XCTWaiter.wait(for: [there], timeout: uiTimeout) == .completed
-        }
         page.swipeUp()
         XCTAssertTrue(app.buttons["Show toolbars"].appears())
-        XCTAssertTrue(tabs.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(tabs.disappears())
         XCTAssertFalse(app.textFields.firstMatch.exists)
         // The tucked page's layout viewport is the window's height, from its site bar at 0 to its tab bar's foot.
         XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].appears())
@@ -151,19 +145,18 @@ final class ViewportUITests: BrowserUITests {
             return element.frame.minY - scale * excess * (top + CGFloat(offset))
         }
         let window = windowFrame
-        let edges = NSPredicate { _, _ in
+        let settled = settles {
             guard let headerTop = drawnTop(of: header, at: 0), let tabBarTop = drawnTop(of: tabBar, at: barTop) else {
                 return false
             }
-            return abs(headerTop - window.minY) < 1 && abs(tabBarTop + barHeight * self.windowScale - window.maxY) < 1
+            return abs(headerTop - window.minY) < 1 && abs(tabBarTop + barHeight * windowScale - window.maxY) < 1
         }
-        let settled = XCTNSPredicateExpectation(predicate: edges, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed,
-                       "Header \(header.frame), bottom bar \(tabBar.frame), \(scroll.label), page \(page.frame), window \(window)")
+        XCTAssertTrue(settled,
+                      "Header \(header.frame), bottom bar \(tabBar.frame), \(scroll.label), page \(page.frame), window \(window)")
         page.swipeDown()
         XCTAssertTrue(tabs.appears())
         XCTAssertTrue(app.textFields.firstMatch.isHittable)
-        XCTAssertTrue(pageSettles(at: band))
+        XCTAssertTrue(settles { abs(header.frame.minY - band) < 1 }, "The site bar came back at \(header.frame)")
     }
 
     func testDraggingTheButtonPillMovesItToTheOtherEdge() {
@@ -198,33 +191,40 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(page.staticTexts["Nothing tapped"].appears())
         let controls = [app.textFields.firstMatch, app.buttons["Tabs"].firstMatch, app.buttons["Share"].firstMatch,
                         app.buttons["Back"].firstMatch, app.otherElements["Move buttons"].firstMatch]
-        func covers(_ target: XCUIElement) -> Bool {
-            controls.contains { $0.exists && $0.frame.intersects(target.frame) }
-        }
+        // Read where the controls stand once per arrangement, not once per target: each read of a control queries the
+        // app's tree, about 50 reads and 4 s of a hosted run (XEN-336).
+        func controlFrames() -> [CGRect] { controls.compactMap { $0.exists ? $0.frame : nil } }
         let targets = Self.edges.map { page.buttons[$0] }
-        XCTAssertTrue(targets.contains(where: covers), "The fixture must start with a target under the controls")
+        let home = controlFrames()
+        XCTAssertTrue(targets.contains { target in home.contains { $0.intersects(target.frame) } },
+                      "The fixture must start with a target under the controls")
         let pill = app.buttons["Tabs"].firstMatch
         let tabs = pill.frame, address = app.textFields.firstMatch.frame
         openPageMenu()
         chooseMenuItem("Move Aside")
         // The page does not scroll, and every target takes a tap once the controls stand aside.
-        let aside = NSPredicate { _, _ in !pill.frame.matches(tabs) }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: aside, object: nil)], timeout: uiTimeout),
-                       .completed)
+        XCTAssertTrue(settles { !pill.frame.matches(tabs) }, "The buttons stayed at \(tabs)")
+        // The controls share one spring: read them once they hold still between two looks a quarter second apart. The
+        // first look only records them, because settles looks again at once.
+        var last: [CGRect]?
+        XCTAssertTrue(settles {
+            let now = controlFrames()
+            defer { last = now }
+            return now == last
+        }, "The controls kept moving aside")
+        let aside = last ?? []
         let moved = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         moved.name = "Controls moved aside"
         moved.lifetime = .keepAlways
         add(moved)
         for (name, target) in zip(Self.edges, targets) {
-            XCTAssertFalse(covers(target), "\(name) stays under the controls moved aside")
+            XCTAssertFalse(aside.contains { $0.intersects(target.frame) }, "\(name) stays under the controls moved aside")
             target.tap()
             XCTAssertTrue(page.staticTexts["Tapped " + name].appears())
         }
         openPageMenu()
         chooseMenuItem("Put Back")
-        let returned = NSPredicate { _, _ in pill.frame.matches(tabs) }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: returned, object: nil)], timeout: uiTimeout),
-                       .completed, "The buttons go back to the place they had")
+        XCTAssertTrue(settles { pill.frame.matches(tabs) }, "The buttons go back to the place they had")
         let field = app.textFields.firstMatch.frame
         XCTAssertTrue(field.matches(address), "The address came back at \(field), not \(address)")
     }
