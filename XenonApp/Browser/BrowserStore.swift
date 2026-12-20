@@ -95,8 +95,12 @@ final class BrowserStore: ObservableObject {
 
     /// Library and settings have one writer per profile. A window never copies another
     /// window's tabs or waits for a defaults notification to see an edit.
-    @MainActor
-    final class Profile: ObservableObject {
+    /// Observe only the fields each window reads. Synthesizing a Combine publisher
+    /// would reflect over the entire profile on the first connection.
+    @MainActor @Observable
+    final class Profile {
+        // Preferences stored directly in UserDefaults still need to notify the other windows.
+        let defaultsChanged = ObservableObjectPublisher()
         let windows = NSHashTable<BrowserStore>.weakObjects()
         let folderRenamed = PassthroughSubject<(Bookmark.Path) -> Bookmark.Path, Never>()
         let snapshots: BrowserSnapshots
@@ -138,8 +142,8 @@ final class BrowserStore: ObservableObject {
         var started = false
         let needsWalkthrough: Bool
         private var sceneIDs: Set<String>
-        @Published var isTestFlight = false
-        @Published private(set) var feedbackTipSeen: Bool
+        var isTestFlight = false
+        private(set) var feedbackTipSeen: Bool
 
         // The marker belongs to the process, even on iPad. Replace it before offering
         // review, so dismissal, submission and another crash all consume the old ID.
@@ -183,7 +187,7 @@ final class BrowserStore: ObservableObject {
             defaults.set(true, forKey: Keys.feedbackTipSeen)
         }
 
-        @Published var preferences: BrowserPreferences {
+        var preferences: BrowserPreferences {
             didSet {
                 snapshots.save(preferences, key: Keys.preferences)
                 if preferences.privacy != oldValue.privacy { updatePrivacy() }
@@ -194,17 +198,17 @@ final class BrowserStore: ObservableObject {
                 }
             }
         }
-        @Published var folders: [Bookmark.Path] { didSet { libraryRevision += 1 } }
-        @Published var bookmarks: [Bookmark] { didSet { libraryRevision += 1; invalidateSuggestions() } }
-        @Published var shortcuts: [QuickLink] { didSet { invalidateSuggestions() } }
-        @Published var history: [HistoryEntry] { didSet { invalidateSuggestions() } }
-        @Published var readingList: [Bookmark]
-        @Published var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
-        @Published var shieldExceptions: Set<String>
-        @Published var pastSearches: [String]
-        @Published var siteSettings: [String: SiteSettings]
-        @Published var kagiToken: String?
-        @Published var linkRules: LinkRules {
+        var folders: [Bookmark.Path] { didSet { libraryRevision += 1 } }
+        var bookmarks: [Bookmark] { didSet { libraryRevision += 1; invalidateSuggestions() } }
+        var shortcuts: [QuickLink] { didSet { invalidateSuggestions() } }
+        var history: [HistoryEntry] { didSet { invalidateSuggestions() } }
+        var readingList: [Bookmark]
+        var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
+        var shieldExceptions: Set<String>
+        var pastSearches: [String]
+        var siteSettings: [String: SiteSettings]
+        var kagiToken: String?
+        var linkRules: LinkRules {
             didSet {
                 snapshots.save(linkRules, key: Keys.links)
                 for window in windows.allObjects {
@@ -217,10 +221,10 @@ final class BrowserStore: ObservableObject {
         let updates: UpdateNotices
         var replayHighlights: [ReleaseNotes.Highlight] { updates.replayHighlights }
         var highlights: [ReleaseNotes.Highlight] { updates.highlights }
-        @Published var savingArticles: Set<UUID> = []
+        var savingArticles: Set<UUID> = []
         /// Saves whose parser page process has answered. A slow machine can take seconds to launch one.
-        @Published var parsingArticles: Set<UUID> = []
-        @Published var failedArticles: Set<UUID> = []
+        var parsingArticles: Set<UUID> = []
+        var failedArticles: Set<UUID> = []
 
         let supportsMultipleScenes: Bool
         let kagiSession: KagiSession
@@ -719,7 +723,7 @@ final class BrowserStore: ObservableObject {
         groups = profile.snapshots.pendingValue(forKey: session.groups)
             ?? Self.read(defaults, [TabGroup].self, key: session.groups) ?? []
         profile.windows.add(self)
-        profileChanges = profile.objectWillChange.merge(with: profile.updates.objectWillChange).sink { [weak self] in self?.objectWillChange.send() }
+        profileChanges = profile.defaultsChanged.merge(with: profile.updates.objectWillChange).sink { [weak self] in self?.objectWillChange.send() }
 
         let start = makeTab()
         tabs = [start]
@@ -1695,7 +1699,7 @@ final class BrowserStore: ObservableObject {
     func setAlwaysOpenPrivateTabs(_ enabled: Bool) {
         guard !retired else { return }
         defaults.set(enabled, forKey: Self.alwaysOpenPrivateKey)
-        profile.objectWillChange.send()
+        profile.defaultsChanged.send()
     }
 
     var showsFavoritesInPrivate: Bool {
@@ -1709,7 +1713,7 @@ final class BrowserStore: ObservableObject {
     func setShowsFavoritesInPrivate(_ enabled: Bool) {
         guard !retired else { return }
         defaults.set(enabled, forKey: Self.showFavoritesInPrivateKey)
-        profile.objectWillChange.send()
+        profile.defaultsChanged.send()
         profile.invalidateSuggestions()
     }
 
@@ -2136,7 +2140,7 @@ final class BrowserStore: ObservableObject {
     func setExcludeAdultSites(_ enabled: Bool) {
         guard !retired else { return }
         defaults.set(enabled, forKey: Self.excludeAdultSitesKey)
-        profile.objectWillChange.send()
+        profile.defaultsChanged.send()
         profile.invalidateSuggestions()
         guard enabled else { return }
         if profile.hydrateLibrary != nil { profile.purgedAdultSites = true }

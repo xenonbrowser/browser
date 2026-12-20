@@ -826,9 +826,18 @@ final class BrowserSessionTests: XCTestCase {
         await first.finishRestoration()
         await second.finishRestoration()
         let url = URL(string: "https://shared.example/")!
+        // A view that reads just the search engine should ignore
+        // bookmark changes but still update on a shared preference edit.
+        let refresh = OSAllocatedUnfairLock(initialState: false)
+        let engine = withObservationTracking {
+            first.preferences.searchEngine
+        } onChange: { refresh.withLock { $0 = true } }
+        XCTAssertNotEqual(engine, .brave)
         first.toggleBookmark("Saved", url)
         XCTAssertTrue(second.isBookmarked(url))
+        XCTAssertFalse(refresh.withLock { $0 })
         second.preferences.searchEngine = .brave
+        XCTAssertTrue(refresh.withLock { $0 }, "Changing the search engine must refresh its reader in the first window")
         XCTAssertEqual(first.preferences.searchEngine, .brave)
         let tab = try XCTUnwrap(second.selectedTab)
         tab.onNavigation?(tab, url, "Visited", true)
