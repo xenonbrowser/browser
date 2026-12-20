@@ -126,6 +126,11 @@
       "patterns": ["openSettingsPage\\(\"Privacy & Security\"\\)(?:(?!\\n    \\}|revealSettingsControl\\()[\\s\\S])*?app\\.buttons\\[\"(?:Unrecorded Sites|Website Data)\"\\]"],
       "message": "test-audit ready: open lower Privacy destinations with openSettingsPage so a short phone sheet scrolls to the row."
     },
+    "ready-clipped-menu-row": {
+      "paths": ["UITests/BrowserUITests.swift"],
+      "patterns": ["\\brow\\.midY\\s*>=?\\s*visible\\.maxY"],
+      "message": "test-audit ready: scroll an unhittable menu row when its lower edge extends past the visible menu. Its midpoint can still be on screen."
+    },
     "ready-website-settings-menu": {
       "paths": ["UITests/EdgeToolbarUITests.swift", "UITests/SettingsUITests.swift"],
       "multiline": true,
