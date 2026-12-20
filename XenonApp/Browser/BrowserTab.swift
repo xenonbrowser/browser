@@ -682,6 +682,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func resumeAfterForeground() {
         guard !isSceneBackgrounded() else { return }
+        // Unlock and selecting a previously hidden tab both resume here.
+        if isPrivate && isReader { refreshReaderAppearance() }
         // Repair only the system's reset to zero, once, on the same document.
         // Leave genuine scrolling, navigation and a changed pane size alone.
         if let top = backgroundTop {
@@ -1219,7 +1221,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func refreshReaderAppearance() {
-        guard isReader, let view = loadedWebView else { return }
+        guard isReader, !isPrivateLocked(), let view = loadedWebView else { return }
         let family = ReaderAppearance.installedFamily(in: defaults)
         if family != requestedFamily {
             resetReaderFont()
@@ -2377,6 +2379,7 @@ extension BrowserTab: WKUIDelegate {
     }
 
     func endPageInteraction() {
+        if isReader { resetReaderFont() }
         dismissPageOutput()
         if SpokenArticle.shared.tabID == id { SpokenArticle.shared.stop() }
         cancelPanel()
