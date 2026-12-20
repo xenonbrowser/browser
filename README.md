@@ -244,6 +244,12 @@ results. Its `test-health.json` lists the tested commit, model, runtime, method 
 and durations for failures and cases exceeding the repository budget. A pass after failure is reported
 as flaky. A skipped retry cannot count as recovery.
 
+The budget measures a UI test's own stages. XCTest's launch of the app (ending the previous instance,
+attaching and waiting for idle) takes about 10 s on a hosted iPad. A warm local launch of the system
+Settings app takes as long as Xenon's (XEN-337). A slow attempt records that time as `launch` and the
+summary shows it beside the duration. Each relaunch adds another launch, so restart only to prove a
+lifecycle transition.
+
 T3 Factory watches failed `ci.yml` runs on `main` and starts a repair session. A separate daily T3
 review checks the compact artifacts from completed runs, including green runs. It searches Kanvil before
 filing a recovered failure or a repeatedly slow test, appends new evidence to existing coverage and skips

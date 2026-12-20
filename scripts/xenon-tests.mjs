@@ -527,7 +527,7 @@ const xctestLaunch = /^(?:Application '[\w.]+' does not have a process ID|Failed
 // export raw failure messages, URLs or device identifiers in the triage artifact.
 function testHistories(reports) {
   const rows = new Map();
-  for (const { devices, tests } of reports) {
+  for (const { devices, tests, path } of reports) {
     if (devices.length !== 1) throw new Error("Compare single-device bundles only");
     const [{ modelName, osVersion }] = devices;
     for (const { id, result, seconds, failures = [] } of tests) {
@@ -535,6 +535,8 @@ function testHistories(reports) {
       const row = rows.get(key) ?? { modelName, osVersion, id, attempts: [] };
       const launch = result === "Failed" && failures.length && failures.every(message => xctestLaunch.test(message));
       row.attempts.push({ result, seconds, ...launch && { stage: "XCTest launch" } });
+      // Kept off the artifact: only a slow attempt reads its bundle again.
+      Object.defineProperty(row.attempts.at(-1), "bundle", { value: path });
       rows.set(key, row);
     }
   }
@@ -551,22 +553,50 @@ export function recurring(reports) {
     .sort((a, b) => b.failures - a.failures || b.skips - a.skips);
 }
 
+// XCTest's launch of an app (ending the instance still running, attaching to the new one and waiting for it to go
+// idle) took a median 10 s on hosted iPads (run 50548537991), and launching the system Settings app took as long as
+// Xenon on a local iPad (XEN-337). Count each launch and terminate apart from the budget, which measures the test's own
+// stages, from each step to the test's next one.
+export function launchSeconds({ testRuns: [run] = [] }) {
+  const steps = run?.activities ?? [];
+  return steps.reduce((total, step, index) => /^(?:Open [\w.-]+|Terminate [\w.-]+:\d+)$/.test(step.title)
+    && index + 1 < steps.length ? total + steps[index + 1].startTime - step.startTime : total, 0);
+}
+
+function launchTime(bundle, id) {
+  // xcresulttool names an XCTest method by its class and signature, without the target.
+  const test = id.split("/").slice(1).join("/") + "()";
+  try {
+    const activities = execFileSync("xcrun", ["xcresulttool", "get", "test-results", "activities", "--path", bundle,
+      "--test-id", test], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+    return Math.round(launchSeconds(JSON.parse(activities)) * 10) / 10;
+  } catch (error) {
+    // The whole duration then counts against the budget.
+    console.warn("::warning::No activity log for " + id + ": " + error.message.split("\n")[0]);
+    return 0;
+  }
+}
+
 function reportHealth({ commit, shard }, reports) {
   const { budgetSeconds } = durations;
   const findings = testHistories(reports).flatMap(row => {
     const failed = row.attempts.some(a => a.result === "Failed");
     const flaky = failed && row.attempts.at(-1).result === "Passed";
-    const slow = row.attempts.some(a => a.seconds > budgetSeconds && a.result !== "Skipped");
+    for (const a of row.attempts) {
+      if (a.seconds > budgetSeconds && a.bundle && row.id.startsWith(ui + "/")) a.launch = launchTime(a.bundle, row.id);
+    }
+    const slow = row.attempts.some(a => a.seconds - (a.launch ?? 0) > budgetSeconds && a.result !== "Skipped");
     return failed || slow ? [{ ...row, flaky, slow }] : [];
   });
   writeFileSync(".build/test-health.json", JSON.stringify({ commit, shard, budgetSeconds, findings }, null, 2));
   if (!process.env.GITHUB_STEP_SUMMARY) return;
-  const lines = ["### Simulator health", "", "Tests over " + budgetSeconds + "s or with failures, in attempt order.", ""];
+  const lines = ["### Simulator health", "",
+    "Tests over " + budgetSeconds + "s without XCTest's app launches, or with failures, in attempt order.", ""];
   if (!findings.length) lines.push("No slow or failed cases recorded.");
   for (const row of findings) {
     const label = [row.id, row.modelName, row.osVersion].join(" ").replace(/[^a-zA-Z0-9_./():, -]/g, "_");
     const outcomes = row.attempts.map(a => a.result + (a.seconds == null ? "" : " " + a.seconds.toFixed(1) + "s")
-      + (a.stage ? " in " + a.stage : ""));
+      + (a.launch ? " with " + a.launch.toFixed(1) + "s XCTest launch" : "") + (a.stage ? " in " + a.stage : ""));
     lines.push("- `" + label + "` " + outcomes.join(" → ") + (row.flaky ? " **Recovered on retry**" : ""));
   }
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
