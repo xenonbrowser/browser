@@ -40,6 +40,7 @@ extension ContextualButton.Context {
         switch self {
         case .reader: PageMenuItem.reader.title
         case .listening: PageMenuItem.listen.title
+        case .moveAside: PageMenuItem.moveAside.title
         }
     }
 
@@ -47,6 +48,7 @@ extension ContextualButton.Context {
         switch self {
         case .reader: PageMenuItem.reader.symbol
         case .listening: PageMenuItem.listen.symbol
+        case .moveAside: PageMenuItem.moveAside.symbol
         }
     }
 }
@@ -58,6 +60,7 @@ extension ContextualButton {
         case .readerAppearance: "Reader Appearance"
         case .pauseResume: "Pause and Resume"
         case .stopListening: "Stop Listening"
+        case .putBack: "Put Back"
         }
     }
 
@@ -67,6 +70,7 @@ extension ContextualButton {
         case .readerAppearance: "textformat.size"
         case .pauseResume: "pause"
         case .stopListening: "stop"
+        case .putBack: "arrow.uturn.backward"
         }
     }
 }
@@ -76,8 +80,8 @@ struct ContextualButtonPreferences: DynamicProperty {
     @AppStorage(ToolbarOptions.contextualKey) var enabled = true
     @AppStorage(ContextualButton.hiddenKey) private var hidden = ""
 
-    func actions(reader: Bool, listening: Bool) -> [ContextualButton] {
-        enabled ? ContextualButton.active(reader: reader, listening: listening, hidden: hidden) : []
+    func actions(reader: Bool, listening: Bool, aside: Bool) -> [ContextualButton] {
+        enabled ? ContextualButton.active(reader: reader, listening: listening, aside: aside, hidden: hidden) : []
     }
 
     var toggle: some View {
@@ -444,7 +448,7 @@ struct BrowserChrome: View {
     private func placement(aside: Bool) -> (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
         // Edit the saved toolbar at this window size, before temporary actions displace its buttons.
         let order = toolbarButtons.order
-        let actions = customizing ? [] : contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id)
+        let actions = customizing ? [] : contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id, aside: aside)
         var layout = ToolbarButton.Layout.empty
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
@@ -461,7 +465,7 @@ struct BrowserChrome: View {
     private var onStartPage: Bool { tab.url == nil }
     /// What moving the controls aside is called, in the page menu and to VoiceOver: its undoing while they are.
     /// Each name is short enough for one line of the menu's row of three.
-    private var asideTitle: String { tab.controlsAside ? "Put Back" : PageMenuItem.moveAside.title }
+    private var asideTitle: String { tab.controlsAside ? ContextualButton.putBack.title : PageMenuItem.moveAside.title }
 
     var body: some View {
         let (controls, buttons) = placement
@@ -818,9 +822,11 @@ struct BrowserChrome: View {
 
     @ViewBuilder private func contextualButton(_ action: ContextualButton, onToolbar: Bool) -> some View {
         switch action {
-        case .hideReader:
-            Button(action.title, systemImage: action.symbol, action: toolbarAction(.reader))
-                .help(action.title)
+        case .hideReader, .putBack:
+            if let toggle = action.replacedButton {
+                Button(action.title, systemImage: action.symbol, action: toolbarAction(toggle))
+                    .help(action.title)
+            }
         case .readerAppearance:
             if onToolbar {
                 Button(action.title, systemImage: action.symbol, action: browser.haptics.action { readerOptions = .toolbar })

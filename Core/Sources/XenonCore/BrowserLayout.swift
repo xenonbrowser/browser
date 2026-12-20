@@ -611,27 +611,40 @@ extension StoredOrder {
 
 /// These actions belong to a live context. Only their opt-outs are stored, never their positions.
 public enum ContextualButton: String, StoredOrder, Identifiable, Sendable {
-    case hideReader, readerAppearance, pauseResume, stopListening
+    case hideReader, readerAppearance, pauseResume, stopListening, putBack
     public var id: Self { self }
     public static let hiddenKey = "xenon.toolbars.hiddenContextualButtons"
 
     public enum Context: CaseIterable, Sendable {
-        case reader, listening
+        case reader, listening, moveAside
 
         public var buttons: [ContextualButton] {
             switch self {
             case .reader: [.hideReader, .readerAppearance]
             case .listening: [.pauseResume, .stopListening]
+            case .moveAside: [.putBack]
             }
         }
     }
 
-    public static func active(reader: Bool, listening: Bool, hidden: String) -> [Self] {
-        guard reader || listening else { return [] }
+    public static func active(reader: Bool, listening: Bool, aside: Bool = false, hidden: String) -> [Self] {
+        guard reader || listening || aside else { return [] }
         let excluded = named(hidden)
-        // Keep transport controls within reach when the two contexts share a short edge.
-        let actions = (listening ? Context.listening.buttons : []) + (reader ? Context.reader.buttons : [])
+        // Keep transport controls within reach when contexts share a short edge.
+        var actions: [Self] = []
+        if listening { actions += Context.listening.buttons }
+        if aside { actions += Context.moveAside.buttons }
+        if reader { actions += Context.reader.buttons }
         return actions.filter { !excluded.contains($0) }
+    }
+
+    /// The saved toggle this action temporarily replaces on the toolbar or in More.
+    public var replacedButton: ToolbarButton? {
+        switch self {
+        case .hideReader: .reader
+        case .putBack: .moveAside
+        case .readerAppearance, .pauseResume, .stopListening: nil
+        }
     }
 }
 
@@ -776,8 +789,7 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
             let fit = fitting(raw, room: room, bar: bar, testFlight: testFlight)
             return Layout(shown: fit.shown, left: fit.left)
         }
-        // A pinned Reader toggle does the same thing as Hide Reader while reading.
-        let promoted: [Self] = contextual.contains(.hideReader) ? [.reader] : []
+        let promoted = contextual.compactMap(\.replacedButton)
         let order = promoted.isEmpty ? raw : store(named(raw).filter { !promoted.contains($0) })
         let normal = fitting(order, room: room, testFlight: testFlight)
         let extra = self.overflow(named(overflow), excluding: normal.shown + normal.left + promoted)

@@ -1716,7 +1716,7 @@ private struct ContextualButtonSettings: View {
             Section {
                 choices.toggle
                     .settingHelp("Show Contextual Buttons",
-                                 "Adds shortcuts to the side toolbar while you read or listen. Choose which shortcuts appear under Contexts.")
+                                 "Adds shortcuts to the side toolbar when you use Reader, Listen to Page or Move Aside. Choose which shortcuts appear under Contexts.")
             }
             Section("Contexts") {
                 ForEach(ContextualButton.Context.allCases, id: \.self) { context in

@@ -38,6 +38,7 @@ struct BrowserMenusTests {
                       ("vibration", .haptics, "Haptic Strength", "Haptics"),
                       ("toolbar", .toolbars, "Toolbar Buttons", "Toolbars"),
                       ("overflow", .toolbars, "More Toolbar Buttons", "Toolbars"),
+                      ("put back", .toolbars, "Contextual Buttons", "Toolbars"),
                       ("enhanced", .features, "Listen to Page Voices", "Features"),
                       ("translate", .features, "Translate Pages Into", "Features")])
     func settingsSearchFindsTheControlByItsNameOrWhatItDoes(query: String, page: SettingsPage, control: String,
@@ -152,18 +153,24 @@ struct BrowserMenusTests {
         #expect(!bar.hasMenu && bar.inline.isEmpty)
     }
 
-    @Test func readerAndListeningRespectIndependentChoicesAndShareOverflow() {
-        let actions = ContextualButton.active(reader: true, listening: true, hidden: "readerAppearance,stopListening")
-        #expect(actions == [.pauseResume, .hideReader])
+    @Test func contextualButtonsRespectIndependentChoicesAndShareOverflow() {
+        let actions = ContextualButton.active(reader: true, listening: true, aside: true, hidden: "readerAppearance,stopListening")
+        #expect(actions == [.pauseResume, .putBack, .hideReader])
+        #expect(ContextualButton.active(reader: false, listening: false, aside: true, hidden: "putBack").isEmpty)
         let short = ToolbarButton.layout("handle,reader,tabs", room: 2, bar: false, testFlight: false,
-                                         overflow: "reader,history", contextual: actions)
+                                         overflow: "reader,history,moveAside", contextual: actions)
         #expect(short.shown == [.handle])
         #expect(short.inline == [.pauseResume])
-        #expect(short.inMore == [.hideReader])
+        #expect(short.inMore == [.putBack, .hideReader])
         #expect(short.left == [.tabs, .history])
-        let idle = ToolbarButton.layout("handle,reader,tabs", room: 5, bar: false, testFlight: false,
+        let pinned = "handle,reader,tabs,moveAside"
+        let aside = ToolbarButton.layout(pinned, room: 5, bar: false, testFlight: false,
+                                         overflow: "", contextual: [.putBack])
+        #expect(aside.shown == [.handle, .reader, .tabs])
+        #expect(aside.inline == [.putBack])
+        let idle = ToolbarButton.layout(pinned, room: 5, bar: false, testFlight: false,
                                         overflow: "reader,history")
-        #expect(idle.shown == [.handle, .reader, .tabs])
+        #expect(idle.shown == [.handle, .reader, .tabs, .moveAside])
         #expect(idle.left == [.history])
     }
 

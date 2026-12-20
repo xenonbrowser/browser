@@ -208,13 +208,15 @@ final class ViewportUITests: BrowserUITests {
     }
 
     func testControlsMoveAsideFromEdgeTargetsAndReturnToTheirPlace() throws {
+        configure(["-xenon.toolbars.smartButtons": "YES", "-xenon.pill.bottom": "NO"])
         let url = try readingFixture()
         openPrivateTab()
         openAddress(url.absoluteString + "edges")
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.staticTexts["Nothing tapped"].appears())
+        let putBack = app.buttons["Put Back"]
         let controls = [app.textFields.firstMatch, app.buttons["Tabs"].firstMatch, app.buttons["Share"].firstMatch,
-                        app.buttons["Back"].firstMatch, app.otherElements["Move buttons"].firstMatch]
+                        app.buttons["Back"].firstMatch, app.otherElements["Move buttons"].firstMatch, putBack]
         // Read where the controls stand once per arrangement, not once per target: each read of a control queries the
         // app's tree, about 50 reads and 4 s of a hosted run (XEN-336).
         func controlFrames() -> [CGRect] { controls.compactMap { $0.exists ? $0.frame : nil } }
@@ -246,8 +248,9 @@ final class ViewportUITests: BrowserUITests {
             target.tap()
             XCTAssertTrue(page.staticTexts["Tapped " + name].appears())
         }
-        openPageMenu()
-        chooseMenuItem("Put Back")
+        XCTAssertTrue(putBack.appears())
+        putBack.tap()
+        XCTAssertTrue(putBack.disappears())
         XCTAssertTrue(settles { pill.frame.matches(tabs) }, "The buttons go back to the place they had")
         let field = app.textFields.firstMatch.frame
         XCTAssertTrue(field.matches(address), "The address came back at \(field), not \(address)")

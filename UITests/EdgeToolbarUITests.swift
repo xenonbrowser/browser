@@ -309,7 +309,8 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     func testASitesBottomTabBarTakesTheBottomEdgeWhileTheControlsAreMovedAside() throws {
-        let page = try openTabBarFixture(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "1"])
+        let page = try openTabBarFixture(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES",
+                                          "-xenon.pill.fraction": "1", "-xenon.toolbars.smartButtons": "NO"])
         let address = app.textFields.firstMatch, deals = page.buttons["Deals"]
         let lifted = NSPredicate { _, _ in deals.frame.maxY <= address.frame.minY }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lifted, object: nil)], timeout: uiTimeout),
@@ -323,6 +324,11 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lowered, object: nil)], timeout: uiTimeout),
                        .completed, "The site's tab bar stays lifted at \(deals.frame) with the address at \(address.frame)")
         assertTheSitesTabsTakeTaps(in: page)
+        XCTAssertFalse(app.buttons["Put Back"].exists)
+        openPageMenu()
+        chooseMenuItem("Put Back")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lifted, object: nil)], timeout: uiTimeout),
+                       .completed, "Putting the controls back should lift the site’s tab bar again")
     }
 
     // BrowserLayoutTests covers both ends of each edge. Exercise real page taps at rest and after Move Aside.
