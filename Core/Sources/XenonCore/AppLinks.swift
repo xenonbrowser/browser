@@ -79,11 +79,28 @@ public struct LinkPrompt: Equatable, Identifiable, Sendable {
     public let isScheme: Bool
     /// The apps that can take the link; none when Xenon does not know the scheme's app.
     public let apps: [LinkApp]
+    /// No app took the link: the question has become the notice that says so.
+    public var failed = false
     public var id: URL { url }
 
     /// Whether the question still belongs over a page: a site's does while the page is that site's.
     public func concerns(_ page: URL?) -> Bool {
         !isScheme && page.map { LinkRules.covers(key, $0) } == true
+    }
+}
+
+extension LinkPrompt {
+    /// The question for a link to another app, naming the apps known to take its scheme.
+    init(scheme url: URL, catalog: [LinkApp]) {
+        let scheme = url.scheme?.lowercased() ?? ""
+        self.init(url: url, key: scheme, isScheme: true, apps: catalog.filter { $0.schemes.contains(scheme) })
+    }
+
+    /// The notice for a link to another app that none took.
+    public static func unopened(_ url: URL, catalog: [LinkApp]) -> LinkPrompt {
+        var prompt = LinkPrompt(scheme: url, catalog: catalog)
+        prompt.failed = true
+        return prompt
     }
 }
 
@@ -145,9 +162,7 @@ public struct LinkRules: Codable, Equatable, Sendable {
             switch choice {
             case .allow: return .open(nil)
             case .deny: return .stay
-            case .ask:
-                let apps = catalog.filter { $0.schemes.contains(scheme) }
-                return .ask(LinkPrompt(url: url, key: scheme, isScheme: true, apps: apps))
+            case .ask: return .ask(LinkPrompt(scheme: url, catalog: catalog))
             }
         }
         if choice == .deny { return .stay }

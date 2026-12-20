@@ -2252,7 +2252,11 @@ extension BrowserTab: WKNavigationDelegate {
         case .ask(let prompt):
             return (false, prompt)
         case .open(let app):
-            guard await handLink(url, app) else { return (false, nil) }
+            // A web link falls back to its page. Another app's link has nowhere else to go, so say none took it.
+            guard await handLink(url, app) else {
+                let web = url.scheme?.lowercased().hasPrefix("http") == true
+                return (false, web ? nil : .unopened(url, catalog: LinkApp.catalog))
+            }
             if app == nil { onAppFound?(url) }
             return (true, nil)
         }

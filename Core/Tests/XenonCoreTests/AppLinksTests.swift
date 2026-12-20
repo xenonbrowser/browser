@@ -265,6 +265,44 @@ final class LinkConsentTests: XCTestCase {
         }
     }
 
+    /// A number or address in the text opens nothing by itself. A map link set to Always that no app takes
+    /// says so instead of doing nothing.
+    func testAnAlwaysMapLinkNoAppTakesSaysSo() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var attempts: [URL] = []
+        let tried = expectation(description: "The map link was handed over")
+        let browser = await fixture.browser(handLink: { url, _ in
+            attempts.append(url)
+            tried.fulfill()
+            return false
+        })
+        browser.linkRules.schemes["maps"] = .allow
+        await browser.prepareContentRules()
+        let page = try LocalPageFixture { _ in ("text/html", Data("""
+            <p>Call +44 20 7946 0958 or +33 1 70 36 39 50.</p>
+            <p>Musterstraße 1, 10115 Berlin</p>
+            <a id=map href="maps:?q=Musterstra%C3%9Fe%201%2C%2010115%20Berlin">Map</a>
+            """.utf8)) }
+        let url = try page.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        await completedNavigation(of: tab) { tab.load(url) }
+        XCTAssertTrue(attempts.isEmpty)
+        XCTAssertNil(tab.linkPrompt)
+
+        _ = try await view.callAsyncJavaScript("document.getElementById('map').click()", contentWorld: .page)
+        await fulfillment(of: [tried], timeout: 15)
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { tab.linkPrompt != nil }
+        }, object: nil)
+        _ = await XCTWaiter().fulfillment(of: [shown], timeout: 5)
+        XCTAssertEqual(attempts, [URL(string: "maps:?q=Musterstra%C3%9Fe%201%2C%2010115%20Berlin")!])
+        XCTAssertEqual(tab.linkPrompt?.failed, true)
+        XCTAssertEqual(tab.linkPrompt?.apps.map(\.name), ["Apple Maps"])
+        XCTAssertEqual(tab.url, url)
+    }
+
     /// X sends an iPhone or iPad browser whose user agent lacks a Safari token on to Safari, as an app's web view.
     func testSitesDoNotTakeATabForAnAppsWebView() async throws {
         let fixture = try BrowserFixture()

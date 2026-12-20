@@ -586,6 +586,8 @@ struct BrowserChrome: View {
                 if !isEditing && (tab.linkPrompt != nil || tab.offeredTheme != nil) {
                     PagePromptCard(tab: tab)
                         .id(tab.linkPrompt?.id)
+                        // An app icon that loads mid-slide lands inside the moving card, not at its resting place.
+                        .geometryGroup()
                         .transition(.move(edge: atTop ? .bottom : .top).combined(with: .opacity))
                 }
             }
