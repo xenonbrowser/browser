@@ -58,8 +58,13 @@ final class SettingsUITests: BrowserUITests {
         save.tap()
         XCTAssertTrue(edit.appears())
         app.navigationBars["Profiles"].buttons.firstMatch.tap()
-        app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(app.images["Current profile, Default, airplane"].firstMatch.appears())
+        dismissSearchedSettings()
+        let profile = app.buttons["Address bar profile"].firstMatch
+        guard profile.appears() else { return XCTFail("The address bar icon must open the profile switcher") }
+        XCTAssertEqual(profile.value as? String, "Default, airplane")
+        profile.tap()
+        XCTAssertTrue(app.buttons["Profile settings"].appears())
+        captureHighlight("Address bar profile switcher")
     }
 
     func testPrivacyHelpLeavesTheSwitchUnchanged() throws {
@@ -877,6 +882,10 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'In More:'")).firstMatch.exists)
         XCTAssertTrue((preview.value as? String)?.contains("Downloads") == true)
         app.navigationBars["Toolbars"].buttons.firstMatch.tap()
+        dismissSearchedSettings()
+    }
+
+    private func dismissSearchedSettings() {
         let close = app.buttons["Close search"]
         XCTAssertTrue(close.appears())
         close.tap()

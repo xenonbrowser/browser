@@ -166,6 +166,9 @@ final class BrowserProfiles: ObservableObject {
         }
         guard let store = assign(id, to: scene) else { return nil }
         if identity(id).locked { unlocked.insert(key) }
+        // A switch can happen entirely within an already active scene. Start
+        // the same shields as launch before handing the tab its first address.
+        store.startContentRules()
         return store
     }
 

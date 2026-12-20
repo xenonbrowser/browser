@@ -144,6 +144,18 @@
       "patterns": ["let (\\w+) = try XCTUnwrap\\(RecordingDefaults\\([^\\n]*\\n(?:(?!\\n    \\})[\\s\\S])*?KagiSession\\(read: \\{ \\1\\."],
       "message": "test-audit host: back the synthetic session callbacks with a Sendable value store instead of capturing RecordingDefaults."
     },
+    "ready-dismiss-searched-settings": {
+      "paths": ["UITests/SettingsUITests.swift"],
+      "multiline": true,
+      "patterns": ["openSettingsSearchResult\\([^\\n]*\\n(?:(?!\\n    \\}|dismissSearchedSettings\\(|Close search)[\\s\\S])*?app\\.navigationBars\\[[^\\n]+\\]\\.buttons\\.firstMatch\\.tap\\(\\)\\s*app\\.buttons\\[\"Done\"\\](?:\\.firstMatch)?\\.tap\\(\\)"],
+      "message": "test-audit ready: leave Settings search and settle the keyboard before dismissing the sheet."
+    },
+    "unheld-retried-navigation": {
+      "paths": ["Core/Tests/XenonCoreTests"],
+      "multiline": true,
+      "patterns": ["LocalPageFixture \\{ path in\\s*guard path == \"[^\"]+\" else \\{ return nil \\}\\s*\\w+\\.fulfill\\(\\)\\s*if \\w+\\.wait\\(timeout:(?:(?!\\n    \\})[\\s\\S])*?\\.count\\(\"/[^\"]*\"\\), 1\\)"],
+      "message": "test-audit unheld: consume the first held request once and let the request count report retries."
+    },
     "ready-profile-editor": {
       "paths": ["UITests"],
       "multiline": true,

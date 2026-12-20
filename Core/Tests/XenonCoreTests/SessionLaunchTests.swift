@@ -676,6 +676,71 @@ extension BrowserSessionTests {
                              "Retiring the cover before commit must still restore the saved scroll position")
     }
 
+    func testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let site = try LocalPageFixture { _ in ("text/html", Data("<body>Profile landing</body>".utf8)) }
+        let url = try site.url("/landing")
+        let first = await fixture.browser()
+        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let id = profiles.create()
+        let selected = await profiles.select(id, in: "single")
+        let work = try XCTUnwrap(selected)
+        let tab = try XCTUnwrap(work.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true }
+        let finished = await completedNavigation(of: tab) { work.open(url) }
+        XCTAssertNil(tab.pageError, "Selection must release the first address without a scene phase change")
+        if finished {
+            let text = try await view.evaluateJavaScript("document.body.innerText")
+            XCTAssertEqual(text as? String, "Profile landing")
+            XCTAssertTrue(tab.hasDrawn)
+        }
+        XCTAssertEqual(site.count("/landing"), 1)
+        await profiles.remove(id)
+    }
+
+    func testSwitchingBackCompletesTheFirstPageAlreadyInFlight() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let requested = expectation(description: "First page reached the origin")
+        let firstRequest = OSAllocatedUnfairLock(initialState: true)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let site = try LocalPageFixture { path in
+            guard path == "/first" else { return nil }
+            if firstRequest.withLock({ first in defer { first = false }; return first }) {
+                requested.fulfill()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("First response was not released") }
+            }
+            return ("text/html", Data("<body>First page</body>".utf8))
+        }
+        let first = await fixture.browser()
+        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let id = profiles.create()
+        let work = try XCTUnwrap(profiles.assign(id, to: "single"))
+        await work.finishRestoration()
+        await work.prepareContentRules()
+        let tab = try XCTUnwrap(work.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true }
+        guard await pageProcessAnswers(view) else { return }
+        let url = try site.url("/first")
+        tab.load(url)
+        await fulfillment(of: [requested], timeout: 10)
+        XCTAssertTrue(profiles.assign(nil, to: "single") === first)
+        XCTAssertTrue(profiles.assign(id, to: "single") === work)
+        work.returnToForeground()
+        XCTAssertTrue(view.isLoading, "Switching back stranded the first page before its response")
+        guard await completedNavigation(of: tab, action: { release.signal() }) else { return }
+        let text = try await view.evaluateJavaScript("document.body.innerText")
+        XCTAssertEqual(text as? String, "First page")
+        XCTAssertEqual(site.count("/first"), 1)
+        await profiles.remove(id)
+    }
+
     func testBackgroundInterruptedNavigationRecoversOnceOnReturnToForeground() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

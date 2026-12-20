@@ -134,15 +134,16 @@ private struct ProfileEditor: View {
                     settingToggle("Lock Profile", isOn: $draft.locked,
                                   "Require device authentication after switching profiles or leaving Xenon. Other windows using this profile lock immediately.")
                 }
-                if let original, original.id != nil, original.id != browser.profile.id {
-                    Section {
-                        BrowserControl(confirming: "Remove " + original.name, action: { removing = true })
-                            .foregroundStyle(.red)
-                    }
-                }
             }
             .settingsPage(original == nil ? "New Profile" : "Edit Profile")
             .toolbar {
+                if let original, original.id != nil, original.id != browser.profile.id {
+                    ToolbarItem(placement: .bottomBar) {
+                        BrowserControl(confirming: "Remove " + original.name) { removing = true }
+                            .foregroundStyle(.red)
+                            .disabled(saving != nil)
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     BrowserControl(dismissing: "Cancel") { dismiss() }
                 }
@@ -217,6 +218,12 @@ private struct ProfileEditor: View {
     }
 }
 
+extension BrowserProfiles.Identity {
+    var iconDescription: String {
+        picture == nil ? symbol.replacingOccurrences(of: ".", with: " ") : "custom image"
+    }
+}
+
 struct ProfileIcon: View {
     let item: BrowserProfiles.Identity
     let size: CGFloat
@@ -239,8 +246,7 @@ struct ProfileIcon: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isImage)
-        .accessibilityLabel("Current profile, " + item.name + ", " +
-                            (item.picture == nil ? item.symbol.replacingOccurrences(of: ".", with: " ") : "custom image"))
+        .accessibilityLabel(item.name + ", " + item.iconDescription)
     }
 }
 

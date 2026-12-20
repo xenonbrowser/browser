@@ -1354,9 +1354,9 @@ private struct ToolbarButtonSettings: View {
                     .disabled(order.more.isEmpty)
                 } else {
                     Button("Reset Toolbar Buttons") {
-                        toolbarButtons.order = ToolbarButton.Order(ToolbarButton.standard, overflow: order.moreValue)
+                        toolbarButtons.resetToolbar()
                     }
-                    .disabled(order.toolbarValue == ToolbarButton.standard)
+                    .disabled(order.toolbarValue == toolbarButtons.standard)
                 }
             }
         }

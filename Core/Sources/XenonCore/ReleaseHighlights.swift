@@ -32,7 +32,7 @@ extension ReleaseNotes {
                   detail: "Turn individual banners on or off in Settings → Notifications. Choose how long they stay on screen.",
                   preview: .notifications),
         Highlight(id: "window-profiles", after: "1.7.0", title: "A profile for each window",
-                  detail: "Keep work and personal sign-ins separate. Create profiles in Settings, then switch from Tab options.",
+                  detail: "Keep work and personal sign-ins separate. Add profiles in Settings, then switch from the side toolbar or Tab options.",
                   preview: .profiles)
     ]
 

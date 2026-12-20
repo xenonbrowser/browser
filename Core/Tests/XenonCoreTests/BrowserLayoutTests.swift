@@ -341,6 +341,9 @@ struct BrowserLayoutTests {
 
     @Test func storedToolbarButtonsKeepTheirOrderAndTheHandleWhereItWasPut() {
         #expect(ToolbarButton.stored(ToolbarButton.standard) == [.backForward, .handle, .share, .tabs])
+        let switcher = ToolbarButton.layout("handle,tabs,profiles", room: 2, bar: false, testFlight: false,
+                                            overflow: "profiles,history")
+        #expect(switcher.left.map(\.rawValue) == ["profiles", "history"])
         // A name twice and an unknown name are repaired. A handle that was taken off stays off.
         #expect(ToolbarButton.stored("tabs,tabs,gone,reload") == [.tabs, .reload])
         #expect(ToolbarButton.stored("") == [])

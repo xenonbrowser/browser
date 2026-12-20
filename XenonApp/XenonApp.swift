@@ -273,6 +273,7 @@ private struct BrowserSceneRoot: View {
             }
         }
         .environmentObject(profiles)
+        .environment(\.hasMultipleProfiles, profiles.hasAlternatives)
         .onOpenURL { scene.receive($0) }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             guard let url = activity.webpageURL, BrowserEntry.web(url) else { return }

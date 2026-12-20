@@ -629,7 +629,9 @@ final class BrowserStore: ObservableObject {
         for tab in tabs {
             tab.downloads = nil
             tab.endPageInteraction()
-            tab.loadedWebView?.stopLoading()
+            // A parked tab still owns its navigation. Cancelling here can
+            // strand the first document or cause WebKit to request it twice.
+            if discarded { tab.loadedWebView?.stopLoading() }
         }
         undo = nil
         launchPictureRequest = UUID()
@@ -979,7 +981,7 @@ final class BrowserStore: ObservableObject {
     }
 
     /// Open the first page with cached rules and built-in shields. Compile missing lists as it loads.
-    func prepareContentRules() async {
+    func startContentRules() {
         guard !retired else { return }
         if profile.initialFiltersTask == nil {
             profile.initialFiltersTask = Task { [profile] in
@@ -998,6 +1000,11 @@ final class BrowserStore: ObservableObject {
             // A window joining after the cache read can start while missing lists compile.
             schedulePrivacyUpdate()
         }
+    }
+
+    func prepareContentRules() async {
+        guard !retired else { return }
+        startContentRules()
         await profile.initialFiltersTask?.value
         await privacyUpdateTask?.value
     }

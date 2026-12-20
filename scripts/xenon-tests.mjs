@@ -114,7 +114,13 @@ const readerToolbar = journey("PageTools", "testReaderAndListeningShareTheSideTo
 const overflow = journey("EdgeToolbar", "testSavedOverflowOpensItsToolbarAction");
 const contextual = journey("PageTools", "testDisablingContextualButtonsLeavesListeningInThePageMenu");
 const editingInReader = journey("EdgeToolbar", "testEditingInReaderShowsTheUsualButtonsAndMore");
-const chrome = [...shared, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
+const manageProfiles = journey("Settings", "testManageProfilesFromSettings");
+const quickProfiles = [journey("EdgeToolbar", "testSideToolbarSwitchesProfileInPlace"),
+  journey("EdgeToolbar", "testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar"),
+  journey("Settings", "testEditProfileSymbolAndShowItInTheAddressBar")];
+const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
+  session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
+const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
@@ -144,14 +150,13 @@ const owners = {
   "Browser/AppLinks": [link, session + "/testIncomingAddressStaysPublicAndPreservesItsScheme"],
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
-  "Browser/BrowserStore": shared,
-  "UI/ProfileSettings": [journey("Settings", "testManageProfilesFromSettings"),
-    journey("Settings", "testEditProfileSymbolAndShowItInTheAddressBar"),
+  "Browser/BrowserStore": [...shared, ...profilePages],
+  "UI/ProfileSettings": [manageProfiles, ...quickProfiles,
     hosted + "/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"],
-  "Browser/BrowserProfiles": [
+  "Browser/BrowserProfiles": [...profilePages, journey("EdgeToolbar", "testFirstAddressLoadsAfterSwitchingIntoAProfile"),
     session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
     session + "/testProfileLockRejectsCancelledAndStaleSwitchesAndProtectsOtherWindows",
-    journey("Settings", "testManageProfilesFromSettings"),
+    manageProfiles,
     session + "/testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow",
     session + "/testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints",
     session + "/testDownloadInventoriesAndAppearanceStayWithTheirProfile",
@@ -167,7 +172,7 @@ const owners = {
   "UI/BrowserChrome": [...chrome, typing, wrappedAddress],
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
+  "UI/SettingsView": [manageProfiles, ...quickProfiles, ...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     journey("Settings", "testPrivacyHelpLeavesTheSwitchUnchanged"),
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
@@ -182,11 +187,11 @@ const owners = {
   "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
   "UI/AddressSuggestionsPage": [...suggestions, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits")],
   // TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.
-  "UI/TabOverview": [held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
+  "UI/TabOverview": [manageProfiles, ...quickProfiles, held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
     journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address,
     journey("Settings", "testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage"), toolbarPractice],
   "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
-  "UI/ToolbarEditor": [rail, search, editingInReader, toolbarPractice,
+  "UI/ToolbarEditor": [...quickProfiles, rail, search, editingInReader, toolbarPractice,
     journey("EdgeToolbar", "testTapToAddAndRemoveToolbarButton"), journey("EdgeToolbar", "testKeepAnExtraButtonInMoreFromTheHandle"),
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesPageOnFromYoureSet",

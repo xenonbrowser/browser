@@ -1588,20 +1588,84 @@ struct ProfileMenu: View {
     var page: BrowserTab?
     var link: URL?
     var perform: (@escaping () -> Void) -> Void = { $0() }
+    var quickSettings: (() -> Void)?
+    var addressIcon: BrowserProfiles.Identity?
+    var menuSettings: (() -> Void)?
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var presented = false
+    @State private var pending: (() -> Void)?
 
     var body: some View {
-        if let link {
+        if let quickSettings {
+            switcher(settings: quickSettings)
+        } else if let link {
             openMenu(link)
         } else {
             let current = profiles.identity(browser.profile.id)
             Menu {
-                Section("Switch Profile") { targets() }
+                if profiles.hasAlternatives { Section("Switch Profile") { targets() } }
+                if let menuSettings {
+                    Button("Profile settings", systemImage: ToolbarButton.settings.symbol,
+                           action: browser.haptics.toolbarAction(.settings, perform: menuSettings))
+                }
                 if let page, !browser.isLocked(page), let url = page.url { openMenu(url) }
             } label: {
                 Label { Text(current.name) } icon: { ProfileIcon(item: current, size: 22) }
             }
             .accessibilityLabel("Profiles, " + current.name)
             .help("Switch Profile")
+        }
+    }
+
+    private func switcher(settings: @escaping () -> Void) -> some View {
+        let button = ToolbarButton.profiles
+        let current = profiles.identity(browser.profile.id)
+        return Button(action: browser.haptics.toolbarAction(button) { presented = true }) {
+            if let addressIcon {
+                ProfileIcon(item: addressIcon, size: 20).accessibilityHidden(true)
+            } else {
+                Image(systemName: button.symbol)
+            }
+        }
+        .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
+        .accessibilityLabel(button.title)
+        .accessibilityIdentifier(addressIcon == nil ? button.title : "Address bar profile")
+        .accessibilityValue(addressIcon.map { $0.name + ", " + $0.iconDescription } ?? current.name)
+        .help(button.title)
+        .popover(isPresented: $presented) {
+            BrowserPopover(width: typeSize.isAccessibilitySize ? 300 : 260, header: {
+                HStack {
+                    Text(SettingsPage.profiles.title).font(.headline)
+                    Spacer()
+                    BrowserControl(title: "Profile settings", symbol: ToolbarButton.settings.symbol) {
+                        pending = settings
+                        presented = false
+                    }
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 6)
+                Divider()
+            }) {
+                VStack(spacing: 4) {
+                    ForEach(profiles.choices) { item in
+                        ProfileRow(item: item, active: item.id == current.id) {
+                            pending = { Task { await scene.select(item.id) } }
+                            presented = false
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(theme.ink)
+            .browserPalette(theme)
+            .onDisappear {
+                let action = pending
+                pending = nil
+                action?()
+            }
         }
     }
 
