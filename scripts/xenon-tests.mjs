@@ -82,6 +82,7 @@ const holidays = [journey("Settings", "testAutomaticHolidayThemesRemembersTheChr
   journey("Settings", "testSnowfallCanStopWithoutDisablingTheChristmasTheme")];
 const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLayout");
 const website = journey("Settings", "testWebsiteSettingsPanel");
+const siteZoom = journey("Viewport", "testSiteZoomFitsAtTheLargestTextSize");
 const rail = journey("EdgeToolbar", "testCustomizeToolbarFromTheHandle");
 const tabs = journey("TabOverview", "testTabOverviewSelectsAndClosesAPrivateTab");
 const address = phone.filter(id => id.startsWith(journey("Xenon") + "/"));
@@ -178,7 +179,7 @@ const owners = {
     .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight, notificationsHighlight)
     .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
-  "UI/ShieldsPanel": [...filters, website, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
+  "UI/ShieldsPanel": [...filters, website, siteZoom, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
   "UI/PrivateLock": [...shared, journey("Settings", "testUnrecordedSitesLockHidesTheEditor"),
     session + "/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
     session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
@@ -324,7 +325,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight, blockedPopUps, crashReview].filter(id => chosen.has(id)));
+  onPhone([topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight, blockedPopUps, crashReview, siteZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

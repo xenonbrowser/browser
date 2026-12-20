@@ -1,6 +1,72 @@
 import SwiftUI
 import XenonCore
 
+/// The Default choice, naming the value a site without its own setting gets.
+private func inherited(_ value: String) -> Text { Text("Default (\(value))") }
+
+struct PageZoomPicker: View {
+    @Environment(\.browserAnimation) private var motion
+    let title: String
+    @Binding var selection: Double?
+    var defaultZoom: Double?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                label
+                Spacer(minLength: 0)
+                controls.fixedSize()
+            }
+            VStack(spacing: 4) {
+                label
+                controls
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder private var label: some View {
+        if defaultZoom != nil {
+            Label(title, systemImage: "plus.magnifyingglass").accessibilityHidden(true)
+        } else {
+            Text(title).accessibilityHidden(true)
+        }
+    }
+
+    private var controls: some View {
+        let value = selection ?? defaultZoom ?? 1
+        let steps = BrowserTab.zoomNeighbors(of: value)
+        let context = defaultZoom == nil ? " for \(title)" : ""
+        return HStack(spacing: 0) {
+            BrowserControl(title: "Decrease page zoom\(context)", symbol: "minus") { selection = steps.lower }
+                .disabled(steps.lower == value)
+            let picker = Picker(title, selection: $selection) {
+                if let defaultZoom {
+                    inherited(defaultZoom.formatted(.percent)).tag(Double?.none)
+                }
+                ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag(Double?.some($0)) }
+            }
+            ViewThatFits(in: .horizontal) {
+                picker.pickerStyle(.menu).labelsHidden().fixedSize()
+                // The native menu picker clips a wrapped title to a single line's height.
+                let percent = value.formatted(.percent)
+                let current = selection == nil ? inherited(percent) : Text(percent)
+                Menu {
+                    picker.pickerStyle(.inline)
+                } label: {
+                    current.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityLabel(Text("\(title), \(current)"))
+            }
+            .monospacedDigit()
+            .frame(minHeight: 44)
+            .animation(motion, value: selection)
+            BrowserControl(title: "Increase page zoom\(context)", symbol: "plus") { selection = steps.higher }
+                .disabled(steps.higher == value)
+        }
+    }
+}
+
 /// What one site is shown with: its content blockers, dark page, zoom and layout.
 struct SiteSettingsPanel: View {
     @EnvironmentObject private var browser: BrowserStore
@@ -30,9 +96,6 @@ struct SiteSettingsPanel: View {
     private func binding<Value>(_ key: WritableKeyPath<SiteSettings, Value>) -> Binding<Value> {
         Binding { site[keyPath: key] } set: { value in browser.updateSite(for: tab.url) { $0[keyPath: key] = value } }
     }
-
-    /// The Default choice, naming the value a site without its own setting gets.
-    private func inherited(_ value: String) -> Text { Text("Default (\(value))") }
 
     private func siteChoice(_ title: String, symbol: String, selection: Binding<Bool?>, defaultValue: String) -> some View {
         Picker(selection: selection) {
@@ -90,12 +153,8 @@ struct SiteSettingsPanel: View {
                                defaultValue: popUpBanners ? "On" : "Off")
                     siteChoice("Dark Page", symbol: "moon", selection: binding(\.darkPage),
                                defaultValue: tab.isPrivate && privateDarkPages ? "On" : darkPages)
-                    Picker(selection: binding(\.zoom)) {
-                        inherited((compact ? foldedZoom : openZoom).formatted(.percent)).tag(Double?.none)
-                        ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag(Double?.some($0)) }
-                    } label: {
-                        Label("Page Zoom", systemImage: "plus.magnifyingglass")
-                    }
+                    PageZoomPicker(title: "Page Zoom", selection: binding(\.zoom),
+                                   defaultZoom: compact ? foldedZoom : openZoom)
                     siteChoice("Move Buttons Clear of Camera", symbol: "camera.metering.none", selection: binding(\.clearCamera),
                                defaultValue: (compact ? clearsCameraFolded : clearsCameraOpen) ? "On" : "Off")
                     Toggle(isOn: Binding { site.desktop == true } set: { on in

@@ -10,6 +10,16 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testPageZoomSteps() {
+        XCTAssertEqual(BrowserTab.zoomSteps, [0.5, 0.75, 0.85, 1, 1.15, 1.25, 1.3, 1.4, 1.5, 1.6, 1.75, 2, 3])
+        XCTAssertEqual(BrowserTab.zoomNeighbors(of: 0.5).lower, 0.5)
+        XCTAssertEqual(BrowserTab.zoomNeighbors(of: 3).higher, 3)
+        for (lower, higher) in zip(BrowserTab.zoomSteps, BrowserTab.zoomSteps.dropFirst()) {
+            XCTAssertEqual(BrowserTab.zoomNeighbors(of: lower).higher, higher)
+            XCTAssertEqual(BrowserTab.zoomNeighbors(of: higher).lower, lower)
+        }
+    }
+
     /// A scroll view that reports what UIKit does of a flung page: a drag still, and a coast once the finger lifts.
     private final class FlungScroll: UIScrollView {
         var coasting = false

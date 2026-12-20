@@ -10,6 +10,12 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "ready-sheet-grabber": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = app\\.buttons\\[\"Sheet Grabber\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\("],
+      "message": "test-audit ready: wait for the sheet grabber to rest before tapping it, then check that it moved up. The accessibility value can lag the sheet."
+    },
     "snapshot-elements-bound-by-index": {
       "paths": ["UITests"],
       "patterns": ["\\ballElementsBoundByIndex\\s*\\.\\s*(?:flatMap|compactMap|map|contains|filter|reduce)\\b"],

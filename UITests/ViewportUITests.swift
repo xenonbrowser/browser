@@ -16,6 +16,27 @@ final class ViewportUITests: BrowserUITests {
         assertVHMatchesWindow(in: page, zoom: 125)
     }
 
+    func testSiteZoomFitsAtTheLargestTextSize() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.pill.buttons": "tabs,newPrivateTab,siteSettings",
+                   "-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
+        _ = try openReadingFixture()
+        app.buttons["Website Settings"].firstMatch.tap()
+        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch
+        revealSettingsControl(picker)
+        picker.waitForRest()
+        let minus = app.buttons["Decrease page zoom"]
+        let plus = app.buttons["Increase page zoom"]
+        for button in [minus, picker, plus] {
+            XCTAssertGreaterThanOrEqual(button.frame.minX, windowFrame.minX, button.label)
+            XCTAssertLessThanOrEqual(button.frame.maxX, windowFrame.maxX, button.label)
+        }
+        minus.tap()
+        XCTAssertTrue(app.staticTexts["85%"].appears())
+        plus.tap()
+        XCTAssertTrue(app.staticTexts["100%"].appears())
+    }
+
     func testZoomPickerReflectsTheSitesZoom() throws {
         // Each launch starts with no site settings, so the test ends with the page menu open instead of walking
         // back to reset the site (XEN-336).
@@ -29,11 +50,14 @@ final class ViewportUITests: BrowserUITests {
         picker.tap()
         XCTAssertTrue(app.buttons["Default (100%)"].appears())
         app.buttons["125%"].tap()
+        let increase = app.buttons["Increase page zoom"]
+        XCTAssertTrue(increase.appears())
+        increase.tap()
         app.buttons["Close"].firstMatch.tap()
-        assertVHMatchesWindow(in: page, zoom: 125)
+        assertVHMatchesWindow(in: page, zoom: 130)
         openPageMenu()
         app.buttons["Page Zoom"].tap()
-        XCTAssertTrue(app.buttons["125%"].isSelected, "The menu must mark the 125% active on the page")
+        XCTAssertTrue(app.buttons["130%"].isSelected, "The menu must mark the 130% active on the page")
     }
 
     func testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck() throws {

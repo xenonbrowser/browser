@@ -1085,7 +1085,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     nonisolated static let startTitle = "Start Page"
-    nonisolated static let zoomSteps = [0.5, 0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2, 3]
+    nonisolated static let zoomSteps = [0.5, 0.75, 0.85, 1, 1.15, 1.25, 1.3, 1.4, 1.5, 1.6, 1.75, 2, 3]
+
+    nonisolated static func zoomNeighbors(of zoom: Double) -> (lower: Double, higher: Double) {
+        (zoomSteps.last { $0 < zoom } ?? zoom, zoomSteps.first { $0 > zoom } ?? zoom)
+    }
+
     nonisolated static let zoomFoldedKey = "xenon.site.zoom.folded"
     nonisolated static let zoomOpenKey = "xenon.site.zoom.open"
     nonisolated static let darkPagesKey = "xenon.site.darkPages"

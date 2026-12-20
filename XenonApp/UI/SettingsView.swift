@@ -1850,8 +1850,8 @@ private struct WebsiteSettings: View {
                 Text("Turns bright pages dark as they load, on all websites.")
             }
             Section {
-                zoom(ToolbarLayout.compact.title(folds: window.folds), $foldedZoom)
-                zoom(ToolbarLayout.wide.title(folds: window.folds), $openZoom)
+                PageZoomPicker(title: ToolbarLayout.compact.title(folds: window.folds), selection: Binding($foldedZoom))
+                PageZoomPicker(title: ToolbarLayout.wide.title(folds: window.folds), selection: Binding($openZoom))
             } header: {
                 Text("Page Zoom")
             } footer: {
@@ -1886,12 +1886,6 @@ private struct WebsiteSettings: View {
         [site?.zoom.map { $0.formatted(.percent) }, site?.darkPage.map { $0 ? "Dark" : "Not dark" },
          site?.popUpBanners.map { $0 ? "Pop-up banner on" : "Pop-up banner off" },
          site?.reader == true ? "Automatic Reader" : nil, site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
-    }
-
-    private func zoom(_ title: String, _ selection: Binding<Double>) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag($0) }
-        }
     }
 }
 
