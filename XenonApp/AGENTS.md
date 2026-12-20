@@ -28,6 +28,20 @@ A compact page should need only the standard surface. For example, inside a navi
 or shared style at its owner. Do not paste a theme into every row. Keep native system pickers, keyboards, permission
 prompts and purchase dialogs under system control.
 
+### Settings explanations
+
+- Add ⓘ only when the name and current value leave a consequence, privacy choice or tradeoff unclear.
+  Global Privacy Control needs an explanation. Tab Previews and Page Zoom stand on their own.
+- Use `settingToggle` or `settingHelp` in [SettingsView.swift](UI/SettingsView.swift). Place ⓘ immediately
+  after the name, **before** the switch or picker. Keep switches aligned at the trailing edge as names wrap.
+  Opening or closing help must leave the value unchanged.
+- Put the explanation in the popover. Do not add explanatory subtitles to rows or paragraphs below sections.
+  When one explanation covers a group, use one `SettingHelpLabel` in its header, as in Open Links in Apps.
+  Keep current values, errors, warnings and required disclosures visible.
+- Review the whole section on a narrow phone at standard and large text sizes. Check which rows need help,
+  that the text appears only on demand and that VoiceOver exposes help separately from the control.
+  `SettingsUITests.testPrivacyHelpLeavesTheSwitchUnchanged` checks placement and independent activation.
+
 ### Theme, appearance and artwork
 
 - Read `@Environment(\.browserTheme)` in the view. Use the palette's `ink`, `paper`, `mist`, `panel`, `tint`,
