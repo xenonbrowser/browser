@@ -164,12 +164,20 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         Self.disconnected.removeValue(forKey: session.persistentIdentifier)
     }
 
+    // Keyboard focus can belong to another window in a split layout.
+    // The browser and its sheets still live in this scene's normal window.
+    fileprivate var browserWindow: UIWindow? {
+        guard let windowScene else { return nil }
+        if let key = windowScene.keyWindow, key.windowLevel == .normal, !key.isHidden { return key }
+        return windowScene.windows.first { !$0.isHidden && $0.windowLevel == .normal && $0.rootViewController != nil }
+    }
+
     /// A single rendered view keeps glass controls, presented sheets and the page in sync.
     /// Never wait for a redraw or block touches while the live window takes over.
     func blendAppearance() {
         endBlend()
         guard !UIAccessibility.isReduceMotionEnabled, !lockVisible, shield == nil,
-              windowScene?.activationState == .foregroundActive, let window = windowScene?.keyWindow,
+              windowScene?.activationState == .foregroundActive, let window = browserWindow,
               let previous = window.snapshotView(afterScreenUpdates: false) else { return }
         previous.isUserInteractionEnabled = false
         previous.accessibilityElementsHidden = true
@@ -204,7 +212,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     func sceneWillResignActive(_ scene: UIScene) {
         endBlend()
         guard let browser, BrowserApplication.profiles.identity(browser.profile.id).locked,
-              let window = windowScene?.keyWindow ?? windowScene?.windows.first, shield == nil else { return }
+              let window = browserWindow ?? windowScene?.windows.first, shield == nil else { return }
         let cover = UIView(frame: window.bounds)
         cover.backgroundColor = .systemBackground
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -238,7 +246,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         let profiles = BrowserApplication.profiles
         canBlendProfiles = before !== next && url == nil &&
             !profiles.identity(before.profile.id).locked && !profiles.identity(next.profile.id).locked &&
-            before.selectedTab?.isPrivate == false && before.splitTab?.isPrivate != true &&
+            (before.tabs.isEmpty || before.selectedTab?.isPrivate == false) && before.splitTab?.isPrivate != true &&
             next.selectedTab?.isPrivate == false && next.splitTab?.isPrivate != true
         browser = next
     }
@@ -403,8 +411,7 @@ private struct ProfileScene: View {
             .task(id: followsDevice) {
                 snow.resetMotion()
                 if followsDevice {
-                    let window = windowScene?.keyWindow ?? windowScene?.windows.first
-                    try? await snow.observeMovement(relativeTo: window)
+                    try? await snow.observeMovement(relativeTo: scene.browserWindow)
                 }
             }
             .environment(\.privateBrowserTheme, privatePalette)

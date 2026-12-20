@@ -666,6 +666,9 @@ final class BrowserStore: ObservableObject {
         parked = false
         leftAt = nil
         for tab in tabs { tab.downloads = downloads }
+        // Closing the last tab leaves the overview open until we leave this
+        // profile. Resume on a start page before the window takes the store.
+        if tabs.isEmpty { insertTab().wantsAddressFocus = false }
         schedulePrivacyUpdate()
     }
 

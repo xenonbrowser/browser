@@ -12,6 +12,59 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testThemeTransitionStaysOnTheBrowserWhenAnotherWindowHasFocus() throws {
+        let delegate = try XCTUnwrap(BrowserScene.activeScenes.allObjects.first {
+            $0.windowScene?.activationState == .foregroundActive
+        })
+        let scene = try XCTUnwrap(delegate.windowScene)
+        let browser = try XCTUnwrap(scene.keyWindow)
+        let overlay = UIWindow(windowScene: scene)
+        overlay.windowLevel = .alert
+        overlay.rootViewController = UIViewController()
+        defer {
+            delegate.endBlend()
+            overlay.isHidden = true
+            browser.makeKey()
+        }
+        overlay.makeKeyAndVisible()
+        XCTAssertTrue(overlay.isKeyWindow)
+        let previous = browser.subviews
+        delegate.blendAppearance()
+        let transition = try XCTUnwrap(browser.subviews.first { !previous.contains($0) },
+                                       "The visible browser must blend even without keyboard focus")
+        XCTAssertTrue(transition.accessibilityElementsHidden)
+        XCTAssertFalse(transition.isUserInteractionEnabled)
+        delegate.endBlend()
+        XCTAssertNil(transition.superview)
+    }
+
+    func testSwitchingToAnEmptyProfileReturnsWithAStartPage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let home = await fixture.browser()
+        let profiles = BrowserProfiles(original: home.profile, support: fixture.directory)
+        let work = profiles.create(name: "Work")
+        let original = try XCTUnwrap(home.selectedTab)
+        let opened = await profiles.select(work, in: "single")
+        let other = try XCTUnwrap(opened)
+        await other.finishRestoration()
+        other.close(try XCTUnwrap(other.selectedTab))
+        XCTAssertTrue(other.tabs.isEmpty)
+        let events = other.tabOpenEvents
+        let returned = await profiles.select(nil, in: "single")
+        XCTAssertTrue(returned?.selectedTab === original)
+
+        // Inspect the handoff itself, before a view or foreground task can repair it.
+        let resumed = await profiles.select(work, in: "single")
+        let tab = try XCTUnwrap(resumed?.selectedTab, "An empty profile must already have a tab when switching finishes")
+        XCTAssertEqual(resumed?.tabs.count, 1)
+        XCTAssertNil(tab.url)
+        XCTAssertFalse(tab.wantsAddressFocus)
+        XCTAssertEqual(resumed?.tabOpenEvents, events)
+        _ = await profiles.select(nil, in: "single")
+        await profiles.remove(work)
+    }
+
     func testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
