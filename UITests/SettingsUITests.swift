@@ -3,15 +3,19 @@ import XCTest
 final class SettingsUITests: BrowserUITests {
     func testManageProfilesFromSettings() {
         openSettings()
-        openSettingsPage("Profiles")
+        openSettingsSearchResult("Profiles, in Profiles", typing: "profiles")
+        XCTAssertTrue(app.navigationBars["Profiles"].appears())
         let name = app.textFields["New profile name"]
-        guard name.appears() else { return XCTFail("Missing profile editor") }
+        revealSettingsControl(name)
+        name.waitForRest()
         name.tap()
         name.typeText("Research")
         app.buttons["Add profile"].tap()
-        XCTAssertTrue(app.buttons["Switch to Research"].appears())
+        let research = app.buttons["Switch to Research"]
+        revealSettingsControl(research)
+        research.waitForRest()
         captureHighlight("Profiles")
-        app.buttons["Switch to Research"].tap()
+        research.tap()
         XCTAssertTrue(app.navigationBars["Profiles"].disappears())
         let tabs = app.buttons["Tabs"].firstMatch
         XCTAssertTrue(tabs.appears())

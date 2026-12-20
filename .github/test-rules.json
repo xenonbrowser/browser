@@ -138,6 +138,12 @@
       "patterns": ["openSettingsPage\\(\"(?!Replay Walkthrough\")[^\"]+\"\\)(?:(?!\\n    \\}|openSettingsPage\\(\"Replay Walkthrough\"\\)|app\\.buttons\\[\"Done\"\\])[\\s\\S])*?app\\.buttons\\[\"Back\"\\]\\.firstMatch\\.tap\\(\\)"],
       "message": "test-audit host: return from a pushed Settings page through its navigation bar. The browser behind the sheet also has a Back button."
     },
+    "ready-profile-editor": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = app\\.textFields\\[\"New profile name\"\\](?:(?!\\n    \\}|revealSettingsControl\\(\\1\\))[\\s\\S])*?\\b\\1\\.tap\\("],
+      "message": "test-audit ready: reveal the new profile field on short displays before tapping it."
+    },
     "ready-privacy-settings-row": {
       "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,
