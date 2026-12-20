@@ -188,10 +188,8 @@ struct ToolbarEditor<Resting: View>: View {
                         .opacity(pickup?.button == item ? 0 : enabled ? 1 : 0.4)
                         .gesture(TabPan(space: space, enabled: enabled, track: track))
                         .gesture(TilePickup(space: space, enabled: enabled, track: track))
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(item.title)
+                        .editorButton(item, action: "Add to Toolbar") { drop(item, at: buttons.count) }
                         .accessibilityIdentifier("toolbar.tray." + item.rawValue)
-                        .accessibilityAction(named: "Add to Toolbar") { drop(item, at: buttons.count) }
                         .disabled(!enabled)
                 }
             }
@@ -292,17 +290,15 @@ struct ToolbarEditor<Resting: View>: View {
         .gesture(TilePickup(space: space, enabled: overflows) { point, ended in
             trackPickup(item, at: point, ended: ended)
         })
-        .gesture(TapGesture().onEnded { done() }, isEnabled: item == .handle)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.title)
+        .editorButton(item, action: item == .handle ? "Done" : "Remove from Toolbar") {
+            if item == .handle { done() } else { remove(item) }
+        }
         .accessibilityIdentifier("toolbar.slot." + item.rawValue)
         .accessibilityActions {
-            if item == .handle { Button("Done", action: done) }
             if index > 0 { Button("Move Up") { drop(item, at: index - 1) } }
             if index + 1 < buttons.count { Button("Move Down") { drop(item, at: index + 1) } }
             if item != .handle {
                 Button("Keep in More") { moveToMore(item) }
-                Button("Remove") { remove(item) }
             }
         }
     }
@@ -355,6 +351,20 @@ struct ToolbarEditor<Resting: View>: View {
         guard updated != order.pinnedValue else { return }
         order = order.replacingToolbar(updated)
         browser.haptics.play(.tap)
+    }
+}
+
+private extension View {
+    // Recognize a tap only when the pan, pickup and scroll gestures leave it unclaimed.
+    func editorButton(_ item: ToolbarButton, action title: LocalizedStringKey,
+                      perform action: @escaping () -> Void) -> some View {
+        onTapGesture(perform: action)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(item.title)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, action)
+            .accessibilityAction(named: title, action)
+            .help(title)
     }
 }
 

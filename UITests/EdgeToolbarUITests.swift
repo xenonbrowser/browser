@@ -148,6 +148,40 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(handle.appears(), "Tapping the editing handle should close the tray and leave the toolbar visible")
     }
 
+    func testTapToAddAndRemoveToolbarButton() {
+        // Leave the saved button order writable for both taps.
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": ""])
+        let items = app.descendants(matching: .any)
+        let handle = items["Move buttons"].firstMatch
+        XCTAssertTrue(handle.appears())
+        handle.waitForRest()
+        handle.press(forDuration: 0.7)
+
+        let tile = items["toolbar.tray.search"].firstMatch
+        let slot = items["toolbar.slot.search"].firstMatch
+        XCTAssertTrue(items["toolbar.slot.handle"].firstMatch.appears())
+        // An interrupted run can leave Search pinned after the first tap.
+        if slot.exists {
+            slot.waitForRest()
+            slot.tap()
+        }
+        XCTAssertTrue(tile.appears())
+        tile.waitForRest()
+        tile.tap()
+        guard slot.appears() else { return XCTFail("Tapping Search should add it to the toolbar") }
+        slot.waitForRest()
+        XCTAssertGreaterThan(slot.frame.midY, items["toolbar.slot.tabs"].firstMatch.frame.midY)
+        XCTAssertFalse(tile.exists)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Search added by tapping"
+        image.lifetime = .keepAlways
+        add(image)
+
+        slot.tap()
+        XCTAssertTrue(tile.appears(), "Tapping the toolbar button should return it to the tray")
+        XCTAssertTrue(slot.disappears())
+    }
+
     func testCustomizeToolbarFromTheHandle() {
         configure(["-xenon.pill.bottom": "NO"])
         // The launch's start page already shows every standard button at rest.
