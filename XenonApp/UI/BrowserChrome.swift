@@ -337,11 +337,11 @@ extension PageMenuItem {
 /// The system holds a menu's own label while the menu closes, so a label inside a bar that moves on the
 /// chosen action arrives after the bar. The icon is therefore drawn beside the menu, as any other button of
 /// the bar is, and the menu lies over it with nothing to show.
-func browserMenu<Content: View>(_ title: LocalizedStringKey, isPrivate: Bool,
+func browserMenu<Content: View>(_ title: LocalizedStringKey, isPrivate: Bool, iconStyle: some ShapeStyle = .tint,
                                 @ViewBuilder content: () -> Content) -> some View {
     let symbol = isPrivate ? ToolbarButton.newPrivateTab.symbol : ToolbarButton.pageMenu.symbol
     return Button(title, systemImage: symbol) {}
-        .foregroundStyle(.tint)
+        .foregroundStyle(iconStyle)
         .allowsHitTesting(false)
         .accessibilityRepresentation { EmptyView() }
         .overlay {
@@ -468,6 +468,7 @@ struct BrowserChrome: View {
 
     @Environment(\.browserTheme) private var theme
     private var onStartPage: Bool { tab.url == nil }
+    private var toolbarColor: Color { onStartPage ? theme.tint : .primary }
     /// What moving the controls aside is called, in the page menu and to VoiceOver: its undoing while they are.
     /// Each name is short enough for one line of the menu's row of three.
     private var asideTitle: String { tab.controlsAside ? "Put Back" : PageMenuItem.moveAside.title }
@@ -573,7 +574,7 @@ struct BrowserChrome: View {
             }
             if !hidden && !isEditing && controls.bar && buttonSlots > 0 {
                 buttonBar(buttons.shown)
-                    .foregroundStyle(onStartPage ? theme.tint : Color.primary)
+                    .foregroundStyle(toolbarColor)
                     .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
                     .frame(width: pill.width, height: pill.height)
                     .clipShape(Capsule())
@@ -632,7 +633,7 @@ struct BrowserChrome: View {
                               done: confirmCustomization) {
                     buttonPill(buttons, resting: pill, onRight: controls.onRight)
                         .labelStyle(.iconOnly)
-                        .foregroundStyle(onStartPage ? theme.tint : Color.primary)
+                        .foregroundStyle(toolbarColor)
                         .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
                 }
                 .offset(y: band / 2)
@@ -702,7 +703,7 @@ struct BrowserChrome: View {
     private var addressPill: some View {
         AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill,
                      handoffInset: $handoffInset, safeBottom: safeBottom) {
-            pageMenu.background {
+            pageMenu(iconStyle: .tint).background {
                 if onStartPage { Circle().fill(theme.tint.opacity(0.12)).padding(2) }
             }
         }
@@ -901,7 +902,7 @@ struct BrowserChrome: View {
                 }
                 .help(button.title)
         case .pageMenu:
-            pageMenu.foregroundStyle(.primary)
+            pageMenu(iconStyle: toolbarColor)
         default:
             Button(button == .reload && tab.isLoading ? "Stop loading" : button.title,
                    systemImage: button == .reload && tab.isLoading ? "xmark" : button.symbol,
@@ -964,8 +965,8 @@ struct BrowserChrome: View {
         }
     }
 
-    private var pageMenu: some View {
-        browserMenu("Xenon menu", isPrivate: tab.isPrivate) { pageMenuItems }
+    private func pageMenu(iconStyle: some ShapeStyle) -> some View {
+        browserMenu("Xenon menu", isPrivate: tab.isPrivate, iconStyle: iconStyle) { pageMenuItems }
     }
 
     @ViewBuilder private var pageMenuItems: some View {

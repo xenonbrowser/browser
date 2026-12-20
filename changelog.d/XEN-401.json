@@ -3,6 +3,10 @@
     {
       "category": "Added",
       "summary": "While editing the side toolbar, tap a button in the tray to add it or tap one on the toolbar to remove it. Drag to rearrange buttons."
+    },
+    {
+      "category": "Fixed",
+      "summary": "The Page Menu icon now matches the other toolbar buttons while keeping its color in the address bar."
     }
   ]
 }
