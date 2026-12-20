@@ -15,7 +15,7 @@ struct PageZoomPicker: View {
             HStack {
                 label
                 Spacer(minLength: 0)
-                controls
+                controls.fixedSize()
             }
             VStack(spacing: 4) {
                 label
@@ -40,16 +40,25 @@ struct PageZoomPicker: View {
         return HStack(spacing: 0) {
             BrowserControl(title: "Decrease page zoom\(context)", symbol: "minus") { selection = steps.lower }
                 .disabled(steps.lower == value)
-            Picker(title, selection: $selection) {
+            let picker = Picker(title, selection: $selection) {
                 if let defaultZoom {
                     inherited(defaultZoom.formatted(.percent)).tag(Double?.none)
                 }
                 ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag(Double?.some($0)) }
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
+            ViewThatFits(in: .horizontal) {
+                picker.pickerStyle(.menu).labelsHidden().fixedSize()
+                // The native menu picker clips a wrapped title to a single line's height.
+                let percent = value.formatted(.percent)
+                let current = selection == nil ? inherited(percent) : Text(percent)
+                Menu {
+                    picker.pickerStyle(.inline)
+                } label: {
+                    current.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityLabel(Text("\(title), \(current)"))
+            }
             .monospacedDigit()
-            .fixedSize()
             .frame(minHeight: 44)
             .animation(motion, value: selection)
             BrowserControl(title: "Increase page zoom\(context)", symbol: "plus") { selection = steps.higher }
