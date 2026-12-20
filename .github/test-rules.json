@@ -193,6 +193,12 @@
       "patterns": ["openPageMenu\\([^\\n]*\\)\\s*\\n\\s*chooseMenuItem\\([^\\n]*\\)\\s*\\n(?:\\s*app\\.buttons\\[[^\\n]*\\](?:\\.firstMatch)?\\.tap\\(\\)\\s*\\n)?    \\}"],
       "message": "test-audit heavy: end a journey at its last check. A menu walk after it only undoes what the next launch resets, about 5 s of a hosted iPad's budget."
     },
+    "heavy-menu-setup-tab": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["func test\\w+\\(\\)(?: throws)? \\{\\n(?:(?:        (?://|XCUIDevice|configure\\(|seedLibrary\\(|let \\w+ = try (?:readingFixture|XCTUnwrap)\\()[^\\n]*\\n|                   [^\\n]*\\n))*        openTab\\(named: \"New Tab\"\\)\\s*\\n\\s*openAddress\\("],
+      "message": "test-audit heavy: launch onto the regular page a test starts on with launchOntoReadingFixture or launchOntoRestoredPage. Opening it through the page menu's Tab Actions and typing its address cost 13 to 16 s of a hosted iPad's 30 s budget."
+    },
     "heavy-lazy-swipe-target": {
       "paths": ["UITests"],
       "patterns": ["for\\s+_\\s+in\\s+[^\\n{]+\\s+where\\s+!\\w+\\.isHittable\\s*\\{\\s*\\w+\\.swipeUp\\(velocity:\\s*\\.fast\\)"],

@@ -5,8 +5,7 @@ final class PageToolsUITests: BrowserUITests {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "reader",
                    "-xenon.pill.buttons": "tabs,handle,share"], usingSavedValuesFor: ["-xenon.reader.font"])
-        launchOntoRestoredPage(try readingFixture().appendingPathComponent("reader-auto"), title: "Reading fixture")
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears(), "The article did not draw")
+        _ = try launchOntoReadingFixture(path: "reader-auto")
         openPageMenu()
         chooseMenuItem("Show Reader")
         let appearance = app.buttons["Reader Appearance"]
@@ -96,7 +95,8 @@ final class PageToolsUITests: BrowserUITests {
         configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
                    "-xenon.toolbars.smartButtons": "NO", "-xenon.pill.overflow": "settings",
                    "-xenon.pill.buttons": "tabs,handle,share"])
-        _ = try openReadingFixture(path: "reader-auto")
+        // The toolbar above is under test and listening has no private path, so the page is restored at launch.
+        _ = try launchOntoReadingFixture(path: "reader-auto")
         openPageMenu()
         chooseMenuItem("More Page Tools", "Listen to Page")
         openPageMenu()
@@ -201,10 +201,8 @@ final class PageToolsUITests: BrowserUITests {
     }
 
     func testWebsiteReaderOpensArticlesOnTheNextVisit() throws {
-        let url = try readingFixture()
-        openTab(named: "New Tab")
-        openAddress(url.absoluteString)
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
+        _ = try launchOntoReadingFixture()
+        let url = try XCTUnwrap(origin).url()
         openPageMenu()
         chooseMenuItem("More Page Tools", "Website Settings")
         expandSheet()
@@ -321,6 +319,9 @@ final class PageToolsUITests: BrowserUITests {
             return ("text/html", Data("<main style='padding:100px'><a download href='\(file)'>Get notes</a></main>".utf8))
         }
         origin = local
+        // A private tab saves through WebKit, not the download manager. Its toolbar button and Downloads each take one
+        // tap, where the page menu took three apiece (XEN-400).
+        configure(["-xenon.pill.buttons": "tabs,newPrivateTab,downloads"])
         openPrivateTab()
         openAddress(try local.url().absoluteString)
         let link = app.webViews.links["Get notes"]
@@ -328,8 +329,7 @@ final class PageToolsUITests: BrowserUITests {
         let sent = local.nextResponse(for: file)
         link.tap()
         wait(for: [sent], timeout: uiTimeout)
-        openPageMenu()
-        chooseMenuItem("Library", "Downloads")
+        app.buttons["Downloads"].firstMatch.tap()
         let retry = app.buttons["Retry \(name)"]
         XCTAssertTrue(retry.appears(), "An interrupted download must offer retry for its file")
         XCTAssertFalse(app.staticTexts["No downloads"].exists)

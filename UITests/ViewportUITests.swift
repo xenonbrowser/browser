@@ -39,10 +39,11 @@ final class ViewportUITests: BrowserUITests {
 
     func testZoomPickerReflectsTheSitesZoom() throws {
         // Each launch starts with no site settings, so the test ends with the page menu open instead of walking
-        // back to reset the site (XEN-336).
+        // back to reset the site (XEN-336). The toolbar opens the private tab and Website Settings in one tap each, where
+        // the page menu took three apiece (XEN-400).
+        configure(["-xenon.pill.buttons": "tabs,newPrivateTab,siteSettings"])
         let page = try openReadingFixture()
-        openPageMenu()
-        chooseMenuItem("More Page Tools", "Website Settings")
+        app.buttons["Website Settings"].firstMatch.tap()
         let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch
         picker.tap()
         app.buttons["125%"].tap()
@@ -77,12 +78,8 @@ final class ViewportUITests: BrowserUITests {
 
     @MainActor func testSwitchingAppsKeepsTheTopOfThePageBelowTheStatusBar() throws {
         XCUIDevice.shared.orientation = .portrait
-        let url = try readingFixture()
-        openTab(named: "New Tab")
-        openAddress(url.absoluteString)
-        let page = app.webViews.firstMatch
+        let page = try launchOntoReadingFixture()
         let article = page.staticTexts["Long article"]
-        XCTAssertTrue(article.appears())
         let pageFrame = page.frame
         let top = article.frame.minY
         // The Duo can keep a window visible over Home. Switch to another app and

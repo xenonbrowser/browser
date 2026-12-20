@@ -69,10 +69,7 @@ final class SettingsUITests: BrowserUITests {
 
     func testWebsiteSettingsExcludesTheCurrentSite() throws {
         XCUIDevice.shared.orientation = .portrait
-        let url = try readingFixture()
-        openTab(named: "New Tab")
-        openAddress(url.absoluteString)
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
+        _ = try launchOntoReadingFixture()
         openPageMenu()
         chooseMenuItem("More Page Tools", "Website Settings")
         XCTAssertTrue(app.switches["Content Blockers"].appears())
@@ -85,7 +82,7 @@ final class SettingsUITests: BrowserUITests {
         openSettings()
         openSettingsPage("Privacy & Security")
         openSettingsPage("Unrecorded Sites")
-        XCTAssertTrue(app.staticTexts[try XCTUnwrap(url.host)].appears())
+        XCTAssertTrue(app.staticTexts[try XCTUnwrap(XCTUnwrap(origin).url().host)].appears())
     }
 
     func testUnrecordedSitesLockHidesTheEditor() throws {
@@ -506,7 +503,9 @@ final class SettingsUITests: BrowserUITests {
 
     func testReaderHighlightSetsTheThemeForArticles() throws {
         XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.highlights.pending": "(\"reader-appearance\")", "-xenon.highlights.seen": "()"])
+        // The page under Reader is private, opened from the toolbar in one tap instead of three in the page menu.
+        configure(["-xenon.highlights.pending": "(\"reader-appearance\")", "-xenon.highlights.seen": "()",
+                   "-xenon.pill.buttons": "tabs,newPrivateTab"])
         let sepia = app.buttons["Sepia"]
         XCTAssertTrue(sepia.appears(), "The Reader highlight should offer the paper colors")
         let choice = sepia.isSelected ? app.buttons["Sky"] : sepia
