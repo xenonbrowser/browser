@@ -91,9 +91,13 @@ and GitHub releases. It needs no Apple credentials. Discard a failed read and re
   Use the intersection with the source entry of interest. `publishedAt` preserves a past milestone.
   Only `available: true` confirms a currently distributed fix as of reconciliation. TestFlight uses the
   active Public build's version notes. Store uses the live storefront selection's cumulative notes.
-  Never treat a missing mapping or an unreconciled upload as evidence of availability.
-- Link to `/changelog/<version>#<anchor>` for the corresponding entry. The same source ID is used in
-  both archive variants and the hosted page. Existing version and section links still work.
+  If `consistent` is false, discard availability until a complete reconciliation succeeds. The live
+  builds must agree on the same set of channel milestones and selections. This also requires a fresh
+  reconciliation after upgrading from an older writer. Never infer availability from an upload.
+- Link to `/changelog/<version>#<anchor>` only for an ID in that build’s `hostedAnchors` after confirming
+  the deployed page contains that ID. A newer beta can include entries missing from the version page
+  because the page shows the Store build first. Leave those entries unlinked. Both archive variants
+  and the hosted page use the same source IDs. Existing version and section links still work.
   The reviewed backfill below can annotate older records when the complete generated Markdown agrees.
   It cannot rewrite a previously installed archive. Leave ambiguous historical entries unlinked.
 

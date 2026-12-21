@@ -62,7 +62,14 @@ export function releaseSources(online, head = "HEAD", { required = false, parseF
     }));
     return sources.map(source => {
       const raw = contents.get(source.blob);
-      const entries = parseFragment && !source.until ? parseFragment(source.path, raw) : JSON.parse(raw).entries ?? [];
+      let entries;
+      try {
+        entries = parseFragment ? parseFragment(source.path, raw) : JSON.parse(raw).entries ?? [];
+        if (!Array.isArray(entries)) throw new Error("Invalid entries in " + source.path);
+      } catch (error) {
+        if (!source.until || raw === undefined) throw error;
+        return { ...source, invalid: true, entries: [] };
+      }
       // The index belongs to an immutable source blob, never the rendered list.
       return { ...source, entries: entries.map((entry, index) => ({
         ...entry, anchor: "note-" + hash("sha256", JSON.stringify(

@@ -13,6 +13,7 @@ import git from "@maudecode/ci/lib/release.js";
 import { uploadReceipt } from "./upload-receipts.mjs";
 import { buildAppBundle, designFile, designRoot, fetchReleases } from "../site/build.mjs";
 import { appleClient, bundleId as xenonBundleId, storeBase } from "./distribution.mjs";
+import { pack, unpack } from "../site/distribution.mjs";
 import { buildNotes, buildSources } from "./release-notes.mjs";
 
 function files(directory) {
@@ -124,13 +125,20 @@ export async function prepareNotes(directory, input, context) {
     for (const name of Object.keys(proof.hashes)) {
       if (name.endsWith(".html") || name === "build.json") pages[name] = readFileSync(join(directory, name), "utf8");
     }
-    const archive = { identity, current, releases, sources, publishedAt, whatsNew, renderer, pages };
+    // Old publishers compare the receipt's Markdown directly to the v1 record.
+    // Persist the same plain strings and offset table in both. Restore only
+    // the publication input, leaving the saved receipt and page bytes intact.
+    const archive = { identity, current: pack([current])[0], releases, sources, publishedAt, whatsNew, renderer, pages };
     archive.proof = { ...proof, inputs: inputDigest(archive) };
     verifyInputs(archive, identity);
     verifyPackage(directory, archive.proof, identity);
     return uploadReceipt(identity, context, archive);
   }
   return restoreNotes(directory, saved, identity);
+}
+
+export function publicationRecord(archive) {
+  return unpack([structuredClone(archive.current)])[0];
 }
 
 export function encodeReceipt(archive) {
@@ -212,7 +220,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!["true", "false"].includes(uploaded)) throw new Error("Missing Apple upload status");
     const archive = await prepareNotes(join(temp, "Changelog"), { ...input, uploaded: uploaded === "true", delta, whatsNew },
       { releases: await fetchReleases() });
-    const record = variant ? "" : Buffer.from(JSON.stringify(archive.current)).toString("base64");
+    const record = variant ? "" : Buffer.from(JSON.stringify(publicationRecord(archive))).toString("base64");
     ios.record(output, { receipt: encodeReceipt(archive), record, "build-number": archive.identity.number, version, attempt });
   } else {
     if (execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim() !== sha) throw new Error("Wrong source commit");

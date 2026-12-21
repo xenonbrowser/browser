@@ -10,7 +10,7 @@ export function plainNotes(markdown) {
   return markdown.replace(markerPattern, "");
 }
 
-function pack(builds) {
+export function pack(builds) {
   const marks = [];
   const records = builds.map(build => {
     function strip(text, field) {
@@ -39,6 +39,10 @@ export function history(release) {
       builds.some(b => !/^\d+(?:\.\d+)*$/u.test(b.number) || !/^[0-9a-f]{40}$/u.test(b.sha) || !b.notes?.trim())) {
     throw new Error("Invalid build history for " + release.tag_name);
   }
+  return unpack(builds);
+}
+
+export function unpack(builds) {
   const { marks = [] } = builds[0];
   delete builds[0].marks;
   const byNumber = new Map(builds.map(b => [b.number, b]));
@@ -46,7 +50,7 @@ export function history(release) {
     const build = byNumber.get(number);
     if (!build || !["notes", "delta"].includes(field) || !/^note-[a-f0-9]{32}$/u.test(id) ||
         !Number.isSafeInteger(offset) || offset < 0 || offset > build[field].length ||
-        !["\n", undefined].includes(build[field][offset])) throw new Error("Invalid note anchor");
+        !["\r", "\n", "\u2028", "\u2029", undefined].includes(build[field][offset])) throw new Error("Invalid note anchor");
     build[field] = build[field].slice(0, offset) + " <!-- " + id + " -->" + build[field].slice(offset);
   }
   return builds;
