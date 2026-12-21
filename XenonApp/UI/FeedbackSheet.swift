@@ -23,6 +23,7 @@ struct FeedbackModalView: View {
     @State private var mode: XenonFeedbackMode?
     @State private var capturedPageSnapshot: UIImage?
     @State private var expanding = false
+    @State private var transfer: Task<Void, Never>?
 
     private var title: String {
         (mode ?? initialMode) == .pageProblem ? "Report a Problem" : ToolbarButton.feedback.title
@@ -52,7 +53,8 @@ struct FeedbackModalView: View {
                         tab: page,
                         capturedPageSnapshot: page == nil ? nil : capturedPageSnapshot,
                         snapshotProvider: { snapshotProvider(page?.isPrivate == true ? nil : page) },
-                        onDone: { dismiss() }
+                        onDone: { dismiss() },
+                        transfer: $transfer
                     )
                 } else if initialMode == nil {
                     topics
@@ -74,6 +76,8 @@ struct FeedbackModalView: View {
         // Keep the starting detent available while the system animates to the larger one.
         .presentationDetents(expanding ? [short, .large] : [selected], selection: .constant(selected))
         .presentationDragIndicator(.hidden)
+        // Pushing a category hides the composer, but the same report still owns its transfer.
+        .onDisappear { transfer?.cancel() }
         .onAppear {
             if let initialMode, mode == nil { open(initialMode) }
         }
@@ -142,7 +146,7 @@ struct FeedbackComposerView: View {
 
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
-    @State private var transfer: Task<Void, Never>?
+    @Binding var transfer: Task<Void, Never>?
     @State private var showsDiagnostics = false
     @State private var email: XenonFeedbackStore.SupportEmail?
     @State private var preparingEmail = false
@@ -213,7 +217,6 @@ struct FeedbackComposerView: View {
                 { try await item.loadTransferable(type: Data.self) }
             })
         }
-        .onDisappear(perform: cancelTransfer)
         .task(id: draft.includeDiagnostics && !store.isLocked ? draft.requestId : nil) {
             guard !store.isLocked else { return }
             prepared = nil

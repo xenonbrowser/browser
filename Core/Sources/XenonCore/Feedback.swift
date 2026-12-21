@@ -526,6 +526,33 @@ public final class XenonFeedbackStore {
         return stored as? [Data] ?? []
     }
 
+    // All windows share one directory. Queue one sweep before its first write, never
+    // between a later window's write and the main actor recording the new image.
+    private static var checkedDirectories: Set<URL> = []
+
+    private static func reclaimImages(in directory: URL, defaults: UserDefaults) {
+        guard directory != defaultDirectory || defaults === UserDefaults.standard,
+              checkedDirectories.insert(directory).inserted else { return }
+        let regular = defaults.data(forKey: storageKey)
+        let reports = recoveries(in: defaults) + [regular].compactMap { $0 }
+        PreparedFeedbackImage.files.async {
+            var keep = Set<String>()
+            for report in reports {
+                // An unreadable draft might still own files that a later build can recover.
+                guard let state = StoredState.restore(report) else { return }
+                keep.formUnion(state.draft.images.map(\.fileName))
+            }
+            let manager = FileManager.default
+            guard let files = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey]) else { return }
+            for file in files where !keep.contains(file.lastPathComponent) {
+                guard ["jpg", "png"].contains(file.pathExtension),
+                      UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil,
+                      (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+                try? manager.removeItem(at: file)
+            }
+        }
+    }
+
     private static func saveRecoveries(_ copies: [Data], in defaults: UserDefaults) {
         switch copies.count {
         case 0: defaults.removeObject(forKey: recoveryKey)
@@ -557,6 +584,7 @@ public final class XenonFeedbackStore {
         self.diagnosticStore = diagnosticStore
         self.nowProvider = nowProvider
 
+        Self.reclaimImages(in: directory, defaults: defaults)
         defaults.removeObject(forKey: "xenon.feedback.installId.v1")
         let data = defaults.data(forKey: Self.storageKey)
         var stored = StoredState.restore(data)
@@ -1036,11 +1064,13 @@ public final class XenonFeedbackStore {
 }
 
 private extension PreparedFeedbackImage {
+    static let files = DispatchQueue(label: "Xenon.feedback.images", qos: .userInitiated)
+
     func url(in directory: URL) -> URL { directory.appending(path: fileName) }
 
     func stage(_ data: Data, in directory: URL) async throws {
         try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
+            Self.files.async {
                 continuation.resume(with: Result {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                     try data.write(to: url(in: directory), options: .atomic)
@@ -1051,6 +1081,6 @@ private extension PreparedFeedbackImage {
 
     func discard(from directory: URL) {
         let url = url(in: directory)
-        DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: url) }
+        Self.files.async { try? FileManager.default.removeItem(at: url) }
     }
 }
