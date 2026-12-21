@@ -35,7 +35,7 @@ extension ReleaseNotes {
                   detail: "Keep work and personal sign-ins separate. Add profiles in Settings, then switch from the side toolbar or Tab options.",
                   preview: .profiles),
         Highlight(id: "follow-feedback", after: "1.7.0", title: "Follow your feedback",
-                  detail: "When you send a report, choose Follow Report. Check its progress in My Reports on this device.",
+                  detail: "Choose Follow Report when you send feedback. Once you install the update, View fix in My Reports takes you to the change.",
                   preview: .feedback)
     ]
 

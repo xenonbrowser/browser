@@ -472,8 +472,10 @@ function renderReleasePage(release, index, releases) {
     navLinks.push(`<a class="cl-pager-link cl-pager-next" href="${esc(newer.url)}"><span class="cl-pager-k">Next</span><span class="cl-pager-v">Xenon ${esc(newer.version)}</span></a>`);
   }
 
+  const installed = release.installedBuild
+    ? ` data-installed="${esc(release.installedChannel)}:${esc(release.version)}:${esc(release.installedBuild)}"` : "";
   const content =
-    `    <article class="wrap cl-single">\n` +
+    `    <article class="wrap cl-single"${installed}>\n` +
     `${renderReleaseSections(release)}\n` +
     `      <div class="cl-links">\n` +
     `        <a href="${esc(release.githubUrl)}">Release on GitHub</a>\n` +
@@ -885,6 +887,7 @@ export function buildAppBundle(output, options = {}) {
     installed.latest = false;
     installed.status = "offline";
     installed.installedChannel = channel;
+    installed.installedBuild = current.number;
     installed.badge = "Installed build" + (current.number ? " " + current.number : "");
     return [installed, ...previous.filter(rel => rel.version !== installed.version && rel.tag !== installed.tag)];
   }

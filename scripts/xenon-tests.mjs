@@ -78,7 +78,8 @@ export function regressionShards(files, total) {
 const session = hosted + "/BrowserSessionTests";
 const privacy = hosted + "/BrowserPrivacyTests";
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
-const reportJourneys = ["testReportNotificationChoicesStayIndependent", "testReportNotificationOpensDetailsFromMyReports",
+const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledFixNoticeOpensTheChangeWithoutAlerts",
+  "testReportNotificationChoicesStayIndependent", "testReportNotificationOpensDetailsFromMyReports",
   "testAlwaysFollowHelpFitsBesideOtherInfoButtons", "testReportHighlightReplaysWhenFollowingIsAvailable", "testFeedbackFollowChoiceIsVoluntary", "testFollowedFeedbackOpensVerifiedHistory",
   "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing"].map(name => journey("Settings", name));
 const pageAttachment = journey("EdgeToolbar", "testPageReportAttachesAndRemovesTheCurrentScreenshot");

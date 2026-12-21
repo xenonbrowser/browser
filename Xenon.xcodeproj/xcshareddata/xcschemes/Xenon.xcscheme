@@ -7,6 +7,24 @@
       buildImplicitDependencies = "YES"
       buildArchitectures = "Automatic"
       runPostActionsOnFailure = "NO">
+      <PreActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Bundle development release notes"
+               scriptText = "set -eu&#10;cd &quot;$SRCROOT&quot;&#10;if [ &quot;$APP_IDENTIFIER_SUFFIX&quot; = .dev ]; then&#10;  git fetch --quiet --tags origin main&#10;  node scripts/release-notes.mjs --preview-bundle&#10;elif [ &quot;$PLATFORM_NAME&quot; = iphonesimulator ] &amp;&amp; [ &quot;$CONFIGURATION&quot; = Debug ]; then&#10;  node scripts/release-notes.mjs --preview-bundle --simulator&#10;fi&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "7E169BF8FA8375653DA7DA98"
+                     BuildableName = "Xenon.app"
+                     BlueprintName = "Xenon"
+                     ReferencedContainer = "container:Xenon.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PreActions>
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"

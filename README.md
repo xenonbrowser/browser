@@ -301,6 +301,12 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   -xcconfig Config/Dev.xcconfig MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION=<build-number> archive
 ```
 
+The Xenon scheme prepares **Settings → About → Release Notes** for every Xenon Dev build. Before archiving,
+it refreshes `origin/main` and the release tags. It combines the surviving notes added on main since the last
+tag with this session’s changes in `changelog.d`, including pending edits and new files. The site renderer
+bundles that page for offline use. Run `node scripts/release-notes.mjs --dev` to inspect the text with the local
+remote-tracking branch. Use a full checkout with the frozen install and Node on the build command’s PATH.
+
 A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release workflow uses that identity.
 `AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
 banner, because an Icon Composer icon cannot reference another's files: change the two together.
@@ -549,6 +555,9 @@ Following and push are off in shipping builds. For a disposable Xenon Dev previe
 `XENON_PREVIEW_REPORTS` and `XENON_PREVIEW_FEEDBACK` alongside `XENON_DEV`. Send a sample report and
 follow it. Enable Report Notifications on the confirmation, then open My Reports. The in-process
 publisher authenticates sample history for that report. The preview never registers for remote notifications.
+Send “Sample fix” to follow the session’s first change, then “Sample fix 2” for a second entry when available.
+Open My Reports to refresh. View fix opens the bundled changelog at that change. Opening Release Notes from
+Settings marks all matching changes on the installed page. Public links never include those markers.
 In Settings → Feedback, choose milestones independently of download alerts. Alerts name the milestone
 without showing the report text, address or reference. Forgetting a report clears its pending and delivered alerts.
 

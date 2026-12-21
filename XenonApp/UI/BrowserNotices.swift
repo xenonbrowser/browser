@@ -7,6 +7,8 @@ struct BrowserNotices: View {
     @Environment(\.noticeMotion) private var noticeMotion
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.showSheet) private var showSheet
+    @Environment(\.openReportedFix) private var openReportedFix
+    @State private var reportedFix: String?
     @Environment(\.openDownload) private var openDownload
     @ObservedObject var tab: BrowserTab
     @ObservedObject var downloads: DownloadStore
@@ -33,6 +35,9 @@ struct BrowserNotices: View {
             } else {
                 pageNotice
                 if primary {
+                    if !tab.isPrivate, let openReportedFix, let reports = FeedbackConfiguration.shared.reports {
+                        fixNotice(reports, open: openReportedFix)
+                    }
                     downloadNotice
                     if !tab.isPrivate { UndoCloseButton() }
                 }
@@ -41,6 +46,7 @@ struct BrowserNotices: View {
         .frame(maxWidth: 420)
         .padding(.horizontal, 8)
         .animation(noticeMotion, value: browser.notice?.id)
+        .animation(noticeMotion, value: openReportedFix == nil ? nil : reportedFix)
         .animation(noticeMotion, value: browser.interruptedSession)
         .animation(noticeMotion, value: tab.readerUnavailable)
         .animation(noticeMotion, value: tab.blockedPopUps.count)
@@ -54,6 +60,25 @@ struct BrowserNotices: View {
             guard let id = downloads.transfers.last?.id else { return }
             try? await Task.sleep(for: .seconds(0.6))
             if !Task.isCancelled { slowTransfer = id }
+        }
+    }
+
+    @ViewBuilder private func fixNotice(_ reports: FeedbackReports, open: @escaping (UUID) -> Void) -> some View {
+        let current = reportedFix.flatMap { reports.report(forFix: $0) == nil ? nil : $0 }
+        if let note = current ?? reports.nextFix, let item = reports.report(forFix: note) {
+            let dismiss: @MainActor () -> Void = { if reportedFix == note { reportedFix = nil } }
+            NoticePill(symbol: "checkmark.bubble.fill", trigger: item.id, dismiss: dismiss) {
+                Text("You helped make Xenon better").fixedSize(horizontal: false, vertical: true)
+                BrowserControl(title: "View fix", symbol: "doc.text.magnifyingglass") {
+                    dismiss()
+                    open(item.id)
+                }
+                BrowserControl(dismissing: "Dismiss fix", action: dismiss)
+            }
+            .onAppear {
+                if reports.acknowledgeFix(note) != nil { reportedFix = note }
+            }
+            .noticeLifetime(nil, id: note)
         }
     }
 

@@ -268,6 +268,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var isSceneBackgrounded: () -> Bool = { false }
     /// Whether this tab is currently shown in a pane of its window.
     var isDisplayedInWindow: () -> Bool = { true }
+    var canShowReports: () -> Bool = { false }
+    var focusedReportNote: String?
+    private var hasReportMarkers = false
     // Parked pages keep their live document like hidden tabs. Only recovery
     // may distinguish them from locked pages, and it must wait for display.
     enum PageAccess { case available, parked, locked }
@@ -442,6 +445,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Leave authorization results available to the page, but never keep a copy of the callback.
     /// The initial session save precedes WebKit's load, and URL observation can lag a redirect.
     var canKeepPage: Bool {
+        guard !hasReportMarkers else { return false }
         guard openerID != nil else { return true }
         return !isCallbackDocument && !PrivacySettings.hasAuthorizationResult(url)
             && !PrivacySettings.hasAuthorizationResult(loadedWebView?.url)
@@ -934,8 +938,43 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private static func bundledChangelogURL(for url: URL) -> URL? {
-        guard let directory = Bundle.main.url(forResource: "Changelog", withExtension: nil) else { return nil }
+        guard let directory = FeedbackConfiguration.changelog(preview: FeedbackConfiguration.shared.preview) else { return nil }
         return ReleaseNotes.bundledURL(for: url, in: directory)
+    }
+
+    /// Personalize only the main document of the installed, bundled release.
+    /// Recheck in the isolated world too: WebKit can navigate before execution.
+    func updateReportedNotes() {
+        guard !isPrivate, let view = loadedWebView, let raw = view.url,
+              raw.scheme == ReleaseNotes.bundledScheme,
+              Self.publicURL(raw) == ReleaseNotes.page(BrowserStore.version),
+              let reports = FeedbackConfiguration.shared.reports, let page = reports.installed else { return }
+        let notes = canShowReports() && !isSceneBackgrounded() ? reports.reportedNotes : []
+        guard hasReportMarkers || !notes.isEmpty else { return }
+        hasReportMarkers = true
+        clearPagePreview()
+        let focus = focusedReportNote ?? ""
+        if !notes.isEmpty { focusedReportNote = nil }
+        view.callAsyncJavaScript("""
+            if (location.href !== expected || window !== top) return;
+            const article = document.querySelector('article.cl-single');
+            if (article?.dataset.installed !== build) return;
+            const clear = () => article.querySelectorAll('.cl-reported').forEach(badge => badge.remove());
+            clear();
+            let target;
+            for (const row of article.querySelectorAll('.cl-list > li[id]')) {
+              if (!notes.includes(row.id)) continue;
+              const badge = document.createElement('span');
+              badge.className = 'cl-location cl-reported';
+              badge.textContent = 'You reported this';
+              row.prepend(badge);
+              if (row.id === focus) target = row;
+            }
+            if (target) target.scrollIntoView({block: 'center', behavior: 'instant'});
+            window.addEventListener('pagehide', clear, {once: true});
+            """, arguments: ["expected": raw.absoluteString, "notes": Array(notes), "focus": focus,
+                             "build": "\(page.channel.rawValue):\(page.version):\(page.build)"],
+             in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     /// The host as the address pill shows it.
@@ -1914,6 +1953,10 @@ extension BrowserTab: WKNavigationDelegate {
         clearPagePreview()
         failedNavigation = nil
         url = webView.url.map(Self.publicURL)
+        hasReportMarkers = false
+        if webView.url?.scheme != ReleaseNotes.bundledScheme || url != ReleaseNotes.page(BrowserStore.version) {
+            focusedReportNote = nil
+        }
         // A callback can replace its address without replacing its title or contents.
         // Only a new document releases those restrictions.
         if openerID != nil {
@@ -1977,6 +2020,7 @@ extension BrowserTab: WKNavigationDelegate {
         if rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme { attemptedBundledRecovery = false }
         if self.url != url { self.url = url }
         if title != resolvedTitle { title = resolvedTitle }
+        if rawURL.scheme == ReleaseNotes.bundledScheme { updateReportedNotes() }
         onNavigation?(self, url, resolvedTitle, countsAsVisit)
         // Wait for the committed document's end scripts, including Readability.
         if committed, displayedPage == url, usesAutomaticReader { toggleReader(automatically: true) }
@@ -2595,9 +2639,11 @@ private final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler 
         requests[id] = Task {
             defer { requests[id] = nil }
             // The distributor lookup can stall. Never hold a local page waiting for it.
-            let isTestFlight = BrowserApplication.profile.isTestFlight
+            let feedback = FeedbackConfiguration.shared
+            let preview = feedback.preview
+            let isTestFlight = feedback.reports?.installed.map { $0.channel == .testflight } ?? BrowserApplication.profile.isTestFlight
             let resource = await Task.detached { () -> ReleaseNotes.BundledResource? in
-                guard let url, let directory = Bundle.main.url(forResource: "Changelog", withExtension: nil) else { return nil }
+                guard let url, let directory = FeedbackConfiguration.changelog(preview: preview) else { return nil }
                 return ReleaseNotes.bundledResource(for: url, in: directory, isTestFlight: isTestFlight)
             }.value
             guard !Task.isCancelled else { return }
@@ -2615,6 +2661,8 @@ private final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler 
                       "Content-Type": resource.mimeType,
                       "Content-Length": "\(resource.data.count)",
                       "Access-Control-Allow-Origin": "*",
+                      "Referrer-Policy": "no-referrer",
+                      "Content-Security-Policy": "script-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'",
                   ]
               )
         else {

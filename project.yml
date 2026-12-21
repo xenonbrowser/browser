@@ -38,6 +38,18 @@ packages:
 schemes:
   Xenon:
     build:
+      preActions:
+        - name: Bundle development release notes
+          settingsTarget: Xenon
+          script: |
+            set -eu
+            cd "$SRCROOT"
+            if [ "$APP_IDENTIFIER_SUFFIX" = .dev ]; then
+              git fetch --quiet --tags origin main
+              node scripts/release-notes.mjs --preview-bundle
+            elif [ "$PLATFORM_NAME" = iphonesimulator ] && [ "$CONFIGURATION" = Debug ]; then
+              node scripts/release-notes.mjs --preview-bundle --simulator
+            fi
       targets:
         Xenon: all
     run:

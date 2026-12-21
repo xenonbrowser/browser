@@ -114,7 +114,7 @@ test("before the Xenon Sync launch the site keeps its shipping disclosures and l
     assert.doesNotMatch(read(page), /href="\/sync|account\.xenonbrowser\.com|status\.xenonbrowser\.com|github\.com\/xenonbrowser\/sync/u, page);
   }
   const privacy = read("privacy.html");
-  assert.match(privacy, /<time datetime="2026-12-15">Updated 15 December 2026<\/time>/u);
+  assert.match(privacy, /<time datetime="2026-12-21">Updated 21 December 2026<\/time>/u);
   assert.match(privacy, /Xenon Browser has no account/u);
   assert.doesNotMatch(privacy, /id="sync"/u);
 });
@@ -132,10 +132,10 @@ test("the Xenon Sync launch adds /sync to the navigation and explains accounts, 
     assert.match(sync, new RegExp(`<a class="icon-link" href="${href}" aria-label="${label}" title="[^"]+">\\s*<svg`, "u"));
   }
 
-  // One inventory wording, and a newer policy date than the shipping one.
+  // Both variants include the latest feedback disclosures.
   const inventory = /A Xenon Account syncs ([^.]+)\./u;
   assert.equal(main(sync).match(inventory)?.[1], main(privacy).match(inventory)?.[1]);
-  assert.match(privacy, /<time datetime="2026-12-16">Updated 16 December 2026<\/time>/u);
+  assert.match(privacy, /<time datetime="2026-12-21">Updated 21 December 2026<\/time>/u);
   assert.doesNotMatch(privacy, /Xenon Browser has no account|Nothing leaves your device/u);
   for (const disclosure of [/keyed fingerprint/u, /passkey/u, /Encryption hides content, not activity/u, /Convex/u,
     /Resend/u, /PostHog, rounded down to tens/u, /expire after 7 days/u, /random IDs for 35 days/u, /delivery logs in the US for 30 days/u, /US for 12 months/u, /Feedback reports, optional diagnostics, App Store purchases and website tips are separate/u,
@@ -869,4 +869,7 @@ test("entry anchors survive channel regrouping in hosted and offline pages witho
   const beta = readPage("offline/testflight/2.0.0.html");
   assert.ok(beta.includes('<li id="' + b + '">Save tabs.'));
   assert.ok(!beta.includes(a));
+  assert.match(beta, /data-installed="testflight:2.0.0:2"/u);
+  assert.match(readPage("offline/2.0.0.html"), /data-installed="store:2.0.0:2"/u);
+  assert.doesNotMatch(readPage("changelog/2.0.0/index.html"), /data-installed=/u);
 });

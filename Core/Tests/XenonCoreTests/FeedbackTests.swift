@@ -1391,6 +1391,41 @@ extension FeedbackTests {
 
 extension FeedbackTests {
     @MainActor
+    func testInstalledFixRequiresOneEntryInTheVerifiedBuildAndChannel() async throws {
+        try await following([negotiate] + registration + [accepted]) { _, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Restore tabs" }
+            store.followChoice = .once
+            await store.send()
+            var item = try XCTUnwrap(store.reports?.items.first)
+            let anchor = "note-0123456789abcdef0123456789abcdef"
+            let event = try JSONDecoder().decode(FeedbackMilestone.self, from: Data("""
+                {"stage":"available","channels":[
+                  {"channel":"store","version":"2.0","build":"2","note":"\(anchor)"},
+                  {"channel":"testflight","version":"2.0","build":"3","note":"\(anchor)"}]}
+                """.utf8))
+            item.observe([event], at: .now)
+            func page(_ channel: String, _ build: String, copies: Int = 1) throws -> ReleaseNotes.Installed {
+                let item = #"<li id="\#(anchor)">Restore tabs.</li>"#
+                let html = #"<article class="wrap cl-single" data-installed="\#(channel):2.0:\#(build)">"# +
+                    String(repeating: item, count: copies) + "</article>"
+                let data = Data(html.utf8)
+                return try XCTUnwrap(ReleaseNotes.Installed.verified(data, version: "2.0", build: build,
+                                                                  channel: try XCTUnwrap(.init(rawValue: channel))))
+            }
+            XCTAssertNil(try page("testflight", "2").fix(for: item))
+            XCTAssertNil(try page("store", "3").fix(for: item))
+            XCTAssertNil(try page("store", "2", copies: 0).fix(for: item))
+            XCTAssertNil(try page("testflight", "3", copies: 2).fix(for: item))
+            XCTAssertEqual(try page("store", "2").fix(for: item), anchor)
+            let rebuilt = try page("testflight", "3")
+            XCTAssertEqual(rebuilt.fix(for: item), anchor)
+            item.observe([], at: .now)
+            XCTAssertNil(rebuilt.fix(for: item))
+        }
+    }
+
+    @MainActor
     func testReportAlertsOnlyUseNewMilestonesForThisChannel() async throws {
         try await following([negotiate] + registration + [accepted]) { _, _, launch in
             let store = await launch()
@@ -1417,6 +1452,11 @@ extension FeedbackTests {
             XCTAssertEqual(item.notice(in: defaults, channel: .store), .started)
             defaults.set(true, forKey: ReportNotice.ready.key)
             XCTAssertEqual(item.notice(in: defaults, channel: .store), .ready)
+            var corrected = item
+            corrected.observe([events[3], try JSONDecoder().decode(FeedbackMilestone.self, from: Data(
+                #"{"stage":"accepted","channels":[]}"#.utf8))], at: .now)
+            XCTAssertNil(corrected.notice(in: defaults, channel: .testflight),
+                           "A withdrawn build must not generate an available alert")
             var restored = try JSONDecoder().decode(FollowedReport.self, from: JSONEncoder().encode(item))
             restored.observe([], at: .now)
             restored.observe(events, at: .now)
@@ -1520,3 +1560,83 @@ extension FeedbackTests {
         XCTAssertTrue(defaults.bool(forKey: NoticeKind.systemDownload.key))
     }
 }
+
+#if !SWIFT_PACKAGE && DEBUG && targetEnvironment(simulator)
+@testable import Xenon
+
+extension FeedbackTests {
+    @MainActor
+    func testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart() async throws {
+        let publisher = FeedbackPreview()
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://feedback.invalid", appId: "xenon"))
+        let transport: FeedbackClient.Transport = { try await publisher.respond($0) }
+        let version = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        let build = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+        let bundle = try XCTUnwrap(FeedbackConfiguration.changelog(preview: true))
+        let page = try XCTUnwrap(ReleaseNotes.Installed.read(in: bundle, version: version, build: build, channel: .testflight))
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for messages in [["Sample fix", "Sample fix again"], ["Sample fix too"], ["Different report"], ["Sample fix 2", "Sample fix"]] {
+            let name = UUID().uuidString
+            let folder = root.appending(path: name)
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let receipts = TestReceipts()
+            func archive() -> FeedbackReports {
+                FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
+                                publishers: ["preview": publisher.pin], directory: folder.appending(path: "Reports"),
+                                receipts: receipts, loadNotes: { page })
+            }
+            let reports = archive()
+            await reports.load()
+            let composer = XenonFeedbackStore(endpoint: endpoint, transport: transport, device: publisher,
+                                             defaults: defaults, directory: folder, reports: reports)
+            for message in messages {
+                composer.edit { $0.notes = message }
+                composer.followChoice = .once
+                await composer.send()
+            }
+            XCTAssertEqual(reports.items.count, messages.count)
+            _ = await reports.backgroundRefresh(protectedData: true, silent: true, pushAllowed: false)
+            XCTAssertNil(reports.nextFix)
+            _ = await reports.backgroundRefresh(protectedData: true, silent: true, pushAllowed: true)
+            let offline = archive()
+            await offline.load()
+            if messages == ["Different report"] {
+                XCTAssertEqual(offline.items.first?.history.last?.stage, .inProgress)
+                XCTAssertNil(offline.nextFix)
+                continue
+            }
+            if messages.contains("Sample fix 2") {
+                XCTAssertEqual(offline.reportedNotes, ["note-0123456789abcdef0123456789abcdef",
+                                                       "note-fedcba9876543210fedcba9876543210"])
+                continue
+            }
+            let note = try XCTUnwrap(offline.nextFix)
+            XCTAssertEqual(offline.reportedNotes, [note])
+            XCTAssertEqual(note, "note-0123456789abcdef0123456789abcdef")
+            XCTAssertEqual(offline.items.compactMap { offline.fix(for: $0.id) }.count, messages.count)
+            XCTAssertNotNil(offline.report(forFix: note))
+            let save = try XCTUnwrap(offline.acknowledgeFix(note))
+            XCTAssertNil(offline.acknowledgeFix(note), "Another scene cannot offer the same fix during the save")
+            await save.value
+            let late = XenonFeedbackStore(endpoint: endpoint, transport: transport, device: publisher,
+                                          defaults: defaults, directory: folder, reports: offline)
+            late.edit { $0.notes = "Sample fix after the notice" }
+            late.followChoice = .once
+            await late.send()
+            await offline.refresh()
+            XCTAssertEqual(offline.items.count, messages.count + 1)
+            let reopened = archive()
+            await reopened.load()
+            XCTAssertNil(reopened.nextFix)
+            for item in reopened.items.dropFirst() {
+                _ = await reopened.forget(item)
+                XCTAssertNil(reopened.fix(for: item.id))
+            }
+            XCTAssertEqual(reopened.fix(for: try XCTUnwrap(reopened.items.first?.id)), note)
+            XCTAssertNil(reopened.nextFix, "A later receipt must keep the acknowledgement when earlier reports are forgotten")
+        }
+    }
+}
+#endif

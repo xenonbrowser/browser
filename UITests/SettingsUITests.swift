@@ -689,6 +689,7 @@ final class SettingsUITests: BrowserUITests {
         next.tap()
         XCTAssertTrue(app.staticTexts["Follow your feedback"].appears())
         XCTAssertTrue(app.staticTexts["My Reports"].appears())
+        XCTAssertTrue(app.staticTexts["View fix"].exists)
         captureHighlight("Follow your feedback")
     }
 
@@ -1415,10 +1416,10 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
     }
 
-    private func submitSampleReport() {
+    private func submitSampleReport(_ text: String = "A sample report") {
         let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
         message.tap()
-        message.typeText("A sample report")
+        message.typeText(text)
         let send = app.buttons["feedback.sendButton"]
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
         send.tap()
@@ -1473,6 +1474,51 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("My Reports history")
     }
 
+    private func openAvailableReportList() -> XCUIElement {
+        previewFeedback()
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        submitSampleReport("Sample fix")
+        let send = app.buttons["Send Report"].firstMatch
+        XCTAssertTrue(send.appears())
+        send.tap()
+        let reports = app.buttons["My Reports"].firstMatch
+        XCTAssertTrue(reports.appears())
+        reports.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fix available")).firstMatch
+        XCTAssertTrue(row.appears(), "Missing verified available milestone")
+        return row
+    }
+
+    func testInstalledFixNoticeOpensTheChangeWithoutAlerts() {
+        configure(["-xenon.appearance.theme": "Dark", "-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryXL",
+                   "-xenon.feedback.reportAlerts": "NO", "-xenon.feedback.backgroundPush": "NO"])
+        _ = openAvailableReportList()
+        app.navigationBars["My Reports"].buttons.firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["You helped make Xenon better"].appears())
+        captureHighlight("Installed fix notice")
+        app.buttons["View fix"].firstMatch.tap()
+        XCTAssertTrue(app.webViews.firstMatch.appears(), "The notice must open the bundled changelog in a tab")
+        XCTAssertTrue(app.webViews.staticTexts["You reported this"].firstMatch.appears())
+        captureHighlight("Release notes from notice")
+    }
+
+    func testFollowedFixOpensItsInstalledEntry() {
+        openAvailableReportList().tap()
+        XCTAssertTrue(app.staticTexts["Sample fix"].appears())
+        captureHighlight("Report with available fix")
+        let link = app.buttons["View fix"].firstMatch
+        guard link.exists else { return XCTFail("No View fix for the verified installed build") }
+        link.tap()
+        guard app.webViews.firstMatch.appears() else { return XCTFail("View fix must open the bundled changelog in a tab") }
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["You reported this"].firstMatch.appears())
+        XCTAssertEqual(page.staticTexts.matching(identifier: "You reported this").count, 1)
+        XCTAssertTrue(page.staticTexts["Tabs reopen in the right order."].firstMatch.isHittable)
+        XCTAssertTrue(page.links.matching(NSPredicate(format: "label CONTAINS %@", "All releases")).firstMatch.exists)
+        captureHighlight("Reported release entry")
+    }
+
     func testReportNotificationOpensDetailsFromMyReports() {
         previewFeedback()
         configure(["-xenon.feedback.notice.started": "NO"])
@@ -1514,6 +1560,17 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Report opened from notification")
         XCTAssertTrue(opened, "Tapping the local alert must open Report Details above the existing sheet")
         XCTAssertTrue(app.staticTexts["A sample report"].exists)
+    }
+
+    func testMyReportsWithNoOpenTabs() {
+        previewFeedback()
+        openSettingsFromEmptyOverview()
+        openSettingsPage("Feedback")
+        let reports = app.buttons["My Reports"].firstMatch
+        XCTAssertTrue(reports.appears())
+        reports.tap()
+        XCTAssertTrue(app.navigationBars["My Reports"].appears())
+        XCTAssertTrue(app.staticTexts["No Followed Reports"].exists, "The regular empty group must show report content")
     }
 
     func testReportNotificationChoicesStayIndependent() {

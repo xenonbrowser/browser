@@ -5,6 +5,23 @@ import Foundation
 import UserNotifications
 import XenonCore
 
+extension ReleaseNotes.Installed {
+    nonisolated static func read(in folder: URL, version: String, build: String,
+                                 channel: FeedbackMilestone.Release.Channel) -> Self? {
+        guard let url = ReleaseNotes.bundledURL(for: ReleaseNotes.page(version), in: folder),
+              let resource = ReleaseNotes.bundledResource(for: url, in: folder, isTestFlight: channel == .testflight)
+        else { return nil }
+        return verified(resource.data, version: version, build: build, channel: channel)
+    }
+}
+
+extension BrowserStore {
+    /// Settings also opens from an empty regular group, with no selected tab.
+    var canShowReports: Bool {
+        selectedTab?.isPrivate != true && splitTab?.isPrivate != true
+    }
+}
+
 @MainActor
 struct FeedbackConfiguration {
     static let shared = FeedbackConfiguration()
@@ -62,10 +79,32 @@ struct FeedbackConfiguration {
             reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
                                       publishers: pins, directory: directory.appending(path: "Reports"),
                                       enrollmentEnabled: enabled && !pins.isEmpty, receipts: receipts,
+                                      loadNotes: { [preview] in await Self.installedNotes(preview: preview) },
                                       presentAlert: Self.present, clearAlerts: Self.clearAlert)
         } else {
             reports = nil
         }
+    }
+
+    nonisolated static func changelog(preview: Bool) -> URL? {
+        guard let root = Bundle.main.url(forResource: "Changelog", withExtension: nil) else { return nil }
+        #if XENON_DEV
+        return root.appending(path: "Dev")
+        #elseif DEBUG && targetEnvironment(simulator)
+        if preview { return root.appending(path: "Preview") }
+        #endif
+        return root
+    }
+
+    private nonisolated static func installedNotes(preview: Bool) async -> ReleaseNotes.Installed? {
+        guard let channel = await BrowserApplication.releaseChannel() else { return nil }
+        return await Task.detached { () -> ReleaseNotes.Installed? in
+            let bundle = Bundle.main
+            guard let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                  let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+                  let folder = changelog(preview: preview) else { return nil }
+            return ReleaseNotes.Installed.read(in: folder, version: version, build: build, channel: channel)
+        }.value
     }
 
     static let refreshID = (Bundle.main.bundleIdentifier ?? "xenon") + ".reports"
@@ -159,7 +198,7 @@ import CryptoKit
 
 /// Disposable, in-process preview intake. Nothing submitted here goes to the network.
 /// Keep only synthetic envelopes until exit. The ordinary client still verifies every update.
-private actor FeedbackPreview: DeviceAttestation {
+actor FeedbackPreview: DeviceAttestation {
     nonisolated let isSupported = true
     private let publisher = P256.KeyAgreement.PrivateKey()
     nonisolated var pin: Data { publisher.publicKey.x963Representation }
@@ -185,7 +224,8 @@ private actor FeedbackPreview: DeviceAttestation {
             guard let data = request.httpBody, let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let id = fields["requestId"] as? String else { throw URLError(.badServerResponse) }
             if let follow = fields["follow"] as? [String: Any], let key = follow["publicKey"] as? String {
-                updates[id] = try envelope(key)
+                let message = fields["body"] as? String ?? ""
+                updates[id] = try envelope(key, message: message)
                 return try response(202, ["reportId": id, "follow": "accepted"])
             }
             return try response(202, ["reportId": id])
@@ -193,15 +233,24 @@ private actor FeedbackPreview: DeviceAttestation {
         }
     }
 
-    private func envelope(_ key: String) throws -> [String: Any] {
+    private func envelope(_ key: String, message: String) throws -> [String: Any] {
         let encoded = key.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         guard let bytes = Data(base64Encoded: encoded + "=") else { throw FeedbackRefusal.invalid }
         var sender = try HPKE.Sender(recipientKey: P256.KeyAgreement.PublicKey(x963Representation: bytes),
                                      ciphersuite: .P256_SHA256_AES_GCM_256,
                                      info: Data("feedback-update/v1\nxenon\npreview".utf8), authenticatedBy: publisher)
+        var events = ["accepted", "ticketCreated", "inProgress"].map { ["stage": $0, "channels": []] as [String: Any] }
+        if message.contains("Sample fix"), let folder = FeedbackConfiguration.changelog(preview: true),
+           let sample = try? String(contentsOf: folder.appending(path: "sample.txt"), encoding: .utf8),
+           let note = sample.split(separator: "\n").dropFirst(message.contains("Sample fix 2") ? 1 : 0).first {
+            let release = ["channel": "testflight", "note": String(note),
+                           "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+                           "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""]
+            events.append(["stage": "available", "channels": [release]])
+        }
         let snapshot = try JSONSerialization.data(withJSONObject: [
             "expiresAt": Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000),
-            "events": ["accepted", "ticketCreated", "inProgress"].map { ["stage": $0, "channels": []] as [String: Any] }
+            "events": events
         ])
         var message = try JSONSerialization.data(withJSONObject: ["revision": 1, "payload": snapshot.base64EncodedString()])
         message.append(Data(repeating: 32, count: 3056 - message.count))

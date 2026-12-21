@@ -61,6 +61,35 @@ private extension FeedbackMilestone {
     }
 }
 
+extension ReleaseNotes {
+    /// Index the actual bundled page off the main actor. A missing channel,
+    /// mismatched build or duplicate anchor cannot identify a reported fix.
+    public struct Installed: Sendable {
+        public let version: String
+        public let build: String
+        public let channel: FeedbackMilestone.Release.Channel
+        private let uniqueAnchors: Set<String>
+
+        public static func verified(_ data: Data, version: String, build: String,
+                                    channel: FeedbackMilestone.Release.Channel) -> Self? {
+            guard let html = String(data: data, encoding: .utf8),
+                  html.contains(#"<article class="wrap cl-single" data-installed="\#(channel.rawValue):\#(version):\#(build)">"#)
+            else { return nil }
+            let anchors = html.matches(of: /<li id="(note-[0-9a-f]{32})">/).map { String($0.1) }
+            let groups = Dictionary(grouping: anchors, by: { $0 })
+            return Self(version: version, build: build, channel: channel,
+                        uniqueAnchors: Set(groups.compactMap { $0.value.count == 1 ? $0.key : nil }))
+        }
+
+        public func fix(for item: FollowedReport) -> String? {
+            guard let release = item.available(on: channel),
+                  release.version == version, release.build == build,
+                  uniqueAnchors.contains(release.note) else { return nil }
+            return release.note
+        }
+    }
+}
+
 /// Protected local history, never the wire payload. Older rows have only a reference.
 public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
@@ -98,10 +127,16 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     fileprivate var seenNotices: Set<String>?
     fileprivate var pendingNotices: Set<String>?
 
+    fileprivate func available(on channel: FeedbackMilestone.Release.Channel) -> FeedbackMilestone.Release? {
+        guard let latest = history.last, latest.stage == .available else { return nil }
+        return latest.channels.first { $0.channel == channel }
+    }
+
     public func notice(in defaults: UserDefaults, channel: FeedbackMilestone.Release.Channel) -> ReportNotice? {
         guard defaults.bool(forKey: NoticeKind.reportAlertsKey), !isMuted, let pendingNotices else { return nil }
         for event in history.reversed() {
             guard let notice = event.notice, notice.enabled(in: defaults) else { continue }
+            if notice == .available, available(on: channel) == nil { continue }
             let key = notice == .available ? notice.rawValue + "." + channel.rawValue : notice.choice.rawValue
             if pendingNotices.contains(key), event.noticeKeys.contains(key) { return notice }
         }
@@ -199,6 +234,8 @@ private actor ReportArchive {
         var acknowledgement: Acknowledgement?
         var origin: URL?
         var items: [FollowedReport] = []
+        // A later receipt can match the same note after its first presentation.
+        var shownFixes: Set<String>?
         var revoking: Set<UUID> = []
         var always = false
         var preferenceRevision = 0
@@ -344,6 +381,8 @@ private actor ReportArchive {
         var state = try load()
         guard state.items.contains(where: { $0.id == id }) else { return state }
         state.items.removeAll { $0.id == id }
+        // Retain only decisions still supported by another local history.
+        state.shownFixes?.formIntersection(state.items.flatMap { $0.history.flatMap { $0.channels.map(\.note) } })
         state.revoking.insert(id)
         // Commit exclusion before any network operation. A crash here resumes cleanup.
         let saved = try save(state)
@@ -370,6 +409,13 @@ private actor ReportArchive {
         var state = try load()
         state.revoking.remove(id)
         _ = try save(state)
+    }
+
+    func acknowledgeFix(_ note: String, in page: ReleaseNotes.Installed) throws -> State? {
+        var state = try load()
+        guard state.items.contains(where: { page.fix(for: $0) == note }) else { return nil }
+        state.shownFixes = (state.shownFixes ?? []).union([note])
+        return try save(state)
     }
 
     // Commit the once-only handoff before the system can present anything.
@@ -444,6 +490,43 @@ private actor ReportArchive {
 @MainActor @Observable
 public final class FeedbackReports {
     private let archive: ReportArchive
+    private let loadNotes: @Sendable () async -> ReleaseNotes.Installed?
+    public private(set) var installed: ReleaseNotes.Installed?
+
+    public func fix(for id: UUID) -> String? {
+        guard canEnroll, !archiveUnavailable, let item = items.first(where: { $0.id == id }) else { return nil }
+        return installed?.fix(for: item)
+    }
+
+    public var reportedNotes: Set<String> {
+        guard canEnroll, !archiveUnavailable, let installed else { return [] }
+        return Set(items.compactMap { installed.fix(for: $0) })
+    }
+
+    public func report(forFix note: String) -> FollowedReport? {
+        guard canEnroll, !archiveUnavailable, let installed else { return nil }
+        return items.first { installed.fix(for: $0) == note }
+    }
+
+    private var acknowledging = Set<String>()
+
+    public var nextFix: String? {
+        guard canEnroll, !archiveUnavailable, let installed else { return nil }
+        let shown = acknowledging.union(state.shownFixes ?? [])
+        return items.lazy.compactMap { installed.fix(for: $0) }.first { !shown.contains($0) }
+    }
+
+    /// Called synchronously as the pill appears. Reserve it across scenes before
+    /// yielding, then finish the save even if the pane goes away during the write.
+    public func acknowledgeFix(_ note: String) -> Task<Void, Never>? {
+        guard let installed, nextFix == note else { return nil }
+        acknowledging.insert(note)
+        return Task {
+            defer { acknowledging.remove(note) }
+            if let snapshot = try? await archive.acknowledgeFix(note, in: installed) { apply(snapshot) }
+        }
+    }
+
     public typealias Presenter = @MainActor (FollowedReport, @MainActor () -> Bool) async -> Void
     private let presentAlert: Presenter
     private let clearAlerts: (String) -> Void
@@ -465,8 +548,10 @@ public final class FeedbackReports {
 
     public init(client: FeedbackClient, publishers: [String: Data], directory: URL,
                 enrollmentEnabled: Bool = true, receipts: (any FeedbackReceiptStore)? = nil,
+                loadNotes: @escaping @Sendable () async -> ReleaseNotes.Installed? = { nil },
                 presentAlert: @escaping Presenter = { _, _ in }, clearAlerts: @escaping (String) -> Void = { _ in }) {
         archive = ReportArchive(client: client, publishers: publishers, directory: directory, receipts: receipts ?? DeviceReceipts())
+        self.loadNotes = loadNotes
         self.enrollmentEnabled = enrollmentEnabled
         self.clearAlerts = clearAlerts
         self.presentAlert = presentAlert
@@ -480,7 +565,10 @@ public final class FeedbackReports {
     }
 
     public func load() async {
-        do { apply(try await archive.load()) } catch { archiveUnavailable = true }
+        do {
+            apply(try await archive.load())
+            if installed == nil, canEnroll, !items.isEmpty { installed = await loadNotes() }
+        } catch { archiveUnavailable = true }
     }
 
     public func setAlways(_ enabled: Bool) async {

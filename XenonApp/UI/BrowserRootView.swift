@@ -27,7 +27,7 @@ struct BrowserRootView: View {
     var settings = SettingsView.Presentation()
     private var refreshReports: Bool {
         feedbackStore.reports != nil && scenePhase == .active && browser.startPageReady &&
-            browser.selectedTab?.isPrivate != true && browser.splitTab?.isPrivate != true
+            browser.canShowReports
     }
     private var showsSettings: Bool { settings.isPresented }
     @State private var opensFeedbackAfterShields = false
@@ -138,8 +138,26 @@ struct BrowserRootView: View {
             pendingReport = nil
             guard let tab = browser.selectedTab, !browser.isLocked(tab),
                   reports.items.contains(where: { $0.id == id && !$0.isMuted }) else { return }
+            if reports.fix(for: id) != nil {
+                browser.requestedReportFix = id
+            } else {
+                revealPage()
+                sheet = .init(destination: .report, tab: tab, reportID: id)
+            }
+        }
+        .onChange(of: browser.requestedReportFix) { _, id in
+            guard let id else { return }
+            browser.requestedReportFix = nil
+            guard refreshReports, let reports = feedbackStore.reports, let note = reports.fix(for: id) else { return }
+            _ = reports.acknowledgeFix(note)
+            feedbackPresentation = nil
             revealPage()
-            sheet = .init(destination: .report, tab: tab, reportID: id)
+            browser.showReleaseNotes(focusing: note)
+        }
+        .onChange(of: refreshReports ? feedbackStore.reports?.reportedNotes : nil) { _, _ in
+            for tab in browser.tabs where tab.url == ReleaseNotes.page(BrowserStore.version) {
+                tab.updateReportedNotes()
+            }
         }
         .task(id: refreshReports) {
             if refreshReports { await feedbackStore.reports?.refresh() }
@@ -271,6 +289,17 @@ struct BrowserRootView: View {
             }
         }
         .browserPalette(palette)
+    }
+
+    private var openReportedFix: ((UUID) -> Void)? {
+        guard refreshReports, !browser.showsWalkthrough, !showsSettings, !showsTabOverview,
+              sheet == nil, feedbackPresentation == nil, pendingReport == nil,
+              browser.profile.highlights.isEmpty, let tab = browser.selectedTab else { return nil }
+        return { id in
+            guard refreshReports, browser.selectedTab === tab,
+                  feedbackStore.reports?.fix(for: id) != nil else { return }
+            browser.requestedReportFix = id
+        }
     }
 
     private var offersHighlights: Bool {
@@ -411,6 +440,7 @@ struct BrowserRootView: View {
             .environment(\.showSheet) { destination, tab in
                 sheet = .init(destination: destination, tab: tab)
             }
+            .environment(\.openReportedFix, openReportedFix)
             .environment(\.openDownload) { openedDownload = $0 }
             .opensDownload($openedDownload)
             .onChange(of: browser.tabs.map(\.id)) { _, ids in
@@ -738,6 +768,8 @@ extension EnvironmentValues {
     @Entry var tabOverviewPresented: Binding<Bool>?
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
     @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }
+    /// Available only in an uncovered regular window.
+    @Entry var openReportedFix: ((UUID) -> Void)?
     /// Opens a finished download from the window, for a notice that comes and goes with its pane.
     @Entry var openDownload: (URL) -> Void = { _ in }
     @Entry var browserWindow = BrowserWindow(size: ToolbarLayout.compact.sample(folds: false), folds: false)

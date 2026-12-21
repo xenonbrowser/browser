@@ -1698,7 +1698,7 @@ final class BrowserStore: ObservableObject {
     /// Opens what changed in the running version offline-first from the bundled changelog when present,
     /// settling the offer: in `tab` when taken up on that tab's start page, which in a split view need not be
     /// the tab in front. Kept separate from `open(_:)` so incoming system links always load directly from the site.
-    func showReleaseNotes(in tab: BrowserTab? = nil) {
+    func showReleaseNotes(in tab: BrowserTab? = nil, focusing note: String? = nil) {
         owesNotes = false
         let page = ReleaseNotes.page(Self.version)
         let target: BrowserTab
@@ -1721,10 +1721,12 @@ final class BrowserStore: ObservableObject {
             ?? ToolbarOptions.clearCameraOpenDefault
         DiagnosticLog.record("showReleaseNotes source=\(source) tab[\(target.shortID)] tabs=\(tabs.count) split=\(splitTabID != nil) shields=\(privacy.shieldLevel.rawValue) blockScripts=\(privacy.blockScripts) darkPages=\(darkChoice) clearCamera=\(clearCameraFolded)/\(clearCameraOpen) excepted=\(isExcepted("xenonbrowser.com")) siteSettings=\(site(for: page))")
         target.wantsAddressFocus = false
-        target.load(page, prefersBundled: true)
+        target.load(page, prefersBundled: true, routed: note != nil)
+        target.focusedReportNote = note
     }
 
     @Published var handoffTab: UUID?
+    @Published var requestedReportFix: UUID?
     @Published var pendingEntry: URL?
     private var deferredAddress: URL?
     weak var profiles: BrowserProfiles?
@@ -2642,6 +2644,7 @@ final class BrowserStore: ObservableObject {
         tab.siteIcons = siteIcons
         tab.waitingForToken = { [weak self] in self?.profile.loadToken != nil }
         tab.kagiToken = { [weak self] in self?.kagiToken }
+        tab.canShowReports = { [weak self] in self?.canShowReports == true }
         tab.isSceneBackgrounded = { [weak self] in self?.isBackgrounded == true }
         tab.isDisplayedInWindow = { [weak self, weak tab] in
             guard let self, !covered, !retired, let tab else { return false }
