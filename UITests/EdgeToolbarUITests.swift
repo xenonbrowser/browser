@@ -443,7 +443,14 @@ final class EdgeToolbarUITests: BrowserUITests {
         preview.waitForRest()
         XCTAssertGreaterThan(preview.frame.width, thumbnailWidth)
         XCTAssertTrue(showsGreen(), "The attachment must show the current green page, not a white tab preview")
-        app.buttons["Close preview"].firstMatch.tap()
+        let closePreview = app.buttons["Close preview"].firstMatch
+        XCTAssertTrue(closePreview.appears())
+        preview.tap()
+        XCTAssertTrue(closePreview.disappears(), "An image tap must clear the preview controls")
+        XCTAssertFalse(app.navigationBars["Screenshot"].exists, "The title bar must not cover the image")
+        preview.tap()
+        XCTAssertTrue(closePreview.appears())
+        closePreview.tap()
         let remove = app.buttons["Remove screenshot"].firstMatch
         remove.waitForRest()
         remove.tap()

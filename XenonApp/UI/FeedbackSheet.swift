@@ -767,30 +767,43 @@ private extension XenonTheme {
 /// Show the prepared bytes that will be sent. Private drafts never need a file for Quick Look.
 private struct FeedbackAttachmentPreview: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
     let store: XenonFeedbackStore
     let attachment: PreparedFeedbackImage
     @State private var image: UIImage?
     @State private var unavailable = false
+    @State private var showsClose = true
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let image {
-                    ZoomableAttachment(image: image)
-                } else if unavailable {
-                    ContentUnavailableView("Screenshot Unavailable", systemImage: "photo")
-                } else {
-                    ProgressView("Loading screenshot")
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .settingsPage("Screenshot")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    BrowserControl(dismissing: "Close preview") { dismiss() }
-                }
+        Group {
+            if let image {
+                ZoomableAttachment(image: image) { showsClose = false }
+                    .contentShape(Rectangle())
+                    .onTapGesture { showsClose.toggle() }
+                    .accessibilityAction(.escape) { dismiss() }
+            } else if unavailable {
+                ContentUnavailableView("Screenshot Unavailable", systemImage: "photo")
+            } else {
+                ProgressView("Loading screenshot")
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { theme.canvas.ignoresSafeArea() }
+        // Keep the viewport fixed when the controls change, including during a pinch.
+        .overlay(alignment: .topLeading) {
+            if showsClose {
+                BrowserControl(dismissing: "Close preview") { dismiss() }
+                    .foregroundStyle(theme.ink)
+                    .floatingBrowserControl(in: Circle(), collectsSnow: false)
+                    .padding(12)
+                    .transition(.opacity)
+            }
+        }
+        .animation(motion, value: showsClose)
+        .statusClusterInCorner()
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
         .task {
             let data = await store.imageData(for: attachment)
             let decoded = await Task.detached(priority: .userInitiated) {
@@ -806,10 +819,12 @@ private struct FeedbackAttachmentPreview: View {
 
 private struct ZoomableAttachment: UIViewRepresentable {
     let image: UIImage
+    let onZoom: () -> Void
 
     func makeUIView(context: Context) -> Canvas {
         let canvas = Canvas()
         canvas.delegate = canvas
+        canvas.onZoom = onZoom
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.picture.image = image
         canvas.picture.isAccessibilityElement = true
@@ -822,9 +837,14 @@ private struct ZoomableAttachment: UIViewRepresentable {
 
     final class Canvas: UIScrollView, UIScrollViewDelegate {
         let picture = UIImageView()
+        var onZoom: (() -> Void)?
         private var viewport = CGSize.zero
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+
+        func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            onZoom?()
+        }
 
         override func layoutSubviews() {
             super.layoutSubviews()
