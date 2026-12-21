@@ -42,6 +42,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         Self.profile.downloads.reconnect()
+        Task { await Self.profiles.refreshFocus() }
         // The same binary can move from TestFlight to the App Store. Resolve each launch without delaying it.
         Task {
             if await Self.detectTestFlight() { Self.profiles.markTestFlight() }
@@ -146,6 +147,8 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         sessionID = session.persistentIdentifier
         didDisconnect = false
         Self.activeScenes.add(self)
+        let newWindow = BrowserApplication.profile.supportsMultipleScenes &&
+            !BrowserApplication.profile.knowsScene(session.persistentIdentifier)
         let connected = BrowserApplication.profiles.connect(session.persistentIdentifier)
         if scene.activationState == .background || BrowserApplication.profiles.isLocked(session.persistentIdentifier) {
             connected.noteBackgrounding()
@@ -160,7 +163,12 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
 
         connected.haptics.connect(to: windowScene)
         browser = connected
-        if let item = options.shortcutItem { receive(BrowserEntry.link(item.type)) }
+        if let item = options.shortcutItem {
+            receive(BrowserEntry.link(item.type))
+        } else if newWindow, options.urlContexts.isEmpty, options.userActivities.isEmpty,
+                  BrowserApplication.deferredEntry == nil {
+            connected.requestProfile(for: BrowserEntry.link("new"))
+        }
         Self.disconnected.removeValue(forKey: session.persistentIdentifier)
     }
 
@@ -233,9 +241,9 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         }
     }
 
-    func select(_ id: UUID?, opening url: URL? = nil) async {
+    func select(_ id: UUID?, opening url: URL? = nil, suggested: Bool = false) async {
         guard let sessionID, let before = browser,
-              let next = await BrowserApplication.profiles.select(id, in: sessionID),
+              let next = await BrowserApplication.profiles.select(id, in: sessionID, suggested: suggested),
               self.sessionID == sessionID, browser === before else { return }
         next.haptics.connect(to: windowScene)
         next.haptics.play(.tap)
@@ -252,11 +260,13 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     }
 
     /// Library IDs and app-group receipts belong to the installation profile.
-    /// Ordinary links and new-tab shortcuts belong to the receiving window.
+    /// Ask the receiving window before crossing profiles with a regular link.
     func receive(_ url: URL, target: BrowserProfiles.Identity? = nil) {
         guard let browser, let sessionID,
               let destination = target ?? BrowserApplication.profiles.destination(for: url, in: sessionID) else { return }
-        if browser.profile.id != destination.id {
+        if BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search") {
+            if !browser.requestProfile(for: url, explicit: target) { browser.pendingEntry = url }
+        } else if browser.profile.id != destination.id {
             Task { await select(destination.id, opening: url) }
         } else {
             browser.pendingEntry = url
@@ -324,7 +334,7 @@ private struct BrowserSceneRoot: View {
                browser.profile.ownsSystemActivity, !profiles.isLocked(session), !browser.alwaysOpenPrivateTabs,
                let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
                 browser.handoffTab = existing.id
-            } else { scene.receive(url, target: profiles.identity(nil)) }
+            } else { scene.receive(url) }
         }
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,

@@ -117,7 +117,7 @@ class BrowserUITests: XCTestCase {
     private var running: XCUIApplication?
     private var arguments = [
         // NSArgumentDomain reads <5b5d> and <7b7d> as Data containing an empty JSON array and object.
-        "-browser.profiles.v1": "<7b7d>",
+        "-browser.profiles.v1": "<7b7d>", "-browser.websiteProfiles.v1": "<7b7d>", "-browser.focusProfile.v1": "",
         "-browser.session.v1": "<5b5d>", "-browser.history.v1": "<5b5d>",
         "-browser.bookmarks.v1": "<5b5d>", "-browser.readingList.v1": "<5b5d>",
         "-browser.unrecordedSites.v1": "<5b5d>", "-xenon.unrecordedSites.lock": "NO",
@@ -170,6 +170,16 @@ class BrowserUITests: XCTestCase {
         XCTAssertNil(running, "Configure the scenario before opening the app", file: file, line: line)
         for key in keys { arguments.removeValue(forKey: key) }
         arguments.merge(overrides) { _, value in value }
+    }
+
+    func launchWithWorkProfile() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": ""])
+        let id = UUID().uuidString
+        seedLibrary("-browser.profiles.v1", Data("""
+            {"ids":["\(id)"],"assignments":{},"removing":[],
+             "identities":[{"id":"\(id)","name":"Work","symbol":"briefcase","locked":false}]}
+            """.utf8))
     }
 
     func seedLibrary(_ key: String, _ data: Data) {

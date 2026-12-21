@@ -333,6 +333,8 @@ final class BrowserStore: ObservableObject {
             supportsMultipleScenes ? sceneID : "single"
         }
 
+        func knowsScene(_ sceneID: String) -> Bool { sceneIDs.contains(storageID(sceneID)) }
+
         func connect(_ sceneID: String) -> BrowserStore {
             let id = storageID(sceneID)
             if defaults.string(forKey: Keys.originalScene) == nil { defaults.set(id, forKey: Keys.originalScene) }
@@ -1036,6 +1038,9 @@ final class BrowserStore: ObservableObject {
 
     @discardableResult
     func newTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil) -> BrowserTab {
+        if select, !isPrivate, requestProfile(for: url ?? BrowserEntry.link("new")) {
+            return selectedTab ?? insertTab()
+        }
         let tab = insertTab(isPrivate: isPrivate, select: select, url: url)
         if select && !isLocked(tab) {
             tabOpenEvents += 1
@@ -1633,19 +1638,21 @@ final class BrowserStore: ObservableObject {
     func navigate(_ input: String, in tab: BrowserTab, savedLink: Bool = false) {
         let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: savedLink)
         guard let resolved = resolver.resolveDetailed(input) else { return }
+        guard !requestProfile(for: resolved.url, from: tab) else { return }
         var searchQuery: String?
         if case .search(let query, _) = resolved.kind {
             searchQuery = query
             rememberSearch(query, in: tab)
         }
-        tab.load(resolved.url, prefersBundled: true, addressInput: input, searchQuery: searchQuery)
+        tab.load(resolved.url, prefersBundled: true, addressInput: input, searchQuery: searchQuery, routed: true)
     }
 
     func search(_ input: String, in tab: BrowserTab) {
         let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, let url = preferences.searchEngine.searchURL(for: query) else { return }
+        guard !requestProfile(for: url, from: tab) else { return }
         rememberSearch(query, in: tab)
-        tab.load(url, addressInput: query, searchQuery: query)
+        tab.load(url, addressInput: query, searchQuery: query, routed: true)
     }
 
     private func rememberSearch(_ query: String, in tab: BrowserTab) {
@@ -1693,6 +1700,32 @@ final class BrowserStore: ObservableObject {
 
     @Published var handoffTab: UUID?
     @Published var pendingEntry: URL?
+    weak var profiles: BrowserProfiles?
+    var profileScene = ""
+    struct ProfilePrompt: Identifiable {
+        let id = UUID()
+        let target: BrowserProfiles.Identity
+        let url: URL
+        let explicit: Bool
+    }
+    @Published var profilePrompt: ProfilePrompt?
+
+    /// Decide before touching a tab, the history, or a WebKit request. An accepted
+    /// switch hands the destination a URL alone, never the source request.
+    @discardableResult
+    func requestProfile(for url: URL, from tab: BrowserTab? = nil,
+                        explicit: BrowserProfiles.Identity? = nil) -> Bool {
+        guard !retired, !covered, let profiles, profiles.hasAlternatives, !profiles.isLocked(profileScene),
+              tab?.isPrivate != true, !alwaysOpenPrivateTabs,
+              BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search")
+        else { return false }
+        if let tab, !tabs.contains(where: { $0 === tab }) { return false }
+        if profilePrompt != nil { profilePrompt = nil }
+        guard let target = explicit ?? profiles.destination(for: url, in: profileScene),
+              target.id != profile.id else { return false }
+        profilePrompt = ProfilePrompt(target: target, url: Kagi.withoutToken(url), explicit: explicit != nil)
+        return true
+    }
     @Published var libraryDestination: BrowserSheet?
 
     var alwaysOpenPrivateTabs: Bool {
@@ -1729,28 +1762,29 @@ final class BrowserStore: ObservableObject {
 
     /// Single chokepoint for external links, widgets, Shortcuts, action extensions, and saved library pages.
     @discardableResult
-    func openLink(_ url: URL, in tab: BrowserTab? = nil, prefersBundled: Bool = false) -> BrowserTab {
+    func openLink(_ url: URL, in tab: BrowserTab? = nil, prefersBundled: Bool = false, routed: Bool = false) -> BrowserTab {
+        if !routed, requestProfile(for: url, from: tab) { return tab ?? selectedTab ?? insertTab() }
         if alwaysOpenPrivateTabs {
             if let tab, tab.isPrivate, !isLocked(tab), tabs.contains(where: { $0 === tab }) {
                 tab.wantsAddressFocus = false
-                tab.load(url, prefersBundled: prefersBundled)
+                tab.load(url, prefersBundled: prefersBundled, routed: true)
                 return tab
             }
             if let selected = selectedTab, selected.url == nil, selected.isPrivate, !isLocked(selected) {
                 selected.wantsAddressFocus = false
-                selected.load(url, prefersBundled: prefersBundled)
+                selected.load(url, prefersBundled: prefersBundled, routed: true)
                 return selected
             }
             return insertTab(isPrivate: true, url: url, prefersBundled: prefersBundled, unlockIfLocked: true)
         }
         if let tab, tabs.contains(where: { $0 === tab }) {
             tab.wantsAddressFocus = false
-            tab.load(url, prefersBundled: prefersBundled)
+            tab.load(url, prefersBundled: prefersBundled, routed: true)
             return tab
         }
         if let selected = selectedTab, selected.url == nil, !selected.isPrivate {
             selected.wantsAddressFocus = false
-            selected.load(url, prefersBundled: prefersBundled)
+            selected.load(url, prefersBundled: prefersBundled, routed: true)
             return selected
         }
         return insertTab(url: url, prefersBundled: prefersBundled)
@@ -1766,7 +1800,7 @@ final class BrowserStore: ObservableObject {
             return
         }
         let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: true)
-        guard let resolved = resolver.resolveDetailed(input) else { return }
+        guard let resolved = resolver.resolveDetailed(input), !requestProfile(for: resolved.url, from: tab) else { return }
         let target: BrowserTab
         if alwaysOpenPrivateTabs {
             if let selected = selectedTab, selected.url == nil, selected.isPrivate, !isLocked(selected) {
@@ -1783,7 +1817,7 @@ final class BrowserStore: ObservableObject {
             searchQuery = query
             rememberSearch(query, in: target)
         }
-        target.load(resolved.url, prefersBundled: true, addressInput: input, searchQuery: searchQuery)
+        target.load(resolved.url, prefersBundled: true, addressInput: input, searchQuery: searchQuery, routed: true)
     }
 
     func handoffURL(for tab: BrowserTab) -> URL? {
@@ -1836,8 +1870,9 @@ final class BrowserStore: ObservableObject {
     }
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
-    func open(_ url: URL) {
+    func open(_ url: URL, routed: Bool = false) {
         guard !retired, !covered else { return }
+        if !routed, requestProfile(for: url) { return }
         if url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
            url.port == nil, url.query == nil, url.fragment == nil {
             leftAt = nil
@@ -1874,7 +1909,7 @@ final class BrowserStore: ObservableObject {
         }
         guard BrowserEntry.web(url) else { return }
         leftAt = nil
-        openLink(url)
+        openLink(url, routed: true)
     }
 
     func site(for url: URL?) -> SiteSettings {
@@ -2024,6 +2059,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func noteBackgrounding() {
+        profilePrompt = nil
         profile.resignedActive(self)
         isBackgrounded = true
         deferredHighlights = false
@@ -2495,6 +2531,10 @@ final class BrowserStore: ObservableObject {
 
     private func bind(_ tab: BrowserTab) {
         let isPrivate = tab.isPrivate
+        tab.requestProfile = { [weak self, weak tab] url in
+            guard let self, let tab else { return false }
+            return requestProfile(for: url, from: tab)
+        }
         tab.onBackgroundLink = { [weak self, weak tab] url in
             guard let self, !retired, !covered, let tab, tabs.contains(where: { $0 === tab }), !isLocked(tab) else { return }
             let child = makeTab(url: url, isPrivate: tab.isPrivate, group: tab.group)

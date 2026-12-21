@@ -1609,7 +1609,7 @@ struct ProfileMenu: View {
                     Button("Profile settings", systemImage: ToolbarButton.settings.symbol,
                            action: browser.haptics.toolbarAction(.settings, perform: menuSettings))
                 }
-                if let page, !browser.isLocked(page), let url = page.url { openMenu(url) }
+                if let page, !browser.isLocked(page), let url = page.continuationURL { openMenu(url) }
             } label: {
                 Label { Text(current.name) } icon: { ProfileIcon(item: current, size: 22) }
             }
@@ -1648,6 +1648,13 @@ struct ProfileMenu: View {
                 Divider()
             }) {
                 VStack(spacing: 4) {
+                    let next = profiles.preferred(for: nil, in: browser.profileScene)
+                    if next.id != current.id || profiles.focus != nil {
+                        LabeledContent("New Browsing", value: next.name)
+                            .font(.subheadline)
+                            .foregroundStyle(theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     ForEach(profiles.choices) { item in
                         ProfileRow(item: item, active: item.id == current.id) {
                             pending = { Task { await scene.select(item.id) } }

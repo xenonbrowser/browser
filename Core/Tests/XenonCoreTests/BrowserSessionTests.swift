@@ -301,6 +301,149 @@ final class BrowserSessionTests: XCTestCase {
         await restarted.remove(id)
     }
 
+    func testSavedWebsiteRoutesOverrideFocusAfterColdLaunch() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let initial = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        let work = initial.create(name: "Work")
+        let study = initial.create(name: "Study")
+        fixture.defaults.set(study.uuidString, forKey: "browser.focusProfile.v1")
+        fixture.defaults.set(try JSONSerialization.data(withJSONObject: [
+            "example.org": ["profile": work.uuidString, "subdomains": true],
+            "docs.example.org": ["profile": "original", "subdomains": false]
+        ]), forKey: "browser.websiteProfiles.v1")
+
+        let profiles = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        func recipient(_ host: String) throws -> UUID? {
+            let url = try XCTUnwrap(URL(string: "https://" + host + "/path"))
+            return try XCTUnwrap(profiles.destination(for: url, in: "single")).id
+        }
+        XCTAssertEqual(try recipient("EXAMPLE.ORG"), work)
+        XCTAssertEqual(try recipient("a.example.org"), work)
+        XCTAssertNil(try recipient("docs.example.org"))
+        XCTAssertEqual(try recipient("sub.docs.example.org"), work)
+        XCTAssertEqual(try recipient("fakeexample.org"), study)
+        XCTAssertEqual(try recipient("example.org.invalid"), study)
+        await profiles.remove(work)
+        XCTAssertEqual(try recipient("example.org"), study)
+        await profiles.remove(study)
+        XCTAssertNil(try recipient("example.org"))
+    }
+
+    func testFocusChangesOnlyNewBrowsingAndRestoresEachWindowDefault() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let home = fixture.launch(sceneID: "one")
+        let profiles = BrowserProfiles(original: home.profile, support: fixture.directory)
+        let first = profiles.connect("one")
+        let work = profiles.create(name: "Work")
+        let locked = profiles.create(name: "Locked", locked: true)
+        let other = try XCTUnwrap(profiles.assign(work, to: "two"))
+        await first.finishRestoration()
+        await other.finishRestoration()
+        let tab = try XCTUnwrap(first.selectedTab)
+        let url = URL(string: "https://example.org/")!
+        profiles.setFocus(work.uuidString)
+        first.navigate(url.absoluteString, in: tab)
+        XCTAssertEqual(first.profilePrompt?.target.id, work)
+        XCTAssertNil(tab.url)
+        first.profilePrompt = nil
+        XCTAssertTrue(first.selectedTab === tab)
+        XCTAssertTrue(profiles.connect("two") === other)
+        let switched = await profiles.select(work, in: "one", suggested: true)
+        let active = try XCTUnwrap(switched)
+        profiles.setFocus(locked.uuidString)
+        XCTAssertEqual(profiles.destination(for: BrowserEntry.link("new"), in: "one")?.id, locked)
+        let denied = await profiles.select(locked, in: "one", suggested: true)
+        XCTAssertNil(denied)
+        XCTAssertTrue(profiles.connect("one") === active)
+        profiles.setFocus(nil)
+        XCTAssertNil(profiles.preferred(for: nil, in: "one").id)
+        XCTAssertEqual(profiles.preferred(for: nil, in: "two").id, work)
+        XCTAssertTrue(profiles.connect("one") === active)
+        profiles.setFocus(UUID().uuidString)
+        XCTAssertNil(profiles.focus)
+        await profiles.remove(locked)
+        await profiles.remove(work)
+    }
+
+    func testWebsiteAssignmentSurvivesRestartButNeverReroutesPrivateOrExplicitLoads() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let profiles = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        let work = profiles.create(name: "Work", locked: true)
+        let url = URL(string: "https://example.org/")!
+        profiles.setWebsite("example.org", profile: work.uuidString)
+        let restored = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        let window = restored.connect("single")
+        await window.finishRestoration()
+        window.open(url)
+        XCTAssertEqual(window.profilePrompt?.target.id, work)
+        XCTAssertEqual(window.profilePrompt?.target.locked, true)
+        window.profilePrompt = nil
+        let tab = window.newTab(isPrivate: true)
+        window.navigate(url.absoluteString, in: tab)
+        XCTAssertEqual(tab.url, url)
+        XCTAssertNil(window.profilePrompt)
+        window.open(url, routed: true)
+        XCTAssertEqual(window.selectedTab?.url, url)
+        XCTAssertEqual(window.selectedTab?.isPrivate, false)
+        XCTAssertNil(window.profilePrompt)
+        restored.setWebsite("example.org", profile: nil)
+        XCTAssertNil(restored.preferred(for: url.host, in: "single").id)
+        await restored.remove(work)
+    }
+
+    func testFocusLeavesFormAndRedirectInOriginAndHandsOffOnlyTheNewAddress() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            let html = path == "/" ? """
+                <form method="post" action="/submit"><input name="draft" value="unsent"></form>
+                <script>document.cookie='source=one; path=/'</script>
+                """ : "<title>Received</title>"
+            return ("text/html", Data(html.utf8))
+        }
+        let profiles = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        let work = profiles.create(name: "Work")
+        let source = profiles.connect("single")
+        await source.finishRestoration()
+        await source.prepareContentRules()
+        let tab = try XCTUnwrap(source.selectedTab)
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        profiles.setFocus(work.uuidString)
+        let link = try local.url("/next")
+        source.navigate(link.absoluteString, in: tab)
+        let offer = try XCTUnwrap(source.profilePrompt)
+        XCTAssertEqual(offer.target.id, work)
+        let draft = try await view.evaluateJavaScript("document.forms[0].draft.value") as? String
+        XCTAssertEqual(draft, "unsent")
+        XCTAssertEqual(local.count("/next"), 0)
+        source.profilePrompt = nil
+        try await completedNavigation(of: tab, action: {}, during: {
+            _ = try await view.evaluateJavaScript("document.forms[0].submit()")
+        })
+        XCTAssertEqual(local.submissions("/submit"), ["POST draft=unsent"])
+        try await completedNavigation(of: tab, action: {}, during: {
+            _ = try await view.evaluateJavaScript("location.replace('/redirect')")
+        })
+        XCTAssertEqual(tab.url, try local.url("/redirect"))
+        XCTAssertNil(source.profilePrompt)
+        source.navigate(link.absoluteString, in: tab)
+        let confirmed = try XCTUnwrap(source.profilePrompt)
+        let accepted = await profiles.select(confirmed.target.id, in: "single", suggested: true)
+        let target = try XCTUnwrap(accepted)
+        await target.finishRestoration()
+        await target.prepareContentRules()
+        let next = try XCTUnwrap(target.selectedTab)
+        await completedNavigation(of: next) { target.open(confirmed.url, routed: true); _ = next.displayWebView() }
+        XCTAssertEqual(local.submissions("/next"), ["GET "])
+        XCTAssertFalse(local.sentCookieOrReferrer("/next"))
+        await profiles.remove(work)
+    }
+
     func testOnlyOriginalProfileHandlesUnscopedSystemActivity() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

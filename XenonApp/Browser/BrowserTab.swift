@@ -158,6 +158,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private weak var panel: UIAlertController?
     private var answer: ((String?) -> Void)?
 
+    var requestProfile: ((URL) -> Bool)?
     var onBackgroundLink: ((URL) -> Void)?
     var onNavigation: ((BrowserTab, URL, String, Bool) -> Void)?
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
@@ -852,7 +853,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         view.accessibilityValue = (kept + [entry]).joined(separator: ";")
     }
 
-    func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil, searchQuery: String? = nil) {
+    func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil, searchQuery: String? = nil,
+              routed: Bool = false) {
+        if !routed, requestProfile?(url) == true { return }
         attemptedProcessRecovery = false
         attemptedBackgroundRecovery = false
         clearBackgroundSuspension()
@@ -2221,6 +2224,14 @@ extension BrowserTab: WKNavigationDelegate {
         }
         if navigationAction.navigationType == .formSubmitted || navigationAction.navigationType == .formResubmitted {
             loadedFromForm = true
+        }
+        // Only a fresh top-level GET tap may leave its store. WebKit retains
+        // redirects, form submissions (including GET), history and subframes.
+        if navigationAction.navigationType == .linkActivated, !navigationAction.shouldPerformDownload,
+           navigationAction.targetFrame?.isMainFrame != false, navigationAction.request.httpMethod == "GET",
+           navigationAction.request.httpBody == nil, navigationAction.request.httpBodyStream == nil,
+           BrowserEntry.web(url), requestProfile?(cleanLink(url)) == true {
+            return (.cancel, preferences)
         }
         if #available(iOS 18.4, *), navigationAction.navigationType == .linkActivated,
            !navigationAction.shouldPerformDownload, BrowserEntry.web(url),

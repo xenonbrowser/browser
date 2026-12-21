@@ -3,16 +3,6 @@ import UIKit
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
-    private func launchWithWorkProfile() {
-        XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": ""])
-        let id = UUID().uuidString
-        seedLibrary("-browser.profiles.v1", Data("""
-            {"ids":["\(id)"],"assignments":{},"removing":[],
-             "identities":[{"id":"\(id)","name":"Work","symbol":"briefcase","locked":false}]}
-            """.utf8))
-    }
-
     func testSideToolbarSwitchesProfileInPlace() {
         launchWithWorkProfile()
         let control = app.buttons["Switch Profile"].firstMatch

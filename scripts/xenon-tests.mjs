@@ -124,7 +124,12 @@ const quickProfiles = [journey("EdgeToolbar", "testSideToolbarSwitchesProfileInP
   journey("EdgeToolbar", "testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar"),
   journey("Settings", "testEditProfileSymbolAndShowItInTheAddressBar")];
 const returningProfile = journey("EdgeToolbar", "testReturningToLoadedProfileShowsTheDocumentEvenAfterReload");
-const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
+const profilePages = [journey("Settings", "testWebsiteProfileAsksBeforeLeavingThePage"),
+  session + "/testSavedWebsiteRoutesOverrideFocusAfterColdLaunch",
+  session + "/testFocusChangesOnlyNewBrowsingAndRestoresEachWindowDefault",
+  session + "/testWebsiteAssignmentSurvivesRestartButNeverReroutesPrivateOrExplicitLoads",
+  session + "/testFocusLeavesFormAndRedirectInOriginAndHandsOffOnlyTheNewAddress",
+  session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
 const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
@@ -353,7 +358,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
+  onPhone([journey("Settings", "testWebsiteProfileAsksBeforeLeavingThePage"), returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
     privacyHelp, closeHelp, blockedPopUps, pageAttachment, crashReview, siteZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;

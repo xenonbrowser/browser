@@ -272,6 +272,38 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(control.value as? String, original)
     }
 
+    func testWebsiteProfileAsksBeforeLeavingThePage() throws {
+        launchWithWorkProfile()
+        let page = try launchOntoReadingFixture()
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Website Settings")
+        let picker = app.buttons["Open in Profile"].firstMatch
+        XCTAssertTrue(app.switches["Content Blockers"].appears())
+        captureHighlight("Website settings")
+        guard picker.appears() else { return XCTFail("A regular website needs a profile assignment") }
+        picker.tap()
+        app.buttons["Work"].firstMatch.tap()
+        XCTAssertTrue(app.switches["Include Subdomains"].firstMatch.appears())
+        captureHighlight("Website assigned")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Website Settings"].disappears())
+        let address = app.textFields["Address"].firstMatch
+        address.tap()
+        waitForAddressKeyboard()
+        // Return must ask before any request, so openAddress's response wait cannot apply.
+        let next = try XCTUnwrap(origin).url("/next").absoluteString
+        address.typeText(next)
+        waitForAddress(address, toEqual: next)
+        address.typeText("\n")
+        let question = app.alerts["Switch Profile?"]
+        XCTAssertTrue(question.buttons["Open in Work"].appears())
+        captureHighlight("Confirm profile")
+        question.buttons["Cancel"].tap()
+        XCTAssertTrue(question.disappears())
+        XCTAssertTrue(page.staticTexts["Long article"].appears())
+        XCTAssertEqual(app.buttons["Switch Profile"].firstMatch.value as? String, "Default")
+    }
+
     func testWebsiteSettingsExcludesTheCurrentSite() throws {
         XCUIDevice.shared.orientation = .portrait
         _ = try launchOntoReadingFixture()
