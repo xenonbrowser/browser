@@ -1532,6 +1532,10 @@
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				XENON_FEEDBACK_FOLLOWING = YES;
+				XENON_FEEDBACK_PUSH_ENTITLEMENT = production;
+				XENON_FEEDBACK_PUSH_ENVIRONMENT = production;
+				XENON_FEEDBACK_RELAY = "https://push.xenonbrowser.com";
 			};
 			name = Release;
 		};

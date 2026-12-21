@@ -129,6 +129,12 @@ targets:
           APP_ENTITLEMENTS_FILE: Config/Development.entitlements
         Release:
           APP_ENTITLEMENTS_FILE: Config/Xenon.entitlements
+          # Report following and fix alerts, for TestFlight and the App Store alike. The push
+          # values match Xenon.entitlements; Config/Dev.xcconfig turns all of them off.
+          XENON_FEEDBACK_FOLLOWING: YES
+          XENON_FEEDBACK_RELAY: https://push.xenonbrowser.com
+          XENON_FEEDBACK_PUSH_ENVIRONMENT: production
+          XENON_FEEDBACK_PUSH_ENTITLEMENT: production
   XenonTests:
     type: bundle.unit-test
     platform: iOS

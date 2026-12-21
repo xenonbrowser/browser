@@ -1863,6 +1863,25 @@ extension FeedbackTests {
 @testable import Xenon
 
 extension FeedbackTests {
+    func testReleaseConfigurationFollowsReportsOnlyWithAPublisherPin() throws {
+        let shipped = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "XenonFeedbackPublishers") as? [String: Data])
+        XCTAssertFalse(shipped.isEmpty)
+        for pin in shipped.values { XCTAssertNoThrow(try P256.KeyAgreement.PublicKey(x963Representation: pin)) }
+        // The values project.yml gives the Release configuration, for TestFlight and the App Store alike.
+        var info: [String: Any] = ["XenonFeedbackFollowing": "YES", "XenonFeedbackPublishers": shipped,
+                                   "XenonFeedbackRelay": "https://push.xenonbrowser.com",
+                                   "XenonFeedbackPushEnvironment": "production", "XenonFeedbackPushEntitlement": "production"]
+        let intake = FeedbackEndpoint.parse(origin: "https://feedback.invalid", appId: "xenon")
+        let release = FeedbackConfiguration.release({ info[$0] }, app: "dev.kil.xenon", intake: intake)
+        XCTAssertTrue(release.enabled)
+        XCTAssertNotNil(release.relay)
+        info["XenonFeedbackPublishers"] = [String: Data]()
+        let unpinned = FeedbackConfiguration.release({ info[$0] }, app: "dev.kil.xenon", intake: intake)
+        // syncPush registers only while enrollment is on, so this relay can only remove an earlier registration.
+        XCTAssertFalse(unpinned.enabled)
+        XCTAssertNotNil(unpinned.relay, "Keep the relay so turning following off still unregisters")
+    }
+
     @MainActor
     func testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart() async throws {
         let publisher = FeedbackPreview()
