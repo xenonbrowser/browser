@@ -249,7 +249,7 @@ struct BrowserRootView: View {
                 NavigationStack {
                     Group {
                         if let id = presentation.reportID, let reports = feedbackStore.reports {
-                            if refreshReports { MyReportsView(reports: reports, reportID: id) }
+                            if refreshReports { MyReportsView(reports: reports, reportID: id, showFix: true) }
                         } else {
                             DownloadsList().settingsPage("Downloads")
                         }
@@ -271,6 +271,17 @@ struct BrowserRootView: View {
             }
         }
         .browserPalette(palette)
+    }
+
+    private var openReportedFix: ((UUID) -> Void)? {
+        guard refreshReports, !browser.showsWalkthrough, !showsSettings, !showsTabOverview,
+              sheet == nil, feedbackPresentation == nil, pendingReport == nil,
+              browser.profile.highlights.isEmpty, let tab = browser.selectedTab else { return nil }
+        return { id in
+            guard refreshReports, browser.selectedTab === tab,
+                  feedbackStore.reports?.fix(for: id) != nil else { return }
+            sheet = .init(destination: .report, tab: tab, reportID: id)
+        }
     }
 
     private var offersHighlights: Bool {
@@ -411,6 +422,7 @@ struct BrowserRootView: View {
             .environment(\.showSheet) { destination, tab in
                 sheet = .init(destination: destination, tab: tab)
             }
+            .environment(\.openReportedFix, openReportedFix)
             .environment(\.openDownload) { openedDownload = $0 }
             .opensDownload($openedDownload)
             .onChange(of: browser.tabs.map(\.id)) { _, ids in
@@ -738,6 +750,8 @@ extension EnvironmentValues {
     @Entry var tabOverviewPresented: Binding<Bool>?
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
     @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }
+    /// Available only in an uncovered regular window.
+    @Entry var openReportedFix: ((UUID) -> Void)?
     /// Opens a finished download from the window, for a notice that comes and goes with its pane.
     @Entry var openDownload: (URL) -> Void = { _ in }
     @Entry var browserWindow = BrowserWindow(size: ToolbarLayout.compact.sample(folds: false), folds: false)

@@ -2069,7 +2069,7 @@ struct SystemAlertToggle: View {
             Toggle(ReportNotice.available.title, isOn: $available)
             Toggle("Background Push", isOn: $push)
                 .disabled(FeedbackConfiguration.shared.relay == nil || !enabled || restricted || status != .authorized)
-                .settingHelp("Background Push", "Share a push token with a separate service so iOS can check sooner. Updates may be delayed. My Reports works without push.")
+                .settingHelp("Background Push", "A separate service stores this device’s Apple push token to prompt checks, without report details. Turning this off requests removal. Registrations expire after 30 days without renewal. iOS may skip checks. My Reports works without push.")
                 .onChange(of: push) { Task { await FeedbackConfiguration.shared.syncPush() } }
             if FeedbackConfiguration.shared.relay == nil {
                 Text("Background push is unavailable in this build.")

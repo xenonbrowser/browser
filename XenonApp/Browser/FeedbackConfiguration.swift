@@ -62,10 +62,27 @@ struct FeedbackConfiguration {
             reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
                                       publishers: pins, directory: directory.appending(path: "Reports"),
                                       enrollmentEnabled: enabled && !pins.isEmpty, receipts: receipts,
+                                      loadNotes: { [preview] in await Self.installedNotes(preview: preview) },
                                       presentAlert: Self.present, clearAlerts: Self.clearAlert)
         } else {
             reports = nil
         }
+    }
+
+    private nonisolated static func installedNotes(preview: Bool) async -> ReleaseNotes.Installed? {
+        guard let channel = await BrowserApplication.releaseChannel() else { return nil }
+        return await Task.detached { () -> ReleaseNotes.Installed? in
+            let bundle = Bundle.main
+            guard let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                  let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return nil }
+            #if (XENON_DEV && XENON_PREVIEW_REPORTS) || (DEBUG && targetEnvironment(simulator))
+            if preview { return FeedbackPreview.notes(version: version, build: build, channel: channel) }
+            #endif
+            guard var folder = bundle.url(forResource: "Changelog", withExtension: nil) else { return nil }
+            if channel == .testflight { folder.append(path: "testflight") }
+            guard let bytes = try? Data(contentsOf: folder.appending(path: "installed.json")) else { return nil }
+            return ReleaseNotes.Installed.verified(bytes, version: version, build: build, channel: channel)
+        }.value
     }
 
     static let refreshID = (Bundle.main.bundleIdentifier ?? "xenon") + ".reports"
@@ -159,7 +176,7 @@ import CryptoKit
 
 /// Disposable, in-process preview intake. Nothing submitted here goes to the network.
 /// Keep only synthetic envelopes until exit. The ordinary client still verifies every update.
-private actor FeedbackPreview: DeviceAttestation {
+actor FeedbackPreview: DeviceAttestation {
     nonisolated let isSupported = true
     private let publisher = P256.KeyAgreement.PrivateKey()
     nonisolated var pin: Data { publisher.publicKey.x963Representation }
@@ -185,7 +202,7 @@ private actor FeedbackPreview: DeviceAttestation {
             guard let data = request.httpBody, let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let id = fields["requestId"] as? String else { throw URLError(.badServerResponse) }
             if let follow = fields["follow"] as? [String: Any], let key = follow["publicKey"] as? String {
-                updates[id] = try envelope(key)
+                updates[id] = try envelope(key, fixed: (fields["body"] as? String)?.contains("Sample fix") == true)
                 return try response(202, ["reportId": id, "follow": "accepted"])
             }
             return try response(202, ["reportId": id])
@@ -193,15 +210,32 @@ private actor FeedbackPreview: DeviceAttestation {
         }
     }
 
-    private func envelope(_ key: String) throws -> [String: Any] {
+    static func notes(version: String, build: String,
+                      channel: FeedbackMilestone.Release.Channel) -> ReleaseNotes.Installed? {
+        let data = Data("""
+            {"version":"\(version)","build":"\(build)","channel":"testflight","entries":[
+            {"text":"Find a saved bookmark faster."},
+            {"anchor":"note-0123456789abcdef0123456789abcdef","text":"Tabs reopen in the right order."}]}
+            """.utf8)
+        return ReleaseNotes.Installed.verified(data, version: version, build: build, channel: channel)
+    }
+
+    private func envelope(_ key: String, fixed: Bool) throws -> [String: Any] {
         let encoded = key.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         guard let bytes = Data(base64Encoded: encoded + "=") else { throw FeedbackRefusal.invalid }
         var sender = try HPKE.Sender(recipientKey: P256.KeyAgreement.PublicKey(x963Representation: bytes),
                                      ciphersuite: .P256_SHA256_AES_GCM_256,
                                      info: Data("feedback-update/v1\nxenon\npreview".utf8), authenticatedBy: publisher)
+        var events = ["accepted", "ticketCreated", "inProgress"].map { ["stage": $0, "channels": []] as [String: Any] }
+        if fixed {
+            let release = ["channel": "testflight", "note": "note-0123456789abcdef0123456789abcdef",
+                           "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+                           "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""]
+            events.append(["stage": "available", "channels": [release]])
+        }
         let snapshot = try JSONSerialization.data(withJSONObject: [
             "expiresAt": Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000),
-            "events": ["accepted", "ticketCreated", "inProgress"].map { ["stage": $0, "channels": []] as [String: Any] }
+            "events": events
         ])
         var message = try JSONSerialization.data(withJSONObject: ["revision": 1, "payload": snapshot.base64EncodedString()])
         message.append(Data(repeating: 32, count: 3056 - message.count))

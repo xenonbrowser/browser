@@ -61,6 +61,41 @@ private extension FeedbackMilestone {
     }
 }
 
+extension ReleaseNotes {
+    /// Plain text from the installed changelog, never a web response. The beta
+    /// delta and cumulative Store page can differ even for the very same binary.
+    public struct Installed: Decodable, Sendable {
+        public struct Entry: Decodable, Sendable {
+            public let anchor: String?
+            public let text: String
+        }
+
+        public let version: String
+        public let build: String
+        public let channel: FeedbackMilestone.Release.Channel
+        public let entries: [Entry]
+        private var uniqueAnchors = Set<String>()
+        private enum CodingKeys: CodingKey { case version, build, channel, entries }
+
+        public static func verified(_ data: Data, version: String, build: String,
+                                    channel: FeedbackMilestone.Release.Channel) -> Self? {
+            guard var page = try? JSONDecoder().decode(Self.self, from: data),
+                  page.version == version, page.build == build, page.channel == channel else { return nil }
+            // Build the lookup off the UI actor with the rest of the bundle read.
+            let groups = Dictionary(grouping: page.entries.compactMap(\.anchor), by: { $0 })
+            page.uniqueAnchors = Set(groups.compactMap { $0.value.count == 1 ? $0.key : nil })
+            return page
+        }
+
+        public func fix(for item: FollowedReport) -> String? {
+            guard let release = item.available(on: channel),
+                  release.version == version, release.build == build,
+                  uniqueAnchors.contains(release.note) else { return nil }
+            return release.note
+        }
+    }
+}
+
 /// Protected local history, never the wire payload. Older rows have only a reference.
 public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
@@ -98,10 +133,18 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     fileprivate var seenNotices: Set<String>?
     fileprivate var pendingNotices: Set<String>?
 
+    fileprivate var shownFixes: Set<String>?
+
+    fileprivate func available(on channel: FeedbackMilestone.Release.Channel) -> FeedbackMilestone.Release? {
+        guard let latest = history.last, latest.stage == .available else { return nil }
+        return latest.channels.first { $0.channel == channel }
+    }
+
     public func notice(in defaults: UserDefaults, channel: FeedbackMilestone.Release.Channel) -> ReportNotice? {
         guard defaults.bool(forKey: NoticeKind.reportAlertsKey), !isMuted, let pendingNotices else { return nil }
         for event in history.reversed() {
             guard let notice = event.notice, notice.enabled(in: defaults) else { continue }
+            if notice == .available, available(on: channel) == nil { continue }
             let key = notice == .available ? notice.rawValue + "." + channel.rawValue : notice.choice.rawValue
             if pendingNotices.contains(key), event.noticeKeys.contains(key) { return notice }
         }
@@ -372,6 +415,19 @@ private actor ReportArchive {
         _ = try save(state)
     }
 
+    /// Consume once across windows and receipts, independently of system alerts.
+    /// Keep the record with the reports so Forget also erases this association.
+    func consumeFix(_ note: String, in page: ReleaseNotes.Installed) throws -> State? {
+        try Task.checkCancellation()
+        var state = try load()
+        let matches = state.items.indices.filter { page.fix(for: state.items[$0]) == note }
+        guard !matches.isEmpty, !state.items.contains(where: { $0.shownFixes?.contains(note) == true }) else { return nil }
+        for i in matches {
+            state.items[i].shownFixes = (state.items[i].shownFixes ?? []).union([note])
+        }
+        return try save(state)
+    }
+
     // Commit the once-only handoff before the system can present anything.
     func consumeNotice(_ item: FollowedReport) throws -> State? {
         try Task.checkCancellation()
@@ -444,6 +500,32 @@ private actor ReportArchive {
 @MainActor @Observable
 public final class FeedbackReports {
     private let archive: ReportArchive
+    private let loadNotes: @Sendable () async -> ReleaseNotes.Installed?
+    public private(set) var installed: ReleaseNotes.Installed?
+
+    public func fix(for id: UUID) -> String? {
+        guard canEnroll, !archiveUnavailable, let item = items.first(where: { $0.id == id }) else { return nil }
+        return installed?.fix(for: item)
+    }
+
+    public func report(forFix note: String) -> FollowedReport? {
+        guard canEnroll, !archiveUnavailable, let installed else { return nil }
+        return items.first { installed.fix(for: $0) == note }
+    }
+
+    public var nextFix: String? {
+        guard canEnroll, !archiveUnavailable, let installed else { return nil }
+        let shown = Set(items.flatMap { $0.shownFixes ?? [] })
+        return items.lazy.compactMap { installed.fix(for: $0) }.first { !shown.contains($0) }
+    }
+
+    public func takeFix(_ note: String) async -> Bool {
+        guard let installed, nextFix == note, !Task.isCancelled,
+              let snapshot = try? await archive.consumeFix(note, in: installed) else { return false }
+        apply(snapshot)
+        return true
+    }
+
     public typealias Presenter = @MainActor (FollowedReport, @MainActor () -> Bool) async -> Void
     private let presentAlert: Presenter
     private let clearAlerts: (String) -> Void
@@ -465,8 +547,10 @@ public final class FeedbackReports {
 
     public init(client: FeedbackClient, publishers: [String: Data], directory: URL,
                 enrollmentEnabled: Bool = true, receipts: (any FeedbackReceiptStore)? = nil,
+                loadNotes: @escaping @Sendable () async -> ReleaseNotes.Installed? = { nil },
                 presentAlert: @escaping Presenter = { _, _ in }, clearAlerts: @escaping (String) -> Void = { _ in }) {
         archive = ReportArchive(client: client, publishers: publishers, directory: directory, receipts: receipts ?? DeviceReceipts())
+        self.loadNotes = loadNotes
         self.enrollmentEnabled = enrollmentEnabled
         self.clearAlerts = clearAlerts
         self.presentAlert = presentAlert
@@ -480,7 +564,10 @@ public final class FeedbackReports {
     }
 
     public func load() async {
-        do { apply(try await archive.load()) } catch { archiveUnavailable = true }
+        do {
+            apply(try await archive.load())
+            if installed == nil, canEnroll, !items.isEmpty { installed = await loadNotes() }
+        } catch { archiveUnavailable = true }
     }
 
     public func setAlways(_ enabled: Bool) async {

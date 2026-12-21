@@ -1,12 +1,12 @@
     <section class="wrap hero plain">
       <h1>Privacy policy</h1>
 <!--prelaunch-->
-      <p class="lead">Xenon Browser has no account, no advertising, and no analytics. Nothing leaves your device to the developer unless you choose to send a feedback report.</p>
-      <time datetime="2026-12-15">Updated 15 December 2026</time>
+      <p class="lead">Xenon Browser has no account, no advertising, and no analytics. Sending feedback and checking for updates to a report are optional.</p>
+      <time datetime="2026-12-21">Updated 21 December 2026</time>
 <!--/prelaunch-->
 <!--launch-->
       <p class="lead">Xenon Browser needs no account and has no advertising or analytics. Xenon Sync is optional. It encrypts what you sync on your devices, and <a href="#sync">Xenon Sync and Xenon Accounts</a> lists what its service can still see.</p>
-      <time datetime="2026-12-16">Updated 16 December 2026</time>
+      <time datetime="2026-12-21">Updated 21 December 2026</time>
 <!--/launch-->
     </section>
 <!--main-->
@@ -58,6 +58,13 @@
         <p>In a regular tab, choose the site’s domain, the full address or neither. In a private tab, the displayed address is included by default without login details, query parameters or fragments. Turn off <strong>Include Page URL</strong> to leave it out.</p>
         <p>Xenon never takes a screenshot of a private tab. It removes location and camera details from images you attach. Anything visible in the image stays visible.</p>
         <p>Optional diagnostics include app and OS versions, device model, settings, page state and errors. You can preview this text before sending. Recent crash or hang summaries may be attached as separate files. Turning diagnostics off leaves out these details and files.</p>
+        <h3 id="following">Following a report</h3>
+        <p>When <strong>Follow Report</strong> is available, each report you follow gets an independent receipt. The service keeps a public key and a link to that report for up to 90 days. Your device keeps the private key, your message, any shared site name and the status history. They don’t sync. If you lose the device, there’s no account recovery.</p>
+        <p>Xenon downloads the same encrypted updates as other people and checks for matches on your device. Only your local copy of Release Notes can show “You reported this”. Network addresses, timing and traffic volume can still reveal activity.</p>
+        <p>In My Reports, <strong>Forget Report</strong> removes the local history and stops updates. Xenon retries the request to revoke the receipt if you’re offline. This doesn’t delete the report or attachments you sent. See Retention and deletion below.</p>
+        <h3>Optional notifications</h3>
+        <p>Your device can show alerts about progress without including your message or address. If you enable <strong>Background Push</strong>, a separate service stores an encrypted Apple push token for this device and sends a generic prompt to check for updates. It receives no reports or receipts. Apple sees the token and delivery timing. Turning this off requests removal. Unrenewed registrations expire after 30 days.</p>
+        <p>iOS can delay or skip background checks. Open My Reports to check without alerts or push.</p>
         <h3>Website reports</h3>
         <p>Sending the form gives permission for AI triage of that report. The form sends your title, category, message and any site address you enter. To prevent spam, it also sends a random browser ID saved in local storage when available. A coded version of that ID appears in the tracker and goes to the AI provider. Clearing site data removes the local copy.</p>
         <h3>Retention and deletion</h3>

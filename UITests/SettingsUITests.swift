@@ -1415,10 +1415,10 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
     }
 
-    private func submitSampleReport() {
+    private func submitSampleReport(_ text: String = "A sample report") {
         let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
         message.tap()
-        message.typeText("A sample report")
+        message.typeText(text)
         let send = app.buttons["feedback.sendButton"]
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
         send.tap()
@@ -1471,6 +1471,48 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.navigationBars["Report Details"].buttons["Forget Report"].exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "First seen")).firstMatch.appears())
         captureHighlight("My Reports history")
+    }
+
+    private func openAvailableReportList() -> XCUIElement {
+        previewFeedback()
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        submitSampleReport("Sample fix")
+        let send = app.buttons["Send Report"].firstMatch
+        XCTAssertTrue(send.appears())
+        send.tap()
+        let reports = app.buttons["My Reports"].firstMatch
+        XCTAssertTrue(reports.appears())
+        reports.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fix available")).firstMatch
+        XCTAssertTrue(row.appears(), "Missing verified available milestone")
+        return row
+    }
+
+    func testInstalledFixNoticeOpensTheChangeWithoutAlerts() {
+        configure(["-xenon.appearance.theme": "Dark", "-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryXL",
+                   "-xenon.feedback.reportAlerts": "NO", "-xenon.feedback.backgroundPush": "NO"])
+        _ = openAvailableReportList()
+        app.navigationBars["My Reports"].buttons.firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["You helped make Xenon better"].appears())
+        captureHighlight("Installed fix notice")
+        app.buttons["View fix"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Release Notes"].appears())
+        captureHighlight("Release notes from notice")
+    }
+
+    func testFollowedFixOpensItsInstalledEntry() {
+        openAvailableReportList().tap()
+        XCTAssertTrue(app.staticTexts["Sample fix"].appears())
+        captureHighlight("Report with available fix")
+        let link = app.buttons["View fix"].firstMatch
+        guard link.exists else { return XCTFail("No View fix for the verified installed build") }
+        link.tap()
+        let marked = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "You reported this"))
+        XCTAssertTrue(marked.firstMatch.appears())
+        XCTAssertEqual(marked.count, 1, marked.debugDescription)
+        XCTAssertTrue(marked.firstMatch.label.contains("Tabs reopen in the right order."))
+        captureHighlight("Reported release entry")
     }
 
     func testReportNotificationOpensDetailsFromMyReports() {

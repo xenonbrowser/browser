@@ -271,7 +271,7 @@ struct FeedbackComposerView: View {
                     settingToggle("Follow Report", isOn: Binding(
                         get: { proposal != .never },
                         set: { proposal = $0 ? .once : .never }
-                    ), "My Reports keeps your message, status and any shared site name on this device. No account or notifications needed.")
+                    ), "Each report gets a separate receipt for up to 90 days. My Reports keeps your message, shared site and updates here. Forget Report clears this copy, but not what you sent. No account recovery if you lose this device. Alerts are optional.")
                     if proposal != .never {
                         settingToggle("Always Follow", isOn: Binding(
                             get: { proposal == .always },
@@ -1086,6 +1086,14 @@ struct MyReportsView: View {
     @State private var savingMute: UUID?
     let reports: FeedbackReports
     var reportID: UUID? = nil
+    var showFix = false
+
+    private var marker: String? {
+        guard showFix, let reportID, browser.selectedTab?.isPrivate == false,
+              browser.splitTab?.isPrivate != true else { return nil }
+        return reports.fix(for: reportID)
+    }
+
 
     private var current: FollowedReport? {
         reports.items.first { $0.id == reportID }
@@ -1093,11 +1101,13 @@ struct MyReportsView: View {
 
     var body: some View {
         Form {
-            if phase == .active {
+            if phase == .active, browser.selectedTab?.isPrivate == false, browser.splitTab?.isPrivate != true {
                 if reports.unavailable {
                     Label("Can’t refresh reports. Showing the last saved status.", systemImage: "exclamationmark.triangle")
                 }
-                if let item = current {
+                if let marker, let page = reports.installed {
+                    releaseNotes(page, marker: marker)
+                } else if let item = current {
                     details(item)
                 } else if reportID == nil {
                     list
@@ -1106,14 +1116,14 @@ struct MyReportsView: View {
         }
         .privacySensitive()
         .animation(phase == .active ? motion : nil, value: reports.items)
-        .settingsPage(reportID == nil ? "My Reports" : "Report Details")
+        .settingsPage(marker != nil ? "Release Notes" : (reportID == nil ? "My Reports" : "Report Details"))
         .onChange(of: current?.id) { _, id in
             if reportID != nil && id == nil { dismiss() }
         }
         .task { if reportID == nil { await reports.refresh() } }
         .refreshable { await reports.refresh() }
         .toolbar {
-            if let current {
+            if marker == nil, let current {
                 ToolbarItem(placement: .topBarTrailing) {
                     BrowserControl(confirming: "Forget Report") { forgetting = current }
                         .foregroundStyle(.red)
@@ -1209,6 +1219,31 @@ struct MyReportsView: View {
             .statusBadge(tint: status?.stage == .available ? .green : theme.tint)
     }
 
+    // Render the selected entry first. Its label never enters a tab, WebKit,
+    // a shareable URL or the restoration state of a navigation stack.
+    @ViewBuilder private func releaseNotes(_ page: ReleaseNotes.Installed, marker: String) -> some View {
+        Section {
+            if let entry = page.entries.first(where: { $0.anchor == marker }) {
+                let heading = Text("\(Image(systemName: "checkmark.bubble.fill")) You reported this")
+                    .font(.headline).foregroundStyle(theme.tint)
+                Text("\(heading)\n\(Text(verbatim: entry.text))")
+                    .lineSpacing(5)
+                    .padding(.vertical, 4)
+                    .accessibilityLabel("You reported this. \(entry.text)")
+            }
+        } header: {
+            Text("\(page.channel == .testflight ? "TestFlight" : "App Store") \(page.version) (\(page.build))")
+        }
+        if page.entries.count > 1 {
+            Section("Other changes") {
+                ForEach(page.entries.indices, id: \.self) { index in
+                    let entry = page.entries[index]
+                    if entry.anchor != marker { Text(verbatim: entry.text) }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private func details(_ item: FollowedReport) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
@@ -1220,6 +1255,13 @@ struct MyReportsView: View {
                 Text("Reference \(item.reference)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
+            if reports.fix(for: item.id) != nil {
+                NavigationLink {
+                    MyReportsView(reports: reports, reportID: item.id, showFix: true)
+                } label: {
+                    Label("View fix", systemImage: "doc.text.magnifyingglass")
+                }
+            }
             settingToggle("Mute Notifications", isOn: Binding(
                 get: { item.isMuted },
                 set: { setMuted($0, for: item) }

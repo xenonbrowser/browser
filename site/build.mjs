@@ -910,6 +910,13 @@ export function buildAppBundle(output, options = {}) {
     write("index.html", renderChangelogIndex(bundled, { hasMore: releases.length > limit }));
     for (const [i, rel] of releases.slice(0, count).entries()) {
       write(`${rel.version}.html`, renderReleasePage(rel, i, releases));
+      // The app renders these same entries natively. No report data ever enters a web view.
+      if (rel.installedChannel && current.number) {
+        const entries = rel.sections.flatMap(section => section.items.map(({ anchor, text }) => ({ anchor, text })));
+        writeFileSync(join(directory, "installed.json"), JSON.stringify({
+          version: rel.version, build: current.number, channel: rel.installedChannel, entries,
+        }));
+      }
     }
   }
 
