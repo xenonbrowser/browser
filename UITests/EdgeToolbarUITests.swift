@@ -489,6 +489,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         thumbnail.tap()
         let edit = app.buttons["Markup"].firstMatch
         XCTAssertTrue(edit.appears(), "An editable attachment must offer markup")
+        edit.waitForRest()
+        XCTAssertGreaterThan(edit.frame.minY, windowFrame.midY, "Keep Markup below the Live Activity area")
         edit.tap()
         app.buttons["Draw Box"].firstMatch.tap()
         let image = app.images["Attached screenshot"].firstMatch
@@ -497,6 +499,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         start.press(forDuration: 0.1, thenDragTo: image.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.75)))
         let save = app.buttons["Save markup"].firstMatch
         XCTAssertTrue(save.isEnabled)
+        XCTAssertGreaterThan(save.frame.minY, windowFrame.midY, "Save must also clear the Live Activity area")
         save.tap()
         XCTAssertTrue(thumbnail.appears())
         XCTAssertTrue(app.staticTexts["Screenshots 1/3"].exists)

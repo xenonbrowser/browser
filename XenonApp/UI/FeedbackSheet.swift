@@ -276,7 +276,7 @@ struct FeedbackComposerView: View {
                         settingToggle("Always Follow", isOn: Binding(
                             get: { proposal == .always },
                             set: { proposal = $0 ? .always : .once }
-                        ), "Follow future reports on this device without asking. You can skip individual reports or change this in Settings.")
+                        ), "Follow future reports on this device without asking. You can turn off following for one report or change the default in Settings.")
                     }
                 } header: {
                     Text("Want to follow this report?")
@@ -352,10 +352,10 @@ struct FeedbackComposerView: View {
             if store.offersFollow, let reports = store.reports {
                 if reports.always {
                     Section {
-                        settingToggle("Skip This Report", isOn: Binding(
-                            get: { store.followChoice == .skip },
-                            set: { store.followChoice = $0 ? .skip : .always }
-                        ), "Send this report without following it. Always Follow stays on for future reports.")
+                        settingToggle("Follow This Report", isOn: Binding(
+                            get: { store.followChoice == .always },
+                            set: { store.followChoice = $0 ? .always : .skip }
+                        ), "Turn this off to send without following this report. Always Follow stays on for future reports.")
                         .disabled(!store.isEditable)
                     }
                 } else if !reports.loaded && reports.unavailable {
@@ -809,45 +809,34 @@ private struct FeedbackAttachmentPreview: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { theme.canvas.ignoresSafeArea() }
-        // Keep the viewport fixed when the controls change, including during a pinch.
-        .overlay(alignment: .top) {
+        // Live Activities can occupy either top corner in a tiled window.
+        // Overlay one bottom bar so hiding it never changes zoom or pan.
+        .overlay(alignment: .bottom) {
             if controlsVisible {
-                HStack {
+                HStack(spacing: 4) {
                     BrowserControl(dismissing: editing ? "Cancel markup" : "Close preview", action: leave)
-                        .floatingBrowserControl(in: Circle(), collectsSnow: false)
-                    Spacer()
                     if let image, store.isEditable {
+                        Divider().frame(height: 22)
                         if editing {
+                            BrowserControl(title: "Draw Freehand", symbol: "pencil.tip") { box = false }
+                                .foregroundStyle(box ? theme.ink : theme.tint)
+                                .accessibilityAddTraits(box ? [] : .isSelected)
+                            BrowserControl(title: "Draw Box", symbol: "rectangle") { box = true }
+                                .foregroundStyle(box ? theme.tint : theme.ink)
+                                .accessibilityAddTraits(box ? .isSelected : [])
+                            BrowserControl(title: "Undo mark", symbol: "arrow.uturn.backward") {
+                                if !marks.isEmpty { marks.removeLast() }
+                            }
+                            .disabled(marks.isEmpty)
+                            Divider().frame(height: 22)
                             BrowserControl(title: "Save markup", symbol: "checkmark", feedback: .actionOwned) { save(image) }
                                 .disabled(marks.isEmpty)
-                                .floatingBrowserControl(in: Circle(), collectsSnow: false)
                         } else {
                             BrowserControl(title: PageMenuItem.markup.title, symbol: PageMenuItem.markup.symbol) {
                                 editing = true
                             }
-                            .floatingBrowserControl(in: Circle(), collectsSnow: false)
                         }
                     }
-                }
-                .padding(12)
-                .disabled(saveTask != nil)
-                .transition(.opacity)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if editing && controlsVisible {
-                HStack(spacing: 4) {
-                    BrowserControl(title: "Draw Freehand", symbol: "pencil.tip") { box = false }
-                        .foregroundStyle(box ? theme.ink : theme.tint)
-                        .accessibilityAddTraits(box ? [] : .isSelected)
-                    BrowserControl(title: "Draw Box", symbol: "rectangle") { box = true }
-                        .foregroundStyle(box ? theme.tint : theme.ink)
-                        .accessibilityAddTraits(box ? .isSelected : [])
-                    Divider().frame(height: 22)
-                    BrowserControl(title: "Undo mark", symbol: "arrow.uturn.backward") {
-                        if !marks.isEmpty { marks.removeLast() }
-                    }
-                    .disabled(marks.isEmpty)
                 }
                 .padding(.horizontal, 6)
                 .floatingBrowserControl(collectsSnow: false)

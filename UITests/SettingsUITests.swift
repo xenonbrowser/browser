@@ -1500,9 +1500,11 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Feedback settings")
         try relaunch()
         openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
-        let skip = app.switches["Skip This Report"].firstMatch
-        revealSettingsControl(skip)
-        skip.setSwitch(on: true)
+        let follow = app.switches.matching(NSPredicate(format: "label CONTAINS[c] 'report'")).firstMatch
+        revealSettingsControl(follow)
+        XCTAssertEqual(follow.label, "Follow This Report")
+        XCTAssertEqual(follow.value as? String, "1", "Always Follow should start the report switch on")
+        follow.setSwitch(on: false)
         submitSampleReport()
         XCTAssertTrue(app.staticTexts["Feedback Sent"].appears(), "Always Follow should bypass the sheet even when skipping")
         XCTAssertFalse(app.buttons["My Reports"].exists)
