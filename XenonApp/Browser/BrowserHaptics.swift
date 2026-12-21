@@ -25,20 +25,24 @@ final class BrowserHaptics {
     }
 
     private let defaults: UserDefaults
+    private weak var scene: UIWindowScene?
+    /// Tests replace this. Connecting a scene keeps it.
     var output: (Impact) -> Void = { _ in }
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
-    }
-
-    func connect(to scene: UIWindowScene?) {
-        output = { [weak scene] impact in
-            guard let scene, scene.activationState == .foregroundActive, let window = scene.keyWindow else { return }
+        output = { [weak self] impact in
+            guard let scene = self?.scene, scene.activationState == .foregroundActive,
+                  let window = scene.keyWindow else { return }
             // UIKit applies system haptic settings and ignores unsupported hardware.
             let generator = UIImpactFeedbackGenerator(style: impact.style, view: window)
             generator.impactOccurred(intensity: impact.intensity)
             window.removeInteraction(generator)
         }
+    }
+
+    func connect(to scene: UIWindowScene?) {
+        self.scene = scene
     }
 
     func action(_ feedback: Feedback = .automatic, perform: @escaping () -> Void) -> () -> Void {

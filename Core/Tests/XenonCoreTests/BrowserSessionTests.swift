@@ -614,6 +614,58 @@ final class BrowserSessionTests: XCTestCase {
         await profiles.remove(id)
     }
 
+    func testOnlyAnExplicitProfileSwitchTaps() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var allow = true
+        let home = await fixture.browser(authenticateOwner: { _ in allow })
+        let profiles = BrowserProfiles(original: home.profile, support: fixture.directory)
+        let work = profiles.create(name: "Work")
+        let page = Bookmark(title: "Saved", url: URL(string: "https://saved.example/")!)
+        home.keepBookmark(page, imported: true)
+        // A window keeps one store per profile, so record both before any switch.
+        let other = try XCTUnwrap(profiles.assign(work, to: "single"))
+        await other.finishRestoration()
+        XCTAssertTrue(profiles.assign(nil, to: "single") === home)
+        var taps = 0
+        home.haptics.output = { _ in taps += 1 }
+        other.haptics.output = { _ in taps += 1 }
+        let scene = BrowserScene(profiles: profiles, sessionID: "single")
+
+        let downloads = BrowserEntry.link("downloads")
+        await scene.receive(downloads, target: profiles.identity(work))?.value
+        XCTAssertTrue(scene.browser === other)
+        XCTAssertEqual(other.pendingEntry, downloads)
+        let saved = BrowserEntry.link("bookmark/" + page.id.uuidString)
+        await scene.receive(saved)?.value
+        XCTAssertTrue(scene.browser === home)
+        XCTAssertEqual(home.pendingEntry, saved)
+        XCTAssertEqual(taps, 0, "A notification or saved item opened the other profile, not a tap")
+
+        var locked = profiles.identity(nil)
+        locked.locked = true
+        let enabled = await profiles.save(locked, replacing: profiles.identity(nil), in: "single")
+        XCTAssertTrue(enabled)
+        await scene.select(work)
+        XCTAssertTrue(scene.browser === other)
+        XCTAssertEqual(taps, 1, "An explicit switch confirms once")
+        allow = false
+        other.pendingEntry = nil
+        await scene.receive(saved)?.value
+        XCTAssertTrue(scene.browser === other)
+        XCTAssertNil(other.pendingEntry)
+        await scene.select(nil)
+        XCTAssertTrue(scene.browser === other)
+        XCTAssertEqual(taps, 1, "Rejected authentication changes nothing")
+
+        allow = true
+        fixture.defaults.set(BrowserHaptics.Strength.off.rawValue, forKey: BrowserHaptics.Strength.key)
+        await scene.select(nil)
+        XCTAssertTrue(scene.browser === home)
+        XCTAssertEqual(taps, 1, "Haptic Strength Off silences the switch")
+        await profiles.remove(work)
+    }
+
     func testDownloadInventoriesAndAppearanceStayWithTheirProfile() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
