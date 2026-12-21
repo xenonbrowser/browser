@@ -172,10 +172,15 @@ class BrowserUITests: XCTestCase {
         arguments.merge(overrides) { _, value in value }
     }
 
-    func launchWithWorkProfile() {
+    func launchWithWorkProfile(website: String? = nil) {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": ""])
         let id = UUID().uuidString
+        if let website {
+            seedLibrary("-browser.websiteProfiles.v1", Data("""
+                {"\(website)":{"profile":"\(id)","subdomains":false}}
+                """.utf8))
+        }
         seedLibrary("-browser.profiles.v1", Data("""
             {"ids":["\(id)"],"assignments":{},"removing":[],
              "identities":[{"id":"\(id)","name":"Work","symbol":"briefcase","locked":false}]}

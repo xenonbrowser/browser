@@ -87,7 +87,9 @@ struct WebsiteProfilePicker: View {
         Picker(selection: Binding {
             rule?.profile
         } set: { value in
-            profiles.setWebsite(host, profile: value, subdomains: rule?.subdomains ?? false)
+            withAnimation(motion) {
+                profiles.setWebsite(host, profile: value, subdomains: rule?.subdomains ?? false)
+            }
         }) {
             Text("Automatic (\(fallback.name))").tag(String?.none)
             ForEach(profiles.choices) { item in
@@ -95,17 +97,12 @@ struct WebsiteProfilePicker: View {
             }
         } label: { Label("Open in Profile", systemImage: "person.crop.circle") }
         .accessibilityIdentifier("Open in Profile")
-        .animation(motion, value: rule)
         if let rule {
             Toggle(isOn: Binding {
                 rule.subdomains
             } set: { enabled in
                 profiles.setWebsite(host, profile: rule.profile, subdomains: enabled)
             }) { Label("Include Subdomains", systemImage: "network") }
-            Button("Forget Website Profile", systemImage: "trash", role: .destructive) {
-                profiles.setWebsite(host, profile: nil)
-                browser.haptics.play(.tap)
-            }
         }
     }
 }

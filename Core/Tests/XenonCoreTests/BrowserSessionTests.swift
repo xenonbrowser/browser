@@ -330,6 +330,45 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertNil(try recipient("example.org"))
     }
 
+    func testLockedWindowRoutesIncomingAddressOnlyAfterUnlock() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let home = await fixture.browser(authenticateOwner: { _ in true })
+        let profiles = BrowserProfiles(original: home.profile, support: fixture.directory)
+        let current = profiles.create(name: "Home", locked: true)
+        let window = try XCTUnwrap(profiles.assign(current, to: "single"))
+        await window.finishRestoration()
+        window.coverProfile()
+        let url = URL(string: "https://assigned.example/")!
+        profiles.setWebsite("assigned.example", profile: "original")
+        XCTAssertTrue(window.requestProfile(for: url), "Hold the address instead of approving a load behind the lock")
+        XCTAssertNil(window.profilePrompt)
+        let unlocked = await profiles.select(current, in: "single")
+        XCTAssertTrue(unlocked === window)
+        window.uncoverProfile()
+        window.returnToForeground()
+        XCTAssertEqual(window.profilePrompt?.target.routingID, "original")
+        XCTAssertEqual(window.profilePrompt?.url, url)
+        XCTAssertNil(window.pendingEntry)
+        await profiles.remove(current)
+    }
+
+    func testFocusEndingDuringAuthenticationKeepsTheOriginalDefault() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var endFocus: (() -> Void)?
+        let home = await fixture.browser(authenticateOwner: { _ in endFocus?(); return true })
+        let profiles = BrowserProfiles(original: home.profile, support: fixture.directory)
+        let work = profiles.create(name: "Work", locked: true)
+        profiles.setFocus(work.uuidString)
+        endFocus = { [weak profiles] in profiles?.setFocus(nil) }
+        let accepted = await profiles.select(work, in: "single", suggested: true)
+        XCTAssertEqual(accepted?.profile.id, work)
+        XCTAssertNil(profiles.focus)
+        XCTAssertNil(profiles.preferred(for: nil, in: "single").id)
+        await profiles.remove(work)
+    }
+
     func testFocusChangesOnlyNewBrowsingAndRestoresEachWindowDefault() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

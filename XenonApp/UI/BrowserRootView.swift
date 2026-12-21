@@ -93,7 +93,7 @@ struct BrowserRootView: View {
                     await scene.select(prompt.target.id, opening: prompt.url, suggested: !prompt.explicit)
                 }
             }
-            Button("Open in This Profile") { browser.pendingEntry = prompt.url }
+            Button("Open in This Profile") { browser.openHere(prompt) }
             Button("Cancel", role: .cancel) {}
         } message: { prompt in
             Text("\(BrowserProfiles.host(prompt.url) ?? "New Tab") will open in \(prompt.target.name).")

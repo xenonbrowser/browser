@@ -642,6 +642,7 @@ final class BrowserStore: ObservableObject {
         undo = nil
         launchPictureRequest = UUID()
         pendingEntry = nil
+        deferredAddress = nil
         handoffTab = nil
         haptics.connect(to: nil)
     }
@@ -1700,6 +1701,7 @@ final class BrowserStore: ObservableObject {
 
     @Published var handoffTab: UUID?
     @Published var pendingEntry: URL?
+    private var deferredAddress: URL?
     weak var profiles: BrowserProfiles?
     var profileScene = ""
     struct ProfilePrompt: Identifiable {
@@ -1707,6 +1709,7 @@ final class BrowserStore: ObservableObject {
         let target: BrowserProfiles.Identity
         let url: URL
         let explicit: Bool
+        let sourceID: UUID?
     }
     @Published var profilePrompt: ProfilePrompt?
 
@@ -1714,18 +1717,35 @@ final class BrowserStore: ObservableObject {
     /// switch hands the destination a URL alone, never the source request.
     @discardableResult
     func requestProfile(for url: URL, from tab: BrowserTab? = nil,
-                        explicit: BrowserProfiles.Identity? = nil) -> Bool {
-        guard !retired, !covered, let profiles, profiles.hasAlternatives, !profiles.isLocked(profileScene),
+                        explicit: BrowserProfiles.Identity? = nil, newWindow: Bool = false) -> Bool {
+        guard !retired, let profiles, profiles.hasAlternatives,
               tab?.isPrivate != true, !alwaysOpenPrivateTabs,
               BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search")
         else { return false }
+        // A covered window has not consented to any route. A fresh external
+        // address waits for the lock. Late page callbacks cannot queue a switch.
+        if covered || isBackgrounded || profiles.isLocked(profileScene) {
+            if tab == nil { deferredAddress = url }
+            return true
+        }
         if let tab, !tabs.contains(where: { $0 === tab }) { return false }
         if profilePrompt != nil { profilePrompt = nil }
         guard let target = explicit ?? profiles.destination(for: url, in: profileScene),
               target.id != profile.id else { return false }
-        profilePrompt = ProfilePrompt(target: target, url: Kagi.withoutToken(url), explicit: explicit != nil)
+        profilePrompt = ProfilePrompt(target: target, url: Kagi.withoutToken(url), explicit: explicit != nil,
+                                      sourceID: newWindow ? nil : tab?.id)
         return true
     }
+    func openHere(_ prompt: ProfilePrompt) {
+        guard !covered, !retired, profiles?.isLocked(profileScene) == false else { return }
+        guard let id = prompt.sourceID else {
+            pendingEntry = prompt.url
+            return
+        }
+        guard let source = tabs.first(where: { $0.id == id }), !source.isPrivate, !isLocked(source) else { return }
+        source.load(prompt.url, routed: true)
+    }
+
     @Published var libraryDestination: BrowserSheet?
 
     var alwaysOpenPrivateTabs: Bool {
@@ -2073,6 +2093,10 @@ final class BrowserStore: ObservableObject {
         profile.becameActive(self)
         let wasBackgrounded = isBackgrounded
         isBackgrounded = false
+        if let url = deferredAddress {
+            deferredAddress = nil
+            if !requestProfile(for: url) { pendingEntry = url }
+        }
         if let leftAt {
             self.leftAt = nil
             let minutes = defaults.integer(forKey: BrowserRootView.startPageAfterKey)
@@ -2531,9 +2555,9 @@ final class BrowserStore: ObservableObject {
 
     private func bind(_ tab: BrowserTab) {
         let isPrivate = tab.isPrivate
-        tab.requestProfile = { [weak self, weak tab] url in
+        tab.requestProfile = { [weak self, weak tab] url, newWindow in
             guard let self, let tab else { return false }
-            return requestProfile(for: url, from: tab)
+            return requestProfile(for: url, from: tab, newWindow: newWindow)
         }
         tab.onBackgroundLink = { [weak self, weak tab] url in
             guard let self, !retired, !covered, let tab, tabs.contains(where: { $0 === tab }), !isLocked(tab) else { return }

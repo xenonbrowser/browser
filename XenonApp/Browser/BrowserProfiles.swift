@@ -245,13 +245,14 @@ final class BrowserProfiles: ObservableObject {
     func select(_ id: UUID?, in scene: String, suggested: Bool = false) async -> BrowserStore? {
         let key = slot(scene)
         requests[key] = nil
+        let previous = identity(catalog.assignments[key])
+        let temporary = suggested && focus != nil
         if identity(id).locked && (catalog.assignments[key] != id || isLocked(scene)) {
             guard await confirm(scene, "Open this profile") else { return nil }
         }
-        let previous = identity(catalog.assignments[key])
         guard let store = assign(id, to: scene) else { return nil }
         // A temporary Focus switch must not replace this window's usual default.
-        if suggested, focus != nil {
+        if temporary {
             if catalog.beforeFocus?[key] == nil {
                 var saved = catalog.beforeFocus ?? [:]
                 saved[key] = previous.routingID

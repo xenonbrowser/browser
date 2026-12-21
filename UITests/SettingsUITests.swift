@@ -272,6 +272,24 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(control.value as? String, original)
     }
 
+    func testOpeningAnAssignedLinkHerePreservesBackHistory() throws {
+        launchWithWorkProfile(website: "127.0.0.1")
+        let page = try launchOntoReadingFixture(path: "saved")
+        let link = page.links["Continue"]
+        XCTAssertTrue(link.appears())
+        link.tap()
+        let here = app.alerts["Switch Profile?"].buttons["Open in This Profile"]
+        XCTAssertTrue(here.appears())
+        awaitFixtureResponse(for: "/companion") { here.tap() }
+        XCTAssertTrue(page.staticTexts["Saved destination"].disappears())
+        let back = app.buttons["Back"].firstMatch
+        guard back.appears(), back.isEnabled else {
+            return XCTFail("Open in This Profile must keep the source tab’s Back history")
+        }
+        back.tap()
+        XCTAssertTrue(page.staticTexts["Saved destination"].appears())
+    }
+
     func testWebsiteProfileAsksBeforeLeavingThePage() throws {
         launchWithWorkProfile()
         let page = try launchOntoReadingFixture()
@@ -291,7 +309,9 @@ final class SettingsUITests: BrowserUITests {
         address.tap()
         waitForAddressKeyboard()
         // Return must ask before any request, so openAddress's response wait cannot apply.
-        let next = try XCTUnwrap(origin).url("/next").absoluteString
+        let server = try XCTUnwrap(origin)
+        let next = try server.url("/next").absoluteString
+        let before = server.traffic("/next")
         address.typeText(next)
         waitForAddress(address, toEqual: next)
         address.typeText("\n")
@@ -300,6 +320,9 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Confirm profile")
         question.buttons["Cancel"].tap()
         XCTAssertTrue(question.disappears())
+        let after = server.traffic("/next")
+        XCTAssertEqual(after.requests, before.requests)
+        XCTAssertEqual(after.responses, before.responses)
         XCTAssertTrue(page.staticTexts["Long article"].appears())
         XCTAssertEqual(app.buttons["Switch Profile"].firstMatch.value as? String, "Default")
     }

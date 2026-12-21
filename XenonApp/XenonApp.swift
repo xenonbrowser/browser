@@ -165,7 +165,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         browser = connected
         if let item = options.shortcutItem {
             receive(BrowserEntry.link(item.type))
-        } else if newWindow, options.urlContexts.isEmpty, options.userActivities.isEmpty,
+        } else if newWindow, !connected.isBackgrounded, options.urlContexts.isEmpty, options.userActivities.isEmpty,
                   BrowserApplication.deferredEntry == nil {
             connected.requestProfile(for: BrowserEntry.link("new"))
         }
