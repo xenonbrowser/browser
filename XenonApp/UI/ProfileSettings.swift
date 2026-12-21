@@ -44,8 +44,11 @@ struct ProfileSettings: View {
                 Section {
                     PendingRemoval(working: copies == .withdrawing ? "Removing Saved Pages from Widgets and Search" : nil,
                                    failed: "Saved Pages May Still Appear in Widgets or Search",
-                                   symbol: "eye.slash", retry: "Remove again", feedback: .automatic) {
-                        profiles.original.refreshSystemLibrary()
+                                   symbol: "eye.slash", retry: "Remove again") {
+                        let owner = profiles.original
+                        owner.refreshSystemLibrary()
+                        // Acknowledge only a confirmed removal, as the profile erasure retry does.
+                        Task { await owner.indexing?.value; if owner.systemCopies == .withdrawn { browser.haptics.play(.discard) } }
                     }
                     .accessibilityIdentifier("Profile system copies")
                 }
@@ -103,7 +106,6 @@ private struct PendingRemoval: View {
     let failed: String
     let symbol: String
     let retry: String
-    var feedback: BrowserHaptics.Feedback = .actionOwned
     let action: () -> Void
 
     var body: some View {
@@ -119,7 +121,7 @@ private struct PendingRemoval: View {
                     Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
                 }
                 Spacer()
-                BrowserControl(title: retry, symbol: "arrow.clockwise", feedback: feedback, action: action)
+                BrowserControl(title: retry, symbol: "arrow.clockwise", feedback: .actionOwned, action: action)
             }
         }
     }
