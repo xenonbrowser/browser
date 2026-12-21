@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,14 +9,15 @@ export const REPO = "xenonbrowser/browser";
 
 // Read each fragment as added, even if later releases edit or remove the file.
 // Only first-parent merge subjects ending in a PR number establish ownership.
-export function releaseSources(online, head = "HEAD") {
-  let cwd = fileURLToPath(new URL(".", import.meta.url));
+export function releaseSources(online, head = "HEAD", { required = false, parseFragment } = {}) {
+  let cwd = required ? process.cwd() : fileURLToPath(new URL(".", import.meta.url));
   let scratch;
   const git = (args, input) => execFileSync("git", args, {
     cwd, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 30000, maxBuffer: 16 * 1024 * 1024,
   });
   try {
     if (git(["rev-parse", "--is-shallow-repository"]).trim() === "true") {
+      if (required) throw new Error("Complete release history required");
       if (!online) return [];
       // The site and archive jobs may have just one commit. Fetch commit/tree
       // metadata and then the required blobs in one batch, outside the checkout.
@@ -27,26 +29,48 @@ export function releaseSources(online, head = "HEAD") {
       git(["fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin", head]);
     }
 
-    const log = git(["log", "--first-parent", "--no-renames", "--diff-filter=A", "--no-abbrev",
-      "--raw", "--format=@%s", head, "--", ":(top)changelog.d/*.json"]);
-    const owners = new Map();
-    let pr;
+    const log = git(["log", "--first-parent", "--reverse", "--no-renames", "--no-abbrev",
+      "--raw", "--format=@%H %s", head, "--", ":(top)changelog.d/*.json"]);
+    const sources = [];
+    const live = new Map();
+    let commit, pr;
     for (const line of log.split("\n")) {
-      if (line.startsWith("@")) pr = Number(line.match(/\(#(\d+)\)$/u)?.[1]);
-      const blob = line.match(/^:000000 100644 [0-9a-f]+ ([0-9a-f]+) A\t/u)?.[1];
-      if (blob && pr) owners.set(blob, owners.has(blob) && owners.get(blob) !== pr ? null : pr);
+      if (line.startsWith("@")) {
+        commit = line.slice(1, 41);
+        pr = Number(line.match(/\(#(\d+)\)$/u)?.[1]) || null;
+        continue;
+      }
+      const change = line.match(/^:\d+ (\d+) [a-f0-9]+ ([a-f0-9]+) (.)\t(changelog\.d\/[^/]+\.json)$/u);
+      if (!change) continue;
+      const [, mode, blob, action, path] = change;
+      const old = live.get(path);
+      if (old) old.until = commit;
+      live.delete(path);
+      if (mode !== "100644") continue;
+      const source = { commit, path, blob, pr: action === "A" ? pr : null, edited: action !== "A" };
+      sources.push(source);
+      live.set(path, source);
     }
-    if (!owners.size) return [];
-    const ids = [...owners.keys()].join("\n") + "\n";
+    if (!sources.length) return [];
+    const ids = [...new Set(sources.map(s => s.blob))].join("\n") + "\n";
     if (scratch) git(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--stdin", "origin"], ids);
     // JSON cannot contain an unescaped record separator.
     const records = git(["cat-file", "--batch=\x1e%(objectname)"], ids);
-    return records.split("\x1e").slice(1).map(record => {
+    const contents = new Map(records.split("\x1e").slice(1).map(record => {
       const end = record.indexOf("\n");
-      const { entries = [] } = JSON.parse(record.slice(end + 1));
-      return { pr: owners.get(record.slice(0, end)), entries };
+      return [record.slice(0, end), record.slice(end + 1)];
+    }));
+    return sources.map(source => {
+      const raw = contents.get(source.blob);
+      const entries = parseFragment && !source.until ? parseFragment(source.path, raw) : JSON.parse(raw).entries ?? [];
+      // The index belongs to an immutable source blob, never the rendered list.
+      return { ...source, entries: entries.map((entry, index) => ({
+        ...entry, anchor: "note-" + hash("sha256", JSON.stringify(
+          [source.commit, source.path, source.blob, index])).slice(0, 32),
+      })) };
     });
-  } catch {
+  } catch (error) {
+    if (required) throw error;
     console.warn("[site/build] Fragment history unavailable. Keeping explicit release links only.");
     return [];
   } finally {

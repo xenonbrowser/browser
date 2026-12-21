@@ -203,7 +203,8 @@ export function parseReleaseBody(body) {
 
     const bulletMatch = line.match(/^[-*]\s+(.+)$/u);
     if (bulletMatch) {
-      let text = bulletMatch[1].trim();
+      const marker = bulletMatch[1].match(/ <!-- (note-[a-f0-9]{32}) -->$/u);
+      let text = bulletMatch[1].slice(0, marker?.index).trim();
       let pr = null;
       let prUrl = null;
 
@@ -233,7 +234,7 @@ export function parseReleaseBody(body) {
         text = convMatch[4].trim();
       }
       if (text) text = text[0].toUpperCase() + text.slice(1);
-      addItem(groupTitle, { text, pr, prUrl: prUrl && releaseLink(prUrl) });
+      addItem(groupTitle, { text, pr, prUrl: prUrl && releaseLink(prUrl), ...(marker && { anchor: marker[1] }) });
       continue;
     }
 
@@ -250,6 +251,17 @@ export function parseReleaseBody(body) {
     .sort(([a], [b]) => rank(a) - rank(b))
     .map(([title, items]) => ({ title, items }));
 
+  const seen = new Map();
+  for (const { items } of sections) {
+    for (const item of items) {
+      if (!item.anchor) continue;
+      const prior = seen.get(item.anchor);
+      if (prior) {
+        delete prior.anchor;
+        delete item.anchor;
+      } else seen.set(item.anchor, item);
+    }
+  }
   return { intro, sections, compareUrl };
 }
 
@@ -262,7 +274,8 @@ function noteKey(text) {
 function sourceLinks(sources = []) {
   const links = new Map();
   for (const { pr, entries } of sources) {
-    for (const { summary } of entries) {
+    for (const { summary, anchor } of entries) {
+      if (anchor) links.set("#" + anchor, pr);
       if (!summary) continue;
       const key = noteKey(summary);
       links.set(key, links.has(key) && links.get(key) !== pr ? null : pr);
@@ -286,7 +299,7 @@ function normalizeReleases(raw, links = new Map()) {
         for (const item of items) {
           if (!item.text && item.pr) item.text = `Pull request #${item.pr}`;
           if (item.prUrl || !item.text) continue;
-          const pr = links.get(noteKey(item.text));
+          const pr = links.get(item.anchor ? "#" + item.anchor : noteKey(item.text));
           if (pr) {
             item.pr = pr;
             item.prUrl = `https://github.com/${REPO}/pull/${pr}`;
@@ -357,7 +370,7 @@ function renderReleaseSections(release) {
         const prTag = item.prUrl
           ? `<a class="cl-pr" href="${esc(item.prUrl)}" aria-label="${label}" title="${label}">${EXTERNAL_ARROW}</a>`
           : "";
-        return `          <li>${releaseNote(item.text)}${prTag}</li>`;
+        return `          <li${item.anchor ? ' id="' + item.anchor + '"' : ""}>${releaseNote(item.text)}${prTag}</li>`;
       })
       .join("\n");
     parts.push(`      <section class="cl-group" data-kind="${kind}" id="${id}">

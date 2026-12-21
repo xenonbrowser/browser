@@ -844,3 +844,29 @@ test("only authentic Apple distribution notifications request reconciliation on 
       { ref: "main", inputs: { dry_run: false } }]);
   }
 });
+
+test("entry anchors survive channel regrouping in hosted and offline pages without changing legacy links", t => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-anchors-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const a = "note-" + "a".repeat(32);
+  const b = "note-" + "b".repeat(32);
+  const delta = "### Fixed\n- Save tabs. <!-- " + b + " -->";
+  const notes = "### New\n- Save tabs. <!-- " + a + " -->\n" + delta;
+  const current = { version: "2.0.0", number: "2", sha: "b".repeat(40), body: notes, notes, delta };
+  const releases = [recordedRelease(current.version, [{ ...current, storeAt: "2026-01-01T00:00:00Z" }])];
+  const sources = [a, b].map((anchor, i) => ({ pr: i + 1, entries: [{ anchor, summary: "Save tabs." }] }));
+  build(dir, { releases, sources });
+  buildAppBundle(join(dir, "offline"), { current, releases, sources });
+  const readPage = file => readFileSync(join(dir, file), "utf8");
+  for (const file of ["changelog/2.0.0/index.html", "changelog/latest/index.html", "offline/2.0.0.html"]) {
+    const page = readPage(file);
+    assert.ok(page.includes('<li id="' + a + '">Save tabs.'));
+    assert.ok(page.includes('<li id="' + b + '">Save tabs.'));
+    assert.deepEqual([...page.matchAll(/class="cl-pr" href="[^"]+\/pull\/(\d+)"/gu)].map(m => m[1]), ["1", "2"]);
+    assert.match(page, /href="#notes-2"/u);
+    assert.doesNotMatch(page, /&lt;!-- note-/u);
+  }
+  const beta = readPage("offline/testflight/2.0.0.html");
+  assert.ok(beta.includes('<li id="' + b + '">Save tabs.'));
+  assert.ok(!beta.includes(a));
+});

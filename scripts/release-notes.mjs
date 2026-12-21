@@ -4,7 +4,8 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { REPO } from "../site/repository.mjs";
+import { history, plainNotes } from "../site/distribution.mjs";
+import { REPO, releaseSources } from "../site/repository.mjs";
 
 const APP_PATHS = ["XenonApp", "Core", "Config"];
 const EXCLUDED_SCOPES = new Set(["site", "web", "ci", "tooling", "docs", "release"]);
@@ -78,44 +79,77 @@ export function formatReleaseNotes(subjects, { tag, prevTag = null, repo = REPO 
   return sections.join("\n\n") + "\n";
 }
 
-function git(args) {
-  return execFileSync("git", args, { encoding: "utf8" }).trim();
+export function sourceGit(args) {
+  return execFileSync("git", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
 }
 
 export function findPreviousTag(ref, currentTag) {
-  const tags = git(["tag", "--merged", ref, "--list", "v*", "--sort=-v:refname"])
+  const tags = sourceGit(["tag", "--merged", ref, "--list", "v*", "--sort=-v:refname"])
     .split("\n")
     .map((t) => t.trim())
     .filter((t) => t && t !== currentTag);
   return tags[0] || null;
 }
 
-// Compare the two shipped trees, not the intervening tags or their rendered
-// notes. Deleted (reverted) fragments disappear and repeated summaries collapse.
-export function generateReleaseNotes({ tag, sha, prevTag, store } = {}) {
-  if (store !== undefined) {
-    // Preflight's commit-subject fallback runs before setup-ci installs packages.
-    const notes = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
-    if (!/^[0-9a-f]{40}$/u.test(sha) || git(["rev-parse", "--is-shallow-repository"]) !== "false") {
-      throw new Error("A complete release commit and history are required");
-    }
-    if (store) git(["merge-base", "--is-ancestor", store, sha]);
-    const paths = store
-      ? git(["diff", "--name-only", "--no-renames", "--diff-filter=A", store, sha, "--", "changelog.d"])
-      : git(["ls-tree", "-r", "--name-only", sha, "--", "changelog.d"]);
-    const entries = new Map();
-    for (const path of paths.split("\n").filter(name => /^changelog\.d\/[^/]+\.json$/u.test(name))
-      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
-      for (const entry of notes.parseFragment(path, git(["show", sha + ":" + path]))) {
-        entries.set(entry.summary, entry);
-      }
-    }
-    return notes.format([...entries.values()]).markdown || "Maintenance and stability improvements.";
+// Mark immutable source entries before the shared formatter groups and escapes them.
+function fragmentNotes(sha, base, sources) {
+  const notes = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
+  if (!/^[0-9a-f]{40}$/u.test(sha) || sourceGit(["rev-parse", "--is-shallow-repository"]) !== "false") {
+    throw new Error("A complete release commit and history are required");
   }
+  if (base) sourceGit(["merge-base", "--is-ancestor", base, sha]);
+  const paths = base
+    ? sourceGit(["diff", "--name-only", "--no-renames", "--diff-filter=A", base, sha, "--", "changelog.d"])
+    : sourceGit(["ls-tree", "-r", "--name-only", sha, "--", "changelog.d"]);
+  const live = new Map(sources?.filter(s => !s.until).map(s => [s.path, s.entries]));
+  const entries = [];
+  for (const path of paths.split("\n").filter(name => /^changelog\.d\/[^/]+\.json$/u.test(name))
+    .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
+    const parsed = live.get(path) ?? notes.parseFragment(path, sourceGit(["show", sha + ":" + path]));
+    for (const { category, summary, anchor } of parsed) {
+      entries.push({ category, summary: anchor ? summary + " <!-- " + anchor + " -->" : summary });
+    }
+  }
+  const markdown = notes.format(entries).markdown.replace(/ \\<!-- (note-[a-f0-9]{32}) --\\>$/gmu, " <!-- $1 -->");
+  return markdown || "Maintenance and stability improvements.";
+}
+
+export function buildSources(sha) {
+  if (!/^[0-9a-f]{40}$/u.test(sha)) throw new Error("Invalid build commit");
+  const { parseFragment } = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
+  return releaseSources(false, sha, { required: true, parseFragment });
+}
+
+// Mirror the preflight range, including the previous version's last rebuild.
+// Historical/manual Markdown gets no guessed identity if the full range differs.
+export function buildNotes({ sha, tag, store, delta, releases }, sources = buildSources(sha)) {
+  if (!/^[0-9a-f]{40}$/u.test(sha) || (store && !/^[0-9a-f]{40}$/u.test(store))) throw new Error("Invalid build range");
+  const notes = generateReleaseNotes({ sha, store: store ?? null, sources });
+  const versions = createRequire(import.meta.url)("@maudecode/ci/lib/release.js");
+  const current = versions.parseVersion(tag);
+  if (!current) throw new Error("Invalid release tag");
+  const previous = versions.latestVersion(sourceGit(["tag", "--merged", sha]).split("\n").filter(name => {
+    const other = versions.parseVersion(name);
+    return other && (current.prerelease.length || !other.prerelease.length) && versions.compareVersions(other, current) < 0;
+  }));
+  const prior = previous && releases.find(r => r.tag_name === previous && !r.draft);
+  const cursor = prior && (history(prior).at(-1)?.sha ??
+    prior.body?.match(/<!-- testflight-build:[\d.]+ ([a-f0-9]{40}) -->\s*$/u)?.[1]);
+  const versionNotes = fragmentNotes(sha, cursor || previous, sources);
+  return { notes, delta: annotateNotes(delta, versionNotes) };
+}
+
+export function annotateNotes(original, marked) {
+  if (plainNotes(marked).trimEnd() !== original.trimEnd()) return original;
+  return marked.trimEnd() + original.slice(original.trimEnd().length);
+}
+
+export function generateReleaseNotes({ tag, sha, prevTag, store, sources } = {}) {
+  if (store !== undefined) return fragmentNotes(sha, store, sources);
   const ref = sha || tag || "HEAD";
   const resolvedPrev = prevTag !== undefined ? prevTag : findPreviousTag(ref, tag);
   const range = resolvedPrev ? `${resolvedPrev}..${ref}` : ref;
-  const raw = git(["log", range, "--first-parent", "--pretty=format:%s", "--", ...APP_PATHS]);
+  const raw = sourceGit(["log", range, "--first-parent", "--pretty=format:%s", "--", ...APP_PATHS]);
   const subjects = raw ? raw.split("\n") : [];
   return formatReleaseNotes(subjects, { tag, prevTag: resolvedPrev });
 }

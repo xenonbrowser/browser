@@ -77,6 +77,26 @@ On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails th
 Before launch, `latest` is null and there is no `/changelog/latest`. After launch that URL shows the current
 store release. Use `?channel=all` to include pending builds or `?channel=testflight` for public beta history.
 
+## Fix evidence
+
+From a full checkout with a current `origin/main`, run `node scripts/distribution.mjs fixes`.
+This read-only command checks the remote main SHA and prints one JSON snapshot from public Git history
+and GitHub releases. It needs no Apple credentials. Discard a failed read and refresh before publishing.
+
+- `main` identifies the snapshot. Each row in `changes` identifies one source fragment by its first-parent
+  `commit`, public `pr` and `anchors`. Only `state: "present"` supports a fix on main. Match the exact
+  associated PR and commit. A skip, edit without original provenance, removal or explicit Git revert
+  cannot confirm a fix. A later addition gets a new identity even if the prose is identical.
+- Each change's `builds` lists the exact `sha`, `version`, build `number`, `channel` and matching `anchors`.
+  Use the intersection with the source entry of interest. `publishedAt` preserves a past milestone.
+  Only `available: true` confirms a currently distributed fix as of reconciliation. TestFlight uses the
+  active Public build's version notes. Store uses the live storefront selection's cumulative notes.
+  Never treat a missing mapping or an unreconciled upload as evidence of availability.
+- Link to `/changelog/<version>#<anchor>` for the corresponding entry. The same source ID is used in
+  both archive variants and the hosted page. Existing version and section links still work.
+  The reviewed backfill below can annotate older records when the complete generated Markdown agrees.
+  It cannot rewrite a previously installed archive. Leave ambiguous historical entries unlinked.
+
 ## Distribution rollout
 
 Run this checklist only with rollout approval. Leave TestFlight Public and App Store submission manual.

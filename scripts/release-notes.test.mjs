@@ -61,7 +61,7 @@ test("formatReleaseNotes groups user-facing app changes and links full changelog
   );
 });
 
-test("a release candidate includes surviving changes since the actual store build across skipped tags", () => {
+test("a release candidate includes surviving changes since the actual store build across skipped tags", async () => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-range-"));
   const root = process.cwd();
   try {
@@ -87,10 +87,20 @@ test("a release candidate includes surviving changes since the actual store buil
     git("tag", "v1.4.1", beta);
     rmSync(join(dir, "changelog.d/XEN-4.json"));
     add(5, "Save tabs.");
-    add(6, "Restore windows.");
+    writeFileSync("changelog.d/XEN-6.json", JSON.stringify({ entries: [
+      { category: "Fixed", summary: "Restore windows." }, { category: "Added", summary: "Save tabs." },
+    ] }));
+    writeFileSync("changelog.d/XEN-7.json", JSON.stringify({ skip: "Internal." }));
     const sha = commit();
     const notes = generateReleaseNotes({ tag: "v1.5.0", sha, store });
-    assert.equal(notes.trim(), "### New\n\n- Save tabs.\n- Restore windows.");
+    assert.equal(notes.trim(), "### New\n\n- Save tabs.\n- Save tabs.\n- Save tabs.\n\n### Fixed\n\n- Restore windows.");
+    const delta = "### New\n\n- Save tabs.\n- Save tabs.\n\n### Fixed\n\n- Restore windows.";
+    const { buildNotes } = await import("./release-notes.mjs");
+    const marked = buildNotes({ tag: "v1.5.0", sha, store, delta, releases: [] });
+    const ids = text => text.match(/note-[a-f0-9]{32}/gu);
+    const all = ids(marked.notes);
+    assert.equal(new Set(all).size, 4);
+    assert.deepEqual(ids(marked.delta), all.slice(1));
   } finally {
     process.chdir(root);
     rmSync(dir, { recursive: true, force: true });
