@@ -85,6 +85,10 @@ extension BrowserSessionTests {
         XCTAssertNil(relaunched.readingList.first { $0.id == notes.id }?.readAt)
         XCTAssertTrue(try BrowserEntry.ReadingChange.pending(in: copies.incoming).isEmpty)
 
+        // A stale change the unlock cannot delete keeps its cutoff, so it never applies once storage recovers.
+        try BrowserEntry.ReadingChange(id: notes.id, read: true).save(in: copies.incoming)
+        copies.freezeIncoming(true)
+        defer { copies.freezeIncoming(false) }
         let window = await again.select(nil, in: "single")
         XCTAssertTrue(window === relaunched)
         var open = again.identity(nil)
@@ -95,7 +99,11 @@ extension BrowserSessionTests {
         XCTAssertEqual(relaunched.profile.systemCopies, .exported)
         XCTAssertEqual(copies.widgetTitles, ["Clinic notes", "Recipes"])
         XCTAssertEqual(copies.indexedTitles, ["Clinic notes", "Recipes"])
+        copies.freezeIncoming(false)
+        relaunched.activate()
+        await relaunched.profile.importing?.value
         XCTAssertNil(relaunched.readingList.first { $0.id == notes.id }?.readAt)
+        XCTAssertTrue(try BrowserEntry.ReadingChange.pending(in: copies.incoming).isEmpty)
     }
 
     func testALatePublishCannotRestoreWithdrawnCopies() async throws {
@@ -163,6 +171,11 @@ private final class SystemCopies: Sendable {
         state.withLock { $0.failing = adapter }
         try? FileManager.default.setAttributes([.posixPermissions: adapter == .marker ? 0o555 : 0o755],
                                               ofItemAtPath: markers.path)
+    }
+
+    /// Files in a read-only folder stay readable but cannot be deleted.
+    func freezeIncoming(_ frozen: Bool) {
+        try? FileManager.default.setAttributes([.posixPermissions: frozen ? 0o555 : 0o755], ofItemAtPath: incoming.path)
     }
 
     var markerSaved: Bool { FileManager.default.fileExists(atPath: markers.appending(path: "SystemLibraryWithdrawal.json").path) }

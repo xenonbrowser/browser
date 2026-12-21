@@ -44,14 +44,22 @@ actor SystemLibrary {
     }
 
     /// When the lock asked for the copies to go. It survives relaunch, so a failed removal is retried
-    /// and reading changes the widget made from a stale list are discarded, until an unlock republishes.
+    /// and reading changes the widget made from a stale list are discarded. It outlives an unlock
+    /// until every change from after it has been deleted.
     private lazy var withdrawnSince: Date? = try? JSONDecoder().decode(Date.self, from: Data(contentsOf: marker))
     private var confirmed = false
     /// False while the cutoff exists only in memory. A withdrawal is unconfirmed until it is saved.
     private var markerSaved = true
     private var revision = 0
+    /// When the unlock ended the stale window, while its cleanup is still unfinished. Changes after it are the user's.
+    private var staleUntil: Date?
+    /// Whether the latest request withdrew the copies. Until the first one after launch, the saved cutoff decides.
+    private var hidden: Bool?
 
-    var copies: Copies { withdrawnSince == nil ? .exported : confirmed ? .withdrawn : .withdrawing }
+    var copies: Copies {
+        guard hidden ?? (withdrawnSince != nil) else { return .exported }
+        return confirmed ? .withdrawn : .withdrawing
+    }
 
     func redeem(_ id: UUID) -> URL? {
         guard let directory = try? incoming() else { return nil }
@@ -76,10 +84,46 @@ actor SystemLibrary {
 
     /// A change made after the lock came from a widget still showing the withdrawn list.
     func readingChanges() -> [(URL, BrowserEntry.ReadingChange)] {
+        if hidden == false { finishUnlock() }
         let changes = (try? BrowserEntry.ReadingChange.pending(in: incoming())) ?? []
-        guard let withdrawnSince else { return changes }
-        remove(changes.filter { $0.1.date >= withdrawnSince }.map(\.0))
-        return changes.filter { $0.1.date < withdrawnSince }
+        guard withdrawnSince != nil else { return changes }
+        remove(changes.filter { stale($0.1) }.map(\.0))
+        return changes.filter { !stale($0.1) }
+    }
+
+    private func stale(_ change: BrowserEntry.ReadingChange) -> Bool {
+        guard let withdrawnSince else { return false }
+        return change.date >= withdrawnSince && change.date < staleUntil ?? .distantFuture
+    }
+
+    /// Clear the cutoff once every stale change is gone. Until then it keeps filtering them.
+    private func finishUnlock() {
+        guard withdrawnSince != nil else { return }
+        staleUntil = staleUntil ?? .now
+        guard discardStaleChanges() else { return }
+        withdrawnSince = nil
+        staleUntil = nil
+        markerSaved = true
+        try? FileManager.default.removeItem(at: marker)
+    }
+
+    /// False when a change could not be read or deleted.
+    private func discardStaleChanges() -> Bool {
+        guard let directory = try? incoming(),
+              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
+        else { return false }
+        var discarded = true
+        for file in files where file.pathExtension == "reading-state" {
+            guard let data = try? Data(contentsOf: file) else {
+                discarded = false
+                continue
+            }
+            // An undecodable file is never applied either.
+            guard let change = try? JSONDecoder().decode(BrowserEntry.ReadingChange.self, from: data),
+                  stale(change) else { continue }
+            if (try? FileManager.default.removeItem(at: file)) == nil { discarded = false }
+        }
+        return discarded
     }
 
     func remove(_ files: [URL]) {
@@ -123,18 +167,17 @@ actor SystemLibrary {
     func publish(_ library: Library?, revision: Int) async -> Copies {
         guard revision > self.revision else { return copies }
         self.revision = revision
+        hidden = library == nil
         if library == nil {
+            staleUntil = nil
             if withdrawnSince == nil {
                 withdrawnSince = .now
                 markerSaved = false
             }
             if !markerSaved, let withdrawnSince { saveMarker(withdrawnSince) }
-        } else if withdrawnSince != nil {
+        } else {
             // An authorized unlock: widget changes made while locked never reach the reading list.
-            _ = readingChanges()
-            withdrawnSince = nil
-            markerSaved = true
-            try? FileManager.default.removeItem(at: marker)
+            finishUnlock()
         }
         confirmed = false
         pending = library ?? Library()
@@ -192,7 +235,7 @@ actor SystemLibrary {
                     removed = false
                 }
             }
-            if pending == nil, withdrawnSince != nil { confirmed = removed && markerSaved }
+            if pending == nil, hidden == true { confirmed = removed && markerSaved }
         }
     }
 }
