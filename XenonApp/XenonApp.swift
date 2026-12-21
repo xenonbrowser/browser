@@ -195,6 +195,20 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     private(set) var canBlendProfiles = false
     private(set) var sessionID: String?
     private(set) var didDisconnect = false
+    private let profiles: BrowserProfiles
+
+    override init() {
+        profiles = BrowserApplication.profiles
+        super.init()
+    }
+
+    /// A window's selection without a UIKit scene.
+    init(profiles: BrowserProfiles, sessionID: String) {
+        self.profiles = profiles
+        self.sessionID = sessionID
+        browser = profiles.connect(sessionID)
+        super.init()
+    }
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         windowScene = scene as? UIWindowScene
@@ -203,8 +217,8 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         Self.activeScenes.add(self)
         let newWindow = BrowserApplication.profile.supportsMultipleScenes &&
             !BrowserApplication.profile.knowsScene(session.persistentIdentifier)
-        let connected = BrowserApplication.profiles.connect(session.persistentIdentifier)
-        if scene.activationState == .background || BrowserApplication.profiles.isLocked(session.persistentIdentifier) {
+        let connected = profiles.connect(session.persistentIdentifier)
+        if scene.activationState == .background || profiles.isLocked(session.persistentIdentifier) {
             connected.noteBackgrounding()
         } else {
             // Start cached filter lookup and built-in shields as soon as the scene connects,
@@ -273,7 +287,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
 
     func sceneWillResignActive(_ scene: UIScene) {
         endBlend()
-        guard let browser, BrowserApplication.profiles.identity(browser.profile.id).locked,
+        guard let browser, profiles.identity(browser.profile.id).locked,
               let window = browserWindow ?? windowScene?.windows.first, shield == nil else { return }
         let cover = UIView(frame: window.bounds)
         cover.backgroundColor = .systemBackground
@@ -284,28 +298,29 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
-        if let sessionID { BrowserApplication.profiles.background(sessionID) }
+        if let sessionID { profiles.background(sessionID) }
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
-        if let sessionID, lockVisible || !BrowserApplication.profiles.isLocked(sessionID) { removeShield() }
+        if let sessionID, lockVisible || !profiles.isLocked(sessionID) { removeShield() }
         if let (url, identity) = BrowserApplication.deferredEntry, browser != nil {
             BrowserApplication.deferredEntry = nil
             receive(url, target: identity)
         }
     }
 
-    func select(_ id: UUID?, opening url: URL? = nil, suggested: Bool = false) async {
+    /// Only a switch the person asked for confirms with a tap. An incoming system action stays silent.
+    func select(_ id: UUID?, opening url: URL? = nil, suggested: Bool = false,
+                feedback: BrowserHaptics.Feedback = .automatic) async {
         guard let sessionID, let before = browser,
-              let next = await BrowserApplication.profiles.select(id, in: sessionID, suggested: suggested),
+              let next = await profiles.select(id, in: sessionID, suggested: suggested),
               self.sessionID == sessionID, browser === before else { return }
         next.haptics.connect(to: windowScene)
-        next.haptics.play(.tap)
+        if feedback == .automatic { next.haptics.play(.tap) }
         next.uncoverProfile()
         if let url { next.pendingEntry = url }
         // Never carry a private pane or protected profile across a switch.
         endBlend()
-        let profiles = BrowserApplication.profiles
         canBlendProfiles = before !== next && url == nil &&
             !profiles.identity(before.profile.id).locked && !profiles.identity(next.profile.id).locked &&
             (before.tabs.isEmpty || before.selectedTab?.isPrivate == false) && before.splitTab?.isPrivate != true &&
@@ -315,16 +330,18 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
 
     /// Library IDs and app-group receipts belong to the installation profile.
     /// Ask the receiving window before crossing profiles with a regular link.
-    func receive(_ url: URL, target: BrowserProfiles.Identity? = nil) {
+    @discardableResult
+    func receive(_ url: URL, target: BrowserProfiles.Identity? = nil) -> Task<Void, Never>? {
         guard let browser, let sessionID,
-              let destination = target ?? BrowserApplication.profiles.destination(for: url, in: sessionID) else { return }
+              let destination = target ?? profiles.destination(for: url, in: sessionID) else { return nil }
         if BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search") {
             if !browser.requestProfile(for: url, explicit: target) { browser.pendingEntry = url }
         } else if browser.profile.id != destination.id {
-            Task { await select(destination.id, opening: url) }
+            return Task { await select(destination.id, opening: url, feedback: .silent) }
         } else {
             browser.pendingEntry = url
         }
+        return nil
     }
 
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
@@ -335,7 +352,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
 
     func sceneDidDisconnect(_ scene: UIScene) {
         endBlend()
-        if let sessionID { BrowserApplication.profiles.background(sessionID) }
+        if let sessionID { profiles.background(sessionID) }
         didDisconnect = true
         sessionID = nil
         Self.activeScenes.remove(self)
