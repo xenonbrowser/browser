@@ -173,7 +173,7 @@ const owners = {
   "Browser/AppLinks": [link, session + "/testIncomingAddressStaysPublicAndPreservesItsScheme"],
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
-  "Browser/BrowserStore": [...shared, ...profilePages, systemCopies],
+  "Browser/BrowserStore": [...shared, ...profilePages],
   "UI/ProfileSettings": [websiteProfile, manageProfiles, ...quickProfiles, systemCopies,
     hosted + "/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"],
   "Browser/BrowserProfiles": [...profilePages, ...profileRouting, returningProfile, journey("EdgeToolbar", "testFirstAddressLoadsAfterSwitchingIntoAProfile"),
