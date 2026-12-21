@@ -569,8 +569,9 @@ force quit or while protected data is locked. Reopen Xenon to catch up. Delivery
 The App Store profile carries Push Notifications with `aps-environment` `production`. Leave extensions alone.
 Verify the **exported** app’s `aps-environment` and bundle identifier against the profile and the isolated relay
 provider. Keep Background Modes → Background fetch and Remote notifications and the app-specific refresh ID.
-`XenonFeedbackPublishers` pins the publisher's public P-256 key (uncompressed X9.63) under its key ID. Following
-and the relay both stay off without a pin. Release builds set these Info.plist values together through build
+`XenonFeedbackPublishers` pins the publisher's public P-256 key (uncompressed X9.63) under its key ID. Without a
+pin, or with following off, nothing enrolls or registers for push. Keep the relay values then, so an earlier
+registration is still removed. Release builds set these Info.plist values together through build
 settings; leave them empty for unsigned builds and profiles without push.
 
 - `XenonFeedbackRelay` — dedicated HTTPS origin separate from intake, with no path, query or credentials.

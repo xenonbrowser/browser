@@ -143,17 +143,18 @@ struct FeedbackConfiguration {
         }
     }
 
-    /// Every release channel reads the same Info.plist values; there is no channel check. Following and its
-    /// relay both need the flag and a trusted publisher pin, so a build without a pin offers neither.
+    /// Every release channel reads the same Info.plist values; there is no channel check. Enrollment needs the
+    /// flag and a trusted publisher pin. The relay only registers while enrollment is on (`syncPush`), but stays
+    /// configured without it so a build that turns following off can still remove an earlier registration.
     nonisolated static func release(_ info: (String) -> Any?, app: String?,
                                     intake: FeedbackEndpoint?) -> (pins: [String: Data], enabled: Bool, relay: FeedbackRelay?) {
         let pins = info("XenonFeedbackPublishers") as? [String: Data] ?? [:]
-        guard info("XenonFeedbackFollowing") as? String == "YES", !pins.isEmpty else { return (pins, false, nil) }
+        let enabled = info("XenonFeedbackFollowing") as? String == "YES" && !pins.isEmpty
         guard let app, let name = info("XenonFeedbackRelay") as? String,
               let url = URL(string: name), url.host?.lowercased() != intake?.origin.host?.lowercased(),
-              let environment = info("XenonFeedbackPushEnvironment") as? String else { return (pins, true, nil) }
-        return (pins, true, FeedbackRelay(origin: url, app: app, environment: environment,
-                                          entitlement: info("XenonFeedbackPushEntitlement") as? String))
+              let environment = info("XenonFeedbackPushEnvironment") as? String else { return (pins, enabled, nil) }
+        return (pins, enabled, FeedbackRelay(origin: url, app: app, environment: environment,
+                                             entitlement: info("XenonFeedbackPushEntitlement") as? String))
     }
 
     static func permission() async -> Bool {

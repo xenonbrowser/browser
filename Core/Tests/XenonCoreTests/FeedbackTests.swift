@@ -1877,8 +1877,9 @@ extension FeedbackTests {
         XCTAssertNotNil(release.relay)
         info["XenonFeedbackPublishers"] = [String: Data]()
         let unpinned = FeedbackConfiguration.release({ info[$0] }, app: "dev.kil.xenon", intake: intake)
+        // syncPush registers only while enrollment is on, so this relay can only remove an earlier registration.
         XCTAssertFalse(unpinned.enabled)
-        XCTAssertNil(unpinned.relay)
+        XCTAssertNotNil(unpinned.relay, "Keep the relay so turning following off still unregisters")
     }
 
     @MainActor
