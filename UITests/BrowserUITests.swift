@@ -540,13 +540,6 @@ class BrowserUITests: XCTestCase {
         let acted = ProcessInfo.processInfo.systemUptime
         try action()
         origin.mark("action returned")
-        if createsPage || relaunches, !settles(within: pageStartTimeout, {
-            requested() || navigationEvents().contains { $0.event == "started" && $0.at >= acted }
-        }) {
-            origin.mark("gave up")
-            return XCTFail("WebKit did not start the page's load. Fixture saw \(trace(origin, from: mark))",
-                           file: file, line: line)
-        }
         if submitsAddress {
             // A failed load can leave the page before a query sees it, so the request arriving also counts.
             // Check every quarter second under each ceiling so a request arriving in the final second is seen.
@@ -559,6 +552,14 @@ class BrowserUITests: XCTestCase {
                                    file: file, line: line)
                 }
             }
+        }
+        // A created page's process starts the load only after the address stages, so time it last.
+        if createsPage || relaunches, !settles(within: pageStartTimeout, {
+            requested() || navigationEvents().contains { $0.event == "started" && $0.at >= acted }
+        }) {
+            origin.mark("gave up")
+            return XCTFail("WebKit did not start the page's load. Fixture saw \(trace(origin, from: mark))",
+                           file: file, line: line)
         }
         let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
         guard result != .completed else {
