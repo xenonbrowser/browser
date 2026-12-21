@@ -549,8 +549,8 @@ Following and push are off in shipping builds. For a disposable Xenon Dev previe
 `XENON_PREVIEW_REPORTS` and `XENON_PREVIEW_FEEDBACK` alongside `XENON_DEV`. Send a sample report and
 follow it. Enable Report Notifications on the confirmation, then open My Reports. The in-process
 publisher authenticates sample history for that report. The preview never registers for remote notifications.
-In Settings → Feedback, choose milestones independently of download alerts. Preview Details shows
-the milestone only. Forgetting a report clears its pending and delivered alerts.
+In Settings → Feedback, choose milestones independently of download alerts. Alerts name the milestone
+without showing the report text, address or reference. Forgetting a report clears its pending and delivered alerts.
 
 Regular foreground use, My Reports and opportunistic background refresh use the same common feed.
 The app checks ownership on this device. iOS can defer or skip background work, especially after a

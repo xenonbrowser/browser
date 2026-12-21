@@ -235,7 +235,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                          ("Translate Pages Into", ["translate", "language"]),
                          ("Listen to Page Voices", ["speech", "reader", "premium", "enhanced", "download", "reading voice", "siri"])]
         case .support: [("Support Xenon", ["supporter", "tip", "subscription", "restore purchases"])]
-        case .feedback: [("My Reports", ["status"]), ("Always Follow Reports", []), ("Report Notifications", ["alerts", "background push", "preview details"])] +
+        case .feedback: [("My Reports", ["status"]), ("Always Follow Reports", []), ("Report Notifications", ["alerts", "background push"])] +
             ReportNotice.allCases.filter { $0 != .matched }.map { ($0.title, ["report notifications"]) }
         case .about: [(Self.whatsNew, ["highlights"]), ("Release Notes", ["version", "changelog"]), ("Replay Walkthrough", ["tour", "onboarding"]), ("Send Feedback", []), ("License", []),
                       ("Acknowledgements", ["credits", "open source", "third-party", "licenses"])]

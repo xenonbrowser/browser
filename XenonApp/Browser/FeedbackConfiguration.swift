@@ -139,11 +139,11 @@ struct FeedbackConfiguration {
               let event = item.notice(in: defaults, channel: channel) else { return }
         let content = UNMutableNotificationContent()
         content.title = "Xenon"
-        content.body = event.body(in: defaults)
+        content.body = event.body
         let request = UNNotificationRequest(identifier: item.alertIdentifier, content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
         // Removal can race the notification center's asynchronous add.
-        if !stillOwned() || item.notice(in: defaults, channel: channel) != event || event.body(in: defaults) != content.body {
+        if !stillOwned() || item.notice(in: defaults, channel: channel) != event {
             clearAlert(item.alertIdentifier)
         }
     }

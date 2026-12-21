@@ -1998,7 +1998,6 @@ struct SystemAlertToggle: View {
     @AppStorage(ReportNotice.started.key, store: .standard) private var started = ReportNotice.started.defaultEnabled
     @AppStorage(ReportNotice.ready.key, store: .standard) private var ready = ReportNotice.ready.defaultEnabled
     @AppStorage(ReportNotice.available.key, store: .standard) private var available = ReportNotice.available.defaultEnabled
-    @AppStorage(ReportNotice.detailsKey, store: .standard) private var details = false
     @AppStorage(ReportNotice.pushKey, store: .standard) private var push = false
     @State private var restricted = false
     var showChoices = false
@@ -2047,7 +2046,7 @@ struct SystemAlertToggle: View {
                 openURL(url)
             }
         }, reports
-            ? "Get alerts for reports you follow on this device. You can check My Reports even with alerts off."
+            ? "See when an issue is created, work starts or a fix is available. Your message and website stay private. Choose updates in Settings → Feedback."
             : "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
         .disabled(status == nil || requesting)
         .task(id: scene) {
@@ -2064,27 +2063,17 @@ struct SystemAlertToggle: View {
             }
         }
         if reports && showChoices {
-            Group {
-                Toggle(ReportNotice.issue.title, isOn: $issue)
-                Toggle(ReportNotice.started.title, isOn: $started)
-                Toggle(ReportNotice.ready.title, isOn: $ready)
-                Toggle(ReportNotice.available.title, isOn: $available)
-            }
-        }
-        if reports && (showChoices || enabled) {
-            settingToggle("Preview Details", isOn: $details,
-                          "Show whether your report opened a new issue, matched an existing one, or has a fix. Your message and website stay private.")
-        }
-        if reports && showChoices {
-            Group {
-                Toggle("Background Push", isOn: $push)
-                    .disabled(FeedbackConfiguration.shared.relay == nil || !enabled || restricted || status != .authorized)
-                    .settingHelp("Background Push", "Share a push token with a separate service so iOS can check sooner. Updates may be delayed. My Reports works without push.")
-                    .onChange(of: push) { Task { await FeedbackConfiguration.shared.syncPush() } }
-                if FeedbackConfiguration.shared.relay == nil {
-                    Text("Background push is unavailable in this build.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
+            Toggle(ReportNotice.issue.title, isOn: $issue)
+            Toggle(ReportNotice.started.title, isOn: $started)
+            Toggle(ReportNotice.ready.title, isOn: $ready)
+            Toggle(ReportNotice.available.title, isOn: $available)
+            Toggle("Background Push", isOn: $push)
+                .disabled(FeedbackConfiguration.shared.relay == nil || !enabled || restricted || status != .authorized)
+                .settingHelp("Background Push", "Share a push token with a separate service so iOS can check sooner. Updates may be delayed. My Reports works without push.")
+                .onChange(of: push) { Task { await FeedbackConfiguration.shared.syncPush() } }
+            if FeedbackConfiguration.shared.relay == nil {
+                Text("Background push is unavailable in this build.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
     }

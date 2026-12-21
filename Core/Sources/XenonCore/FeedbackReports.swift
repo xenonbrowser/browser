@@ -10,7 +10,6 @@ public enum ReportNotice: String, CaseIterable, Sendable {
     // A new issue and a match share one subscription and one delivery slot.
     fileprivate var choice: Self { self == .matched ? .issue : self }
 
-    public static let detailsKey = "xenon.feedback.previewDetails"
     public static let pushKey = "xenon.feedback.backgroundPush"
     public var key: String { "xenon.feedback.notice." + choice.rawValue }
     public var title: String {
@@ -32,8 +31,8 @@ public enum ReportNotice: String, CaseIterable, Sendable {
         defaults.object(forKey: key) as? Bool ?? defaultEnabled
     }
 
-    public func body(in defaults: UserDefaults) -> String {
-        guard defaults.bool(forKey: Self.detailsKey) else { return "A report you follow has an update." }
+    /// Only fixed milestone wording can reach the Lock Screen.
+    public var body: String {
         switch self {
         case .issue: return "A new issue was created from your report."
         case .matched: return "Your report matches an existing issue."
