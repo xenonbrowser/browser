@@ -8,7 +8,23 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let reference: String
     public let date: Date
+    static let generalTitle = "General Report"
+    static let siteTitle = "Site Report"
     public fileprivate(set) var title: String?
+
+    /// Previous previews stored category labels without a site. Never infer
+    /// a missing domain or a report type from the private description.
+    public var displayTitle: String {
+        guard let title, !title.isEmpty else { return "Saved Report" }
+        if ["Bug Report", "Feature Request", "General Feedback"].contains(where: {
+            title == $0 || title.hasSuffix(" · " + $0)
+        }) { return Self.generalTitle }
+        if title == "Page Problem" || XenonPageProblem.allCases.contains(where: { $0.label == title }) {
+            return Self.siteTitle
+        }
+        return title
+    }
+
     public fileprivate(set) var message: String?
     public fileprivate(set) var observedDates: [Date?]?
     fileprivate var droppedAttachments: Int?

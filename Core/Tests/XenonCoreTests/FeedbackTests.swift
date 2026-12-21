@@ -1266,14 +1266,62 @@ extension FeedbackTests {
             let restored = await launch()
             let reports = try XCTUnwrap(restored.reports)
             let item = try XCTUnwrap(reports.items.first)
-            XCTAssertEqual(item.title, "Page Problem")
+            XCTAssertEqual(item.title, "sensitive.example")
             XCTAssertEqual(item.message, "The button is hidden.\nAfter rotating the phone.")
             let file = URL.temporaryDirectory.appending(path: name).appending(path: "history.json")
-            XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("sensitive.example"))
+            let history = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertFalse(history.contains("checkout"))
+            XCTAssertFalse(history.contains("item=1"))
             let removed = await reports.forget(item)
             XCTAssertTrue(removed)
             await reports.refresh()
-            XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("button is hidden"))
+            let forgotten = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertFalse(forgotten.contains("button is hidden"))
+            XCTAssertFalse(forgotten.contains("sensitive.example"))
+        }
+    }
+
+    func testEarlierReportLabelsNeverInferASiteFromTheMessage() throws {
+        for (title, expected) in [("Feature Request", "General Report"), ("Tabs & Overview · Bug Report", "General Report"),
+                                  ("Reader", "Site Report"), (nil, "Saved Report")] {
+            var row: [String: Any] = ["id": UUID().uuidString, "date": 0, "reference": "abcdefgh",
+                                      "message": "See private.example", "history": [], "revision": 0]
+            row["title"] = title
+            let item = try JSONDecoder().decode(FollowedReport.self, from: JSONSerialization.data(withJSONObject: row))
+            XCTAssertEqual(item.displayTitle, expected)
+        }
+    }
+
+    @MainActor
+    func testFollowedTitlesRespectTheSubmittedSiteChoice() async throws {
+        try await following([negotiate] + registration + [accepted, negotiate, accepted, negotiate, accepted, negotiate, accepted]) {
+            _, _, launch in
+            let store = await launch()
+            let url = try XCTUnwrap(URL(string: "https://shop.example/orders/123?token=hidden"))
+            for sharing in [XenonSiteSharingMode.domainOnly, .omit] {
+                store.open(mode: .pageProblem, pageContext: XenonPageContext(url: url, isPrivate: false))
+                store.edit {
+                    $0.siteSharing = sharing
+                    $0.toggle(.readerBroken)
+                }
+                store.followChoice = .once
+                await store.send()
+            }
+            store.open(mode: .pageProblem, pageContext: XenonPageContext(url: nil, isPrivate: false))
+            store.edit { $0.notes = "Start page issue" }
+            store.followChoice = .once
+            await store.send()
+            store.open(mode: .general, pageContext: nil)
+            store.edit {
+                $0.notes = "Idea"
+                $0.kind = .feature
+                $0.toggle(.tabsAndOverview)
+            }
+            store.followChoice = .once
+            await store.send()
+            let restored = await launch()
+            XCTAssertEqual(restored.reports?.items.map(\.displayTitle),
+                           ["General Report", "Start Page", "Site Report", "shop.example"])
         }
     }
 

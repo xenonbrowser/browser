@@ -34,6 +34,7 @@ prompts and purchase dialogs under system control.
   Global Privacy Control needs an explanation. Tab Previews and Page Zoom stand on their own.
 - Use `settingToggle` or `settingHelp` in [SettingsView.swift](UI/SettingsView.swift). Place ⓘ immediately
   after the name, **before** the switch or picker. Keep switches aligned at the trailing edge as names wrap.
+  Tapping the same ⓘ again closes help. Tapping a different ⓘ switches explanations in one tap.
   Opening or closing help must leave the value unchanged.
 - Let the shared help presenter anchor the pointer to the ⓘ. Prefer above, then below, and use the
   side only for crowded controls with room for a full-width popover. Never position help per page.

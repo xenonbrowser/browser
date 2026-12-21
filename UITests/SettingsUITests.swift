@@ -249,6 +249,11 @@ final class SettingsUITests: BrowserUITests {
         let explanation = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sell or share'")).firstMatch
         XCTAssertTrue(explanation.appears())
         captureHighlight("Global Privacy Control help")
+        help.tap()
+        XCTAssertTrue(explanation.disappears(), "Tapping the same info button again must dismiss its explanation")
+        XCTAssertEqual(control.value as? String, original)
+        help.tap()
+        XCTAssertTrue(explanation.appears())
         secondTap.tap()
         let tracking = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'tracking tags'")).firstMatch
         XCTAssertTrue(tracking.appears(), "One tap on Clean Tracking Links help must replace the open explanation")
@@ -1457,7 +1462,7 @@ final class SettingsUITests: BrowserUITests {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
         XCTAssertTrue(row.appears(), "The local receipt must match the preview’s authenticated update")
         XCTAssertFalse(row.label.contains("A sample report"), "Keep the written description inside Report Details")
-        XCTAssertTrue(row.label.contains("Bug Report"), "A report without a topic should use its type")
+        XCTAssertTrue(row.label.contains("General Report"), "General feedback must have a consistent list title")
         captureHighlight("My Reports list")
         row.tap()
         XCTAssertTrue(app.navigationBars["Report Details"].appears(), "Opening a report must push its own page")

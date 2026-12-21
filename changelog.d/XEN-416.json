@@ -6,7 +6,7 @@
     },
     {
       "category": "Fixed",
-      "summary": "Settings explanations point to the info button you tapped and fit the space around it."
+      "summary": "Settings explanations point to the info button you tapped. Tap it again to close the explanation."
     }
   ]
 }

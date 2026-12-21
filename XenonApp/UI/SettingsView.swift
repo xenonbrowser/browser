@@ -553,7 +553,7 @@ struct SettingHelpLabel: View {
 
     private var button: some View {
         BrowserControl(title: "About \(title)", symbol: activeHelp.wrappedValue == id ? "info.circle.fill" : "info.circle") {
-            activeHelp.wrappedValue = id
+            activeHelp.wrappedValue = activeHelp.wrappedValue == id ? nil : id
         }
         .foregroundStyle(theme.tint)
         .onDisappear { if activeHelp.wrappedValue == id { activeHelp.wrappedValue = nil } }

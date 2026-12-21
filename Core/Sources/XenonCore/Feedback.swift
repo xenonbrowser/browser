@@ -319,18 +319,15 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         }
     }
 
-    /// Keep the user's words or chosen problems. Generated titles and bodies
-    /// may contain the shared site, so neither belongs in My Reports.
+    /// Store only the shared host, even if the user sent a full URL.
+    /// The intake title and message never supply a list label.
     fileprivate var followedTitle: String {
-        if mode == .pageProblem {
-            return problems.first(where: { $0 != .other })?.label ?? "Page Problem"
+        guard mode == .pageProblem else { return FollowedReport.generalTitle }
+        if pageContext?.isStartPage == true { return "Start Page" }
+        guard siteSharing != .omit, let host = pageContext?.sharedSiteValue(for: .domainOnly) else {
+            return FollowedReport.siteTitle
         }
-        let type = switch kind {
-        case .bug: "Bug Report"
-        case .feature: "Feature Request"
-        case .other: "General Feedback"
-        }
-        return areas.first.map { "\($0.label) · \(type)" } ?? type
+        return host.lowercased()
     }
 
     fileprivate var followedMessage: String {

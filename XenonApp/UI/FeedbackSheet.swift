@@ -269,7 +269,7 @@ struct FeedbackComposerView: View {
                     settingToggle("Follow Report", isOn: Binding(
                         get: { proposal != .never },
                         set: { proposal = $0 ? .once : .never }
-                    ), "This device keeps your message and status in My Reports. No account or notifications needed.")
+                    ), "My Reports keeps your message, status and any shared site name on this device. No account or notifications needed.")
                     if proposal != .never {
                         settingToggle("Always Follow", isOn: Binding(
                             get: { proposal == .always },
@@ -901,7 +901,7 @@ struct MyReportsView: View {
     private func identity(_ item: FollowedReport) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(verbatim: item.title ?? "Feedback Report")
+                Text(verbatim: item.displayTitle)
                     .font(.headline).lineLimit(2)
                 if item.isMuted {
                     Image(systemName: "bell.slash.fill").font(.caption)
@@ -922,7 +922,7 @@ struct MyReportsView: View {
     @ViewBuilder private func details(_ item: FollowedReport) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                Label(item.title ?? "Feedback Report", systemImage: SettingsPage.feedback.symbol)
+                Label(item.displayTitle, systemImage: SettingsPage.feedback.symbol)
                     .font(.headline).foregroundStyle(theme.tint)
                 if let message = item.message {
                     Text(verbatim: message).fixedSize(horizontal: false, vertical: true)
