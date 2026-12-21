@@ -79,21 +79,9 @@ extension BrowserTab {
             root.present(alert, animated: true)
         }
 
-        // WebKit draws in document coordinates. Freeze the loaded extent without scrolling or resizing the page.
-        let scroll = view.scrollView
-        let size = CGSize(width: ceil(scroll.contentSize.width / scroll.zoomScale),
-                          height: ceil(scroll.contentSize.height / scroll.zoomScale))
-        // At most 64 MiB of RGBA pixels, before the PDF and encoder's working space.
-        guard size.width > 0, size.height > 0, size.width <= 14_400, size.height <= 32_768,
-              size.width * size.height <= 16 * 1024 * 1024 else {
-            return fail("This page is too large for a full page screenshot.")
-        }
-        let config = WKPDFConfiguration()
-        config.rect = CGRect(origin: .zero, size: size)
         do {
-            let pdf = try await view.pdf(configuration: config)
-            guard current() else { return }
-            let document = try await PageDocument.screenshot(pdf: pdf, size: size)
+            let png = try await wholePagePNG(in: view, current: current)
+            let document = try await Task.detached { try PageDocument(data: png, type: .png) }.value
             guard current() else { return }
             let sheet = shareSheet(for: [document.file], in: view)
             presentedDocument = document
@@ -104,9 +92,44 @@ extension BrowserTab {
             }
             document.show(sheet, from: root)
             haptics.play(.tap)
+        } catch CocoaError.fileReadTooLarge {
+            fail("This page is too large for a full page screenshot.")
         } catch {
             fail("The whole page couldn’t be captured. Try again or export a PDF.")
         }
+    }
+
+    /// Feedback already owns the presented sheet. Deliver the same pixels without
+    /// presenting an activity controller or writing an extra file.
+    func captureWholePageForFeedback() async -> Data? {
+        guard !isPrivate, canCaptureScreenshot, screenshotID == nil, presentedDocument == nil,
+              let view = outputView else { return nil }
+        let request = UUID()
+        screenshotID = request
+        defer { if screenshotID == request { screenshotID = nil } }
+        return try? await wholePagePNG(in: view) {
+            screenshotID == request && !Task.isCancelled && !isSceneBackgrounded() &&
+                outputView === view && canCaptureScreenshot
+        }
+    }
+
+    private func wholePagePNG(in view: WKWebView, current: () -> Bool) async throws -> Data {
+        // WebKit draws in document coordinates. Freeze the loaded extent without scrolling or resizing the page.
+        let scroll = view.scrollView
+        let size = CGSize(width: ceil(scroll.contentSize.width / scroll.zoomScale),
+                          height: ceil(scroll.contentSize.height / scroll.zoomScale))
+        // At most 64 MiB of RGBA pixels, before the PDF and encoder's working space.
+        guard size.width > 0, size.height > 0, size.width <= 14_400, size.height <= 32_768,
+              size.width * size.height <= 16 * 1024 * 1024 else {
+            throw CocoaError(.fileReadTooLarge)
+        }
+        let config = WKPDFConfiguration()
+        config.rect = CGRect(origin: .zero, size: size)
+        let pdf = try await view.pdf(configuration: config)
+        guard current() else { throw CancellationError() }
+        let png = try await PageDocument.screenshot(pdf: pdf, size: size)
+        guard current() else { throw CancellationError() }
+        return png
     }
 
     func present(_ document: PageDocument, markup: Bool) {
@@ -165,7 +188,7 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         }
     }
 
-    @concurrent static func screenshot(pdf: Data, size: CGSize) async throws -> PageDocument {
+    @concurrent static func screenshot(pdf: Data, size: CGSize) async throws -> Data {
         let invalid = CocoaError(.fileReadCorruptFile)
         guard let provider = CGDataProvider(data: pdf as CFData), let pages = CGPDFDocument(provider),
               pages.numberOfPages > 0,
@@ -195,7 +218,7 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         else { throw invalid }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { throw invalid }
-        return try PageDocument(data: png as Data, type: .png)
+        return png as Data
     }
 
     deinit {

@@ -935,39 +935,58 @@ public final class XenonFeedbackStore {
         }
     }
 
-    func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg) async {
-        guard isEditable else { return }
-        guard draft.images.count < XenonFeedbackDraft.maxImages else {
+    /// Stage the replacement before changing the draft. A failed or stale save
+    /// must leave the original attachment and its position intact.
+    public func replaceImage(_ original: PreparedFeedbackImage, with data: Data) async -> Bool {
+        guard let format = FeedbackImageFormat(rawValue: original.contentType) else { return false }
+        return await addImage(data, format: format, replacing: original)
+    }
+
+    @discardableResult
+    func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg, replacing original: PreparedFeedbackImage? = nil) async -> Bool {
+        guard isEditable else { return false }
+        guard original != nil || draft.images.count < XenonFeedbackDraft.maxImages else {
             imageError = "Attach up to \(XenonFeedbackDraft.maxImages) images."
-            return
+            return false
         }
         let requestID = draft.requestId
         func stillEditing() -> Bool {
-            !Task.isCancelled && draft.requestId == requestID && isEditable && checkRevision()
-                && draft.images.count < XenonFeedbackDraft.maxImages
+            guard !Task.isCancelled, draft.requestId == requestID, isEditable, checkRevision() else { return false }
+            if let original { return draft.images.contains(original) }
+            return draft.images.count < XenonFeedbackDraft.maxImages
         }
         let prepared = await Task.detached { FeedbackImagePreparer.prepare(data, format: format) }.value
-        guard stillEditing() else { return }
+        guard stillEditing() else { return false }
         guard let prepared else {
-            imageError = "This image could not be used."
-            return
+            if original == nil { imageError = "This image could not be used." }
+            return false
         }
         let image = prepared.image
-        if temporary {
-            if edit({ $0.images.append(image) }) { privateImages?[image.id] = prepared.data }
-            return
-        }
-        do {
-            try await image.stage(prepared.data, in: directory)
-        } catch {
-            if stillEditing() { imageError = "This image could not be saved." }
-            return
+        if !temporary {
+            do {
+                try await image.stage(prepared.data, in: directory)
+            } catch {
+                if stillEditing(), original == nil { imageError = "This image could not be saved." }
+                return false
+            }
         }
         // The sheet can close or another window can edit the draft during the write.
-        guard stillEditing(), edit({ $0.images.append(image) }) else {
-            image.discard(from: directory)
-            return
+        guard stillEditing(), edit({ draft in
+            if let original {
+                guard let index = draft.images.firstIndex(of: original) else { return }
+                draft.images[index] = image
+            } else {
+                draft.images.append(image)
+            }
+        }) else {
+            if !temporary { image.discard(from: directory) }
+            return false
         }
+        privateImages?[image.id] = prepared.data
+        if let original {
+            if temporary { privateImages?[original.id] = nil } else { original.discard(from: directory) }
+        }
+        return true
     }
 
     public func removeImage(_ id: UUID) {

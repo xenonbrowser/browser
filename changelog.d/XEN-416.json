@@ -2,7 +2,7 @@
   "entries": [
     {
       "category": "Fixed",
-      "summary": "Page reports capture what’s on screen when you attach a screenshot. Tap any attached image to inspect it and pinch to zoom."
+      "summary": "When reporting a website, choose the current view or the whole page. Tap an attached image to zoom in, draw on it or box an area before sending."
     },
     {
       "category": "Fixed",

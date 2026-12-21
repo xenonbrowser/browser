@@ -413,8 +413,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         let local = try LocalPageFixture { _ in
             let html = """
                 <meta name="viewport" content="width=device-width">
-                <body style="background:white"><button style="position:fixed;top:25%;left:35%"
+                <body style="background:white;margin:0"><button style="position:fixed;top:25%;left:35%"
                 onclick="document.body.style.background='lime'">Paint page</button>
+                <div style="height:100vh"></div><div style="height:200vh;background:blue"></div>
                 """
             return ("text/html", Data(html.utf8))
         }
@@ -433,6 +434,12 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(capture.appears())
         capture.waitForRest()
         capture.tap()
+        let current = app.buttons["Current View"].firstMatch
+        let whole = app.buttons["Whole Page"].firstMatch
+        XCTAssertTrue(current.appears(), "The camera must ask what to attach before capturing")
+        XCTAssertTrue(whole.exists)
+        XCTAssertTrue(app.staticTexts["Screenshots 0/3"].exists)
+        current.tap()
         XCTAssertTrue(app.staticTexts["Screenshots 1/3"].appears(), "The page never reached the draft")
         let thumbnail = app.buttons["View screenshot"].firstMatch
         guard thumbnail.appears() else { return XCTFail("An attached screenshot must open for inspection") }
@@ -456,6 +463,53 @@ final class EdgeToolbarUITests: BrowserUITests {
         remove.tap()
         XCTAssertTrue(app.staticTexts["Screenshots 0/3"].appears())
         XCTAssertTrue(capture.appears(), "The report should allow another capture after removal")
+        capture.tap()
+        XCTAssertTrue(whole.appears())
+        whole.tap()
+        XCTAssertTrue(thumbnail.appears(), "Whole Page must attach the image to the draft")
+        thumbnail.tap()
+        XCTAssertTrue(preview.appears())
+        preview.waitForRest()
+        let center = try XCTUnwrap(displayedColor { image in
+            CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
+        })
+        XCTAssertTrue(center.blue > 180 && center.red < 100 && center.green < 100,
+                      "The full screenshot must include the blue content below the visible page")
+    }
+
+    func testFeedbackMarkupSavesTheSelectedAreaInTheAttachment() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        _ = try launchOntoReadingFixture()
+        reportCurrentPage()
+        app.buttons["Attach Current Page Screenshot"].tap()
+        app.buttons["Current View"].firstMatch.tap()
+        let thumbnail = app.buttons["View screenshot"].firstMatch
+        XCTAssertTrue(thumbnail.appears())
+        thumbnail.tap()
+        let edit = app.buttons["Markup"].firstMatch
+        XCTAssertTrue(edit.appears(), "An editable attachment must offer markup")
+        edit.tap()
+        app.buttons["Draw Box"].firstMatch.tap()
+        let image = app.images["Attached screenshot"].firstMatch
+        image.waitForRest()
+        let start = image.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: image.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.75)))
+        let save = app.buttons["Save markup"].firstMatch
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(thumbnail.appears())
+        XCTAssertTrue(app.staticTexts["Screenshots 1/3"].exists)
+        thumbnail.tap()
+        image.waitForRest()
+        let frame = image.frame
+        let window = windowFrame
+        let pixel = try XCTUnwrap(displayedColor { screen in
+            CGRect(x: frame.midX / window.width * CGFloat(screen.width),
+                   y: frame.midY / window.height * CGFloat(screen.height), width: 1, height: 1)
+        })
+        XCTAssertTrue(pixel.red > 180 && pixel.green < 120 && pixel.blue < 120,
+                      "The box must still be visible after reopening the saved image")
     }
 
     func testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress() throws {

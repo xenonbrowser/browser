@@ -528,8 +528,17 @@ final class FeedbackTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: report.imageURL(for: photo).path))
         let prepared = await report.imageData(for: photo)
         XCTAssertEqual(prepared?.count, photo.bytes)
-        report.removeImage(photo.id)
-        let removed = await report.imageData(for: photo)
+        let replaced = await report.replaceImage(photo, with: try fixtureImage())
+        XCTAssertTrue(replaced)
+        let edited = try XCTUnwrap(report.draft.images.first)
+        XCTAssertNotEqual(photo.id, edited.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: report.imageURL(for: edited).path))
+        let original = await report.imageData(for: photo)
+        XCTAssertNil(original)
+        let updated = await report.imageData(for: edited)
+        XCTAssertEqual(updated?.count, edited.bytes)
+        report.removeImage(edited.id)
+        let removed = await report.imageData(for: edited)
         XCTAssertNil(removed)
         report.edit { $0.notes = "Layout issue"; $0.includeDiagnostics = false }
         XCTAssertEqual(report.privatePageURL?.absoluteString, "https://private.example/story")
@@ -686,6 +695,40 @@ final class FeedbackTests: XCTestCase {
             XCTAssertTrue(store.draft.images.isEmpty)
             XCTAssertTrue(store.edit { $0.notes += "More context" })
         }
+    }
+
+    @MainActor
+    func testMarkupReplacesOneImageInAFullDraftAndRejectsStaleEdits() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let directory = FileManager.default.temporaryDirectory.appending(path: name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory)
+        let photo = try fixtureImage()
+        for format in [FeedbackImageFormat.jpeg, .png, .jpeg] {
+            await store.addImage(photo, format: format)
+        }
+        let before = store.draft.images
+        let screenshot = try XCTUnwrap(before.first { $0.contentType == FeedbackImageFormat.png.rawValue })
+        let failed = await store.replaceImage(screenshot, with: Data())
+        XCTAssertFalse(failed)
+        XCTAssertEqual(store.draft.images, before)
+        let saved = await store.replaceImage(screenshot, with: photo)
+        XCTAssertTrue(saved)
+        let late = await store.replaceImage(screenshot, with: photo)
+        XCTAssertFalse(late)
+        let restored = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory)
+        let images = restored.draft.images
+        XCTAssertEqual(images.count, 3)
+        XCTAssertEqual(images.first, before.first)
+        XCTAssertEqual(images.last, before.last)
+        let edited = try XCTUnwrap(images.first { $0.contentType == screenshot.contentType })
+        XCTAssertNotEqual(edited.id, screenshot.id)
+        let bytes = await restored.imageData(for: edited)
+        XCTAssertEqual(bytes?.count, edited.bytes)
     }
 
     @MainActor
