@@ -1,0 +1,3 @@
+{
+  "skip": "Prepares app signing for background push notifications without registering for push or requesting permission."
+}
