@@ -61,6 +61,52 @@ final class XenonUITests: BrowserUITests {
         XCTAssertTrue(app.webViews.staticTexts["Authorize access"].appears())
     }
 
+    func testBackClosesATabALinkOpenedButNotAScriptWindow() throws {
+        let local = try LocalPageFixture(timeout: uiTimeout) { path in
+            let html = switch path {
+            case "/": #"<title>Results</title><a href="/landing" target="_blank">Result</a><p><button onclick="window.open('/script')">Script</button>"#
+            case "/landing": #"<title>Landing</title><a href="/next">Next</a>"#
+            case "/next": "<title>Next</title><p>Next page</p>"
+            default: "<title>Script</title><p>Script window</p>"
+            }
+            let page = #"<meta name="viewport" content="width=device-width"><body style="margin:120px auto;text-align:center">"#
+            return ("text/html", Data((page + html).utf8))
+        }
+        origin = local
+        openTab(named: "New Tab")
+        openAddress(try local.url().absoluteString)
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.appears())
+        XCTAssertFalse(back.isEnabled, "A typed address in a fresh tab has nothing to go back to")
+        let tabs = app.buttons["Tabs"].firstMatch
+        let open = tabs.value as? String
+        let result = app.webViews.links["Result"]
+        XCTAssertTrue(result.appears())
+        awaitFixtureResponse(for: "/landing") { result.tap() }
+        let next = app.webViews.links["Next"]
+        XCTAssertTrue(next.appears())
+        XCTAssertTrue(back.wait(for: \.isEnabled, toEqual: true, timeout: uiTimeout), "A tapped link can go back")
+        // XCTest can return (-1, -1) for a visible web element in a new window.
+        next.waitForRest()
+        awaitFixtureResponse(for: "/next") { next.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(app.webViews.staticTexts["Next page"].appears())
+        back.tap()
+        XCTAssertTrue(next.appears(), "Back follows the new tab's own history first")
+        back.tap()
+        XCTAssertTrue(result.appears(), "Back closes the new tab into the results")
+        XCTAssertEqual(local.count("/"), 1, "The results page is not reloaded")
+        XCTAssertEqual(tabs.value as? String, open, "Only the linked tab closed")
+        XCTAssertTrue(back.wait(for: \.isEnabled, toEqual: false, timeout: uiTimeout))
+
+        let script = app.webViews.buttons["Script"]
+        script.waitForRest()
+        awaitFixtureResponse(for: "/script") {
+            script.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(app.webViews.staticTexts["Script window"].appears())
+        XCTAssertFalse(back.isEnabled, "A script's window never closes into its opener")
+    }
+
     func testRevealedPasswordInRegularTab() throws {
         try signIn(reveal: true, privateTab: false, darkPages: "Off", shields: "standard")
     }
