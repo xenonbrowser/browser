@@ -651,29 +651,32 @@ extension StoredOrder {
 
 /// These actions belong to a live context. Only their opt-outs are stored, never their positions.
 public enum ContextualButton: String, StoredOrder, Identifiable, Sendable {
-    case hideReader, readerAppearance, pauseResume, stopListening, putBack
+    case hideReader, readerAppearance, pauseResume, stopListening, putBack, showOriginal
     public var id: Self { self }
     public static let hiddenKey = "xenon.toolbars.hiddenContextualButtons"
 
     public enum Context: CaseIterable, Sendable {
-        case reader, listening, moveAside
+        case reader, listening, moveAside, translated
 
         public var buttons: [ContextualButton] {
             switch self {
             case .reader: [.hideReader, .readerAppearance]
             case .listening: [.pauseResume, .stopListening]
             case .moveAside: [.putBack]
+            case .translated: [.showOriginal]
             }
         }
     }
 
-    public static func active(reader: Bool, listening: Bool, aside: Bool = false, hidden: String) -> [Self] {
-        guard reader || listening || aside else { return [] }
+    public static func active(reader: Bool, listening: Bool, aside: Bool = false, translated: Bool = false,
+                              hidden: String) -> [Self] {
+        guard reader || listening || aside || translated else { return [] }
         let excluded = named(hidden)
         // Keep transport controls within reach when contexts share a short edge.
         var actions: [Self] = []
         if listening { actions += Context.listening.buttons }
         if aside { actions += Context.moveAside.buttons }
+        if translated { actions += Context.translated.buttons }
         if reader { actions += Context.reader.buttons }
         return actions.filter { !excluded.contains($0) }
     }
@@ -683,6 +686,7 @@ public enum ContextualButton: String, StoredOrder, Identifiable, Sendable {
         switch self {
         case .hideReader: .reader
         case .putBack: .moveAside
+        case .showOriginal: .translate
         case .readerAppearance, .pauseResume, .stopListening: nil
         }
     }

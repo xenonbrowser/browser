@@ -174,6 +174,26 @@ struct BrowserMenusTests {
         #expect(idle.left == [.history])
     }
 
+    @Test func showOriginalFollowsPutBackAndTakesTheTranslateSlot() {
+        let actions = ContextualButton.active(reader: true, listening: true, aside: true, translated: true,
+                                              hidden: "readerAppearance")
+        #expect(actions == [.pauseResume, .stopListening, .putBack, .showOriginal, .hideReader])
+        #expect(ContextualButton.active(reader: false, listening: false, translated: true, hidden: "showOriginal").isEmpty)
+        // A pinned Translate gives its slot to Show Original instead of appearing twice.
+        let saved = "handle,translate,tabs"
+        let wide = ToolbarButton.layout(saved, room: 6, bar: false, testFlight: false, overflow: "",
+                                        contextual: [.showOriginal])
+        #expect(wide.shown == [.handle, .tabs])
+        #expect(wide.inline == [.showOriginal])
+        // A short rail sends it to More with the other contextual buttons, and More drops its Translate too.
+        let short = ToolbarButton.layout(saved, room: 3, bar: false, testFlight: false,
+                                         overflow: "translate,history", contextual: actions)
+        #expect(short.shown == [.handle])
+        #expect(short.inline == [.pauseResume, .stopListening])
+        #expect(short.inMore == [.putBack, .showOriginal, .hideReader])
+        #expect(short.left == [.tabs, .history])
+    }
+
     @Test func eachBrowserCommandHasItsOwnShortcut() {
         let shortcuts = BrowserCommand.allCases.map { "\($0.shortcut.key)\($0.shortcut.shift)" }
         #expect(Set(shortcuts).count == BrowserCommand.allCases.count)

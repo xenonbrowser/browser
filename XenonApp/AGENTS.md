@@ -130,7 +130,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Website Settings | Per-site page menu controls, the pop-up banner setting, blocked pop-ups in Connection and Privacy & Security protections |
 | Lock private tabs | Private Browsing lock, device authentication method and owner confirmation |
 | Open Links in Apps | Per-site permission and the Open Links in Apps settings page |
-| Make it yours | Toolbars, including More Toolbar Buttons and Contextual Buttons (on by default) with Reader, Listen to Page and Move Aside choices, Browser Theme, App Icon, Import & Export and Finish |
+| Make it yours | Toolbars, including More Toolbar Buttons and Contextual Buttons (on by default) with Reader, Listen to Page, Move Aside and Translate choices, Browser Theme, App Icon, Import & Export and Finish |
 | Notifications highlight | Banner Duration and Undo Close edit the same preferences as Settings → Notifications. Check that the default stays at five seconds and that the per-site pop-up override still wins. |
 | Profiles highlight | Practice switching between Personal and Work with the same checked rows as Settings → Profiles. Use only the sample identities. Leave real windows, tabs and profile choices untouched. Check the Switch Profile popover from the side toolbar and the optional address-bar icon, including its Settings shortcut. |
 | Follow your feedback highlight | Show the sample My Reports milestones and View fix only when following is available. Check the sheet after Send with Follow Report on and Always Follow off, ⓘ help, turning off Follow This Report for one submission when Always Follow is saved, and a successful submission with alerts declined. Keep the sample independent of real reports. |

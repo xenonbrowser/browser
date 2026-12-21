@@ -328,6 +328,7 @@ public enum PageTools {
           return texts;
         },
         put(answers) {
+          let applied = 0;
           for (const [id, text] of answers) {
             const node = pending.get(id);
             if (!node) continue;
@@ -339,7 +340,9 @@ public enum PageTools {
             pending.delete(id);
             state.applied = state.source.match(/^\s*/)[0] + text + state.source.match(/\s*$/)[0];
             node.nodeValue = state.applied;
+            applied++;
           }
+          return applied;
         },
         stop() {
           watch.disconnect();
@@ -353,7 +356,8 @@ public enum PageTools {
     """#
 
     /// Puts translations in the page. `answers` is the numbers `textsToTranslate` gave, each with its translation.
-    public static let putTranslations = "globalThis.__xenonTranslation?.put(answers)"
+    /// Answers how many it applied: none when the page replaced every text in the meantime.
+    public static let putTranslations = "globalThis.__xenonTranslation?.put(answers) ?? 0"
 
     /// Puts the page's own text back and stops looking for more to translate.
     public static let endTranslation = "globalThis.__xenonTranslation?.stop()"

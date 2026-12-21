@@ -531,7 +531,7 @@ struct BrowserRootView: View {
             }
             if tab.isDarkPage { activeModes.append("Dark Page") }
             if tab.isReader { activeModes.append("Reader") }
-            if case .translated = tab.translation { activeModes.append("Translated") }
+            if tab.isTranslated { activeModes.append("Translated") }
             if tab.isDesktopSite { activeModes.append("Desktop") }
             if tab.isPrivate { activeModes.append("Private") }
             lastError = tab.lastError
