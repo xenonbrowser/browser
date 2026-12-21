@@ -19,6 +19,7 @@ struct FeedbackModalView: View {
     let tab: BrowserTab?
     let initialMode: XenonFeedbackMode?
     var crashReport = false
+    var fromPrivate = false
     let snapshotProvider: (BrowserTab?) -> XenonDiagnosticsSnapshot
     @State private var mode: XenonFeedbackMode?
     @State private var capturedPageSnapshot: UIImage?
@@ -111,6 +112,8 @@ struct FeedbackModalView: View {
         // Choosing a topic is the first point at which the saved draft may change.
         if crashReport {
             temporaryReport = XenonFeedbackStore(crashReportSharing: store)
+        } else if page == nil && (fromPrivate || tab?.isPrivate == true) {
+            temporaryReport = XenonFeedbackStore(privateGeneralSharing: store)
         } else if let page, page.isPrivate {
             temporaryReport = XenonFeedbackStore(privateReportFor: page.url, sharing: store)
         } else {
@@ -193,7 +196,10 @@ struct FeedbackComposerView: View {
                 ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
                     BrowserControl(title: store.isLocked ? "Retry" : "Send with AI triage",
                                    symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill", feedback: .silent) {
-                        Task { await store.send(snapshot: reviewedSnapshot) }
+                        Task {
+                            await store.send(snapshot: reviewedSnapshot)
+                            if store.followingConfirmation { browser.haptics.play(.tap) }
+                        }
                     }
                     .disabled(transfer != nil || !store.canSend || (!store.isLocked && draft.includeDiagnostics && reviewedSnapshot == nil))
                     .accessibilityIdentifier("feedback.sendButton")
@@ -225,6 +231,9 @@ struct FeedbackComposerView: View {
             await store.prepareDiagnostics()
             guard !Task.isCancelled, requestID == draft.requestId else { return }
             prepared = (requestID, snapshotProvider())
+        }
+        .task(id: store.offersFollow) {
+            if store.offersFollow, store.reports?.loaded == false { await store.reports?.load() }
         }
         .task(id: draft.images) {
             var loaded: [UUID: UIImage] = [:]
@@ -271,11 +280,35 @@ struct FeedbackComposerView: View {
                     }
                 }
             }
+            if FeedbackConfiguration.shared.preview {
+                Text("Preview only. Reports stay on this device.").foregroundStyle(.secondary)
+            }
             messageSection
             if isPageMode { pageSection }
             detailsSection
-            diagnosticsSection
+            if store.offersFollow, let reports = store.reports {
+                Section {
+                    Picker("Follow", selection: Binding(get: { store.followChoice }, set: { value in
+                        withAnimation(motion) { store.followChoice = value }
+                    })) {
+                        ForEach(reports.always ? [.always, .skip] : [.never, .once, .always], id: \FeedbackFollowChoice.self) {
+                            Text($0.rawValue).tag($0)
+                        }
+                    }
+                    .accessibilityIdentifier("feedback.follow")
+                    .accessibilityLabel("Follow")
+                    .accessibilityValue(store.followChoice.rawValue)
+                    .disabled(!reports.loaded || !store.isEditable)
+                } footer: {
+                    if !reports.loaded && reports.unavailable {
+                        Text("Following is unavailable. You can still send without following.")
+                    } else {
+                        Text("Follow this report on this device. Always follow also applies to future regular reports. No account or alerts needed.")
+                    }
+                }
+            }
 
+            diagnosticsSection
             if !store.isAvailable {
                 Section {
                     if let fallbackURL = store.githubFallbackURL(
@@ -584,6 +617,16 @@ struct FeedbackComposerView: View {
                 Text("Reference \(confirmation.reference)")
                     .font(.headline.monospaced())
                     .textSelection(.enabled)
+                if store.requestedFollow {
+                    if store.receiptUnavailable {
+                        Text("Reopen feedback and retry to finish saving your receipt.")
+                    } else if store.followingConfirmation, let reports = store.reports {
+                        Text("Following on this device. Find updates in Settings → Feedback → My Reports.")
+                        NavigationLink("My Reports") { MyReportsView(reports: reports) }
+                    } else {
+                        Text(confirmation.follow == .accepted ? "No longer following on this device." : "Sent without following. Updates aren’t available for this report.")
+                    }
+                }
                 if confirmation.droppedAttachments > 0 {
                     let count = confirmation.droppedAttachments
                     Text("Your report was received, though \(count) \(count == 1 ? "image" : "images") could not be attached.")
@@ -683,6 +726,106 @@ private struct SupportMailComposer: UIViewControllerRepresentable {
         func mailComposeController(_ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult,
                                    error: Error?) {
             Task { @MainActor in controller.dismiss(animated: true) }
+        }
+    }
+}
+
+struct MyReportsView: View {
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.browserAnimation) private var motion
+    @Environment(\.browserTheme) private var theme
+    @EnvironmentObject private var browser: BrowserStore
+    @State private var forgetting: FollowedReport?
+    let reports: FeedbackReports
+
+    var body: some View {
+        Form {
+            if phase == .active {
+                if reports.unavailable {
+                    Label("Can’t refresh reports. Showing the last saved status.", systemImage: "exclamationmark.triangle")
+                }
+                if reports.items.isEmpty {
+                    if reports.loaded || reports.unavailable {
+                        ContentUnavailableView {
+                            EmptyScene(symbol: SettingsPage.feedback.symbol)
+                            Text(reports.unavailable ? "Reports Unavailable" : "No Followed Reports")
+                                .font(.title2.bold()).foregroundStyle(theme.ink)
+                        } description: {
+                            Text(reports.unavailable ? "Unlock this device and try again." : "Choose Follow this report when you send feedback.")
+                        }
+                    } else {
+                        ProgressView("Loading reports")
+                    }
+                }
+                ForEach(reports.items) { report in
+                    Section {
+                        DisclosureGroup {
+                            ForEach(report.history.indices, id: \.self) { index in
+                                let milestone = report.history[index]
+                                Text(milestone.descriptionForReport)
+                                ForEach(milestone.channels, id: \.channel) { release in
+                                    Text("\(release.channel == .testflight ? "TestFlight" : "App Store") \(release.version) (\(release.build))")
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                            BrowserControl(confirming: "Forget Report") { forgetting = report }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(report.history.last?.descriptionForReport ?? "Received").font(.headline)
+                                Text("\(report.date.formatted(date: .abbreviated, time: .shortened)) · \(report.reference)")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Text("Only this device can check these reports. If you lose it, you lose access to updates.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .privacySensitive()
+        .animation(phase == .active ? motion : nil, value: reports.items)
+        .settingsPage("My Reports")
+        .task { await reports.refresh() }
+        .refreshable { await reports.refresh() }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                BrowserControl(title: "Refresh Reports", symbol: "arrow.clockwise", feedback: .silent) {
+                    Task { await reports.refresh() }
+                }
+                .disabled(reports.refreshing)
+            }
+        }
+        .confirmationDialog("Forget this report?", isPresented: Binding(
+            get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }
+        ), titleVisibility: .visible, presenting: forgetting) { item in
+            Button("Forget Report", role: .destructive) {
+                Task {
+                    if await reports.forget(item) { browser.haptics.play(.discard) }
+                }
+            }
+        } message: { _ in
+            Text("This removes the history and stops updates on this device. It won’t delete the submitted report.")
+        }
+    }
+}
+
+private extension FeedbackMilestone {
+    var descriptionForReport: String {
+        switch stage {
+        case .accepted: "Received"
+        case .ticketCreated: "Issue created"
+        case .confirmedExisting: "Matched an existing issue"
+        case .inProgress: "In progress"
+        case .fixReady: "Fix ready"
+        case .available: "Fix available"
+        case .closedWithoutFix:
+            switch reason {
+            case .cannotReproduce: "Closed · Couldn’t reproduce"
+            case .outOfScope: "Closed · Outside scope"
+            case .noAction, nil: "Closed without a fix"
+            }
         }
     }
 }

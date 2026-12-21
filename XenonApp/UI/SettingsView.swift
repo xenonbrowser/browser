@@ -38,14 +38,16 @@ struct SettingsView: View {
     @State private var path: NavigationPath
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
+    let reports: FeedbackReports?
     var onSendFeedback: (() -> Void)?
 
     init(page: SettingsPage? = nil, onShowPage: @escaping () -> Void,
          onShowReleaseNotes: @escaping () -> Void,
-         onSendFeedback: (() -> Void)? = nil) {
+         reports: FeedbackReports? = nil, onSendFeedback: (() -> Void)? = nil) {
         _path = State(initialValue: NavigationPath(page.map { [$0] } ?? []))
         self.onShowPage = onShowPage
         self.onShowReleaseNotes = onShowReleaseNotes
+        self.reports = reports
         self.onSendFeedback = onSendFeedback
     }
 
@@ -72,7 +74,11 @@ struct SettingsView: View {
                         defaultBrowser
                     }
                     Section("Library") { libraryPages }
-                    Section("Xenon") { pages(.features, .support, .about) }
+                    Section("Xenon") {
+                        pages(.features, .support)
+                        if reports != nil { pages(.feedback) }
+                        pages(.about)
+                    }
                 } else {
                     defaultBrowser
                     results
@@ -180,7 +186,7 @@ struct SettingsView: View {
     /// The controls a search names, each a way to the page that holds it.
     @ViewBuilder private var results: some View {
         let matches = SettingsPage.search(query, hasHighlights: !browser.profile.replayHighlights.isEmpty,
-                                          christmasWeek: christmasWeek)
+                                          christmasWeek: christmasWeek, following: reports != nil)
         if matches.isEmpty && !showsDefaultBrowser {
             ContentUnavailableView {
                 EmptyScene(symbol: "magnifyingglass")
@@ -270,6 +276,20 @@ struct SettingsView: View {
         case .openLinks: OpenLinksSettings()
         case .features: FeatureSettings()
         case .support: SupportSettings()
+        case .feedback:
+            if let reports {
+                Form {
+                    Section {
+                        NavigationLink("My Reports") { MyReportsView(reports: reports) }
+                        settingToggle("Always Follow Reports", isOn: Binding(get: { reports.always }, set: { enabled in
+                            Task { await reports.setAlways(enabled) }
+                        }), "Follow future regular reports on this device. You can skip any report. Turning this off keeps reports you already follow.")
+                        .disabled(!reports.loaded)
+                        if reports.unavailable && !reports.loaded { Text("Unlock this device to access reports.") }
+                    }
+                }
+                .task { await reports.load() }
+            }
         case .about:
             AboutSettings(showNotes: onShowReleaseNotes, sendFeedback: onSendFeedback)
         }

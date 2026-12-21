@@ -18,6 +18,7 @@ private final class StubTransport: @unchecked Sendable {
     private var responses: [(Data, Int, [String: String])]
     var requests: [URLRequest] = []
 
+    var duringFeed: (@MainActor @Sendable () async -> Void)?
     private var failures: [URLError.Code]
 
     init(_ responses: [(Data, Int, [String: String])], failures: [URLError.Code] = []) {
@@ -32,6 +33,7 @@ private final class StubTransport: @unchecked Sendable {
             precondition(!responses.isEmpty, "Unexpected request: \(request.url?.path ?? "")")
             return responses.removeFirst()
         }
+        if request.url?.lastPathComponent == "updates" { await duringFeed?() }
         let response = HTTPURLResponse(
             url: request.url ?? URL(string: "https://intake.example.com")!,
             statusCode: next.1,
@@ -850,6 +852,233 @@ final class FeedbackTests: XCTestCase {
             XCTAssertEqual(report.diagnostics, preview)
             XCTAssertEqual(report.attachments, reviewed.images.map(\.manifest))
             XCTAssertEqual(requests.last?.httpBody, image)
+        }
+    }
+}
+
+private final class TestReceipts: FeedbackReceiptStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: Data] = [:]
+    var accounts: [String] { lock.withLock { Array(values.keys) } }
+    var locked = false
+    func read(_ key: String) throws -> Data? {
+        if locked { throw FeedbackRefusal.unavailable }
+        return lock.withLock { values[key] }
+    }
+    func insertIfAbsent(_ data: Data, for key: String) throws {
+        lock.withLock { if values[key] == nil { values[key] = data } }
+    }
+    func remove(_ key: String) throws { lock.withLock { values[key] = nil } }
+}
+
+extension FeedbackTests {
+    @MainActor
+    private func following(_ responses: [(Data, Int, [String: String])],
+                           _ exercise: @MainActor (StubTransport, TestReceipts, @MainActor () async -> XenonFeedbackStore) async throws -> Void) async throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let directory = URL.temporaryDirectory.appending(path: name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://example.invalid", appId: "xenon"))
+        let transport = StubTransport(responses)
+        let receipts = TestReceipts()
+        try await exercise(transport, receipts) {
+            let reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport.send),
+                                          publishers: [:], directory: directory, receipts: receipts)
+            await reports.load()
+            return XenonFeedbackStore(endpoint: endpoint, transport: transport.send, device: StubDeviceAttestation(),
+                                      defaults: defaults, directory: directory, reports: reports)
+        }
+    }
+
+    private var negotiate: (Data, Int, [String: String]) { (Data(), 204, ["X-Feedback-Follow": "1"]) }
+    private var registration: [(Data, Int, [String: String])] {
+        [(Data(#"{"challenge":"one"}"#.utf8), 200, [:]), (Data(), 200, [:])]
+    }
+    private var accepted: (Data, Int, [String: String]) {
+        (Data(#"{"reportId":"12345678a","follow":"accepted"}"#.utf8), 202, [:])
+    }
+
+    @MainActor
+    func testFollowOnceResetsAndAlwaysSkipsOnlyOneRegularReport() async throws {
+        try await following([negotiate] + registration + [accepted, negotiate, accepted, accepted, accepted, negotiate, accepted]) {
+            transport, _, launch in
+            let store = await launch()
+            XCTAssertEqual(store.followChoice, .never)
+            store.followChoice = .once
+            store.edit { $0.notes = "One" }
+            await store.send()
+            XCTAssertEqual(store.followChoice, .never)
+            store.followChoice = .always
+            store.edit { $0.notes = "Two" }
+            await store.send()
+            let next = await launch()
+            let reports = try XCTUnwrap(next.reports)
+            XCTAssertEqual(next.followChoice, .always)
+            next.followChoice = .skip
+            next.edit { $0.notes = "Skip" }
+            await next.send()
+            XCTAssertEqual(next.followChoice, .always)
+            let temporary = XenonFeedbackStore(privateReportFor: nil, sharing: next)
+            temporary.edit { $0.notes = "Private" }
+            XCTAssertNil(temporary.reports)
+            await temporary.send()
+            next.edit { $0.notes = "Three" }
+            await next.send()
+            await reports.setAlways(false)
+            let restored = await launch()
+            XCTAssertEqual(restored.followChoice, .never)
+            XCTAssertEqual(restored.reports?.items.count, 3)
+            let posts = try transport.requests.filter { $0.httpMethod == "POST" && $0.url?.lastPathComponent == "feedback" }.map {
+                try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap($0.httpBody)) as? [String: Any])
+            }
+            XCTAssertEqual(posts.map { $0["follow"] != nil }, [true, true, false, false, true])
+            XCTAssertTrue(posts.allSatisfy { $0["installId"] == nil && $0["always"] == nil })
+            XCTAssertEqual(Set(posts.compactMap { ($0["follow"] as? [String: Any])?["publicKey"] as? String }).count, 3)
+        }
+    }
+
+    @MainActor
+    func testRetryFreezesFollowAndKeepsPartialConfirmation() async throws {
+        let failure = (Data(), 500, [String: String]())
+        let partial = Data(#"{"reportId":"abcdef012","follow":"accepted","attachments":[{"index":0,"status":"rejected"}]}"#.utf8)
+        try await following([negotiate] + registration + [failure, failure, (partial, 202, [:])]) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Retry" }
+            store.followChoice = .always
+            await store.send()
+            XCTAssertTrue(store.isLocked)
+            let retry = await launch()
+            XCTAssertFalse(try XCTUnwrap(retry.reports).always)
+            await retry.send()
+            XCTAssertEqual(transport.requests[3].httpBody, transport.requests.last?.httpBody)
+            XCTAssertEqual(retry.confirmation?.droppedAttachments, 1)
+            XCTAssertEqual(retry.reports?.items.first?.reference, "abcdef01")
+            XCTAssertTrue(try XCTUnwrap(retry.reports).always)
+        }
+    }
+
+    @MainActor
+    func testFollowCancellationAndUnsupportedServerKeepPreferenceOff() async throws {
+        try await following([(Data(), 204, [:])] + registration + [accepted]) { transport, _, launch in
+            let store = await launch()
+            store.followChoice = .always
+            store.open(mode: .general, pageContext: nil)
+            XCTAssertEqual(store.followChoice, .never)
+            store.edit { $0.notes = "Unsupported" }
+            store.followChoice = .always
+            await store.send()
+            XCTAssertEqual(store.confirmation?.follow, .unsupported)
+            XCTAssertFalse(try XCTUnwrap(store.reports).always)
+            XCTAssertTrue(try XCTUnwrap(store.reports).items.isEmpty)
+            let post = try XCTUnwrap(transport.requests.last?.httpBody)
+            XCTAssertNil((try JSONSerialization.jsonObject(with: post) as? [String: Any])?["follow"])
+        }
+    }
+}
+
+extension FeedbackTests {
+    @MainActor
+    func testLockedReceiptStorageDoesNotSubmitOrOptIn() async throws {
+        try await following([]) { transport, vault, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Never posted" }
+            store.followChoice = .always
+            vault.locked = true
+            await store.send()
+            XCTAssertTrue(transport.requests.isEmpty)
+            XCTAssertNil(store.confirmation)
+            XCTAssertTrue(store.isEditable)
+            XCTAssertFalse(try XCTUnwrap(store.reports).always)
+        }
+    }
+
+    @MainActor
+    func testForgetDuringFeedErasesReaderAndRetriesOnlyRevocation() async throws {
+        let feed = (Data(#"{"generation":1,"envelopes":[]}"#.utf8), 200, [String: String]())
+        let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())
+        try await following([negotiate] + registration + [accepted, feed, (Data(), 503, [:]), revoked]) {
+            transport, vault, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Forget this" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            let item = try XCTUnwrap(reports.items.first)
+            transport.duringFeed = {
+                let removed = await reports.forget(item)
+                XCTAssertTrue(removed)
+                XCTAssertTrue(reports.items.isEmpty)
+                XCTAssertEqual(vault.accounts.count, 1)
+                XCTAssertTrue(vault.accounts.first?.hasPrefix("revoke.") == true)
+            }
+            await reports.refresh()
+            transport.duringFeed = nil
+            XCTAssertTrue(reports.items.isEmpty)
+            await reports.refresh()
+            let relaunched = await launch()
+            XCTAssertTrue(try XCTUnwrap(relaunched.reports).items.isEmpty)
+            XCTAssertTrue(vault.accounts.isEmpty)
+            XCTAssertEqual(transport.requests.suffix(3).map { $0.url?.path },
+                           ["/v1/apps/xenon/updates", "/v1/apps/xenon/follow/revoke", "/v1/apps/xenon/follow/revoke"])
+            let bodies = transport.requests.suffix(2).map(\.httpBody)
+            XCTAssertEqual(bodies[0], bodies[1])
+        }
+    }
+
+    @MainActor
+    func testFollowRefusalAndEditedDraftUseANewRequest() async throws {
+        try await following([negotiate] + registration + [(Data(), 400, [:]), negotiate, accepted]) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Rejected" }
+            store.followChoice = .once
+            await store.send()
+            XCTAssertTrue(store.isEditable)
+            XCTAssertTrue(try XCTUnwrap(store.reports).items.isEmpty)
+            store.edit { $0.notes = "Updated" }
+            await store.send()
+            let bodies = try [3, 5].map { try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(transport.requests[$0].httpBody)) as? [String: Any]) }
+            XCTAssertNotEqual(bodies[0]["requestId"] as? String, bodies[1]["requestId"] as? String)
+            XCTAssertNotEqual((bodies[0]["follow"] as? [String: Any])?["verifier"] as? String,
+                              (bodies[1]["follow"] as? [String: Any])?["verifier"] as? String)
+            XCTAssertEqual(store.reports?.items.count, 1)
+        }
+    }
+}
+
+extension FeedbackTests {
+    @MainActor
+    func testOfflineRefreshKeepsBothReportsAndUsesOneAnonymousFeed() async throws {
+        let feed = (Data(#"{"generation":2,"envelopes":[]}"#.utf8), 200, [String: String]())
+        try await following([negotiate] + registration + [accepted, negotiate, accepted, (Data(), 503, [:]), feed]) {
+            transport, _, launch in
+            let store = await launch()
+            for message in ["One", "Two"] {
+                store.edit { $0.notes = message }
+                store.followChoice = .once
+                await store.send()
+            }
+            let saved = try XCTUnwrap(store.reports).items
+            XCTAssertEqual(saved.count, 2)
+            let next = await launch()
+            let reports = try XCTUnwrap(next.reports)
+            await reports.refresh()
+            XCTAssertTrue(reports.unavailable)
+            XCTAssertEqual(reports.items, saved)
+            await reports.refresh()
+            XCTAssertFalse(reports.unavailable)
+            XCTAssertEqual(reports.items, saved)
+            let reads = transport.requests.filter { $0.httpMethod == "GET" }
+            XCTAssertEqual(reads.count, 2)
+            for request in reads {
+                XCTAssertEqual(request.url?.absoluteString, "https://example.invalid/v1/apps/xenon/updates")
+                XCTAssertNil(request.httpBody)
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                XCTAssertFalse(request.httpShouldHandleCookies)
+            }
         }
     }
 }

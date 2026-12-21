@@ -40,6 +40,7 @@
 		32838BEC2FD4C085A2D1A4F6 /* Acknowledgements.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7FD034F5AF23A5B2A8B533 /* Acknowledgements.swift */; };
 		331D197E37592474DA76FC52 /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03592A2AACDDB536D3DEB9AB /* AppLinks.swift */; };
 		35DF7108F39552C64E02F8FB /* DiamondIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 203541FFFC06247FC59549D5 /* DiamondIcon.icon */; };
+		39D01F54618D5466637DD680 /* FeedbackConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC98B3F6ED67E86C972C9D8 /* FeedbackConfiguration.swift */; };
 		3C4236E401A319CA8F5C8CF8 /* CertificateSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F8884BF1AA505892D265E8A /* CertificateSummary.swift */; };
 		3DF798813C9576D95F6F92E6 /* SessionAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 815C276929E846608413DD62 /* SessionAppearanceTests.swift */; };
 		3E72A8A55F1296BEEEEE052B /* SystemLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F8A44ECCAB6CE1F102011EB /* SystemLibrary.swift */; };
@@ -114,6 +115,7 @@
 		B1BC051B4F384FFA486AA1C9 /* AddressSuggestionsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85FA082F813731383653A0BD /* AddressSuggestionsPage.swift */; };
 		B6995CE86DF334CA8AC3B52C /* BrowserEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A5C48CE280130C73C116F8D /* BrowserEntry.swift */; };
 		B6DDB3A251479DDC384B554D /* SessionDarkPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC050D04AC95C47C22EFCEB1 /* SessionDarkPageTests.swift */; };
+		B89FE47B042F9DF347744753 /* FeedbackReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B6BC1256351E373C2E835BC /* FeedbackReports.swift */; };
 		BA4639124624947215EA6DBF /* SessionLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 617E12FB3BA5EAFF7405AE8A /* SessionLaunchTests.swift */; };
 		BBCB0CC9BE38BE6000E38B83 /* SwiftASN1 in Frameworks */ = {isa = PBXBuildFile; productRef = 1575F280D0CE8CF7A3F45DFC /* SwiftASN1 */; };
 		BC4D61B63EB36E4D3DDC2925 /* AuroraIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 1AA328622BC0E23D7F6C0878 /* AuroraIcon.icon */; };
@@ -329,6 +331,7 @@
 		64A4A3C29F8898574169414C /* EmberIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = EmberIcon.icon; sourceTree = "<group>"; };
 		67FBA4DE4E769263BCA3E150 /* BrowserTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTab.swift; sourceTree = "<group>"; };
 		6B395FC9D5619F0B45352119 /* PageTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageTools.swift; sourceTree = "<group>"; };
+		6B6BC1256351E373C2E835BC /* FeedbackReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackReports.swift; sourceTree = "<group>"; };
 		6C0C31659085C83B1D8ED384 /* OpalIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = OpalIcon.icon; sourceTree = "<group>"; };
 		6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModelsTests.swift; sourceTree = "<group>"; };
 		72B553E5B22589264865A2E4 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
@@ -413,6 +416,7 @@
 		FC0B44CC2A2D5D88C2D13C5A /* BrowserMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserMenus.swift; sourceTree = "<group>"; };
 		FCC3E85CE3BC7D8060521670 /* TabOverviewUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabOverviewUITests.swift; sourceTree = "<group>"; };
 		FD7EB7AF903AC1DE056E3818 /* NebulaIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = NebulaIcon.icon; sourceTree = "<group>"; };
+		FEC98B3F6ED67E86C972C9D8 /* FeedbackConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackConfiguration.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -653,6 +657,7 @@
 				2F8884BF1AA505892D265E8A /* CertificateSummary.swift */,
 				CD261F929C711A67BF3EEBA1 /* DefaultBrowser.swift */,
 				E6B7CCEDFF4F7814552E7AC3 /* Feedback.swift */,
+				6B6BC1256351E373C2E835BC /* FeedbackReports.swift */,
 				1AB86CE5732F5B25E24E009F /* FilterLists.swift */,
 				1052AC5307DA4E970F7CD990 /* LibraryModels.swift */,
 				7FE73A9655F292EBF4AF625D /* NavigationFailure.swift */,
@@ -683,6 +688,7 @@
 				1163F92B47320B957A5AD24F /* DarkPages.swift */,
 				B27F2ED1BB04D606574E7A52 /* DiagnosticLog.swift */,
 				222782492FB220BE72A9E9F4 /* Downloads.swift */,
+				FEC98B3F6ED67E86C972C9D8 /* FeedbackConfiguration.swift */,
 				46819F6A46D5F3BBBAFE0F82 /* FilterLists.swift */,
 				8ABBB23A9A11AA337785B5BF /* KagiSession.swift */,
 				2E52D3D7ADDDFF226D785EA7 /* PageOutput.swift */,
@@ -1163,6 +1169,7 @@
 				0F755B0CD5A8708C34D76F9B /* DarkPages.swift in Sources */,
 				793A33F5CF53BC990AFFA288 /* DiagnosticLog.swift in Sources */,
 				585C99FD04EA63B40C8D8A6F /* Downloads.swift in Sources */,
+				39D01F54618D5466637DD680 /* FeedbackConfiguration.swift in Sources */,
 				8A48C73DCC410ACEADD6118C /* FeedbackSheet.swift in Sources */,
 				6C93F75545C5668B88589EC0 /* FilterLists.swift in Sources */,
 				D3A5ED9980B48EF03CFB4491 /* KagiSession.swift in Sources */,
@@ -1218,6 +1225,7 @@
 				3C4236E401A319CA8F5C8CF8 /* CertificateSummary.swift in Sources */,
 				21B35812CA91D94BF2975A83 /* DefaultBrowser.swift in Sources */,
 				422EBBCF53494F9639D47E14 /* Feedback.swift in Sources */,
+				B89FE47B042F9DF347744753 /* FeedbackReports.swift in Sources */,
 				180BA733875C53A216C14A81 /* FilterLists.swift in Sources */,
 				E3F4E4C26ABD24E9C06EE48D /* LibraryModels.swift in Sources */,
 				E526331AD35EA8C3D7CDA79B /* NavigationFailure.swift in Sources */,
@@ -1856,7 +1864,7 @@
 			repositoryURL = "https://github.com/MaudeCode/feedback-intake.git";
 			requirement = {
 				kind = revision;
-				revision = 5b037049dbd11a8ea808c5cb6574e0147f6d41f0;
+				revision = bf90409e3ea44818ac665fb37fbfd40cd6fc9744;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

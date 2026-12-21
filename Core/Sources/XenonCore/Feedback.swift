@@ -474,6 +474,34 @@ public final class XenonFeedbackStore {
     public private(set) var imageError: String?
     public private(set) var confirmation: FeedbackConfirmation?
 
+    public let reports: FeedbackReports?
+    private var selection: FeedbackFollowChoice?
+    private var pendingFollow: Bool?
+    private var rememberAt: Int?
+    public private(set) var requestedFollow = false
+    public private(set) var receiptUnavailable = false
+    private var confirmedRequest: UUID?
+    public var followingConfirmation: Bool {
+        guard let confirmedRequest else { return false }
+        return reports?.items.contains { $0.id == confirmedRequest } == true
+    }
+    public var offersFollow: Bool {
+        guard !temporary, !reviewingLegacyReport, draft.pageContext?.isPrivate != true,
+              draft.usesAITriage, isAvailable, !isLocked else { return false }
+        return reports != nil
+    }
+    public var followChoice: FeedbackFollowChoice {
+        get {
+            guard offersFollow else { return .never }
+            if reports?.always == true { return selection == .skip || selection == .never ? .skip : .always }
+            return selection == .skip ? .never : selection ?? .never
+        }
+        set {
+            guard offersFollow, isEditable else { return }
+            selection = newValue
+        }
+    }
+
     // Every window has its own composer, but the draft and staged files are shared.
     private var savedRevision: Data?
     private var refused: Bool
@@ -498,6 +526,8 @@ public final class XenonFeedbackStore {
         var draft: XenonFeedbackDraft
         var pendingBody: Data?
         var refused: Bool
+        var pendingFollow: Bool?
+        var rememberAt: Int?
         var approvedRetry: Bool?
         var reviewingLegacyReport: Bool?
 
@@ -572,8 +602,10 @@ public final class XenonFeedbackStore {
         defaults: UserDefaults = .standard,
         directory: URL = XenonFeedbackStore.defaultDirectory,
         diagnosticStore: FeedbackDiagnosticStore = .shared,
-        nowProvider: @escaping @Sendable () -> Date = { .now }
+        nowProvider: @escaping @Sendable () -> Date = { .now },
+        reports: FeedbackReports? = nil
     ) {
+        self.reports = reports
         let client = endpoint.map { FeedbackClient(endpoint: $0, transport: transport) }
         self.client = client
         self.attestor = client.map {
@@ -609,6 +641,8 @@ public final class XenonFeedbackStore {
         }
         self.draft = loadedDraft
         self.pendingBody = stored?.pendingBody
+        pendingFollow = stored?.pendingFollow
+        rememberAt = stored?.rememberAt
         self.refused = stored?.refused ?? false
         reviewingLegacyReport = stored?.reviewingLegacyReport == true
         if reviewingLegacyReport && stored?.approvedRetry == nil { persist() }
@@ -621,6 +655,7 @@ public final class XenonFeedbackStore {
 
     /// Private and crash reports own their drafts and retry bytes only while the sheet is open.
     private init(temporaryDraft: XenonFeedbackDraft, sharing source: XenonFeedbackStore) {
+        reports = nil
         client = source.client
         attestor = source.attestor
         defaults = source.defaults
@@ -637,6 +672,10 @@ public final class XenonFeedbackStore {
         self.init(temporaryDraft: XenonFeedbackDraft(notes: "Xenon closed unexpectedly.", areas: [.crashOrFreeze]),
                   sharing: source)
         isCrashReport = true
+    }
+
+    public convenience init(privateGeneralSharing source: XenonFeedbackStore) {
+        self.init(temporaryDraft: XenonFeedbackDraft(), sharing: source)
     }
 
     public convenience init(privateReportFor url: URL?, sharing source: XenonFeedbackStore) {
@@ -681,10 +720,6 @@ public final class XenonFeedbackStore {
         resumed = true
     }
 
-    public static func live(originString: String?) -> XenonFeedbackStore {
-        XenonFeedbackStore(endpoint: FeedbackEndpoint.parse(origin: originString, appId: Self.appId))
-    }
-
     public var isAvailable: Bool { client != nil }
     public var isLocked: Bool { pendingBody != nil }
     public var isEditable: Bool { !isSending && !isLocked }
@@ -701,7 +736,8 @@ public final class XenonFeedbackStore {
     }
 
     public var canSend: Bool {
-        isAvailable && !isSending && (isLocked || (draft.usesAITriage && !alreadyReceived
+        if offersFollow, let reports, !reports.loaded && !reports.unavailable { return false }
+        return isAvailable && !isSending && (isLocked || (draft.usesAITriage && !alreadyReceived
             && draft.isComplete && validationError == nil))
     }
 
@@ -751,11 +787,17 @@ public final class XenonFeedbackStore {
 
     public func open(mode: XenonFeedbackMode, pageContext: XenonPageContext?) {
         confirmation = nil
+        selection = nil
+        requestedFollow = false
+        confirmedRequest = nil
+        receiptUnavailable = false
         if !temporary, !isSending, !revisionMatches {
             savedRevision = defaults.data(forKey: Self.storageKey)
             let latest = StoredState.restore(savedRevision)
             draft = latest?.draft ?? XenonFeedbackDraft()
             pendingBody = latest?.pendingBody
+            pendingFollow = latest?.pendingFollow
+            rememberAt = latest?.rememberAt
             refused = latest?.refused ?? false
             reviewingLegacyReport = latest?.reviewingLegacyReport == true
             error = isLocked ? FeedbackClient.unconfirmedGuidance : nil
@@ -959,6 +1001,10 @@ public final class XenonFeedbackStore {
     public func send(snapshot: XenonDiagnosticsSnapshot? = nil) async {
         guard canSend, let client, let attestor else { return }
         let body = pendingBody ?? buildPayload(snapshot: snapshot).encoded()
+        let choice = followChoice
+        let follow = isLocked ? pendingFollow == true : choice == .once || choice == .always
+        let revision = isLocked ? rememberAt : choice == .always && reports?.always == false ? reports?.preferenceRevision : nil
+        let id = draft.requestId
         isSending = true
         error = nil
         defer { isSending = false }
@@ -980,15 +1026,43 @@ public final class XenonFeedbackStore {
         let wasLocked = isLocked
         if pendingBody == nil {
             pendingBody = body
+            pendingFollow = follow ? true : nil
+            rememberAt = revision
             persist()
         }
 
-        let outcome = await client.deliver(
-            body: body,
-            attachments: attachmentData,
-            attestor: attestor,
-            previouslyUnconfirmed: wasLocked
-        )
+        requestedFollow = follow
+        receiptUnavailable = false
+        let outcome: FeedbackDeliveryOutcome
+        if follow {
+            guard let reports, let payload = try? JSONDecoder().decode(FeedbackSubmissionPayload.self, from: body),
+                  payload.requestId == id.uuidString.lowercased(),
+                  let result = await reports.deliver(payload, attachments: attachmentData, attestor: attestor,
+                                                     retry: wasLocked, id: id) else {
+                error = "This report can’t be retried right now. Try again later."
+                return
+            }
+            outcome = result
+            if case .confirmed(let sent) = outcome, sent.follow == .accepted {
+                confirmedRequest = id
+                receiptUnavailable = !(await reports.confirm(sent, id: id, date: nowProvider(), rememberAt: revision))
+                if receiptUnavailable {
+                    confirmation = sent
+                    error = "Sent. Retry to finish saving the receipt on this device."
+                    return
+                }
+            } else if case .unconfirmed = outcome, !wasLocked, await reports.hasPending(id) == false {
+                // Negotiation or secure storage failed before the first signed POST.
+                guard checkRevision() else { return }
+                pendingBody = nil
+                error = "Couldn’t prepare a receipt. Try again or choose Don’t follow."
+                persist()
+                return
+            }
+        } else {
+            outcome = await client.deliver(body: body, attachments: attachmentData, attestor: attestor,
+                                           previouslyUnconfirmed: wasLocked)
+        }
 
         guard checkRevision() else {
             if case .confirmed(let sent) = outcome { confirmation = sent }
@@ -1045,6 +1119,7 @@ public final class XenonFeedbackStore {
         savedRevision = nil
         privateImages?.removeAll()
         draft = XenonFeedbackDraft()
+        selection = nil
         reviewingLegacyReport = false
         pendingBody = nil
         refused = false
@@ -1055,6 +1130,8 @@ public final class XenonFeedbackStore {
     private func persist() {
         guard !temporary else { return }
         let state = StoredState(draft: draft, pendingBody: pendingBody, refused: refused,
+                                pendingFollow: pendingBody == nil ? nil : pendingFollow,
+                                rememberAt: pendingBody == nil ? nil : rememberAt,
                                 approvedRetry: pendingBody != nil, reviewingLegacyReport: reviewingLegacyReport)
         if let data = try? JSONEncoder().encode(state) {
             savedRevision = data

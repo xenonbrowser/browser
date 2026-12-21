@@ -24,13 +24,15 @@ struct BrowserRootView: View {
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
     var settings = SettingsView.Presentation()
+    private var refreshReports: Bool {
+        feedbackStore.reports != nil && scenePhase == .active && browser.startPageReady &&
+            browser.selectedTab?.isPrivate != true && browser.splitTab?.isPrivate != true
+    }
     private var showsSettings: Bool { settings.isPresented }
     @State private var opensFeedbackAfterShields = false
     @State private var feedbackPresentation: XenonFeedbackMode?
     @State private var pageFeedbackTab: BrowserTab?
-    @State private var feedbackStore = XenonFeedbackStore.live(
-        originString: Bundle.main.object(forInfoDictionaryKey: "XenonFeedbackOrigin") as? String
-    )
+    @State private var feedbackStore = FeedbackConfiguration.shared.composer()
     @State private var viewportSize = CGSize.zero
     @State private var hasActiveFold = false
     @AppStorage(BrowserWindow.foldsKey) private var deviceFolds = false
@@ -111,6 +113,9 @@ struct BrowserRootView: View {
                 browser.returnToForeground()
                 browser.activate()
             }
+        }
+        .task(id: refreshReports) {
+            if refreshReports { await feedbackStore.reports?.refresh() }
         }
         .task(id: scenePhase) {
             if scenePhase == .active {
@@ -493,7 +498,7 @@ struct BrowserRootView: View {
 
     private func feedbackSheet(for tab: BrowserTab?, mode: XenonFeedbackMode? = nil, crashReport: Bool = false) -> some View {
         FeedbackModalView(store: feedbackStore, tab: tab, initialMode: crashReport ? .general : mode,
-                          crashReport: crashReport, snapshotProvider: diagnosticsSnapshot)
+                          crashReport: crashReport, fromPrivate: tab?.isPrivate ?? settings.fromPrivate, snapshotProvider: diagnosticsSnapshot)
     }
 
     private func presentPageFeedback(for tab: BrowserTab) {

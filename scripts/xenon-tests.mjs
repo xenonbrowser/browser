@@ -78,6 +78,8 @@ export function regressionShards(files, total) {
 const session = hosted + "/BrowserSessionTests";
 const privacy = hosted + "/BrowserPrivacyTests";
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
+const reportJourneys = ["testFeedbackFollowChoiceIsVoluntary", "testFollowedFeedbackOpensVerifiedHistory",
+  "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing"].map(name => journey("Settings", name));
 const pageAttachment = journey("EdgeToolbar", "testPageReportAttachesAndRemovesTheCurrentScreenshot");
 const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForReview");
 const settings = journey("Settings", "testSettingsSurface");
@@ -235,13 +237,14 @@ const owners = {
     hosted + "/SupportStoreTests/testChoosingAThemeAtChristmasOptsOutOfChristmasOnly",
     session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
     journey("Xenon", "testRevealedPasswordInRegularTab")],
-  "UI/FeedbackSheet": [website, pageAttachment, crashReview, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
+  "Browser/FeedbackConfiguration": reportJourneys,
+  "UI/FeedbackSheet": [...reportJourneys, website, pageAttachment, crashReview, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
     journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),
     journey("Settings", "testSettingsAboutOffersBothFeedbackTopics"), journey("Settings", "testGeneralFeedbackLetsYouOptOutOfTriage")],
   SupportStore: [hosted + "/SupportStoreTests", journey("Settings", "testLockedBrowserThemeOpensSupportWithoutSelectingIt")],
 };
 const core = {
-  Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], Feedback: [pageAttachment, crashReview],
+  Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], FeedbackReports: reportJourneys, Feedback: [...reportJourneys, pageAttachment, crashReview],
   NavigationFailure: [], PageColour: [], PageTools: reader, ReleaseNotes: [], WellKnownSites: [],
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail, replayHighlights], AddressResolution: suggestions,
@@ -353,7 +356,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
+  onPhone([...reportJourneys, returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
     privacyHelp, closeHelp, blockedPopUps, pageAttachment, crashReview, siteZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;

@@ -119,7 +119,7 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     public static let popUpBannerTitle = "Pop-up Blocked Banner"
     case profiles, search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
-         browserTheme, appIcon, startPage, toolbars, haptics, notifications, websiteSettings, openLinks, features, support, about
+         browserTheme, appIcon, startPage, toolbars, haptics, notifications, websiteSettings, openLinks, features, feedback, support, about
 
     public var id: Self { self }
 
@@ -145,6 +145,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .openLinks: "Open Links in Apps"
         case .features: "Features"
         case .support: "Support Xenon"
+        case .feedback: "Feedback"
         case .about: "About"
         }
     }
@@ -171,6 +172,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .openLinks: "arrow.up.forward.app"
         case .features: "sparkles"
         case .support: "heart"
+        case .feedback: "bubble.left.and.bubble.right"
         case .about: "info.circle"
         }
     }
@@ -227,6 +229,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                          ("Translate Pages Into", ["translate", "language"]),
                          ("Listen to Page Voices", ["speech", "reader", "premium", "enhanced", "download", "reading voice", "siri"])]
         case .support: [("Support Xenon", ["supporter", "tip", "subscription", "restore purchases"])]
+        case .feedback: [("My Reports", ["status"]), ("Always Follow Reports", [])]
         case .about: [(Self.whatsNew, ["highlights"]), ("Release Notes", ["version", "changelog"]), ("Replay Walkthrough", ["tour", "onboarding"]), ("Send Feedback", []), ("License", []),
                       ("Acknowledgements", ["credits", "open source", "third-party", "licenses"])]
         }
@@ -259,11 +262,11 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
 
     /// The controls `query` names, by their own name first, then by their page's name or a word they are
     /// known by. An empty query finds nothing.
-    public static func search(_ query: String, hasHighlights: Bool = true, christmasWeek: Bool = false) -> [Match] {
+    public static func search(_ query: String, hasHighlights: Bool = true, christmasWeek: Bool = false, following: Bool = false) -> [Match] {
         guard query.contains(where: { !$0.isWhitespace }) else { return [] }
         let finds = matcher(for: query)
         var named: [Match] = [], related: [Match] = []
-        for page in allCases {
+        for page in allCases where page != .feedback || following {
             var controls = page.controls
             if christmasWeek && page == .browserTheme { controls += holidayControls }
             for control in controls {

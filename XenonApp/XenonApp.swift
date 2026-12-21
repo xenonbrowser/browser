@@ -398,6 +398,7 @@ private struct ProfileScene: View {
                 SettingsView(page: settings.page,
                              onShowPage: { closeSettings(.showPage) },
                              onShowReleaseNotes: { closeSettings(.releaseNotes) },
+                             reports: settings.fromPrivate ? nil : FeedbackConfiguration.shared.reports,
                              onSendFeedback: { closeSettings(.feedback) })
                     .environmentObject(browser)
                     .environment(\.browserWindow, settings.window)

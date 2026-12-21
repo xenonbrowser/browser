@@ -1314,6 +1314,81 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
     }
 
+    func testFeedbackFollowChoiceIsVoluntary() {
+        previewFeedback(landscapePad: true)
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        let triage = app.switches["AI triage"]
+        revealSettingsControl(triage)
+        triage.setSwitch(on: true)
+        let choice = app.buttons["feedback.follow"].firstMatch
+        XCTAssertTrue(choice.appears(), "Regular feedback must offer a device-only Follow choice")
+        revealSettingsControl(choice)
+        XCTAssertEqual(choice.value as? String, "Don’t follow")
+        choice.tap()
+        app.buttons["Follow this report"].tap()
+        XCTAssertEqual(choice.value as? String, "Follow this report")
+        captureHighlight("Follow this report")
+    }
+
+    private func previewFeedback(landscapePad: Bool = false) {
+        if !landscapePad || UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .portrait }
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
+                   "-xenon.feedback.preview": UUID().uuidString])
+    }
+
+    func testFollowedFeedbackOpensVerifiedHistory() {
+        previewFeedback()
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        let choice = app.buttons["feedback.follow"].firstMatch
+        revealSettingsControl(choice)
+        choice.tap()
+        app.buttons["Always follow"].tap()
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        message.tap()
+        message.typeText("A sample report")
+        let send = app.buttons["feedback.sendButton"]
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
+        send.tap()
+        let reports = app.buttons["My Reports"].firstMatch
+        XCTAssertTrue(reports.appears())
+        captureHighlight("Following confirmation")
+        reports.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
+        XCTAssertTrue(row.appears(), "The local receipt must match the preview’s authenticated update")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Issue created"].appears())
+        captureHighlight("My Reports history")
+    }
+
+    func testAlwaysFollowSettingOffersSkipAfterRelaunch() throws {
+        previewFeedback()
+        openSettings()
+        openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
+        let preference = app.switches["Always Follow Reports"].firstMatch
+        XCTAssertTrue(preference.appears())
+        preference.setSwitch(on: true)
+        captureHighlight("Feedback settings")
+        try relaunch()
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        let choice = app.buttons["feedback.follow"].firstMatch
+        revealSettingsControl(choice)
+        XCTAssertEqual(choice.value as? String, "Always follow")
+        choice.tap()
+        app.buttons["Skip this report"].tap()
+        XCTAssertEqual(choice.value as? String, "Skip this report")
+    }
+
+    func testPrivateGeneralFeedbackDoesNotOfferFollowing() throws {
+        previewFeedback()
+        configure(["-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])
+        _ = try openReadingFixture()
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        let triage = app.switches["AI triage"].firstMatch
+        revealSettingsControl(triage)
+        XCTAssertTrue(triage.exists)
+        XCTAssertFalse(app.buttons["feedback.follow"].exists)
+    }
+
     func testSettingsAboutOffersBothFeedbackTopics() {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         openSettings()
