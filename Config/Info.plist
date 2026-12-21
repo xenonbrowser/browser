@@ -169,9 +169,18 @@
 	<key>XenonBrowserEntitlements</key>
 	<string>$(CODE_SIGN_ENTITLEMENTS)</string>
 	<key>XenonFeedbackFollowing</key>
-	<false/>
+	<string>$(XENON_FEEDBACK_FOLLOWING)</string>
 	<key>XenonFeedbackPublishers</key>
-	<dict/>
+	<dict>
+		<key>xenon-2026-12</key>
+		<data>BOIu7nGrGYMjcM9uIY1+hHtptWrSNbsZpbWVR8pIEXZLt/wZ7Fwl1xhGpu8na2uV2iBv5+LFsC5IyrMaYawZjHs=</data>
+	</dict>
+	<key>XenonFeedbackRelay</key>
+	<string>$(XENON_FEEDBACK_RELAY)</string>
+	<key>XenonFeedbackPushEnvironment</key>
+	<string>$(XENON_FEEDBACK_PUSH_ENVIRONMENT)</string>
+	<key>XenonFeedbackPushEntitlement</key>
+	<string>$(XENON_FEEDBACK_PUSH_ENTITLEMENT)</string>
 	<key>XenonFeedbackOrigin</key>
 	<string>$(XENON_FEEDBACK_ORIGIN)</string>
 	<key>UILaunchScreen</key>

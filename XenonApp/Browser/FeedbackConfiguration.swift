@@ -42,8 +42,9 @@ struct FeedbackConfiguration {
         var device: any DeviceAttestation = AppleDeviceAttestation()
         var defaults = UserDefaults.standard
         var directory = XenonFeedbackStore.defaultDirectory
-        var pins = bundle.object(forInfoDictionaryKey: "XenonFeedbackPublishers") as? [String: Data] ?? [:]
-        var enabled = bundle.object(forInfoDictionaryKey: "XenonFeedbackFollowing") as? Bool == true
+        let release = Self.release(bundle.object(forInfoDictionaryKey:), app: bundle.bundleIdentifier, intake: endpoint)
+        var pins = release.pins
+        var enabled = release.enabled
         var previewID: String?
         var receipts: (any FeedbackReceiptStore)?
         #if XENON_DEV && XENON_PREVIEW_REPORTS
@@ -69,7 +70,11 @@ struct FeedbackConfiguration {
         }
         #endif
         preview = previewID != nil
-        relay = previewID == nil ? Self.configuredRelay(bundle, intake: endpoint) : nil
+        #if targetEnvironment(simulator)
+        relay = nil
+        #else
+        relay = previewID == nil ? release.relay : nil
+        #endif
         self.endpoint = endpoint
         self.transport = transport
         self.device = device
@@ -138,17 +143,17 @@ struct FeedbackConfiguration {
         }
     }
 
-    private static func configuredRelay(_ bundle: Bundle, intake: FeedbackEndpoint?) -> FeedbackRelay? {
-        #if targetEnvironment(simulator)
-        return nil
-        #else
-        guard let app = bundle.bundleIdentifier,
-              let name = bundle.object(forInfoDictionaryKey: "XenonFeedbackRelay") as? String,
+    /// Every release channel reads the same Info.plist values; there is no channel check. Following and its
+    /// relay both need the flag and a trusted publisher pin, so a build without a pin offers neither.
+    nonisolated static func release(_ info: (String) -> Any?, app: String?,
+                                    intake: FeedbackEndpoint?) -> (pins: [String: Data], enabled: Bool, relay: FeedbackRelay?) {
+        let pins = info("XenonFeedbackPublishers") as? [String: Data] ?? [:]
+        guard info("XenonFeedbackFollowing") as? String == "YES", !pins.isEmpty else { return (pins, false, nil) }
+        guard let app, let name = info("XenonFeedbackRelay") as? String,
               let url = URL(string: name), url.host?.lowercased() != intake?.origin.host?.lowercased(),
-              let environment = bundle.object(forInfoDictionaryKey: "XenonFeedbackPushEnvironment") as? String else { return nil }
-        return FeedbackRelay(origin: url, app: app, environment: environment,
-                             entitlement: bundle.object(forInfoDictionaryKey: "XenonFeedbackPushEntitlement") as? String)
-        #endif
+              let environment = info("XenonFeedbackPushEnvironment") as? String else { return (pins, true, nil) }
+        return (pins, true, FeedbackRelay(origin: url, app: app, environment: environment,
+                                          entitlement: info("XenonFeedbackPushEntitlement") as? String))
     }
 
     static func permission() async -> Bool {
