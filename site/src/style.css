@@ -2271,6 +2271,11 @@ body:has(.cl-hero) .field::before {
   font-size: 0.9rem;
   font-weight: 550;
 }
+.cl-list li:has(.cl-reported) {
+  border-inline-start: 3px solid var(--note-accent);
+  padding-inline-start: 0.85rem;
+  scroll-margin-block: 5rem;
+}
 .cl-list li.cl-match { color: var(--note-accent); font-weight: 600; }
 .cl-list li:has(.cl-pr) {
   position: relative;

@@ -123,9 +123,7 @@ export async function prepareNotes(directory, input, context) {
     const renderer = execFileSync("git", ["rev-parse", "HEAD"], { cwd: import.meta.dirname, encoding: "utf8" }).trim();
     const pages = {};
     for (const name of Object.keys(proof.hashes)) {
-      if (name.endsWith(".html") || name === "build.json" || name === "installed.json" || name === "testflight/installed.json") {
-        pages[name] = readFileSync(join(directory, name), "utf8");
-      }
+      if (name.endsWith(".html") || name === "build.json") pages[name] = readFileSync(join(directory, name), "utf8");
     }
     // Old publishers compare the receipt's Markdown directly to the v1 record.
     // Persist the same plain strings and offset table in both. Restore only

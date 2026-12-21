@@ -593,13 +593,6 @@ test("release notes preserve word boundaries and punctuation in search and on th
     "- Settings \\> About shows the licence, keeping `a\\>b`.",
   ].join("\n");
   build(dir, { releases: [{ tag_name: "v9.9.9", body }] });
-  const offline = join(dir, "offline");
-  buildAppBundle(offline, { current: { version: "9.9.9", number: "1", body }, releases: [] });
-  const { entries } = JSON.parse(readFileSync(join(offline, "installed.json"), "utf8"));
-  assert.deepEqual(entries.map(entry => entry.text), [
-    "Settings → ♡ Support Xenon You can leave a one-time tip.",
-    "Settings > About shows the licence, keeping a\\>b.",
-  ]);
   const page = readFileSync(join(dir, "changelog/9.9.9/index.html"), "utf8");
   const archive = readFileSync(join(dir, "changelog.html"), "utf8");
   assert.match(archive, /data-notes="Settings → ♡ Support Xenon You can leave a one-time tip\.\nSettings &gt; About shows the licence, keeping a\\&gt;b\."/u);
@@ -873,14 +866,10 @@ test("entry anchors survive channel regrouping in hosted and offline pages witho
     assert.match(page, /href="#notes-2"/u);
     assert.doesNotMatch(page, /&lt;!-- note-/u);
   }
-  for (const [folder, channel, anchors] of [["", "store", [a, b]], ["testflight/", "testflight", [b]]]) {
-    const file = join(dir, "offline", folder, "installed.json");
-    assert.ok(existsSync(file), "Missing native release entries for " + channel);
-    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
-      version: "2.0.0", build: "2", channel, entries: anchors.map(anchor => ({ anchor, text: "Save tabs." })),
-    });
-  }
   const beta = readPage("offline/testflight/2.0.0.html");
   assert.ok(beta.includes('<li id="' + b + '">Save tabs.'));
   assert.ok(!beta.includes(a));
+  assert.match(beta, /data-installed="testflight:2.0.0:2"/u);
+  assert.match(readPage("offline/2.0.0.html"), /data-installed="store:2.0.0:2"/u);
+  assert.doesNotMatch(readPage("changelog/2.0.0/index.html"), /data-installed=/u);
 });

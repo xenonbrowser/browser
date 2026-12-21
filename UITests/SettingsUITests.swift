@@ -689,6 +689,7 @@ final class SettingsUITests: BrowserUITests {
         next.tap()
         XCTAssertTrue(app.staticTexts["Follow your feedback"].appears())
         XCTAssertTrue(app.staticTexts["My Reports"].appears())
+        XCTAssertTrue(app.staticTexts["View fix"].exists)
         captureHighlight("Follow your feedback")
     }
 
@@ -1497,7 +1498,8 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["You helped make Xenon better"].appears())
         captureHighlight("Installed fix notice")
         app.buttons["View fix"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Release Notes"].appears())
+        XCTAssertTrue(app.webViews.firstMatch.appears(), "The notice must open the bundled changelog in a tab")
+        XCTAssertTrue(app.webViews.staticTexts["You reported this"].firstMatch.appears())
         captureHighlight("Release notes from notice")
     }
 
@@ -1508,10 +1510,12 @@ final class SettingsUITests: BrowserUITests {
         let link = app.buttons["View fix"].firstMatch
         guard link.exists else { return XCTFail("No View fix for the verified installed build") }
         link.tap()
-        let marked = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "You reported this"))
-        XCTAssertTrue(marked.firstMatch.appears())
-        XCTAssertEqual(marked.count, 1, marked.debugDescription)
-        XCTAssertTrue(marked.firstMatch.label.contains("Tabs reopen in the right order."))
+        guard app.webViews.firstMatch.appears() else { return XCTFail("View fix must open the bundled changelog in a tab") }
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["You reported this"].firstMatch.appears())
+        XCTAssertEqual(page.staticTexts.matching(identifier: "You reported this").count, 1)
+        XCTAssertTrue(page.staticTexts["Tabs reopen in the right order."].firstMatch.isHittable)
+        XCTAssertTrue(page.links.matching(NSPredicate(format: "label CONTAINS %@", "All releases")).firstMatch.exists)
         captureHighlight("Reported release entry")
     }
 

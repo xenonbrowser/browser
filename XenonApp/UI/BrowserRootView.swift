@@ -138,8 +138,26 @@ struct BrowserRootView: View {
             pendingReport = nil
             guard let tab = browser.selectedTab, !browser.isLocked(tab),
                   reports.items.contains(where: { $0.id == id && !$0.isMuted }) else { return }
+            if reports.fix(for: id) != nil {
+                browser.requestedReportFix = id
+            } else {
+                revealPage()
+                sheet = .init(destination: .report, tab: tab, reportID: id)
+            }
+        }
+        .onChange(of: browser.requestedReportFix) { _, id in
+            guard let id else { return }
+            browser.requestedReportFix = nil
+            guard refreshReports, let reports = feedbackStore.reports, let note = reports.fix(for: id) else { return }
+            _ = reports.acknowledgeFix(note)
+            feedbackPresentation = nil
             revealPage()
-            sheet = .init(destination: .report, tab: tab, reportID: id)
+            browser.showReleaseNotes(focusing: note)
+        }
+        .onChange(of: refreshReports ? feedbackStore.reports?.reportedNotes : nil) { _, _ in
+            for tab in browser.tabs where tab.url == ReleaseNotes.page(BrowserStore.version) {
+                tab.updateReportedNotes()
+            }
         }
         .task(id: refreshReports) {
             if refreshReports { await feedbackStore.reports?.refresh() }
@@ -249,7 +267,7 @@ struct BrowserRootView: View {
                 NavigationStack {
                     Group {
                         if let id = presentation.reportID, let reports = feedbackStore.reports {
-                            if refreshReports { MyReportsView(reports: reports, reportID: id, showFix: true) }
+                            if refreshReports { MyReportsView(reports: reports, reportID: id) }
                         } else {
                             DownloadsList().settingsPage("Downloads")
                         }
@@ -280,7 +298,7 @@ struct BrowserRootView: View {
         return { id in
             guard refreshReports, browser.selectedTab === tab,
                   feedbackStore.reports?.fix(for: id) != nil else { return }
-            sheet = .init(destination: .report, tab: tab, reportID: id)
+            browser.requestedReportFix = id
         }
     }
 

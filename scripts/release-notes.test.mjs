@@ -106,3 +106,35 @@ test("a release candidate includes surviving changes since the actual store buil
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Dev builds combine unreleased main with the session, including its pending fragments", t => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-dev-notes-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  const add = (id, summary) => writeFileSync(join(dir, "changelog.d", `XEN-${id}.json`),
+    JSON.stringify({ entries: [{ category: "Fixed", summary }] }));
+  function commit() {
+    git("add", ".");
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false",
+      "commit", "-qm", "fix(app): restore tabs");
+  }
+  git("init", "-q", "-b", "main");
+  mkdirSync(join(dir, "changelog.d"));
+  add(1, "Already shipped.");
+  commit();
+  git("tag", "v1.0.0");
+  add(2, "Shared improvement.");
+  commit();
+  git("branch", "session");
+  add(3, "Recent main fix.");
+  commit();
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("switch", "-q", "session");
+  add(4, "Current fix.");
+  commit();
+  add(5, "Local follow-up.");
+  const notes = execFileSync(process.execPath, [join(import.meta.dirname, "release-notes.mjs"), "--dev"],
+    { cwd: dir, encoding: "utf8" });
+  assert.deepEqual([...notes.matchAll(/^- (.+?) <!-- note-[a-f0-9]{32} -->$/gmu)].map(match => match[1]),
+    ["Shared improvement.", "Recent main fix.", "Current fix.", "Local follow-up."]);
+});

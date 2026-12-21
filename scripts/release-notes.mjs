@@ -1,6 +1,9 @@
 // Generates app-only Markdown release notes for a Xenon Browser release tag.
 // Filters commits to user-facing app changes (feat/fix/perf touching XenonApp/, Core/, or Config/)
 // so website (site/), CI (.github/), tooling, and internal build/docs commits never appear in app changelogs.
+import { hash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
@@ -102,16 +105,80 @@ function fragmentNotes(sha, base, sources) {
     ? sourceGit(["diff", "--name-only", "--no-renames", "--diff-filter=A", base, sha, "--", "changelog.d"])
     : sourceGit(["ls-tree", "-r", "--name-only", sha, "--", "changelog.d"]);
   const live = new Map(sources?.filter(s => !s.until).map(s => [s.path, s.entries]));
+  return formatFragments(paths.split("\n"), path =>
+    live.get(path) ?? notes.parseFragment(path, sourceGit(["show", sha + ":" + path])));
+}
+
+function formatFragments(paths, read) {
+  const notes = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
   const entries = [];
-  for (const path of paths.split("\n").filter(name => /^changelog\.d\/[^/]+\.json$/u.test(name))
+  for (const path of paths.filter(name => /^changelog\.d\/[^/]+\.json$/u.test(name))
     .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
-    const parsed = live.get(path) ?? notes.parseFragment(path, sourceGit(["show", sha + ":" + path]));
+    const parsed = read(path);
     for (const { category, summary, anchor } of parsed) {
       entries.push({ category, summary: anchor ? summary + " <!-- " + anchor + " -->" : summary });
     }
   }
   const markdown = notes.format(entries).markdown.replace(/ \\<!-- (note-[a-f0-9]{32}) --\\>$/gmu, " <!-- $1 -->");
   return markdown || "Maintenance and stability improvements.";
+}
+
+// Include changes merged since this branch split, but never merge or edit
+// the checkout. A local change to a fragment wins over its main copy.
+function developmentNotes() {
+  const main = sourceGit(["rev-parse", "origin/main"]);
+  const base = sourceGit(["merge-base", main, "HEAD"]);
+  const previous = findPreviousTag(main);
+  const sources = buildSources(main).filter(source => !source.until);
+  const existing = new Set(previous ? sourceGit(["ls-tree", "-r", "--name-only", previous, "--", "changelog.d"]).split("\n") : []);
+  const live = new Map(sources.filter(s => !existing.has(s.path)).map(s => [s.path, s.entries]));
+  const session = new Set([
+    ...sourceGit(["diff", "--name-only", "--no-renames", base, "--", "changelog.d"]).split("\n"),
+    ...sourceGit(["ls-files", "--others", "--exclude-standard", "--", "changelog.d"]).split("\n"),
+  ]);
+  const { parseFragment } = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
+  const sample = [];
+  for (const path of session) {
+    if (!/^changelog\.d\/[^/]+\.json$/u.test(path)) continue;
+    let raw;
+    try { raw = readFileSync(path, "utf8"); } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      live.delete(path);
+      continue;
+    }
+    const entries = parseFragment(path, raw).map((entry, index) => ({
+      ...entry, anchor: "note-" + hash("sha256", JSON.stringify([path, raw, index])).slice(0, 32),
+    }));
+    live.set(path, entries);
+    sample.push(...entries.map(e => e.anchor));
+  }
+  const body = formatFragments([...live.keys()], path => live.get(path));
+  // The first sample follows the session. A second can demonstrate that
+  // opening the page from Settings also marks every other matching fix.
+  const anchors = [...new Set([...sample, ...[...live.values()].flat().map(e => e.anchor)])];
+  return { body, sources, sample: anchors.slice(0, 2) };
+}
+
+async function previewBundle(simulator) {
+  const version = process.env.MARKETING_VERSION;
+  const number = process.env.CURRENT_PROJECT_VERSION;
+  if (!number || !version) throw new Error("Missing preview build identity");
+  const { buildAppBundle, fetchReleases } = await import("../site/build.mjs");
+  const directory = join("XenonApp/Resources/Changelog", simulator ? "Preview" : "Dev");
+  const anchor = "note-0123456789abcdef0123456789abcdef";
+  const other = "note-fedcba9876543210fedcba9876543210";
+  const preview = simulator ? {
+    body: "### New\n- Find a saved bookmark faster. <!-- " + other + " -->\n\n### Fixed\n- Tabs reopen in the right order. <!-- " + anchor + " -->",
+    sources: [], sample: [anchor, other],
+  } : developmentNotes();
+  const { body, sources, sample } = preview;
+  let releases = [];
+  if (!simulator) {
+    try { releases = await fetchReleases(); }
+    catch { console.warn("Previous releases unavailable. Bundling the current development notes only."); }
+  }
+  buildAppBundle(directory, { current: { version, number, body, delta: body }, releases, sources });
+  writeFileSync(join(directory, "sample.txt"), sample.join("\n"));
 }
 
 export function buildSources(sha) {
@@ -160,6 +227,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const i = args.indexOf(flag);
     return i !== -1 ? args[i + 1] : undefined;
   };
+  if (args.includes("--preview-bundle")) {
+    await previewBundle(args.includes("--simulator"));
+    process.exit(0);
+  }
+  if (args.includes("--dev")) {
+    process.stdout.write(developmentNotes().body);
+    process.exit(0);
+  }
   const tag = get("--tag");
   const sha = get("--sha");
   const prevTag = args.includes("--prev") ? (get("--prev") || null) : undefined;

@@ -350,13 +350,6 @@ function releaseNote(text, { preview = false } = {}) {
   return `<span class="cl-location">${esc(location)}</span> ${change}`;
 }
 
-// Remove only tags added by the renderer, then undo one pass of esc().
-// Literal tags and entities in a note remain text in both native UI and search.
-function plainReleaseNote(text) {
-  return releaseNote(text).replace(/<[^>]+>/gu, "")
-    .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
-}
-
 function changeKind(title) {
   return esc(title.toLowerCase().replace(/^what's new$/u, "new").replace(/^fixes$/u, "fixed"));
 }
@@ -407,8 +400,12 @@ function renderChangelogIndex(releases, { hasMore = false } = {}) {
       const label = changeKind(title);
       return `<span data-kind="${label}">${items.length} ${label}</span>`;
     }).join("");
+    // releaseNote escapes the source first. Strip only the markup it adds, so the
+    // attribute decodes to the same text the reader sees, including literal code.
     const channels = rel.installedChannel ?? [rel.storeAt && "store", rel.publicBeta && "testflight"].filter(Boolean).join(" ");
-    const search = ` data-channels="${channels}" data-notes="${esc(notes.map(plainReleaseNote).join("\n"))}"`;
+    const search = ` data-channels="${channels}" data-notes="${notes.map(text =>
+      releaseNote(text).replace(/<[^>]+>/gu, "")
+    ).join("\n")}"`;
     return `    <a class="cl-entry" id="v${esc(rel.version)}" href="${esc(rel.url)}"${search}>
       <span class="cl-aside">
         <span class="cl-ver">${esc(rel.version)}</span>
@@ -475,8 +472,10 @@ function renderReleasePage(release, index, releases) {
     navLinks.push(`<a class="cl-pager-link cl-pager-next" href="${esc(newer.url)}"><span class="cl-pager-k">Next</span><span class="cl-pager-v">Xenon ${esc(newer.version)}</span></a>`);
   }
 
+  const installed = release.installedBuild
+    ? ` data-installed="${esc(release.installedChannel)}:${esc(release.version)}:${esc(release.installedBuild)}"` : "";
   const content =
-    `    <article class="wrap cl-single">\n` +
+    `    <article class="wrap cl-single"${installed}>\n` +
     `${renderReleaseSections(release)}\n` +
     `      <div class="cl-links">\n` +
     `        <a href="${esc(release.githubUrl)}">Release on GitHub</a>\n` +
@@ -888,6 +887,7 @@ export function buildAppBundle(output, options = {}) {
     installed.latest = false;
     installed.status = "offline";
     installed.installedChannel = channel;
+    installed.installedBuild = current.number;
     installed.badge = "Installed build" + (current.number ? " " + current.number : "");
     return [installed, ...previous.filter(rel => rel.version !== installed.version && rel.tag !== installed.tag)];
   }
@@ -913,14 +913,6 @@ export function buildAppBundle(output, options = {}) {
     write("index.html", renderChangelogIndex(bundled, { hasMore: releases.length > limit }));
     for (const [i, rel] of releases.slice(0, count).entries()) {
       write(`${rel.version}.html`, renderReleasePage(rel, i, releases));
-      // The app renders these same entries natively. No report data ever enters a web view.
-      if (rel.installedChannel && current.number) {
-        const entries = rel.sections.flatMap(section => section.items.map(({ anchor, text }) =>
-          ({ anchor, text: plainReleaseNote(text) })));
-        writeFileSync(join(directory, "installed.json"), JSON.stringify({
-          version: rel.version, build: current.number, channel: rel.installedChannel, entries,
-        }));
-      }
     }
   }
 

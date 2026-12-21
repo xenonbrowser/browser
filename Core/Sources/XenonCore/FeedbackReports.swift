@@ -62,29 +62,23 @@ private extension FeedbackMilestone {
 }
 
 extension ReleaseNotes {
-    /// Plain text from the installed changelog, never a web response. The beta
-    /// delta and cumulative Store page can differ even for the very same binary.
-    public struct Installed: Decodable, Sendable {
-        public struct Entry: Decodable, Sendable {
-            public let anchor: String?
-            public let text: String
-        }
-
+    /// Index the actual bundled page off the main actor. A missing channel,
+    /// mismatched build or duplicate anchor cannot identify a reported fix.
+    public struct Installed: Sendable {
         public let version: String
         public let build: String
         public let channel: FeedbackMilestone.Release.Channel
-        public let entries: [Entry]
-        private var uniqueAnchors = Set<String>()
-        private enum CodingKeys: CodingKey { case version, build, channel, entries }
+        private let uniqueAnchors: Set<String>
 
         public static func verified(_ data: Data, version: String, build: String,
                                     channel: FeedbackMilestone.Release.Channel) -> Self? {
-            guard var page = try? JSONDecoder().decode(Self.self, from: data),
-                  page.version == version, page.build == build, page.channel == channel else { return nil }
-            // Build the lookup off the UI actor with the rest of the bundle read.
-            let groups = Dictionary(grouping: page.entries.compactMap(\.anchor), by: { $0 })
-            page.uniqueAnchors = Set(groups.compactMap { $0.value.count == 1 ? $0.key : nil })
-            return page
+            guard let html = String(data: data, encoding: .utf8),
+                  html.contains(#"<article class="wrap cl-single" data-installed="\#(channel.rawValue):\#(version):\#(build)">"#)
+            else { return nil }
+            let anchors = html.matches(of: /<li id="(note-[0-9a-f]{32})">/).map { String($0.1) }
+            let groups = Dictionary(grouping: anchors, by: { $0 })
+            return Self(version: version, build: build, channel: channel,
+                        uniqueAnchors: Set(groups.compactMap { $0.value.count == 1 ? $0.key : nil }))
         }
 
         public func fix(for item: FollowedReport) -> String? {
@@ -502,6 +496,11 @@ public final class FeedbackReports {
     public func fix(for id: UUID) -> String? {
         guard canEnroll, !archiveUnavailable, let item = items.first(where: { $0.id == id }) else { return nil }
         return installed?.fix(for: item)
+    }
+
+    public var reportedNotes: Set<String> {
+        guard canEnroll, !archiveUnavailable, let installed else { return [] }
+        return Set(items.compactMap { installed.fix(for: $0) })
     }
 
     public func report(forFix note: String) -> FollowedReport? {

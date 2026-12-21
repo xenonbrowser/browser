@@ -1406,10 +1406,10 @@ extension FeedbackTests {
                 """.utf8))
             item.observe([event], at: .now)
             func page(_ channel: String, _ build: String, copies: Int = 1) throws -> ReleaseNotes.Installed {
-                let data = try JSONSerialization.data(withJSONObject: [
-                    "channel": channel, "version": "2.0", "build": build,
-                    "entries": Array(repeating: ["anchor": anchor, "text": "Restore tabs."], count: copies)
-                ])
+                let item = #"<li id="\#(anchor)">Restore tabs.</li>"#
+                let html = #"<article class="wrap cl-single" data-installed="\#(channel):2.0:\#(build)">"# +
+                    String(repeating: item, count: copies) + "</article>"
+                let data = Data(html.utf8)
                 return try XCTUnwrap(ReleaseNotes.Installed.verified(data, version: "2.0", build: build,
                                                                   channel: try XCTUnwrap(.init(rawValue: channel))))
             }
@@ -1572,10 +1572,11 @@ extension FeedbackTests {
         let transport: FeedbackClient.Transport = { try await publisher.respond($0) }
         let version = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         let build = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
-        let page = try XCTUnwrap(FeedbackPreview.notes(version: version, build: build, channel: .testflight))
+        let bundle = try XCTUnwrap(FeedbackConfiguration.changelog(preview: true))
+        let page = try XCTUnwrap(ReleaseNotes.Installed.read(in: bundle, version: version, build: build, channel: .testflight))
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        for messages in [["Sample fix", "Sample fix again"], ["Sample fix too"], ["Different report"]] {
+        for messages in [["Sample fix", "Sample fix again"], ["Sample fix too"], ["Different report"], ["Sample fix 2", "Sample fix"]] {
             let name = UUID().uuidString
             let folder = root.appending(path: name)
             let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -1606,7 +1607,13 @@ extension FeedbackTests {
                 XCTAssertNil(offline.nextFix)
                 continue
             }
+            if messages.contains("Sample fix 2") {
+                XCTAssertEqual(offline.reportedNotes, ["note-0123456789abcdef0123456789abcdef",
+                                                       "note-fedcba9876543210fedcba9876543210"])
+                continue
+            }
             let note = try XCTUnwrap(offline.nextFix)
+            XCTAssertEqual(offline.reportedNotes, [note])
             XCTAssertEqual(note, "note-0123456789abcdef0123456789abcdef")
             XCTAssertEqual(offline.items.compactMap { offline.fix(for: $0.id) }.count, messages.count)
             XCTAssertNotNil(offline.report(forFix: note))
