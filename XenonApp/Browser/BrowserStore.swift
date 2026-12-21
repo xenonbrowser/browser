@@ -225,8 +225,8 @@ final class BrowserStore: ObservableObject {
         var replayHighlights: [ReleaseNotes.Highlight] { updates.replayHighlights }
         var highlights: [ReleaseNotes.Highlight] { updates.highlights }
         var savingArticles: Set<UUID> = []
-        /// Saves whose parser page process has answered. A slow machine can take seconds to launch one.
-        var parsingArticles: Set<UUID> = []
+        /// Saves whose parser has read the article. A slow machine can take seconds to launch its page process.
+        var parsedArticles: Set<UUID> = []
         var failedArticles: Set<UUID> = []
 
         let supportsMultipleScenes: Bool
@@ -568,9 +568,9 @@ final class BrowserStore: ObservableObject {
         get { profile.savingArticles }
         set { profile.savingArticles = newValue }
     }
-    private(set) var parsingArticles: Set<UUID> {
-        get { profile.parsingArticles }
-        set { profile.parsingArticles = newValue }
+    private(set) var parsedArticles: Set<UUID> {
+        get { profile.parsedArticles }
+        set { profile.parsedArticles = newValue }
     }
     private(set) var failedArticles: Set<UUID> {
         get { profile.failedArticles }
@@ -1563,7 +1563,7 @@ final class BrowserStore: ObservableObject {
         failedArticles.remove(page.id)
         defer {
             savingArticles.remove(page.id)
-            parsingArticles.remove(page.id)
+            parsedArticles.remove(page.id)
         }
         do {
             let html = try await articles.fetch(page.url)
@@ -1572,9 +1572,6 @@ final class BrowserStore: ObservableObject {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()
             let parser = WKWebView(frame: .zero, configuration: config)
-            // UI tests time the cold launch of the parser's page process apart from the extraction after it.
-            _ = try? await parser.evaluateJavaScript("0")
-            parsingArticles.insert(page.id)
             let result = try await parser.callAsyncJavaScript(#"""
                 const template = document.createElement("template");
                 template.innerHTML = html;
@@ -1586,6 +1583,9 @@ final class BrowserStore: ObservableObject {
                     .map(b => b.textContent.trim()).filter(Boolean).join("\n\n") : article.textContent.trim();
                 """#, arguments: ["html": html], in: nil, contentWorld: .defaultClient)
             guard let text = result as? String, !text.isEmpty else { throw URLError(.cannotDecodeContentData) }
+            // The parser's page process launches cold, and it is still starting up after a first trivial call
+            // answers, so the extraction carries that cost. UI tests time it apart from the write and row update.
+            parsedArticles.insert(page.id)
             let copy = try await articles.write(text)
             guard !retired, let index = readingList.firstIndex(where: { $0.id == page.id }) else {
                 await articles.remove(copy)

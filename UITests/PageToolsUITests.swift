@@ -269,10 +269,10 @@ final class PageToolsUITests: BrowserUITests {
         awaitFixtureResponse(for: "/", commits: false) { save.tap() }
         let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Available offline'")).firstMatch
         // The save reads the fetched page in a new web view, whose page process launches cold. Its row reports when
-        // that process answers, and the extraction, write and row label then get the interaction ceiling.
-        let parsing = app.buttons["Save.ready"]
-        XCTAssertTrue(settles(within: pageStartTimeout) { parsing.exists || saved.exists },
-                      "The save's page process never answered")
+        // the extraction returns, and the write and row label then get the interaction ceiling.
+        let parsed = app.buttons["Save.ready"]
+        XCTAssertTrue(settles(within: pageStartTimeout) { parsed.exists || saved.exists },
+                      "The save's parser never read the page")
         XCTAssertTrue(saved.appears(), "The save did not finish the offline copy")
         origin = nil
         saved.tap()
