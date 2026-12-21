@@ -1625,14 +1625,16 @@ private struct BrowserGlass<Outline: Shape>: View {
 struct BrowserPopover<Header: View, Content: View>: View {
     private let width: CGFloat
     private let anchor: CGPoint?
+    private let showsPointer: Bool
     private let header: Header
     private let content: Content
 
-    init(width: CGFloat = BrowserLayout.popoverWidth, anchor: CGPoint? = nil,
+    init(width: CGFloat = BrowserLayout.popoverWidth, anchor: CGPoint? = nil, showsPointer: Bool = true,
          @ViewBuilder header: () -> Header = { EmptyView() },
          @ViewBuilder content: () -> Content) {
         self.width = width
         self.anchor = anchor
+        self.showsPointer = showsPointer
         self.header = header()
         self.content = content()
     }
@@ -1648,12 +1650,16 @@ struct BrowserPopover<Header: View, Content: View>: View {
             .frame(width: width)
             .clipShape(.rect(cornerRadius: PopoverOutline.radius))
             .background {
-                Color.clear
-                    .frame(width: width + PopoverOutline.tip)
-                    .floatingBrowserControl(in: PopoverOutline(right: right, y: anchor.y), collectsSnow: false)
-                    .shadow(color: .black.opacity(0.15), radius: 13, y: 5)
-                    .offset(x: (right ? 1 : -1) * PopoverOutline.tip / 2)
+                if showsPointer {
+                    Color.clear
+                        .frame(width: width + PopoverOutline.tip)
+                        .floatingBrowserControl(in: PopoverOutline(right: right, y: anchor.y), collectsSnow: false)
+                        .offset(x: (right ? 1 : -1) * PopoverOutline.tip / 2)
+                } else {
+                    Color.clear.floatingBrowserControl(in: .rect(cornerRadius: PopoverOutline.radius), collectsSnow: false)
+                }
             }
+            .shadow(color: .black.opacity(0.15), radius: 13, y: 5)
             .geometryGroup()
         } else {
             VStack(spacing: 0) {

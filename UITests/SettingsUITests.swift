@@ -1373,9 +1373,28 @@ final class SettingsUITests: BrowserUITests {
         reports.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
         XCTAssertTrue(row.appears(), "The local receipt must match the preview’s authenticated update")
+        captureHighlight("My Reports list")
         row.tap()
+        XCTAssertTrue(app.navigationBars["Report Details"].appears(), "Opening a report must push its own page")
         XCTAssertTrue(app.staticTexts["Issue created"].appears())
         captureHighlight("My Reports history")
+    }
+
+    func testAlwaysFollowHelpFitsBesideOtherInfoButtons() {
+        previewFeedback()
+        openSettings()
+        openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
+        let help = app.buttons["About Always Follow Reports"].firstMatch
+        XCTAssertTrue(help.appears())
+        help.tap()
+        let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Turning this off keeps")).firstMatch
+        XCTAssertTrue(text.appears())
+        text.waitForRest()
+        let reader = app.scrollViews.containing(.staticText, identifier: text.label).firstMatch
+        XCTAssertTrue(reader.appears())
+        captureHighlight("Always Follow help")
+        XCTAssertLessThanOrEqual(text.frame.maxY, reader.frame.maxY + 1, "The next info button must not clip the explanation")
+        XCTAssertTrue(app.buttons["Close help"].isHittable)
     }
 
     func testAlwaysFollowSettingOffersSkipAfterRelaunch() throws {

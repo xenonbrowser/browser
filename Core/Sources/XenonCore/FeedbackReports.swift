@@ -11,6 +11,9 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     fileprivate var droppedAttachments: Int?
     public fileprivate(set) var history: [FeedbackMilestone] = []
     fileprivate var revision: UInt32 = 0
+    // Existing histories predate the per-report choice.
+    fileprivate var muted: Bool?
+    public var isMuted: Bool { muted == true }
     public var alertIdentifier: String { "feedback." + id.uuidString }
 }
 
@@ -211,6 +214,13 @@ private actor ReportArchive {
         }
     }
 
+    func setMuted(_ muted: Bool, id: UUID) throws -> State {
+        var state = try load()
+        guard let index = state.items.firstIndex(where: { $0.id == id }) else { return state }
+        state.items[index].muted = muted ? true : nil
+        return try save(state)
+    }
+
     func forget(_ id: UUID) throws -> State {
         var state = try load()
         guard state.items.contains(where: { $0.id == id }) else { return state }
@@ -279,7 +289,9 @@ private actor ReportArchive {
             for index in state.items.indices {
                 let current = state.items[index]
                 if let update = matched[current.id], update.revision > current.revision {
-                    state.items[index] = update
+                    // Keep the local notification choice made while the feed was in flight.
+                    state.items[index].history = update.history
+                    state.items[index].revision = update.revision
                 }
             }
             state = try save(state)
@@ -352,6 +364,18 @@ public final class FeedbackReports {
         } catch {
             await load()
             feedUnavailable = true
+        }
+    }
+
+    public func setMuted(_ muted: Bool, for item: FollowedReport) async -> Bool {
+        do {
+            apply(try await archive.setMuted(muted, id: item.id))
+            guard items.contains(where: { $0.id == item.id && $0.isMuted == muted }) else { return false }
+            if muted { clearAlerts(item.alertIdentifier) }
+            return true
+        } catch {
+            archiveUnavailable = true
+            return false
         }
     }
 

@@ -791,8 +791,15 @@ struct MyReportsView: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.dismiss) private var dismiss
     @State private var forgetting: FollowedReport?
+    @State private var savingMute: UUID?
     let reports: FeedbackReports
+    var reportID: UUID? = nil
+
+    private var current: FollowedReport? {
+        reports.items.first { $0.id == reportID }
+    }
 
     var body: some View {
         Form {
@@ -800,50 +807,20 @@ struct MyReportsView: View {
                 if reports.unavailable {
                     Label("Can’t refresh reports. Showing the last saved status.", systemImage: "exclamationmark.triangle")
                 }
-                if reports.items.isEmpty {
-                    if reports.loaded || reports.unavailable {
-                        ContentUnavailableView {
-                            EmptyScene(symbol: SettingsPage.feedback.symbol)
-                            Text(reports.unavailable ? "Reports Unavailable" : "No Followed Reports")
-                                .font(.title2.bold()).foregroundStyle(theme.ink)
-                        } description: {
-                            Text(reports.unavailable ? "Unlock this device and try again." : "Choose Follow Report when you send feedback.")
-                        }
-                    } else {
-                        ProgressView("Loading reports")
-                    }
-                }
-                ForEach(reports.items) { report in
-                    Section {
-                        DisclosureGroup {
-                            ForEach(report.history.indices, id: \.self) { index in
-                                let milestone = report.history[index]
-                                Text(milestone.descriptionForReport)
-                                ForEach(milestone.channels, id: \.channel) { release in
-                                    Text("\(release.channel == .testflight ? "TestFlight" : "App Store") \(release.version) (\(release.build))")
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
-                            BrowserControl(confirming: "Forget Report") { forgetting = report }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(report.history.last?.descriptionForReport ?? "Received").font(.headline)
-                                Text("\(report.date.formatted(date: .abbreviated, time: .shortened)) · \(report.reference)")
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                Section {
-                    Text("Only this device can check these reports. If you lose it, you lose access to updates.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                if let item = current {
+                    details(item)
+                } else if reportID == nil {
+                    list
                 }
             }
         }
         .privacySensitive()
         .animation(phase == .active ? motion : nil, value: reports.items)
-        .settingsPage("My Reports")
-        .task { await reports.refresh() }
+        .settingsPage(reportID == nil ? "My Reports" : "Report Details")
+        .onChange(of: current?.id) { _, id in
+            if reportID != nil && id == nil { dismiss() }
+        }
+        .task { if reportID == nil { await reports.refresh() } }
         .refreshable { await reports.refresh() }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -863,6 +840,112 @@ struct MyReportsView: View {
             }
         } message: { _ in
             Text("This removes the history and stops updates on this device. It won’t delete the submitted report.")
+        }
+    }
+
+    @ViewBuilder private var list: some View {
+        if reports.items.isEmpty {
+            if reports.loaded || reports.unavailable {
+                ContentUnavailableView {
+                    EmptyScene(symbol: SettingsPage.feedback.symbol)
+                    Text(reports.unavailable ? "Reports Unavailable" : "No Followed Reports")
+                        .font(.title2.bold()).foregroundStyle(theme.ink)
+                } description: {
+                    Text(reports.unavailable ? "Unlock this device and try again." : "Choose Follow Report when you send feedback.")
+                }
+            } else {
+                ProgressView("Loading reports")
+            }
+        } else {
+            Section {
+                ForEach(reports.items) { item in
+                    NavigationLink {
+                        MyReportsView(reports: reports, reportID: item.id)
+                    } label: {
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                identity(item).fixedSize()
+                                Spacer(minLength: 8)
+                                badge(item).fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: 8) {
+                                identity(item)
+                                badge(item)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button("Forget Report", systemImage: "trash") { forgetting = item }
+                            .tint(.red)
+                        Button(item.isMuted ? "Unmute" : "Mute",
+                               systemImage: item.isMuted ? "bell" : "bell.slash") {
+                            setMuted(!item.isMuted, for: item)
+                        }
+                        .tint(theme.tint)
+                        .disabled(savingMute != nil)
+                    }
+                }
+            } footer: {
+                Text("Only this device can check these reports. If you lose it, you lose access to updates.")
+            }
+        }
+    }
+
+    private func identity(_ item: FollowedReport) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Report \(item.reference)").font(.headline).monospacedDigit()
+                if item.isMuted {
+                    Image(systemName: "bell.slash.fill").font(.caption)
+                        .foregroundStyle(.secondary).accessibilityLabel("Muted")
+                }
+            }
+            Text(item.date.formatted(date: .abbreviated, time: .shortened))
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    private func badge(_ item: FollowedReport) -> some View {
+        let status = item.history.last
+        return Text(status?.stage == .closedWithoutFix ? "Closed" : status?.descriptionForReport ?? "Received")
+            .statusBadge(tint: status?.stage == .available ? .green : theme.tint)
+    }
+
+    @ViewBuilder private func details(_ item: FollowedReport) -> some View {
+        Section {
+            identity(item)
+            settingToggle("Mute Notifications", isOn: Binding(
+                get: { item.isMuted },
+                set: { setMuted($0, for: item) }
+            ), "Stop alerts for this report only. Its status still updates in My Reports.")
+            .disabled(savingMute != nil)
+        }
+        Section("Status History") {
+            if item.history.isEmpty { Text("Received") }
+            ForEach(item.history.indices, id: \.self) { index in
+                let milestone = item.history[index]
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(milestone.descriptionForReport)
+                    ForEach(milestone.channels, id: \.channel) { release in
+                        Text("\(release.channel == .testflight ? "TestFlight" : "App Store") \(release.version) (\(release.build))")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        Section {
+            BrowserControl(confirming: "Forget Report") { forgetting = item }
+                .foregroundStyle(.red)
+        }
+    }
+
+    private func setMuted(_ muted: Bool, for item: FollowedReport) {
+        guard savingMute == nil else { return }
+        savingMute = item.id
+        Task {
+            defer { savingMute = nil }
+            if await reports.setMuted(muted, for: item) { browser.haptics.play(.tap) }
         }
     }
 }

@@ -889,6 +889,7 @@ extension FeedbackTests {
     @MainActor
     private func following(_ responses: [(Data, Int, [String: String])],
                            name: String = UUID().uuidString,
+                           clearAlerts: @escaping (String) -> Void = { _ in },
                            _ exercise: @MainActor (StubTransport, TestReceipts, @MainActor () async -> XenonFeedbackStore) async throws -> Void) async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         let directory = URL.temporaryDirectory.appending(path: name)
@@ -901,7 +902,7 @@ extension FeedbackTests {
         let receipts = TestReceipts()
         try await exercise(transport, receipts) {
             let reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport.send),
-                                          publishers: [:], directory: directory, receipts: receipts)
+                                          publishers: [:], directory: directory, receipts: receipts, clearAlerts: clearAlerts)
             await reports.load()
             return XenonFeedbackStore(endpoint: endpoint, transport: transport.send, device: StubDeviceAttestation(),
                                       defaults: defaults, directory: directory, reports: reports)
@@ -1007,6 +1008,32 @@ extension FeedbackTests {
             XCTAssertNil(store.confirmation)
             XCTAssertTrue(store.isEditable)
             XCTAssertFalse(try XCTUnwrap(store.reports).always)
+        }
+    }
+
+    @MainActor
+    func testMutingOneReportSurvivesRestartAndClearsOnlyItsAlerts() async throws {
+        var cleared: [String] = []
+        try await following([negotiate] + registration + [accepted, negotiate, accepted],
+                            clearAlerts: { cleared.append($0) }) { _, _, launch in
+            let store = await launch()
+            for message in ["One", "Two"] {
+                store.edit { $0.notes = message }
+                store.followChoice = .once
+                await store.send()
+            }
+            let reports = try XCTUnwrap(store.reports)
+            let first = try XCTUnwrap(reports.items.last)
+            let muted = await reports.setMuted(true, for: first)
+            XCTAssertTrue(muted)
+            XCTAssertEqual(cleared, [first.alertIdentifier])
+            let restored = await launch()
+            let next = try XCTUnwrap(restored.reports)
+            XCTAssertEqual(next.items.map(\.isMuted), [false, true])
+            let unmuted = await next.setMuted(false, for: first)
+            XCTAssertTrue(unmuted)
+            XCTAssertEqual(next.items.map(\.isMuted), [false, false])
+            XCTAssertEqual(cleared, [first.alertIdentifier])
         }
     }
 

@@ -408,23 +408,33 @@ private struct SettingsSurface: ViewModifier {
     private func popover(_ help: SettingHelp, at button: CGRect, in size: CGSize, avoiding targets: [CGRect]) -> some View {
         let left = button.midX > size.width / 2
         let space = left ? button.minX : size.width - button.maxX
-        let width = min(BrowserLayout.popoverWidth, max(0, space - 20))
-        let x = left ? button.minX - width - 12 : button.maxX + 12
-        // Section names can put the next button directly under this panel. Scroll the
-        // explanation within the gap, provided there is room for Close and the text.
+        let sideWidth = min(BrowserLayout.popoverWidth, max(0, space - 20))
+        let sideX = left ? button.minX - sideWidth - 12 : button.maxX + 12
+        // On a narrow pane a second info button can leave only a few lines
+        // beside the first. Prefer the open space beyond the group of buttons.
+        let panelWidth = min(BrowserLayout.popoverWidth, max(0, size.width - 16))
+        let panelX = min(max(8, button.midX - panelWidth / 2), size.width - panelWidth - 8)
+        let group = targets.filter { $0.maxX > panelX && $0.minX < panelX + panelWidth }
+        let first = group.map(\.minY).min() ?? button.minY
+        let last = group.map(\.maxY).max() ?? button.maxY
+        let belowGroup = size.height - last >= first
+        let room = belowGroup ? size.height - last : first
+        let wide = sideWidth < panelWidth && room >= 4 * button.height + 16
+        let width = wide ? panelWidth : sideWidth
+        let x = wide ? panelX : sideX
         let column = targets.filter { $0.maxX > x && $0.minX < x + width }
         let above = column.filter { $0.midY < button.midY }.map(\.maxY).max() ?? 0
         let below = column.filter { $0.midY > button.midY }.map(\.minY).min() ?? size.height
         let fits = below - above >= 2 * button.height + 16
-        let top = fits ? max(8, above + 8) : 8
-        let bottom = (fits ? min(size.height, below) : size.height) - 8
+        let top = wide ? (belowGroup ? last + 8 : 8) : (fits ? max(8, above + 8) : 8)
+        let bottom = wide ? (belowGroup ? size.height : first) - 8 : (fits ? min(size.height, below) : size.height) - 8
         let height = min(headerHeight + (helpHeight ?? size.height), max(0, bottom - top))
         let y = max(top, min(button.midY - height / 2, bottom - height))
         let title = Text(help.title).font(.headline).accessibilityAddTraits(.isHeader)
         // Keep room for the text even when the heading wraps to several lines.
         let scrollTitle = typeSize.isAccessibilitySize || width < BrowserLayout.popoverWidth
         let anchor = CGPoint(x: button.midX - x, y: button.midY - y)
-        return BrowserPopover(width: width, anchor: anchor, header: {
+        return BrowserPopover(width: width, anchor: anchor, showsPointer: !wide, header: {
             HStack(alignment: .top, spacing: 4) {
                 if !scrollTitle { title.padding(.top, 10) }
                 Spacer(minLength: 0)
@@ -548,7 +558,7 @@ struct SettingHelpLabel: View {
     }
 
     private var button: some View {
-        BrowserControl(title: "About \(title)", symbol: "info.circle") {
+        BrowserControl(title: "About \(title)", symbol: activeHelp.wrappedValue == id ? "info.circle.fill" : "info.circle") {
             activeHelp.wrappedValue = id
         }
         .foregroundStyle(theme.tint)
