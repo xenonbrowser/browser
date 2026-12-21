@@ -398,6 +398,10 @@ struct BrowserChrome: View {
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @Environment(\.openWindow) private var openWindow
     @Environment(\.browserAnimation) private var motion
+    private var profileQuestion: UUID? {
+        guard let prompt = browser.profilePrompt, prompt.sourceID == tab.id else { return nil }
+        return prompt.id
+    }
     @ObservedObject private var speech = SpokenArticle.shared
     @ObservedObject var tab: BrowserTab
     @Environment(\.showSheet) private var showSheet
@@ -472,10 +476,14 @@ struct BrowserChrome: View {
     private var asideTitle: String { tab.controlsAside ? ContextualButton.putBack.title : PageMenuItem.moveAside.title }
 
     // A field can occupy the whole width above the keyboard. Leave only the edge tab
-    // until editing ends.
+    // until editing ends. Only the page's own field counts: the keyboard also rises for the address before
+    // `isEditing` follows its focus, and hiding the address then would drop that focus. An address focus request
+    // keeps the address in place so it can take the keyboard from the page.
     private var typingOnPage: Bool {
-        guard #available(iOS 26, *), !onStartPage, tab.pageError == nil, !isEditing, !customizing else { return false }
-        return BrowserLayout.hasKeyboard(safeBottom: safeBottom)
+        guard #available(iOS 26, *), !onStartPage, tab.pageError == nil, !isEditing, !tab.wantsAddressFocus,
+              !customizing, BrowserLayout.hasKeyboard(safeBottom: safeBottom) else { return false }
+        // WebKit's content view, inside the page's scroll view, holds the keyboard for a field on the page.
+        return tab.loadedWebView?.scrollView.subviews.contains(where: \.isFirstResponder) == true
     }
 
     private func showToolbars() {
@@ -606,19 +614,21 @@ struct BrowserChrome: View {
         .overlay {
             let obstacle = hidden || buttonSlots == 0 ? nil : pill.offsetBy(dx: 0, dy: band)
             PagePromptLayout(atBottom: atTop, toolbar: obstacle, bar: controls.bar) {
-                if !isEditing && (tab.linkPrompt != nil || tab.offeredTheme != nil) {
+                if !isEditing && (profileQuestion != nil || tab.linkPrompt != nil || tab.offeredTheme != nil) {
                     PagePromptCard(tab: tab)
                         .id(tab.linkPrompt?.id)
+                        .id(profileQuestion)
                         // An app icon that loads mid-slide lands inside the moving card, not at its resting place.
                         .geometryGroup()
                         .transition(.move(edge: atTop ? .bottom : .top).combined(with: .opacity))
                 }
             }
+            .animation(motion, value: profileQuestion)
             .animation(motion, value: tab.linkPrompt)
             .animation(motion, value: tab.offeredTheme)
         }
         .overlay {
-            if showsNotices, !isEditing, tab.linkPrompt == nil, tab.offeredTheme == nil {
+            if showsNotices, !isEditing, profileQuestion == nil, tab.linkPrompt == nil, tab.offeredTheme == nil {
                 // Clip the slide at the inner edge of the address, including when it sits in the status band.
                 // Keep the same notice and expiry task while the toolbar animation moves it.
                 // The hidden page already reserves space for the optional recall pill.

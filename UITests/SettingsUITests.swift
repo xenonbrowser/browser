@@ -292,6 +292,69 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(control.value as? String, original)
     }
 
+    func testOpeningAnAssignedLinkHerePreservesBackHistory() throws {
+        let hinge = simulatorHinge
+        hinge?.setValue(CGFloat.pi, forKey: "angle")
+        defer { hinge?.setValue(CGFloat.zero, forKey: "angle") }
+        launchWithWorkProfile(website: "127.0.0.1")
+        let page = try launchOntoReadingFixture(path: "saved")
+        let link = page.links["Continue"]
+        XCTAssertTrue(link.appears())
+        link.tap()
+        let here = app.buttons["Open in This Profile"].firstMatch
+        XCTAssertTrue(here.appears())
+        XCTAssertFalse(app.alerts["Switch Profile?"].exists, "An in-page link needs a pane-local decision")
+        here.waitForRest()
+        captureHighlight("Choose profile for link")
+        awaitFixtureResponse(for: "/companion") { here.tap() }
+        XCTAssertTrue(page.staticTexts["Saved destination"].disappears())
+        let back = app.buttons["Back"].firstMatch
+        guard back.appears(), back.isEnabled else {
+            return XCTFail("Open in This Profile must keep the source tab’s Back history")
+        }
+        back.tap()
+        XCTAssertTrue(page.staticTexts["Saved destination"].appears())
+    }
+
+    func testWebsiteProfileAsksBeforeLeavingThePage() throws {
+        launchWithWorkProfile()
+        let page = try launchOntoReadingFixture()
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Website Settings")
+        let picker = app.buttons["Open in Profile"].firstMatch
+        XCTAssertTrue(app.switches["Content Blockers"].appears())
+        captureHighlight("Website settings")
+        guard picker.appears() else { return XCTFail("A regular website needs a profile assignment") }
+        picker.tap()
+        app.buttons["Work"].firstMatch.tap()
+        XCTAssertTrue(app.switches["Include Subdomains"].firstMatch.appears())
+        captureHighlight("Website assigned")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Website Settings"].disappears())
+        let address = app.textFields["Address"].firstMatch
+        address.tap()
+        waitForAddressKeyboard()
+        // Return must ask before any request, so openAddress's response wait cannot apply.
+        let server = try XCTUnwrap(origin)
+        let next = try server.url("/next").absoluteString
+        let before = server.traffic("/next")
+        address.typeText(next)
+        waitForAddress(address, toEqual: next)
+        address.typeText("\n")
+        let question = app.buttons["Open in Work"].firstMatch
+        XCTAssertTrue(question.appears())
+        let dismiss = app.buttons["Close"].firstMatch
+        dismiss.waitForRest()
+        captureHighlight("Confirm profile")
+        dismiss.tap()
+        XCTAssertTrue(question.disappears())
+        let after = server.traffic("/next")
+        XCTAssertEqual(after.requests, before.requests)
+        XCTAssertEqual(after.responses, before.responses)
+        XCTAssertTrue(page.staticTexts["Long article"].appears())
+        XCTAssertEqual(app.buttons["Switch Profile"].firstMatch.value as? String, "Default")
+    }
+
     func testWebsiteSettingsExcludesTheCurrentSite() throws {
         XCUIDevice.shared.orientation = .portrait
         _ = try launchOntoReadingFixture()

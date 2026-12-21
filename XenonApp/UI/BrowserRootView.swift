@@ -82,6 +82,16 @@ struct BrowserRootView: View {
             revealPage()
             browser.select(tab)
         }
+        // A window-level decision also covers incoming links and an empty tab overview.
+        .alert("Switch Profile?", isPresented: Binding {
+            browser.profilePrompt != nil && browser.profilePrompt?.sourceID == nil
+        } set: { if !$0, browser.profilePrompt?.sourceID == nil { browser.profilePrompt = nil } },
+               presenting: browser.profilePrompt) { prompt in
+            ProfilePromptActions(prompt: prompt)
+            Button("Cancel", role: .cancel) {}
+        } message: { prompt in
+            Text("\(BrowserProfiles.host(prompt.url) ?? "New Tab") will open in \(prompt.target.name).")
+        }
         .onChange(of: browser.pendingEntry, initial: true) { _, url in
             guard let url else { return }
             browser.pendingEntry = nil
@@ -173,7 +183,7 @@ struct BrowserRootView: View {
     private func open(_ url: URL) {
         browser.deferHighlights()
         revealPage()
-        browser.open(url)
+        browser.open(url, routed: true)
     }
 
     @State private var pageControls: [UUID: PageControls] = [:]

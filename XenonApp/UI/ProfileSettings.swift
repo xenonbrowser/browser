@@ -33,6 +33,24 @@ struct ProfileSettings: View {
             Section {
                 Toggle("Show Profile Icon in Address Bar", isOn: $profiles.showsIcon)
             }
+            if profiles.hasAlternatives {
+                Section {
+                    LabeledContent("Focus", value: profiles.focus?.name ?? "Off")
+                    ForEach(profiles.websites.keys.sorted(), id: \.self) { host in
+                        NavigationLink {
+                            Form { WebsiteProfilePicker(host: host) }
+                                .settingsPage(host)
+                        } label: {
+                            LabeledContent(host, value: profiles.websites[host].flatMap {
+                                profiles.resolve($0.profile)?.name
+                            } ?? "Unavailable")
+                        }
+                    }
+                } header: {
+                    SettingHelpLabel(title: "New Browsing",
+                                     explanation: "Choose Xenon in Settings → Focus → Focus Filters. Assign websites in Website Settings. A website’s profile takes priority over Focus.")
+                }
+            }
         }
         .animation(motion, value: profiles.choices)
         .animation(motion, value: browser.profile.id)
@@ -53,6 +71,38 @@ struct ProfileSettings: View {
                           suggestion: profiles.suggestedName,
                           chosenTheme: item.id == browser.profile.id ? themePreview : $otherTheme)
                 .browserPalette(theme)
+        }
+    }
+}
+
+struct WebsiteProfilePicker: View {
+    @EnvironmentObject private var profiles: BrowserProfiles
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
+    let host: String
+
+    var body: some View {
+        let rule = profiles.websites[host]
+        let fallback = profiles.preferred(for: host, in: browser.profileScene, excludingExact: true)
+        Picker(selection: Binding {
+            rule?.profile
+        } set: { value in
+            withAnimation(motion) {
+                profiles.setWebsite(host, profile: value, subdomains: rule?.subdomains ?? false)
+            }
+        }) {
+            Text("Automatic (\(fallback.name))").tag(String?.none)
+            ForEach(profiles.choices) { item in
+                Text(item.name).tag(Optional(item.routingID))
+            }
+        } label: { Label("Open in Profile", systemImage: "person.crop.circle") }
+        .accessibilityIdentifier("Open in Profile")
+        if let rule {
+            Toggle(isOn: Binding {
+                rule.subdomains
+            } set: { enabled in
+                profiles.setWebsite(host, profile: rule.profile, subdomains: enabled)
+            }) { Label("Include Subdomains", systemImage: "network") }
         }
     }
 }

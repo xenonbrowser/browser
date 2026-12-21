@@ -127,6 +127,15 @@ const quickProfiles = [journey("EdgeToolbar", "testSideToolbarSwitchesProfileInP
   journey("EdgeToolbar", "testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar"),
   journey("Settings", "testEditProfileSymbolAndShowItInTheAddressBar")];
 const returningProfile = journey("EdgeToolbar", "testReturningToLoadedProfileShowsTheDocumentEvenAfterReload");
+const websiteProfile = journey("Settings", "testWebsiteProfileAsksBeforeLeavingThePage");
+const profileRouting = [websiteProfile, journey("Settings", "testOpeningAnAssignedLinkHerePreservesBackHistory"),
+  session + "/testSavedWebsiteRoutesOverrideFocusAfterColdLaunch",
+  session + "/testKeepingSearchInProfileRecordsItOnlyAfterConsent",
+  session + "/testLockedWindowRoutesIncomingAddressOnlyAfterUnlock",
+  session + "/testFocusEndingDuringAuthenticationKeepsTheOriginalDefault",
+  session + "/testFocusChangesOnlyNewBrowsingAndRestoresEachWindowDefault",
+  session + "/testWebsiteAssignmentSurvivesRestartButNeverReroutesPrivateOrExplicitLoads",
+  session + "/testFocusLeavesFormAndRedirectInOriginAndHandsOffOnlyTheNewAddress"];
 const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
 const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
@@ -161,9 +170,9 @@ const owners = {
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
   "Browser/BrowserStore": [...shared, ...profilePages],
-  "UI/ProfileSettings": [manageProfiles, ...quickProfiles,
+  "UI/ProfileSettings": [websiteProfile, manageProfiles, ...quickProfiles,
     hosted + "/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"],
-  "Browser/BrowserProfiles": [...profilePages, returningProfile, journey("EdgeToolbar", "testFirstAddressLoadsAfterSwitchingIntoAProfile"),
+  "Browser/BrowserProfiles": [...profilePages, ...profileRouting, returningProfile, journey("EdgeToolbar", "testFirstAddressLoadsAfterSwitchingIntoAProfile"),
     session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
     session + "/testProfileLockRejectsCancelledAndStaleSwitchesAndProtectsOtherWindows",
     manageProfiles,
@@ -209,7 +218,7 @@ const owners = {
     .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight, notificationsHighlight)
     .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
-  "UI/ShieldsPanel": [...filters, website, siteZoom, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
+  "UI/ShieldsPanel": [...filters, websiteProfile, website, siteZoom, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
   "UI/PrivateLock": [...shared, journey("Settings", "testUnrecordedSitesLockHidesTheEditor"),
     session + "/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
     session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
@@ -357,7 +366,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([...reportJourneys, returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
+  onPhone([...reportJourneys, websiteProfile, returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
     aboveHelp, privacyHelp, closeHelp, blockedPopUps, pageAttachment, crashReview, siteZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
