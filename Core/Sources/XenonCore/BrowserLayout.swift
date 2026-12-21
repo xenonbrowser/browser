@@ -659,6 +659,14 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
 
     public static let key = "xenon.pill.buttons"
     public static let standard = "backForward,handle,share,tabs"
+
+    /// A side toolbar offers Profiles before Tabs once another profile exists, unless More already keeps it.
+    public static func standard(offeringProfiles: Bool, overflow: String) -> String {
+        guard offeringProfiles, !named(overflow).contains(.profiles) else { return standard }
+        let usual = stored(standard)
+        return insert(.profiles, at: usual.firstIndex(of: .tabs) ?? usual.count, into: usual)
+    }
+
     /// The most buttons the pill holds, Back and Forward counting as two.
     public static let limit = 8
 

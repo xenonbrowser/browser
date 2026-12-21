@@ -11,11 +11,7 @@ struct ToolbarButtonPreferences: DynamicProperty {
     // A custom toolbar (including an explicit removal) always wins. The
     // default keeps Tabs at the end and does not duplicate a saved More item.
     var standard: String {
-        guard multipleProfiles, !bottom, !ToolbarButton.named(overflow).contains(.profiles) else {
-            return ToolbarButton.standard
-        }
-        let usual = ToolbarButton.stored(ToolbarButton.standard)
-        return ToolbarButton.insert(.profiles, at: usual.firstIndex(of: .tabs) ?? usual.count, into: usual)
+        ToolbarButton.standard(offeringProfiles: multipleProfiles && !bottom, overflow: overflow)
     }
 
     func resetToolbar() { stored = nil }
