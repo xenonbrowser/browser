@@ -139,7 +139,28 @@ final class BrowserProfiles: ObservableObject {
             ?? Catalog()
         original.hidesSystemActivity = identity(nil).locked
         if !catalog.removing.isEmpty { retryRemovals() }
+        #if DEBUG && targetEnvironment(simulator)
+        seedPreferences()
+        #endif
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// UI tests give each profile its own preferences, keyed by profile ID or `original`. A launch argument would
+    /// reach every profile's store, so each value is written to its profile alone and the next launch removes it.
+    private func seedPreferences() {
+        let defaults = original.defaults, seededKey = "xenon.seededProfilePreferences"
+        for (id, keys) in defaults.dictionary(forKey: seededKey) as? [String: [String]] ?? [:] {
+            let store = preferences(for: UUID(uuidString: id))
+            keys.forEach(store.removeObject)
+        }
+        let seeds = defaults.dictionary(forKey: "xenon.profilePreferences") as? [String: [String: Any]] ?? [:]
+        for (id, values) in seeds {
+            let store = preferences(for: UUID(uuidString: id))
+            for (key, value) in values { store.set(value, forKey: key) }
+        }
+        defaults.set(seeds.isEmpty ? nil : seeds.mapValues { Array($0.keys) }, forKey: seededKey)
+    }
+    #endif
 
     func identity(_ id: UUID?) -> Identity {
         catalog.identities?.first { $0.id == id }

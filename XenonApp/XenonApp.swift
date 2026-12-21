@@ -356,27 +356,31 @@ private struct BrowserSceneRoot: View {
     var body: some View {
         Group {
             if let browser = scene.browser, let session = scene.sessionID {
-                if profiles.isLocked(session) {
-                    VStack {
-                        PrivateLock(title: "Profile Is Locked", unlock: { await scene.select(browser.profile.id) })
-                        if profiles.hasAlternatives {
-                            ProfileMenu()
-                                .padding()
+                Group {
+                    if profiles.isLocked(session) {
+                        VStack {
+                            PrivateLock(title: "Profile Is Locked", unlock: { await scene.select(browser.profile.id) })
+                            if profiles.hasAlternatives {
+                                ProfileMenu()
+                                    .padding()
+                            }
                         }
+                        .modifier(ProfileLockAppearance())
+                        .environmentObject(browser)
+                        .onAppear {
+                            scene.lockVisible = true
+                            browser.coverProfile()
+                        }
+                        .onDisappear { scene.lockVisible = false }
+                    } else {
+                        ProfileScene(browser: browser, scene: scene)
+                            .onAppear { browser.uncoverProfile() }
+                            .environment(\.profileIcons, browser.profile.siteIcons)
+                            .environment(\.addressProfile, profiles.showsIcon ? profiles.identity(browser.profile.id) : nil)
                     }
-                    .environmentObject(browser)
-                    .onAppear {
-                        scene.lockVisible = true
-                        browser.coverProfile()
-                    }
-                    .onDisappear { scene.lockVisible = false }
-                } else {
-                    ProfileScene(browser: browser, scene: scene)
-                        .onAppear { browser.uncoverProfile() }
-                        .defaultAppStorage(browser.profile.defaults)
-                        .environment(\.profileIcons, browser.profile.siteIcons)
-                        .environment(\.addressProfile, profiles.showsIcon ? profiles.identity(browser.profile.id) : nil)
                 }
+                // The lock reads the same profile's preferences as its pages, never the app's.
+                .defaultAppStorage(browser.profile.defaults)
             }
         }
         .environmentObject(profiles)
@@ -399,18 +403,42 @@ private struct BrowserSceneRoot: View {
     }
 }
 
+/// The theme and light or dark choice a profile shows, from the preferences in the environment.
+@MainActor private struct ProfileAppearance: DynamicProperty {
+    @AppStorage(SettingsView.appearanceKey) var style = SettingsView.appearances[0]
+    @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
+    @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
+    @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
+
+    var colorScheme: ColorScheme? { style == "Dark" ? .dark : style == "Light" ? .light : nil }
+
+    func regular(christmasWeek: Bool) -> XenonTheme.Collection {
+        XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek, automatic: automaticHolidays,
+                                      christmas: christmas) ?? theme.available
+    }
+}
+
+/// A locked profile's cover takes the profile's palette and light or dark choice, without its pages.
+@MainActor private struct ProfileLockAppearance: ViewModifier {
+    private var appearance = ProfileAppearance()
+
+    func body(content: Content) -> some View {
+        let christmasWeek = XenonTheme.Collection.isChristmasWeek(XenonTheme.Collection.appearanceDate)
+        content
+            .preferredColorScheme(appearance.colorScheme)
+            .browserPalette(appearance.regular(christmasWeek: christmasWeek).palette)
+    }
+}
+
 private struct ProfileScene: View {
-    @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
+    private var appearance = ProfileAppearance()
     let browser: BrowserStore
     let scene: BrowserScene
     private var windowScene: UIWindowScene? { scene.windowScene }
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserAnimation) private var motion
-    @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
     @AppStorage(XenonTheme.Collection.privateKey) private var privateTheme: XenonTheme.Collection?
     @AppStorage(XenonTheme.Collection.groundKey) private var background: XenonTheme.Collection?
-    @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
-    @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
     @AppStorage(Snowfall.Amount.key) private var amount = Snowfall.Amount.medium
     @AppStorage(Snowfall.Amount.settlesKey) private var settles = true
     @AppStorage(Snowfall.Amount.movementKey) private var movement = true
@@ -435,16 +463,14 @@ private struct ProfileScene: View {
 
     var body: some View {
         let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
-        let holiday = XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek,
-                                                    automatic: automaticHolidays, christmas: christmas)
         let preview = themePreview?.available.palette.previewingBackground
-        let regular = preview?.collection ?? holiday ?? theme.available
+        let regular = preview?.collection ?? appearance.regular(christmasWeek: christmasWeek)
         let snowing = regular == .christmas && motion != nil && amount != .off
         let playback = snow.playback(enabled: snowing, phase: phase)
         let followsDevice = playback.running && movement
         let privatePalette = SupportStore.shared.privatePalette(matching: regular, selection: privateTheme)
         let visible = Appearance(profile: browser.profile.id, regular: regular, privateTheme: privateTheme,
-                                 background: background, style: appearance)
+                                 background: background, style: appearance.style)
         // A cold profile replaces its temporary start tab when the saved session
         // arrives. Only consecutive regular selections can share the same fade.
         let selection = browser.$selectedTabID.map { [browser] id in
@@ -469,7 +495,7 @@ private struct ProfileScene: View {
                     .browserPalette(settings.fromPrivate ? privatePalette : preview ?? regular.palette)
             }
             .focusedSceneObject(browser)
-            .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
+            .preferredColorScheme(appearance.colorScheme)
             .browserPalette(preview ?? regular.palette)
             .environment(\.profileThemePreview, $themePreview)
             .environment(\.christmasWeek, christmasWeek)
