@@ -285,6 +285,7 @@ struct SettingsView: View {
                             Task { await reports.setAlways(enabled) }
                         }), "Follow future regular reports on this device. You can skip any report. Turning this off keeps reports you already follow.")
                         .disabled(!reports.loaded || !reports.canEnroll)
+                        SystemAlertToggle(reports: true)
                         if reports.preferenceSaveFailed {
                             Text("Couldn’t save Always Follow Reports. Try again.").foregroundStyle(.red)
                         } else if !reports.loaded && reports.unavailable {
@@ -1937,9 +1938,7 @@ private struct NotificationSettings: View {
                 Text("Downloads")
             }
             Section {
-                DownloadAlertToggle()
-                    .settingHelp(NoticeKind.systemDownload.title,
-                                 "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
+                SystemAlertToggle(reports: false)
             } header: {
                 Text("System Notifications")
             }
@@ -1988,31 +1987,54 @@ struct NotificationRow: View {
     }
 }
 
-private struct DownloadAlertToggle: View {
-    @AppStorage(NoticeKind.systemDownload.key) private var enabled = true
+/// iOS grants one permission to Xenon. Each use still needs its own choice.
+struct SystemAlertToggle: View {
+    let reports: Bool
+    @AppStorage(NoticeKind.systemDownload.key) private var downloads: Bool?
+    @AppStorage(NoticeKind.reportAlertsKey) private var reportAlerts = false
+    @AppStorage(NoticeKind.reportAlertsFirstKey) private var reportsFirst = false
     @Environment(\.scenePhase) private var scene
     @Environment(\.openURL) private var openURL
     @State private var status: UNAuthorizationStatus?
+    @State private var requesting = false
+
+    private var enabled: Bool {
+        get { reports ? reportAlerts : (downloads ?? !reportsFirst) }
+        nonmutating set {
+            if reports { reportAlerts = newValue } else { downloads = newValue }
+        }
+    }
 
     var body: some View {
-        Toggle(NoticeKind.systemDownload.title, isOn: Binding {
+        let title = reports ? "Report Notifications" : NoticeKind.systemDownload.title
+        settingToggle(title, isOn: Binding {
             enabled && status == .authorized
         } set: { on in
-            enabled = on
-            guard on else { return }
+            guard on else { enabled = false; return }
+            guard status != .authorized else { enabled = true; return }
             if status == .notDetermined {
+                requesting = true
                 Task {
                     let center = UNUserNotificationCenter.current()
+                    if reports { reportsFirst = true }
                     _ = try? await center.requestAuthorization(options: [.alert])
                     status = await center.notificationSettings().authorizationStatus
+                    if status == .authorized { enabled = true }
+                    requesting = false
                 }
-            } else if status != .authorized, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                 openURL(url)
             }
-        })
-        .disabled(status == nil)
+        }, reports
+            ? "Get alerts for reports you follow on this device. You can check My Reports even with alerts off."
+            : "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
+        .disabled(status == nil || requesting)
         .task(id: scene) {
             if scene == .active { status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+        }
+        if reports && status == .denied {
+            Text("Notifications are off in iOS. Turn on Report Notifications to open Settings.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }

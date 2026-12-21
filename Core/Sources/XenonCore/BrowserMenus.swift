@@ -110,8 +110,14 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    // Older installations could only grant system alerts through Downloads.
+    // A first grant for reports must not silently opt downloads in too.
+    public static let reportAlertsFirstKey = "xenon.feedback.requestedAlertsFirst"
+    public static let reportAlertsKey = "xenon.feedback.reportAlerts"
+
     public func enabled(in defaults: UserDefaults) -> Bool {
-        defaults.object(forKey: key) as? Bool ?? true
+        if let choice = defaults.object(forKey: key) as? Bool { return choice }
+        return self != .systemDownload || !defaults.bool(forKey: Self.reportAlertsFirstKey)
     }
 }
 
@@ -229,7 +235,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                          ("Translate Pages Into", ["translate", "language"]),
                          ("Listen to Page Voices", ["speech", "reader", "premium", "enhanced", "download", "reading voice", "siri"])]
         case .support: [("Support Xenon", ["supporter", "tip", "subscription", "restore purchases"])]
-        case .feedback: [("My Reports", ["status"]), ("Always Follow Reports", [])]
+        case .feedback: [("My Reports", ["status"]), ("Always Follow Reports", []), ("Report Notifications", ["alerts"])]
         case .about: [(Self.whatsNew, ["highlights"]), ("Release Notes", ["version", "changelog"]), ("Replay Walkthrough", ["tour", "onboarding"]), ("Send Feedback", []), ("License", []),
                       ("Acknowledgements", ["credits", "open source", "third-party", "licenses"])]
         }

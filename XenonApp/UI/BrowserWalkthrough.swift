@@ -388,6 +388,19 @@ struct BrowserWalkthrough: View {
             .padding(16)
             .frame(maxWidth: 350)
             .background(theme.panel, in: .rect(cornerRadius: 22))
+        case .feedback:
+            VStack(alignment: .leading, spacing: 14) {
+                Label("My Reports", systemImage: SettingsPage.feedback.symbol)
+                    .font(.headline).foregroundStyle(theme.tint)
+                Divider()
+                Label("Received", systemImage: "checkmark.circle.fill")
+                Label("In progress", systemImage: "clock")
+                Label("Fix available", systemImage: "checkmark.seal.fill")
+                    .foregroundStyle(theme.tint)
+            }
+            .frame(maxWidth: 310, alignment: .leading)
+            .padding(18)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
         case .notifications:
             VStack(spacing: 16) {
                 Label(SettingsPage.notifications.title, systemImage: SettingsPage.notifications.symbol)

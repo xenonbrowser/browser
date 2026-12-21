@@ -154,6 +154,8 @@ struct FeedbackComposerView: View {
     @State private var email: XenonFeedbackStore.SupportEmail?
     @State private var preparingEmail = false
     @State private var confirmDiscard = false
+    @State private var askingToFollow = false
+    @State private var proposal = FeedbackFollowChoice.once
     @State private var prepared: (requestID: UUID, snapshot: XenonDiagnosticsSnapshot)?
     private var reviewedSnapshot: XenonDiagnosticsSnapshot? {
         prepared?.requestID == draft.requestId ? prepared?.snapshot : nil
@@ -196,9 +198,11 @@ struct FeedbackComposerView: View {
                 ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
                     BrowserControl(title: store.isLocked ? "Retry" : "Send with AI triage",
                                    symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill", feedback: .silent) {
-                        Task {
-                            await store.send(snapshot: reviewedSnapshot)
-                            if store.followingConfirmation { browser.haptics.play(.tap) }
+                        if store.offersFollow, let reports = store.reports, reports.loaded, !reports.always {
+                            proposal = .once
+                            askingToFollow = true
+                        } else {
+                            send()
                         }
                     }
                     .disabled(transfer != nil || !store.canSend || (!store.isLocked && draft.includeDiagnostics && reviewedSnapshot == nil))
@@ -207,6 +211,7 @@ struct FeedbackComposerView: View {
                 .sheetRail()
             }
         }
+        .sheet(isPresented: $askingToFollow) { followSheet }
         .sheet(item: $email) { draft in
             if MFMailComposeViewController.canSendMail() {
                 SupportMailComposer(email: draft)
@@ -245,6 +250,58 @@ struct FeedbackComposerView: View {
             }
             if !Task.isCancelled { thumbnails = loaded }
         }
+    }
+
+    private func send() {
+        let snapshot = reviewedSnapshot
+        Task {
+            await store.send(snapshot: snapshot)
+            if store.followingConfirmation { browser.haptics.play(.tap) }
+        }
+    }
+
+    // The intake binds the receipt to the initial POST. Ask after Send is
+    // tapped, before signing, and keep the proposed choice out of the draft.
+    private var followSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    settingToggle("Follow Report", isOn: Binding(
+                        get: { proposal != .never },
+                        set: { proposal = $0 ? .once : .never }
+                    ), "Check progress in Settings → Feedback → My Reports on this device. No account or notifications needed.")
+                    if proposal != .never {
+                        settingToggle("Always Follow", isOn: Binding(
+                            get: { proposal == .always },
+                            set: { proposal = $0 ? .always : .once }
+                        ), "Follow future reports on this device without asking. You can skip individual reports or change this in Settings.")
+                    }
+                } header: {
+                    Text("Want to follow this report?")
+                        .textCase(nil).font(.title2.bold()).foregroundStyle(theme.ink)
+                }
+                Section {
+                    Button {
+                        store.followChoice = proposal
+                        askingToFollow = false
+                        send()
+                    } label: {
+                        Label("Send Report", systemImage: "paperplane.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .disabled(!store.canSend || !store.offersFollow)
+                }
+            }
+            .animation(motion, value: proposal)
+            .settingsPage("Send Feedback")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    BrowserControl(dismissing: "Cancel") { askingToFollow = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
     }
 
     private var composerForm: some View {
@@ -291,24 +348,16 @@ struct FeedbackComposerView: View {
             if isPageMode { pageSection }
             detailsSection
             if store.offersFollow, let reports = store.reports {
-                Section {
-                    Picker("Follow", selection: Binding(get: { store.followChoice }, set: { value in
-                        withAnimation(motion) { store.followChoice = value }
-                    })) {
-                        ForEach(reports.always ? [.always, .skip] : [.never, .once, .always], id: \FeedbackFollowChoice.self) {
-                            Text($0.rawValue).tag($0)
-                        }
+                if reports.always {
+                    Section {
+                        settingToggle("Skip This Report", isOn: Binding(
+                            get: { store.followChoice == .skip },
+                            set: { store.followChoice = $0 ? .skip : .always }
+                        ), "Send this report without following it. Always Follow stays on for future reports.")
+                        .disabled(!store.isEditable)
                     }
-                    .accessibilityIdentifier("feedback.follow")
-                    .accessibilityLabel("Follow")
-                    .accessibilityValue(store.followChoice.rawValue)
-                    .disabled(!reports.loaded || !store.isEditable)
-                } footer: {
-                    if !reports.loaded && reports.unavailable {
-                        Text("Following is unavailable. You can still send without following.")
-                    } else {
-                        Text("Follow this report on this device. Always follow also applies to future regular reports. No account or alerts needed.")
-                    }
+                } else if !reports.loaded && reports.unavailable {
+                    Text("Following is unavailable. You can still send without following.")
                 }
             }
 
@@ -625,8 +674,11 @@ struct FeedbackComposerView: View {
                     if store.receiptUnavailable {
                         Text("Reopen feedback and retry to finish saving your receipt.")
                     } else if store.followingConfirmation, let reports = store.reports {
-                        Text("Following on this device. Find updates in Settings → Feedback → My Reports.")
+                        Text("Following on this device.")
                         NavigationLink("My Reports") { MyReportsView(reports: reports) }
+                        SystemAlertToggle(reports: true)
+                            .frame(maxWidth: 320)
+                            .padding(.top, 8)
                     } else {
                         Text(confirmation.follow == .accepted ? "No longer following on this device." : "Sent without following. Updates aren’t available for this report.")
                     }
@@ -755,7 +807,7 @@ struct MyReportsView: View {
                             Text(reports.unavailable ? "Reports Unavailable" : "No Followed Reports")
                                 .font(.title2.bold()).foregroundStyle(theme.ink)
                         } description: {
-                            Text(reports.unavailable ? "Unlock this device and try again." : "Choose Follow this report when you send feedback.")
+                            Text(reports.unavailable ? "Unlock this device and try again." : "Choose Follow Report when you send feedback.")
                         }
                     } else {
                         ProgressView("Loading reports")

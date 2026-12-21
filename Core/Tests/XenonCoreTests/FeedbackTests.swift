@@ -152,6 +152,18 @@ final class FeedbackTests: XCTestCase {
         XCTAssertFalse(text.contains("Dev Diagnostic Log"))
     }
 
+    func testReportAlertPermissionDoesNotOptInDownloads() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(true, forKey: "xenon.feedback.requestedAlertsFirst")
+        XCTAssertFalse(NoticeKind.systemDownload.enabled(in: defaults))
+        defaults.set(true, forKey: NoticeKind.systemDownload.key)
+        XCTAssertTrue(NoticeKind.systemDownload.enabled(in: defaults))
+        defaults.set(false, forKey: NoticeKind.systemDownload.key)
+        XCTAssertFalse(NoticeKind.systemDownload.enabled(in: defaults))
+    }
+
     @MainActor
     func testFeedbackStorePersistsDraftRetriesIdempotentlyAndConfirmsWithReference() async throws {
         let suiteName = "XenonFeedbackTests.\(UUID().uuidString)"
