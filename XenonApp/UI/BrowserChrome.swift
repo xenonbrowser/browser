@@ -41,6 +41,7 @@ extension ContextualButton.Context {
         case .reader: PageMenuItem.reader.title
         case .listening: PageMenuItem.listen.title
         case .moveAside: PageMenuItem.moveAside.title
+        case .translated: PageMenuItem.translate.title
         }
     }
 
@@ -49,6 +50,7 @@ extension ContextualButton.Context {
         case .reader: PageMenuItem.reader.symbol
         case .listening: PageMenuItem.listen.symbol
         case .moveAside: PageMenuItem.moveAside.symbol
+        case .translated: PageMenuItem.translate.symbol
         }
     }
 }
@@ -61,6 +63,7 @@ extension ContextualButton {
         case .pauseResume: "Pause and Resume"
         case .stopListening: "Stop Listening"
         case .putBack: "Put Back"
+        case .showOriginal: "Show Original"
         }
     }
 
@@ -71,6 +74,7 @@ extension ContextualButton {
         case .pauseResume: "pause"
         case .stopListening: "stop"
         case .putBack: "arrow.uturn.backward"
+        case .showOriginal: PageMenuItem.translate.symbol
         }
     }
 }
@@ -80,8 +84,9 @@ struct ContextualButtonPreferences: DynamicProperty {
     @AppStorage(ToolbarOptions.contextualKey) var enabled = true
     @AppStorage(ContextualButton.hiddenKey) private var hidden = ""
 
-    func actions(reader: Bool, listening: Bool, aside: Bool) -> [ContextualButton] {
-        enabled ? ContextualButton.active(reader: reader, listening: listening, aside: aside, hidden: hidden) : []
+    func actions(reader: Bool, listening: Bool, aside: Bool, translated: Bool) -> [ContextualButton] {
+        enabled ? ContextualButton.active(reader: reader, listening: listening, aside: aside, translated: translated,
+                                          hidden: hidden) : []
     }
 
     var toggle: some View {
@@ -455,7 +460,8 @@ struct BrowserChrome: View {
     private func placement(aside: Bool) -> (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
         // Edit the saved toolbar at this window size, before temporary actions displace its buttons.
         let order = toolbarButtons.order
-        let actions = customizing ? [] : contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id, aside: aside)
+        let actions = customizing ? [] : contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id,
+                                                            aside: aside, translated: tab.isTranslated)
         var layout = ToolbarButton.Layout.empty
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
@@ -857,7 +863,7 @@ struct BrowserChrome: View {
 
     @ViewBuilder private func contextualButton(_ action: ContextualButton, onToolbar: Bool) -> some View {
         switch action {
-        case .hideReader, .putBack:
+        case .hideReader, .putBack, .showOriginal:
             if let toggle = action.replacedButton {
                 Button(action.title, systemImage: action.symbol, action: toolbarAction(toggle))
                     .help(action.title)
@@ -1140,7 +1146,7 @@ struct BrowserChrome: View {
             let name = Locale.current.localizedString(forLanguageCode: code) ?? code
             let title = switch tab.translation {
             case .translating: "Cancel Translation"
-            case .translated: "Show Original"
+            case .translated: ContextualButton.showOriginal.title
             case .failed: "Retry Translation"
             case .original: "Translate to " + name
             }
@@ -1503,6 +1509,21 @@ private struct PageTranslation: ViewModifier {
     @State private var configuration: TranslationSession.Configuration?
 
     func body(content: Content) -> some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: BrowserTab.simulatedTranslationKey) {
+            content.task(id: tab.translation.request) {
+                guard let request = tab.translation.request else { return }
+                await tab.simulateTranslation(request: request)
+            }
+        } else {
+            system(content)
+        }
+        #else
+        system(content)
+        #endif
+    }
+
+    private func system(_ content: Content) -> some View {
         content
             // The session lasts as long as the page is shown translated, for the text the page adds, and
             // starts over for another tab that is shown translated.

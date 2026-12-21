@@ -136,6 +136,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
     @Published private(set) var translation = TranslationState.original
+    /// Only a finished translation offers Show Original on the side toolbar. Cancel and Retry stay in the notice.
+    var isTranslated: Bool {
+        if case .translated = translation { true } else { false }
+    }
     private var translationCleanup: Task<Void, Never>?
     nonisolated static let previewSettingKey = "xenon.appearance.showTabPreviews"
     @Published private var pagePreview: UIImage?
@@ -1499,8 +1503,32 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private var answersCookies: Bool { defaults.bool(forKey: Self.cookiePopupsKey) }
 
-    /// Shows the page's text translated, a batch at a time, and goes on to what the page adds, until cancelled.
     func translate(with session: TranslationSession, request: UUID) async {
+        await translate(request: request) { texts, stillCurrent in
+            var answers: [[String]] = []
+            for try await answer in session.translate(batch: texts.map({
+                TranslationSession.Request(sourceText: $0[1], clientIdentifier: $0[0])
+            })) {
+                guard stillCurrent() else { break }
+                answers.append([answer.clientIdentifier ?? "", answer.targetText])
+            }
+            return answers
+        }
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// The system translator refuses to run in Simulator. UI tests set this to mark each text instead.
+    nonisolated static let simulatedTranslationKey = "xenon.translation.simulated"
+
+    func simulateTranslation(request: UUID) async {
+        await translate(request: request) { texts, _ in texts.map { [$0[0], "Traduit : " + $0[1]] } }
+    }
+    #endif
+
+    /// Shows the page's text translated, a batch at a time, and goes on to what the page adds, until cancelled.
+    /// `answers` turns `[id, text]` pairs into translated pairs and may stop early once `stillCurrent` is false.
+    private func translate(request: UUID,
+                           answers: ([[String]], @MainActor () -> Bool) async throws -> [[String]]) async {
         guard let webView = loadedWebView else { return }
         let document = documents
         func stillCurrent() -> Bool {
@@ -1516,16 +1544,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     try await Task.sleep(for: .seconds(1))
                     continue
                 }
-                var answers: [[String]] = []
-                for try await answer in session.translate(batch: texts.map({
-                    TranslationSession.Request(sourceText: $0[1], clientIdentifier: $0[0])
-                })) {
-                    guard stillCurrent() else { return }
-                    answers.append([answer.clientIdentifier ?? "", answer.targetText])
-                }
+                let translated = try await answers(texts, stillCurrent)
                 guard stillCurrent() else { return }
                 _ = try await webView.callAsyncJavaScript(
-                    PageTools.putTranslations, arguments: ["answers": answers], contentWorld: .defaultClient)
+                    PageTools.putTranslations, arguments: ["answers": translated], contentWorld: .defaultClient)
                 guard stillCurrent() else { return }
                 if case .translating = translation { translation = .translated(request, showsNotice: true) }
             }

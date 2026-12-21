@@ -217,7 +217,8 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Background", ["wallpaper"]), ("Artwork", ["glow"])]
         case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("More Toolbar Buttons", ["overflow"]),
                          ("Contextual Buttons", ["show contextual buttons", "temporary", "smart", "listen", "playback",
-                                                 "pause", "stop", "reader appearance", "hide reader", "move aside", "put back"]),
+                                                 "pause", "stop", "reader appearance", "hide reader", "move aside", "put back",
+                                                 "translate", "show original"]),
                          ("Toolbar Position", ["toolbar", "left", "right"]),
                          ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom"]),
                          ("Hide Toolbars", ["toolbar", "scrolling"]), ("Hidden Toolbars", ["edge tab", "address pill"]),

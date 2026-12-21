@@ -255,6 +255,32 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertEqual(note.value as? String, "Keep this note")
     }
 
+    func testShowOriginalRestoresATranslatedPageFromTheSideToolbar() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
+                   "-xenon.pill.buttons": "tabs,handle,translate,share", "-xenon.translation.simulated": "YES"])
+        let page = try launchOntoReadingFixture(path: "reader-auto")
+        let translate = app.buttons["Translate"]
+        XCTAssertTrue(translate.appears())
+        translate.tap()
+        let dismiss = app.buttons["Dismiss Translation notice"]
+        XCTAssertTrue(dismiss.appears(within: pageStartTimeout), "The page was never translated")
+        XCTAssertTrue(page.staticTexts["Traduit : Long article"].exists, "The fixture still shows its original words")
+        dismiss.tap()
+        XCTAssertTrue(dismiss.disappears())
+        let original = app.buttons["Show Original"]
+        XCTAssertTrue(original.appears(), "The side toolbar must offer Show Original after the notice closes")
+        XCTAssertFalse(translate.exists, "Show Original takes the pinned Translate slot")
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Show Original on the side toolbar"
+        image.lifetime = .keepAlways
+        add(image)
+        original.tap()
+        XCTAssertTrue(page.staticTexts["Long article"].appears(), "Show Original did not restore the page")
+        XCTAssertTrue(original.disappears())
+        XCTAssertTrue(translate.appears(), "Translate returns to its slot")
+    }
+
     func testReadingOfflineAfterOriginStops() throws {
         _ = try openReadingFixture()
         openPageMenu()
