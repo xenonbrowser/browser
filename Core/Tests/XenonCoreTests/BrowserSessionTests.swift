@@ -419,6 +419,47 @@ final class BrowserSessionTests: XCTestCase {
         await profiles.remove(work)
     }
 
+    func testKeepingANewTabLinkInProfileInsertsOneTabButAnIncomingLinkReusesTheStartPage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let home = await fixture.browser()
+        let profiles = BrowserProfiles(original: home.profile, support: fixture.directory)
+        let work = profiles.create(name: "Work")
+        let window = profiles.connect("single")
+        await window.finishRestoration()
+        let start = try XCTUnwrap(window.selectedTab)
+        XCTAssertNil(start.url)
+        let url = URL(string: "https://assigned.example/")!
+        profiles.setWebsite("assigned.example", profile: work.uuidString)
+        // What BrowserRootView does with a window-level answer.
+        func keepHere(_ prompt: BrowserStore.ProfilePrompt) {
+            window.openHere(prompt)
+            if let entry = window.pendingEntry {
+                window.pendingEntry = nil
+                window.open(entry, routed: true)
+            }
+        }
+
+        // Open in New Tab and the Tabs drop: Cancel adds nothing, keeping it adds one selected tab.
+        window.newTab(url: url)
+        let prompt = try XCTUnwrap(window.profilePrompt)
+        XCTAssertEqual(window.tabs.count, 1)
+        keepHere(prompt)
+        XCTAssertEqual(window.tabs.count, 2)
+        XCTAssertNil(start.url, "The start page stays as it was")
+        XCTAssertFalse(window.selectedTab === start)
+        XCTAssertEqual(window.selectedTab?.url, url)
+
+        // An incoming link still lands in an empty start page.
+        window.select(start)
+        window.open(url)
+        keepHere(try XCTUnwrap(window.profilePrompt))
+        XCTAssertEqual(window.tabs.count, 2)
+        XCTAssertTrue(window.selectedTab === start)
+        XCTAssertEqual(start.url, url)
+        await profiles.remove(work)
+    }
+
     func testLockedWindowRoutesIncomingAddressOnlyAfterUnlock() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

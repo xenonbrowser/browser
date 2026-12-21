@@ -1041,8 +1041,8 @@ final class BrowserStore: ObservableObject {
     }
 
     @discardableResult
-    func newTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil) -> BrowserTab {
-        if select, !isPrivate, requestProfile(for: url ?? BrowserEntry.link("new")) {
+    func newTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil, routed: Bool = false) -> BrowserTab {
+        if select, !isPrivate, !routed, requestProfile(for: url ?? BrowserEntry.link("new"), newTab: url != nil) {
             return selectedTab ?? insertTab()
         }
         let tab = insertTab(isPrivate: isPrivate, select: select, url: url)
@@ -1741,6 +1741,8 @@ final class BrowserStore: ObservableObject {
         let input: String?
         let query: String?
         let prefersBundled: Bool
+        /// Asked by Open in New Tab or a drop on Tabs: keeping it here adds a tab, never reusing the start page.
+        let newTab: Bool
     }
     @Published var profilePrompt: ProfilePrompt?
 
@@ -1749,7 +1751,8 @@ final class BrowserStore: ObservableObject {
     @discardableResult
     func requestProfile(for url: URL, from tab: BrowserTab? = nil,
                         explicit: BrowserProfiles.Identity? = nil, newWindow: Bool = false,
-                        input: String? = nil, query: String? = nil, prefersBundled: Bool = false) -> Bool {
+                        input: String? = nil, query: String? = nil, prefersBundled: Bool = false,
+                        newTab: Bool = false) -> Bool {
         guard !retired, let profiles, profiles.hasAlternatives,
               tab?.isPrivate != true, !alwaysOpenPrivateTabs,
               BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search")
@@ -1766,12 +1769,16 @@ final class BrowserStore: ObservableObject {
               target.id != profile.id else { return false }
         profilePrompt = ProfilePrompt(target: target, url: Kagi.withoutToken(url), explicit: explicit != nil,
                                       sourceID: tab?.id, newWindow: newWindow, input: input, query: query,
-                                      prefersBundled: prefersBundled)
+                                      prefersBundled: prefersBundled, newTab: newTab)
         return true
     }
 
     func openHere(_ prompt: ProfilePrompt) {
         guard !covered, !retired, profiles?.isLocked(profileScene) == false else { return }
+        if prompt.newTab {
+            newTab(isPrivate: alwaysOpenPrivateTabs, url: prompt.url, routed: true)
+            return
+        }
         guard let id = prompt.sourceID, !prompt.newWindow else {
             pendingEntry = prompt.url
             return
