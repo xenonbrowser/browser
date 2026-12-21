@@ -22,7 +22,6 @@ struct FeedbackModalView: View {
     var fromPrivate = false
     let snapshotProvider: (BrowserTab?) -> XenonDiagnosticsSnapshot
     @State private var mode: XenonFeedbackMode?
-    @State private var capturedPageSnapshot: UIImage?
     @State private var expanding = false
     @State private var transfer: Task<Void, Never>?
 
@@ -52,7 +51,6 @@ struct FeedbackModalView: View {
                     FeedbackComposerView(
                         store: activeStore,
                         tab: page,
-                        capturedPageSnapshot: page == nil ? nil : capturedPageSnapshot,
                         snapshotProvider: { snapshotProvider(page?.isPrivate == true ? nil : page) },
                         onDone: { dismiss() },
                         transfer: $transfer
@@ -118,7 +116,6 @@ struct FeedbackModalView: View {
             temporaryReport = XenonFeedbackStore(privateReportFor: page.url, sharing: store)
         } else {
             let context = page.map { XenonPageContext(url: $0.url, isPrivate: false) }
-            if let page, page.url != nil { capturedPageSnapshot = page.cachedPreview }
             store.open(mode: choice, pageContext: context)
         }
         guard initialMode == nil, let motion else {
@@ -143,7 +140,6 @@ struct FeedbackComposerView: View {
     @Environment(\.dismiss) private var dismiss
     let store: XenonFeedbackStore
     let tab: BrowserTab?
-    var capturedPageSnapshot: UIImage?
     let snapshotProvider: () -> XenonDiagnosticsSnapshot
     var onDone: (() -> Void)?
 
@@ -161,6 +157,7 @@ struct FeedbackComposerView: View {
         prepared?.requestID == draft.requestId ? prepared?.snapshot : nil
     }
     @State private var thumbnails: [UUID: UIImage] = [:]
+    @State private var preview: PreparedFeedbackImage?
 
     private var draft: XenonFeedbackDraft { store.draft }
     private var isPageMode: Bool { draft.mode == .pageProblem }
@@ -170,7 +167,7 @@ struct FeedbackComposerView: View {
         draft.images.contains { $0.contentType == FeedbackImageFormat.png.rawValue }
     }
     private var canAttachCurrentPage: Bool {
-        isPageMode && !isPrivateTab && (capturedPageSnapshot != nil || tab?.url != nil)
+        isPageMode && !isPrivateTab && tab?.url != nil && tab?.url == draft.pageContext?.url
             && !pageShotAttached && store.isEditable && remainingImageSlots > 0
     }
 
@@ -212,6 +209,10 @@ struct FeedbackComposerView: View {
             }
         }
         .sheet(isPresented: $askingToFollow) { followSheet }
+        .fullScreenCover(item: $preview) { attachment in
+            FeedbackAttachmentPreview(store: store, attachment: attachment)
+                .browserPalette(theme)
+        }
         .sheet(item: $email) { draft in
             if MFMailComposeViewController.canSendMail() {
                 SupportMailComposer(email: draft)
@@ -515,11 +516,11 @@ struct FeedbackComposerView: View {
     }
 
     private func attachCurrentPage() {
+        // A tab card may predate the page's first paint. Capture only on request,
+        // and only if the tab still shows the page this draft was opened for.
         importImages(.png, sources: [{
-            if let capturedPageSnapshot {
-                return await Task.detached { capturedPageSnapshot.pngData() }.value
-            }
-            return await tab?.captureFeedbackSnapshot()
+            guard let tab, tab.url == draft.pageContext?.url else { return nil }
+            return await tab.captureFeedbackSnapshot()
         }])
     }
 
@@ -548,18 +549,23 @@ struct FeedbackComposerView: View {
 
     private func attachedThumbnailTile(_ image: PreparedFeedbackImage) -> some View {
         ZStack(alignment: .topTrailing) {
-            Group {
+            Button {
+                preview = image
+            } label: {
                 if let uiImage = thumbnails[image.id] {
                     Image(uiImage: uiImage)
                         .resizable()
-                        .scaledToFill()
+                        .scaledToFit()
                 } else {
                     Color.secondary.opacity(0.2)
                         .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
                 }
             }
-            .frame(width: 80, height: 80)
+            .buttonStyle(BrowserIconButtonStyle(size: CGSize(width: 80, height: 80)))
+            .background(theme.mist)
             .clipShape(RoundedRectangle(cornerRadius: 10))
+            .accessibilityLabel("View screenshot")
+            .help("View screenshot")
 
             if store.isEditable {
                 Button {
@@ -570,13 +576,13 @@ struct FeedbackComposerView: View {
                         .foregroundStyle(.white, .black.opacity(0.75))
                         .font(.title3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(BrowserIconButtonStyle(symbolSize: 21))
                 .accessibilityLabel("Remove screenshot")
-                .offset(x: 6, y: -6)
+                .help("Remove screenshot")
+                .offset(x: 12, y: -12)
             }
         }
-        .padding(.top, 6)
-        .padding(.trailing, 6)
+        .padding([.top, .trailing], 12)
     }
 
     private var diagnosticsSection: some View {
@@ -755,6 +761,85 @@ private extension XenonTheme {
         .accessibilityLabel(title)
         .accessibilityValue(detail ?? "")
         .accessibilityAddTraits(selected == true ? .isSelected : [])
+    }
+}
+
+/// Show the prepared bytes that will be sent. Private drafts never need a file for Quick Look.
+private struct FeedbackAttachmentPreview: View {
+    @Environment(\.dismiss) private var dismiss
+    let store: XenonFeedbackStore
+    let attachment: PreparedFeedbackImage
+    @State private var image: UIImage?
+    @State private var unavailable = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let image {
+                    ZoomableAttachment(image: image)
+                } else if unavailable {
+                    ContentUnavailableView("Screenshot Unavailable", systemImage: "photo")
+                } else {
+                    ProgressView("Loading screenshot")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .settingsPage("Screenshot")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    BrowserControl(dismissing: "Close preview") { dismiss() }
+                }
+            }
+        }
+        .task {
+            let data = await store.imageData(for: attachment)
+            let decoded = await Task.detached(priority: .userInitiated) {
+                data.flatMap { UIImage(data: $0)?.preparingForDisplay() }
+            }.value
+            guard !Task.isCancelled else { return }
+            guard store.draft.images.contains(attachment) else { return dismiss() }
+            image = decoded
+            unavailable = decoded == nil
+        }
+    }
+}
+
+private struct ZoomableAttachment: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> Canvas {
+        let canvas = Canvas()
+        canvas.delegate = canvas
+        canvas.contentInsetAdjustmentBehavior = .never
+        canvas.picture.image = image
+        canvas.picture.isAccessibilityElement = true
+        canvas.picture.accessibilityLabel = "Attached screenshot"
+        canvas.addSubview(canvas.picture)
+        return canvas
+    }
+
+    func updateUIView(_ canvas: Canvas, context: Context) {}
+
+    final class Canvas: UIScrollView, UIScrollViewDelegate {
+        let picture = UIImageView()
+        private var viewport = CGSize.zero
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let size = picture.image?.size, !bounds.isEmpty else { return }
+            if bounds.size != viewport {
+                viewport = bounds.size
+                zoomScale = 1
+                let fit = min(bounds.width / size.width, bounds.height / size.height)
+                picture.frame = CGRect(origin: .zero, size: CGSize(width: size.width * fit, height: size.height * fit))
+                contentSize = picture.bounds.size
+                maximumZoomScale = 5
+            }
+            picture.center = CGPoint(x: max(bounds.width, contentSize.width) / 2,
+                                     y: max(bounds.height, contentSize.height) / 2)
+        }
     }
 }
 

@@ -2,6 +2,10 @@
   "entries": [
     {
       "category": "Fixed",
+      "summary": "Page reports capture what’s on screen when you attach a screenshot. Tap any attached image to inspect it and pinch to zoom."
+    },
+    {
+      "category": "Fixed",
       "summary": "Sending general feedback from a private tab now opens a separate temporary draft and leaves your regular draft untouched."
     },
     {

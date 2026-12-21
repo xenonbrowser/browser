@@ -409,13 +409,41 @@ final class EdgeToolbarUITests: BrowserUITests {
     func testPageReportAttachesAndRemovesTheCurrentScreenshot() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
-        _ = try launchOntoReadingFixture()
+        // The tab preview can be white before a page paints its content.
+        let local = try LocalPageFixture { _ in
+            let html = """
+                <meta name="viewport" content="width=device-width">
+                <body style="background:white"><button style="position:fixed;top:25%;left:35%"
+                onclick="document.body.style.background='lime'">Paint page</button>
+                """
+            return ("text/html", Data(html.utf8))
+        }
+        origin = local
+        launchOntoRestoredPage(try local.url("/"), title: "Page capture")
+        func showsGreen() -> Bool {
+            guard let pixel = displayedColor(in: { image in
+                CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
+            }) else { return false }
+            return pixel.green > 180 && pixel.red < 100 && pixel.blue < 100
+        }
+        app.webViews.firstMatch.buttons["Paint page"].tap()
+        guard settles({ showsGreen() }) else { return XCTFail("The website never painted its green content") }
         reportCurrentPage()
         let capture = app.buttons["Attach Current Page Screenshot"]
         XCTAssertTrue(capture.appears())
         capture.waitForRest()
         capture.tap()
         XCTAssertTrue(app.staticTexts["Screenshots 1/3"].appears(), "The page never reached the draft")
+        let thumbnail = app.buttons["View screenshot"].firstMatch
+        guard thumbnail.appears() else { return XCTFail("An attached screenshot must open for inspection") }
+        let thumbnailWidth = thumbnail.frame.width
+        thumbnail.tap()
+        let preview = app.images["Attached screenshot"].firstMatch
+        XCTAssertTrue(preview.appears())
+        preview.waitForRest()
+        XCTAssertGreaterThan(preview.frame.width, thumbnailWidth)
+        XCTAssertTrue(showsGreen(), "The attachment must show the current green page, not a white tab preview")
+        app.buttons["Close preview"].firstMatch.tap()
         let remove = app.buttons["Remove screenshot"].firstMatch
         remove.waitForRest()
         remove.tap()
