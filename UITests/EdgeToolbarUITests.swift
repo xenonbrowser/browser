@@ -34,7 +34,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         address.tap()
         waitForAddressKeyboard()
         address.typeText(url.absoluteString)
-        awaitFixtureResponse(for: "/", submitsAddress: true) { address.typeText("\n") }
+        // The profile's first address creates the tab's web view, so WebKit's cold start is a stage of its own.
+        awaitFixtureResponse(for: "/", createsPage: true, submitsAddress: true) { address.typeText("\n") }
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears(),
                       "The first page must render without opening a second tab")
     }
