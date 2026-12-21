@@ -381,6 +381,11 @@ private struct ProfileScene: View {
         let privatePalette = SupportStore.shared.privatePalette(matching: regular, selection: privateTheme)
         let visible = Appearance(profile: browser.profile.id, regular: regular, privateTheme: privateTheme,
                                  background: background, style: appearance)
+        // A cold profile replaces its temporary start tab when the saved session
+        // arrives. Only consecutive regular selections can share the same fade.
+        let selection = browser.$selectedTabID.map { [browser] id in
+            browser.splitTabID == nil && browser.tabs.contains { $0.id == id && !$0.isPrivate }
+        }.removeDuplicates(by: { $0 && $1 })
         // Keep each web view attached to its own store. Settings belongs to
         // the window, so its navigation and scroll position survive a switch.
         BrowserRootView(windowScene: windowScene, settings: settings)
@@ -433,7 +438,7 @@ private struct ProfileScene: View {
             .onChange(of: phase, initial: true) {
                 if phase == .active { date = XenonTheme.Collection.appearanceDate } else { scene.endBlend() }
             }
-            .onReceive(browser.$selectedTabID.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
+            .onReceive(selection.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
                 .dropFirst()) { _ in if scene.browser === browser { scene.endBlend() } }
             .onDisappear { if scene.browser === browser { scene.endBlend() } }
     }

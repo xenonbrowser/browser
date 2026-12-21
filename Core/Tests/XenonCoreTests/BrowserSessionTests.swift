@@ -12,10 +12,44 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
-    func testThemeTransitionStaysOnTheBrowserWhenAnotherWindowHasFocus() throws {
-        let delegate = try XCTUnwrap(BrowserScene.activeScenes.allObjects.first {
-            $0.windowScene?.activationState == .foregroundActive
-        })
+    private func foregroundBrowserScene() async throws -> BrowserScene {
+        func active() -> BrowserScene? {
+            BrowserScene.activeScenes.allObjects.first { $0.windowScene?.activationState == .foregroundActive }
+        }
+        if active() == nil {
+            let activated = expectation(forNotification: UIScene.didActivateNotification, object: nil)
+            await fulfillment(of: [activated], timeout: 15)
+        }
+        return try XCTUnwrap(active())
+    }
+
+    func testThemeBlendSurvivesRegularTabReplacementButEndsForPrivateContent() async throws {
+        let scene = try await foregroundBrowserScene()
+        let window = try XCTUnwrap(scene.windowScene?.keyWindow)
+        let browser = try XCTUnwrap(scene.browser)
+        await browser.finishRestoration()
+        let original = browser.selectedTabID
+        let replacement = browser.newTab(select: false)
+        let hidden = browser.newTab(isPrivate: true, select: false)
+        defer {
+            scene.endBlend()
+            browser.selectedTabID = original
+            browser.close(hidden)
+            browser.close(replacement)
+        }
+        let previous = window.subviews
+        scene.blendAppearance()
+        let transition = try XCTUnwrap(window.subviews.first { !previous.contains($0) })
+        // Session restoration publishes the saved tab in place of the launch
+        // placeholder. Check the overlay in this turn, before animation completion.
+        browser.selectedTabID = replacement.id
+        XCTAssertTrue(transition.superview === window, "Replacing the regular launch tab cut the theme transition short")
+        browser.selectedTabID = hidden.id
+        XCTAssertNil(transition.superview, "No previous appearance may cover a private tab")
+    }
+
+    func testThemeTransitionStaysOnTheBrowserWhenAnotherWindowHasFocus() async throws {
+        let delegate = try await foregroundBrowserScene()
         let scene = try XCTUnwrap(delegate.windowScene)
         let browser = try XCTUnwrap(scene.keyWindow)
         let overlay = UIWindow(windowScene: scene)
