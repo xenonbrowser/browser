@@ -81,7 +81,21 @@ final class StartPageUITests: BrowserUITests {
         let address = app.textFields["Address"].firstMatch
         XCTAssertTrue(address.appears())
         XCTAssertLessThanOrEqual(address.frame.maxY, mark.frame.minY)
-        XCTAssertTrue(mark.isHittable)
+        // A hosted iPad read the mark unhittable 0.2 s after finding it, in 3 of 3 attempts of main run 50892433424,
+        // while its recording showed the mark drawn clear. Wait under the shared ceiling, and name what lies over
+        // its centre if it never becomes hittable.
+        guard settles({ mark.isHittable }) else {
+            let centre = CGPoint(x: mark.frame.midX, y: mark.frame.midY)
+            func covering(_ node: XCUIElementSnapshot) -> [String] {
+                (node.frame.contains(centre) ? ["\(node.elementType.rawValue) '\(node.identifier)' \(node.frame)"] : [])
+                    + node.children.flatMap(covering)
+            }
+            let report = XCTAttachment(string: "Mark \(mark.frame). At its centre: "
+                                       + ((try? app.snapshot()).map(covering) ?? []).joined(separator: "; "))
+            report.name = "Elements over the start page mark"
+            add(report)
+            return XCTFail("The start page mark must respond to a tap below a top address")
+        }
     }
 
     @MainActor func testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar() throws {
