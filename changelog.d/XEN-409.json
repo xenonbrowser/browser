@@ -1,0 +1,1 @@
+{"entries": [{"category": "Fixed", "summary": "Removing a profile now finishes erasing its data and cancelling its downloads after an interruption, and Settings → Profiles shows when removed data is still on this device so you can erase it again."}]}

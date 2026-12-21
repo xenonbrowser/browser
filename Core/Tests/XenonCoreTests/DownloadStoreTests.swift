@@ -33,10 +33,49 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertFalse(other.downloads.transfers.isEmpty)
         XCTAssertTrue(profiles.assign(nil, to: "single") === original)
         let removed = await profiles.delete(id, from: "single")
-        XCTAssertTrue(removed)
-        XCTAssertNil(profiles.downloads(for: session))
+        XCTAssertNotEqual(removed, .refused)
+        // This test still holds the profile's web view, so cleanup keeps owning the cancelled session.
+        XCTAssertTrue(profiles.downloads(for: session) === other.downloads)
         XCTAssertTrue(other.downloads.transfers.isEmpty)
         XCTAssertTrue(original.downloads.files.isEmpty)
+    }
+
+    /// A process can stop after saving the removal marker and before disposing the profile's background session.
+    func testInterruptedProfileRemovalOwnsItsSessionUntilRestartErasesIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let original = await fixture.browser()
+        let profiles = BrowserProfiles(original: original.profile, support: fixture.directory)
+        let removed = profiles.create(name: "Removed")
+        let sibling = profiles.create(name: "Kept")
+        let files = try [removed, sibling].map(fixture.profileFile)
+        // Save the catalog exactly as removal does, then stop before the session is disposed.
+        let key = "browser.profiles.v1"
+        var catalog = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: XCTUnwrap(fixture.defaults.data(forKey: key))) as? [String: Any])
+        catalog["ids"] = [sibling.uuidString]
+        catalog["identities"] = (catalog["identities"] as? [[String: Any]])?.filter { $0["id"] as? String != removed.uuidString }
+        catalog["removing"] = [removed.uuidString]
+        fixture.defaults.set(try JSONSerialization.data(withJSONObject: catalog), forKey: key)
+
+        let restarted = BrowserProfiles(original: original.profile, support: fixture.directory) { _ in
+            KagiSession(read: { nil }, write: { _ in })
+        }
+        let session = DownloadStore.identifier(for: removed)
+        // The system can relaunch Xenon for the removed session's events before cleanup runs.
+        let owner = try XCTUnwrap(restarted.downloads(for: session), "Cleanup must keep owning the removed profile's session")
+        var completed = false
+        owner.backgroundCompletion = { completed = true }
+        let erased = await restarted.retryRemovals().value
+        XCTAssertTrue(erased)
+        XCTAssertTrue(completed, "Disposing the removed session must complete its background events")
+        XCTAssertNil(restarted.cleanup)
+        XCTAssertNil(restarted.downloads(for: session))
+        XCTAssertNil(restarted.resolve(removed.uuidString))
+        XCTAssertNil(restarted.assign(removed, to: "single"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: files[0].path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: files[1].path))
+        XCTAssertEqual(try fixture.removalMarkers(), [])
     }
 
     func testAnonymousDownloadPublishesOnceWithoutForwardingTheReferringPage() async throws {

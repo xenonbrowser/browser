@@ -116,9 +116,21 @@ final class BrowserProfiles: ObservableObject {
         }
     }
 
-    init(original: BrowserStore.Profile, support: URL = .applicationSupportDirectory) {
+    /// A removed profile is inaccessible at once. `incomplete` means some of its
+    /// local data remains until a retry erases it.
+    enum Removal { case refused, erased, incomplete }
+    enum Cleanup { case erasing, failed }
+    var cleanup: Cleanup? { catalog.removing.isEmpty ? nil : erasing == nil ? .failed : .erasing }
+    @Published private var erasing: Task<Bool, Never>?
+    // Disposed sessions stay routable so late background events still complete.
+    private var retiring: [UUID: DownloadStore] = [:]
+    private let credentials: (UUID) -> KagiSession
+
+    init(original: BrowserStore.Profile, support: URL = .applicationSupportDirectory,
+         credentials: @escaping (UUID) -> KagiSession = KagiSession.device(for:)) {
         self.original = original
         self.support = support
+        self.credentials = credentials
         websites = original.defaults.data(forKey: Self.websiteKey).flatMap {
             try? JSONDecoder().decode([String: WebsiteRule].self, from: $0)
         } ?? [:]
@@ -126,7 +138,7 @@ final class BrowserProfiles: ObservableObject {
         catalog = original.defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }
             ?? Catalog()
         original.hidesSystemActivity = identity(nil).locked
-        for id in catalog.removing { Task { await erase(id) } }
+        if !catalog.removing.isEmpty { retryRemovals() }
     }
 
     func identity(_ id: UUID?) -> Identity {
@@ -268,16 +280,13 @@ final class BrowserProfiles: ObservableObject {
         return store
     }
 
-    func delete(_ id: UUID, from scene: String) async -> Bool {
-        guard catalog.ids.contains(id), !catalog.assignments.values.contains(id), !isLocked(scene) else { return false }
+    func delete(_ id: UUID, from scene: String) async -> Removal {
+        guard catalog.ids.contains(id), !catalog.assignments.values.contains(id), !isLocked(scene) else { return .refused }
         if identity(id).locked {
-            guard await confirm(scene, "Remove this profile from this device") else { return false }
+            guard await confirm(scene, "Remove this profile from this device") else { return .refused }
         }
-        guard catalog.ids.contains(id), !catalog.assignments.values.contains(id) else { return false }
-        // Reconnect even after a cold launch so dispose cancels system-owned downloads.
-        _ = owner(id)
-        await remove(id)
-        return true
+        guard catalog.ids.contains(id), !catalog.assignments.values.contains(id) else { return .refused }
+        return await remove(id)
     }
 
     private func suite(_ id: UUID) -> String {
@@ -308,7 +317,7 @@ final class BrowserProfiles: ObservableObject {
         let defaults = preferences(for: id)
         let profile = BrowserStore.Profile(
             id: id, updates: original.updates, defaults: defaults, cachesDirectory: cache, supportsMultipleScenes: original.supportsMultipleScenes,
-            kagiSession: .device(for: id), websiteDataStore: WKWebsiteDataStore(forIdentifier: id),
+            kagiSession: credentials(id), websiteDataStore: WKWebsiteDataStore(forIdentifier: id),
             siteIcons: SiteIcons(directory: cache.appending(path: "SiteIcons")), support: original.support,
             filterLists: FilterLists(defaults: defaults, directory: root.appending(path: "FilterLists"),
                                      store: WKContentRuleListStore(url: root.appending(path: "Rules"))),
@@ -367,7 +376,10 @@ final class BrowserProfiles: ObservableObject {
 
     func downloads(for identifier: String) -> DownloadStore? {
         if original.downloads.sessionID == identifier { return original.downloads }
-        guard let id = catalog.ids.first(where: { DownloadStore.identifier(for: $0) == identifier }) else { return nil }
+        if let store = retiring.values.first(where: { $0.sessionID == identifier }) { return store }
+        // A removed profile owns its session until cleanup cancels the transfers.
+        guard let id = catalog.ids.union(catalog.removing).first(where: { DownloadStore.identifier(for: $0) == identifier })
+        else { return nil }
         return owner(id).downloads
     }
 
@@ -381,8 +393,9 @@ final class BrowserProfiles: ObservableObject {
         for profile in loaded.values { profile.isTestFlight = true }
     }
 
-    func remove(_ id: UUID) async {
-        guard catalog.ids.contains(id) else { return }
+    @discardableResult
+    func remove(_ id: UUID) async -> Removal {
+        guard catalog.ids.contains(id) else { return .refused }
         var next = catalog
         requests.removeAll()
         for key in Array(parked.keys) { parked[key]?[id] = nil }
@@ -394,14 +407,45 @@ final class BrowserProfiles: ObservableObject {
         next.assignments = next.assignments.filter { $0.value != id }
         next.removing.insert(id)
         catalog = next
-        await loaded.removeValue(forKey: id)?.dispose()
-        await erase(id)
+        await retryRemovals().value
+        return catalog.removing.contains(id) ? .incomplete : .erased
     }
 
-    private func erase(_ id: UUID) async {
+    /// Finish every interrupted or failed removal. A retry joins the attempt in
+    /// flight, and erasing an already clean store succeeds again.
+    @discardableResult
+    func retryRemovals() -> Task<Bool, Never> {
+        if let erasing { return erasing }
+        let task = Task {
+            var attempted: Set<UUID> = []
+            while let id = catalog.removing.subtracting(attempted).first {
+                attempted.insert(id)
+                await finishRemoval(id)
+            }
+            erasing = nil
+            return catalog.removing.isEmpty
+        }
+        erasing = task
+        return task
+    }
+
+    private func finishRemoval(_ id: UUID) async {
+        if retiring[id] == nil {
+            // Reconnect even after a cold launch so dispose cancels system-owned downloads.
+            let profile = owner(id)
+            retiring[id] = profile.downloads
+            loaded[id] = nil
+            await profile.dispose()
+        }
+        guard await erase(id) else { return }
+        catalog.removing.remove(id)
+        retiring[id] = nil
+    }
+
+    private func erase(_ id: UUID) async -> Bool {
         let paths = [directory(support, id), directory(original.cachesDirectory, id)]
         original.defaults.removePersistentDomain(forName: suite(id))
-        let cleared = await KagiSession.device(for: id).erase()
+        let cleared = await credentials(id).erase()
         let deleted = await Task.detached {
             do {
                 for path in paths where FileManager.default.fileExists(atPath: path.path) {
@@ -412,10 +456,8 @@ final class BrowserProfiles: ObservableObject {
         }.value
         // WebKit can still have a live view when the scene is removed. Retry on
         // launch, retaining the tombstone and never reassigning this identifier.
-        do {
-            try await WKWebsiteDataStore.remove(forIdentifier: id)
-            if deleted && cleared { catalog.removing.remove(id) }
-        } catch { return }
+        let released = (try? await WKWebsiteDataStore.remove(forIdentifier: id)) != nil
+        return cleared && deleted && released
     }
 }
 

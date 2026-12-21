@@ -184,7 +184,8 @@ final class DownloadStore: NSObject, ObservableObject {
     }
 
     private func finishEvents() {
-        guard eventsFinished, publishing == 0, let completion = backgroundCompletion else { return }
+        // An invalidated session never reports its events, so a late handler completes at once.
+        guard eventsFinished || disposed, publishing == 0, let completion = backgroundCompletion else { return }
         eventsFinished = false
         backgroundCompletion = nil
         completion()
