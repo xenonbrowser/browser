@@ -543,6 +543,37 @@ For a dedicated Xenon Dev preview, add `OTHER_SWIFT_FLAGS=$(inherited) -D XENON_
 as an xcconfig setting alongside the Dev configuration and use a version above the highlight boundary.
 The preview shows the eligible pages on each cold launch in a regular tab, even on a new install.
 
+## Feedback notifications
+
+Following and push are off in shipping builds. For a disposable Xenon Dev preview, compile with
+`XENON_PREVIEW_REPORTS` and `XENON_PREVIEW_FEEDBACK` alongside `XENON_DEV`. Send a sample report and
+follow it. Enable Report Notifications on the confirmation, then open My Reports. The in-process
+publisher authenticates sample history for that report. The preview never registers for remote notifications.
+In Settings → Feedback, choose milestones independently of download alerts. Alerts name the milestone
+without showing the report text, address or reference. Forgetting a report clears its pending and delivered alerts.
+
+Regular foreground use, My Reports and opportunistic background refresh use the same common feed.
+The app checks ownership on this device. iOS can defer or skip background work, especially after a
+force quit or while protected data is locked. Reopen Xenon to catch up. Delivery is best effort.
+
+For a separately approved rollout, enable Push Notifications on the app ID and regenerate signing
+profiles with the correct capability. Leave extensions alone. Verify the **exported** app’s
+`aps-environment` and bundle identifier against the profile and the isolated relay provider.
+Keep Background Modes → Background fetch and Remote notifications and the app-specific refresh ID.
+Provision following and trusted publisher pins first. Only for a verified signing configuration, supply
+these Info.plist values together at build time (all are absent here).
+
+- `XenonFeedbackRelay` — dedicated HTTPS origin separate from intake, with no path, query or credentials.
+- `XenonFeedbackPushEntitlement` — the verified exported entitlement, `development` or `production`.
+- `XenonFeedbackPushEnvironment` — `sandbox` for development, `production` for distribution.
+
+Leave all three out for unsigned builds and profiles without push. Require an explicit Background Push
+opt-in. The [relay protocol](https://github.com/MaudeCode/feedback-intake/blob/bf90409e3ea44818ac665fb37fbfd40cd6fc9744/docs/background-updates.md)
+uses only the bundle ID, environment, APNs token and a separate device-only capability. Apple and the
+relay can observe network timing. The wake carries no report information. Renew on activation, retry
+unsubscribe when next active and let the relay expire abandoned registrations after 30 days.
+Validate live delivery separately before rollout.
+
 ## Default-browser entitlement
 
 Apple approved `com.apple.developer.web-browser` for `dev.kil.xenon`. Only the Xenon app target requests it,

@@ -3,6 +3,64 @@ import Foundation
 import Observation
 import Security
 
+/// Subscriptions are device choices. They never become fields on a request.
+public enum ReportNotice: String, CaseIterable, Sendable {
+    case issue, matched, started, ready, available
+
+    // A new issue and a match share one subscription and one delivery slot.
+    fileprivate var choice: Self { self == .matched ? .issue : self }
+
+    public static let pushKey = "xenon.feedback.backgroundPush"
+    public var key: String { "xenon.feedback.notice." + choice.rawValue }
+    public var title: String {
+        switch self {
+        case .issue, .matched: "Issue Created or Matched"
+        case .started: "Work Started"
+        case .ready: "Fix Ready"
+        case .available: "Fix Available"
+        }
+    }
+
+    public static func wantsPush(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: NoticeKind.reportAlertsKey) && defaults.bool(forKey: pushKey)
+    }
+
+    public var defaultEnabled: Bool { choice == .issue || self == .available }
+
+    public func enabled(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? defaultEnabled
+    }
+
+    /// Only fixed milestone wording can reach the Lock Screen.
+    public var body: String {
+        switch self {
+        case .issue: return "A new issue was created from your report."
+        case .matched: return "Your report matches an existing issue."
+        case .started: return "Work started on an issue you reported."
+        case .ready: return "A fix is ready for an issue you reported."
+        case .available: return "A fix for an issue you reported is now available."
+        }
+    }
+}
+
+private extension FeedbackMilestone {
+    var notice: ReportNotice? {
+        switch stage {
+        case .ticketCreated: .issue
+        case .confirmedExisting: .matched
+        case .inProgress: .started
+        case .fixReady: .ready
+        case .available: .available
+        case .accepted, .closedWithoutFix: nil
+        }
+    }
+
+    var noticeKeys: [String] {
+        guard let notice else { return [] }
+        return notice == .available ? channels.map { notice.rawValue + "." + $0.channel.rawValue } : [notice.choice.rawValue]
+    }
+}
+
 /// Protected local history, never the wire payload. Older rows have only a reference.
 public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
@@ -35,6 +93,21 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     public var isMuted: Bool { muted == true }
     public var alertIdentifier: String { "feedback." + id.uuidString }
 
+    // Bounded by the four choices and two channels, even when a publisher
+    // corrects a snapshot or an event leaves and re-enters the feed window.
+    fileprivate var seenNotices: Set<String>?
+    fileprivate var pendingNotices: Set<String>?
+
+    public func notice(in defaults: UserDefaults, channel: FeedbackMilestone.Release.Channel) -> ReportNotice? {
+        guard defaults.bool(forKey: NoticeKind.reportAlertsKey), !isMuted, let pendingNotices else { return nil }
+        for event in history.reversed() {
+            guard let notice = event.notice, notice.enabled(in: defaults) else { continue }
+            let key = notice == .available ? notice.rawValue + "." + channel.rawValue : notice.choice.rawValue
+            if pendingNotices.contains(key), event.noticeKeys.contains(key) { return notice }
+        }
+        return nil
+    }
+
     /// The feed supplies an ordered window without timestamps. Preserve the
     /// device's observations across replays, corrections and a sliding window.
     mutating func observe(_ events: [FeedbackMilestone], at now: Date) {
@@ -52,6 +125,11 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
                 }
             }
         }
+        let seen = seenNotices ?? Set(history.flatMap(\.noticeKeys))
+        let current = Set(events.flatMap(\.noticeKeys))
+        let fresh = current.subtracting(seen).union(current.intersection(pendingNotices ?? []))
+        pendingNotices = fresh.isEmpty || isMuted ? nil : fresh
+        seenNotices = seen.union(current)
         history = events
         observedDates = next
     }
@@ -258,6 +336,7 @@ private actor ReportArchive {
         var state = try load()
         guard let index = state.items.firstIndex(where: { $0.id == id }) else { return state }
         state.items[index].muted = muted ? true : nil
+        if muted { state.items[index].pendingNotices = nil }
         return try save(state)
     }
 
@@ -293,13 +372,29 @@ private actor ReportArchive {
         _ = try save(state)
     }
 
+    // Commit the once-only handoff before the system can present anything.
+    func consumeNotice(_ item: FollowedReport) throws -> State? {
+        try Task.checkCancellation()
+        var state = try load()
+        guard let i = state.items.firstIndex(where: { $0.id == item.id }),
+              state.items[i].revision == item.revision, state.items[i].pendingNotices != nil,
+              !state.items[i].isMuted, !removedDuringRefresh.contains(item.id) else { return nil }
+        _ = try client.updateReader(requestId: item.id.uuidString, after: 0, store: slot("reader", item.id))
+        state.items[i].pendingNotices = nil
+        return try save(state)
+    }
+
     private var removedDuringRefresh: Set<UUID> = []
 
     func refresh(readFeed: Bool) async throws -> State {
         removedDuringRefresh.removeAll()
         defer { removedDuringRefresh.removeAll() }
         let initial = try load()
-        for id in initial.revoking { try? await revoke(id) }
+        for id in initial.revoking {
+            try Task.checkCancellation()
+            try? await revoke(id)
+        }
+        try Task.checkCancellation()
         guard !initial.items.isEmpty else { return try load() }
         guard readFeed, initial.origin == nil || initial.origin == client.endpoint.origin else {
             throw FeedbackRefusal.unavailable
@@ -324,6 +419,7 @@ private actor ReportArchive {
                 matched[item.id] = item
             }
         }
+        try Task.checkCancellation()
         var state = try load()
         if !matched.isEmpty {
             for index in state.items.indices {
@@ -333,6 +429,8 @@ private actor ReportArchive {
                     state.items[index].history = update.history
                     state.items[index].observedDates = update.observedDates
                     state.items[index].revision = update.revision
+                    state.items[index].seenNotices = update.seenNotices
+                    state.items[index].pendingNotices = current.isMuted ? nil : update.pendingNotices
                 }
             }
             state = try save(state)
@@ -346,6 +444,8 @@ private actor ReportArchive {
 @MainActor @Observable
 public final class FeedbackReports {
     private let archive: ReportArchive
+    public typealias Presenter = @MainActor (FollowedReport, @MainActor () -> Bool) async -> Void
+    private let presentAlert: Presenter
     private let clearAlerts: (String) -> Void
     private var state = ReportArchive.State()
     public var items: [FollowedReport] { state.items }
@@ -364,10 +464,12 @@ public final class FeedbackReports {
     private var revocations: [UUID: Task<Void, Never>] = [:]
 
     public init(client: FeedbackClient, publishers: [String: Data], directory: URL,
-                enrollmentEnabled: Bool = true, receipts: (any FeedbackReceiptStore)? = nil, clearAlerts: @escaping (String) -> Void = { _ in }) {
+                enrollmentEnabled: Bool = true, receipts: (any FeedbackReceiptStore)? = nil,
+                presentAlert: @escaping Presenter = { _, _ in }, clearAlerts: @escaping (String) -> Void = { _ in }) {
         archive = ReportArchive(client: client, publishers: publishers, directory: directory, receipts: receipts ?? DeviceReceipts())
         self.enrollmentEnabled = enrollmentEnabled
         self.clearAlerts = clearAlerts
+        self.presentAlert = presentAlert
     }
 
     private func apply(_ snapshot: ReportArchive.State) {
@@ -393,18 +495,86 @@ public final class FeedbackReports {
         }
     }
 
-    public func refresh() async {
-        guard !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
+    @ObservationIgnored private var deadline: Task<Void, Never>?
+    @ObservationIgnored private var operation: Task<Void, Never>?
+    @ObservationIgnored private var waiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+
+    public func backgroundRefresh(protectedData: Bool, silent: Bool, pushAllowed: Bool) async -> Bool {
+        guard protectedData, canEnroll, !silent || pushAllowed else { return false }
+        return await refresh()
+    }
+
+    /// Manual, foreground and background callers share a single pass. One
+    /// cancelled view must not end another window's or background task's wait.
+    @discardableResult
+    public func refresh() async -> Bool {
+        guard !Task.isCancelled else { return false }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waiters[id] = continuation
+                guard operation == nil else { return }
+                refreshing = true
+                deadline = Task {
+                    do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    finishRefresh(false)
+                }
+                operation = Task {
+                    guard !Task.isCancelled else { return }
+                    let changed = await refreshOnce()
+                    if !Task.isCancelled { finishRefresh(changed) }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                guard let waiter = self.waiters.removeValue(forKey: id) else { return }
+                waiter.resume(returning: false)
+                if self.waiters.isEmpty { self.finishRefresh(false) }
+            }
+        }
+    }
+
+    private func finishRefresh(_ changed: Bool) {
+        deadline?.cancel()
+        deadline = nil
+        operation?.cancel()
+        operation = nil
+        refreshing = false
+        let callbacks = waiters.values
+        waiters.removeAll()
+        for callback in callbacks { callback.resume(returning: changed) }
+    }
+
+    private func refreshOnce() async -> Bool {
         await load()
+        guard !archiveUnavailable, !Task.isCancelled else { return false }
+        let before = items
         for operation in revocations.values { await operation.value }
         do {
-            apply(try await archive.refresh(readFeed: canEnroll))
+            try Task.checkCancellation()
+            let snapshot = try await archive.refresh(readFeed: canEnroll)
+            try Task.checkCancellation()
+            apply(snapshot)
             feedUnavailable = false
+            for item in items where item.pendingNotices != nil {
+                try Task.checkCancellation()
+                guard let consumed = try await archive.consumeNotice(item) else { continue }
+                apply(consumed)
+                guard !item.isMuted, !Task.isCancelled else { continue }
+                await presentAlert(item) { [weak self] in
+                    guard let self, !Task.isCancelled, self.canEnroll,
+                          self.items.contains(where: { $0.id == item.id && !$0.isMuted && $0.revision == item.revision })
+                    else { return false }
+                    return true
+                }
+            }
+            return before.map(\.history) != items.map(\.history)
         } catch {
+            guard !Task.isCancelled else { return false }
             await load()
             feedUnavailable = true
+            return false
         }
     }
 

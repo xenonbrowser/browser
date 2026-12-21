@@ -293,7 +293,7 @@ struct SettingsView: View {
                             Task { await reports.setAlways(enabled) }
                         }), "Keep future messages and status on this device. Turning this off keeps reports you already follow.")
                         .disabled(!reports.loaded || !reports.canEnroll)
-                        SystemAlertToggle(reports: true)
+                        SystemAlertToggle(reports: true, showChoices: true)
                         if reports.preferenceSaveFailed {
                             Text("Couldn’t save Always Follow Reports. Try again.").foregroundStyle(.red)
                         } else if !reports.loaded && reports.unavailable {
@@ -1994,6 +1994,13 @@ struct NotificationRow: View {
 /// iOS grants one permission to Xenon. Each use still needs its own choice.
 struct SystemAlertToggle: View {
     let reports: Bool
+    @AppStorage(ReportNotice.issue.key, store: .standard) private var issue = ReportNotice.issue.defaultEnabled
+    @AppStorage(ReportNotice.started.key, store: .standard) private var started = ReportNotice.started.defaultEnabled
+    @AppStorage(ReportNotice.ready.key, store: .standard) private var ready = ReportNotice.ready.defaultEnabled
+    @AppStorage(ReportNotice.available.key, store: .standard) private var available = ReportNotice.available.defaultEnabled
+    @AppStorage(ReportNotice.pushKey, store: .standard) private var push = false
+    @State private var restricted = false
+    var showChoices = false
     @AppStorage(NoticeKind.systemDownload.key) private var downloads: Bool?
     // Report subscriptions belong to the device. The rest of the scene uses
     // profile defaults, which can change underneath a presented Settings page.
@@ -2016,38 +2023,65 @@ struct SystemAlertToggle: View {
     var body: some View {
         let title = reports ? "Report Notifications" : NoticeKind.systemDownload.title
         settingToggle(title, isOn: Binding {
-            enabled && (status == .authorized || (reports && (status == nil || status == .provisional)))
+            !restricted && enabled && (status == .authorized || (reports && (status == nil || status == .provisional)))
         } set: { on in
             // Remember the explicit request before the system dialog or app
             // switch. A later return from Settings must not require another tap.
             enabled = on
-            guard on, status != .authorized else { return }
+            if reports {
+                if !on { push = false }
+                Task { await FeedbackConfiguration.shared.syncPush() }
+            }
+            guard on, status != .authorized || restricted else { return }
             if status == .notDetermined {
                 requesting = true
                 if reports { reportsFirst = true }
                 Task {
                     let center = UNUserNotificationCenter.current()
                     _ = try? await center.requestAuthorization(options: [.alert])
-                    status = await center.notificationSettings().authorizationStatus
+                    await readPermission()
                     requesting = false
                 }
             } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                 openURL(url)
             }
         }, reports
-            ? "Get alerts for reports you follow on this device. You can check My Reports even with alerts off."
+            ? "See when an issue is created, work starts or a fix is available. Your message and website stay private. Choose updates in Settings → Feedback."
             : "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
         .disabled(status == nil || requesting)
         .task(id: scene) {
             guard scene == .active else { return }
             if reports, reportAlerts == nil, let legacyChoice { reportAlerts = legacyChoice }
             if legacyFirst && !reportsFirst { reportsFirst = true }
-            status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            await readPermission()
         }
-        if reports && status == .denied {
-            Text("Notifications are off in iOS. Turn on Report Notifications to open Settings.")
-                .font(.footnote).foregroundStyle(.secondary)
+        if reports && (status == .denied || restricted) {
+            Label(restricted ? "Notifications are restricted on this device." : "Notifications are off in iOS.",
+                  systemImage: "bell.slash")
+            BrowserControl(title: "Open Notification Settings", symbol: "gear") {
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+            }
         }
+        if reports && showChoices {
+            Toggle(ReportNotice.issue.title, isOn: $issue)
+            Toggle(ReportNotice.started.title, isOn: $started)
+            Toggle(ReportNotice.ready.title, isOn: $ready)
+            Toggle(ReportNotice.available.title, isOn: $available)
+            Toggle("Background Push", isOn: $push)
+                .disabled(FeedbackConfiguration.shared.relay == nil || !enabled || restricted || status != .authorized)
+                .settingHelp("Background Push", "Share a push token with a separate service so iOS can check sooner. Updates may be delayed. My Reports works without push.")
+                .onChange(of: push) { Task { await FeedbackConfiguration.shared.syncPush() } }
+            if FeedbackConfiguration.shared.relay == nil {
+                Text("Background push is unavailable in this build.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func readPermission() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        status = settings.authorizationStatus
+        restricted = reports && status == .authorized && !FeedbackConfiguration.allowsAlerts(settings)
     }
 }
 

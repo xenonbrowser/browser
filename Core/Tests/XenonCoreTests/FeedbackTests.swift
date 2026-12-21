@@ -1388,3 +1388,135 @@ extension FeedbackTests {
         }
     }
 }
+
+extension FeedbackTests {
+    @MainActor
+    func testReportAlertsOnlyUseNewMilestonesForThisChannel() async throws {
+        try await following([negotiate] + registration + [accepted]) { _, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Private details" }
+            store.followChoice = .once
+            await store.send()
+            var item = try XCTUnwrap(store.reports?.items.first)
+            let events = try JSONDecoder().decode([FeedbackMilestone].self, from: Data("""
+                [{"stage":"confirmedExisting","channels":[]},{"stage":"inProgress","channels":[]},
+                 {"stage":"fixReady","channels":[]},{"stage":"available","channels":[
+                    {"channel":"testflight","version":"2.0","build":"1","note":"note-0123456789abcdef0123456789abcdef"}]}]
+                """.utf8))
+            item.observe(events, at: .now)
+            let name = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            XCTAssertNil(item.notice(in: defaults, channel: .store))
+            defaults.set(true, forKey: NoticeKind.reportAlertsKey)
+            XCTAssertEqual(item.notice(in: defaults, channel: .store)?.key, ReportNotice.issue.key)
+            XCTAssertEqual(ReportNotice.issue.body, "A new issue was created from your report.")
+            XCTAssertEqual(item.notice(in: defaults, channel: .store)?.body, "Your report matches an existing issue.")
+            XCTAssertEqual(item.notice(in: defaults, channel: .testflight), .available)
+            defaults.set(true, forKey: ReportNotice.started.key)
+            XCTAssertEqual(item.notice(in: defaults, channel: .store), .started)
+            defaults.set(true, forKey: ReportNotice.ready.key)
+            XCTAssertEqual(item.notice(in: defaults, channel: .store), .ready)
+            var restored = try JSONDecoder().decode(FollowedReport.self, from: JSONEncoder().encode(item))
+            restored.observe([], at: .now)
+            restored.observe(events, at: .now)
+            XCTAssertNil(restored.notice(in: defaults, channel: .testflight), "A correction cannot re-alert across launches")
+        }
+    }
+
+    func testRelayRenewsChangedTokenRecoversExpiryAndRevokesWithoutReportData() async throws {
+        let receipts = TestReceipts()
+        let transport = StubTransport([204, 204, 403, 204, 503, 204].map { (Data(), $0, [:]) })
+        let origin = try XCTUnwrap(URL(string: "https://relay.invalid"))
+        let relay = try XCTUnwrap(FeedbackRelay(origin: origin, app: "dev.example", environment: "sandbox",
+                                                entitlement: "development", receipts: receipts, transport: transport.send))
+        XCTAssertNil(FeedbackRelay(origin: origin, app: "dev.example", environment: "production", entitlement: "development"))
+        XCTAssertNil(FeedbackRelay(origin: origin, app: "dev.example", environment: "sandbox", entitlement: nil))
+        await relay.sync(token: Data(repeating: 1, count: 32))
+        await relay.sync(token: Data(repeating: 2, count: 32))
+        await relay.sync(token: Data(repeating: 2, count: 32))
+        await relay.sync(token: nil)
+        XCTAssertEqual(receipts.accounts.count, 1, "Keep the capability for offline unsubscribe")
+        await relay.sync(token: nil)
+        XCTAssertTrue(receipts.accounts.isEmpty)
+        let requests = transport.requests
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/v1/register", "/v1/refresh", "/v1/refresh",
+                                                       "/v1/register", "/v1/unsubscribe", "/v1/unsubscribe"])
+        let capability = try XCTUnwrap(requests.first?.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(capability.count, 71)
+        for (index, request) in requests.enumerated() {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), capability)
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertFalse(request.httpShouldHandleCookies)
+            var expected = ["app": "dev.example", "environment": "sandbox"]
+            if index < 4 { expected["token"] = String(repeating: index == 0 ? "01" : "02", count: 32) }
+            XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: XCTUnwrap(request.httpBody)), expected)
+        }
+    }
+}
+
+extension FeedbackTests {
+    @MainActor
+    func testReportBackgroundWakeSharesRefreshAndCanExpireIndependently() async throws {
+        guard #available(iOS 26, macOS 26, *) else { throw XCTSkip("Requires Task.immediate") }
+        let page = (Data(#"{"generation":2,"envelopes":[]}"#.utf8), 200, [String: String]())
+        try await following([negotiate] + registration + [accepted, page, page]) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "A sample" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            let locked = await reports.backgroundRefresh(protectedData: false, silent: false, pushAllowed: false)
+            XCTAssertFalse(locked)
+            _ = await reports.backgroundRefresh(protectedData: true, silent: true, pushAllowed: false)
+            XCTAssertEqual(transport.requests.filter { $0.httpMethod == "GET" }.count, 0)
+            let foreground = Task.immediate { await reports.refresh() }
+            let background = Task.immediate {
+                await reports.backgroundRefresh(protectedData: true, silent: false, pushAllowed: false)
+            }
+            let silent = Task.immediate {
+                await reports.backgroundRefresh(protectedData: true, silent: true, pushAllowed: true)
+            }
+            background.cancel()
+            _ = await (background.value, foreground.value, silent.value)
+            XCTAssertFalse(reports.refreshing)
+            XCTAssertEqual(transport.requests.filter { $0.httpMethod == "GET" }.count, 1)
+            let reopened = await launch()
+            await reopened.reports?.refresh()
+            XCTAssertEqual(transport.requests.filter { $0.httpMethod == "GET" }.count, 2)
+        }
+    }
+
+    @MainActor
+    func testReportPushRequiresItsOwnConsentAndRevokesOnPermissionLoss() async throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = StubTransport([(Data(), 204, [:]), (Data(), 204, [:])])
+        let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")),
+                                                app: "dev.example", environment: "production", entitlement: "production",
+                                                receipts: TestReceipts(), transport: transport.send))
+        var registered = false
+        func reconcile(_ authorized: Bool, token: Data? = nil) async {
+            await relay.reconcile(in: defaults, authorized: authorized, token: token,
+                                  register: { registered = true }, unregister: { registered = false })
+        }
+        defaults.set(true, forKey: NoticeKind.systemDownload.key)
+        await reconcile(true)
+        XCTAssertFalse(registered)
+        defaults.set(true, forKey: NoticeKind.reportAlertsKey)
+        await reconcile(true)
+        XCTAssertFalse(registered)
+        defaults.set(true, forKey: ReportNotice.pushKey)
+        await reconcile(false)
+        XCTAssertFalse(registered)
+        await reconcile(true)
+        XCTAssertTrue(registered)
+        let token = Data(repeating: 7, count: 32)
+        await reconcile(true, token: token)
+        await reconcile(false, token: token)
+        XCTAssertFalse(registered)
+        XCTAssertEqual(transport.requests.map { $0.url?.path }, ["/v1/register", "/v1/unsubscribe"])
+        XCTAssertTrue(defaults.bool(forKey: NoticeKind.systemDownload.key))
+    }
+}

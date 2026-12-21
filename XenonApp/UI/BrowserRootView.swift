@@ -20,6 +20,7 @@ struct BrowserRootView: View {
     /// when the app opens, not on their way there.
     @State private var hasOpened = false
     @State private var sheet: BrowserSheet.Presentation?
+    @State private var pendingReport: UUID?
     @State private var openedDownload: URL?
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
@@ -95,7 +96,13 @@ struct BrowserRootView: View {
         .onChange(of: browser.pendingEntry, initial: true) { _, url in
             guard let url else { return }
             browser.pendingEntry = nil
-            open(url)
+            if url.host == "report", url.scheme == BrowserEntry.scheme,
+               let id = UUID(uuidString: url.lastPathComponent) {
+                pendingReport = id
+            } else {
+                pendingReport = nil
+                open(url)
+            }
         }
         .onChange(of: browser.libraryDestination, initial: true) { _, destination in
             guard let destination, let tab = browser.selectedTab else { return }
@@ -123,6 +130,16 @@ struct BrowserRootView: View {
                 browser.returnToForeground()
                 browser.activate()
             }
+        }
+        .task(id: refreshReports ? pendingReport : nil) {
+            guard refreshReports, let id = pendingReport, let reports = feedbackStore.reports else { return }
+            await reports.load()
+            guard !Task.isCancelled, pendingReport == id, refreshReports else { return }
+            pendingReport = nil
+            guard let tab = browser.selectedTab, !browser.isLocked(tab),
+                  reports.items.contains(where: { $0.id == id && !$0.isMuted }) else { return }
+            revealPage()
+            sheet = .init(destination: .report, tab: tab, reportID: id)
         }
         .task(id: refreshReports) {
             if refreshReports { await feedbackStore.reports?.refresh() }
@@ -228,15 +245,20 @@ struct BrowserRootView: View {
             case .bookmarks, .history, .reading, .recentlyClosed, .favorites:
                 LibraryView(selection: presentation.destination, tab: tab)
                     .id(presentation.id)
-            case .downloads:
+            case .downloads, .report:
                 NavigationStack {
-                    DownloadsList()
-                        .settingsPage("Downloads")
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                BrowserControl(dismissing: "Close") { sheet = nil }
-                            }
+                    Group {
+                        if let id = presentation.reportID, let reports = feedbackStore.reports {
+                            if refreshReports { MyReportsView(reports: reports, reportID: id) }
+                        } else {
+                            DownloadsList().settingsPage("Downloads")
                         }
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            BrowserControl(dismissing: "Close") { sheet = nil }
+                        }
+                    }
                 }
                 .sheetSurface(palette)
             case .tabs:
@@ -704,9 +726,10 @@ enum BrowserSheet: String, Identifiable {
         let id = UUID()
         let destination: BrowserSheet
         let tab: BrowserTab
+        var reportID: UUID?
     }
 
-    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage, feedback, crashReport, feedbackIntro, highlights
+    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, report, tabs, startPage, feedback, crashReport, feedbackIntro, highlights
     var id: Self { self }
 }
 

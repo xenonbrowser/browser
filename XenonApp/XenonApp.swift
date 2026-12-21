@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Combine
 import CoreSpotlight
 import UserNotifications
@@ -30,6 +31,14 @@ struct XenonApp: App {
                 }
         }
         .commands { BrowserCommands() }
+        .onChange(of: phase) { _, phase in
+            guard !Self.testing else { return }
+            if phase == .background { FeedbackConfiguration.shared.scheduleRefresh() }
+            if phase == .active { Task { await FeedbackConfiguration.shared.syncPush() } }
+        }
+        .backgroundTask(.appRefresh(FeedbackConfiguration.refreshID)) {
+            _ = await FeedbackConfiguration.shared.backgroundRefresh(silent: false)
+        }
     }
 }
 
@@ -45,20 +54,23 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         Task { await Self.profiles.refreshFocus() }
         // The same binary can move from TestFlight to the App Store. Resolve each launch without delaying it.
         Task {
-            if await Self.detectTestFlight() { Self.profiles.markTestFlight() }
+            if await Self.releaseChannel() == .testflight { Self.profiles.markTestFlight() }
         }
         return true
     }
 
-    nonisolated private static func detectTestFlight() async -> Bool {
+    nonisolated static func releaseChannel() async -> FeedbackMilestone.Release.Channel? {
         #if XENON_DEV && XENON_PREVIEW_FEEDBACK
-        return true
+        return .testflight
         #else
         #if targetEnvironment(simulator) && DEBUG
-        if UserDefaults.standard.bool(forKey: "xenon.testFlight") { return true }
+        if UserDefaults.standard.bool(forKey: "xenon.testFlight") { return .testflight }
         #endif
-        if case .testFlight = try? await AppDistributor.current { return true }
-        return false
+        switch try? await AppDistributor.current {
+        case .testFlight: return .testflight
+        case .appStore: return .store
+        default: return nil
+        }
         #endif
     }
 
@@ -68,17 +80,59 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         downloads.backgroundCompletion = completionHandler
     }
 
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { await FeedbackConfiguration.shared.syncPush(token: deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async
+        -> UIBackgroundFetchResult {
+        guard userInfo.count == 1, let aps = userInfo["aps"] as? [String: Int],
+              aps == ["content-available": 1] else { return .noData }
+        return await FeedbackConfiguration.shared.backgroundRefresh(silent: true) ? .newData : .noData
+    }
+
     func applicationWillTerminate(_ application: UIApplication) {
         Self.profiles.endForegroundSession()
     }
 
+    private nonisolated static func reportID(_ request: UNNotificationRequest) -> UUID? {
+        let prefix = "feedback."
+        guard request.trigger == nil, request.identifier.hasPrefix(prefix) else { return nil }
+        return UUID(uuidString: String(request.identifier.dropFirst(prefix.count)))
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let session = response.notification.request.content.userInfo["downloadSession"] as? String else { return }
-        await MainActor.run {
-            guard let target = Self.profiles.choices.first(where: { DownloadStore.identifier(for: $0.id) == session }) else { return }
-            Self.route(BrowserEntry.link("downloads"), target: target)
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        guard let id = Self.reportID(notification.request) else { return [] }
+        // A foreground catch-up can leave a notification in the list, never
+        // a banner over a private pane or a different window.
+        return await MainActor.run {
+            guard UIApplication.shared.isProtectedDataAvailable,
+                  UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey),
+                  FeedbackConfiguration.shared.reports?.items.contains(where: { $0.id == id && !$0.isMuted }) == true
+            else { return [] }
+            return [.list]
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completion: @escaping @Sendable () -> Void) {
+        let open = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        let request = response.notification.request
+        let report = Self.reportID(request)
+        let session = request.content.userInfo["downloadSession"] as? String
+        // UIKit restores the scene snapshot from the completion itself. The
+        // async delegate bridge can call that completion off the main thread.
+        Task { @MainActor in
+            defer { completion() }
+            guard open else { return }
+            if let report {
+                Self.route(BrowserEntry.link("report/\(report)"), target: Self.profiles.identity(nil))
+            } else if let session,
+                      let target = Self.profiles.choices.first(where: { DownloadStore.identifier(for: $0.id) == session }) {
+                Self.route(BrowserEntry.link("downloads"), target: target)
+            }
         }
     }
 
