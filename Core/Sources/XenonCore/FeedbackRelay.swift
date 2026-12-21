@@ -20,10 +20,13 @@ public actor FeedbackRelay {
               origin.path.isEmpty || origin.path == "/", origin.query == nil, origin.fragment == nil,
               origin.user == nil, origin.password == nil, !app.isEmpty,
               (environment == "sandbox" && entitlement == "development") ||
-              (environment == "production" && entitlement == "production") else { return nil }
-        self.origin = origin
+              (environment == "production" && entitlement == "production"),
+              let host = origin.host?.lowercased(), let root = URL(string: "https://" + host) else { return nil }
+        // The relay accepts one capability per token. Every spelling of the same
+        // root must reuse it, so the account omits the optional trailing slash.
+        self.origin = root
         self.scope = ["app": app, "environment": environment]
-        self.account = "wake.\(origin.absoluteString).\(app).\(environment)"
+        self.account = "wake.\(root.absoluteString).\(app).\(environment)"
         self.receipts = receipts ?? DeviceReceipts()
         self.transport = transport
     }

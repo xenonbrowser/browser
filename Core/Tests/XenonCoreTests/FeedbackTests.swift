@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import FeedbackIntakeClient
 import Foundation
 import ImageIO
@@ -26,6 +27,8 @@ private final class StubTransport: @unchecked Sendable {
         self.failures = failures
         self.responses = responses
     }
+
+    func append(_ more: [(Data, Int, [String: String])]) { lock.withLock { responses += more } }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let next = try lock.withLock { () -> (Data, Int, [String: String]) in
@@ -921,8 +924,10 @@ private final class TestReceipts: FeedbackReceiptStore, @unchecked Sendable {
     private var values: [String: Data] = [:]
     var accounts: [String] { lock.withLock { Array(values.keys) } }
     var locked = false
+    // Matching accounts behave as unavailable Keychain items.
+    var unreadable: ((String) -> Bool)?
     func read(_ key: String) throws -> Data? {
-        if locked { throw FeedbackRefusal.unavailable }
+        if locked || unreadable?(key) == true { throw FeedbackRefusal.unavailable }
         return lock.withLock { values[key] }
     }
     func insertIfAbsent(_ data: Data, for key: String) throws {
@@ -935,7 +940,8 @@ extension FeedbackTests {
     @MainActor
     private func following(_ responses: [(Data, Int, [String: String])],
                            name: String = UUID().uuidString,
-                           clearAlerts: @escaping (String) -> Void = { _ in },
+                           publisher: TestPublisher? = nil, alerts: TestAlerts? = nil,
+                           deadline: TestDeadline = TestDeadline(),
                            _ exercise: @MainActor (StubTransport, TestReceipts, @MainActor () async -> XenonFeedbackStore) async throws -> Void) async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         let directory = URL.temporaryDirectory.appending(path: name)
@@ -948,7 +954,9 @@ extension FeedbackTests {
         let receipts = TestReceipts()
         try await exercise(transport, receipts) {
             let reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport.send),
-                                          publishers: [:], directory: directory, receipts: receipts, clearAlerts: clearAlerts)
+                                          publishers: publisher?.pins ?? [:], directory: directory, receipts: receipts,
+                                          presentable: { alerts?.notice($0) }, alerts: alerts,
+                                          timeout: { try await deadline.wait() })
             await reports.load()
             return XenonFeedbackStore(endpoint: endpoint, transport: transport.send, device: StubDeviceAttestation(),
                                       defaults: defaults, directory: directory, reports: reports)
@@ -1059,9 +1067,8 @@ extension FeedbackTests {
 
     @MainActor
     func testMutingOneReportSurvivesRestartAndClearsOnlyItsAlerts() async throws {
-        var cleared: [String] = []
-        try await following([negotiate] + registration + [accepted, negotiate, accepted],
-                            clearAlerts: { cleared.append($0) }) { _, _, launch in
+        let alerts = TestAlerts()
+        try await following([negotiate] + registration + [accepted, negotiate, accepted], alerts: alerts) { _, _, launch in
             let store = await launch()
             for message in ["One", "Two"] {
                 store.edit { $0.notes = message }
@@ -1070,16 +1077,18 @@ extension FeedbackTests {
             }
             let reports = try XCTUnwrap(store.reports)
             let first = try XCTUnwrap(reports.items.last)
+            let other = try XCTUnwrap(reports.items.first).alertIdentifier + ".attempt"
+            alerts.shown = [first.alertIdentifier, first.alertIdentifier + ".attempt", other]
             let muted = await reports.setMuted(true, for: first)
             XCTAssertTrue(muted)
-            XCTAssertEqual(cleared, [first.alertIdentifier])
+            XCTAssertEqual(alerts.shown, [other], "Muting clears legacy and per-attempt alerts for only this report")
             let restored = await launch()
             let next = try XCTUnwrap(restored.reports)
             XCTAssertEqual(next.items.map(\.isMuted), [false, true])
             let unmuted = await next.setMuted(false, for: first)
             XCTAssertTrue(unmuted)
             XCTAssertEqual(next.items.map(\.isMuted), [false, false])
-            XCTAssertEqual(cleared, [first.alertIdentifier])
+            XCTAssertEqual(alerts.shown, [other])
         }
     }
 
@@ -1558,6 +1567,295 @@ extension FeedbackTests {
         XCTAssertFalse(registered)
         XCTAssertEqual(transport.requests.map { $0.url?.path }, ["/v1/register", "/v1/unsubscribe"])
         XCTAssertTrue(defaults.bool(forKey: NoticeKind.systemDownload.key))
+    }
+}
+
+/// Seals feed envelopes with a pinned publisher, as the intake service does.
+private struct TestPublisher {
+    let key = P256.KeyAgreement.PrivateKey()
+    var pins: [String: Data] { ["test": key.publicKey.x963Representation] }
+
+    /// One feed page with a snapshot of `stages` for each followed request.
+    func page(_ generation: UInt32, _ stages: [String], for requests: [URLRequest]) throws -> (Data, Int, [String: String]) {
+        let envelopes = try requests.compactMap { request -> [String: Any]? in
+            guard let body = request.httpBody,
+                  let follow = (try JSONSerialization.jsonObject(with: body) as? [String: Any])?["follow"] as? [String: Any],
+                  let encoded = follow["publicKey"] as? String else { return nil }
+            var base64 = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+            var sender = try HPKE.Sender(recipientKey: P256.KeyAgreement.PublicKey(x963Representation: XCTUnwrap(Data(base64Encoded: base64))),
+                                         ciphersuite: .P256_SHA256_AES_GCM_256,
+                                         info: Data("feedback-update/v1\nxenon\ntest".utf8), authenticatedBy: key)
+            let snapshot = try JSONSerialization.data(withJSONObject: [
+                "expiresAt": Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000),
+                "events": stages.map { ["stage": $0, "channels": []] as [String: Any] }
+            ])
+            var message = try JSONSerialization.data(withJSONObject: ["revision": generation, "payload": snapshot.base64EncodedString()])
+            message.append(Data(repeating: 32, count: 3056 - message.count))
+            return ["version": 1, "keyId": "test", "enc": sender.encapsulatedKey.base64EncodedString(),
+                    "ciphertext": try sender.seal(message).base64EncodedString()]
+        }
+        return (try JSONSerialization.data(withJSONObject: ["generation": generation, "envelopes": envelopes]), 200, [:])
+    }
+}
+
+/// A notification center whose next add or lookup can be held, like a slow system call.
+@MainActor
+private final class TestAlerts: ReportAlertCenter {
+    enum Step { case add, lookup }
+    var shown: [String] = []
+    private(set) var added: [String] = []
+    private(set) var removed: [[String]] = []
+    // An accepted attempt ends with its lookup. Nothing suspends after it.
+    private(set) var lookups = 0
+    var refuses = false
+    var hold: Step?
+    private var held: CheckedContinuation<Void, Never>?
+    var holding: Bool { held != nil }
+
+    private func pause(at step: Step) async {
+        guard hold == step else { return }
+        hold = nil
+        await withCheckedContinuation { held = $0 }
+    }
+
+    func add(_ identifier: String, body: String) async -> Bool {
+        added.append(identifier)
+        await pause(at: .add)
+        if refuses { return false }
+        shown.append(identifier)
+        return true
+    }
+
+    func notice(_ item: FollowedReport) -> ReportNotice? { .issue }
+
+    func release() {
+        held?.resume()
+        held = nil
+    }
+
+    func identifiers() async -> [String] {
+        await pause(at: .lookup)
+        lookups += 1
+        return shown
+    }
+
+    func remove(_ identifiers: [String]) {
+        removed.append(identifiers)
+        shown.removeAll(where: identifiers.contains)
+    }
+}
+
+/// The refresh deadline expires only when the test fires it.
+private final class TestDeadline: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: CheckedContinuation<Void, Error>?
+
+    func wait() async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let cancelled = lock.withLock { () -> Bool in
+                    if Task.isCancelled { return true }
+                    pending = continuation
+                    return false
+                }
+                if cancelled { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            take()?.resume(throwing: CancellationError())
+        }
+    }
+
+    private func take() -> CheckedContinuation<Void, Error>? {
+        lock.withLock {
+            defer { pending = nil }
+            return pending
+        }
+    }
+
+    func fire() { take()?.resume() }
+}
+
+extension FeedbackTests {
+    @MainActor
+    private func settle(_ condition: @MainActor () -> Bool) async {
+        for _ in 0..<1000 where !condition() { await Task.yield() }
+    }
+
+    private var follows: (StubTransport) -> [URLRequest] {
+        { $0.requests.filter { $0.httpMethod == "POST" && $0.url?.lastPathComponent == "feedback" } }
+    }
+
+    @MainActor
+    func testPartialReaderFailureStillDeliversCommittedAlertsOnce() async throws {
+        let publisher = TestPublisher()
+        let alerts = TestAlerts()
+        try await following([negotiate] + registration + [accepted, negotiate, accepted],
+                            publisher: publisher, alerts: alerts) { transport, vault, launch in
+            let store = await launch()
+            for message in ["Readable", "Locked"] {
+                store.edit { $0.notes = message }
+                store.followChoice = .once
+                await store.send()
+            }
+            let reports = try XCTUnwrap(store.reports)
+            let (locked, readable) = try (XCTUnwrap(reports.items.first), XCTUnwrap(reports.items.last))
+            let page = try publisher.page(1, ["accepted", "ticketCreated"], for: follows(transport))
+            transport.append([page, page])
+            vault.unreadable = { $0.hasPrefix("reader.") && $0.hasSuffix(locked.id.uuidString) }
+            let changed = await reports.backgroundRefresh(protectedData: true, silent: false, pushAllowed: false)
+            XCTAssertTrue(changed, "A committed match is new data even when another reader is unavailable")
+            XCTAssertTrue(reports.unavailable, "The unreadable report keeps the saved-status warning")
+            XCTAssertEqual(reports.items.first { $0.id == readable.id }?.history.last?.stage, .ticketCreated)
+            XCTAssertEqual(alerts.added.compactMap(FollowedReport.id(forAlert:)), [readable.id])
+            let again = await reports.refresh()
+            XCTAssertFalse(again)
+            XCTAssertTrue(reports.unavailable)
+            XCTAssertEqual(alerts.added.count, 1, "A consumed alert is delivered once")
+        }
+    }
+
+    @MainActor
+    func testOnlyAnUnansweredFeedTurnsTheDeadlineIntoAWarning() async throws {
+        let publisher = TestPublisher()
+        let alerts = TestAlerts()
+        let deadline = TestDeadline()
+        let empty = (Data(#"{"generation":0,"envelopes":[]}"#.utf8), 200, [String: String]())
+        try await following([negotiate] + registration + [accepted, empty, empty], publisher: publisher,
+                            alerts: alerts, deadline: deadline) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Slow" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            let item = try XCTUnwrap(reports.items.first)
+
+            var caller: Task<Bool, Never>?
+            transport.duringFeed = { caller?.cancel() }
+            caller = Task { await reports.refresh() }
+            let cancelled = await caller?.value
+            XCTAssertEqual(cancelled, false)
+            XCTAssertFalse(reports.unavailable, "Cancelling a caller is not a feed failure")
+
+            transport.duringFeed = {
+                deadline.fire()
+                await self.settle { !reports.refreshing }
+            }
+            let expired = await reports.refresh()
+            XCTAssertFalse(expired)
+            XCTAssertTrue(reports.unavailable, "A feed that misses the deadline shows the saved status")
+
+            transport.duringFeed = nil
+            transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
+            alerts.hold = .add
+            let slow = Task { await reports.refresh() }
+            await settle { alerts.holding }
+            deadline.fire()
+            let changed = await slow.value
+            XCTAssertTrue(changed, "The deadline still reports the committed update")
+            XCTAssertFalse(reports.unavailable, "A slow presentation is not a feed failure")
+            alerts.release()
+            await settle { alerts.lookups == 1 }
+            XCTAssertEqual(alerts.shown.compactMap(FollowedReport.id(forAlert:)), [item.id],
+                           "A slow but current presentation keeps its alert")
+        }
+    }
+
+    @MainActor
+    func testLateAttemptCannotRemoveANewerAlertAndForgetClearsEveryAttempt() async throws {
+        let publisher = TestPublisher()
+        let alerts = TestAlerts()
+        let deadline = TestDeadline()
+        try await following([negotiate] + registration + [accepted], publisher: publisher,
+                            alerts: alerts, deadline: deadline) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Followed" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            let item = try XCTUnwrap(reports.items.first)
+            let requests = follows(transport)
+            transport.append([try publisher.page(1, ["ticketCreated"], for: requests),
+                              try publisher.page(2, ["ticketCreated", "inProgress"], for: requests),
+                              try publisher.page(3, ["ticketCreated", "inProgress", "fixReady"], for: requests)])
+
+            // The old attempt is accepted, then stalls looking up earlier alerts.
+            alerts.hold = .lookup
+            let old = Task { await reports.refresh() }
+            await settle { alerts.holding }
+            deadline.fire()
+            _ = await old.value
+            let successor = await reports.refresh()
+            XCTAssertTrue(successor)
+            XCTAssertEqual(alerts.added.count, 2)
+            let (older, newer) = try (XCTUnwrap(alerts.added.first), XCTUnwrap(alerts.added.last))
+            XCTAssertEqual(alerts.shown, [newer], "The successor replaces the earlier alert")
+
+            alerts.release()
+            await settle { alerts.lookups == 2 }
+            XCTAssertEqual(alerts.removed.last, [older], "The superseded attempt removes only itself")
+            XCTAssertEqual(alerts.shown, [newer])
+
+            alerts.refuses = true
+            _ = await reports.refresh()
+            XCTAssertEqual(alerts.added.count, 3)
+            XCTAssertEqual(alerts.shown, [newer], "A refused replacement keeps the current alert")
+
+            let unrelated = "feedback." + UUID().uuidString
+            alerts.shown += [item.alertIdentifier, unrelated]
+            let forgotten = await reports.forget(item)
+            XCTAssertTrue(forgotten)
+            XCTAssertEqual(alerts.shown, [unrelated])
+        }
+    }
+
+    @MainActor
+    func testColdLockedWakeKeepsSchedulingUntilALoadShowsNoReports() async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://example.invalid", appId: "xenon"))
+        func cold() -> FeedbackReports {
+            FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: StubTransport([]).send),
+                            publishers: ["test": Data()], directory: directory, receipts: TestReceipts())
+        }
+        let reports = cold()
+        let locked = await reports.backgroundRefresh(protectedData: false, silent: false, pushAllowed: false)
+        XCTAssertFalse(locked)
+        XCTAssertTrue(reports.wantsBackgroundRefresh, "An unread archive is not known to be empty")
+        // An unreadable archive stands in for complete file protection.
+        try FileManager.default.createDirectory(at: directory.appending(path: "history.json"), withIntermediateDirectories: true)
+        await reports.load()
+        XCTAssertTrue(reports.unavailable)
+        XCTAssertTrue(reports.wantsBackgroundRefresh)
+        try FileManager.default.removeItem(at: directory.appending(path: "history.json"))
+        await reports.load()
+        XCTAssertFalse(reports.wantsBackgroundRefresh, "A successful load proves there is nothing to follow")
+        let disabled = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: StubTransport([]).send),
+                                       publishers: [:], directory: directory, enrollmentEnabled: false, receipts: TestReceipts())
+        XCTAssertFalse(disabled.wantsBackgroundRefresh)
+    }
+
+    func testEquivalentRelayRootsShareOneCapabilityPerAppAndEnvironment() async throws {
+        let receipts = TestReceipts()
+        let transport = StubTransport(Array(repeating: (Data(), 204, [:]), count: 6))
+        let token = Data(repeating: 3, count: 32)
+        for (origin, app, environment) in [("https://relay.invalid", "dev.example", "sandbox"),
+                                           ("https://relay.invalid/", "dev.example", "sandbox"),
+                                           ("https://RELAY.invalid/", "dev.example", "sandbox"),
+                                           ("https://relay.invalid/", "dev.other", "sandbox"),
+                                           ("https://other.invalid", "dev.example", "sandbox"),
+                                           ("https://relay.invalid", "dev.example", "production")] {
+            let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: origin)), app: app, environment: environment,
+                                                    entitlement: environment == "sandbox" ? "development" : "production",
+                                                    receipts: receipts, transport: transport.send))
+            await relay.sync(token: token)
+        }
+        XCTAssertEqual(transport.requests.map { $0.url?.absoluteString }, [
+            "https://relay.invalid/v1/register", "https://relay.invalid/v1/refresh", "https://relay.invalid/v1/refresh",
+            "https://relay.invalid/v1/register", "https://other.invalid/v1/register", "https://relay.invalid/v1/register"
+        ])
+        XCTAssertEqual(receipts.accounts.count, 4)
+        XCTAssertEqual(Set(transport.requests.prefix(3).map { $0.value(forHTTPHeaderField: "Authorization") }).count, 1)
     }
 }
 
