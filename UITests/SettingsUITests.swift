@@ -273,13 +273,19 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testOpeningAnAssignedLinkHerePreservesBackHistory() throws {
+        let hinge = simulatorHinge
+        hinge?.setValue(CGFloat.pi, forKey: "angle")
+        defer { hinge?.setValue(CGFloat.zero, forKey: "angle") }
         launchWithWorkProfile(website: "127.0.0.1")
         let page = try launchOntoReadingFixture(path: "saved")
         let link = page.links["Continue"]
         XCTAssertTrue(link.appears())
         link.tap()
-        let here = app.alerts["Switch Profile?"].buttons["Open in This Profile"]
+        let here = app.buttons["Open in This Profile"].firstMatch
         XCTAssertTrue(here.appears())
+        XCTAssertFalse(app.alerts["Switch Profile?"].exists, "An in-page link needs a pane-local decision")
+        here.waitForRest()
+        captureHighlight("Choose profile for link")
         awaitFixtureResponse(for: "/companion") { here.tap() }
         XCTAssertTrue(page.staticTexts["Saved destination"].disappears())
         let back = app.buttons["Back"].firstMatch
@@ -315,10 +321,12 @@ final class SettingsUITests: BrowserUITests {
         address.typeText(next)
         waitForAddress(address, toEqual: next)
         address.typeText("\n")
-        let question = app.alerts["Switch Profile?"]
-        XCTAssertTrue(question.buttons["Open in Work"].appears())
+        let question = app.buttons["Open in Work"].firstMatch
+        XCTAssertTrue(question.appears())
+        let dismiss = app.buttons["Close"].firstMatch
+        dismiss.waitForRest()
         captureHighlight("Confirm profile")
-        question.buttons["Cancel"].tap()
+        dismiss.tap()
         XCTAssertTrue(question.disappears())
         let after = server.traffic("/next")
         XCTAssertEqual(after.requests, before.requests)

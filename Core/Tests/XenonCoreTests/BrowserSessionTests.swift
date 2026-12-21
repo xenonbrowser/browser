@@ -330,6 +330,24 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertNil(try recipient("example.org"))
     }
 
+    func testKeepingSearchInProfileRecordsItOnlyAfterConsent() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let home = await fixture.browser()
+        let profiles = BrowserProfiles(original: home.profile, support: fixture.directory)
+        let work = profiles.create(name: "Work")
+        let window = profiles.connect("single")
+        let tab = try XCTUnwrap(window.selectedTab)
+        profiles.setFocus(work.uuidString)
+        let query = "two profiles"
+        window.navigate(query, in: tab)
+        let prompt = try XCTUnwrap(window.profilePrompt)
+        XCTAssertTrue(window.suggestedActivity(in: tab).searches.isEmpty)
+        window.openHere(prompt)
+        XCTAssertEqual(window.suggestedActivity(in: tab).searches, [query])
+        await profiles.remove(work)
+    }
+
     func testLockedWindowRoutesIncomingAddressOnlyAfterUnlock() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

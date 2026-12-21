@@ -1639,21 +1639,23 @@ final class BrowserStore: ObservableObject {
     func navigate(_ input: String, in tab: BrowserTab, savedLink: Bool = false) {
         let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: savedLink)
         guard let resolved = resolver.resolveDetailed(input) else { return }
-        guard !requestProfile(for: resolved.url, from: tab) else { return }
-        var searchQuery: String?
-        if case .search(let query, _) = resolved.kind {
-            searchQuery = query
-            rememberSearch(query, in: tab)
-        }
-        tab.load(resolved.url, prefersBundled: true, addressInput: input, searchQuery: searchQuery, routed: true)
+        let query: String? = if case .search(let query, _) = resolved.kind { query } else { nil }
+        submit(resolved.url, input: input, query: query, in: tab, prefersBundled: true)
     }
 
     func search(_ input: String, in tab: BrowserTab) {
         let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, let url = preferences.searchEngine.searchURL(for: query) else { return }
-        guard !requestProfile(for: url, from: tab) else { return }
-        rememberSearch(query, in: tab)
-        tab.load(url, addressInput: query, searchQuery: query, routed: true)
+        submit(url, input: query, query: query, in: tab, prefersBundled: false)
+    }
+
+    private func submit(_ url: URL, input: String?, query: String?, in tab: BrowserTab,
+                        prefersBundled: Bool, routed: Bool = false) {
+        if !routed, requestProfile(for: url, from: tab, input: input, query: query, prefersBundled: prefersBundled) {
+            return
+        }
+        if let query { rememberSearch(query, in: tab) }
+        tab.load(url, prefersBundled: prefersBundled, addressInput: input, searchQuery: query, routed: true)
     }
 
     private func rememberSearch(_ query: String, in tab: BrowserTab) {
@@ -1710,6 +1712,10 @@ final class BrowserStore: ObservableObject {
         let url: URL
         let explicit: Bool
         let sourceID: UUID?
+        let newWindow: Bool
+        let input: String?
+        let query: String?
+        let prefersBundled: Bool
     }
     @Published var profilePrompt: ProfilePrompt?
 
@@ -1717,7 +1723,8 @@ final class BrowserStore: ObservableObject {
     /// switch hands the destination a URL alone, never the source request.
     @discardableResult
     func requestProfile(for url: URL, from tab: BrowserTab? = nil,
-                        explicit: BrowserProfiles.Identity? = nil, newWindow: Bool = false) -> Bool {
+                        explicit: BrowserProfiles.Identity? = nil, newWindow: Bool = false,
+                        input: String? = nil, query: String? = nil, prefersBundled: Bool = false) -> Bool {
         guard !retired, let profiles, profiles.hasAlternatives,
               tab?.isPrivate != true, !alwaysOpenPrivateTabs,
               BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search")
@@ -1733,17 +1740,20 @@ final class BrowserStore: ObservableObject {
         guard let target = explicit ?? profiles.destination(for: url, in: profileScene),
               target.id != profile.id else { return false }
         profilePrompt = ProfilePrompt(target: target, url: Kagi.withoutToken(url), explicit: explicit != nil,
-                                      sourceID: newWindow ? nil : tab?.id)
+                                      sourceID: tab?.id, newWindow: newWindow, input: input, query: query,
+                                      prefersBundled: prefersBundled)
         return true
     }
+
     func openHere(_ prompt: ProfilePrompt) {
         guard !covered, !retired, profiles?.isLocked(profileScene) == false else { return }
-        guard let id = prompt.sourceID else {
+        guard let id = prompt.sourceID, !prompt.newWindow else {
             pendingEntry = prompt.url
             return
         }
         guard let source = tabs.first(where: { $0.id == id }), !source.isPrivate, !isLocked(source) else { return }
-        source.load(prompt.url, routed: true)
+        submit(prompt.url, input: prompt.input, query: prompt.query, in: source,
+               prefersBundled: prompt.prefersBundled, routed: true)
     }
 
     @Published var libraryDestination: BrowserSheet?
@@ -1783,7 +1793,9 @@ final class BrowserStore: ObservableObject {
     /// Single chokepoint for external links, widgets, Shortcuts, action extensions, and saved library pages.
     @discardableResult
     func openLink(_ url: URL, in tab: BrowserTab? = nil, prefersBundled: Bool = false, routed: Bool = false) -> BrowserTab {
-        if !routed, requestProfile(for: url, from: tab) { return tab ?? selectedTab ?? insertTab() }
+        if !routed, requestProfile(for: url, from: tab, prefersBundled: prefersBundled) {
+            return tab ?? selectedTab ?? insertTab()
+        }
         if alwaysOpenPrivateTabs {
             if let tab, tab.isPrivate, !isLocked(tab), tabs.contains(where: { $0 === tab }) {
                 tab.wantsAddressFocus = false

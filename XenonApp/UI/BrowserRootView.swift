@@ -7,7 +7,6 @@ struct BrowserRootView: View {
     weak var windowScene: UIWindowScene?
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.verticalSizeClass) private var vertical
-    @EnvironmentObject private var scene: BrowserScene
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @State private var activePane: UUID?
@@ -83,17 +82,10 @@ struct BrowserRootView: View {
         }
         // A window-level decision also covers incoming links and an empty tab overview.
         .alert("Switch Profile?", isPresented: Binding {
-            browser.profilePrompt != nil
-        } set: { if !$0 { browser.profilePrompt = nil } }, presenting: browser.profilePrompt) { prompt in
-            Button("Open in " + prompt.target.name) {
-                Task {
-                    guard scene.browser === browser, let profiles = browser.profiles,
-                          !profiles.isLocked(browser.profileScene),
-                          profiles.resolve(prompt.target.routingID) == prompt.target else { return }
-                    await scene.select(prompt.target.id, opening: prompt.url, suggested: !prompt.explicit)
-                }
-            }
-            Button("Open in This Profile") { browser.openHere(prompt) }
+            browser.profilePrompt != nil && browser.profilePrompt?.sourceID == nil
+        } set: { if !$0, browser.profilePrompt?.sourceID == nil { browser.profilePrompt = nil } },
+               presenting: browser.profilePrompt) { prompt in
+            ProfilePromptActions(prompt: prompt)
             Button("Cancel", role: .cancel) {}
         } message: { prompt in
             Text("\(BrowserProfiles.host(prompt.url) ?? "New Tab") will open in \(prompt.target.name).")

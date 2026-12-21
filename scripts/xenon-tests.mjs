@@ -127,6 +127,7 @@ const returningProfile = journey("EdgeToolbar", "testReturningToLoadedProfileSho
 const websiteProfile = journey("Settings", "testWebsiteProfileAsksBeforeLeavingThePage");
 const profileRouting = [websiteProfile, journey("Settings", "testOpeningAnAssignedLinkHerePreservesBackHistory"),
   session + "/testSavedWebsiteRoutesOverrideFocusAfterColdLaunch",
+  session + "/testKeepingSearchInProfileRecordsItOnlyAfterConsent",
   session + "/testLockedWindowRoutesIncomingAddressOnlyAfterUnlock",
   session + "/testFocusEndingDuringAuthenticationKeepsTheOriginalDefault",
   session + "/testFocusChangesOnlyNewBrowsingAndRestoresEachWindowDefault",
