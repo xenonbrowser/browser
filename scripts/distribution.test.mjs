@@ -5,8 +5,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { decodeReceipt, encodeReceipt, packageNotes, prepareNotes, previousRelease, restoreNotes, verifyPackage } from "./archive-notes.mjs";
-import { deployIfChanged, reconcile, storeBase, publish } from "./distribution.mjs";
+import { inflateRawSync } from "node:zlib";
+import { decodeReceipt, encodeReceipt, packageNotes, prepareNotes, previousRelease, publicationRecord, restoreNotes, verifyPackage } from "./archive-notes.mjs";
+import { deployIfChanged, fixEvidence, reconcile, storeBase, publish } from "./distribution.mjs";
 import { history, publication } from "../site/distribution.mjs";
 import { build } from "../site/build.mjs";
 
@@ -55,8 +56,9 @@ test("highlight replay uses the preceding stable release even on a same-version 
   assert.equal(previous("1.9.0"), "");
 });
 
-function appleFixture() {
-  const state = { beta: "WAITING_FOR_BETA_REVIEW", store: false, expired: false, group: true };
+function appleFixture(version = "1.5.0") {
+  const buildId = number => number === "1" ? "one" : "two";
+  const state = { storeNumber: "1", betaNumber: "1", beta: "WAITING_FOR_BETA_REVIEW", store: false, expired: false, group: true };
   const row = (id, attributes) => ({ id, attributes });
   const api = async (method, path) => {
     assert.equal(method, "GET");
@@ -68,22 +70,23 @@ function appleFixture() {
       case "/v1/apps": return { data: [row("42", { bundleId: "dev.kil.xenon" })] };
       case "/v1/betaGroups": return { data: [row("g", { name: "Public", isInternalGroup: false,
         publicLinkEnabled: true, publicLink: "https://testflight.apple.com/join/JKPsp9T6" })] };
-      case "/v1/betaGroups/g/relationships/builds": return { data: state.group ? [{ id: "one" }] : [] };
+      case "/v1/betaGroups/g/relationships/builds": return { data: state.group ? [{ id: buildId(state.betaNumber) }] : [] };
       case "/v1/builds":
         assert.equal(searchParams.get("filter[app]"), "42");
         assert.equal(searchParams.get("filter[preReleaseVersion.platform]"), "IOS");
-        assert.equal(searchParams.get("filter[preReleaseVersion.version]"), "1.5.0");
+        assert.equal(searchParams.get("filter[preReleaseVersion.version]"), version);
         return { data: [row("one", { version: "1", processingState: "VALID", expired: state.expired }),
           row("two", { version: "2", processingState: "VALID", expired: false })] };
+      case "/v1/builds/two/buildBetaDetail":
       case "/v1/builds/one/buildBetaDetail": return { data: row("d", { externalBuildState: state.beta }) };
       case "/v1/apps/42/appStoreVersions": return { data: state.store ? [row("s", {
-        platform: "IOS", versionString: "1.5.0", appVersionState: "READY_FOR_DISTRIBUTION",
+        platform: "IOS", versionString: version, appVersionState: "READY_FOR_DISTRIBUTION",
       })] : [] };
-      case "/v1/appStoreVersions/s/build": return { data: row("one", { version: "1" }) };
+      case "/v1/appStoreVersions/s/build": return { data: row(buildId(state.storeNumber), { version: state.storeNumber }) };
       default: throw new Error(path);
     }
   };
-  const lookup = async () => ({ results: [{ trackId: 42, bundleId: "dev.kil.xenon", version: "1.5.0",
+  const lookup = async () => ({ results: [{ trackId: 42, bundleId: "dev.kil.xenon", version,
     currentVersionReleaseDate: "2026-01-10T00:00:00Z" }] });
   return { api, lookup, state };
 }
@@ -100,7 +103,7 @@ function uploadFixture(t) {
     writeFileSync("changelog.d/XEN-" + id + ".json", JSON.stringify({ entries: [{ category: "Added", summary }] }));
     git("add", ".");
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false",
-      "commit", "-qm", summary);
+      "commit", "-qm", summary + " (#" + id + ")");
     return git("rev-parse", "HEAD");
   }
   const base = commit(1, "Save tabs.");
@@ -129,7 +132,7 @@ function uploadFixture(t) {
     assert.match(pathname, /\/releases\/assets\/\d+$/u);
     return new Response(assets[Number(pathname.split("/").at(-1)) - 1].body);
   };
-  const context = { ...appleFixture(), releases, request, token: "fixture", sources: [] };
+  const context = { ...appleFixture(), releases, request, token: "fixture" };
   const prepare = async (options = {}) => {
     const directory = scratch(t);
     const input = { ...identity, ...options };
@@ -139,18 +142,18 @@ function uploadFixture(t) {
     assert.ok(assets.length > 0, "Receipt must be durable before the read-only build starts");
     restoreNotes(installed, decodeReceipt(encodeReceipt(archive), selected), selected);
     verifyPackage(installed, archive.proof, selected);
-    return { ...archive, page: readFileSync(join(installed, "1.6.0.html"), "utf8") };
+    return { ...archive, current: publicationRecord(archive), page: readFileSync(join(installed, "1.6.0.html"), "utf8") };
   };
   function promote() {
     context.state.store = true;
     releases.push({ tag_name: first.tag, ...publication([{ ...first, sha: base, storeAt: "2026-01-10T00:00:00Z" }]) });
   }
-  return { prepare, promote, assets, releases, commit, sha, base };
+  return { prepare, promote, assets, releases, commit, sha, base, git };
 }
 
 test("publication retries after a store promotion keep the uploaded page and notes", async t => {
-  const { prepare, promote, sha } = uploadFixture(t);
-  const original = await prepare();
+  const { prepare, promote, sha, assets } = uploadFixture(t);
+  const original = await prepare({ delta: "### New\n\n- Save tabs.\n- Restore windows." });
   assert.match(original.page, /Save tabs\.[\s\S]*Restore windows\./u);
   let offline = true;
   let release;
@@ -168,6 +171,12 @@ test("publication retries after a store promotion keep the uploaded page and not
     const retry = await prepare({ uploaded: true, delta: "New delta", whatsNew: "New text" });
     await publish(github, retry.current);
     assert.deepEqual(history(release), [original.current]);
+    // A pre-anchor publisher compares the immutable receipt and v1 fields verbatim.
+    const receipt = JSON.parse(assets[0].body);
+    const marker = release.body.match(/<!-- xenon-builds:v1 (\S+) -->/u);
+    const [legacy] = JSON.parse(inflateRawSync(Buffer.from(marker[1], "base64")));
+    assert.equal(receipt.current.notes, legacy.notes);
+    assert.equal(receipt.current.delta, legacy.delta);
     assert.equal(retry.page, original.page);
     assert.deepEqual(retry.proof, original.proof);
     assert.equal(retry.whatsNew, "Restore windows.");
@@ -269,11 +278,13 @@ test("only verified distribution selects a build and delayed or repeated events 
   await run();
   assert.equal(release.prerelease, false);
   assert.equal(await storeBase([release], api, lookup), first.sha);
+  assert.equal(history(release)[0].storeActive, true);
   assert.ok(release.body.startsWith(first.notes));
   assert.ok(release.body.endsWith("<!-- testflight-build:2 " + second.sha + " -->"));
   state.store = false;
   state.expired = true;
   await run();
+  assert.equal(history(release)[0].storeActive, false);
   assert.equal(history(release)[0].storeAt, "2026-01-10T00:00:00Z");
   assert.equal(release.prerelease, false);
   assert.ok(release.body.startsWith(first.notes));
@@ -351,4 +362,138 @@ test("backfill previews verified legacy uploads, flags ambiguous ones and applie
   assert.ok(release.body.startsWith(first.delta));
   await run(false);
   assert.equal(writes.length, 1);
+});
+
+async function observe(builds, state) {
+  const { tag, version } = builds[0];
+  const apple = appleFixture(version);
+  Object.assign(apple.state, state);
+  const release = { id: 17, tag_name: tag, ...publication(builds) };
+  const github = async (method, path, data) => ({ status: 200, data });
+  const result = await reconcile({ ...apple, github, releases: [release], now: "2026-01-01T00:00:00Z" });
+  assert.deepEqual(result.uncertain, []);
+  return release;
+}
+
+test("a rebuilt archive binds the same fix to each verified channel and withdraws reverted evidence", async t => {
+  const { prepare, commit, base, sha, git } = uploadFixture(t);
+  git("tag", "v1.5.0", base);
+  const delta = "### New\n\n- Restore windows.";
+  const original = await prepare({ delta });
+  const anchor = original.page.match(/<li id="(note-[a-f0-9]{32})">Restore windows\./u)?.[1];
+  assert.ok(anchor, "installed fix lacks a stable anchor");
+  const next = commit(3, "Pin tabs.");
+  const rebuild = await prepare({ number: "2", sha: next, delta: delta + "\n- Pin tabs." });
+  assert.ok(rebuild.page.includes(anchor));
+  const release = builds => ({ tag_name: original.current.tag, ...publication(builds) });
+  const [active] = history(await observe([original.current], { beta: "IN_BETA_TESTING" }));
+  const evidence = builds => fixEvidence([release(builds)]).changes.find(c => c.commit === sha);
+  git("update-ref", "refs/remotes/origin/main", next);
+  const pending = evidence([original.current]);
+  assert.equal(pending.pr, 2);
+  assert.equal(pending.state, "present");
+  assert.deepEqual(pending.anchors, [anchor]);
+  assert.equal(pending.builds.some(b => b.available), false);
+  const beta = evidence([active, rebuild.current]);
+  assert.deepEqual(fixEvidence([release([active])]).changes.find(c => c.commit === base).builds.map(b => b.channel), ["store"]);
+  assert.deepEqual(evidence([{ ...active, sha: base }]).builds, [], "a copied note cannot precede its fix");
+  assert.ok(!evidence([{ ...active, delta }]).builds.some(b => b.available), "unmarked history is ambiguous");
+  assert.deepEqual(beta.builds.filter(b => b.available), [
+    { channel: "testflight", version: "1.6.0", number: "1", sha, publishedAt: active.publicAt,
+      available: true, anchors: pending.anchors, hostedAnchors: pending.anchors },
+  ]);
+  const promoted = history(await observe([active, rebuild.current], { store: true, storeNumber: "2" }));
+  const shipped = evidence(promoted);
+  assert.deepEqual(shipped.builds.filter(b => b.available), [
+    { channel: "store", version: "1.6.0", number: "2", sha: next, publishedAt: promoted[1].storeAt,
+      available: true, anchors: pending.anchors, hostedAnchors: pending.anchors },
+  ]);
+  assert.ok(shipped.builds.some(b => b.number === "1" && b.channel === "testflight" && !b.available));
+  assert.deepEqual(fixEvidence([{ ...release(promoted), draft: true }]).changes.find(c => c.commit === sha).builds, []);
+  git("rm", "-q", "changelog.d/XEN-2.json");
+  git("update-ref", "refs/remotes/origin/main", commit(4, "Restore windows."));
+  const removed = evidence(promoted);
+  assert.equal(removed.state, "removed");
+  assert.ok(!removed.builds.some(b => b.available));
+});
+
+test("long cumulative notes round-trip across rebuilds within the release body limit", () => {
+  const builds = [];
+  const lines = ["### Fixed"];
+  for (let i = 0; i < 320; i++) {
+    const id = hash("sha256", String(i)).slice(0, 32);
+    lines.push("- A fix for saving bookmarks and restoring tabs after closing the browser on a phone. <!-- note-" + id + " -->");
+    if (i >= 300) builds.push({ ...first, number: String(i), notes: lines.join("\n"), delta: lines.at(-1) });
+  }
+  const release = publication(builds);
+  assert.deepEqual(history(release), builds);
+  assert.ok(release.body.startsWith("- A fix for saving bookmarks and restoring tabs after closing the browser on a phone.\n"));
+});
+
+test("reviewed backfill only annotates exact historical channel notes and never guesses from equal text", async t => {
+  const { sha, base, git } = uploadFixture(t);
+  git("tag", "v1.4.0", base);
+  const { api, lookup, state } = appleFixture();
+  state.beta = "IN_BETA_TESTING";
+  const legacy = { ...first, sha, store: null, delta: "### New\n\n- Restore windows.",
+    notes: "### New\n\n- Restore windows.\n- Save tabs." };
+  const release = { tag_name: first.tag, id: 9, ...publication([legacy]) };
+  const github = async (method, path, data) => ({ status: 200, data });
+  const run = () => reconcile({ api, lookup, github, releases: [release], evidence: [] });
+  await run();
+  const [record] = history(release);
+  assert.match(record.delta, /Restore windows\. <!-- note-[a-f0-9]{32} -->/u);
+  assert.equal(record.notes, legacy.notes, "a reordered manual list is not provenance");
+  assert.deepEqual((await run()).changes, []);
+  await publish(async () => ({ status: 200, data: release }), legacy);
+});
+
+test("CRLF at the final annotated bullet survives publication", async t => {
+  const { prepare } = uploadFixture(t);
+  const { current } = await prepare({ delta: "### New\n\n- Save tabs.\n- Restore windows.\r\n" });
+  assert.match(current.delta, / -->\r\n$/u);
+  assert.deepEqual(history(publication([current])), [current]);
+});
+
+test("superseded malformed fragments remain ambiguous without blocking a corrected archive", async t => {
+  const { prepare, git, commit } = uploadFixture(t);
+  writeFileSync("changelog.d/XEN-3.json", "{");
+  const invalid = commit(4, "Add windows.");
+  await assert.rejects(prepare({ sha: invalid }), /XEN-3.json/u);
+  const sha = commit(3, "Correct windows.");
+  git("update-ref", "refs/remotes/origin/main", sha);
+  assert.match((await prepare({ sha })).page, /Correct windows\./u);
+  const changes = fixEvidence([]).changes.filter(c => c.commit === invalid);
+  assert.deepEqual(changes.map(c => c.state).sort(), ["ambiguous", "present"]);
+  assert.deepEqual(changes.find(c => c.state === "ambiguous").anchors, []);
+});
+
+test("a newer public beta can be available without a target on the Store-first page", async t => {
+  const { prepare, commit, git } = uploadFixture(t);
+  const delta = "### New\n\n- Save tabs.\n- Restore windows.";
+  const original = await prepare({ delta });
+  const sha = commit(3, "Pin tabs.");
+  const rebuild = await prepare({ number: "2", sha, delta: delta + "\n- Pin tabs." });
+  git("update-ref", "refs/remotes/origin/main", sha);
+  const release = await observe([original.current, rebuild.current], { store: true, beta: "IN_BETA_TESTING", betaNumber: "2" });
+  const fix = fixEvidence([release]).changes.find(c => c.commit === sha);
+  const available = fix.builds.filter(b => b.available);
+  assert.deepEqual(available.map(b => b.channel), ["testflight"]);
+  assert.deepEqual(available[0].hostedAnchors, []);
+});
+
+test("a partial Store transition with two live selections suppresses availability", async t => {
+  const { prepare, sha, git } = uploadFixture(t);
+  git("update-ref", "refs/remotes/origin/main", sha);
+  const { current } = await prepare();
+  const older = await observe([current], { store: true });
+  const newer = await observe([{ ...current, tag: "v1.7.0", version: "1.7.0" }], { store: true });
+  const available = releases => fixEvidence(releases).changes.find(c => c.commit === sha).builds.filter(b => b.available);
+  assert.equal(available([older]).length, 1);
+  assert.deepEqual(available([newer, older]), []);
+  // An older reconciler records a new Store date but cannot retire the prior live flag.
+  const rolledBack = { ...newer, ...publication([{ ...current, tag: "v1.7.0", version: "1.7.0",
+    storeAt: "2026-02-01T00:00:00Z" }]) };
+  assert.equal(fixEvidence([rolledBack, older]).consistent, false);
+  assert.deepEqual(available([rolledBack, older]), []);
 });

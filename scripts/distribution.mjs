@@ -1,13 +1,14 @@
 // Only the protected publishing jobs can update existing GitHub releases.
 // Apple is read-only. Every event requests the same fresh reconciliation.
+import { hash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
-import { fetchReleases, wantsBuild } from "../site/build.mjs";
+import { fetchReleases, parseReleaseBody, wantsBuild } from "../site/build.mjs";
 import { REPO } from "../site/repository.mjs";
-import { history, publication } from "../site/distribution.mjs";
-import { generateReleaseNotes } from "./release-notes.mjs";
+import { distribution, history, plainNotes, publication } from "../site/distribution.mjs";
+import { annotateNotes, buildNotes, buildSources, generateReleaseNotes, sourceGit } from "./release-notes.mjs";
 
 export const bundleId = "dev.kil.xenon";
 const { list } = ios;
@@ -32,7 +33,9 @@ export async function publish(api, record, previous) {
   const builds = history(release);
   const known = builds.find(b => b.number === number);
   if (known?.sha === sha) {
-    if (["tag", "version", "store", "notes", "delta"].some(k => known[k] !== record[k])) {
+    // A reviewed backfill may have added anchors to a pre-anchor receipt.
+    if (["tag", "version", "store"].some(k => known[k] !== record[k]) ||
+        ["notes", "delta"].some(k => known[k] !== record[k] && plainNotes(known[k]) !== record[k])) {
       throw new Error("Conflicting published archive for " + tag);
     }
     return;
@@ -113,7 +116,7 @@ async function storeVersions(api, app, lookup) {
 // Historical records have no release-time number. Match Apple's upload file
 // convention to the immutable git tag and the optional shared rebuild cursor.
 // Never infer external testing or store dates from upload or review timestamps.
-async function backfill(api, github, release, app, version, evidence) {
+async function backfill(api, github, release, app, version, evidence, releases) {
   const tag = release.tag_name;
   const original = await git.taggedCommit(github, tag);
   const marker = await git.releaseBuild(github, { tag });
@@ -135,17 +138,24 @@ async function backfill(api, github, release, app, version, evidence) {
       if (date && !(Date.parse(date) <= Date.now())) throw new Error("Invalid publication date");
     }
     const store = proof?.store ?? null;
-    const notes = generateReleaseNotes({ sha, store });
     const delta = sha === marker.sha ? release.body.replace(/<!-- testflight-build:.*? -->\s*$/u, "").trim()
       : generateReleaseNotes({ sha, tag });
     if (!delta) throw new Error("Missing release notes");
-    builds.push({ tag, version, number, sha, store, notes, delta,
+    builds.push({ tag, version, number, sha, store, ...buildNotes({ sha, tag, store, delta, releases }),
       ...(proof?.publicAt && { publicAt: proof.publicAt }), ...(proof?.storeAt && { storeAt: proof.storeAt }) });
   }
   builds.sort((a, b) => ios.compareNumbers(a.number, b.number));
   if (!original || builds[0]?.sha !== original || builds.at(-1)?.sha !== marker.sha ||
       (marker.number && builds.at(-1).number !== marker.number)) throw new Error("Ambiguous tag or rebuild mapping");
   return builds;
+}
+
+// GitHub applies one release at a time. Bind the live flags to the entire
+// observed distribution, independent of API order and unshipped rebuilds.
+function observation(builds) {
+  const rows = builds.filter(b => b.publicAt || b.storeAt).map(b =>
+    JSON.stringify([b.tag, b.number, b.sha, b.publicAt, b.active, b.storeAt, b.storeActive]));
+  return hash("sha256", JSON.stringify(rows.sort()));
 }
 
 export async function reconcile({ api, github, releases, lookup, dryRun, evidence, now = new Date().toISOString() }) {
@@ -162,10 +172,21 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
     if (importing) {
       if (!evidence) continue;
       try {
-        builds = await backfill(api, github, release, app, version, evidence);
+        builds = await backfill(api, github, release, app, version, evidence, releases);
       } catch (error) {
         uncertain.push(release.tag_name + ": " + error.message);
         continue;
+      }
+    }
+    if (evidence && !importing) {
+      for (const build of builds) {
+        try {
+          const marked = buildNotes({ ...build, releases });
+          build.notes = annotateNotes(build.notes, marked.notes);
+          build.delta = marked.delta;
+        } catch (error) {
+          uncertain.push(release.tag_name + " build " + build.number + ": " + error.message);
+        }
       }
     }
     const rows = await list(api, "/v1/builds", {
@@ -188,6 +209,7 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
         if (builds.some(b => b !== build && b.storeAt)) throw new Error("Conflicting store builds for " + version);
         if (!store.replaced) build.storeAt ??= store.date;
       }
+      if (build.storeAt) build.storeActive = store?.id === row.id && !store.replaced;
       let active = false;
       if (members.has(row.id) && !row.attributes.expired && enabled) {
         const detail = await api("GET", "/v1/builds/" + row.id + "/buildBetaDetail");
@@ -206,10 +228,15 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
   const distributed = candidates.flatMap(c => c.builds).filter(b => b.publicAt || b.storeAt);
   const newest = distributed.sort((a, b) => ios.compareNumbers(b.version, a.version) ||
     ios.compareNumbers(b.number, a.number))[0];
+  for (const build of distributed) {
+    if (build.active && build !== newest) build.active = false;
+  }
+  const snapshot = observation(distributed);
+  for (const build of distributed) {
+    if (build.active || build.storeActive) build.observation = snapshot;
+    else delete build.observation;
+  }
   for (const { release, builds } of candidates) {
-    for (const build of builds) {
-      if (build.active && build !== newest) build.active = false;
-    }
     const next = publication(builds);
     if (release.body !== next.body || release.prerelease !== next.prerelease) {
       changes.push({ release, next });
@@ -230,11 +257,70 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
     changes: changes.map(({ release, next }) => ({
       tag: release.tag_name,
       prerelease: next.prerelease,
-      builds: history(next).map(({ number, sha, store, publicAt, active, storeAt }) =>
-        ({ number, sha, store, publicAt, active, storeAt })),
+      builds: history(next).map(({ number, sha, store, publicAt, active, storeAt, storeActive }) =>
+        ({ number, sha, store, publicAt, active, storeAt, storeActive })),
     })),
     uncertain,
   };
+}
+
+// A publisher reads public data only. Never infer availability from a tag,
+// a receipt, the rebuild cursor, or the release selected for display.
+export function fixEvidence(releases) {
+  const main = sourceGit(["rev-parse", "--verify", "refs/remotes/origin/main"]);
+  const sources = buildSources(main);
+  const commits = new Map();
+  const reverted = new Map();
+  const log = sourceGit(["log", "--first-parent", "--reverse", "--format=%H%x00%B%x00", main]).split("\0");
+  for (let i = 0; i + 1 < log.length; i += 2) {
+    commits.set(log[i].trim(), i);
+    for (const match of log[i + 1].matchAll(/^This reverts commit ([0-9a-f]{40})\b/gmu)) {
+      if (!reverted.has(match[1])) reverted.set(match[1], i);
+    }
+  }
+  const changes = sources.map(({ commit, pr, entries, edited, invalid, until }) => {
+    const end = Math.min(commits.get(until) ?? Infinity, reverted.get(commit) ?? Infinity);
+    const state = edited || invalid ? "ambiguous" : !entries.length ? "skipped" : end < Infinity ? "removed" : !pr ? "ambiguous" : "present";
+    return { commit, pr, state, anchors: entries.map(e => e.anchor), builds: [], end };
+  });
+  const byAnchor = new Map(changes.flatMap(c => c.anchors.map(anchor => [anchor, c])));
+  const records = releases.filter(r => !r.draft && git.parseVersion(r.tag_name))
+    .map(release => ({ release, builds: history(release) }));
+  const all = records.flatMap(r => r.builds);
+  const snapshot = observation(all);
+  const live = all.filter(b => b.active || b.storeActive);
+  const consistent = live.every(b => b.observation === snapshot) &&
+    live.filter(b => b.active).length <= 1 && live.filter(b => b.storeActive).length <= 1;
+  for (const { release, builds } of records) {
+    const hosted = new Set(parseReleaseBody(distribution(builds).body).sections
+      .flatMap(section => section.items.map(item => item.anchor)));
+    for (const build of builds) {
+      const { sha, version, number, tag } = build;
+      if (tag !== release.tag_name || version !== tag.slice(1).split("-")[0] || !commits.has(sha)) continue;
+      for (const channel of ["testflight", "store"]) {
+        const beta = channel === "testflight";
+        const date = beta ? build.publicAt : build.storeAt;
+        const active = beta ? build.active : build.storeActive;
+        const publishedAt = Date.parse(date) <= Date.now() ? date : null;
+        const parsed = parseReleaseBody(beta ? build.delta : build.notes);
+        const matches = new Map();
+        for (const { items } of parsed.sections) {
+          for (const { anchor } of items) {
+            const change = byAnchor.get(anchor);
+            if (!change || commits.get(change.commit) > commits.get(sha) || commits.get(sha) >= change.end) continue;
+            if (!matches.has(change)) matches.set(change, []);
+            matches.get(change).push(anchor);
+          }
+        }
+        for (const [change, anchors] of matches) {
+          const available = consistent && active === true && publishedAt !== null && change.state === "present";
+          const hostedAnchors = anchors.filter(anchor => hosted.has(anchor));
+          change.builds.push({ channel, version, number, sha, publishedAt, available, anchors, hostedAnchors });
+        }
+      }
+    }
+  }
+  return { main, consistent, changes: changes.map(({ end, ...change }) => change) };
 }
 
 async function json(url) {
@@ -260,6 +346,15 @@ export async function deployIfChanged(releases, served, trigger, wait = delay) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const env = process.env;
+  if (process.argv[2] === "fixes") {
+    const evidence = fixEvidence(await fetchReleases());
+    const remote = sourceGit(["ls-remote", "https://github.com/" + REPO + ".git", "refs/heads/main"]);
+    if (remote.split("\t")[0] !== evidence.main) throw new Error("Fetch the current origin/main before publishing evidence");
+    console.log(JSON.stringify(evidence));
+  } else await distribute(env);
+}
+
+async function distribute(env) {
   const github = git.github({ token: env.GITHUB_TOKEN, repository: REPO });
   if (process.argv[2] === "publish") {
     await publish(github, JSON.parse(Buffer.from(env.RECORD, "base64")), env.PREVIOUS);
