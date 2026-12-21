@@ -1610,15 +1610,25 @@ extension FeedbackTests {
             XCTAssertEqual(note, "note-0123456789abcdef0123456789abcdef")
             XCTAssertEqual(offline.items.compactMap { offline.fix(for: $0.id) }.count, messages.count)
             XCTAssertNotNil(offline.report(forFix: note))
-            let shown = await offline.takeFix(note)
-            XCTAssertTrue(shown)
+            let save = try XCTUnwrap(offline.acknowledgeFix(note))
+            XCTAssertNil(offline.acknowledgeFix(note), "Another scene cannot offer the same fix during the save")
+            await save.value
+            let late = XenonFeedbackStore(endpoint: endpoint, transport: transport, device: publisher,
+                                          defaults: defaults, directory: folder, reports: offline)
+            late.edit { $0.notes = "Sample fix after the notice" }
+            late.followChoice = .once
+            await late.send()
+            await offline.refresh()
+            XCTAssertEqual(offline.items.count, messages.count + 1)
             let reopened = archive()
             await reopened.load()
             XCTAssertNil(reopened.nextFix)
-            let item = try XCTUnwrap(reopened.items.first)
-            _ = await reopened.forget(item)
-            XCTAssertNil(reopened.fix(for: item.id))
-            XCTAssertNil(reopened.nextFix)
+            for item in reopened.items.dropFirst() {
+                _ = await reopened.forget(item)
+                XCTAssertNil(reopened.fix(for: item.id))
+            }
+            XCTAssertEqual(reopened.fix(for: try XCTUnwrap(reopened.items.first?.id)), note)
+            XCTAssertNil(reopened.nextFix, "A later receipt must keep the acknowledgement when earlier reports are forgotten")
         }
     }
 }

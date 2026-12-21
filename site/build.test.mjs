@@ -593,6 +593,13 @@ test("release notes preserve word boundaries and punctuation in search and on th
     "- Settings \\> About shows the licence, keeping `a\\>b`.",
   ].join("\n");
   build(dir, { releases: [{ tag_name: "v9.9.9", body }] });
+  const offline = join(dir, "offline");
+  buildAppBundle(offline, { current: { version: "9.9.9", number: "1", body }, releases: [] });
+  const { entries } = JSON.parse(readFileSync(join(offline, "installed.json"), "utf8"));
+  assert.deepEqual(entries.map(entry => entry.text), [
+    "Settings → ♡ Support Xenon You can leave a one-time tip.",
+    "Settings > About shows the licence, keeping a\\>b.",
+  ]);
   const page = readFileSync(join(dir, "changelog/9.9.9/index.html"), "utf8");
   const archive = readFileSync(join(dir, "changelog.html"), "utf8");
   assert.match(archive, /data-notes="Settings → ♡ Support Xenon You can leave a one-time tip\.\nSettings &gt; About shows the licence, keeping a\\&gt;b\."/u);

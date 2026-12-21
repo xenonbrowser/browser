@@ -64,7 +64,8 @@ struct BrowserNotices: View {
     }
 
     @ViewBuilder private func fixNotice(_ reports: FeedbackReports, open: @escaping (UUID) -> Void) -> some View {
-        if let note = reportedFix, let item = reports.report(forFix: note) {
+        let current = reportedFix.flatMap { reports.report(forFix: $0) == nil ? nil : $0 }
+        if let note = current ?? reports.nextFix, let item = reports.report(forFix: note) {
             let dismiss: @MainActor () -> Void = { if reportedFix == note { reportedFix = nil } }
             NoticePill(symbol: "checkmark.bubble.fill", trigger: item.id, dismiss: dismiss) {
                 Text("You helped make Xenon better").fixedSize(horizontal: false, vertical: true)
@@ -74,11 +75,10 @@ struct BrowserNotices: View {
                 }
                 BrowserControl(dismissing: "Dismiss fix", action: dismiss)
             }
-            .noticeLifetime(nil, id: note)
-        } else if let note = reports.nextFix {
-            Color.clear.frame(width: 0, height: 0).task(id: note) {
-                if await reports.takeFix(note), !Task.isCancelled { reportedFix = note }
+            .onAppear {
+                if reports.acknowledgeFix(note) != nil { reportedFix = note }
             }
+            .noticeLifetime(nil, id: note)
         }
     }
 

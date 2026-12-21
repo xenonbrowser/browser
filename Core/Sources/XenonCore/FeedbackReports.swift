@@ -133,8 +133,6 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     fileprivate var seenNotices: Set<String>?
     fileprivate var pendingNotices: Set<String>?
 
-    fileprivate var shownFixes: Set<String>?
-
     fileprivate func available(on channel: FeedbackMilestone.Release.Channel) -> FeedbackMilestone.Release? {
         guard let latest = history.last, latest.stage == .available else { return nil }
         return latest.channels.first { $0.channel == channel }
@@ -242,6 +240,8 @@ private actor ReportArchive {
         var acknowledgement: Acknowledgement?
         var origin: URL?
         var items: [FollowedReport] = []
+        // A later receipt can match the same note after its first presentation.
+        var shownFixes: Set<String>?
         var revoking: Set<UUID> = []
         var always = false
         var preferenceRevision = 0
@@ -387,6 +387,8 @@ private actor ReportArchive {
         var state = try load()
         guard state.items.contains(where: { $0.id == id }) else { return state }
         state.items.removeAll { $0.id == id }
+        // Retain only decisions still supported by another local history.
+        state.shownFixes?.formIntersection(state.items.flatMap { $0.history.flatMap { $0.channels.map(\.note) } })
         state.revoking.insert(id)
         // Commit exclusion before any network operation. A crash here resumes cleanup.
         let saved = try save(state)
@@ -415,16 +417,10 @@ private actor ReportArchive {
         _ = try save(state)
     }
 
-    /// Consume once across windows and receipts, independently of system alerts.
-    /// Keep the record with the reports so Forget also erases this association.
-    func consumeFix(_ note: String, in page: ReleaseNotes.Installed) throws -> State? {
-        try Task.checkCancellation()
+    func acknowledgeFix(_ note: String, in page: ReleaseNotes.Installed) throws -> State? {
         var state = try load()
-        let matches = state.items.indices.filter { page.fix(for: state.items[$0]) == note }
-        guard !matches.isEmpty, !state.items.contains(where: { $0.shownFixes?.contains(note) == true }) else { return nil }
-        for i in matches {
-            state.items[i].shownFixes = (state.items[i].shownFixes ?? []).union([note])
-        }
+        guard state.items.contains(where: { page.fix(for: $0) == note }) else { return nil }
+        state.shownFixes = (state.shownFixes ?? []).union([note])
         return try save(state)
     }
 
@@ -513,17 +509,23 @@ public final class FeedbackReports {
         return items.first { installed.fix(for: $0) == note }
     }
 
+    private var acknowledging = Set<String>()
+
     public var nextFix: String? {
         guard canEnroll, !archiveUnavailable, let installed else { return nil }
-        let shown = Set(items.flatMap { $0.shownFixes ?? [] })
+        let shown = acknowledging.union(state.shownFixes ?? [])
         return items.lazy.compactMap { installed.fix(for: $0) }.first { !shown.contains($0) }
     }
 
-    public func takeFix(_ note: String) async -> Bool {
-        guard let installed, nextFix == note, !Task.isCancelled,
-              let snapshot = try? await archive.consumeFix(note, in: installed) else { return false }
-        apply(snapshot)
-        return true
+    /// Called synchronously as the pill appears. Reserve it across scenes before
+    /// yielding, then finish the save even if the pane goes away during the write.
+    public func acknowledgeFix(_ note: String) -> Task<Void, Never>? {
+        guard let installed, nextFix == note else { return nil }
+        acknowledging.insert(note)
+        return Task {
+            defer { acknowledging.remove(note) }
+            if let snapshot = try? await archive.acknowledgeFix(note, in: installed) { apply(snapshot) }
+        }
     }
 
     public typealias Presenter = @MainActor (FollowedReport, @MainActor () -> Bool) async -> Void
