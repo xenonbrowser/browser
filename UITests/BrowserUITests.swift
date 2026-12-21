@@ -584,7 +584,7 @@ class BrowserUITests: XCTestCase {
     }
 
     /// A web view whose navigation reached `stage` or a later one, in the order BrowserTab marks them.
-    private func page(reaching stage: String) -> XCUIElement {
+    func page(reaching stage: String) -> XCUIElement {
         let stages = ["Page.ready", "Page.asked", "Page.requested", "Page.started", "Page.allowed", "Page.committed"]
         return app.webViews.matching(NSPredicate(format: "identifier IN %@", Array(stages.drop { $0 != stage })))
             .firstMatch

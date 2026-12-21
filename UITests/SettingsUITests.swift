@@ -1489,6 +1489,23 @@ final class SettingsUITests: BrowserUITests {
         return row
     }
 
+    /// View fix opens the bundled changelog in a new tab, whose page process WebKit launches cold. On hosted iPads
+    /// the tab still showed 10% progress and no document 5.5 s after the tap in all three attempts of run
+    /// 50867698632, inside the cold-launch range `pageStartTimeout` documents. Wait for WebKit to start the load
+    /// under that ceiling, then time the commit and the page's contents under the interaction one.
+    private func openReportedFix(_ link: XCUIElement, file: StaticString = #filePath,
+                                 line: UInt = #line) -> XCUIElement? {
+        link.tap()
+        let page = app.webViews.matching(identifier: "Page.committed").firstMatch
+        for (stage, ceiling) in [(self.page(reaching: "Page.started"), pageStartTimeout), (page, uiTimeout)]
+            where !stage.appears(within: ceiling) {
+            let reached = app.webViews.firstMatch.exists ? app.webViews.firstMatch.identifier : "no web view"
+            XCTFail("View fix must open the bundled changelog in a tab. The page reached \(reached)", file: file, line: line)
+            return nil
+        }
+        return page
+    }
+
     func testInstalledFixNoticeOpensTheChangeWithoutAlerts() {
         configure(["-xenon.appearance.theme": "Dark", "-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryXL",
                    "-xenon.feedback.reportAlerts": "NO", "-xenon.feedback.backgroundPush": "NO"])
@@ -1497,9 +1514,8 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["You helped make Xenon better"].appears())
         captureHighlight("Installed fix notice")
-        app.buttons["View fix"].firstMatch.tap()
-        XCTAssertTrue(app.webViews.firstMatch.appears(), "The notice must open the bundled changelog in a tab")
-        XCTAssertTrue(app.webViews.staticTexts["You reported this"].firstMatch.appears())
+        guard let page = openReportedFix(app.buttons["View fix"].firstMatch) else { return }
+        XCTAssertTrue(page.staticTexts["You reported this"].firstMatch.appears())
         captureHighlight("Release notes from notice")
     }
 
@@ -1509,9 +1525,7 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Report with available fix")
         let link = app.buttons["View fix"].firstMatch
         guard link.exists else { return XCTFail("No View fix for the verified installed build") }
-        link.tap()
-        guard app.webViews.firstMatch.appears() else { return XCTFail("View fix must open the bundled changelog in a tab") }
-        let page = app.webViews.firstMatch
+        guard let page = openReportedFix(link) else { return }
         XCTAssertTrue(page.staticTexts["You reported this"].firstMatch.appears())
         XCTAssertEqual(page.staticTexts.matching(identifier: "You reported this").count, 1)
         XCTAssertTrue(page.staticTexts["Tabs reopen in the right order."].firstMatch.isHittable)
