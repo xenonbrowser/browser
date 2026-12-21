@@ -472,10 +472,14 @@ struct BrowserChrome: View {
     private var asideTitle: String { tab.controlsAside ? ContextualButton.putBack.title : PageMenuItem.moveAside.title }
 
     // A field can occupy the whole width above the keyboard. Leave only the edge tab
-    // until editing ends.
+    // until editing ends. Only the page's own field counts: the keyboard also rises for the address before
+    // `isEditing` follows its focus, and hiding the address then would drop that focus. An address focus request
+    // keeps the address in place so it can take the keyboard from the page.
     private var typingOnPage: Bool {
-        guard #available(iOS 26, *), !onStartPage, tab.pageError == nil, !isEditing, !customizing else { return false }
-        return BrowserLayout.hasKeyboard(safeBottom: safeBottom)
+        guard #available(iOS 26, *), !onStartPage, tab.pageError == nil, !isEditing, !tab.wantsAddressFocus,
+              !customizing, BrowserLayout.hasKeyboard(safeBottom: safeBottom) else { return false }
+        // WebKit's content view, inside the page's scroll view, holds the keyboard for a field on the page.
+        return tab.loadedWebView?.scrollView.subviews.contains(where: \.isFirstResponder) == true
     }
 
     private func showToolbars() {
