@@ -357,6 +357,9 @@ public struct BrowserLayout {
         }
     }
 
+    /// A docked keyboard takes more of the pane than the home indicator.
+    public static func hasKeyboard(safeBottom: CGFloat) -> Bool { safeBottom > 40 }
+
     /// `placement` is where the pane's controls rest, and `safeBottom` the inset under the pane, which the web
     /// view runs into. A larger inset is the keyboard, which WebKit keeps the page clear of by itself, as it
     /// does while the address is typed into (`editing`): the page then gives up nothing more, and the run the
@@ -364,7 +367,7 @@ public struct BrowserLayout {
     public static func pageBottom(pane: CGSize, placement: Controls, hasButtons: Bool, safeBottom: CGFloat,
                                   previousExpanded: CGFloat, controls: ControlsVisibility,
                                   editing: Bool, hidden: HiddenToolbars = .edgeTab) -> PageBottom {
-        let keyboard = safeBottom > 40
+        let keyboard = hasKeyboard(safeBottom: safeBottom)
         let reach = placement.bottomReach(in: pane, hasButtons: hasButtons)
         // A page's bar stands as far above the controls as one row of them stands above another.
         let expanded = keyboard ? previousExpanded : reach > 0 ? reach + 8 + safeBottom : 0

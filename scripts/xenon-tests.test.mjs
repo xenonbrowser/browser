@@ -533,9 +533,19 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
   assert.deepEqual(suites, files.filter(([file]) => file !== "BrowserUITests.swift")
     .map(([file]) => "XenonUITests/" + file.replace(/\.swift$/, "")).sort());
   assert.equal(shards.flatMap(s => s.pad).filter(id => id === "XenonTests").length, 1);
-  const pr = plan(["XenonApp/Browser/BrowserStore.swift"]);
-  const expectedPhone = ["XenonTests/BrowserSessionTests", ...pr.handset.filter(id => id.startsWith("XenonUITests/"))];
-  assert.equal(expectedPhone.length, 5);
+  // A web view change also selects profile restoration. The full regression
+  // runs that journey on iPad and has a separate, fixed iPhone selection.
+  const expectedPhone = [
+    "XenonTests/BrowserSessionTests",
+    "XenonUITests/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting",
+    "XenonUITests/XenonUITests/testTypingAnAddressSuggestsASiteToOpen",
+    "XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService",
+    "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton",
+    "XenonUITests/ViewportUITests/testLowWebFieldBottomHidden",
+    "XenonUITests/ViewportUITests/testLowWebFieldBottomShown",
+  ];
+  const pr = plan(["XenonApp/Browser/BrowserWebView.swift"]);
+  for (const id of expectedPhone.slice(1)) assert.ok(pr.handset.includes(id), id);
   assert.ok(!pr.handset.includes("XenonTests/BrowserSessionTests"));
   assert.deepEqual(shards.at(-1).handset, expectedPhone);
   assert.deepEqual(shards.flatMap(s => s.handset), expectedPhone);

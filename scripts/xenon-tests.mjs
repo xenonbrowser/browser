@@ -14,6 +14,8 @@ const hosted = "XenonTests";
 const ui = "XenonUITests";
 const all = [hosted, ui];
 const shortRail = ui + "/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
+const webFields = ["Hidden", "Shown"].map(state => ui + "/ViewportUITests/testLowWebFieldBottom" + state);
+const phoneOnly = [shortRail, ...webFields];
 const topAddress = ui + "/StartPageUITests/testTopAddressLeavesTheStartPageMarkClear";
 const resizeHighlight = ui + "/SettingsUITests/testResizingKeepsTheSecondHighlightInView";
 const phone = [
@@ -21,7 +23,7 @@ const phone = [
   ui + "/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting",
   ui + "/XenonUITests/testTypingAnAddressSuggestsASiteToOpen",
   ui + "/XenonUITests/testReturnOpensTheCompletedLocalService",
-  shortRail,
+  ...phoneOnly,
 ];
 
 // Mean first-attempt seconds per iPad UI method across GetMac runs 50055995952
@@ -319,6 +321,7 @@ export function plan(paths, methods = new Map()) {
     } else if (feature && Object.hasOwn(app ? owners : core, feature)) {
       add((app ? owners : core)[feature]);
       if (phoneOwners.has(feature)) onPhone(phoneSmoke);
+      if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout"].includes(feature)) onPhone(webFields);
     } else if (path.startsWith("UITests/")) {
       const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
       const ids = methods.get(path);
@@ -328,7 +331,7 @@ export function plan(paths, methods = new Map()) {
         continue;
       }
       for (const id of ids ?? [ui + "/" + name]) {
-        if (id !== shortRail) chosen.add(id);
+        if (!phoneOnly.includes(id)) chosen.add(id);
         onPhone(phone.filter(test => test === id || test.startsWith(id + "/")));
       }
     } else if (suite && isSession(suite)) {
