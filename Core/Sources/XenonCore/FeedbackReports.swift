@@ -3,11 +3,13 @@ import Foundation
 import Observation
 import Security
 
-/// The reference is display-only. Never keep report text, diagnostics, URLs or images here.
+/// Protected local history, never the wire payload. Older rows have only a reference.
 public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let reference: String
     public let date: Date
+    public fileprivate(set) var message: String?
+    public fileprivate(set) var observedDates: [Date?]?
     fileprivate var droppedAttachments: Int?
     public fileprivate(set) var history: [FeedbackMilestone] = []
     fileprivate var revision: UInt32 = 0
@@ -15,6 +17,27 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     fileprivate var muted: Bool?
     public var isMuted: Bool { muted == true }
     public var alertIdentifier: String { "feedback." + id.uuidString }
+
+    /// The feed supplies an ordered window without timestamps. Preserve the
+    /// device's observations across replays, corrections and a sliding window.
+    mutating func observe(_ events: [FeedbackMilestone], at now: Date) {
+        let dates = observedDates ?? Array(repeating: nil, count: history.count)
+        var next: [Date?] = Array(repeating: now, count: events.count)
+        let common = min(history.count, events.count)
+        if dates.count == history.count {
+            let overlap = (0...common).reversed().first { history.suffix($0).elementsEqual(events.prefix($0)) } ?? 0
+            if overlap > 0 {
+                next.replaceSubrange(0..<overlap, with: dates.suffix(overlap))
+            } else {
+                for i in 0..<common {
+                    guard events[i] == history[i] else { break }
+                    next[i] = dates[i]
+                }
+            }
+        }
+        history = events
+        observedDates = next
+    }
 }
 
 public enum FeedbackFollowChoice: String, Sendable, Codable {
@@ -279,7 +302,7 @@ private actor ReportArchive {
                 continue
             }
             if let events = reader.match(feed, publishers: publishers) {
-                item.history = events
+                item.observe(events, at: .now)
                 item.revision = reader.revision
                 matched[item.id] = item
             }
@@ -291,6 +314,7 @@ private actor ReportArchive {
                 if let update = matched[current.id], update.revision > current.revision {
                     // Keep the local notification choice made while the feed was in flight.
                     state.items[index].history = update.history
+                    state.items[index].observedDates = update.observedDates
                     state.items[index].revision = update.revision
                 }
             }
@@ -407,10 +431,10 @@ public final class FeedbackReports {
 
     func hasPending(_ id: UUID) async -> Bool? { try? await archive.hasPending(id) }
 
-    func confirm(_ sent: FeedbackConfirmation, id: UUID, date: Date, rememberAt revision: Int?) async -> Bool {
+    func confirm(_ sent: FeedbackConfirmation, id: UUID, date: Date, message: String? = nil, rememberAt revision: Int?) async -> Bool {
         do {
             apply(try await archive.confirm(FollowedReport(id: id, reference: sent.reference, date: date,
-                                                           droppedAttachments: sent.droppedAttachments),
+                                                           message: message, droppedAttachments: sent.droppedAttachments),
                                             rememberAt: revision))
             return true
         } catch {

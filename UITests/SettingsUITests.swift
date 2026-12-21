@@ -206,6 +206,26 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Address bar profile switcher")
     }
 
+    func testSettingHelpPointsDownWhenThereIsRoomAbove() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsSearchResult("Scroll Bounce, in Website Settings", typing: "scroll bounce")
+        let help = app.buttons["About Scroll Bounce"].firstMatch
+        revealSettingsControl(help)
+        help.waitForRest()
+        let source = help.frame
+        help.tap()
+        let body = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "spring back")).firstMatch
+        XCTAssertTrue(body.appears())
+        body.waitForRest()
+        let reader = app.scrollViews.containing(.staticText, identifier: body.label).firstMatch
+        XCTAssertTrue(reader.appears())
+        captureHighlight("Automatic help above")
+        XCTAssertLessThanOrEqual(reader.frame.maxY, source.minY, "With space above, the bubble must sit above its own info button")
+        XCTAssertLessThan(reader.frame.minX, source.midX)
+        XCTAssertGreaterThan(reader.frame.maxX, source.midX)
+    }
+
     func testPrivacyHelpLeavesTheSwitchUnchanged() throws {
         openSettings()
         openSettingsPage("Privacy & Security")
@@ -1373,10 +1393,14 @@ final class SettingsUITests: BrowserUITests {
         reports.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
         XCTAssertTrue(row.appears(), "The local receipt must match the preview’s authenticated update")
+        XCTAssertTrue(row.label.contains("A sample report"), "Show the message alongside the status before opening the report")
         captureHighlight("My Reports list")
         row.tap()
         XCTAssertTrue(app.navigationBars["Report Details"].appears(), "Opening a report must push its own page")
         XCTAssertTrue(app.staticTexts["Issue created"].appears())
+        XCTAssertTrue(app.staticTexts["A sample report"].appears())
+        XCTAssertTrue(app.navigationBars["Report Details"].buttons["Forget Report"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "First seen")).firstMatch.appears())
         captureHighlight("My Reports history")
     }
 

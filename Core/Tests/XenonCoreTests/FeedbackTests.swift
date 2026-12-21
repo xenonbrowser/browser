@@ -1244,3 +1244,52 @@ extension FeedbackTests {
         }
     }
 }
+
+extension FeedbackTests {
+    @MainActor
+    func testFollowedMessageIsLocalAndRemovedOnForget() async throws {
+        let name = UUID().uuidString
+        let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())
+        try await following([negotiate] + registration + [accepted, revoked], name: name) { _, _, launch in
+            let store = await launch()
+            let address = try XCTUnwrap(URL(string: "https://sensitive.example/checkout?item=1"))
+            store.open(mode: .pageProblem, pageContext: XenonPageContext(url: address, isPrivate: false))
+            store.edit {
+                $0.notes = "The button is hidden.\nAfter rotating the phone."
+                $0.siteSharing = .fullURL
+            }
+            store.followChoice = .once
+            await store.send()
+            let restored = await launch()
+            let reports = try XCTUnwrap(restored.reports)
+            let item = try XCTUnwrap(reports.items.first)
+            XCTAssertEqual(item.message, "The button is hidden.\nAfter rotating the phone.")
+            let file = URL.temporaryDirectory.appending(path: name).appending(path: "history.json")
+            XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("sensitive.example"))
+            let removed = await reports.forget(item)
+            XCTAssertTrue(removed)
+            await reports.refresh()
+            XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("button is hidden"))
+        }
+    }
+
+    @MainActor
+    func testTimelinePreservesObservationDatesAcrossRollingHistory() async throws {
+        try await following([negotiate] + registration + [accepted]) { _, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Timeline" }
+            store.followChoice = .once
+            await store.send()
+            var item = try XCTUnwrap(store.reports?.items.first)
+            let events = try JSONDecoder().decode([FeedbackMilestone].self, from: Data("""
+                [{"stage":"accepted","channels":[]},{"stage":"ticketCreated","channels":[]},
+                 {"stage":"inProgress","channels":[]},{"stage":"fixReady","channels":[]}]
+                """.utf8))
+            let first = item.date.addingTimeInterval(60)
+            let second = first.addingTimeInterval(60)
+            item.observe(Array(events.prefix(3)), at: first)
+            item.observe(Array(events.dropFirst()), at: second)
+            XCTAssertEqual(item.observedDates, [first, first, second])
+        }
+    }
+}

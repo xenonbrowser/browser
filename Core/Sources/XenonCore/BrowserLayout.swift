@@ -103,6 +103,43 @@ public struct BrowserLayout {
     public static let editingSlot: CGFloat = 56
     public static let popoverWidth: CGFloat = 280
 
+    /// Keep a help bubble attached to the icon. Prefer above, then below.
+    /// When stacked buttons block both, use the wider side for one-tap switching.
+    public static func infoPopover(in pane: CGSize, button: CGRect, avoiding buttons: [CGRect], height: CGFloat)
+        -> (frame: CGRect, vertical: Bool) {
+        let margin: CGFloat = 8
+        let bounds = CGRect(origin: .zero, size: pane).insetBy(dx: margin, dy: margin)
+        let width = min(400, bounds.width)
+        let x = min(max(bounds.minX, button.midX - width / 2), bounds.maxX - width)
+        let above = max(0, button.minY - bounds.minY - 2)
+        let below = max(0, bounds.maxY - button.maxY - 2)
+        let neighbors = buttons.filter { $0 != button && $0.intersects(bounds) }
+        func vertical(_ up: Bool) -> CGRect {
+            let h = min(height, up ? above : below)
+            return CGRect(x: x, y: up ? button.minY - 2 - h : button.maxY + 2, width: width, height: h)
+        }
+        let preferUp = above >= height || (below < height && above >= below)
+        for up in [preferUp, !preferUp] {
+            let panel = vertical(up)
+            if panel.height >= min(height, max(above, below)), !neighbors.contains(where: { $0.intersects(panel) }) {
+                return (panel, true)
+            }
+        }
+        let left = button.midX > bounds.midX
+        let room = left ? button.minX - bounds.minX : bounds.maxX - button.maxX
+        let sideWidth = min(popoverWidth, room - 12)
+        if sideWidth == popoverWidth {
+            let sideX = left ? button.minX - 12 - sideWidth : button.maxX + 12
+            let h = min(height, bounds.height)
+            let y = min(max(bounds.minY, button.midY - h / 2), bounds.maxY - h)
+            let side = CGRect(x: sideX, y: y, width: sideWidth, height: h)
+            if !neighbors.contains(where: { side.contains(CGPoint(x: $0.midX, y: $0.midY)) }) {
+                return (side, false)
+            }
+        }
+        return (vertical(preferUp), true)
+    }
+
     /// A short pane scrolls the contents of the pill, keeping full-sized drop targets.
     public static func toolbarEditor(pane: CGSize, placement: Controls, slots: Int) -> (pill: CGRect, tray: CGRect) {
         let side = editingSlot

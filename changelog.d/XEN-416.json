@@ -1,1 +1,12 @@
-{"entries":[{"category":"Fixed","summary":"Sending general feedback from a private tab now opens a separate temporary draft and leaves your regular draft untouched."}]}
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Sending general feedback from a private tab now opens a separate temporary draft and leaves your regular draft untouched."
+    },
+    {
+      "category": "Fixed",
+      "summary": "Settings explanations point to the info button you tapped and fit the space around it."
+    }
+  ]
+}

@@ -4,6 +4,21 @@ import XenonCore
 
 @Suite("Browser window layout")
 struct BrowserLayoutTests {
+    @Test func infoBubblesChooseAnEdgeInsideThePane() {
+        let pane = CGSize(width: 360, height: 640)
+        let button = CGRect(x: 205, y: 285, width: 44, height: 44)
+        let above = BrowserLayout.infoPopover(in: pane, button: button, avoiding: [button], height: 112)
+        #expect(above.vertical && above.frame.maxY <= button.minY)
+        let top = button.offsetBy(dx: 0, dy: -250)
+        let below = BrowserLayout.infoPopover(in: pane, button: top, avoiding: [top], height: 112)
+        #expect(below.vertical && below.frame.minY >= top.maxY)
+        let large = BrowserLayout.infoPopover(in: pane, button: top, avoiding: [top], height: 900)
+        #expect(large.frame.maxY <= pane.height && large.frame.minY >= top.maxY)
+        let crowded = BrowserLayout.infoPopover(in: CGSize(width: 720, height: 640), button: button,
+            avoiding: [button.offsetBy(dx: 0, dy: -48), button.offsetBy(dx: 0, dy: 48)], height: 112)
+        #expect(!crowded.vertical && crowded.frame.minX > button.maxX)
+    }
+
     @Test func aStartPagePreviewBuildsOnlyTheFavoritesItsCardCanShow() {
         // An iPad Pro 11-inch card in portrait: the 700-point column less its margins, and the card's height below
         // the header. Its grid shows 8 tiles of at least 68 points a row, a row every 96 points: 11 rows in view.

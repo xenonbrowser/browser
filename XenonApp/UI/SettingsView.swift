@@ -283,7 +283,7 @@ struct SettingsView: View {
                         NavigationLink("My Reports") { MyReportsView(reports: reports) }
                         settingToggle("Always Follow Reports", isOn: Binding(get: { reports.always }, set: { enabled in
                             Task { await reports.setAlways(enabled) }
-                        }), "Follow future regular reports on this device. You can skip any report. Turning this off keeps reports you already follow.")
+                        }), "Keep future messages and status on this device. Turning this off keeps reports you already follow.")
                         .disabled(!reports.loaded || !reports.canEnroll)
                         SystemAlertToggle(reports: true)
                         if reports.preferenceSaveFailed {
@@ -372,9 +372,6 @@ private struct SettingsSurface: ViewModifier {
     @Environment(\.browserTheme) private var theme
 
     @State private var activeHelp: UUID?
-    @State private var helpHeight: CGFloat?
-    @State private var headerHeight: CGFloat = 0
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.browserAnimation) private var motion
 
     func body(content: Content) -> some View {
@@ -395,7 +392,7 @@ private struct SettingsSurface: ViewModifier {
                         Color.clear.contentShape(outside, eoFill: true)
                             .onTapGesture { self.activeHelp = nil }
                             .accessibilityHidden(true)
-                        popover(help, at: proxy[help.bounds], in: proxy.size, avoiding: targets)
+                        SettingHelpPopover(help: help, button: proxy[help.bounds], size: proxy.size, targets: targets) { self.activeHelp = nil }
                             .id(activeHelp)
                             .transition(.identity)
                     }
@@ -404,63 +401,45 @@ private struct SettingsSurface: ViewModifier {
             .animation(motion, value: activeHelp)
             .onDisappear { activeHelp = nil }
     }
+}
 
-    private func popover(_ help: SettingHelp, at button: CGRect, in size: CGSize, avoiding targets: [CGRect]) -> some View {
-        let left = button.midX > size.width / 2
-        let space = left ? button.minX : size.width - button.maxX
-        let sideWidth = min(BrowserLayout.popoverWidth, max(0, space - 20))
-        let sideX = left ? button.minX - sideWidth - 12 : button.maxX + 12
-        // On a narrow pane a second info button can leave only a few lines
-        // beside the first. Prefer the open space beyond the group of buttons.
-        let panelWidth = min(BrowserLayout.popoverWidth, max(0, size.width - 16))
-        let panelX = min(max(8, button.midX - panelWidth / 2), size.width - panelWidth - 8)
-        let group = targets.filter { $0.maxX > panelX && $0.minX < panelX + panelWidth }
-        let first = group.map(\.minY).min() ?? button.minY
-        let last = group.map(\.maxY).max() ?? button.maxY
-        let belowGroup = size.height - last >= first
-        let room = belowGroup ? size.height - last : first
-        let wide = sideWidth < panelWidth && room >= 4 * button.height + 16
-        let width = wide ? panelWidth : sideWidth
-        let x = wide ? panelX : sideX
-        let column = targets.filter { $0.maxX > x && $0.minX < x + width }
-        let above = column.filter { $0.midY < button.midY }.map(\.maxY).max() ?? 0
-        let below = column.filter { $0.midY > button.midY }.map(\.minY).min() ?? size.height
-        let fits = below - above >= 2 * button.height + 16
-        let top = wide ? (belowGroup ? last + 8 : 8) : (fits ? max(8, above + 8) : 8)
-        let bottom = wide ? (belowGroup ? size.height : first) - 8 : (fits ? min(size.height, below) : size.height) - 8
-        let height = min(headerHeight + (helpHeight ?? size.height), max(0, bottom - top))
-        let y = max(top, min(button.midY - height / 2, bottom - height))
-        let title = Text(help.title).font(.headline).accessibilityAddTraits(.isHeader)
-        // Keep room for the text even when the heading wraps to several lines.
-        let scrollTitle = typeSize.isAccessibilitySize || width < BrowserLayout.popoverWidth
-        let anchor = CGPoint(x: button.midX - x, y: button.midY - y)
-        return BrowserPopover(width: width, anchor: anchor, showsPointer: !wide, header: {
-            HStack(alignment: .top, spacing: 4) {
-                if !scrollTitle { title.padding(.top, 10) }
-                Spacer(minLength: 0)
-                BrowserControl(dismissing: "Close help") { activeHelp = nil }
-            }
-            .padding(.leading, 16)
-            .padding([.top, .trailing], 6)
-            .background(theme.paper)
-            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { headerHeight = $0 }
-        }) {
-            VStack(alignment: .leading, spacing: 8) {
-                if scrollTitle { title }
-                Text(help.explanation).font(.body)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
-            .background(theme.paper)
-            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { helpHeight = $0 }
+/// One presenter for inline toggles, pickers, section headers and standalone sheets.
+private struct SettingHelpPopover: View {
+    let help: SettingHelp
+    let button: CGRect
+    let size: CGSize
+    let targets: [CGRect]
+    let close: () -> Void
+    @Environment(\.browserTheme) private var theme
+    @State private var measured: CGFloat?
+
+    var body: some View {
+        let placement = BrowserLayout.infoPopover(in: size, button: button, avoiding: targets, height: measured ?? 50)
+        let frame = placement.frame
+        let anchor = CGPoint(x: button.midX - frame.minX, y: button.midY - frame.minY)
+        BrowserPopover(width: frame.width, anchor: anchor, vertical: placement.vertical) {
+            Text(help.explanation)
+                .font(.callout)
+                .lineLimit(nil)
+                .multilineTextAlignment(.leading)
+                .foregroundStyle(theme.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 16)
+                .padding(.trailing, 48)
+                .padding(.vertical, 10)
+                .frame(minHeight: 50)
+                .background(theme.paper)
+                .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { measured = $0 }
         }
-        .lineLimit(nil)
-        .multilineTextAlignment(.leading)
-        .foregroundStyle(theme.ink)
-        .frame(height: height)
-        .position(x: x + width / 2, y: y + height / 2)
-        .accessibilityAction(.escape) { activeHelp = nil }
+        .frame(height: frame.height)
+        .overlay(alignment: .topTrailing) {
+            BrowserControl(dismissing: "Close help", action: close)
+                .foregroundStyle(theme.ink)
+                .padding(.trailing, 4)
+                .padding(.top, 3)
+        }
+        .position(x: frame.midX, y: frame.midY)
+        .accessibilityAction(.escape) { close() }
     }
 }
 
@@ -469,7 +448,6 @@ private extension EnvironmentValues {
 }
 
 private struct SettingHelp: PreferenceKey {
-    let title: String
     let explanation: String
     let bounds: Anchor<CGRect>
 
@@ -564,7 +542,7 @@ struct SettingHelpLabel: View {
         .foregroundStyle(theme.tint)
         .onDisappear { if activeHelp.wrappedValue == id { activeHelp.wrappedValue = nil } }
         .anchorPreference(key: SettingHelp.self, value: .bounds) { bounds in
-            [id: SettingHelp(title: title, explanation: explanation, bounds: bounds)]
+            [id: SettingHelp(explanation: explanation, bounds: bounds)]
         }
     }
 }

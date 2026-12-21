@@ -111,6 +111,7 @@ const replayHighlights = journey("Settings", "testAboutReplaysThisReleasesHighli
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
 const screenshotHighlight = journey("Settings", "testScreenshotHighlightShowsThePageMenuRoute");
 const notificationsHighlight = journey("Settings", "testNotificationsHighlightEditsTheSettingsDuration");
+const aboveHelp = journey("Settings", "testSettingHelpPointsDownWhenThereIsRoomAbove");
 const privacyHelp = journey("Settings", "testPrivacyHelpLeavesTheSwitchUnchanged");
 const closeHelp = journey("Settings", "testCloseHelpStaysVisibleWhenReadingLargeText");
 const blockedPopUps = journey("Address", "testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal");
@@ -182,7 +183,7 @@ const owners = {
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [manageProfiles, ...quickProfiles, ...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
-    privacyHelp, closeHelp,
+    aboveHelp, privacyHelp, closeHelp,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
@@ -357,7 +358,7 @@ export function plan(paths, methods = new Map()) {
     }
   }
   onPhone([...reportJourneys, returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
-    privacyHelp, closeHelp, blockedPopUps, pageAttachment, crashReview, siteZoom].filter(id => chosen.has(id)));
+    aboveHelp, privacyHelp, closeHelp, blockedPopUps, pageAttachment, crashReview, siteZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

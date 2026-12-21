@@ -319,6 +319,13 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         }
     }
 
+    /// Keep the user's words or chosen problems. Generated titles and bodies
+    /// may contain the shared site, so neither belongs in My Reports.
+    fileprivate var followedMessage: String {
+        if !trimmedNotes.isEmpty { return trimmedNotes }
+        return problems.map(\.label).joined(separator: ", ")
+    }
+
     public var reportBody: String { reportBody(privateURL: nil) }
 
     fileprivate func reportBody(privateURL: URL?) -> String {
@@ -1066,7 +1073,8 @@ public final class XenonFeedbackStore {
             outcome = result
             if case .confirmed(let sent) = outcome, sent.follow == .accepted {
                 confirmedRequest = id
-                receiptUnavailable = !(await reports.confirm(sent, id: id, date: nowProvider(), rememberAt: revision))
+                receiptUnavailable = !(await reports.confirm(sent, id: id, date: nowProvider(),
+                                                              message: draft.followedMessage, rememberAt: revision))
                 if receiptUnavailable {
                     confirmation = sent
                     error = "Sent. Retry to finish saving the receipt on this device."

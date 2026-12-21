@@ -35,6 +35,8 @@ prompts and purchase dialogs under system control.
 - Use `settingToggle` or `settingHelp` in [SettingsView.swift](UI/SettingsView.swift). Place ⓘ immediately
   after the name, **before** the switch or picker. Keep switches aligned at the trailing edge as names wrap.
   Opening or closing help must leave the value unchanged.
+- Let the shared help presenter anchor the pointer to the ⓘ. Prefer above, then below, and use the
+  side only for crowded controls with room for a full-width popover. Never position help per page.
 - Put the explanation in the popover. Do not add explanatory subtitles to rows or paragraphs below sections.
   When one explanation covers a group, use one `SettingHelpLabel` in its header, as in Open Links in Apps.
   Keep current values, errors, warnings and required disclosures visible.

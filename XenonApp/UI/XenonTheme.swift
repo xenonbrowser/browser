@@ -1625,23 +1625,24 @@ private struct BrowserGlass<Outline: Shape>: View {
 struct BrowserPopover<Header: View, Content: View>: View {
     private let width: CGFloat
     private let anchor: CGPoint?
-    private let showsPointer: Bool
+    private let vertical: Bool
     private let header: Header
     private let content: Content
 
-    init(width: CGFloat = BrowserLayout.popoverWidth, anchor: CGPoint? = nil, showsPointer: Bool = true,
+    init(width: CGFloat = BrowserLayout.popoverWidth, anchor: CGPoint? = nil, vertical: Bool = false,
          @ViewBuilder header: () -> Header = { EmptyView() },
          @ViewBuilder content: () -> Content) {
         self.width = width
         self.anchor = anchor
-        self.showsPointer = showsPointer
+        self.vertical = vertical
         self.header = header()
         self.content = content()
     }
 
     var body: some View {
         if let anchor {
-            let right = anchor.x > width / 2
+            let trailing = vertical ? anchor.y > 0 : anchor.x > width / 2
+            let offset = (trailing ? 1 : -1) * PopoverOutline.tip / 2
             VStack(spacing: 0) {
                 header
                 ScrollView { content }
@@ -1650,16 +1651,17 @@ struct BrowserPopover<Header: View, Content: View>: View {
             .frame(width: width)
             .clipShape(.rect(cornerRadius: PopoverOutline.radius))
             .background {
-                if showsPointer {
+                GeometryReader { proxy in
                     Color.clear
-                        .frame(width: width + PopoverOutline.tip)
-                        .floatingBrowserControl(in: PopoverOutline(right: right, y: anchor.y), collectsSnow: false)
-                        .offset(x: (right ? 1 : -1) * PopoverOutline.tip / 2)
-                } else {
-                    Color.clear.floatingBrowserControl(in: .rect(cornerRadius: PopoverOutline.radius), collectsSnow: false)
+                        .frame(width: width + (vertical ? 0 : PopoverOutline.tip),
+                               height: proxy.size.height + (vertical ? PopoverOutline.tip : 0))
+                        .floatingBrowserControl(in: PopoverOutline(right: trailing, vertical: vertical,
+                                                                  y: vertical ? anchor.x : anchor.y), collectsSnow: false)
+                        .shadow(color: .black.opacity(0.15), radius: 13, y: 5)
+                        .offset(x: vertical ? 0 : offset - PopoverOutline.tip / 2,
+                                y: vertical ? offset - PopoverOutline.tip / 2 : 0)
                 }
             }
-            .shadow(color: .black.opacity(0.15), radius: 13, y: 5)
             .geometryGroup()
         } else {
             VStack(spacing: 0) {
@@ -1680,6 +1682,7 @@ private struct PopoverOutline: Shape {
     static let radius: CGFloat = 26
     static let tip: CGFloat = 10
     let right: Bool
+    let vertical: Bool
     var y: CGFloat
 
     var animatableData: CGFloat {
@@ -1688,7 +1691,9 @@ private struct PopoverOutline: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        let w = rect.width - Self.tip, h = rect.height
+        // Draw one outline, swapping the axes for an up/down pointer.
+        let length = vertical ? rect.height : rect.width
+        let w = length - Self.tip, h = vertical ? rect.width : rect.height
         let r = min(Self.radius, w / 2, h / 2)
         let mid = min(max(r + 14, y), h - r - 14)
         var path = Path()
@@ -1707,7 +1712,8 @@ private struct PopoverOutline: Shape {
         path.addLine(to: CGPoint(x: 0, y: r))
         path.addQuadCurve(to: CGPoint(x: r, y: 0), control: .zero)
         path.closeSubpath()
-        return right ? path : path.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rect.width, ty: 0))
+        if !right { path = path.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: length, ty: 0)) }
+        return vertical ? path.applying(CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0)) : path
     }
 }
 

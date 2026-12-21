@@ -269,7 +269,7 @@ struct FeedbackComposerView: View {
                     settingToggle("Follow Report", isOn: Binding(
                         get: { proposal != .never },
                         set: { proposal = $0 ? .once : .never }
-                    ), "Check progress in Settings → Feedback → My Reports on this device. No account or notifications needed.")
+                    ), "This device keeps your message and status in My Reports. No account or notifications needed.")
                     if proposal != .never {
                         settingToggle("Always Follow", isOn: Binding(
                             get: { proposal == .always },
@@ -823,6 +823,12 @@ struct MyReportsView: View {
         .task { if reportID == nil { await reports.refresh() } }
         .refreshable { await reports.refresh() }
         .toolbar {
+            if let current {
+                ToolbarItem(placement: .topBarTrailing) {
+                    BrowserControl(confirming: "Forget Report") { forgetting = current }
+                        .foregroundStyle(.red)
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 BrowserControl(title: "Refresh Reports", symbol: "arrow.clockwise", feedback: .silent) {
                     Task { await reports.refresh() }
@@ -839,7 +845,7 @@ struct MyReportsView: View {
                 }
             }
         } message: { _ in
-            Text("This removes the history and stops updates on this device. It won’t delete the submitted report.")
+            Text("This removes your saved message and history and stops updates on this device. It won’t delete the submitted report.")
         }
     }
 
@@ -895,7 +901,8 @@ struct MyReportsView: View {
     private func identity(_ item: FollowedReport) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Report \(item.reference)").font(.headline).monospacedDigit()
+                Text(verbatim: item.message ?? "Report \(item.reference)")
+                    .font(.headline).lineLimit(2)
                 if item.isMuted {
                     Image(systemName: "bell.slash.fill").font(.caption)
                         .foregroundStyle(.secondary).accessibilityLabel("Muted")
@@ -913,8 +920,14 @@ struct MyReportsView: View {
     }
 
     @ViewBuilder private func details(_ item: FollowedReport) -> some View {
-        Section {
-            identity(item)
+        Section("Your Report") {
+            VStack(alignment: .leading, spacing: 8) {
+                if let message = item.message {
+                    Text(verbatim: message).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Reference \(item.reference)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
             settingToggle("Mute Notifications", isOn: Binding(
                 get: { item.isMuted },
                 set: { setMuted($0, for: item) }
@@ -922,22 +935,51 @@ struct MyReportsView: View {
             .disabled(savingMute != nil)
         }
         Section("Status History") {
-            if item.history.isEmpty { Text("Received") }
-            ForEach(item.history.indices, id: \.self) { index in
-                let milestone = item.history[index]
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(milestone.descriptionForReport)
-                    ForEach(milestone.channels, id: \.channel) { release in
-                        Text("\(release.channel == .testflight ? "TestFlight" : "App Store") \(release.version) (\(release.build))")
-                            .font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 0) {
+                milestone("Received", date: item.date, received: true, latest: item.history.isEmpty || (item.history.count == 1 && item.history.first?.stage == .accepted))
+                ForEach(item.history.indices, id: \.self) { index in
+                    let event = item.history[index]
+                    if index != 0 || event.stage != .accepted {
+                        let times = item.observedDates
+                        milestone(event.descriptionForReport, date: times?.indices.contains(index) == true ? times?[index] : nil,
+                                  event: event, latest: index == item.history.count - 1)
                     }
                 }
             }
+            .padding(.vertical, 6)
         }
-        Section {
-            BrowserControl(confirming: "Forget Report") { forgetting = item }
-                .foregroundStyle(.red)
+    }
+
+    private func milestone(_ title: String, date: Date?, received: Bool = false,
+                           event: FeedbackMilestone? = nil, latest: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).fontWeight(latest ? .semibold : .regular)
+            if let date {
+                let time = date.formatted(date: .abbreviated, time: .shortened)
+                Text(received ? time : "First seen · \(time)")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            ForEach(event?.channels ?? [], id: \.channel) { release in
+                Text("\(release.channel == .testflight ? "TestFlight" : "App Store") \(release.version) (\(release.build))")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
         }
+        .padding(.leading, 34)
+        .padding(.bottom, latest ? 0 : 20)
+        .background(alignment: .leading) {
+            if !latest {
+                Rectangle().fill(theme.tint.opacity(0.3)).frame(width: 2)
+                    .offset(x: 10, y: 11)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            Image(systemName: latest ? "largecircle.fill.circle" : "checkmark.circle.fill")
+                .font(.body).foregroundStyle(theme.tint)
+                .frame(width: 22, height: 22)
+                .background(theme.panel, in: Circle())
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func setMuted(_ muted: Bool, for item: FollowedReport) {
