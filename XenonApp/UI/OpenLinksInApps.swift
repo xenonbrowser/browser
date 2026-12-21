@@ -53,6 +53,30 @@ struct PagePromptLayout: Layout {
     }
 }
 
+/// Both the window's incoming-link alert and the page's decision card
+/// must authenticate the same destination before handing off the address.
+struct ProfilePromptActions: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @EnvironmentObject private var scene: BrowserScene
+    let prompt: BrowserStore.ProfilePrompt
+
+    var body: some View {
+        Button("Open in " + prompt.target.name) {
+            browser.profilePrompt = nil
+            Task {
+                guard scene.browser === browser, let profiles = browser.profiles,
+                      !browser.isBackgrounded, !profiles.isLocked(browser.profileScene),
+                      profiles.resolve(prompt.target.routingID) == prompt.target else { return }
+                await scene.select(prompt.target.id, opening: prompt.url, suggested: !prompt.explicit)
+            }
+        }
+        Button("Open in This Profile") {
+            browser.profilePrompt = nil
+            browser.openHere(prompt)
+        }
+    }
+}
+
 /// A question belonging to the current page, at the opposite edge from the address.
 struct PagePromptCard: View {
     @ObservedObject var tab: BrowserTab
@@ -61,7 +85,18 @@ struct PagePromptCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if let prompt = tab.linkPrompt {
+        if let prompt = browser.profilePrompt, prompt.sourceID == tab.id {
+            card(close: { browser.profilePrompt = nil }) {
+                ProfileIcon(item: prompt.target, size: 40).accessibilityHidden(true)
+            } message: {
+                Text("Switch Profile?").font(.headline)
+                Text(BrowserProfiles.host(prompt.url) ?? "New Tab")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } answers: {
+                ProfilePromptActions(prompt: prompt)
+            }
+        } else if let prompt = tab.linkPrompt {
             let app = prompt.apps.first { $0.name == chosen } ?? prompt.apps.first
             let failed = prompt.failed
             card(close: { tab.linkPrompt = nil }) {
@@ -118,9 +153,9 @@ struct PagePromptCard: View {
                 BrowserControl(dismissing: "Close", action: close)
                     .padding(-10)
             }
-            if tab.linkPrompt?.failed != true {
+            if browser.profilePrompt?.sourceID == tab.id || tab.linkPrompt?.failed != true {
                 // Keep the answers legible at accessibility sizes.
-                let large = typeSize.isAccessibilitySize
+                let large = typeSize.isAccessibilitySize || browser.profilePrompt?.sourceID == tab.id
                 let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
                 layout { answers() }
                     .buttonStyle(.bordered)

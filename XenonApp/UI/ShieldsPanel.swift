@@ -69,6 +69,7 @@ struct PageZoomPicker: View {
 
 /// What one site is shown with: its content blockers, dark page, zoom and layout.
 struct SiteSettingsPanel: View {
+    @EnvironmentObject private var profiles: BrowserProfiles
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserWindow) private var window
@@ -111,6 +112,9 @@ struct SiteSettingsPanel: View {
         NavigationStack {
             Form {
                 Section {
+                    if profiles.hasAlternatives, !tab.isPrivate, let host = BrowserProfiles.host(tab.url) {
+                        WebsiteProfilePicker(host: host)
+                    }
                     Toggle(isOn: Binding(get: { browser.shieldsAreEnabled(for: tab.url) },
                                          set: { _ in browser.toggleShields(for: tab, feedback: .silent) })) {
                         Label("Content Blockers", systemImage: "shield.lefthalf.filled")
@@ -167,7 +171,7 @@ struct SiteSettingsPanel: View {
                     }
                     .disabled(!browser.siteHasOwnSettings(tab.url, in: tab))
                 } header: {
-                    SettingHelpLabel(title: tab.displayHost ?? "This Website",
+                    SettingHelpLabel(title: BrowserProfiles.host(tab.url) ?? tab.displayHost ?? "This Website",
                                      explanation: "Default follows Website Settings. Request Desktop Website asks for a computer layout, which may make text smaller."
                                         + (tab.isPrivate ? " Automatic Reader and pop-up banners change only for this private tab." : ""))
                 } footer: {

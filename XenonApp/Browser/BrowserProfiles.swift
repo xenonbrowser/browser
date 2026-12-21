@@ -1,3 +1,4 @@
+import AppIntents
 import Combine
 import Foundation
 import XenonCore
@@ -13,6 +14,7 @@ final class BrowserProfiles: ObservableObject {
         var symbol = "person.crop.circle"
         var picture: Data?
         var locked = false
+        var routingID: String { id?.uuidString ?? "original" }
     }
 
     private struct Catalog: Codable {
@@ -21,7 +23,81 @@ final class BrowserProfiles: ObservableObject {
         var identities: [Identity]?
         var showsIcon: Bool?
         var assignments: [String: UUID] = [:]
+        var beforeFocus: [String: String]?
         var removing: Set<UUID> = []
+    }
+
+    struct WebsiteRule: Codable, Equatable {
+        var profile: String
+        var subdomains: Bool
+    }
+
+    private static let websiteKey = "browser.websiteProfiles.v1"
+    private static let focusKey = "browser.focusProfile.v1"
+    @Published private(set) var websites: [String: WebsiteRule] {
+        didSet {
+            if let data = try? JSONEncoder().encode(websites) {
+                original.defaults.set(data, forKey: Self.websiteKey)
+            }
+        }
+    }
+    @Published private var focusID: String?
+    private var focusRevision = 0
+    var focus: Identity? { focusID.flatMap(resolve) }
+
+    func resolve(_ key: String) -> Identity? {
+        if key == "original" { return identity(nil) }
+        guard let id = UUID(uuidString: key), catalog.ids.contains(id) else { return nil }
+        return identity(id)
+    }
+
+    func setFocus(_ key: String?) {
+        focusRevision += 1
+        let valid = key.flatMap(resolve)?.routingID
+        guard focusID != valid else { return }
+        focusID = valid
+        original.defaults.set(valid, forKey: Self.focusKey)
+    }
+
+    func refreshFocus() async {
+        let revision = focusRevision
+        let filter = try? await BrowsingFocusFilter.current
+        guard revision == focusRevision else { return }
+        setFocus(filter?.profile?.id)
+    }
+
+    static func host(_ url: URL?) -> String? {
+        guard let url, BrowserEntry.web(url), var host = url.host?.lowercased() else { return nil }
+        if host.hasSuffix(".") { host.removeLast() }
+        return host.isEmpty ? nil : host
+    }
+
+    func setWebsite(_ host: String, profile: String?, subdomains: Bool = false) {
+        guard let profile else { websites[host] = nil; return }
+        guard resolve(profile) != nil else { return }
+        websites[host] = WebsiteRule(profile: profile, subdomains: subdomains)
+    }
+
+    // Walk label boundaries from most specific to least. Unlike content settings,
+    // "www" and the bare domain remain distinct unless the user opts in.
+    func matchingWebsite(_ host: String, excludingExact: Bool = false) -> String? {
+        var suffix = host[...]
+        while !suffix.isEmpty {
+            let key = String(suffix)
+            if let rule = websites[key], (key == host ? !excludingExact : rule.subdomains), resolve(rule.profile) != nil {
+                return key
+            }
+            guard let dot = suffix.firstIndex(of: ".") else { break }
+            suffix = suffix[suffix.index(after: dot)...]
+        }
+        return nil
+    }
+
+    func preferred(for host: String?, in scene: String, excludingExact: Bool = false) -> Identity {
+        if let host, let key = matchingWebsite(host, excludingExact: excludingExact),
+           let rule = websites[key], let target = resolve(rule.profile) { return target }
+        let key = slot(scene)
+        return focus ?? catalog.beforeFocus?[key].flatMap(resolve) ?? identity(catalog.assignments[key])
     }
 
     private static let key = "browser.profiles.v1"
@@ -43,6 +119,10 @@ final class BrowserProfiles: ObservableObject {
     init(original: BrowserStore.Profile, support: URL = .applicationSupportDirectory) {
         self.original = original
         self.support = support
+        websites = original.defaults.data(forKey: Self.websiteKey).flatMap {
+            try? JSONDecoder().decode([String: WebsiteRule].self, from: $0)
+        } ?? [:]
+        focusID = original.defaults.string(forKey: Self.focusKey)
         catalog = original.defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }
             ?? Catalog()
         original.hidesSystemActivity = identity(nil).locked
@@ -122,15 +202,15 @@ final class BrowserProfiles: ObservableObject {
         return true
     }
 
-    /// A saved item or share receipt has exactly one owner. A shortcut or
-    /// ordinary web link stays with the window the system addressed.
+    /// A saved item or share receipt has exactly one owner. Never retarget its identifier.
     func destination(for url: URL, in scene: String) -> Identity? {
         let current = identity(catalog.assignments[slot(scene)])
-        if BrowserEntry.web(url) { return current }
+        if BrowserEntry.web(url) { return preferred(for: Self.host(url), in: scene) }
         guard url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
               url.port == nil, url.query == nil, url.fragment == nil else { return nil }
         switch url.host {
-        case "search", "private", "new": return url.path.isEmpty ? current : nil
+        case "private": return url.path.isEmpty ? current : nil
+        case "search", "new": return url.path.isEmpty ? preferred(for: nil, in: scene) : nil
         case "favorites", "reading-list", "bookmarks": return url.path.isEmpty ? identity(nil) : nil
         case "favorite", "bookmark", "reading", "open":
             return UUID(uuidString: url.lastPathComponent) == nil ? nil : identity(nil)
@@ -162,13 +242,25 @@ final class BrowserProfiles: ObservableObject {
         return accepted
     }
 
-    func select(_ id: UUID?, in scene: String) async -> BrowserStore? {
+    func select(_ id: UUID?, in scene: String, suggested: Bool = false) async -> BrowserStore? {
         let key = slot(scene)
         requests[key] = nil
+        let previous = identity(catalog.assignments[key])
+        let temporary = suggested && focus != nil
         if identity(id).locked && (catalog.assignments[key] != id || isLocked(scene)) {
             guard await confirm(scene, "Open this profile") else { return nil }
         }
         guard let store = assign(id, to: scene) else { return nil }
+        // A temporary Focus switch must not replace this window's usual default.
+        if temporary {
+            if catalog.beforeFocus?[key] == nil {
+                var saved = catalog.beforeFocus ?? [:]
+                saved[key] = previous.routingID
+                catalog.beforeFocus = saved
+            }
+        } else if previous.id != id, catalog.beforeFocus?[key] != nil {
+            catalog.beforeFocus?[key] = nil
+        }
         if identity(id).locked { unlocked.insert(key) }
         // A switch can happen entirely within an already active scene. Start
         // the same shields as launch before handing the tab its first address.
@@ -236,7 +328,10 @@ final class BrowserProfiles: ObservableObject {
             if let singleScene { background(singleScene) }
             singleScene = scene
         }
-        return owner(catalog.assignments[slot(scene)]).connect(scene)
+        let window = owner(catalog.assignments[slot(scene)]).connect(scene)
+        window.profiles = self
+        window.profileScene = scene
+        return window
     }
 
     /// Keep the live document attached to its original owner. A suspended
@@ -264,7 +359,10 @@ final class BrowserProfiles: ObservableObject {
         parked[slot(scene)] = nil
         // The same UIKit session can have a saved workspace in several profiles.
         for profile in [original] + catalog.ids.map({ owner($0) }) { profile.discard(sceneID: scene) }
-        if original.supportsMultipleScenes { catalog.assignments.removeValue(forKey: scene) }
+        if original.supportsMultipleScenes {
+            catalog.assignments.removeValue(forKey: scene)
+            catalog.beforeFocus?[scene] = nil
+        }
     }
 
     func downloads(for identifier: String) -> DownloadStore? {
@@ -290,6 +388,9 @@ final class BrowserProfiles: ObservableObject {
         for key in Array(parked.keys) { parked[key]?[id] = nil }
         next.identities?.removeAll { $0.id == id }
         next.ids.remove(id)
+        next.beforeFocus = next.beforeFocus?.filter { $0.value != id.uuidString }
+        websites = websites.filter { $0.value.profile != id.uuidString }
+        if focusID == id.uuidString { setFocus(nil) }
         next.assignments = next.assignments.filter { $0.value != id }
         next.removing.insert(id)
         catalog = next
@@ -315,6 +416,43 @@ final class BrowserProfiles: ObservableObject {
             try await WKWebsiteDataStore.remove(forIdentifier: id)
             if deleted && cleared { catalog.removing.remove(id) }
         } catch { return }
+    }
+}
+
+/// Focus stores only a stable identifier and a display name. Never donate pictures,
+/// tabs, website assignments or a profile's authentication grant.
+struct FocusProfile: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Browser Profile"
+    static let defaultQuery = Query()
+    let id: String
+    let name: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+
+    struct Query: EntityQuery {
+        func entities(for identifiers: [String]) async throws -> [FocusProfile] {
+            try await suggestedEntities().filter { identifiers.contains($0.id) }
+        }
+
+        @MainActor func suggestedEntities() async throws -> [FocusProfile] {
+            BrowserApplication.profiles.choices.map { FocusProfile(id: $0.routingID, name: $0.name) }
+        }
+    }
+}
+
+struct BrowsingFocusFilter: SetFocusFilterIntent {
+    static let title: LocalizedStringResource = "Set Browsing Profile"
+    static let description = IntentDescription("Choose a profile for new browsing while this Focus is on.")
+
+    @Parameter(title: "Profile") var profile: FocusProfile?
+
+    var displayRepresentation: DisplayRepresentation {
+        if let profile { return DisplayRepresentation(title: "Browse with \(profile.name)") }
+        return DisplayRepresentation(title: "Use Window Profile")
+    }
+
+    @MainActor func perform() async throws -> some IntentResult {
+        BrowserApplication.profiles.setFocus(profile?.id)
+        return .result()
     }
 }
 

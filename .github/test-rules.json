@@ -15,6 +15,12 @@
       "patterns": ["\\bexpected(?:Phone|Handset)\\s*=.*\\bpr\\.handset\\b"],
       "message": "test-audit matrix. Check the full phone regression against its own selector list. A PR can select extra feature journeys."
     },
+    "ready-profile-prompt": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = app\\.buttons\\[\"Open in This Profile\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\(", "app\\.buttons\\[\"Open in This Profile\"\\](?:\\.firstMatch)?\\.tap\\("],
+      "message": "test-audit ready: let the page prompt answer settle with waitForRest before tapping it. It can appear in accessibility while sliding into place."
+    },
     "ready-sheet-grabber": {
       "paths": ["UITests"],
       "multiline": true,

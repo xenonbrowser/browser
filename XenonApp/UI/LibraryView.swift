@@ -106,7 +106,7 @@ private struct PageActions: ViewModifier {
             } else {
                 linkActions(url)
             }
-            if BrowserApplication.profiles.hasAlternatives, BrowserEntry.web(url) {
+            if tab?.isPrivate != true, BrowserApplication.profiles.hasAlternatives, BrowserEntry.web(url) {
                 ProfileMenu(link: url)
             }
             Divider()
