@@ -27,7 +27,7 @@ struct BrowserRootView: View {
     var settings = SettingsView.Presentation()
     private var refreshReports: Bool {
         feedbackStore.reports != nil && scenePhase == .active && browser.startPageReady &&
-            browser.selectedTab?.isPrivate != true && browser.splitTab?.isPrivate != true
+            browser.canShowReports
     }
     private var showsSettings: Bool { settings.isPresented }
     @State private var opensFeedbackAfterShields = false

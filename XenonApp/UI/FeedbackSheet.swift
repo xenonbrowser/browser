@@ -1089,8 +1089,7 @@ struct MyReportsView: View {
     var showFix = false
 
     private var marker: String? {
-        guard showFix, let reportID, browser.selectedTab?.isPrivate == false,
-              browser.splitTab?.isPrivate != true else { return nil }
+        guard showFix, let reportID, browser.canShowReports else { return nil }
         return reports.fix(for: reportID)
     }
 
@@ -1101,7 +1100,7 @@ struct MyReportsView: View {
 
     var body: some View {
         Form {
-            if phase == .active, browser.selectedTab?.isPrivate == false, browser.splitTab?.isPrivate != true {
+            if phase == .active, browser.canShowReports {
                 if reports.unavailable {
                     Label("Can’t refresh reports. Showing the last saved status.", systemImage: "exclamationmark.triangle")
                 }

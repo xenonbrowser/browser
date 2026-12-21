@@ -1558,6 +1558,17 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["A sample report"].exists)
     }
 
+    func testMyReportsWithNoOpenTabs() {
+        previewFeedback()
+        openSettingsFromEmptyOverview()
+        openSettingsPage("Feedback")
+        let reports = app.buttons["My Reports"].firstMatch
+        XCTAssertTrue(reports.appears())
+        reports.tap()
+        XCTAssertTrue(app.navigationBars["My Reports"].appears())
+        XCTAssertTrue(app.staticTexts["No Followed Reports"].exists, "The regular empty group must show report content")
+    }
+
     func testReportNotificationChoicesStayIndependent() {
         previewFeedback()
         openSettings()

@@ -5,6 +5,13 @@ import Foundation
 import UserNotifications
 import XenonCore
 
+extension BrowserStore {
+    /// Settings also opens from an empty regular group, with no selected tab.
+    var canShowReports: Bool {
+        selectedTab?.isPrivate != true && splitTab?.isPrivate != true
+    }
+}
+
 @MainActor
 struct FeedbackConfiguration {
     static let shared = FeedbackConfiguration()
