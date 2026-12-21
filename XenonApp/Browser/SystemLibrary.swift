@@ -5,18 +5,32 @@ import XenonCore
 
 /// Serialize the app group's one-shot handoffs and the projection of the saved library.
 actor SystemLibrary {
+    /// What the widget and Spotlight may show. `nil` withdraws every exported copy.
+    struct Library: Sendable {
+        var bookmarks: [Bookmark]
+        var reading: [Bookmark]
+        var favorites: [QuickLink]
+    }
+
     private let incoming: @Sendable () throws -> URL
     private let reload: @Sendable () -> Void
+    private let writeWidget: @Sendable (Data, URL) throws -> Void
     private let searchIndex: @Sendable () -> CSSearchableIndex?
 
     init(incoming: @escaping @Sendable () throws -> URL = { try BrowserEntry.directory() },
          reload: @escaping @Sendable () -> Void = { WidgetCenter.shared.reloadTimelines(ofKind: "Xenon.Search") },
+         writeWidget: @escaping @Sendable (Data, URL) throws -> Void = SystemLibrary.write,
          searchIndex: @escaping @Sendable () -> CSSearchableIndex? = {
              CSSearchableIndex.isIndexingAvailable() ? .default() : nil
          }) {
         self.incoming = incoming
         self.reload = reload
+        self.writeWidget = writeWidget
         self.searchIndex = searchIndex
+    }
+
+    nonisolated static func write(_ data: Data, to file: URL) throws {
+        try data.write(to: file, options: [.atomic, .completeFileProtection])
     }
 
     func redeem(_ id: UUID) -> URL? {
@@ -40,8 +54,13 @@ actor SystemLibrary {
         }
     }
 
+    /// The widget marks pages read against the file it last saw. Changes made while the
+    /// library was withdrawn, or before it was shown again, target a copy that should not exist.
     func readingChanges() -> [(URL, BrowserEntry.ReadingChange)] {
-        (try? BrowserEntry.ReadingChange.pending(in: incoming())) ?? []
+        let changes = (try? BrowserEntry.ReadingChange.pending(in: incoming())) ?? []
+        guard shown == false else { return changes }
+        remove(changes.map(\.0))
+        return []
     }
 
     func remove(_ files: [URL]) {
@@ -49,7 +68,8 @@ actor SystemLibrary {
     }
 
     nonisolated static func publishWidget(in directory: URL, bookmarks: [Bookmark], reading: [Bookmark],
-                                         favorites: [QuickLink]) throws -> Bool {
+                                         favorites: [QuickLink],
+                                         write: (Data, URL) throws -> Void = SystemLibrary.write) throws -> Bool {
         // Bound WidgetKit's timeline input independently of the size of imported bookmark files.
         let pages: [String: [BrowserEntry.Page]] = [
             BrowserEntry.Collection.favorite.rawValue: favorites.prefix(24).map {
@@ -67,49 +87,76 @@ actor SystemLibrary {
         encoder.outputFormatting = .sortedKeys
         let data = try encoder.encode(pages)
         guard (try? Data(contentsOf: file)) != data else { return false }
-        try data.write(to: file, options: [.atomic, .completeFileProtection])
+        try write(data, file)
         return true
     }
 
     private var publishing = false
-    private var pending: ([Bookmark], [Bookmark], [QuickLink])?
+    private var pending: (generation: Int, library: Library?)?
+    private var latest = 0
+    // Whether the last finished projection showed the library. `nil` until the first one.
+    private var shown: Bool?
 
-    func publish(bookmarks: [Bookmark], reading: [Bookmark], favorites: [QuickLink]) async {
-        pending = (bookmarks, reading, favorites)
-        guard !publishing else { return }
+    /// Project the newest request. A request older than one already received is dropped,
+    /// so a late publish can never restore withdrawn copies. The caller that drains the
+    /// queue receives whether the newest request reached both the widget and Spotlight.
+    func publish(_ library: Library?, generation: Int) async -> (generation: Int, confirmed: Bool)? {
+        guard generation > latest else { return nil }
+        latest = generation
+        pending = (generation, library)
+        guard !publishing else { return nil }
         publishing = true
         defer { publishing = false }
-        while let (bookmarks, reading, favorites) = pending {
+        var outcome: (generation: Int, confirmed: Bool)?
+        while let (generation, library) = pending {
             pending = nil
-            if let directory = try? incoming() {
-                do {
-                    if try Self.publishWidget(in: directory, bookmarks: bookmarks, reading: reading, favorites: favorites) {
-                        reload()
-                    }
-                } catch {
-                    // Protected data can be unavailable until the next unlock.
-                }
-            }
-            guard let index = searchIndex() else { continue }
-            let domain = "SavedPages"
-            var items: [CSSearchableItem] = []
-            for (kind, pages) in [("bookmark", bookmarks), ("reading", reading)] {
-                for page in pages where BrowserEntry.web(page.url) {
-                    let attributes = CSSearchableItemAttributeSet(contentType: .url)
-                    attributes.title = page.title
-                    attributes.contentDescription = page.url.host
-                    let item = CSSearchableItem(uniqueIdentifier: "\(kind)/\(page.id)", domainIdentifier: domain,
-                                                attributeSet: attributes)
-                    item.expirationDate = .distantFuture
-                    items.append(item)
-                }
-            }
+            var confirmed = true
+            let empty = Library(bookmarks: [], reading: [], favorites: [])
+            let visible = library ?? empty
             do {
-                try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
-                if !items.isEmpty { try await index.indexSearchableItems(items) }
+                let directory = try incoming()
+                if library == nil || shown == false {
+                    // Changes made against a withdrawn widget file must never apply.
+                    remove(((try? BrowserEntry.ReadingChange.pending(in: directory)) ?? []).map(\.0))
+                }
+                if try Self.publishWidget(in: directory, bookmarks: visible.bookmarks, reading: visible.reading,
+                                          favorites: visible.favorites, write: writeWidget) {
+                    reload()
+                }
             } catch {
-                // The next library change or launch reconciles the entire domain.
+                // Protected data can be unavailable until the next unlock.
+                confirmed = false
+            }
+            shown = library != nil
+            if let index = searchIndex() {
+                let domain = "SavedPages"
+                do {
+                    try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
+                    let items = Self.searchItems(visible, domain: domain)
+                    // A newer request replaces this one before anything is indexed.
+                    if pending == nil, !items.isEmpty { try await index.indexSearchableItems(items) }
+                } catch {
+                    confirmed = false
+                }
+            }
+            outcome = (generation, confirmed)
+        }
+        return outcome
+    }
+
+    private static func searchItems(_ library: Library, domain: String) -> [CSSearchableItem] {
+        var items: [CSSearchableItem] = []
+        for (kind, pages) in [("bookmark", library.bookmarks), ("reading", library.reading)] {
+            for page in pages where BrowserEntry.web(page.url) {
+                let attributes = CSSearchableItemAttributeSet(contentType: .url)
+                attributes.title = page.title
+                attributes.contentDescription = page.url.host
+                let item = CSSearchableItem(uniqueIdentifier: "\(kind)/\(page.id)", domainIdentifier: domain,
+                                            attributeSet: attributes)
+                item.expirationDate = .distantFuture
+                items.append(item)
             }
         }
+        return items
     }
 }

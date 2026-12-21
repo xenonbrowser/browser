@@ -204,10 +204,7 @@ final class BrowserProfiles: ObservableObject {
             requests.removeAll()
             unlocked = unlocked.filter { catalog.assignments[$0] != draft.id }
             if draft.locked && catalog.assignments[key] == draft.id { unlocked.insert(key) }
-            if draft.id == nil {
-                original.hidesSystemActivity = draft.locked
-                original.refreshSystemLibrary()
-            }
+            if draft.id == nil { original.hidesSystemActivity = draft.locked }
         }
         catalog.identities = (catalog.identities ?? []).filter { $0.id != draft.id } + [draft]
         theme?.apply(in: preferences(for: draft.id))

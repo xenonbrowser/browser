@@ -1,0 +1,1 @@
+{"entries": [{"category": "Fixed", "summary": "Locking your default profile now keeps retrying until its saved pages are gone from widgets and Spotlight, and Profiles in Settings shows when they could not be removed yet."}]}

@@ -139,6 +139,7 @@ const profileRouting = [websiteProfile, journey("Settings", "testOpeningAnAssign
   session + "/testFocusChangesOnlyNewBrowsingAndRestoresEachWindowDefault",
   session + "/testWebsiteAssignmentSurvivesRestartButNeverReroutesPrivateOrExplicitLoads",
   session + "/testFocusLeavesFormAndRedirectInOriginAndHandsOffOnlyTheNewAddress"];
+const systemCopies = session + "/testLockingTheOriginalProfileWithdrawsWidgetAndSpotlightCopiesUntilConfirmed";
 const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
 const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
@@ -172,8 +173,8 @@ const owners = {
   "Browser/AppLinks": [link, session + "/testIncomingAddressStaysPublicAndPreservesItsScheme"],
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
-  "Browser/BrowserStore": [...shared, ...profilePages],
-  "UI/ProfileSettings": [websiteProfile, manageProfiles, ...quickProfiles,
+  "Browser/BrowserStore": [...shared, ...profilePages, systemCopies],
+  "UI/ProfileSettings": [websiteProfile, manageProfiles, ...quickProfiles, systemCopies,
     hosted + "/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"],
   "Browser/BrowserProfiles": [...profilePages, ...profileRouting, returningProfile, journey("EdgeToolbar", "testFirstAddressLoadsAfterSwitchingIntoAProfile"),
     session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
@@ -183,8 +184,9 @@ const owners = {
     session + "/testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints",
     session + "/testDownloadInventoriesAndAppearanceStayWithTheirProfile",
     session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity",
+    systemCopies,
     hosted + "/BrowserRetentionTests/testProfilesKeepSameOriginSignInsAndStorageAcrossReconnection"],
-  "Browser/SystemLibrary": [session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity"],
+  "Browser/SystemLibrary": [session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity", systemCopies],
   // A History row with no tab open creates the web view, so WebKit launches its page process at the load.
   "Browser/BrowserTab": [...shared, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",

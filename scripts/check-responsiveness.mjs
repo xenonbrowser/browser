@@ -32,6 +32,14 @@ for (const file of globSync(["XenonApp/**/*.swift", "Core/Sources/**/*.swift"]))
 for (const owner of ["Browser/BrowserStore", "Browser/BrowserProfiles", "Core/Sources/XenonCore/LibraryModels"]) {
   check(owner, [[/\.sync\s*[{(]|\.wait\s*\(/, "Never join storage from a scene or clear action."]]);
 }
+// Widget files, their reading changes and the Spotlight index belong to the SystemLibrary actor (XEN-408).
+for (const owner of ["Browser/BrowserStore", "Browser/BrowserProfiles", "UI/ProfileSettings"]) {
+  check(owner, [[/\bCSSearchableIndex\b|\bWidgetCenter\b|\bpublishWidget\s*\(|\bReadingChange\.pending\s*\(/,
+    "Withdraw and publish exported copies through the SystemLibrary actor."]]);
+}
+check("Browser/SystemLibrary", [
+  [/@MainActor|DispatchQueue\.main|MainActor\.run/, "Keep widget files and the Spotlight index off the main actor."],
+], /^actor SystemLibrary\b[\s\S]*/m);
 check("Browser/BrowserStore", [
   [/(?<!\bTask\.detached\s*\{\s*try\s+\w+\s*)\.\s*isDefault\s*\(/,
     "Run the synchronous default-browser status query directly in a detached task."],

@@ -1,5 +1,6 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Combine
+import CoreSpotlight
 import FeedbackIntakeClient
 import Foundation
 import SwiftUI
@@ -655,6 +656,97 @@ final class BrowserSessionTests: XCTestCase {
         await profiles.remove(id)
     }
 
+    func testLockingTheOriginalProfileWithdrawsWidgetAndSpotlightCopiesUntilConfirmed() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let incoming = fixture.directory.appending(path: "Incoming")
+        try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
+        let spotlight = SavedPagesIndexDouble(name: "XenonTests." + UUID().uuidString)
+        let widgetFails = OSAllocatedUnfairLock(initialState: false)
+        func system() -> SystemLibrary {
+            SystemLibrary(incoming: { incoming }, reload: {}, writeWidget: { data, file in
+                if widgetFails.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
+                try data.write(to: file)
+            }, searchIndex: { spotlight })
+        }
+        func widget() throws -> Set<UUID> {
+            let pages = try BrowserEntry.widgetPages(in: incoming)
+            return Set((pages["bookmark"] ?? []).map(\.id) + (pages["reading"] ?? []).map(\.id))
+        }
+        func lock(_ profiles: BrowserProfiles, _ locked: Bool) async -> Bool {
+            var draft = profiles.identity(nil)
+            draft.locked = locked
+            return await profiles.save(draft, replacing: profiles.identity(nil), in: "single")
+        }
+        let browser = fixture.launch(systemLibrary: system(), authenticateOwner: { _ in true })
+        await browser.finishRestoration()
+        let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
+        browser.toggleReadingList("Synthetic article", URL(string: "https://private.example/article")!)
+        let article = try XCTUnwrap(browser.readingList.first)
+        await browser.profile.indexing?.value
+        XCTAssertEqual(spotlight.ids, ["reading/\(article.id)"])
+        XCTAssertEqual(try widget(), [article.id])
+
+        // Only the widget withdrawal fails. The lock applies in Xenon without claiming the copies are gone.
+        widgetFails.withLock { $0 = true }
+        let locked = await lock(profiles, true)
+        XCTAssertTrue(locked)
+        XCTAssertEqual(browser.profile.systemCopies, .withdrawing)
+        await browser.profile.indexing?.value
+        XCTAssertEqual(browser.profile.systemCopies, .failed)
+        XCTAssertEqual(spotlight.ids, [])
+        XCTAssertEqual(try widget(), [article.id], "The failed write leaves the previous widget file")
+
+        // The widget still offers the article. Marking it read there never reaches the locked profile.
+        try BrowserEntry.ReadingChange(id: article.id, read: true).save(in: incoming)
+        browser.toggleBookmark("Saved while locked", URL(string: "https://private.example/later")!)
+        let later = try XCTUnwrap(browser.bookmarks.first)
+        browser.activate()
+        await browser.profile.importing?.value
+        await browser.profile.indexing?.value
+        XCTAssertNil(browser.readingList.first?.readAt)
+        XCTAssertEqual(try BrowserEntry.ReadingChange.pending(in: incoming).count, 0)
+        XCTAssertEqual(spotlight.ids, [], "Nothing new is exported while locked")
+        XCTAssertEqual(browser.profile.systemCopies, .failed)
+
+        // The retry survives a restart. Now only the Spotlight withdrawal fails.
+        await browser.profile.snapshots.finish()
+        widgetFails.withLock { $0 = false }
+        spotlight.failsDeletion = true
+        let library = system()
+        // As in the app, the profile catalog reads the lock before the library hydrates.
+        let relaunched = fixture.launch(systemLibrary: library, authenticateOwner: { _ in true })
+        let reopened = BrowserProfiles(original: relaunched.profile, support: fixture.directory)
+        await relaunched.finishRestoration()
+        await relaunched.profile.indexing?.value
+        XCTAssertEqual(try widget(), [])
+        XCTAssertEqual(relaunched.profile.systemCopies, .failed)
+        spotlight.failsDeletion = false
+        relaunched.activate()
+        await relaunched.profile.importing?.value
+        await relaunched.profile.indexing?.value
+        XCTAssertEqual(relaunched.profile.systemCopies, .withdrawn)
+
+        // An authorized unlock shows the current library. A publish older than the next lock is dropped.
+        let window = await reopened.select(nil, in: "single")
+        XCTAssertNotNil(window)
+        let opened = await lock(reopened, false)
+        XCTAssertTrue(opened)
+        XCTAssertNil(relaunched.profile.systemCopies)
+        await relaunched.profile.indexing?.value
+        XCTAssertEqual(spotlight.ids, ["reading/\(article.id)", "bookmark/\(later.id)"])
+        XCTAssertEqual(try widget(), [article.id, later.id])
+        let relocked = await lock(reopened, true)
+        XCTAssertTrue(relocked)
+        await relaunched.profile.indexing?.value
+        let late = await library.publish(SystemLibrary.Library(bookmarks: [later], reading: [article], favorites: []),
+                                         generation: 1)
+        XCTAssertNil(late)
+        XCTAssertEqual(spotlight.ids, [])
+        XCTAssertEqual(try widget(), [])
+        XCTAssertEqual(relaunched.profile.systemCopies, .withdrawn)
+    }
+
     func testDownloadInventoriesAndAppearanceStayWithTheirProfile() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1252,6 +1344,32 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(second.history.isEmpty)
         await first.noteLeaving().value
         await second.noteLeaving().value
+    }
+}
+
+/// Spotlight's saved-page domain, with a switch that makes removing it fail.
+private final class SavedPagesIndexDouble: CSSearchableIndex, @unchecked Sendable {
+    private let state = OSAllocatedUnfairLock(initialState: (ids: Set<String>(), failsDeletion: false))
+    var ids: Set<String> { state.withLock { $0.ids } }
+    var failsDeletion: Bool {
+        get { state.withLock { $0.failsDeletion } }
+        set { state.withLock { $0.failsDeletion = newValue } }
+    }
+
+    override func deleteSearchableItems(withDomainIdentifiers domainIdentifiers: [String],
+                                        completionHandler: (@Sendable ((any Error)?) -> Void)? = nil) {
+        let fails = state.withLock { state in
+            if !state.failsDeletion { state.ids.removeAll() }
+            return state.failsDeletion
+        }
+        completionHandler?(fails ? CocoaError(.fileWriteUnknown) : nil)
+    }
+
+    override func indexSearchableItems(_ items: [CSSearchableItem],
+                                       completionHandler: (@Sendable ((any Error)?) -> Void)? = nil) {
+        let ids = items.map(\.uniqueIdentifier)
+        state.withLock { $0.ids.formUnion(ids) }
+        completionHandler?(nil)
     }
 }
 #endif

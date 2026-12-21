@@ -32,24 +32,22 @@ struct ProfileSettings: View {
             }
             if let cleanup = profiles.cleanup {
                 Section {
-                    HStack(spacing: 8) {
-                        if cleanup == .erasing {
-                            Label("Erasing Removed Profile", systemImage: "trash")
-                            Spacer()
-                            ProgressView()
-                        } else {
-                            Label {
-                                Text("Removed Profile Data Remains")
-                            } icon: {
-                                Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
-                            }
-                            Spacer()
-                            BrowserControl(title: "Erase again", symbol: "arrow.clockwise", feedback: .actionOwned) {
-                                Task { if await profiles.retryRemovals().value { browser.haptics.play(.discard) } }
-                            }
-                        }
+                    PendingRemoval(working: cleanup == .erasing ? "Erasing Removed Profile" : nil,
+                                   failed: "Removed Profile Data Remains", symbol: "trash", retry: "Erase again") {
+                        Task { if await profiles.retryRemovals().value { browser.haptics.play(.discard) } }
                     }
                     .accessibilityIdentifier("Profile cleanup")
+                }
+            }
+            // The lock already applies in Xenon. Say so until the widget and Spotlight copies are gone.
+            if let copies = profiles.original.systemCopies, copies != .withdrawn {
+                Section {
+                    PendingRemoval(working: copies == .withdrawing ? "Removing Saved Pages from Widgets and Search" : nil,
+                                   failed: "Saved Pages May Still Appear in Widgets or Search",
+                                   symbol: "eye.slash", retry: "Remove again", feedback: .automatic) {
+                        profiles.original.refreshSystemLibrary()
+                    }
+                    .accessibilityIdentifier("Profile system copies")
                 }
             }
             Section {
@@ -76,6 +74,7 @@ struct ProfileSettings: View {
         }
         .animation(motion, value: profiles.choices)
         .animation(motion, value: profiles.cleanup)
+        .animation(motion, value: profiles.original.systemCopies)
         .animation(motion, value: browser.profile.id)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -94,6 +93,34 @@ struct ProfileSettings: View {
                           suggestion: profiles.suggestedName,
                           chosenTheme: item.id == browser.profile.id ? themePreview : $otherTheme)
                 .browserPalette(theme)
+        }
+    }
+}
+
+/// Work that finishes after its setting already applies: in progress, or failed with a retry.
+private struct PendingRemoval: View {
+    let working: String?
+    let failed: String
+    let symbol: String
+    let retry: String
+    var feedback: BrowserHaptics.Feedback = .actionOwned
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let working {
+                Label(working, systemImage: symbol)
+                Spacer()
+                ProgressView()
+            } else {
+                Label {
+                    Text(failed)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+                }
+                Spacer()
+                BrowserControl(title: retry, symbol: "arrow.clockwise", feedback: feedback, action: action)
+            }
         }
     }
 }

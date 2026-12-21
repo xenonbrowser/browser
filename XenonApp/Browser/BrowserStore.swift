@@ -113,23 +113,35 @@ final class BrowserStore: ObservableObject {
         let sync: ProfileSync
         fileprivate let articles: OfflineArticles
         private(set) var disposed = false
-        var hidesSystemActivity = false
+        /// A locked original profile withdraws its widget and Spotlight copies. The lock applies
+        /// in the app at once. Removal of the copies is separate and retried until confirmed.
+        var hidesSystemActivity = false {
+            didSet { if hidesSystemActivity != oldValue { refreshSystemLibrary() } }
+        }
+        enum SystemCopies { case withdrawing, withdrawn, failed }
+        private(set) var systemCopies: SystemCopies?
+        @ObservationIgnored private var systemGeneration = 0
         var ownsSystemActivity: Bool { id == nil && !disposed }
         let systemLibrary: SystemLibrary?
         var indexing: Task<Void, Never>?
         var importing: Task<Void, Never>?
 
         func refreshSystemLibrary() {
-            guard let systemLibrary, hydrateLibrary == nil else { return }
+            guard let systemLibrary else { return }
+            systemCopies = hidesSystemActivity ? .withdrawing : nil
+            // Withdrawing needs no library, so it never waits for hydration.
+            guard hidesSystemActivity || hydrateLibrary == nil else { return }
             indexing?.cancel()
             indexing = Task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                if hidesSystemActivity {
-                    await systemLibrary.publish(bookmarks: [], reading: [], favorites: [])
-                } else {
-                    await systemLibrary.publish(bookmarks: bookmarks, reading: readingList, favorites: shortcuts)
-                }
+                systemGeneration += 1
+                let generation = systemGeneration
+                let library = hidesSystemActivity ? nil
+                    : SystemLibrary.Library(bookmarks: bookmarks, reading: readingList, favorites: shortcuts)
+                guard let outcome = await systemLibrary.publish(library, generation: generation),
+                      outcome.generation == systemGeneration, hidesSystemActivity else { return }
+                systemCopies = outcome.confirmed ? .withdrawn : .failed
             }
         }
         var hydrateLibrary: Task<Void, Never>?
@@ -1926,7 +1938,8 @@ final class BrowserStore: ObservableObject {
                 default: break
                 }
             }
-            applyReadingChanges(changes.map(\.1))
+            // The widget can still show a locked profile's pages until their removal is confirmed.
+            if !profile.hidesSystemActivity { applyReadingChanges(changes.map(\.1)) }
             await snapshots.finish()
             await profile.indexing?.value
             await systemLibrary.remove(items.map(\.0) + changes.map(\.0))
@@ -2020,6 +2033,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func activate() {
+        if profile.systemCopies == .failed { profile.refreshSystemLibrary() }
         importSharedPages()
         findInstalledApps()
         guard activation == nil else { return }
