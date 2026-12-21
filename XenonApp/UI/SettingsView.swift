@@ -280,7 +280,15 @@ struct SettingsView: View {
             if let reports {
                 Form {
                     Section {
-                        NavigationLink("My Reports") { MyReportsView(reports: reports) }
+                        NavigationLink {
+                            MyReportsView(reports: reports)
+                        } label: {
+                            ReportStatusPanel(content: .summary(reports.items.map { $0.history.last?.stage ?? .accepted }))
+                                .padding(.vertical, 5)
+                        }
+                        .accessibilityIdentifier("My Reports")
+                    }
+                    Section {
                         settingToggle("Always Follow Reports", isOn: Binding(get: { reports.always }, set: { enabled in
                             Task { await reports.setAlways(enabled) }
                         }), "Keep future messages and status on this device. Turning this off keeps reports you already follow.")
@@ -394,11 +402,12 @@ private struct SettingsSurface: ViewModifier {
                             .accessibilityHidden(true)
                         SettingHelpPopover(help: help, button: proxy[help.bounds], size: proxy.size, targets: targets) { self.activeHelp = nil }
                             .id(activeHelp)
-                            .transition(.identity)
+                            .transition(.opacity)
                     }
+                    .transition(.opacity)
                 }
             }
-            .animation(motion, value: activeHelp)
+            .animation(motion == nil ? nil : .easeOut(duration: 0.14), value: activeHelp)
             .onDisappear { activeHelp = nil }
     }
 }
@@ -411,13 +420,15 @@ private struct SettingHelpPopover: View {
     let targets: [CGRect]
     let close: () -> Void
     @Environment(\.browserTheme) private var theme
-    @State private var measured: CGFloat?
+    @Environment(\.browserAnimation) private var motion
+    @State private var measured: CGSize?
 
     var body: some View {
-        let placement = BrowserLayout.infoPopover(in: size, button: button, avoiding: targets, height: measured ?? 50)
+        let placement = BrowserLayout.infoPopover(in: size, button: button, avoiding: targets, height: measured?.height ?? 50)
         let frame = placement.frame
         let anchor = CGPoint(x: button.midX - frame.minX, y: button.midY - frame.minY)
-        BrowserPopover(width: frame.width, anchor: anchor, vertical: placement.vertical) {
+        let ready = measured.map { abs($0.width - frame.width) < 1 } ?? false
+        BrowserPopover(width: frame.width, anchor: anchor, vertical: placement.vertical, palette: theme) {
             Text(help.explanation)
                 .font(.callout)
                 .lineLimit(nil)
@@ -428,17 +439,22 @@ private struct SettingHelpPopover: View {
                 .padding(.trailing, 48)
                 .padding(.vertical, 10)
                 .frame(minHeight: 50)
-                .background(theme.paper)
-                .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { measured = $0 }
+                .onGeometryChange(for: CGSize.self) { CGSize(width: $0.size.width, height: ceil($0.size.height)) } action: {
+                    measured = $0
+                }
         }
         .frame(height: frame.height)
         .overlay(alignment: .topTrailing) {
             BrowserControl(dismissing: "Close help", action: close)
-                .foregroundStyle(theme.ink)
+                .foregroundStyle(theme.tint)
                 .padding(.trailing, 4)
                 .padding(.top, 3)
         }
         .position(x: frame.midX, y: frame.midY)
+        // Measurement and placement happen invisibly. Only opacity animates.
+        .transaction { $0.animation = nil }
+        .opacity(ready ? 1 : 0)
+        .animation(motion == nil ? nil : .easeOut(duration: 0.14), value: ready)
         .accessibilityAction(.escape) { close() }
     }
 }
@@ -1979,15 +1995,19 @@ struct NotificationRow: View {
 struct SystemAlertToggle: View {
     let reports: Bool
     @AppStorage(NoticeKind.systemDownload.key) private var downloads: Bool?
-    @AppStorage(NoticeKind.reportAlertsKey) private var reportAlerts = false
-    @AppStorage(NoticeKind.reportAlertsFirstKey) private var reportsFirst = false
+    // Report subscriptions belong to the device. The rest of the scene uses
+    // profile defaults, which can change underneath a presented Settings page.
+    @AppStorage(NoticeKind.reportAlertsKey, store: .standard) private var reportAlerts: Bool?
+    @AppStorage(NoticeKind.reportAlertsFirstKey, store: .standard) private var reportsFirst = false
+    @AppStorage(NoticeKind.reportAlertsKey) private var legacyChoice: Bool?
+    @AppStorage(NoticeKind.reportAlertsFirstKey) private var legacyFirst = false
     @Environment(\.scenePhase) private var scene
     @Environment(\.openURL) private var openURL
     @State private var status: UNAuthorizationStatus?
     @State private var requesting = false
 
     private var enabled: Bool {
-        get { reports ? reportAlerts : (downloads ?? !reportsFirst) }
+        get { reports ? (reportAlerts ?? legacyChoice ?? false) : (downloads ?? !reportsFirst) }
         nonmutating set {
             if reports { reportAlerts = newValue } else { downloads = newValue }
         }
@@ -1996,18 +2016,19 @@ struct SystemAlertToggle: View {
     var body: some View {
         let title = reports ? "Report Notifications" : NoticeKind.systemDownload.title
         settingToggle(title, isOn: Binding {
-            enabled && status == .authorized
+            enabled && (status == .authorized || (reports && (status == nil || status == .provisional)))
         } set: { on in
-            guard on else { enabled = false; return }
-            guard status != .authorized else { enabled = true; return }
+            // Remember the explicit request before the system dialog or app
+            // switch. A later return from Settings must not require another tap.
+            enabled = on
+            guard on, status != .authorized else { return }
             if status == .notDetermined {
                 requesting = true
+                if reports { reportsFirst = true }
                 Task {
                     let center = UNUserNotificationCenter.current()
-                    if reports { reportsFirst = true }
                     _ = try? await center.requestAuthorization(options: [.alert])
                     status = await center.notificationSettings().authorizationStatus
-                    if status == .authorized { enabled = true }
                     requesting = false
                 }
             } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
@@ -2018,7 +2039,10 @@ struct SystemAlertToggle: View {
             : "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
         .disabled(status == nil || requesting)
         .task(id: scene) {
-            if scene == .active { status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+            guard scene == .active else { return }
+            if reports, reportAlerts == nil, let legacyChoice { reportAlerts = legacyChoice }
+            if legacyFirst && !reportsFirst { reportsFirst = true }
+            status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         }
         if reports && status == .denied {
             Text("Notifications are off in iOS. Turn on Report Notifications to open Settings.")

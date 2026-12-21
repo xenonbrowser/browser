@@ -1626,15 +1626,17 @@ struct BrowserPopover<Header: View, Content: View>: View {
     private let width: CGFloat
     private let anchor: CGPoint?
     private let vertical: Bool
+    private let palette: XenonTheme?
     private let header: Header
     private let content: Content
 
-    init(width: CGFloat = BrowserLayout.popoverWidth, anchor: CGPoint? = nil, vertical: Bool = false,
+    init(width: CGFloat = BrowserLayout.popoverWidth, anchor: CGPoint? = nil, vertical: Bool = false, palette: XenonTheme? = nil,
          @ViewBuilder header: () -> Header = { EmptyView() },
          @ViewBuilder content: () -> Content) {
         self.width = width
         self.anchor = anchor
         self.vertical = vertical
+        self.palette = palette
         self.header = header()
         self.content = content()
     }
@@ -1652,14 +1654,22 @@ struct BrowserPopover<Header: View, Content: View>: View {
             .clipShape(.rect(cornerRadius: PopoverOutline.radius))
             .background {
                 GeometryReader { proxy in
-                    Color.clear
-                        .frame(width: width + (vertical ? 0 : PopoverOutline.tip),
-                               height: proxy.size.height + (vertical ? PopoverOutline.tip : 0))
-                        .floatingBrowserControl(in: PopoverOutline(right: trailing, vertical: vertical,
-                                                                  y: vertical ? anchor.x : anchor.y), collectsSnow: false)
-                        .shadow(color: .black.opacity(0.15), radius: 13, y: 5)
-                        .offset(x: vertical ? 0 : offset - PopoverOutline.tip / 2,
-                                y: vertical ? offset - PopoverOutline.tip / 2 : 0)
+                    let outline = PopoverOutline(right: trailing, vertical: vertical, y: vertical ? anchor.x : anchor.y)
+                    Group {
+                        if let palette {
+                            // Paint the pointer and panel in one silhouette, including the border.
+                            outline.fill(palette.paper)
+                                .overlay { outline.fill(palette.panel) }
+                                .overlay { outline.stroke(palette.tint.opacity(0.34), lineWidth: 1) }
+                        } else {
+                            Color.clear.floatingBrowserControl(in: outline, collectsSnow: false)
+                        }
+                    }
+                    .frame(width: width + (vertical ? 0 : PopoverOutline.tip),
+                           height: proxy.size.height + (vertical ? PopoverOutline.tip : 0))
+                    .shadow(color: .black.opacity(0.15), radius: 13, y: 5)
+                    .offset(x: vertical ? 0 : offset - PopoverOutline.tip / 2,
+                            y: vertical ? offset - PopoverOutline.tip / 2 : 0)
                 }
             }
             .geometryGroup()

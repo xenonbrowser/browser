@@ -8,6 +8,7 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let reference: String
     public let date: Date
+    public fileprivate(set) var title: String?
     public fileprivate(set) var message: String?
     public fileprivate(set) var observedDates: [Date?]?
     fileprivate var droppedAttachments: Int?
@@ -431,10 +432,11 @@ public final class FeedbackReports {
 
     func hasPending(_ id: UUID) async -> Bool? { try? await archive.hasPending(id) }
 
-    func confirm(_ sent: FeedbackConfirmation, id: UUID, date: Date, message: String? = nil, rememberAt revision: Int?) async -> Bool {
+    func confirm(_ sent: FeedbackConfirmation, id: UUID, date: Date, title: String? = nil,
+                 message: String? = nil, rememberAt revision: Int?) async -> Bool {
         do {
             apply(try await archive.confirm(FollowedReport(id: id, reference: sent.reference, date: date,
-                                                           message: message, droppedAttachments: sent.droppedAttachments),
+                                                           title: title, message: message, droppedAttachments: sent.droppedAttachments),
                                             rememberAt: revision))
             return true
         } catch {

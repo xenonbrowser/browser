@@ -321,6 +321,18 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
 
     /// Keep the user's words or chosen problems. Generated titles and bodies
     /// may contain the shared site, so neither belongs in My Reports.
+    fileprivate var followedTitle: String {
+        if mode == .pageProblem {
+            return problems.first(where: { $0 != .other })?.label ?? "Page Problem"
+        }
+        let type = switch kind {
+        case .bug: "Bug Report"
+        case .feature: "Feature Request"
+        case .other: "General Feedback"
+        }
+        return areas.first.map { "\($0.label) · \(type)" } ?? type
+    }
+
     fileprivate var followedMessage: String {
         if !trimmedNotes.isEmpty { return trimmedNotes }
         return problems.map(\.label).joined(separator: ", ")
@@ -1074,7 +1086,7 @@ public final class XenonFeedbackStore {
             if case .confirmed(let sent) = outcome, sent.follow == .accepted {
                 confirmedRequest = id
                 receiptUnavailable = !(await reports.confirm(sent, id: id, date: nowProvider(),
-                                                              message: draft.followedMessage, rememberAt: revision))
+                                                              title: draft.followedTitle, message: draft.followedMessage, rememberAt: revision))
                 if receiptUnavailable {
                     confirmation = sent
                     error = "Sent. Retry to finish saving the receipt on this device."

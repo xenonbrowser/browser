@@ -156,12 +156,15 @@ final class FeedbackTests: XCTestCase {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        defaults.set(true, forKey: "xenon.feedback.requestedAlertsFirst")
-        XCTAssertFalse(NoticeKind.systemDownload.enabled(in: defaults))
+        let deviceName = UUID().uuidString
+        let device = try XCTUnwrap(UserDefaults(suiteName: deviceName))
+        defer { device.removePersistentDomain(forName: deviceName) }
+        device.set(true, forKey: "xenon.feedback.requestedAlertsFirst")
+        XCTAssertFalse(NoticeKind.systemDownload.enabled(in: defaults, device: device))
         defaults.set(true, forKey: NoticeKind.systemDownload.key)
-        XCTAssertTrue(NoticeKind.systemDownload.enabled(in: defaults))
+        XCTAssertTrue(NoticeKind.systemDownload.enabled(in: defaults, device: device))
         defaults.set(false, forKey: NoticeKind.systemDownload.key)
-        XCTAssertFalse(NoticeKind.systemDownload.enabled(in: defaults))
+        XCTAssertFalse(NoticeKind.systemDownload.enabled(in: defaults, device: device))
     }
 
     @MainActor
@@ -1263,6 +1266,7 @@ extension FeedbackTests {
             let restored = await launch()
             let reports = try XCTUnwrap(restored.reports)
             let item = try XCTUnwrap(reports.items.first)
+            XCTAssertEqual(item.title, "Page Problem")
             XCTAssertEqual(item.message, "The button is hidden.\nAfter rotating the phone.")
             let file = URL.temporaryDirectory.appending(path: name).appending(path: "history.json")
             XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("sensitive.example"))

@@ -901,7 +901,7 @@ struct MyReportsView: View {
     private func identity(_ item: FollowedReport) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(verbatim: item.message ?? "Report \(item.reference)")
+                Text(verbatim: item.title ?? "Feedback Report")
                     .font(.headline).lineLimit(2)
                 if item.isMuted {
                     Image(systemName: "bell.slash.fill").font(.caption)
@@ -920,8 +920,10 @@ struct MyReportsView: View {
     }
 
     @ViewBuilder private func details(_ item: FollowedReport) -> some View {
-        Section("Your Report") {
+        Section {
             VStack(alignment: .leading, spacing: 8) {
+                Label(item.title ?? "Feedback Report", systemImage: SettingsPage.feedback.symbol)
+                    .font(.headline).foregroundStyle(theme.tint)
                 if let message = item.message {
                     Text(verbatim: message).fixedSize(horizontal: false, vertical: true)
                 }
@@ -934,52 +936,10 @@ struct MyReportsView: View {
             ), "Stop alerts for this report only. Its status still updates in My Reports.")
             .disabled(savingMute != nil)
         }
-        Section("Status History") {
-            VStack(alignment: .leading, spacing: 0) {
-                milestone("Received", date: item.date, received: true, latest: item.history.isEmpty || (item.history.count == 1 && item.history.first?.stage == .accepted))
-                ForEach(item.history.indices, id: \.self) { index in
-                    let event = item.history[index]
-                    if index != 0 || event.stage != .accepted {
-                        let times = item.observedDates
-                        milestone(event.descriptionForReport, date: times?.indices.contains(index) == true ? times?[index] : nil,
-                                  event: event, latest: index == item.history.count - 1)
-                    }
-                }
-            }
-            .padding(.vertical, 6)
+        Section {
+            ReportStatusPanel(content: .history(item))
+                .padding(.vertical, 6)
         }
-    }
-
-    private func milestone(_ title: String, date: Date?, received: Bool = false,
-                           event: FeedbackMilestone? = nil, latest: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).fontWeight(latest ? .semibold : .regular)
-            if let date {
-                let time = date.formatted(date: .abbreviated, time: .shortened)
-                Text(received ? time : "First seen · \(time)")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            ForEach(event?.channels ?? [], id: \.channel) { release in
-                Text("\(release.channel == .testflight ? "TestFlight" : "App Store") \(release.version) (\(release.build))")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.leading, 34)
-        .padding(.bottom, latest ? 0 : 20)
-        .background(alignment: .leading) {
-            if !latest {
-                Rectangle().fill(theme.tint.opacity(0.3)).frame(width: 2)
-                    .offset(x: 10, y: 11)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            Image(systemName: latest ? "largecircle.fill.circle" : "checkmark.circle.fill")
-                .font(.body).foregroundStyle(theme.tint)
-                .frame(width: 22, height: 22)
-                .background(theme.panel, in: Circle())
-                .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .contain)
     }
 
     private func setMuted(_ muted: Bool, for item: FollowedReport) {
@@ -992,21 +952,131 @@ struct MyReportsView: View {
     }
 }
 
-private extension FeedbackMilestone {
-    var descriptionForReport: String {
-        switch stage {
+/// The walkthrough uses sample stages. Settings counts current reports and
+/// the detail page renders the authenticated sequence with its local dates.
+struct ReportStatusPanel: View {
+    enum Content {
+        case preview
+        case summary([FeedbackMilestone.Stage])
+        case history(FollowedReport)
+    }
+
+    let content: Content
+    @Environment(\.browserTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            switch content {
+            case .preview:
+                heading
+                Divider()
+                ForEach([FeedbackMilestone.Stage.accepted, .inProgress, .available], id: \.self) { stage in
+                    milestone(stage)
+                }
+            case .summary(let stages):
+                heading
+                if !stages.isEmpty {
+                    Divider()
+                    let counts = Dictionary(grouping: stages, by: { $0 })
+                    ForEach(FeedbackMilestone.Stage.displayOrder.filter { counts[$0] != nil }, id: \.self) { stage in
+                        HStack {
+                            milestone(stage)
+                            Spacer()
+                            Text((counts[stage]?.count ?? 0).formatted()).monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            case .history(let item):
+                Label("Status History", systemImage: "clock.arrow.circlepath")
+                    .font(.headline).foregroundStyle(theme.tint)
+                Divider()
+                VStack(alignment: .leading, spacing: 0) {
+                    let start = item.history.first?.stage == .accepted ? 1 : 0
+                    milestone(.accepted, date: item.date, received: true, connected: start < item.history.count)
+                    ForEach(start..<item.history.count, id: \.self) { index in
+                        let event = item.history[index]
+                        let dates = item.observedDates
+                        milestone(event.stage, event: event,
+                                  date: dates?.indices.contains(index) == true ? dates?[index] : nil,
+                                  connected: index + 1 < item.history.count)
+                    }
+                }
+            }
+        }
+        .labelStyle(.titleAndIcon)
+        .foregroundStyle(theme.ink)
+    }
+
+    private var heading: some View {
+        Label("My Reports", systemImage: SettingsPage.feedback.symbol)
+            .font(.headline).foregroundStyle(theme.tint)
+    }
+
+    private func milestone(_ stage: FeedbackMilestone.Stage, event: FeedbackMilestone? = nil,
+                           date: Date? = nil, received: Bool = false, connected: Bool = false) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: stage.symbol)
+                .frame(width: 22, height: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event?.descriptionForReport ?? stage.title)
+                if let date {
+                    let time = date.formatted(date: .abbreviated, time: .shortened)
+                    Text(received ? time : "First seen · \(time)")
+                        .font(.subheadline).foregroundStyle(theme.ink.opacity(0.72))
+                }
+                ForEach(event?.channels ?? [], id: \.channel) { release in
+                    Text("\(release.channel == .testflight ? "TestFlight" : "App Store") \(release.version) (\(release.build))")
+                        .font(.subheadline).foregroundStyle(theme.ink.opacity(0.72))
+                }
+            }
+        }
+        .foregroundStyle(stage == .available ? theme.tint : theme.ink)
+        .padding(.bottom, connected ? 16 : 0)
+        .background(alignment: .leading) {
+            if connected {
+                Rectangle().fill(theme.tint.opacity(0.35)).frame(width: 2)
+                    .padding(.top, 22).padding(.leading, 10)
+            }
+        }
+    }
+}
+
+private extension FeedbackMilestone.Stage {
+    static let displayOrder: [Self] = [.accepted, .ticketCreated, .confirmedExisting, .inProgress, .fixReady, .available, .closedWithoutFix]
+
+    var symbol: String {
+        switch self {
+        case .accepted: "checkmark.circle.fill"
+        case .ticketCreated: "ticket"
+        case .confirmedExisting: "link"
+        case .inProgress: "clock"
+        case .fixReady: "hammer"
+        case .available: "checkmark.seal.fill"
+        case .closedWithoutFix: "xmark.circle"
+        }
+    }
+
+    var title: String {
+        switch self {
         case .accepted: "Received"
         case .ticketCreated: "Issue created"
         case .confirmedExisting: "Matched an existing issue"
         case .inProgress: "In progress"
         case .fixReady: "Fix ready"
         case .available: "Fix available"
-        case .closedWithoutFix:
-            switch reason {
-            case .cannotReproduce: "Closed · Couldn’t reproduce"
-            case .outOfScope: "Closed · Outside scope"
-            case .noAction, nil: "Closed without a fix"
-            }
+        case .closedWithoutFix: "Closed without a fix"
+        }
+    }
+}
+
+private extension FeedbackMilestone {
+    var descriptionForReport: String {
+        switch reason {
+        case .cannotReproduce: "Closed · Couldn’t reproduce"
+        case .outOfScope: "Closed · Outside scope"
+        case .noAction, nil: stage.title
         }
     }
 }

@@ -115,9 +115,9 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
     public static let reportAlertsFirstKey = "xenon.feedback.requestedAlertsFirst"
     public static let reportAlertsKey = "xenon.feedback.reportAlerts"
 
-    public func enabled(in defaults: UserDefaults) -> Bool {
+    public func enabled(in defaults: UserDefaults, device: UserDefaults = .standard) -> Bool {
         if let choice = defaults.object(forKey: key) as? Bool { return choice }
-        return self != .systemDownload || !defaults.bool(forKey: Self.reportAlertsFirstKey)
+        return self != .systemDownload || !device.bool(forKey: Self.reportAlertsFirstKey)
     }
 }
 

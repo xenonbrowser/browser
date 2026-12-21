@@ -1393,7 +1393,8 @@ final class SettingsUITests: BrowserUITests {
         reports.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
         XCTAssertTrue(row.appears(), "The local receipt must match the preview’s authenticated update")
-        XCTAssertTrue(row.label.contains("A sample report"), "Show the message alongside the status before opening the report")
+        XCTAssertFalse(row.label.contains("A sample report"), "Keep the written description inside Report Details")
+        XCTAssertTrue(row.label.contains("Bug Report"), "A report without a topic should use its type")
         captureHighlight("My Reports list")
         row.tap()
         XCTAssertTrue(app.navigationBars["Report Details"].appears(), "Opening a report must push its own page")
