@@ -30,6 +30,28 @@ struct ProfileSettings: View {
                     }
                 }
             }
+            if let cleanup = profiles.cleanup {
+                Section {
+                    HStack(spacing: 8) {
+                        if cleanup == .erasing {
+                            Label("Erasing Removed Profile", systemImage: "trash")
+                            Spacer()
+                            ProgressView()
+                        } else {
+                            Label {
+                                Text("Removed Profile Data Remains")
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+                            }
+                            Spacer()
+                            BrowserControl(title: "Erase again", symbol: "arrow.clockwise", feedback: .actionOwned) {
+                                Task { if await profiles.retryRemovals().value { browser.haptics.play(.discard) } }
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("Profile cleanup")
+                }
+            }
             Section {
                 Toggle("Show Profile Icon in Address Bar", isOn: $profiles.showsIcon)
             }
@@ -53,6 +75,7 @@ struct ProfileSettings: View {
             }
         }
         .animation(motion, value: profiles.choices)
+        .animation(motion, value: profiles.cleanup)
         .animation(motion, value: browser.profile.id)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -263,7 +286,7 @@ private struct ProfileEditor: View {
                 Button("Remove from This Device", role: .destructive) {
                     guard let id = item.id, let session = scene.sessionID else { return }
                     Task {
-                        if await profiles.delete(id, from: session) {
+                        if await profiles.delete(id, from: session) != .refused {
                             browser.haptics.play(.discard)
                             dismiss()
                         } else { removalFailed = true }

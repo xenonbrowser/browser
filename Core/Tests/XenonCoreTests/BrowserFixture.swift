@@ -80,6 +80,21 @@ struct BrowserFixture {
         try JSONDecoder().decode(type, from: XCTUnwrap(defaults.data(forKey: key)))
     }
 
+    /// A downloaded file in a profile's own folder.
+    func profileFile(_ id: UUID) throws -> URL {
+        let folder = directory.appending(path: "Profiles/\(id.uuidString)/Downloads")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "file.txt")
+        try Data("file".utf8).write(to: file)
+        return file
+    }
+
+    /// Removed profiles whose cleanup is unfinished, as a restart would read them.
+    func removalMarkers() throws -> Set<UUID> {
+        let catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: "browser.profiles.v1"))) as? [String: Any])
+        return Set((catalog["removing"] as? [String] ?? []).compactMap(UUID.init(uuidString:)))
+    }
+
     func remove() {
         defaults.removePersistentDomain(forName: name)
         try? FileManager.default.removeItem(at: directory)

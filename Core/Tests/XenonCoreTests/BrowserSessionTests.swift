@@ -209,14 +209,85 @@ final class BrowserSessionTests: XCTestCase {
         let unlocked = await profiles.select(nil, in: "second")
         XCTAssertTrue(unlocked === neighbor)
         let inUse = await profiles.delete(work, from: "second")
-        XCTAssertFalse(inUse)
+        XCTAssertEqual(inUse, .refused)
         XCTAssertTrue(profiles.connect("single") === active)
         let back = await profiles.select(nil, in: "single")
         XCTAssertTrue(back === first)
         let removed = await profiles.delete(work, from: "second")
-        XCTAssertTrue(removed)
+        XCTAssertNotEqual(removed, .refused)
         XCTAssertNil(profiles.assign(work, to: "second"))
         XCTAssertTrue(profiles.connect("second") === neighbor)
+    }
+
+    func testProfileRemovalWaitsUntilWebKitReleasesItsStore() async throws {
+        var views: [WKWebView] = []
+        try await assertRemovalWaitsForFailingStore(fail: { id, _ in
+            let configuration = WKWebViewConfiguration()
+            configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
+            views.append(WKWebView(frame: .zero, configuration: configuration))
+        }, recover: { views.removeAll() })
+    }
+
+    func testProfileRemovalWaitsUntilItsFilesCanBeDeleted() async throws {
+        var root: URL?
+        defer { if let root { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path) } }
+        try await assertRemovalWaitsForFailingStore(fail: { _, profiles in
+            root = profiles
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: profiles.path)
+        }, recover: {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: XCTUnwrap(root).path)
+        })
+    }
+
+    func testProfileRemovalWaitsUntilItsCredentialIsDeleted() async throws {
+        let keychainFails = OSAllocatedUnfairLock(initialState: false)
+        try await assertRemovalWaitsForFailingStore(keychainFails: keychainFails, fail: { _, _ in
+            keychainFails.withLock { $0 = true }
+        }, recover: { keychainFails.withLock { $0 = false } })
+    }
+
+    /// One local store fails. The identity is gone at once, its session keeps an owner and Settings
+    /// reports the unfinished cleanup until a retry after the store recovers erases it.
+    private func assertRemovalWaitsForFailingStore(
+        keychainFails: OSAllocatedUnfairLock<Bool> = .init(initialState: false),
+        fail: (UUID, URL) throws -> Void, recover: () throws -> Void
+    ) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let original = await fixture.browser()
+        let profiles = BrowserProfiles(original: original.profile, support: fixture.directory) { _ in
+            KagiSession(read: { keychainFails.withLock { $0 } ? "token" : nil }, write: { _ in })
+        }
+        let kept = try fixture.profileFile(profiles.create(name: "Kept"))
+        let id = profiles.create(name: "Removed")
+        let saved = try fixture.profileFile(id)
+        try fail(id, fixture.directory.appending(path: "Profiles"))
+        let removal = await profiles.delete(id, from: "single")
+        XCTAssertEqual(removal, .incomplete)
+        XCTAssertEqual(profiles.cleanup, .failed)
+        XCTAssertNil(profiles.resolve(id.uuidString))
+        XCTAssertNil(profiles.assign(id, to: "single"))
+        XCTAssertEqual(profiles.choices.map(\.name), ["Default", "Kept"])
+        var completed = false
+        try XCTUnwrap(profiles.downloads(for: DownloadStore.identifier(for: id))).backgroundCompletion = { completed = true }
+        XCTAssertTrue(completed, "A late background event must still reach the session's owner and complete")
+        let retry = profiles.retryRemovals()
+        XCTAssertEqual(profiles.retryRemovals(), retry, "A retry joins the attempt in flight")
+        XCTAssertEqual(profiles.cleanup, .erasing)
+        let failedAgain = await retry.value
+        XCTAssertFalse(failedAgain)
+        XCTAssertEqual(try fixture.removalMarkers(), [id], "The marker must survive a restart until cleanup finishes")
+
+        try recover()
+        let erased = await profiles.retryRemovals().value
+        XCTAssertTrue(erased)
+        XCTAssertNil(profiles.cleanup)
+        XCTAssertNil(profiles.downloads(for: DownloadStore.identifier(for: id)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
+        XCTAssertEqual(try fixture.removalMarkers(), [])
+        let again = await profiles.retryRemovals().value
+        XCTAssertTrue(again, "Retrying a finished removal changes nothing")
     }
 
     func testProtectedProfileCreationSavesItsPhotoWithoutSwitching() async throws {
