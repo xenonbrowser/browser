@@ -66,6 +66,9 @@ check("UI/BrowserRootView", [
 const feedbackPresentation = [
   [/\b(?:captureFeedbackSnapshot|takeSnapshot)\s*\(/, "Present Report a Problem independently of snapshots."],
 ];
+check("Core/Sources/XenonCore/Feedback", [
+  [/\.write\(to:|\.createDirectory\(/, "Stage feedback screenshots outside the main actor."],
+], /^@MainActor\s+@Observable\s+public final class XenonFeedbackStore\b[\s\S]*?^\}/m);
 check("UI/BrowserRootView", feedbackPresentation);
 // Capturing a page is allowed only after presentation, when the sender requests an attachment.
 check("UI/FeedbackSheet", feedbackPresentation, /^struct FeedbackModalView\b[\s\S]*?^\}/m);

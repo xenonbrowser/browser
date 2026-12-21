@@ -604,6 +604,39 @@ final class FeedbackTests: XCTestCase {
     }
 
     @MainActor
+    func testPhotoBatchKeepsTheFailureVisibleBesideSuccessfulAttachments() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let directory = FileManager.default.temporaryDirectory.appending(path: name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory)
+        let attach = store.imageImporter(format: .jpeg)
+        await attach(Data("unreadable".utf8))
+        await attach(try fixtureImage())
+        XCTAssertEqual(store.draft.images.count, 1)
+        XCTAssertNotNil(store.imageError, "The good photo hid the other screenshot’s failure")
+    }
+
+    @MainActor
+    func testUnavailableAttachmentLeavesTheReportEditableForRetry() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = XenonFeedbackStore(endpoint: nil, defaults: defaults)
+        for format in [FeedbackImageFormat.jpeg, .png] {
+            let attach = store.imageImporter(format: format)
+            XCTAssertNil(store.imageError)
+            await attach(nil)
+            XCTAssertNotNil(store.imageError)
+            XCTAssertTrue(store.draft.images.isEmpty)
+            XCTAssertTrue(store.edit { $0.notes += "More context" })
+        }
+    }
+
+    @MainActor
     func testDiscardRejectsALatePhotoImport() async throws {
         let name = "FeedbackTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

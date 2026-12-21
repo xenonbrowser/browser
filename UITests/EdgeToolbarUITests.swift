@@ -284,6 +284,23 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Start Page"].appears())
     }
 
+    func testPageReportAttachesAndRemovesTheCurrentScreenshot() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        _ = try launchOntoReadingFixture()
+        reportCurrentPage()
+        let capture = app.buttons["Attach Current Page Screenshot"]
+        XCTAssertTrue(capture.appears())
+        capture.waitForRest()
+        capture.tap()
+        XCTAssertTrue(app.staticTexts["Screenshots 1/3"].appears(), "The page never reached the draft")
+        let remove = app.buttons["Remove screenshot"].firstMatch
+        remove.waitForRest()
+        remove.tap()
+        XCTAssertTrue(app.staticTexts["Screenshots 0/3"].appears())
+        XCTAssertTrue(capture.appears(), "The report should allow another capture after removal")
+    }
+
     func testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress() throws {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         seedLibrary("-xenon.feedback.privateRecovery.v1", Data("""
