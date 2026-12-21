@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "When reporting a website, choose the current view or the whole page. Tap an attached image to zoom in, draw on it or box an area before sending."
+    },
+    {
+      "category": "Fixed",
+      "summary": "Sending general feedback from a private tab now opens a separate temporary draft and leaves your regular draft untouched."
+    },
+    {
+      "category": "Fixed",
+      "summary": "Settings explanations point to the info button you tapped. Tap it again to close the explanation."
+    }
+  ]
+}

@@ -33,7 +33,10 @@ extension ReleaseNotes {
                   preview: .notifications),
         Highlight(id: "window-profiles", after: "1.7.0", title: "A profile for each window",
                   detail: "Keep work and personal sign-ins separate. Add profiles in Settings, then switch from the side toolbar or Tab options.",
-                  preview: .profiles)
+                  preview: .profiles),
+        Highlight(id: "follow-feedback", after: "1.7.0", title: "Follow your feedback",
+                  detail: "When you send a report, choose Follow Report. Check its progress in My Reports on this device.",
+                  preview: .feedback)
     ]
 
     private static func isPreview(_ running: String) -> Bool {
@@ -45,7 +48,7 @@ extension ReleaseNotes {
     }
 
     /// Settings follows the installed release, independent of the last version this installation opened.
-    public static func replayHighlights(running: String) -> [Highlight] {
+    public static func replayHighlights(running: String, catalog: [Highlight] = highlights) -> [Highlight] {
         var previous = Bundle.main.object(forInfoDictionaryKey: "XenonPreviousRelease") as? String ?? ""
         #if XENON_DEV
         // Side-by-side builds use next-version, the patch after the latest tag.
@@ -55,14 +58,14 @@ extension ReleaseNotes {
         }
         #endif
         // The simulator's placeholder version previews the newest batch.
-        if isPreview(running) { previous = highlights.last?.after ?? "" }
-        return Highlight.validated(highlights, running: running, replayAfter: previous)
+        if isPreview(running) { previous = catalog.last?.after ?? "" }
+        return Highlight.validated(catalog, running: running, replayAfter: previous)
     }
 
     public struct Highlight: Hashable, Identifiable, Sendable {
         public enum Preview: Sendable {
             case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance, toolbarOverflow, contextualButtons, unrecordedSites
-            case fullPageScreenshot, notifications, profiles
+            case fullPageScreenshot, notifications, profiles, feedback
         }
         public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 

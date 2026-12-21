@@ -24,7 +24,7 @@ settings:
 packages:
   FeedbackIntakeClient:
     url: https://github.com/MaudeCode/feedback-intake.git
-    revision: 5b037049dbd11a8ea808c5cb6574e0147f6d41f0
+    revision: bf90409e3ea44818ac665fb37fbfd40cd6fc9744
   # The same revisions Package.swift pins: certificate parsing for the Connection panel.
   SwiftCertificates:
     url: https://github.com/apple/swift-certificates.git

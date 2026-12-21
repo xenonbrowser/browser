@@ -78,7 +78,10 @@ export function regressionShards(files, total) {
 const session = hosted + "/BrowserSessionTests";
 const privacy = hosted + "/BrowserPrivacyTests";
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
+const reportJourneys = ["testAlwaysFollowHelpFitsBesideOtherInfoButtons", "testReportHighlightReplaysWhenFollowingIsAvailable", "testFeedbackFollowChoiceIsVoluntary", "testFollowedFeedbackOpensVerifiedHistory",
+  "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing"].map(name => journey("Settings", name));
 const pageAttachment = journey("EdgeToolbar", "testPageReportAttachesAndRemovesTheCurrentScreenshot");
+const feedbackImages = [pageAttachment, journey("EdgeToolbar", "testFeedbackMarkupSavesTheSelectedAreaInTheAttachment")];
 const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForReview");
 const settings = journey("Settings", "testSettingsSurface");
 const holidays = [journey("Settings", "testAutomaticHolidayThemesRemembersTheChristmasOptOut"),
@@ -109,6 +112,7 @@ const replayHighlights = journey("Settings", "testAboutReplaysThisReleasesHighli
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
 const screenshotHighlight = journey("Settings", "testScreenshotHighlightShowsThePageMenuRoute");
 const notificationsHighlight = journey("Settings", "testNotificationsHighlightEditsTheSettingsDuration");
+const aboveHelp = journey("Settings", "testSettingHelpPointsDownWhenThereIsRoomAbove");
 const privacyHelp = journey("Settings", "testPrivacyHelpLeavesTheSwitchUnchanged");
 const closeHelp = journey("Settings", "testCloseHelpStaysVisibleWhenReadingLargeText");
 const blockedPopUps = journey("Address", "testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal");
@@ -152,7 +156,7 @@ const reader = ["testReaderChoosesAnInstalledFont", "testReaderExplainsWhenThePa
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
   XenonApp: [...hostedSmoke, ...uiSmoke, returningProfile],
-  "Browser/PageOutput": [screenshot, ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
+  "Browser/PageOutput": [screenshot, pageAttachment, ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
     "PrivateLockCancelsPendingScreenshotEvenAfterUnlock", "OversizedPageRefusesScreenshotWithoutSharingAPartialImage",
     "PrivateLockDismissesMarkup", "PrivateLockDismissesExport"].map(name => session + "/test" + name)],
   "UI/ReaderAppearance": reader,
@@ -189,7 +193,7 @@ const owners = {
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [manageProfiles, ...quickProfiles, ...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
-    privacyHelp, closeHelp,
+    aboveHelp, privacyHelp, closeHelp,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
@@ -244,13 +248,14 @@ const owners = {
     hosted + "/SupportStoreTests/testChoosingAThemeAtChristmasOptsOutOfChristmasOnly",
     session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
     journey("Xenon", "testRevealedPasswordInRegularTab")],
-  "UI/FeedbackSheet": [website, pageAttachment, crashReview, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
+  "Browser/FeedbackConfiguration": reportJourneys,
+  "UI/FeedbackSheet": [...reportJourneys, website, ...feedbackImages, crashReview, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
     journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),
     journey("Settings", "testSettingsAboutOffersBothFeedbackTopics"), journey("Settings", "testGeneralFeedbackLetsYouOptOutOfTriage")],
   SupportStore: [hosted + "/SupportStoreTests", journey("Settings", "testLockedBrowserThemeOpensSupportWithoutSelectingIt")],
 };
 const core = {
-  Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], Feedback: [pageAttachment, crashReview],
+  Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], FeedbackReports: reportJourneys, Feedback: [...reportJourneys, ...feedbackImages, crashReview],
   NavigationFailure: [], PageColour: [], PageTools: reader, ReleaseNotes: [], WellKnownSites: [],
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail, replayHighlights], AddressResolution: suggestions,
@@ -362,8 +367,8 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([websiteProfile, returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
-    privacyHelp, closeHelp, blockedPopUps, pageAttachment, crashReview, siteZoom].filter(id => chosen.has(id)));
+  onPhone([...reportJourneys, websiteProfile, returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
+    aboveHelp, privacyHelp, closeHelp, blockedPopUps, ...feedbackImages, crashReview, siteZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

@@ -71,9 +71,12 @@ final class BrowserStore: ObservableObject {
                 seen: defaults.stringArray(forKey: Keys.seenHighlights) ?? [],
                 pending: defaults.stringArray(forKey: Keys.pendingHighlights) ?? []
             )
-            let pending = history.update(ReleaseNotes.highlights, running: running, last: last, usedBefore: legacyInstall)
+            let catalog = ReleaseNotes.highlights.filter {
+                $0.preview != .feedback || FeedbackConfiguration.shared.reports?.canEnroll == true
+            }
+            let pending = history.update(catalog, running: running, last: last, usedBefore: legacyInstall)
             highlightHistory = history
-            replayHighlights = ReleaseNotes.replayHighlights(running: running)
+            replayHighlights = ReleaseNotes.replayHighlights(running: running, catalog: catalog)
             #if XENON_DEV && XENON_PREVIEW_HIGHLIGHTS
             // Preview the actual sheet on each cold launch without resetting history or user choices.
             needsWalkthrough = false

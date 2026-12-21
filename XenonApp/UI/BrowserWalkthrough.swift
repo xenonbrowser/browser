@@ -388,6 +388,11 @@ struct BrowserWalkthrough: View {
             .padding(16)
             .frame(maxWidth: 350)
             .background(theme.panel, in: .rect(cornerRadius: 22))
+        case .feedback:
+            ReportStatusPanel(content: .preview)
+                .frame(maxWidth: 310, alignment: .leading)
+                .padding(18)
+                .background(theme.panel, in: .rect(cornerRadius: 22))
         case .notifications:
             VStack(spacing: 16) {
                 Label(SettingsPage.notifications.title, systemImage: SettingsPage.notifications.symbol)

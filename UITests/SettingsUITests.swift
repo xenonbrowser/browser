@@ -206,6 +206,26 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Address bar profile switcher")
     }
 
+    func testSettingHelpPointsDownWhenThereIsRoomAbove() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsSearchResult("Scroll Bounce, in Website Settings", typing: "scroll bounce")
+        let help = app.buttons["About Scroll Bounce"].firstMatch
+        revealSettingsControl(help)
+        help.waitForRest()
+        let source = help.frame
+        help.tap()
+        let body = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "spring back")).firstMatch
+        XCTAssertTrue(body.appears())
+        body.waitForRest()
+        let reader = app.scrollViews.containing(.staticText, identifier: body.label).firstMatch
+        XCTAssertTrue(reader.appears())
+        captureHighlight("Automatic help above")
+        XCTAssertLessThanOrEqual(reader.frame.maxY, source.minY, "With space above, the bubble must sit above its own info button")
+        XCTAssertLessThan(reader.frame.minX, source.midX)
+        XCTAssertGreaterThan(reader.frame.maxX, source.midX)
+    }
+
     func testPrivacyHelpLeavesTheSwitchUnchanged() throws {
         openSettings()
         openSettingsPage("Privacy & Security")
@@ -229,6 +249,11 @@ final class SettingsUITests: BrowserUITests {
         let explanation = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sell or share'")).firstMatch
         XCTAssertTrue(explanation.appears())
         captureHighlight("Global Privacy Control help")
+        help.tap()
+        XCTAssertTrue(explanation.disappears(), "Tapping the same info button again must dismiss its explanation")
+        XCTAssertEqual(control.value as? String, original)
+        help.tap()
+        XCTAssertTrue(explanation.appears())
         secondTap.tap()
         let tracking = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'tracking tags'")).firstMatch
         XCTAssertTrue(tracking.appears(), "One tap on Clean Tracking Links help must replace the open explanation")
@@ -652,6 +677,19 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(title.appears(), "Dragging a button must not turn the page")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(title.disappears())
+    }
+
+    func testReportHighlightReplaysWhenFollowingIsAvailable() {
+        previewFeedback()
+        openSettings()
+        openSettingsSearchResult("What’s New, in About", typing: "highlights")
+        openSettingsPage("What’s New")
+        let next = app.buttons["Next"].firstMatch
+        XCTAssertTrue(next.appears())
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Follow your feedback"].appears())
+        XCTAssertTrue(app.staticTexts["My Reports"].appears())
+        captureHighlight("Follow your feedback")
     }
 
     func testAboutReplaysThisReleasesHighlights() {
@@ -1375,6 +1413,112 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["Xenon in General"].tap()
         XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
         XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
+    }
+
+    private func submitSampleReport() {
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        message.tap()
+        message.typeText("A sample report")
+        let send = app.buttons["feedback.sendButton"]
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
+        send.tap()
+    }
+
+    func testFeedbackFollowChoiceIsVoluntary() {
+        previewFeedback(landscapePad: true)
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        submitSampleReport()
+        let follow = app.switches["Follow Report"].firstMatch
+        XCTAssertTrue(follow.appears(), "Send should ask about following before submitting the report")
+        XCTAssertEqual(follow.value as? String, "1")
+        XCTAssertEqual(app.switches["Always Follow"].firstMatch.value as? String, "0")
+        captureHighlight("Follow Report")
+        app.buttons["About Follow Report"].firstMatch.tap()
+        let help = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "No account")).firstMatch
+        XCTAssertTrue(help.appears())
+        captureHighlight("About following")
+        XCTAssertEqual(follow.value as? String, "1")
+    }
+
+    private func previewFeedback(landscapePad: Bool = false) {
+        if !landscapePad || UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .portrait }
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
+                   "-xenon.feedback.preview": UUID().uuidString])
+    }
+
+    func testFollowedFeedbackOpensVerifiedHistory() {
+        previewFeedback()
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        submitSampleReport()
+        let always = app.switches["Always Follow"].firstMatch
+        XCTAssertTrue(always.appears())
+        always.setSwitch(on: true)
+        app.buttons["Send Report"].firstMatch.tap()
+        let reports = app.buttons["My Reports"].firstMatch
+        XCTAssertTrue(reports.appears())
+        XCTAssertTrue(app.switches["Report Notifications"].firstMatch.appears())
+        captureHighlight("Following confirmation")
+        reports.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
+        XCTAssertTrue(row.appears(), "The local receipt must match the preview’s authenticated update")
+        XCTAssertFalse(row.label.contains("A sample report"), "Keep the written description inside Report Details")
+        XCTAssertTrue(row.label.contains("General Report"), "General feedback must have a consistent list title")
+        captureHighlight("My Reports list")
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Report Details"].appears(), "Opening a report must push its own page")
+        XCTAssertTrue(app.staticTexts["Issue created"].appears())
+        XCTAssertTrue(app.staticTexts["A sample report"].appears())
+        XCTAssertTrue(app.navigationBars["Report Details"].buttons["Forget Report"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "First seen")).firstMatch.appears())
+        captureHighlight("My Reports history")
+    }
+
+    func testAlwaysFollowHelpFitsBesideOtherInfoButtons() {
+        previewFeedback()
+        openSettings()
+        openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
+        let help = app.buttons["About Always Follow Reports"].firstMatch
+        XCTAssertTrue(help.appears())
+        help.tap()
+        let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Turning this off keeps")).firstMatch
+        XCTAssertTrue(text.appears())
+        text.waitForRest()
+        let reader = app.scrollViews.containing(.staticText, identifier: text.label).firstMatch
+        XCTAssertTrue(reader.appears())
+        captureHighlight("Always Follow help")
+        XCTAssertLessThanOrEqual(text.frame.maxY, reader.frame.maxY + 1, "The next info button must not clip the explanation")
+        XCTAssertTrue(app.buttons["Close help"].isHittable)
+    }
+
+    func testAlwaysFollowSettingOffersSkipAfterRelaunch() throws {
+        previewFeedback()
+        openSettings()
+        openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
+        let preference = app.switches["Always Follow Reports"].firstMatch
+        XCTAssertTrue(preference.appears())
+        preference.setSwitch(on: true)
+        captureHighlight("Feedback settings")
+        try relaunch()
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        let follow = app.switches.matching(NSPredicate(format: "label CONTAINS[c] 'report'")).firstMatch
+        revealSettingsControl(follow)
+        XCTAssertEqual(follow.label, "Follow This Report")
+        XCTAssertEqual(follow.value as? String, "1", "Always Follow should start the report switch on")
+        follow.setSwitch(on: false)
+        submitSampleReport()
+        XCTAssertTrue(app.staticTexts["Feedback Sent"].appears(), "Always Follow should bypass the sheet even when skipping")
+        XCTAssertFalse(app.buttons["My Reports"].exists)
+    }
+
+    func testPrivateGeneralFeedbackDoesNotOfferFollowing() throws {
+        previewFeedback()
+        configure(["-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])
+        _ = try openReadingFixture()
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        submitSampleReport()
+        XCTAssertTrue(app.staticTexts["Feedback Sent"].appears(), "Private feedback must bypass the follow sheet")
+        XCTAssertFalse(app.buttons["My Reports"].exists)
+        XCTAssertFalse(app.switches["Report Notifications"].exists)
     }
 
     func testSettingsAboutOffersBothFeedbackTopics() {

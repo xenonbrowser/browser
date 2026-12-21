@@ -163,6 +163,10 @@
 	<true/>
 	<key>XenonBrowserEntitlements</key>
 	<string>$(CODE_SIGN_ENTITLEMENTS)</string>
+	<key>XenonFeedbackFollowing</key>
+	<false/>
+	<key>XenonFeedbackPublishers</key>
+	<dict/>
 	<key>XenonFeedbackOrigin</key>
 	<string>$(XENON_FEEDBACK_ORIGIN)</string>
 	<key>UILaunchScreen</key>

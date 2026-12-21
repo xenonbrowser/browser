@@ -38,14 +38,16 @@ struct SettingsView: View {
     @State private var path: NavigationPath
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
+    let reports: FeedbackReports?
     var onSendFeedback: (() -> Void)?
 
     init(page: SettingsPage? = nil, onShowPage: @escaping () -> Void,
          onShowReleaseNotes: @escaping () -> Void,
-         onSendFeedback: (() -> Void)? = nil) {
+         reports: FeedbackReports? = nil, onSendFeedback: (() -> Void)? = nil) {
         _path = State(initialValue: NavigationPath(page.map { [$0] } ?? []))
         self.onShowPage = onShowPage
         self.onShowReleaseNotes = onShowReleaseNotes
+        self.reports = reports
         self.onSendFeedback = onSendFeedback
     }
 
@@ -72,7 +74,11 @@ struct SettingsView: View {
                         defaultBrowser
                     }
                     Section("Library") { libraryPages }
-                    Section("Xenon") { pages(.features, .support, .about) }
+                    Section("Xenon") {
+                        pages(.features, .support)
+                        if reports?.visible == true { pages(.feedback) }
+                        pages(.about)
+                    }
                 } else {
                     defaultBrowser
                     results
@@ -180,7 +186,7 @@ struct SettingsView: View {
     /// The controls a search names, each a way to the page that holds it.
     @ViewBuilder private var results: some View {
         let matches = SettingsPage.search(query, hasHighlights: !browser.profile.replayHighlights.isEmpty,
-                                          christmasWeek: christmasWeek)
+                                          christmasWeek: christmasWeek, following: reports?.visible == true)
         if matches.isEmpty && !showsDefaultBrowser {
             ContentUnavailableView {
                 EmptyScene(symbol: "magnifyingglass")
@@ -270,6 +276,35 @@ struct SettingsView: View {
         case .openLinks: OpenLinksSettings()
         case .features: FeatureSettings()
         case .support: SupportSettings()
+        case .feedback:
+            if let reports {
+                Form {
+                    Section {
+                        NavigationLink {
+                            MyReportsView(reports: reports)
+                        } label: {
+                            ReportStatusPanel(content: .summary(reports.items.map { $0.history.last?.stage ?? .accepted }))
+                                .padding(.vertical, 5)
+                        }
+                        .accessibilityIdentifier("My Reports")
+                    }
+                    Section {
+                        settingToggle("Always Follow Reports", isOn: Binding(get: { reports.always }, set: { enabled in
+                            Task { await reports.setAlways(enabled) }
+                        }), "Keep future messages and status on this device. Turning this off keeps reports you already follow.")
+                        .disabled(!reports.loaded || !reports.canEnroll)
+                        SystemAlertToggle(reports: true)
+                        if reports.preferenceSaveFailed {
+                            Text("Couldn’t save Always Follow Reports. Try again.").foregroundStyle(.red)
+                        } else if !reports.loaded && reports.unavailable {
+                            Text("Unlock this device to access reports.")
+                        } else if !reports.canEnroll {
+                            Text("Following new reports is unavailable. You can still view or forget saved reports.")
+                        }
+                    }
+                }
+                .task { await reports.load() }
+            }
         case .about:
             AboutSettings(showNotes: onShowReleaseNotes, sendFeedback: onSendFeedback)
         }
@@ -345,9 +380,6 @@ private struct SettingsSurface: ViewModifier {
     @Environment(\.browserTheme) private var theme
 
     @State private var activeHelp: UUID?
-    @State private var helpHeight: CGFloat?
-    @State private var headerHeight: CGFloat = 0
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.browserAnimation) private var motion
 
     func body(content: Content) -> some View {
@@ -368,62 +400,62 @@ private struct SettingsSurface: ViewModifier {
                         Color.clear.contentShape(outside, eoFill: true)
                             .onTapGesture { self.activeHelp = nil }
                             .accessibilityHidden(true)
-                        popover(help, at: proxy[help.bounds], in: proxy.size, avoiding: targets)
+                        SettingHelpPopover(help: help, button: proxy[help.bounds], size: proxy.size, targets: targets) { self.activeHelp = nil }
                             .id(activeHelp)
-                            .transition(.identity)
+                            .transition(.opacity)
                     }
+                    .transition(.opacity)
                 }
             }
-            .animation(motion, value: activeHelp)
+            .animation(motion == nil ? nil : .easeOut(duration: 0.14), value: activeHelp)
             .onDisappear { activeHelp = nil }
     }
+}
 
-    private func popover(_ help: SettingHelp, at button: CGRect, in size: CGSize, avoiding targets: [CGRect]) -> some View {
-        let left = button.midX > size.width / 2
-        let space = left ? button.minX : size.width - button.maxX
-        let width = min(BrowserLayout.popoverWidth, max(0, space - 20))
-        let x = left ? button.minX - width - 12 : button.maxX + 12
-        // Section names can put the next button directly under this panel. Scroll the
-        // explanation within the gap, provided there is room for Close and the text.
-        let column = targets.filter { $0.maxX > x && $0.minX < x + width }
-        let above = column.filter { $0.midY < button.midY }.map(\.maxY).max() ?? 0
-        let below = column.filter { $0.midY > button.midY }.map(\.minY).min() ?? size.height
-        let fits = below - above >= 2 * button.height + 16
-        let top = fits ? max(8, above + 8) : 8
-        let bottom = (fits ? min(size.height, below) : size.height) - 8
-        let height = min(headerHeight + (helpHeight ?? size.height), max(0, bottom - top))
-        let y = max(top, min(button.midY - height / 2, bottom - height))
-        let title = Text(help.title).font(.headline).accessibilityAddTraits(.isHeader)
-        // Keep room for the text even when the heading wraps to several lines.
-        let scrollTitle = typeSize.isAccessibilitySize || width < BrowserLayout.popoverWidth
-        let anchor = CGPoint(x: button.midX - x, y: button.midY - y)
-        return BrowserPopover(width: width, anchor: anchor, header: {
-            HStack(alignment: .top, spacing: 4) {
-                if !scrollTitle { title.padding(.top, 10) }
-                Spacer(minLength: 0)
-                BrowserControl(dismissing: "Close help") { activeHelp = nil }
-            }
-            .padding(.leading, 16)
-            .padding([.top, .trailing], 6)
-            .background(theme.paper)
-            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { headerHeight = $0 }
-        }) {
-            VStack(alignment: .leading, spacing: 8) {
-                if scrollTitle { title }
-                Text(help.explanation).font(.body)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
-            .background(theme.paper)
-            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { helpHeight = $0 }
+/// One presenter for inline toggles, pickers, section headers and standalone sheets.
+private struct SettingHelpPopover: View {
+    let help: SettingHelp
+    let button: CGRect
+    let size: CGSize
+    let targets: [CGRect]
+    let close: () -> Void
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
+    @State private var measured: CGSize?
+
+    var body: some View {
+        let placement = BrowserLayout.infoPopover(in: size, button: button, avoiding: targets, height: measured?.height ?? 50)
+        let frame = placement.frame
+        let anchor = CGPoint(x: button.midX - frame.minX, y: button.midY - frame.minY)
+        let ready = measured.map { abs($0.width - frame.width) < 1 } ?? false
+        BrowserPopover(width: frame.width, anchor: anchor, vertical: placement.vertical, palette: theme) {
+            Text(help.explanation)
+                .font(.callout)
+                .lineLimit(nil)
+                .multilineTextAlignment(.leading)
+                .foregroundStyle(theme.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 16)
+                .padding(.trailing, 48)
+                .padding(.vertical, 10)
+                .frame(minHeight: 50)
+                .onGeometryChange(for: CGSize.self) { CGSize(width: $0.size.width, height: ceil($0.size.height)) } action: {
+                    measured = $0
+                }
         }
-        .lineLimit(nil)
-        .multilineTextAlignment(.leading)
-        .foregroundStyle(theme.ink)
-        .frame(height: height)
-        .position(x: x + width / 2, y: y + height / 2)
-        .accessibilityAction(.escape) { activeHelp = nil }
+        .frame(height: frame.height)
+        .overlay(alignment: .topTrailing) {
+            BrowserControl(dismissing: "Close help", action: close)
+                .foregroundStyle(theme.tint)
+                .padding(.trailing, 4)
+                .padding(.top, 3)
+        }
+        .position(x: frame.midX, y: frame.midY)
+        // Measurement and placement happen invisibly. Only opacity animates.
+        .transaction { $0.animation = nil }
+        .opacity(ready ? 1 : 0)
+        .animation(motion == nil ? nil : .easeOut(duration: 0.14), value: ready)
+        .accessibilityAction(.escape) { close() }
     }
 }
 
@@ -432,7 +464,6 @@ private extension EnvironmentValues {
 }
 
 private struct SettingHelp: PreferenceKey {
-    let title: String
     let explanation: String
     let bounds: Anchor<CGRect>
 
@@ -521,13 +552,13 @@ struct SettingHelpLabel: View {
     }
 
     private var button: some View {
-        BrowserControl(title: "About \(title)", symbol: "info.circle") {
-            activeHelp.wrappedValue = id
+        BrowserControl(title: "About \(title)", symbol: activeHelp.wrappedValue == id ? "info.circle.fill" : "info.circle") {
+            activeHelp.wrappedValue = activeHelp.wrappedValue == id ? nil : id
         }
         .foregroundStyle(theme.tint)
         .onDisappear { if activeHelp.wrappedValue == id { activeHelp.wrappedValue = nil } }
         .anchorPreference(key: SettingHelp.self, value: .bounds) { bounds in
-            [id: SettingHelp(title: title, explanation: explanation, bounds: bounds)]
+            [id: SettingHelp(explanation: explanation, bounds: bounds)]
         }
     }
 }
@@ -1911,9 +1942,7 @@ private struct NotificationSettings: View {
                 Text("Downloads")
             }
             Section {
-                DownloadAlertToggle()
-                    .settingHelp(NoticeKind.systemDownload.title,
-                                 "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
+                SystemAlertToggle(reports: false)
             } header: {
                 Text("System Notifications")
             }
@@ -1962,31 +1991,62 @@ struct NotificationRow: View {
     }
 }
 
-private struct DownloadAlertToggle: View {
-    @AppStorage(NoticeKind.systemDownload.key) private var enabled = true
+/// iOS grants one permission to Xenon. Each use still needs its own choice.
+struct SystemAlertToggle: View {
+    let reports: Bool
+    @AppStorage(NoticeKind.systemDownload.key) private var downloads: Bool?
+    // Report subscriptions belong to the device. The rest of the scene uses
+    // profile defaults, which can change underneath a presented Settings page.
+    @AppStorage(NoticeKind.reportAlertsKey, store: .standard) private var reportAlerts: Bool?
+    @AppStorage(NoticeKind.reportAlertsFirstKey, store: .standard) private var reportsFirst = false
+    @AppStorage(NoticeKind.reportAlertsKey) private var legacyChoice: Bool?
+    @AppStorage(NoticeKind.reportAlertsFirstKey) private var legacyFirst = false
     @Environment(\.scenePhase) private var scene
     @Environment(\.openURL) private var openURL
     @State private var status: UNAuthorizationStatus?
+    @State private var requesting = false
+
+    private var enabled: Bool {
+        get { reports ? (reportAlerts ?? legacyChoice ?? false) : (downloads ?? !reportsFirst) }
+        nonmutating set {
+            if reports { reportAlerts = newValue } else { downloads = newValue }
+        }
+    }
 
     var body: some View {
-        Toggle(NoticeKind.systemDownload.title, isOn: Binding {
-            enabled && status == .authorized
+        let title = reports ? "Report Notifications" : NoticeKind.systemDownload.title
+        settingToggle(title, isOn: Binding {
+            enabled && (status == .authorized || (reports && (status == nil || status == .provisional)))
         } set: { on in
+            // Remember the explicit request before the system dialog or app
+            // switch. A later return from Settings must not require another tap.
             enabled = on
-            guard on else { return }
+            guard on, status != .authorized else { return }
             if status == .notDetermined {
+                requesting = true
+                if reports { reportsFirst = true }
                 Task {
                     let center = UNUserNotificationCenter.current()
                     _ = try? await center.requestAuthorization(options: [.alert])
                     status = await center.notificationSettings().authorizationStatus
+                    requesting = false
                 }
-            } else if status != .authorized, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                 openURL(url)
             }
-        })
-        .disabled(status == nil)
+        }, reports
+            ? "Get alerts for reports you follow on this device. You can check My Reports even with alerts off."
+            : "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
+        .disabled(status == nil || requesting)
         .task(id: scene) {
-            if scene == .active { status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+            guard scene == .active else { return }
+            if reports, reportAlerts == nil, let legacyChoice { reportAlerts = legacyChoice }
+            if legacyFirst && !reportsFirst { reportsFirst = true }
+            status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        }
+        if reports && status == .denied {
+            Text("Notifications are off in iOS. Turn on Report Notifications to open Settings.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }

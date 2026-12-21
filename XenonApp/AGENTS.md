@@ -34,7 +34,10 @@ prompts and purchase dialogs under system control.
   Global Privacy Control needs an explanation. Tab Previews and Page Zoom stand on their own.
 - Use `settingToggle` or `settingHelp` in [SettingsView.swift](UI/SettingsView.swift). Place ⓘ immediately
   after the name, **before** the switch or picker. Keep switches aligned at the trailing edge as names wrap.
+  Tapping the same ⓘ again closes help. Tapping a different ⓘ switches explanations in one tap.
   Opening or closing help must leave the value unchanged.
+- Let the shared help presenter anchor the pointer to the ⓘ. Prefer above, then below, and use the
+  side only for crowded controls with room for a full-width popover. Never position help per page.
 - Put the explanation in the popover. Do not add explanatory subtitles to rows or paragraphs below sections.
   When one explanation covers a group, use one `SettingHelpLabel` in its header, as in Open Links in Apps.
   Keep current values, errors, warnings and required disclosures visible.
@@ -130,6 +133,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Make it yours | Toolbars, including More Toolbar Buttons and Contextual Buttons (on by default) with Reader, Listen to Page and Move Aside choices, Browser Theme, App Icon, Import & Export and Finish |
 | Notifications highlight | Banner Duration and Undo Close edit the same preferences as Settings → Notifications. Check that the default stays at five seconds and that the per-site pop-up override still wins. |
 | Profiles highlight | Practice switching between Personal and Work with the same checked rows as Settings → Profiles. Use only the sample identities. Leave real windows, tabs and profile choices untouched. Check the Switch Profile popover from the side toolbar and the optional address-bar icon, including its Settings shortcut. |
+| Follow your feedback highlight | Show the sample My Reports milestones only when following is available. Check the sheet after Send with Follow Report on and Always Follow off, ⓘ help, turning off Follow This Report for one submission when Always Follow is saved, and a successful submission with alerts declined. Keep the sample independent of real reports. |
 | What’s New | Keep Close, Back and Next anchored. Fit bottom sheets to each page and keep floating forms the same size across pages. Hold the sample handle and drag buttons without changing the saved toolbar. Preview Hidden Toolbars, edit the shared style and Edge Tab size, choose a Reader page color and check it in Reader Appearance. Choose shortcuts for More and toggle contextual buttons. Try Don’t Record on the sample website without changing the real list. Check the Full Page Screenshot path through More Page Tools. Check the side toolbar. Settings → About replays only this version’s pages. Omit What’s New from About and search when there are none. |
 | Entry and replay | First window of a new install, upgrades and incoming links, Skip, Back, Next, side taps, swipes, dots, Finish, Settings → About → Replay Walkthrough and Settings search |
 

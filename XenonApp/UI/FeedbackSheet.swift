@@ -19,9 +19,9 @@ struct FeedbackModalView: View {
     let tab: BrowserTab?
     let initialMode: XenonFeedbackMode?
     var crashReport = false
+    var fromPrivate = false
     let snapshotProvider: (BrowserTab?) -> XenonDiagnosticsSnapshot
     @State private var mode: XenonFeedbackMode?
-    @State private var capturedPageSnapshot: UIImage?
     @State private var expanding = false
     @State private var transfer: Task<Void, Never>?
 
@@ -51,7 +51,6 @@ struct FeedbackModalView: View {
                     FeedbackComposerView(
                         store: activeStore,
                         tab: page,
-                        capturedPageSnapshot: page == nil ? nil : capturedPageSnapshot,
                         snapshotProvider: { snapshotProvider(page?.isPrivate == true ? nil : page) },
                         onDone: { dismiss() },
                         transfer: $transfer
@@ -111,11 +110,12 @@ struct FeedbackModalView: View {
         // Choosing a topic is the first point at which the saved draft may change.
         if crashReport {
             temporaryReport = XenonFeedbackStore(crashReportSharing: store)
+        } else if page == nil && (fromPrivate || tab?.isPrivate == true) {
+            temporaryReport = XenonFeedbackStore(privateGeneralSharing: store)
         } else if let page, page.isPrivate {
             temporaryReport = XenonFeedbackStore(privateReportFor: page.url, sharing: store)
         } else {
             let context = page.map { XenonPageContext(url: $0.url, isPrivate: false) }
-            if let page, page.url != nil { capturedPageSnapshot = page.cachedPreview }
             store.open(mode: choice, pageContext: context)
         }
         guard initialMode == nil, let motion else {
@@ -140,22 +140,25 @@ struct FeedbackComposerView: View {
     @Environment(\.dismiss) private var dismiss
     let store: XenonFeedbackStore
     let tab: BrowserTab?
-    var capturedPageSnapshot: UIImage?
     let snapshotProvider: () -> XenonDiagnosticsSnapshot
     var onDone: (() -> Void)?
 
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
+    @State private var choosingCapture = false
     @Binding var transfer: Task<Void, Never>?
     @State private var showsDiagnostics = false
     @State private var email: XenonFeedbackStore.SupportEmail?
     @State private var preparingEmail = false
     @State private var confirmDiscard = false
+    @State private var askingToFollow = false
+    @State private var proposal = FeedbackFollowChoice.once
     @State private var prepared: (requestID: UUID, snapshot: XenonDiagnosticsSnapshot)?
     private var reviewedSnapshot: XenonDiagnosticsSnapshot? {
         prepared?.requestID == draft.requestId ? prepared?.snapshot : nil
     }
     @State private var thumbnails: [UUID: UIImage] = [:]
+    @State private var preview: PreparedFeedbackImage?
 
     private var draft: XenonFeedbackDraft { store.draft }
     private var isPageMode: Bool { draft.mode == .pageProblem }
@@ -165,7 +168,7 @@ struct FeedbackComposerView: View {
         draft.images.contains { $0.contentType == FeedbackImageFormat.png.rawValue }
     }
     private var canAttachCurrentPage: Bool {
-        isPageMode && !isPrivateTab && (capturedPageSnapshot != nil || tab?.url != nil)
+        isPageMode && !isPrivateTab && tab?.url != nil && tab?.url == draft.pageContext?.url
             && !pageShotAttached && store.isEditable && remainingImageSlots > 0
     }
 
@@ -193,13 +196,23 @@ struct FeedbackComposerView: View {
                 ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
                     BrowserControl(title: store.isLocked ? "Retry" : "Send with AI triage",
                                    symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill", feedback: .silent) {
-                        Task { await store.send(snapshot: reviewedSnapshot) }
+                        if store.offersFollow, let reports = store.reports, reports.loaded, !reports.always {
+                            proposal = .once
+                            askingToFollow = true
+                        } else {
+                            send()
+                        }
                     }
                     .disabled(transfer != nil || !store.canSend || (!store.isLocked && draft.includeDiagnostics && reviewedSnapshot == nil))
                     .accessibilityIdentifier("feedback.sendButton")
                 }
                 .sheetRail()
             }
+        }
+        .sheet(isPresented: $askingToFollow) { followSheet }
+        .fullScreenCover(item: $preview) { attachment in
+            FeedbackAttachmentPreview(store: store, attachment: attachment)
+                .browserPalette(theme)
         }
         .sheet(item: $email) { draft in
             if MFMailComposeViewController.canSendMail() {
@@ -226,6 +239,9 @@ struct FeedbackComposerView: View {
             guard !Task.isCancelled, requestID == draft.requestId else { return }
             prepared = (requestID, snapshotProvider())
         }
+        .task(id: store.offersFollow) {
+            if store.offersFollow, store.reports?.loaded == false { await store.reports?.load() }
+        }
         .task(id: draft.images) {
             var loaded: [UUID: UIImage] = [:]
             for image in draft.images {
@@ -238,6 +254,58 @@ struct FeedbackComposerView: View {
         }
     }
 
+    private func send() {
+        let snapshot = reviewedSnapshot
+        Task {
+            await store.send(snapshot: snapshot)
+            if store.followingConfirmation { browser.haptics.play(.tap) }
+        }
+    }
+
+    // The intake binds the receipt to the initial POST. Ask after Send is
+    // tapped, before signing, and keep the proposed choice out of the draft.
+    private var followSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    settingToggle("Follow Report", isOn: Binding(
+                        get: { proposal != .never },
+                        set: { proposal = $0 ? .once : .never }
+                    ), "My Reports keeps your message, status and any shared site name on this device. No account or notifications needed.")
+                    if proposal != .never {
+                        settingToggle("Always Follow", isOn: Binding(
+                            get: { proposal == .always },
+                            set: { proposal = $0 ? .always : .once }
+                        ), "Follow future reports on this device without asking. You can turn off following for one report or change the default in Settings.")
+                    }
+                } header: {
+                    Text("Want to follow this report?")
+                        .textCase(nil).font(.title2.bold()).foregroundStyle(theme.ink)
+                }
+                Section {
+                    Button {
+                        store.followChoice = proposal
+                        askingToFollow = false
+                        send()
+                    } label: {
+                        Label("Send Report", systemImage: "paperplane.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .disabled(!store.canSend || !store.offersFollow)
+                }
+            }
+            .animation(motion, value: proposal)
+            .settingsPage("Send Feedback")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    BrowserControl(dismissing: "Cancel") { askingToFollow = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
+    }
+
     private var composerForm: some View {
         Form {
             if let error = store.error {
@@ -248,11 +316,15 @@ struct FeedbackComposerView: View {
                 }
             }
 
-            if store.reviewingLegacyReport && store.isEditable {
+            if (store.reviewingLegacyReport && store.isEditable) || store.canDiscardFollowRetry {
                 Section {
-                    Text(store.alreadyReceived
-                         ? "This report was already received. Keep your copy or discard it."
-                         : "Your earlier report may already have arrived. Review this copy before sending. Xenon will reuse its original request ID to prevent a duplicate.")
+                    if store.canDiscardFollowRetry {
+                        Text("This report may already have arrived. Discarding removes only this device’s draft. It won’t cancel a delivery or tell you whether it was received.")
+                    } else {
+                        Text(store.alreadyReceived
+                             ? "This report was already received. Keep your copy or discard it."
+                             : "Your earlier report may already have arrived. Review this copy before sending. Xenon will reuse its original request ID to prevent a duplicate.")
+                    }
                     BrowserControl(confirming: "Discard Saved Report") { confirmDiscard = true }
                         .confirmationDialog("Discard this saved report?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                             Button("Discard Report", role: .destructive) {
@@ -271,11 +343,27 @@ struct FeedbackComposerView: View {
                     }
                 }
             }
+            if FeedbackConfiguration.shared.preview {
+                Text("Preview only. Reports stay on this device.").foregroundStyle(.secondary)
+            }
             messageSection
             if isPageMode { pageSection }
             detailsSection
-            diagnosticsSection
+            if store.offersFollow, let reports = store.reports {
+                if reports.always {
+                    Section {
+                        settingToggle("Follow This Report", isOn: Binding(
+                            get: { store.followChoice == .always },
+                            set: { store.followChoice = $0 ? .always : .skip }
+                        ), "Turn this off to send without following this report. Always Follow stays on for future reports.")
+                        .disabled(!store.isEditable)
+                    }
+                } else if !reports.loaded && reports.unavailable {
+                    Text("Following is unavailable. You can still send without following.")
+                }
+            }
 
+            diagnosticsSection
             if !store.isAvailable {
                 Section {
                     if let fallbackURL = store.githubFallbackURL(
@@ -391,8 +479,16 @@ struct FeedbackComposerView: View {
                     choosingPhotos = true
                 }
                 if canAttachCurrentPage {
-                    BrowserControl(title: "Attach Current Page Screenshot", symbol: "camera.viewfinder",
-                                   feedback: .silent, action: attachCurrentPage)
+                    BrowserControl(title: "Attach Current Page Screenshot", symbol: "camera.viewfinder", feedback: .silent) {
+                        choosingCapture = true
+                    }
+                    .confirmationDialog("Attach Screenshot", isPresented: $choosingCapture, titleVisibility: .visible) {
+                        Button("Current View") { attachCurrentPage(wholePage: false) }
+                        Button("Whole Page") { attachCurrentPage(wholePage: true) }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Whole Page includes content above and below what you can see.")
+                    }
                 }
             }
             Spacer()
@@ -428,12 +524,13 @@ struct FeedbackComposerView: View {
         .disabled(!store.isEditable)
     }
 
-    private func attachCurrentPage() {
+    private func attachCurrentPage(wholePage: Bool) {
+        // A tab card may predate the page's first paint. Capture only on request,
+        // and only if the tab still shows the page this draft was opened for.
         importImages(.png, sources: [{
-            if let capturedPageSnapshot {
-                return await Task.detached { capturedPageSnapshot.pngData() }.value
-            }
-            return await tab?.captureFeedbackSnapshot()
+            guard let tab, tab.url == draft.pageContext?.url else { return nil }
+            if wholePage { return await tab.captureWholePageForFeedback() }
+            return await tab.captureFeedbackSnapshot()
         }])
     }
 
@@ -462,18 +559,23 @@ struct FeedbackComposerView: View {
 
     private func attachedThumbnailTile(_ image: PreparedFeedbackImage) -> some View {
         ZStack(alignment: .topTrailing) {
-            Group {
+            Button {
+                preview = image
+            } label: {
                 if let uiImage = thumbnails[image.id] {
                     Image(uiImage: uiImage)
                         .resizable()
-                        .scaledToFill()
+                        .scaledToFit()
                 } else {
                     Color.secondary.opacity(0.2)
                         .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
                 }
             }
-            .frame(width: 80, height: 80)
+            .buttonStyle(BrowserIconButtonStyle(size: CGSize(width: 80, height: 80)))
+            .background(theme.mist)
             .clipShape(RoundedRectangle(cornerRadius: 10))
+            .accessibilityLabel("View screenshot")
+            .help("View screenshot")
 
             if store.isEditable {
                 Button {
@@ -484,13 +586,13 @@ struct FeedbackComposerView: View {
                         .foregroundStyle(.white, .black.opacity(0.75))
                         .font(.title3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(BrowserIconButtonStyle(symbolSize: 21))
                 .accessibilityLabel("Remove screenshot")
-                .offset(x: 6, y: -6)
+                .help("Remove screenshot")
+                .offset(x: 12, y: -12)
             }
         }
-        .padding(.top, 6)
-        .padding(.trailing, 6)
+        .padding([.top, .trailing], 12)
     }
 
     private var diagnosticsSection: some View {
@@ -584,6 +686,19 @@ struct FeedbackComposerView: View {
                 Text("Reference \(confirmation.reference)")
                     .font(.headline.monospaced())
                     .textSelection(.enabled)
+                if store.requestedFollow {
+                    if store.receiptUnavailable {
+                        Text("Reopen feedback and retry to finish saving your receipt.")
+                    } else if store.followingConfirmation, let reports = store.reports {
+                        Text("Following on this device.")
+                        NavigationLink("My Reports") { MyReportsView(reports: reports) }
+                        SystemAlertToggle(reports: true)
+                            .frame(maxWidth: 320)
+                            .padding(.top, 8)
+                    } else {
+                        Text(confirmation.follow == .accepted ? "No longer following on this device." : "Sent without following. Updates aren’t available for this report.")
+                    }
+                }
                 if confirmation.droppedAttachments > 0 {
                     let count = confirmation.droppedAttachments
                     Text("Your report was received, though \(count) \(count == 1 ? "image" : "images") could not be attached.")
@@ -659,6 +774,280 @@ private extension XenonTheme {
     }
 }
 
+/// Show the prepared bytes that will be sent. Private drafts never need a file for Quick Look.
+private struct FeedbackAttachmentPreview: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
+    let store: XenonFeedbackStore
+    let attachment: PreparedFeedbackImage
+    @State private var image: UIImage?
+    @State private var unavailable = false
+    @State private var controlsVisible = true
+    @State private var editing = false
+    @State private var box = false
+    @State private var marks: [AttachmentMark] = []
+    @State private var saveTask: Task<Void, Never>?
+    @State private var saveFailed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                ZoomableAttachment(image: image, editing: editing, box: box, marks: $marks) {
+                    if !editing { controlsVisible = false }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { controlsVisible.toggle() }
+                .accessibilityAction(.escape, leave)
+                .disabled(saveTask != nil)
+            } else if unavailable {
+                ContentUnavailableView("Screenshot Unavailable", systemImage: "photo")
+            } else {
+                ProgressView("Loading screenshot")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { theme.canvas.ignoresSafeArea() }
+        // Live Activities can occupy either top corner in a tiled window.
+        // Overlay one bottom bar so hiding it never changes zoom or pan.
+        .overlay(alignment: .bottom) {
+            if controlsVisible {
+                HStack(spacing: 4) {
+                    BrowserControl(dismissing: editing ? "Cancel markup" : "Close preview", action: leave)
+                    if let image, store.isEditable {
+                        Divider().frame(height: 22)
+                        if editing {
+                            BrowserControl(title: "Draw Freehand", symbol: "pencil.tip") { box = false }
+                                .foregroundStyle(box ? theme.ink : theme.tint)
+                                .accessibilityAddTraits(box ? [] : .isSelected)
+                            BrowserControl(title: "Draw Box", symbol: "rectangle") { box = true }
+                                .foregroundStyle(box ? theme.tint : theme.ink)
+                                .accessibilityAddTraits(box ? .isSelected : [])
+                            BrowserControl(title: "Undo mark", symbol: "arrow.uturn.backward") {
+                                if !marks.isEmpty { marks.removeLast() }
+                            }
+                            .disabled(marks.isEmpty)
+                            Divider().frame(height: 22)
+                            BrowserControl(title: "Save markup", symbol: "checkmark", feedback: .actionOwned) { save(image) }
+                                .disabled(marks.isEmpty)
+                        } else {
+                            BrowserControl(title: PageMenuItem.markup.title, symbol: PageMenuItem.markup.symbol) {
+                                editing = true
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 6)
+                .floatingBrowserControl(collectsSnow: false)
+                .padding(12)
+                .disabled(saveTask != nil)
+                .transition(.opacity)
+            }
+        }
+        .foregroundStyle(theme.ink)
+        .overlay { if saveTask != nil { ProgressView("Saving markup") } }
+        .alert("Couldn’t save markup", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your original attachment is unchanged.")
+        }
+        .onDisappear { saveTask?.cancel() }
+        .animation(motion, value: controlsVisible)
+        .animation(motion, value: editing)
+        .statusClusterInCorner()
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .task {
+            let data = await store.imageData(for: attachment)
+            let decoded = await Task.detached(priority: .userInitiated) {
+                data.flatMap { UIImage(data: $0)?.preparingForDisplay() }
+            }.value
+            guard !Task.isCancelled else { return }
+            guard store.draft.images.contains(attachment) else { return dismiss() }
+            image = decoded
+            unavailable = decoded == nil
+        }
+    }
+
+    private func leave() {
+        guard saveTask == nil else { return }
+        if editing {
+            marks.removeAll()
+            editing = false
+            controlsVisible = true
+        } else {
+            dismiss()
+        }
+    }
+
+    private func save(_ image: UIImage) {
+        guard !marks.isEmpty, saveTask == nil else { return }
+        saveTask = Task { [marks] in
+            defer { saveTask = nil }
+            let data = await Task.detached(priority: .userInitiated) {
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                return UIGraphicsImageRenderer(size: image.size, format: format).pngData { context in
+                    image.draw(at: .zero)
+                    for mark in marks { mark.draw(in: context.cgContext) }
+                }
+            }.value
+            guard !Task.isCancelled else { return }
+            if await store.replaceImage(attachment, with: data) {
+                browser.haptics.play(.tap)
+                dismiss()
+            } else if !Task.isCancelled {
+                saveFailed = true
+            }
+        }
+    }
+}
+
+/// Use image coordinates for both the live preview and the flattened attachment.
+private struct AttachmentMark: Sendable {
+    let box: Bool
+    let width: CGFloat
+    var points: [CGPoint]
+
+    nonisolated func draw(in context: CGContext) {
+        guard let first = points.first, let last = points.last else { return }
+        let path = CGMutablePath()
+        if box {
+            path.addRect(CGRect(x: first.x, y: first.y, width: last.x - first.x, height: last.y - first.y).standardized)
+        } else {
+            path.addLines(between: points)
+        }
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.addPath(path)
+        context.setStrokeColor(UIColor.white.cgColor)
+        context.setLineWidth(width * 1.6)
+        context.strokePath()
+        context.addPath(path)
+        context.setStrokeColor(UIColor.red.cgColor)
+        context.setLineWidth(width)
+        context.strokePath()
+    }
+}
+
+private struct ZoomableAttachment: UIViewRepresentable {
+    let image: UIImage
+    let editing: Bool
+    let box: Bool
+    @Binding var marks: [AttachmentMark]
+    let onZoom: () -> Void
+
+    func makeUIView(context: Context) -> Canvas {
+        let canvas = Canvas()
+        canvas.delegate = canvas
+        canvas.onZoom = onZoom
+        canvas.contentInsetAdjustmentBehavior = .never
+        canvas.picture.image = image
+        canvas.picture.isAccessibilityElement = true
+        canvas.picture.accessibilityLabel = "Attached screenshot"
+        canvas.addSubview(canvas.picture)
+        canvas.installDrawing()
+        return canvas
+    }
+
+    func updateUIView(_ canvas: Canvas, context: Context) {
+        canvas.ink.marks = marks
+        canvas.ink.box = box
+        canvas.ink.commit = { marks.append($0) }
+        canvas.ink.isUserInteractionEnabled = editing
+        canvas.panGestureRecognizer.minimumNumberOfTouches = editing ? 2 : 1
+    }
+
+    final class Ink: UIView, UIGestureRecognizerDelegate {
+        var box = false
+        var marks: [AttachmentMark] = [] { didSet { setNeedsDisplay() } }
+        var commit: ((AttachmentMark) -> Void)?
+        private var stroke: AttachmentMark?
+        private var start = CGPoint.zero
+        private var scale: CGFloat {
+            guard let size = (superview as? UIImageView)?.image?.size, bounds.width > 0 else { return 1 }
+            return size.width / bounds.width
+        }
+
+        // Pan recognition starts after the finger has moved. Keep the actual
+        // contact point so a box begins where the user placed its corner.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            let location = touch.location(in: self)
+            start = CGPoint(x: location.x * scale, y: location.y * scale)
+            return true
+        }
+
+        @objc func drawMark(_ gesture: UIPanGestureRecognizer) {
+            let location = gesture.location(in: self)
+            let point = CGPoint(x: location.x * scale, y: location.y * scale)
+            switch gesture.state {
+            case .began:
+                let zoom = (superview?.superview as? UIScrollView)?.zoomScale ?? 1
+                stroke = AttachmentMark(box: box, width: max(1, 4 * scale / zoom), points: [start, point])
+            case .changed:
+                stroke?.points.append(point)
+            case .ended:
+                stroke?.points.append(point)
+                if let stroke { commit?(stroke) }
+                stroke = nil
+            default:
+                stroke = nil
+            }
+            setNeedsDisplay()
+        }
+
+        override func draw(_ rect: CGRect) {
+            guard let context = UIGraphicsGetCurrentContext() else { return }
+            context.scaleBy(x: 1 / scale, y: 1 / scale)
+            for mark in marks { mark.draw(in: context) }
+            stroke?.draw(in: context)
+        }
+    }
+
+    final class Canvas: UIScrollView, UIScrollViewDelegate {
+        let picture = UIImageView()
+        let ink = Ink()
+        var onZoom: (() -> Void)?
+        private var viewport = CGSize.zero
+
+        func installDrawing() {
+            picture.isUserInteractionEnabled = true
+            picture.clipsToBounds = true
+            ink.backgroundColor = .clear
+            ink.isOpaque = false
+            ink.contentMode = .redraw
+            let draw = UIPanGestureRecognizer(target: ink, action: #selector(Ink.drawMark))
+            draw.delegate = ink
+            draw.maximumNumberOfTouches = 1
+            ink.addGestureRecognizer(draw)
+            picture.addSubview(ink)
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+
+        func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            onZoom?()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let size = picture.image?.size, !bounds.isEmpty else { return }
+            if bounds.size != viewport {
+                viewport = bounds.size
+                zoomScale = 1
+                let fit = min(bounds.width / size.width, bounds.height / size.height)
+                picture.frame = CGRect(origin: .zero, size: CGSize(width: size.width * fit, height: size.height * fit))
+                ink.frame = picture.bounds
+                contentSize = picture.bounds.size
+                maximumZoomScale = 5
+            }
+            picture.center = CGPoint(x: max(bounds.width, contentSize.width) / 2,
+                                     y: max(bounds.height, contentSize.height) / 2)
+        }
+    }
+}
+
 /// MessageUI owns editing and sending. The attachments must be in place before presentation.
 private struct SupportMailComposer: UIViewControllerRepresentable {
     let email: XenonFeedbackStore.SupportEmail
@@ -683,6 +1072,301 @@ private struct SupportMailComposer: UIViewControllerRepresentable {
         func mailComposeController(_ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult,
                                    error: Error?) {
             Task { @MainActor in controller.dismiss(animated: true) }
+        }
+    }
+}
+
+struct MyReportsView: View {
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.browserAnimation) private var motion
+    @Environment(\.browserTheme) private var theme
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var forgetting: FollowedReport?
+    @State private var savingMute: UUID?
+    let reports: FeedbackReports
+    var reportID: UUID? = nil
+
+    private var current: FollowedReport? {
+        reports.items.first { $0.id == reportID }
+    }
+
+    var body: some View {
+        Form {
+            if phase == .active {
+                if reports.unavailable {
+                    Label("Can’t refresh reports. Showing the last saved status.", systemImage: "exclamationmark.triangle")
+                }
+                if let item = current {
+                    details(item)
+                } else if reportID == nil {
+                    list
+                }
+            }
+        }
+        .privacySensitive()
+        .animation(phase == .active ? motion : nil, value: reports.items)
+        .settingsPage(reportID == nil ? "My Reports" : "Report Details")
+        .onChange(of: current?.id) { _, id in
+            if reportID != nil && id == nil { dismiss() }
+        }
+        .task { if reportID == nil { await reports.refresh() } }
+        .refreshable { await reports.refresh() }
+        .toolbar {
+            if let current {
+                ToolbarItem(placement: .topBarTrailing) {
+                    BrowserControl(confirming: "Forget Report") { forgetting = current }
+                        .foregroundStyle(.red)
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                BrowserControl(title: "Refresh Reports", symbol: "arrow.clockwise", feedback: .silent) {
+                    Task { await reports.refresh() }
+                }
+                .disabled(reports.refreshing)
+            }
+        }
+        .confirmationDialog("Forget this report?", isPresented: Binding(
+            get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }
+        ), titleVisibility: .visible, presenting: forgetting) { item in
+            Button("Forget Report", role: .destructive) {
+                Task {
+                    if await reports.forget(item) { browser.haptics.play(.discard) }
+                }
+            }
+        } message: { _ in
+            Text("This removes your saved message and history and stops updates on this device. It won’t delete the submitted report.")
+        }
+    }
+
+    @ViewBuilder private var list: some View {
+        if reports.items.isEmpty {
+            if reports.loaded || reports.unavailable {
+                ContentUnavailableView {
+                    EmptyScene(symbol: SettingsPage.feedback.symbol)
+                    Text(reports.unavailable ? "Reports Unavailable" : "No Followed Reports")
+                        .font(.title2.bold()).foregroundStyle(theme.ink)
+                } description: {
+                    Text(reports.unavailable ? "Unlock this device and try again." : "Choose Follow Report when you send feedback.")
+                }
+            } else {
+                ProgressView("Loading reports")
+            }
+        } else {
+            Section {
+                ForEach(reports.items) { item in
+                    NavigationLink {
+                        MyReportsView(reports: reports, reportID: item.id)
+                    } label: {
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                identity(item).fixedSize()
+                                Spacer(minLength: 8)
+                                badge(item).fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: 8) {
+                                identity(item)
+                                badge(item)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button("Forget Report", systemImage: "trash") { forgetting = item }
+                            .tint(.red)
+                        Button(item.isMuted ? "Unmute" : "Mute",
+                               systemImage: item.isMuted ? "bell" : "bell.slash") {
+                            setMuted(!item.isMuted, for: item)
+                        }
+                        .tint(theme.tint)
+                        .disabled(savingMute != nil)
+                    }
+                }
+            } footer: {
+                Text("Only this device can check these reports. If you lose it, you lose access to updates.")
+            }
+        }
+    }
+
+    private func identity(_ item: FollowedReport) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(verbatim: item.displayTitle)
+                    .font(.headline).lineLimit(2)
+                if item.isMuted {
+                    Image(systemName: "bell.slash.fill").font(.caption)
+                        .foregroundStyle(.secondary).accessibilityLabel("Muted")
+                }
+            }
+            Text(item.date.formatted(date: .abbreviated, time: .shortened))
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    private func badge(_ item: FollowedReport) -> some View {
+        let status = item.history.last
+        return Text(status?.stage == .closedWithoutFix ? "Closed" : status?.descriptionForReport ?? "Received")
+            .statusBadge(tint: status?.stage == .available ? .green : theme.tint)
+    }
+
+    @ViewBuilder private func details(_ item: FollowedReport) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(item.displayTitle, systemImage: SettingsPage.feedback.symbol)
+                    .font(.headline).foregroundStyle(theme.tint)
+                if let message = item.message {
+                    Text(verbatim: message).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Reference \(item.reference)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+            settingToggle("Mute Notifications", isOn: Binding(
+                get: { item.isMuted },
+                set: { setMuted($0, for: item) }
+            ), "Stop alerts for this report only. Its status still updates in My Reports.")
+            .disabled(savingMute != nil)
+        }
+        Section {
+            ReportStatusPanel(content: .history(item))
+                .padding(.vertical, 6)
+        }
+    }
+
+    private func setMuted(_ muted: Bool, for item: FollowedReport) {
+        guard savingMute == nil else { return }
+        savingMute = item.id
+        Task {
+            defer { savingMute = nil }
+            if await reports.setMuted(muted, for: item) { browser.haptics.play(.tap) }
+        }
+    }
+}
+
+/// The walkthrough uses sample stages. Settings counts current reports and
+/// the detail page renders the authenticated sequence with its local dates.
+struct ReportStatusPanel: View {
+    enum Content {
+        case preview
+        case summary([FeedbackMilestone.Stage])
+        case history(FollowedReport)
+    }
+
+    let content: Content
+    @Environment(\.browserTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            switch content {
+            case .preview:
+                heading
+                Divider()
+                ForEach([FeedbackMilestone.Stage.accepted, .inProgress, .available], id: \.self) { stage in
+                    milestone(stage)
+                }
+            case .summary(let stages):
+                heading
+                if !stages.isEmpty {
+                    Divider()
+                    let counts = Dictionary(grouping: stages, by: { $0 })
+                    ForEach(FeedbackMilestone.Stage.displayOrder.filter { counts[$0] != nil }, id: \.self) { stage in
+                        HStack {
+                            milestone(stage)
+                            Spacer()
+                            Text((counts[stage]?.count ?? 0).formatted()).monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            case .history(let item):
+                Label("Status History", systemImage: "clock.arrow.circlepath")
+                    .font(.headline).foregroundStyle(theme.tint)
+                Divider()
+                VStack(alignment: .leading, spacing: 0) {
+                    let start = item.history.first?.stage == .accepted ? 1 : 0
+                    milestone(.accepted, date: item.date, received: true, connected: start < item.history.count)
+                    ForEach(start..<item.history.count, id: \.self) { index in
+                        let event = item.history[index]
+                        let dates = item.observedDates
+                        milestone(event.stage, event: event,
+                                  date: dates?.indices.contains(index) == true ? dates?[index] : nil,
+                                  connected: index + 1 < item.history.count)
+                    }
+                }
+            }
+        }
+        .labelStyle(.titleAndIcon)
+        .foregroundStyle(theme.ink)
+    }
+
+    private var heading: some View {
+        Label("My Reports", systemImage: SettingsPage.feedback.symbol)
+            .font(.headline).foregroundStyle(theme.tint)
+    }
+
+    private func milestone(_ stage: FeedbackMilestone.Stage, event: FeedbackMilestone? = nil,
+                           date: Date? = nil, received: Bool = false, connected: Bool = false) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: stage.symbol)
+                .frame(width: 22, height: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event?.descriptionForReport ?? stage.title)
+                if let date {
+                    let time = date.formatted(date: .abbreviated, time: .shortened)
+                    Text(received ? time : "First seen · \(time)")
+                        .font(.subheadline).foregroundStyle(theme.ink.opacity(0.72))
+                }
+                ForEach(event?.channels ?? [], id: \.channel) { release in
+                    Text("\(release.channel == .testflight ? "TestFlight" : "App Store") \(release.version) (\(release.build))")
+                        .font(.subheadline).foregroundStyle(theme.ink.opacity(0.72))
+                }
+            }
+        }
+        .foregroundStyle(stage == .available ? theme.tint : theme.ink)
+        .padding(.bottom, connected ? 16 : 0)
+        .background(alignment: .leading) {
+            if connected {
+                Rectangle().fill(theme.tint.opacity(0.35)).frame(width: 2)
+                    .padding(.top, 22).padding(.leading, 10)
+            }
+        }
+    }
+}
+
+private extension FeedbackMilestone.Stage {
+    static let displayOrder: [Self] = [.accepted, .ticketCreated, .confirmedExisting, .inProgress, .fixReady, .available, .closedWithoutFix]
+
+    var symbol: String {
+        switch self {
+        case .accepted: "checkmark.circle.fill"
+        case .ticketCreated: "ticket"
+        case .confirmedExisting: "link"
+        case .inProgress: "clock"
+        case .fixReady: "hammer"
+        case .available: "checkmark.seal.fill"
+        case .closedWithoutFix: "xmark.circle"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .accepted: "Received"
+        case .ticketCreated: "Issue created"
+        case .confirmedExisting: "Matched an existing issue"
+        case .inProgress: "In progress"
+        case .fixReady: "Fix ready"
+        case .available: "Fix available"
+        case .closedWithoutFix: "Closed without a fix"
+        }
+    }
+}
+
+private extension FeedbackMilestone {
+    var descriptionForReport: String {
+        switch reason {
+        case .cannotReproduce: "Closed · Couldn’t reproduce"
+        case .outOfScope: "Closed · Outside scope"
+        case .noAction, nil: stage.title
         }
     }
 }

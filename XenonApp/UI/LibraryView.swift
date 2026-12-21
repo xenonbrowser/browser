@@ -772,9 +772,7 @@ struct LibraryRow: View {
                                             .labelStyle(.titleAndIcon).fixedSize()
                                         Image(systemName: accessory)
                                     }
-                                    .font(.footnote.weight(.semibold))
-                                    .padding(.horizontal, 11).padding(.vertical, 8)
-                                    .background(theme.tint.opacity(0.14), in: Capsule())
+                                    .statusBadge(tint: theme.tint)
                                 } else {
                                     Image(systemName: accessory)
                                 }
@@ -823,6 +821,13 @@ struct LibraryRow: View {
 }
 
 extension View {
+    func statusBadge(tint: Color) -> some View {
+        font(.footnote.weight(.semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 11).padding(.vertical, 8)
+            .background(tint.opacity(0.14), in: Capsule())
+    }
+
     /// Opens a saved download the same way from the Downloads list and the finished-download notice.
     func opensDownload(_ file: Binding<URL?>) -> some View { modifier(DownloadOpener(file: file)) }
 }
