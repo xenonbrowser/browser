@@ -337,7 +337,7 @@ struct LibraryList: View {
                 LibraryRow(title: Text(page.title), detail: page.url.host ?? page.url.absoluteString,
                            symbol: page.offlineCopy == nil ? "eyeglasses" : "arrow.down.circle.fill",
                            url: page.url, status: "\(state) · \(status(page))", action: action)
-                    .accessibilityIdentifier(browser.parsingArticles.contains(page.id) ? "Save.ready" : "")
+                    .accessibilityIdentifier(browser.parsedArticles.contains(page.id) ? "Save.ready" : "")
             }
             .swipeActions { delete { browser.removeReading(page) } }
         }
