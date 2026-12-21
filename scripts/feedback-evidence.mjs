@@ -2,6 +2,7 @@
 // docs/feedback-feed.md). A fix claim needs an exact identity: the squash commit
 // on main that adds changelog.d/XEN-<n>.json, its pull request, and the Kanvil
 // ticket that key names. Titles, statuses and note text are never read.
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fixEvidence } from "./distribution.mjs";
 import { buildSources, sourceGit } from "./release-notes.mjs";
@@ -60,6 +61,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     createServer(async (req, res) => {
       if (req.method !== "POST" || req.url !== "/evidence") return res.writeHead(404).end();
       try {
+        // A rotated GitHub App token: reread it for every build.
+        if (process.env.GITHUB_TOKEN_FILE) process.env.GITHUB_TOKEN = readFileSync(process.env.GITHUB_TOKEN_FILE, "utf8").trim();
         const body = JSON.stringify(await snapshot());
         res.writeHead(200, { "content-type": "application/json" }).end(body);
       } catch {
