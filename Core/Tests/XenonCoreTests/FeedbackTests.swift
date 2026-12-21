@@ -1599,38 +1599,51 @@ private struct TestPublisher {
     }
 }
 
-/// A notification center whose next add can be held, like a slow system add.
+/// A notification center whose next add or lookup can be held, like a slow system call.
 @MainActor
 private final class TestAlerts: ReportAlertCenter {
+    enum Step { case add, lookup }
     var shown: [String] = []
     private(set) var added: [String] = []
-    // Each attempt checks before and after its add. The second check ends it.
-    private(set) var checks = 0
-    var holdNext = false
+    private(set) var removed: [[String]] = []
+    // An accepted attempt ends with its lookup. Nothing suspends after it.
+    private(set) var lookups = 0
+    var refuses = false
+    var hold: Step?
     private var held: CheckedContinuation<Void, Never>?
     var holding: Bool { held != nil }
 
-    func add(_ identifier: String, body: String) async {
-        added.append(identifier)
-        if holdNext {
-            holdNext = false
-            await withCheckedContinuation { held = $0 }
-        }
-        shown.append(identifier)
+    private func pause(at step: Step) async {
+        guard hold == step else { return }
+        hold = nil
+        await withCheckedContinuation { held = $0 }
     }
 
-    func notice(_ item: FollowedReport) -> ReportNotice? {
-        checks += 1
-        return .issue
+    func add(_ identifier: String, body: String) async -> Bool {
+        added.append(identifier)
+        await pause(at: .add)
+        if refuses { return false }
+        shown.append(identifier)
+        return true
     }
+
+    func notice(_ item: FollowedReport) -> ReportNotice? { .issue }
 
     func release() {
         held?.resume()
         held = nil
     }
 
-    func identifiers() async -> [String] { shown }
-    func remove(_ identifiers: [String]) { shown.removeAll(where: identifiers.contains) }
+    func identifiers() async -> [String] {
+        await pause(at: .lookup)
+        lookups += 1
+        return shown
+    }
+
+    func remove(_ identifiers: [String]) {
+        removed.append(identifiers)
+        shown.removeAll(where: identifiers.contains)
+    }
 }
 
 /// The refresh deadline expires only when the test fires it.
@@ -1734,7 +1747,7 @@ extension FeedbackTests {
 
             transport.duringFeed = nil
             transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
-            alerts.holdNext = true
+            alerts.hold = .add
             let slow = Task { await reports.refresh() }
             await settle { alerts.holding }
             deadline.fire()
@@ -1742,7 +1755,7 @@ extension FeedbackTests {
             XCTAssertTrue(changed, "The deadline still reports the committed update")
             XCTAssertFalse(reports.unavailable, "A slow presentation is not a feed failure")
             alerts.release()
-            await settle { alerts.checks == 2 }
+            await settle { alerts.lookups == 1 }
             XCTAssertEqual(alerts.shown.compactMap(FollowedReport.id(forAlert:)), [item.id],
                            "A slow but current presentation keeps its alert")
         }
@@ -1763,9 +1776,11 @@ extension FeedbackTests {
             let item = try XCTUnwrap(reports.items.first)
             let requests = follows(transport)
             transport.append([try publisher.page(1, ["ticketCreated"], for: requests),
-                              try publisher.page(2, ["ticketCreated", "inProgress"], for: requests)])
+                              try publisher.page(2, ["ticketCreated", "inProgress"], for: requests),
+                              try publisher.page(3, ["ticketCreated", "inProgress", "fixReady"], for: requests)])
 
-            alerts.holdNext = true
+            // The old attempt is accepted, then stalls looking up earlier alerts.
+            alerts.hold = .lookup
             let old = Task { await reports.refresh() }
             await settle { alerts.holding }
             deadline.fire()
@@ -1773,12 +1788,18 @@ extension FeedbackTests {
             let successor = await reports.refresh()
             XCTAssertTrue(successor)
             XCTAssertEqual(alerts.added.count, 2)
-            let newer = try XCTUnwrap(alerts.added.last)
-            XCTAssertEqual(alerts.shown, [newer])
+            let (older, newer) = try (XCTUnwrap(alerts.added.first), XCTUnwrap(alerts.added.last))
+            XCTAssertEqual(alerts.shown, [newer], "The successor replaces the earlier alert")
 
             alerts.release()
-            await settle { alerts.checks == 4 }
-            XCTAssertEqual(alerts.shown, [newer], "The superseded attempt removes only its own alert")
+            await settle { alerts.lookups == 2 }
+            XCTAssertEqual(alerts.removed.last, [older], "The superseded attempt removes only itself")
+            XCTAssertEqual(alerts.shown, [newer])
+
+            alerts.refuses = true
+            _ = await reports.refresh()
+            XCTAssertEqual(alerts.added.count, 3)
+            XCTAssertEqual(alerts.shown, [newer], "A refused replacement keeps the current alert")
 
             let unrelated = "feedback." + UUID().uuidString
             alerts.shown += [item.alertIdentifier, unrelated]

@@ -179,11 +179,11 @@ struct FeedbackConfiguration {
 private struct SystemReportAlerts: ReportAlertCenter {
     private var center: UNUserNotificationCenter { .current() }
 
-    func add(_ identifier: String, body: String) async {
+    func add(_ identifier: String, body: String) async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = "Xenon"
         content.body = body
-        try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+        return (try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))) != nil
     }
 
     func identifiers() async -> [String] {

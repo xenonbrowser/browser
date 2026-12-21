@@ -445,7 +445,7 @@ private actor ReportArchive {
 
     /// `partial` reports a reader that could not be opened. Matches for the
     /// other reports are still committed and their notices stay deliverable.
-    func refresh(readFeed: Bool) async throws -> (state: State, partial: Bool) {
+    func refresh(readFeed: Bool, answered: @MainActor @Sendable () -> Void) async throws -> (state: State, partial: Bool) {
         removedDuringRefresh.removeAll()
         defer { removedDuringRefresh.removeAll() }
         let initial = try load()
@@ -459,6 +459,7 @@ private actor ReportArchive {
             throw FeedbackRefusal.unavailable
         }
         let feed = try await client.feedbackFeed()
+        await answered()
         // Yield between recipients so a large feed cannot hold up Forget.
         // Merge only into still-live rows after the final suspension.
         var matched: [UUID: FollowedReport] = [:]
@@ -501,7 +502,8 @@ private actor ReportArchive {
 /// Pending and delivered report alerts, identified as `FollowedReport.id(forAlert:)` reads them.
 @MainActor
 public protocol ReportAlertCenter {
-    func add(_ identifier: String, body: String) async
+    /// Whether the system accepted the alert.
+    func add(_ identifier: String, body: String) async -> Bool
     func identifiers() async -> [String]
     func remove(_ identifiers: [String])
 }
@@ -679,8 +681,7 @@ public final class FeedbackReports {
         pass.feedPending = true
         do {
             try Task.checkCancellation()
-            result = try await archive.refresh(readFeed: canEnroll)
-            pass.feedPending = false
+            result = try await archive.refresh(readFeed: canEnroll) { pass.feedPending = false }
         } catch {
             pass.feedPending = false
             guard !Task.isCancelled else { return false }
@@ -715,13 +716,16 @@ public final class FeedbackReports {
             canEnroll && items.contains { $0.id == item.id && !$0.isMuted && $0.revision == item.revision }
         }
         guard let notice = await presentable(item), owned() else { return }
-        // Each attempt has its own identifier. A newer alert replaces earlier ones,
-        // and an attempt that loses ownership removes only itself.
+        // Each attempt has its own identifier and removes only itself once it loses
+        // ownership. It replaces earlier alerts after the system accepts it, and only
+        // while it still owns the report, so a late attempt cannot remove a newer one.
         let attempt = item.alertAttempt()
-        await clearAlerts(for: item)
-        await alerts.add(attempt, body: notice.body)
+        guard await alerts.add(attempt, body: notice.body) else { return }
         let current = await presentable(item)
-        if !owned() || current != notice { alerts.remove([attempt]) }
+        guard owned(), current == notice else { return alerts.remove([attempt]) }
+        let earlier = await alerts.identifiers().filter { $0 != attempt && FollowedReport.id(forAlert: $0) == item.id }
+        guard owned() else { return alerts.remove([attempt]) }
+        if !earlier.isEmpty { alerts.remove(earlier) }
     }
 
     private func clearAlerts(for item: FollowedReport) async {
