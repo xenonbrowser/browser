@@ -1,0 +1,1 @@
+{"entries": [{"category": "Fixed", "summary": "Locking your Default profile keeps retrying until its saved pages are gone from the widget and Spotlight, and the widget can no longer mark pages read while the profile is locked."}]}

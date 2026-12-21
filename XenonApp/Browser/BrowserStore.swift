@@ -118,19 +118,29 @@ final class BrowserStore: ObservableObject {
         let systemLibrary: SystemLibrary?
         var indexing: Task<Void, Never>?
         var importing: Task<Void, Never>?
+        /// The lock hides the profile in Xenon at once; this reports whether the widget and Spotlight caught up.
+        private(set) var systemCopies = SystemLibrary.Copies.exported
+        private var systemRevision = 0
 
+        /// A withdrawal needs no library, so a lock never waits for the library to load.
         func refreshSystemLibrary() {
-            guard let systemLibrary, hydrateLibrary == nil else { return }
+            guard let systemLibrary, hydrateLibrary == nil || hidesSystemActivity else { return }
             indexing?.cancel()
             indexing = Task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                if hidesSystemActivity {
-                    await systemLibrary.publish(bookmarks: [], reading: [], favorites: [])
-                } else {
-                    await systemLibrary.publish(bookmarks: bookmarks, reading: readingList, favorites: shortcuts)
-                }
+                systemRevision += 1
+                let revision = systemRevision
+                let library = hidesSystemActivity ? nil
+                    : SystemLibrary.Library(bookmarks: bookmarks, reading: readingList, favorites: shortcuts)
+                let copies = await systemLibrary.publish(library, revision: revision)
+                if revision == systemRevision { systemCopies = copies }
             }
+        }
+
+        /// Retry a removal that failed, for example while protected data was unavailable.
+        func retryWithdrawal() {
+            if hidesSystemActivity, systemCopies != .withdrawn { refreshSystemLibrary() }
         }
         var hydrateLibrary: Task<Void, Never>?
         var loadToken: Task<Void, Never>?
@@ -2013,6 +2023,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func activate() {
+        profile.retryWithdrawal()
         importSharedPages()
         findInstalledApps()
         guard activation == nil else { return }

@@ -37,6 +37,7 @@
 		2C69046A5D29904ECBEE0373 /* BrowserLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19B91FD139B3E04380D14BF6 /* BrowserLayout.swift */; };
 		2E61480262F7D8D2A203A231 /* SessionTabTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E56D11AA2C975BB2C94B9FE /* SessionTabTests.swift */; };
 		30FA81C11CF9FC7388C4F684 /* SessionViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06944503A9CB90E0D2B9BBCE /* SessionViewportTests.swift */; };
+		3199F262A1C504FB4BC6C595 /* SessionSystemCopiesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F928F2E993E0D3812EA1E9C /* SessionSystemCopiesTests.swift */; };
 		32838BEC2FD4C085A2D1A4F6 /* Acknowledgements.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7FD034F5AF23A5B2A8B533 /* Acknowledgements.swift */; };
 		331D197E37592474DA76FC52 /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03592A2AACDDB536D3DEB9AB /* AppLinks.swift */; };
 		35DF7108F39552C64E02F8FB /* DiamondIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 203541FFFC06247FC59549D5 /* DiamondIcon.icon */; };
@@ -335,6 +336,7 @@
 		6B6BC1256351E373C2E835BC /* FeedbackReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackReports.swift; sourceTree = "<group>"; };
 		6C0C31659085C83B1D8ED384 /* OpalIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = OpalIcon.icon; sourceTree = "<group>"; };
 		6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModelsTests.swift; sourceTree = "<group>"; };
+		6F928F2E993E0D3812EA1E9C /* SessionSystemCopiesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSystemCopiesTests.swift; sourceTree = "<group>"; };
 		72B553E5B22589264865A2E4 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
 		73D9628D792BA59B24F82077 /* PopIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = PopIcon.icon; sourceTree = "<group>"; };
 		74FAF214F11A61ED3C988920 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
@@ -486,6 +488,7 @@
 				BC050D04AC95C47C22EFCEB1 /* SessionDarkPageTests.swift */,
 				617E12FB3BA5EAFF7405AE8A /* SessionLaunchTests.swift */,
 				61F1FF6730CA1CACB4728133 /* SessionNavigationTests.swift */,
+				6F928F2E993E0D3812EA1E9C /* SessionSystemCopiesTests.swift */,
 				8E56D11AA2C975BB2C94B9FE /* SessionTabTests.swift */,
 				06944503A9CB90E0D2B9BBCE /* SessionViewportTests.swift */,
 				AB0FD4D0818E35B51B006455 /* SiteIconsTests.swift */,
@@ -1143,6 +1146,7 @@
 				B6DDB3A251479DDC384B554D /* SessionDarkPageTests.swift in Sources */,
 				BA4639124624947215EA6DBF /* SessionLaunchTests.swift in Sources */,
 				27CA4592AE46EE9B01AA8533 /* SessionNavigationTests.swift in Sources */,
+				3199F262A1C504FB4BC6C595 /* SessionSystemCopiesTests.swift in Sources */,
 				2E61480262F7D8D2A203A231 /* SessionTabTests.swift in Sources */,
 				30FA81C11CF9FC7388C4F684 /* SessionViewportTests.swift in Sources */,
 				05E1253C7643A606F7B8A8FE /* SiteIconsTests.swift in Sources */,

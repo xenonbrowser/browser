@@ -118,6 +118,13 @@ const outsideDetachedTask = call => ({
 check("Browser/BrowserProfiles", [
   [outsideDetachedTask("FileManager.default"), "Remove profile files off the main actor."],
 ]);
+// A profile lock withdraws the widget and Spotlight copies through the SystemLibrary actor alone.
+for (const owner of ["Browser/BrowserStore", "Browser/BrowserProfiles"]) {
+  check(owner, [
+    [/\b(?:publishWidget|writeWidget|CSSearchableIndex|ReadingChange\.pending)\b/,
+      "Write the widget, Spotlight and reading changes through SystemLibrary, off the main actor."],
+  ]);
+}
 check("Core/Sources/XenonCore/PublicSuffixList", [
   [outsideDetachedTask("String(contentsOf:"), "Read the bundled suffix list off the main actor."],
   [outsideDetachedTask("PublicSuffixList("), "Parse the suffix list in the detached loading task."],
