@@ -96,9 +96,8 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
     }
 
     private nonisolated static func reportID(_ request: UNNotificationRequest) -> UUID? {
-        let prefix = "feedback."
-        guard request.trigger == nil, request.identifier.hasPrefix(prefix) else { return nil }
-        return UUID(uuidString: String(request.identifier.dropFirst(prefix.count)))
+        guard request.trigger == nil else { return nil }
+        return FollowedReport.id(forAlert: request.identifier)
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,

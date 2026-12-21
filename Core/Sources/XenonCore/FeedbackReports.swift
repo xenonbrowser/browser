@@ -122,6 +122,17 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     public var isMuted: Bool { muted == true }
     public var alertIdentifier: String { "feedback." + id.uuidString }
 
+    /// Each presentation has its own identifier, so an attempt can remove itself
+    /// without touching a newer alert for the same report.
+    fileprivate func alertAttempt() -> String { alertIdentifier + "." + UUID().uuidString }
+
+    /// The report behind a legacy or per-attempt alert identifier.
+    public static func id(forAlert identifier: String) -> UUID? {
+        let parts = identifier.split(separator: ".", omittingEmptySubsequences: false)
+        guard (2...3).contains(parts.count), parts[0] == "feedback" else { return nil }
+        return UUID(uuidString: String(parts[1]))
+    }
+
     // Bounded by the four choices and two channels, even when a publisher
     // corrects a snapshot or an event leaves and re-enters the feed window.
     fileprivate var seenNotices: Set<String>?
@@ -432,7 +443,9 @@ private actor ReportArchive {
 
     private var removedDuringRefresh: Set<UUID> = []
 
-    func refresh(readFeed: Bool) async throws -> State {
+    /// `partial` reports a reader that could not be opened. Matches for the
+    /// other reports are still committed and their notices stay deliverable.
+    func refresh(readFeed: Bool) async throws -> (state: State, partial: Bool) {
         removedDuringRefresh.removeAll()
         defer { removedDuringRefresh.removeAll() }
         let initial = try load()
@@ -441,7 +454,7 @@ private actor ReportArchive {
             try? await revoke(id)
         }
         try Task.checkCancellation()
-        guard !initial.items.isEmpty else { return try load() }
+        guard !initial.items.isEmpty else { return (try load(), false) }
         guard readFeed, initial.origin == nil || initial.origin == client.endpoint.origin else {
             throw FeedbackRefusal.unavailable
         }
@@ -481,9 +494,16 @@ private actor ReportArchive {
             }
             state = try save(state)
         }
-        if unavailable { throw FeedbackRefusal.unavailable }
-        return state
+        return (state, unavailable)
     }
+}
+
+/// Pending and delivered report alerts, identified as `FollowedReport.id(forAlert:)` reads them.
+@MainActor
+public protocol ReportAlertCenter {
+    func add(_ identifier: String, body: String) async
+    func identifiers() async -> [String]
+    func remove(_ identifiers: [String])
 }
 
 /// All regular windows share one device archive. Private composers have no reference to it.
@@ -527,14 +547,19 @@ public final class FeedbackReports {
         }
     }
 
-    public typealias Presenter = @MainActor (FollowedReport, @MainActor () -> Bool) async -> Void
-    private let presentAlert: Presenter
-    private let clearAlerts: (String) -> Void
+    /// The notice the system may show for a report now, or nil.
+    public typealias Presentable = @MainActor (FollowedReport) async -> ReportNotice?
+    private let presentable: Presentable
+    private let alerts: (any ReportAlertCenter)?
+    private let timeout: @Sendable () async throws -> Void
     private var state = ReportArchive.State()
     public var items: [FollowedReport] { state.items }
     private let enrollmentEnabled: Bool
     public var canEnroll: Bool { enrollmentEnabled && (state.origin == nil || state.origin == archive.client.endpoint.origin) }
     public var visible: Bool { canEnroll || !items.isEmpty }
+    /// A locked cold wake has not read the archive yet. Only a successful
+    /// load can show that nothing is followed.
+    public var wantsBackgroundRefresh: Bool { canEnroll && (!loaded || !items.isEmpty) }
     public var always: Bool { canEnroll && state.always }
     var preferenceRevision: Int { state.preferenceRevision }
     public private(set) var loaded = false
@@ -549,12 +574,14 @@ public final class FeedbackReports {
     public init(client: FeedbackClient, publishers: [String: Data], directory: URL,
                 enrollmentEnabled: Bool = true, receipts: (any FeedbackReceiptStore)? = nil,
                 loadNotes: @escaping @Sendable () async -> ReleaseNotes.Installed? = { nil },
-                presentAlert: @escaping Presenter = { _, _ in }, clearAlerts: @escaping (String) -> Void = { _ in }) {
+                presentable: @escaping Presentable = { _ in nil }, alerts: (any ReportAlertCenter)? = nil,
+                timeout: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(20)) }) {
         archive = ReportArchive(client: client, publishers: publishers, directory: directory, receipts: receipts ?? DeviceReceipts())
         self.loadNotes = loadNotes
         self.enrollmentEnabled = enrollmentEnabled
-        self.clearAlerts = clearAlerts
-        self.presentAlert = presentAlert
+        self.presentable = presentable
+        self.alerts = alerts
+        self.timeout = timeout
     }
 
     private func apply(_ snapshot: ReportArchive.State) {
@@ -603,14 +630,17 @@ public final class FeedbackReports {
                 waiters[id] = continuation
                 guard operation == nil else { return }
                 refreshing = true
-                deadline = Task {
-                    do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                let pass = Pass()
+                deadline = Task { [timeout] in
+                    do { try await timeout() } catch { return }
                     guard !Task.isCancelled else { return }
-                    finishRefresh(false)
+                    // Only an unanswered feed is a failure. A slow presentation is not.
+                    if pass.feedPending { feedUnavailable = true }
+                    finishRefresh(pass.changed)
                 }
                 operation = Task {
                     guard !Task.isCancelled else { return }
-                    let changed = await refreshOnce()
+                    let changed = await refreshOnce(pass)
                     if !Task.isCancelled { finishRefresh(changed) }
                 }
             }
@@ -634,43 +664,77 @@ public final class FeedbackReports {
         for callback in callbacks { callback.resume(returning: changed) }
     }
 
-    private func refreshOnce() async -> Bool {
+    // One per shared pass, so a late operation cannot report for its successor.
+    @MainActor private final class Pass {
+        var feedPending = false
+        var changed = false
+    }
+
+    private func refreshOnce(_ pass: Pass) async -> Bool {
         await load()
         guard !archiveUnavailable, !Task.isCancelled else { return false }
-        let before = items
+        let before = items.map(\.history)
         for operation in revocations.values { await operation.value }
+        let result: (state: ReportArchive.State, partial: Bool)
+        pass.feedPending = true
         do {
             try Task.checkCancellation()
-            let snapshot = try await archive.refresh(readFeed: canEnroll)
-            try Task.checkCancellation()
-            apply(snapshot)
-            feedUnavailable = false
-            for item in items where item.pendingNotices != nil {
-                try Task.checkCancellation()
-                guard let consumed = try await archive.consumeNotice(item) else { continue }
-                apply(consumed)
-                guard !item.isMuted, !Task.isCancelled else { continue }
-                await presentAlert(item) { [weak self] in
-                    guard let self, !Task.isCancelled, self.canEnroll,
-                          self.items.contains(where: { $0.id == item.id && !$0.isMuted && $0.revision == item.revision })
-                    else { return false }
-                    return true
-                }
-            }
-            return before.map(\.history) != items.map(\.history)
+            result = try await archive.refresh(readFeed: canEnroll)
+            pass.feedPending = false
         } catch {
+            pass.feedPending = false
             guard !Task.isCancelled else { return false }
             await load()
             feedUnavailable = true
             return false
         }
+        guard !Task.isCancelled else { return false }
+        apply(result.state)
+        // Another report's unreadable receipt keeps the warning without hiding this pass's matches.
+        feedUnavailable = result.partial
+        pass.changed = before != items.map(\.history)
+        for item in items where item.pendingNotices != nil {
+            do {
+                guard let consumed = try await archive.consumeNotice(item) else { continue }
+                apply(consumed)
+            } catch is CancellationError {
+                break
+            } catch {
+                feedUnavailable = true
+                continue
+            }
+            // The handoff is committed. Finish it even if this pass has ended.
+            await present(item)
+        }
+        return pass.changed
+    }
+
+    private func present(_ item: FollowedReport) async {
+        guard let alerts else { return }
+        func owned() -> Bool {
+            canEnroll && items.contains { $0.id == item.id && !$0.isMuted && $0.revision == item.revision }
+        }
+        guard let notice = await presentable(item), owned() else { return }
+        // Each attempt has its own identifier. A newer alert replaces earlier ones,
+        // and an attempt that loses ownership removes only itself.
+        let attempt = item.alertAttempt()
+        await clearAlerts(for: item)
+        await alerts.add(attempt, body: notice.body)
+        let current = await presentable(item)
+        if !owned() || current != notice { alerts.remove([attempt]) }
+    }
+
+    private func clearAlerts(for item: FollowedReport) async {
+        guard let alerts else { return }
+        let attempts = await alerts.identifiers().filter { FollowedReport.id(forAlert: $0) == item.id }
+        if !attempts.isEmpty { alerts.remove(attempts) }
     }
 
     public func setMuted(_ muted: Bool, for item: FollowedReport) async -> Bool {
         do {
             apply(try await archive.setMuted(muted, id: item.id))
             guard items.contains(where: { $0.id == item.id && $0.isMuted == muted }) else { return false }
-            if muted { clearAlerts(item.alertIdentifier) }
+            if muted { await clearAlerts(for: item) }
             return true
         } catch {
             archiveUnavailable = true
@@ -681,7 +745,7 @@ public final class FeedbackReports {
     public func forget(_ item: FollowedReport) async -> Bool {
         do {
             apply(try await archive.forget(item.id))
-            clearAlerts(item.alertIdentifier)
+            await clearAlerts(for: item)
             revocations[item.id] = Task {
                 try? await archive.revoke(item.id)
                 revocations[item.id] = nil

@@ -80,7 +80,7 @@ struct FeedbackConfiguration {
                                       publishers: pins, directory: directory.appending(path: "Reports"),
                                       enrollmentEnabled: enabled && !pins.isEmpty, receipts: receipts,
                                       loadNotes: { [preview] in await Self.installedNotes(preview: preview) },
-                                      presentAlert: Self.present, clearAlerts: Self.clearAlert)
+                                      presentable: Self.presentable, alerts: SystemReportAlerts())
         } else {
             reports = nil
         }
@@ -110,7 +110,7 @@ struct FeedbackConfiguration {
     static let refreshID = (Bundle.main.bundleIdentifier ?? "xenon") + ".reports"
 
     func scheduleRefresh() {
-        guard reports?.canEnroll == true, reports?.items.isEmpty == false else { return }
+        guard reports?.wantsBackgroundRefresh == true else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
         request.earliestBeginDate = .now.addingTimeInterval(3600)
         try? BGTaskScheduler.shared.submit(request)
@@ -151,12 +151,6 @@ struct FeedbackConfiguration {
         #endif
     }
 
-    static func clearAlert(_ identifier: String) {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [identifier])
-        center.removeDeliveredNotifications(withIdentifiers: [identifier])
-    }
-
     static func permission() async -> Bool {
         allowsAlerts(await UNUserNotificationCenter.current().notificationSettings())
     }
@@ -169,27 +163,37 @@ struct FeedbackConfiguration {
         }
     }
 
-    private static func present(_ item: FollowedReport, stillOwned: @MainActor () -> Bool) async {
-        guard UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey),
-              await permission() else { return }
-        guard let channel = await BrowserApplication.releaseChannel() else { return }
-        let defaults = UserDefaults.standard
-        guard UIApplication.shared.isProtectedDataAvailable, stillOwned(),
-              let event = item.notice(in: defaults, channel: channel) else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Xenon"
-        content.body = event.body
-        let request = UNNotificationRequest(identifier: item.alertIdentifier, content: content, trigger: nil)
-        try? await UNUserNotificationCenter.current().add(request)
-        // Removal can race the notification center's asynchronous add.
-        if !stillOwned() || item.notice(in: defaults, channel: channel) != event {
-            clearAlert(item.alertIdentifier)
-        }
+    private static func presentable(_ item: FollowedReport) async -> ReportNotice? {
+        guard UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey), await permission(),
+              let channel = await BrowserApplication.releaseChannel(),
+              UIApplication.shared.isProtectedDataAvailable else { return nil }
+        return item.notice(in: .standard, channel: channel)
     }
 
     func composer() -> XenonFeedbackStore {
         XenonFeedbackStore(endpoint: endpoint, transport: transport, device: device, defaults: defaults,
                            directory: directory, reports: reports)
+    }
+}
+
+private struct SystemReportAlerts: ReportAlertCenter {
+    private var center: UNUserNotificationCenter { .current() }
+
+    func add(_ identifier: String, body: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = "Xenon"
+        content.body = body
+        try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+    }
+
+    func identifiers() async -> [String] {
+        await center.pendingNotificationRequests().map(\.identifier)
+            + center.deliveredNotifications().map(\.request.identifier)
+    }
+
+    func remove(_ identifiers: [String]) {
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 }
 
