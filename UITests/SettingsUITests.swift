@@ -1473,6 +1473,46 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("My Reports history")
     }
 
+    func testReportNotificationOpensDetailsFromMyReports() {
+        previewFeedback()
+        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+        submitSampleReport()
+        let send = app.buttons["Send Report"].firstMatch
+        XCTAssertTrue(send.appears())
+        send.tap()
+        let alerts = app.switches["Report Notifications"].firstMatch
+        XCTAssertTrue(alerts.appears())
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if alerts.value as? String != "1" {
+            // A first grant must finish before the switch can reflect it.
+            alerts.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).press(forDuration: 0.2)
+            let allow = system.alerts.buttons["Allow"].firstMatch
+            XCTAssertTrue(settles { allow.exists || alerts.value as? String == "1" })
+            if allow.exists { allow.tap() }
+        }
+        XCTAssertTrue(app.switches["Preview Details"].firstMatch.appears())
+        captureHighlight("Notification detail choice")
+        app.buttons["My Reports"].firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
+        XCTAssertTrue(row.appears())
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.85)))
+        let update = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "A report you follow")).firstMatch
+        guard update.appears() else {
+            captureHighlight("Notification Center")
+            return XCTFail("The verified update should appear in Notification Center")
+        }
+        update.waitForRest()
+        update.tap()
+        let confirm = system.buttons["Open"].firstMatch
+        if confirm.exists { confirm.tap() }
+        XCTAssertTrue(update.disappears(), "SpringBoard must hand the tap back to Xenon")
+        let opened = app.navigationBars["Report Details"].appears()
+        captureHighlight("Report opened from notification")
+        XCTAssertTrue(opened, "Tapping the local alert must open Report Details above the existing sheet")
+        XCTAssertTrue(app.staticTexts["A sample report"].exists)
+    }
+
     func testReportNotificationChoicesStayIndependent() {
         previewFeedback()
         openSettings()
@@ -1482,8 +1522,10 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Feedback notification settings")
         XCTAssertTrue(started.appears(), "Choose milestones before requesting iOS permission")
         guard started.exists else { return }
-        started.setSwitch(on: true)
-        XCTAssertEqual(app.switches["Report Notifications"].firstMatch.value as? String, "0")
+        let master = app.switches["Report Notifications"].firstMatch
+        let initial = master.value as? String
+        started.flipSwitch()
+        XCTAssertEqual(master.value as? String, initial)
         let push = app.switches["Background Push"].firstMatch
         revealSettingsControl(push, reading: true)
         XCTAssertFalse(push.isEnabled, "The preview build has no live relay")

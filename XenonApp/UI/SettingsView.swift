@@ -2070,9 +2070,13 @@ struct SystemAlertToggle: View {
                 Toggle(ReportNotice.ready.title, isOn: $ready)
                 Toggle(ReportNotice.available.title, isOn: $available)
             }
+        }
+        if reports && (showChoices || enabled) {
+            settingToggle("Preview Details", isOn: $details,
+                          "Show whether your report opened a new issue, matched an existing one, or has a fix. Your message and website stay private.")
+        }
+        if reports && showChoices {
             Group {
-                settingToggle("Preview Details", isOn: $details,
-                              "Show which milestone changed on the Lock Screen. Your message and website stay private.")
                 Toggle("Background Push", isOn: $push)
                     .disabled(FeedbackConfiguration.shared.relay == nil || !enabled || restricted || status != .authorized)
                     .settingHelp("Background Push", "Share a push token with a separate service so iOS can check sooner. Updates may be delayed. My Reports works without push.")

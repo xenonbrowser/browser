@@ -5,14 +5,17 @@ import Security
 
 /// Subscriptions are device choices. They never become fields on a request.
 public enum ReportNotice: String, CaseIterable, Sendable {
-    case issue, started, ready, available
+    case issue, matched, started, ready, available
+
+    // A new issue and a match share one subscription and one delivery slot.
+    fileprivate var choice: Self { self == .matched ? .issue : self }
 
     public static let detailsKey = "xenon.feedback.previewDetails"
     public static let pushKey = "xenon.feedback.backgroundPush"
-    public var key: String { "xenon.feedback.notice." + rawValue }
+    public var key: String { "xenon.feedback.notice." + choice.rawValue }
     public var title: String {
         switch self {
-        case .issue: "Issue Created or Matched"
+        case .issue, .matched: "Issue Created or Matched"
         case .started: "Work Started"
         case .ready: "Fix Ready"
         case .available: "Fix Available"
@@ -23,7 +26,7 @@ public enum ReportNotice: String, CaseIterable, Sendable {
         defaults.bool(forKey: NoticeKind.reportAlertsKey) && defaults.bool(forKey: pushKey)
     }
 
-    public var defaultEnabled: Bool { self == .issue || self == .available }
+    public var defaultEnabled: Bool { choice == .issue || self == .available }
 
     public func enabled(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: key) as? Bool ?? defaultEnabled
@@ -32,7 +35,8 @@ public enum ReportNotice: String, CaseIterable, Sendable {
     public func body(in defaults: UserDefaults) -> String {
         guard defaults.bool(forKey: Self.detailsKey) else { return "A report you follow has an update." }
         switch self {
-        case .issue: return "Your report was linked to an issue."
+        case .issue: return "A new issue was created from your report."
+        case .matched: return "Your report matches an existing issue."
         case .started: return "Work started on an issue you reported."
         case .ready: return "A fix is ready for an issue you reported."
         case .available: return "A fix for an issue you reported is now available."
@@ -43,7 +47,8 @@ public enum ReportNotice: String, CaseIterable, Sendable {
 private extension FeedbackMilestone {
     var notice: ReportNotice? {
         switch stage {
-        case .ticketCreated, .confirmedExisting: .issue
+        case .ticketCreated: .issue
+        case .confirmedExisting: .matched
         case .inProgress: .started
         case .fixReady: .ready
         case .available: .available
@@ -53,7 +58,7 @@ private extension FeedbackMilestone {
 
     var noticeKeys: [String] {
         guard let notice else { return [] }
-        return notice == .available ? channels.map { notice.rawValue + "." + $0.channel.rawValue } : [notice.rawValue]
+        return notice == .available ? channels.map { notice.rawValue + "." + $0.channel.rawValue } : [notice.choice.rawValue]
     }
 }
 
@@ -98,7 +103,7 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         guard defaults.bool(forKey: NoticeKind.reportAlertsKey), !isMuted, let pendingNotices else { return nil }
         for event in history.reversed() {
             guard let notice = event.notice, notice.enabled(in: defaults) else { continue }
-            let key = notice == .available ? notice.rawValue + "." + channel.rawValue : notice.rawValue
+            let key = notice == .available ? notice.rawValue + "." + channel.rawValue : notice.choice.rawValue
             if pendingNotices.contains(key), event.noticeKeys.contains(key) { return notice }
         }
         return nil

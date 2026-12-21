@@ -1409,10 +1409,10 @@ extension FeedbackTests {
             defer { defaults.removePersistentDomain(forName: name) }
             XCTAssertNil(item.notice(in: defaults, channel: .store))
             defaults.set(true, forKey: NoticeKind.reportAlertsKey)
-            XCTAssertEqual(item.notice(in: defaults, channel: .store), .issue)
+            XCTAssertEqual(item.notice(in: defaults, channel: .store)?.key, ReportNotice.issue.key)
             XCTAssertEqual(ReportNotice.issue.body(in: defaults), "A report you follow has an update.")
             defaults.set(true, forKey: ReportNotice.detailsKey)
-            XCTAssertEqual(ReportNotice.issue.body(in: defaults), "Your report was linked to an issue.")
+            XCTAssertEqual(item.notice(in: defaults, channel: .store)?.body(in: defaults), "Your report matches an existing issue.")
             XCTAssertEqual(item.notice(in: defaults, channel: .testflight), .available)
             defaults.set(true, forKey: ReportNotice.started.key)
             XCTAssertEqual(item.notice(in: defaults, channel: .store), .started)

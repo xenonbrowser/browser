@@ -116,19 +116,23 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completion: @escaping @Sendable () -> Void) {
+        let open = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         let request = response.notification.request
-        if let id = Self.reportID(request) {
-            await MainActor.run {
-                Self.route(BrowserEntry.link("report/\(id)"), target: Self.profiles.identity(nil))
+        let report = Self.reportID(request)
+        let session = request.content.userInfo["downloadSession"] as? String
+        // UIKit restores the scene snapshot from the completion itself. The
+        // async delegate bridge can call that completion off the main thread.
+        Task { @MainActor in
+            defer { completion() }
+            guard open else { return }
+            if let report {
+                Self.route(BrowserEntry.link("report/\(report)"), target: Self.profiles.identity(nil))
+            } else if let session,
+                      let target = Self.profiles.choices.first(where: { DownloadStore.identifier(for: $0.id) == session }) {
+                Self.route(BrowserEntry.link("downloads"), target: target)
             }
-            return
-        }
-        guard let session = response.notification.request.content.userInfo["downloadSession"] as? String else { return }
-        await MainActor.run {
-            guard let target = Self.profiles.choices.first(where: { DownloadStore.identifier(for: $0.id) == session }) else { return }
-            Self.route(BrowserEntry.link("downloads"), target: target)
         }
     }
 
