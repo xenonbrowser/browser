@@ -325,6 +325,12 @@ struct BrowserLayoutTests {
         }
     }
 
+    @Test func defaultSideToolbarOffersProfilesBeforeTabsUnlessMoreKeepsThem() {
+        #expect(ToolbarButton.standard(offeringProfiles: true, overflow: "") == "backForward,handle,share,profiles,tabs")
+        #expect(ToolbarButton.standard(offeringProfiles: true, overflow: "find,profiles") == ToolbarButton.standard)
+        #expect(ToolbarButton.standard(offeringProfiles: false, overflow: "") == ToolbarButton.standard)
+    }
+
     @Test func toolbarEditsRespectTheWeightedLimitAndKeepTheHandleWhileEditing() {
         let buttons: [ToolbarButton] = [.tabs, .handle, .share, .reload, .find, .history, .search]
         let full = ToolbarButton.insert(.backForward, at: 1, into: buttons)

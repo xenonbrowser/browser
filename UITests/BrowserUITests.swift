@@ -174,7 +174,9 @@ class BrowserUITests: XCTestCase {
 
     func launchWithWorkProfile(website: String? = nil) {
         XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": ""])
+        // Pin the default order with Profiles. A toolbar edit left behind on a reused simulator would hide it.
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
+                   "-xenon.pill.buttons": "backForward,handle,share,profiles,tabs"])
         let id = UUID().uuidString
         if let website {
             seedLibrary("-browser.websiteProfiles.v1", Data("""

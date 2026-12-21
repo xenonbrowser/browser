@@ -7,10 +7,11 @@ import os
 public final class PublicSuffixList: Sendable {
     private let rules: Set<String>
 
+    /// Split natively. NSString line enumeration on the loading task crashed a hosted launch in Foundation.
     init(_ text: String) {
         var rules = Set<String>()
-        text.enumerateLines { line, _ in
-            guard !line.hasPrefix("//"), let rule = line.split(whereSeparator: \.isWhitespace).first else { return }
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard !line.hasPrefix("//"), let rule = line.split(whereSeparator: \.isWhitespace).first else { continue }
             rules.insert(rule.lowercased())
         }
         self.rules = rules
@@ -49,9 +50,8 @@ public final class PublicSuffixList: Sendable {
 
         func load(resource: @escaping @Sendable () async -> URL?) -> Task<Void, Never> {
             Task.detached {
-                guard let url = await resource(),
-                      let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-                let list = PublicSuffixList(text)
+                guard let url = await resource(), let data = try? Data(contentsOf: url) else { return }
+                let list = PublicSuffixList(String(decoding: data, as: UTF8.self))
                 await MainActor.run {
                     self.withMutation(keyPath: \.current) {
                         self.published.withLock { $0 = list }
