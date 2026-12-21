@@ -202,8 +202,9 @@ struct PageToolsTests {
         // Stands in for the translator: the text in capitals.
         func translate() async throws {
             while let texts = try await run(PageTools.textsToTranslate, in: view) as? [[String]], !texts.isEmpty {
-                try await run(PageTools.putTranslations, in: view,
-                              with: ["answers": texts.map { [$0[0], $0[1].uppercased()] }])
+                let applied = try await run(PageTools.putTranslations, in: view,
+                                            with: ["answers": texts.map { [$0[0], $0[1].uppercased()] }])
+                #expect(applied as? Int == texts.count)
             }
         }
         let paragraph = { (which: String) in "document.querySelector('p:\(which)').textContent" }
@@ -223,7 +224,9 @@ struct PageToolsTests {
         let delayed = try await run(PageTools.textsToTranslate, in: view) as? [[String]] ?? []
         #expect(delayed.map { $0[1] } == ["second"])
         try await run(edit + " = 'latest'", in: view)
-        try await run(PageTools.putTranslations, in: view, with: ["answers": delayed.map { [$0[0], "SECOND"] }])
+        // The page replaced the only text in the batch, so nothing counts as translated yet.
+        let applied = try await run(PageTools.putTranslations, in: view, with: ["answers": delayed.map { [$0[0], "SECOND"] }])
+        #expect(applied as? Int == 0)
         #expect(try await run(edit, in: view) as? String == "latest")
         try await translate()
         #expect(try await run(edit, in: view) as? String == "LATEST")

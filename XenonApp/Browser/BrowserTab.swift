@@ -1546,10 +1546,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 }
                 let translated = try await answers(texts, stillCurrent)
                 guard stillCurrent() else { return }
-                _ = try await webView.callAsyncJavaScript(
-                    PageTools.putTranslations, arguments: ["answers": translated], contentWorld: .defaultClient)
+                let applied = try await webView.callAsyncJavaScript(
+                    "return " + PageTools.putTranslations, arguments: ["answers": translated], contentWorld: .defaultClient) as? Int
                 guard stillCurrent() else { return }
-                if case .translating = translation { translation = .translated(request, showsNotice: true) }
+                // The page may have replaced every text meanwhile. The next batch takes its new ones.
+                if applied ?? 0 > 0, case .translating = translation { translation = .translated(request, showsNotice: true) }
             }
         } catch {
             guard stillCurrent() else { return }
