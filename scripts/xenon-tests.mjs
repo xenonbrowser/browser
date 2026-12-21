@@ -77,6 +77,10 @@ export function regressionShards(files, total) {
 // tests exercise the real store and WebKit without driving the accessibility tree.
 const session = hosted + "/BrowserSessionTests";
 const privacy = hosted + "/BrowserPrivacyTests";
+// Locking the original profile withdraws its widget and Spotlight copies.
+const systemCopies = ["testLockRetriesEachFailedWithdrawalOnActivationAndExportsNothingNew",
+  "testWithdrawalSurvivesRelaunchAndDiscardsReadingChangesFromTheStaleWidget",
+  "testALatePublishCannotRestoreWithdrawnCopies"].map(method => session + "/" + method);
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
 const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledFixNoticeOpensTheChangeWithoutAlerts",
   "testReportNotificationChoicesStayIndependent", "testReportNotificationOpensDetailsFromMyReports",
@@ -182,9 +186,9 @@ const owners = {
     session + "/testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow",
     session + "/testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints",
     session + "/testDownloadInventoriesAndAppearanceStayWithTheirProfile",
-    session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity",
+    session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity", ...systemCopies,
     hosted + "/BrowserRetentionTests/testProfilesKeepSameOriginSignInsAndStorageAcrossReconnection"],
-  "Browser/SystemLibrary": [session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity"],
+  "Browser/SystemLibrary": [session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity", ...systemCopies],
   // A History row with no tab open creates the web view, so WebKit launches its page process at the load.
   "Browser/BrowserTab": [...shared, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
