@@ -988,6 +988,110 @@ extension BrowserSessionTests {
         XCTAssertEqual(impacts.map(\.style), [.soft], "Only the user closing the opener should play")
     }
 
+    func testBackClosesALinkedTabIntoItsSourceOnlyAfterItsOwnHistory() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in ("text/html", Data("<title>\(path)</title>".utf8)) }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let results = try local.url("/results")
+        await completedNavigation(of: source) { source.load(results); _ = source.displayWebView() }
+        let sourceView = try XCTUnwrap(source.loadedWebView)
+        source.onBackgroundLink?(try local.url("/landing"))
+        let linked = try XCTUnwrap(browser.tabs.last)
+        XCTAssertTrue(browser.selectedTab === source, "A background link stays in the background")
+        XCTAssertFalse(browser.canGoBack(source), "A tab nothing opened has nowhere to go back to")
+        // Switching and reordering leave the source by identity; its neighbour is never chosen.
+        let neighbour = browser.newTab(url: try local.url("/landing"))
+        XCTAssertTrue(browser.reorder(neighbour.id, onto: source.id))
+        browser.select(linked)
+        await completedNavigation(of: linked) { _ = linked.displayWebView() }
+        let next = try local.url("/next")
+        await completedNavigation(of: linked) { linked.load(next) }
+        let returned = expectation(description: "Back returned to the landing page")
+        let observer = linked.$canGoBack.first { !$0 }.sink { _ in returned.fulfill() }
+        defer { observer.cancel() }
+        XCTAssertTrue(linked.canGoBack)
+        browser.goBack(from: linked)
+        await fulfillment(of: [returned], timeout: 15)
+        XCTAssertTrue(browser.tabs.contains { $0 === linked }, "History comes before closing")
+        XCTAssertTrue(browser.canGoBack(linked))
+
+        browser.goBack(from: linked)
+        XCTAssertFalse(browser.tabs.contains { $0 === linked })
+        XCTAssertTrue(browser.selectedTab === source)
+        XCTAssertTrue(source.loadedWebView === sourceView, "The source keeps its page")
+        XCTAssertEqual(browser.undoTabs.map(\.id), [linked.id], "Back closes like the Close button")
+        XCTAssertEqual(browser.tabCloseEvents, 1)
+    }
+
+    func testBackHasNoSourceForScriptsClosedSourcesPinsLocksOrOtherGroups() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser { _ in false }
+        let source = try XCTUnwrap(browser.selectedTab)
+        let view = source.displayWebView()
+        let script = try XCTUnwrap(source.onOpenWindow?(view.configuration, try XCTUnwrap(URL(string: "about:blank#w")), nil))
+        let window = try XCTUnwrap(browser.tabs.first { $0.loadedWebView === script })
+        XCTAssertFalse(browser.canGoBack(window), "A script's window never closes into its opener")
+
+        let page = try XCTUnwrap(URL(string: "https://example.com/result"))
+        source.onBackgroundLink?(page)
+        let pinned = try XCTUnwrap(browser.tabs.last)
+        browser.togglePin(pinned)
+        XCTAssertFalse(browser.canGoBack(pinned))
+        browser.goBack(from: pinned)
+        XCTAssertTrue(browser.tabs.contains { $0 === pinned })
+
+        source.onBackgroundLink?(page)
+        let moved = try XCTUnwrap(browser.tabs.last)
+        browser.newGroup(named: "Elsewhere")
+        browser.move([moved.id], toGroup: browser.currentGroup)
+        XCTAssertFalse(browser.canGoBack(moved), "A tab moved to another group has no source there")
+
+        source.onBackgroundLink?(page)
+        let orphan = try XCTUnwrap(browser.tabs.last)
+        browser.select(orphan)
+        browser.close(source)
+        XCTAssertFalse(browser.canGoBack(orphan))
+        browser.goBack(from: orphan)
+        XCTAssertTrue(browser.selectedTab === orphan, "With its source gone the tab stays open")
+
+        let privateSource = browser.newTab(isPrivate: true)
+        privateSource.onBackgroundLink?(page)
+        let privateLink = try XCTUnwrap(browser.tabs.last)
+        XCTAssertTrue(privateLink.isPrivate)
+        XCTAssertTrue(browser.canGoBack(privateLink))
+        await browser.setPrivateLock(true)
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        XCTAssertTrue(browser.isLocked(privateSource))
+        XCTAssertFalse(browser.canGoBack(privateLink), "A locked tab is no way back")
+    }
+
+    func testBackFromALinkedTabInASplitPaneNeverShowsItsSourceTwice() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let page = try XCTUnwrap(URL(string: "https://example.com/result"))
+        source.onBackgroundLink?(page)
+        let beside = try XCTUnwrap(browser.tabs.last)
+        browser.openInSplitView(beside)
+        browser.goBack(from: beside)
+        XCTAssertTrue(browser.selectedTab === source)
+        XCTAssertNil(browser.splitTab, "The source already shows in the other pane")
+
+        source.onBackgroundLink?(page)
+        let linked = try XCTUnwrap(browser.tabs.last)
+        let other = browser.newTab()
+        browser.openInSplitView(linked)
+        browser.goBack(from: linked)
+        XCTAssertTrue(browser.selectedTab === other, "The other pane keeps its tab")
+        XCTAssertTrue(browser.splitTab === source, "The source takes the closed tab's pane")
+    }
+
     func testChildCallbackStaysLiveButOutOfSavedBrowsingData() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

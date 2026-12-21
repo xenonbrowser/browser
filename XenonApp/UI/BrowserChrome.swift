@@ -950,9 +950,9 @@ struct BrowserChrome: View {
     private func historyButton(backwards: Bool) -> some View {
         let title = backwards ? "Back" : "Forward"
         return Button(title, systemImage: backwards ? "chevron.backward" : "chevron.forward") {
-            browser.perform(backwards ? .back : .forward, in: tab)
+            if backwards { browser.goBack(from: tab) } else { browser.perform(.forward, in: tab) }
         }
-        .disabled(backwards ? !tab.canGoBack : !tab.canGoForward)
+        .disabled(backwards ? !browser.canGoBack(tab) : !tab.canGoForward)
         .help(title)
         .contextMenu { historyMenu(backwards: backwards) }
     }

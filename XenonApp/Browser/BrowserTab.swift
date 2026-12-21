@@ -166,6 +166,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var onCloseWindow: ((BrowserTab, UUID) -> Void)?
     /// Only a live WebKit child has an opener. Restoring a tab never restores this permission.
     private var openerID: UUID?
+    /// The tab whose tapped link opened this one, kept in memory only. A script's window has none.
+    var linkSourceID: UUID?
     private var isCallbackDocument = false
     var handLink: @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand
     var cleanLink: (URL) -> URL = { $0 }
@@ -2568,7 +2570,10 @@ extension BrowserTab: WKUIDelegate {
         let mainFrame = (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame == true
         let restricted = webView !== loadedWebView || !committed || !allowsPopUpRecovery || !mainFrame
         let child = onOpenWindow?(configuration, url, prompt)
-        (child?.uiDelegate as? BrowserTab)?.inheritsPopUpRestrictions = restricted
+        let tab = child?.uiDelegate as? BrowserTab
+        tab?.inheritsPopUpRestrictions = restricted
+        // Only a tapped link lets Back close the new tab and return here; window.open never does.
+        if navigationAction.navigationType == .linkActivated { tab?.linkSourceID = id }
         return child
     }
 }

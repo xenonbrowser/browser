@@ -1094,6 +1094,24 @@ final class BrowserStore: ObservableObject {
     /// The tabs `tab` shares its overview page and swipe order with, itself included.
     func siblings(of tab: BrowserTab) -> [BrowserTab] { tabs.filter { $0.set == tab.set } }
 
+    /// The live tab a tapped link opened `tab` from, while `tab` has no page of its own to go back to.
+    /// A pinned, locked or regrouped tab, or a source that has closed or locked, has none.
+    func linkSource(of tab: BrowserTab) -> BrowserTab? {
+        guard !retired, !tab.canGoBack, !tab.isPinned, let id = tab.linkSourceID, !isLocked(tab),
+              tabs.contains(where: { $0 === tab }) else { return nil }
+        return tabs.first { $0.id == id && $0.set == tab.set && !isLocked($0) }
+    }
+
+    /// Whether the toolbar's Back has somewhere to go: the page's history, then the tab its link came from.
+    func canGoBack(_ tab: BrowserTab) -> Bool { tab.canGoBack || linkSource(of: tab) != nil }
+
+    /// The toolbar's Back. With no page to go back to, a tab a link opened closes and its source takes its place.
+    func goBack(from tab: BrowserTab) {
+        if tab.canGoBack { return perform(.back, in: tab) }
+        guard let source = linkSource(of: tab) else { return }
+        close([tab.id], includingPinned: false, returningTo: source.id)
+    }
+
     /// Run a command the page menu and a hardware keyboard share, on `tab`.
     func perform(_ command: BrowserCommand, in tab: BrowserTab) {
         guard tabs.contains(where: { $0 === tab }) else { return }
@@ -1244,17 +1262,19 @@ final class BrowserStore: ObservableObject {
         close(ids, includingPinned: false)
     }
 
+    /// `openerID` takes the closed tab's place in its pane. Only a page closing its own window is `scripted`:
+    /// that close is neither remembered nor announced.
     private func close(_ requested: Set<UUID>, includingPinned: Bool, swiped: Bool = false,
-                       scriptOpenerID: UUID? = nil, transferring: Bool = false) {
+                       returningTo openerID: UUID? = nil, scripted: Bool = false, transferring: Bool = false) {
         let ids = includingPinned ? requested : requested.subtracting(tabs.filter(\.isPinned).map(\.id))
         guard let closing = tabs.first(where: { ids.contains($0.id) }) else { return }
         let remaining = tabs.filter { !ids.contains($0.id) }
-        if !transferring, scriptOpenerID == nil {
+        if !transferring, !scripted {
             rememberClosedTabs(ids)
             haptics.play(swiped || tabs.count - remaining.count > 1 ? .swipeOrBulkClose : .close)
             tabCloseEvents += 1
         }
-        let opener = remaining.first { $0.id == scriptOpenerID && $0.set == closing.set }
+        let opener = remaining.first { $0.id == openerID && $0.set == closing.set }
         let successor = selectedTabID.flatMap { selected in
             ids.contains(selected) ? opener ?? nextTab(closing: selected, excluding: ids) : selectedTab
         }
@@ -2577,6 +2597,7 @@ final class BrowserStore: ObservableObject {
         tab.onBackgroundLink = { [weak self, weak tab] url in
             guard let self, !retired, !covered, let tab, tabs.contains(where: { $0 === tab }), !isLocked(tab) else { return }
             let child = makeTab(url: url, isPrivate: tab.isPrivate, group: tab.group)
+            child.linkSourceID = tab.id
             tabs.append(child)
             persistSession()
         }
@@ -2597,7 +2618,7 @@ final class BrowserStore: ObservableObject {
         }
         tab.onCloseWindow = { [weak self] child, openerID in
             guard let self, tabs.contains(where: { $0 === child }) else { return }
-            close([child.id], includingPinned: true, scriptOpenerID: openerID)
+            close([child.id], includingPinned: true, returningTo: openerID, scripted: true)
         }
         tab.cleanLink = { [weak self] url in
             self?.cleanLink(url, isPrivate: isPrivate) ?? url
