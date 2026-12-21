@@ -132,6 +132,39 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Original theme after Cancel")
     }
 
+    func testLockedProfileKeepsItsThemeAndAppearance() {
+        launchLockedProfileInItsOwnTheme()
+        let title = app.staticTexts["Profile Is Locked"]
+        XCTAssertTrue(title.appears(), "Launch must cover the locked profile")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch.exists,
+                      "The lock must offer its unlock action")
+        XCTAssertTrue(settles { showsLockedProfileTheme() },
+                      "The lock must use its profile's theme and Dark appearance, not \(String(describing: lockCanvas()))")
+        captureHighlight("Locked profile in its own theme")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(title.appears(), "Returning must keep the profile locked")
+        XCTAssertTrue(settles { showsLockedProfileTheme() },
+                      "The lock lost its profile's look after backgrounding: \(String(describing: lockCanvas()))")
+    }
+
+    func testLeavingALockedProfileShowsTheOtherProfilesTheme() {
+        launchLockedProfileInItsOwnTheme()
+        let title = app.staticTexts["Profile Is Locked"]
+        XCTAssertTrue(title.appears(), "Launch must cover the locked profile")
+        XCTAssertTrue(settles { showsLockedProfileTheme() })
+        let menu = app.buttons["Profiles, Default"].firstMatch
+        XCTAssertTrue(menu.appears(), "The lock must offer the other profiles")
+        menu.tap()
+        let work = app.buttons["Work"].firstMatch
+        XCTAssertTrue(work.appears())
+        work.tap()
+        XCTAssertTrue(title.disappears(), "Choosing an unlocked profile must leave the lock")
+        XCTAssertTrue(settles { lockCanvas().map { min($0.red, $0.green, $0.blue) > 180 } == true },
+                      "Work must show its own light theme, not \(String(describing: lockCanvas()))")
+        captureHighlight("Unlocked profile after leaving the lock")
+    }
+
     func testChooseBrowserThemeWhenCreatingAndEditingAProfile() {
         configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z"])
         openSettings()
@@ -708,6 +741,35 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Current release in About")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())
+    }
+
+    /// The locked Default profile uses T3 Code in Dark. Work, unlocked, uses the Default theme in Light. Launch
+    /// arguments reach every profile's store, so each profile gets its own preferences.
+    private func launchLockedProfileInItsOwnTheme() {
+        XCUIDevice.shared.orientation = .portrait
+        let work = UUID().uuidString
+        configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z",
+                   "-xenon.profilePreferences": #"{ original = { "xenon.support.theme" = "T3 Code"; "#
+                       + #""xenon.appearance.theme" = "Dark"; }; "\#(work)" = { "xenon.support.theme" = "Default"; "#
+                       + #""xenon.appearance.theme" = "Light"; }; }"#])
+        seedLibrary("-browser.profiles.v1", Data("""
+            {"ids":["\(work)"],"assignments":{},"removing":[],
+             "identities":[{"id":null,"name":"Default","symbol":"person.crop.circle","locked":true},
+                           {"id":"\(work)","name":"Work","symbol":"briefcase","locked":false}]}
+            """.utf8))
+    }
+
+    /// Beside the lock's title and controls, where only the profile's canvas shows.
+    private func lockCanvas() -> (red: Int, green: Int, blue: Int)? {
+        displayedColor { image in
+            CGRect(x: image.width / 25, y: image.height * 7 / 20, width: image.width / 10, height: image.height / 20)
+        }
+    }
+
+    /// T3 Code's dark canvas is a neutral near-black. The app's Default theme is light, or navy blue in Dark.
+    private func showsLockedProfileTheme() -> Bool {
+        guard let pixel = lockCanvas() else { return false }
+        return max(pixel.red, pixel.green, pixel.blue) < 60 && pixel.blue - pixel.red < 20
     }
 
     private func captureHighlight(_ name: String) {
