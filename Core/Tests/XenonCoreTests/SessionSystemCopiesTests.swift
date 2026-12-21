@@ -13,6 +13,7 @@ extension BrowserSessionTests {
             let fixture = try BrowserFixture()
             defer { fixture.remove() }
             let copies = try SystemCopies(fixture)
+            defer { copies.fail(nil) }
             let browser = fixture.launch(systemLibrary: copies.library(), authenticateOwner: { _ in true })
             await browser.finishRestoration()
             let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
@@ -38,6 +39,7 @@ extension BrowserSessionTests {
             XCTAssertEqual(copies.widgetTitles, [], "\(adapter)")
             XCTAssertEqual(copies.indexedTitles, [], "\(adapter)")
             XCTAssertEqual(browser.profile.systemCopies, .withdrawn, "\(adapter)")
+            XCTAssertTrue(copies.markerSaved, "Relaunch must keep the lock's cutoff for stale widget changes: \(adapter)")
         }
     }
 
@@ -112,9 +114,9 @@ extension BrowserSessionTests {
     }
 }
 
-/// The original profile's widget file and Spotlight domain, either of which can be made to fail.
+/// The original profile's widget file, Spotlight domain and withdrawal marker, any one of which can be made to fail.
 private final class SystemCopies: Sendable {
-    enum Adapter: CaseIterable, Sendable { case widget, spotlight }
+    enum Adapter: CaseIterable, Sendable { case widget, spotlight, marker }
 
     private struct Index: SavedPagesIndex {
         let copies: SystemCopies
@@ -137,13 +139,14 @@ private final class SystemCopies: Sendable {
     }
 
     let incoming: URL
-    private let marker: URL
+    private let markers: URL
     private let state = OSAllocatedUnfairLock(initialState: (failing: Adapter?.none, indexed: [String: String]()))
 
     init(_ fixture: BrowserFixture) throws {
         incoming = fixture.directory.appending(path: "Incoming", directoryHint: .isDirectory)
-        marker = fixture.directory.appending(path: "SystemLibraryWithdrawal.json")
+        markers = fixture.directory.appending(path: "Markers", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
     }
 
     /// A launch's actor. Each relaunch shares the files and index with the last.
@@ -152,10 +155,17 @@ private final class SystemCopies: Sendable {
                       writeWidget: { [state] data, file in
                           if state.withLock({ $0.failing == .widget }) { throw CocoaError(.fileWriteNoPermission) }
                           try SystemLibrary.writeWidget(data, to: file)
-                      }, marker: marker)
+                      }, marker: markers.appending(path: "SystemLibraryWithdrawal.json"))
     }
 
-    func fail(_ adapter: Adapter?) { state.withLock { $0.failing = adapter } }
+    /// A read-only folder refuses the marker the way unavailable storage would.
+    func fail(_ adapter: Adapter?) {
+        state.withLock { $0.failing = adapter }
+        try? FileManager.default.setAttributes([.posixPermissions: adapter == .marker ? 0o555 : 0o755],
+                                              ofItemAtPath: markers.path)
+    }
+
+    var markerSaved: Bool { FileManager.default.fileExists(atPath: markers.appending(path: "SystemLibraryWithdrawal.json").path) }
 
     /// Saved pages the widget lists. Favorites start with Xenon's own and are not part of the library under test.
     var widgetTitles: [String] {

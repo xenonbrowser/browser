@@ -47,6 +47,8 @@ actor SystemLibrary {
     /// and reading changes the widget made from a stale list are discarded, until an unlock republishes.
     private lazy var withdrawnSince: Date? = try? JSONDecoder().decode(Date.self, from: Data(contentsOf: marker))
     private var confirmed = false
+    /// False while the cutoff exists only in memory. A withdrawal is unconfirmed until it is saved.
+    private var markerSaved = true
     private var revision = 0
 
     var copies: Copies { withdrawnSince == nil ? .exported : confirmed ? .withdrawn : .withdrawing }
@@ -121,15 +123,17 @@ actor SystemLibrary {
     func publish(_ library: Library?, revision: Int) async -> Copies {
         guard revision > self.revision else { return copies }
         self.revision = revision
-        if library == nil, withdrawnSince == nil {
-            let now = Date.now
-            withdrawnSince = now
-            try? FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? JSONEncoder().encode(now).write(to: marker, options: .atomic)
-        } else if library != nil, withdrawnSince != nil {
+        if library == nil {
+            if withdrawnSince == nil {
+                withdrawnSince = .now
+                markerSaved = false
+            }
+            if !markerSaved, let withdrawnSince { saveMarker(withdrawnSince) }
+        } else if withdrawnSince != nil {
             // An authorized unlock: widget changes made while locked never reach the reading list.
             _ = readingChanges()
             withdrawnSince = nil
+            markerSaved = true
             try? FileManager.default.removeItem(at: marker)
         }
         confirmed = false
@@ -139,6 +143,17 @@ actor SystemLibrary {
         }
         await draining?.value
         return copies
+    }
+
+    /// Keep the original cutoff, so a retry after storage recovers never moves it past a stale change.
+    private func saveMarker(_ date: Date) {
+        do {
+            try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(date).write(to: marker, options: .atomic)
+            markerSaved = true
+        } catch {
+            markerSaved = false
+        }
     }
 
     private func drain() async {
@@ -177,7 +192,7 @@ actor SystemLibrary {
                     removed = false
                 }
             }
-            if pending == nil, withdrawnSince != nil { confirmed = removed }
+            if pending == nil, withdrawnSince != nil { confirmed = removed && markerSaved }
         }
     }
 }
