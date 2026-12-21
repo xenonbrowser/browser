@@ -604,6 +604,72 @@ final class FeedbackTests: XCTestCase {
     }
 
     @MainActor
+    func testRestartReclaimsOnlyUnreferencedFeedbackImages() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let directory = FileManager.default.temporaryDirectory.appending(path: name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let photo = try fixtureImage()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let saved = try XCTUnwrap(FeedbackImagePreparer.prepare(photo))
+        let recovery = try XCTUnwrap(FeedbackImagePreparer.prepare(photo, format: .png))
+        try saved.data.write(to: directory.appending(path: saved.image.fileName))
+        try recovery.data.write(to: directory.appending(path: recovery.image.fileName))
+        try saveLegacyRequest(XenonFeedbackDraft(images: [recovery.image]), in: defaults)
+        defaults.set(defaults.data(forKey: XenonFeedbackStore.storageKey), forKey: "xenon.feedback.privateRecovery.v1")
+        let draft = XenonFeedbackDraft(images: [saved.image])
+        try saveLegacyRequest(draft, in: defaults)
+        // The ordinary draft is editable, so the next real write can witness startup cleanup finishing.
+        let bytes = try XCTUnwrap(defaults.data(forKey: XenonFeedbackStore.storageKey))
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        record["pendingBody"] = nil
+        defaults.set(try JSONSerialization.data(withJSONObject: record), forKey: XenonFeedbackStore.storageKey)
+        let abandoned = ["\(UUID()).jpg", "\(UUID()).png"]
+        for file in abandoned + ["unrelated.png"] { try photo.write(to: directory.appending(path: file)) }
+        let store = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory)
+        await store.addImage(photo)
+        XCTAssertEqual(store.draft.images.count, 2)
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        XCTAssertEqual(Set(files), Set(store.draft.images.map(\.fileName) + [recovery.image.fileName, "unrelated.png"]))
+    }
+
+    @MainActor
+    func testPhotoBatchKeepsTheFailureVisibleBesideSuccessfulAttachments() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let directory = FileManager.default.temporaryDirectory.appending(path: name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory)
+        let attach = store.imageImporter(format: .jpeg)
+        await attach(Data("unreadable".utf8))
+        await attach(try fixtureImage())
+        XCTAssertEqual(store.draft.images.count, 1)
+        XCTAssertNotNil(store.imageError, "The good photo hid the other screenshot’s failure")
+    }
+
+    @MainActor
+    func testUnavailableAttachmentLeavesTheReportEditableForRetry() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = XenonFeedbackStore(endpoint: nil, defaults: defaults)
+        for format in [FeedbackImageFormat.jpeg, .png] {
+            let attach = store.imageImporter(format: format)
+            XCTAssertNil(store.imageError)
+            await attach(nil)
+            XCTAssertNotNil(store.imageError)
+            XCTAssertTrue(store.draft.images.isEmpty)
+            XCTAssertTrue(store.edit { $0.notes += "More context" })
+        }
+    }
+
+    @MainActor
     func testDiscardRejectsALatePhotoImport() async throws {
         let name = "FeedbackTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

@@ -526,6 +526,33 @@ public final class XenonFeedbackStore {
         return stored as? [Data] ?? []
     }
 
+    // All windows share one directory. Queue one sweep before its first write, never
+    // between a later window's write and the main actor recording the new image.
+    private static var checkedDirectories: Set<URL> = []
+
+    private static func reclaimImages(in directory: URL, defaults: UserDefaults) {
+        guard directory != defaultDirectory || defaults === UserDefaults.standard,
+              checkedDirectories.insert(directory).inserted else { return }
+        let regular = defaults.data(forKey: storageKey)
+        let reports = recoveries(in: defaults) + [regular].compactMap { $0 }
+        PreparedFeedbackImage.files.async {
+            var keep = Set<String>()
+            for report in reports {
+                // An unreadable draft might still own files that a later build can recover.
+                guard let state = StoredState.restore(report) else { return }
+                keep.formUnion(state.draft.images.map(\.fileName))
+            }
+            let manager = FileManager.default
+            guard let files = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey]) else { return }
+            for file in files where !keep.contains(file.lastPathComponent) {
+                guard ["jpg", "png"].contains(file.pathExtension),
+                      UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil,
+                      (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+                try? manager.removeItem(at: file)
+            }
+        }
+    }
+
     private static func saveRecoveries(_ copies: [Data], in defaults: UserDefaults) {
         switch copies.count {
         case 0: defaults.removeObject(forKey: recoveryKey)
@@ -557,6 +584,7 @@ public final class XenonFeedbackStore {
         self.diagnosticStore = diagnosticStore
         self.nowProvider = nowProvider
 
+        Self.reclaimImages(in: directory, defaults: defaults)
         defaults.removeObject(forKey: "xenon.feedback.installId.v1")
         let data = defaults.data(forKey: Self.storageKey)
         var stored = StoredState.restore(data)
@@ -691,7 +719,7 @@ public final class XenonFeedbackStore {
     }
 
     public func imageURL(for image: PreparedFeedbackImage) -> URL {
-        directory.appending(path: image.fileName)
+        image.url(in: directory)
     }
 
     /// Prepared private photos live only in this sheet. Disk reads are limited to ordinary
@@ -825,10 +853,18 @@ public final class XenonFeedbackStore {
     }
 
     /// Bind the whole selection before the picker or page snapshot provider suspends.
-    public func imageImporter(format: FeedbackImageFormat) -> @MainActor (Data) async -> Void {
+    public func imageImporter(format: FeedbackImageFormat) -> @MainActor (Data?) async -> Void {
         let requestID = draft.requestId
+        // Clear an old error once per selection. A later success must not hide a failed sibling.
+        imageError = nil
         return { [weak self] data in
-            guard let self, self.draft.requestId == requestID else { return }
+            guard let self, !Task.isCancelled, self.draft.requestId == requestID, self.isEditable else { return }
+            guard let data else {
+                self.imageError = format == .png
+                    ? "Couldn’t capture this page. Try again or choose a photo."
+                    : "Couldn’t load a photo. Try choosing it again."
+                return
+            }
             await self.addImage(data, format: format)
         }
     }
@@ -839,31 +875,39 @@ public final class XenonFeedbackStore {
             imageError = "Attach up to \(XenonFeedbackDraft.maxImages) images."
             return
         }
-        imageError = nil
         let requestID = draft.requestId
+        func stillEditing() -> Bool {
+            !Task.isCancelled && draft.requestId == requestID && isEditable && checkRevision()
+                && draft.images.count < XenonFeedbackDraft.maxImages
+        }
         let prepared = await Task.detached { FeedbackImagePreparer.prepare(data, format: format) }.value
-        guard draft.requestId == requestID, isEditable, checkRevision(), draft.images.count < XenonFeedbackDraft.maxImages else { return }
+        guard stillEditing() else { return }
         guard let prepared else {
             imageError = "This image could not be used."
             return
         }
+        let image = prepared.image
+        if temporary {
+            if edit({ $0.images.append(image) }) { privateImages?[image.id] = prepared.data }
+            return
+        }
         do {
-            if temporary {
-                privateImages?[prepared.image.id] = prepared.data
-            } else {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                try prepared.data.write(to: imageURL(for: prepared.image), options: .atomic)
-            }
-            edit { $0.images.append(prepared.image) }
+            try await image.stage(prepared.data, in: directory)
         } catch {
-            imageError = "This image could not be saved."
+            if stillEditing() { imageError = "This image could not be saved." }
+            return
+        }
+        // The sheet can close or another window can edit the draft during the write.
+        guard stillEditing(), edit({ $0.images.append(image) }) else {
+            image.discard(from: directory)
+            return
         }
     }
 
     public func removeImage(_ id: UUID) {
         guard isEditable, let removed = draft.images.first(where: { $0.id == id }) else { return }
         guard edit({ $0.images.removeAll { $0.id == id } }) else { return }
-        if temporary { privateImages?[id] = nil } else { removeFiles([removed]) }
+        if temporary { privateImages?[id] = nil } else { removed.discard(from: directory) }
     }
 
     public func dismissConfirmation() {
@@ -1016,5 +1060,27 @@ public final class XenonFeedbackStore {
             savedRevision = data
             defaults.set(data, forKey: Self.storageKey)
         }
+    }
+}
+
+private extension PreparedFeedbackImage {
+    static let files = DispatchQueue(label: "Xenon.feedback.images", qos: .userInitiated)
+
+    func url(in directory: URL) -> URL { directory.appending(path: fileName) }
+
+    func stage(_ data: Data, in directory: URL) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            Self.files.async {
+                continuation.resume(with: Result {
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    try data.write(to: url(in: directory), options: .atomic)
+                })
+            }
+        }
+    }
+
+    func discard(from directory: URL) {
+        let url = url(in: directory)
+        Self.files.async { try? FileManager.default.removeItem(at: url) }
     }
 }
