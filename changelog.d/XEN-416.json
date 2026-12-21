@@ -1,1 +1,1 @@
-{"skip":"Report following stays disabled until the feedback service and its publisher keys are enabled."}
+{"entries":[{"category":"Fixed","summary":"Sending general feedback from a private tab now opens a separate temporary draft and leaves your regular draft untouched."}]}

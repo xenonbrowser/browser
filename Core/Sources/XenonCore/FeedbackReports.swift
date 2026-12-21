@@ -8,6 +8,7 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let reference: String
     public let date: Date
+    fileprivate var droppedAttachments: Int?
     public fileprivate(set) var history: [FeedbackMilestone] = []
     fileprivate var revision: UInt32 = 0
     public var alertIdentifier: String { "feedback." + id.uuidString }
@@ -65,7 +66,17 @@ private struct ReceiptSlot: FeedbackReceiptStore {
 }
 
 private actor ReportArchive {
+    // Only one regular draft can be outstanding. Its terminal result must
+    // survive Forget until that composer has removed its frozen submission.
+    struct Acknowledgement: Codable, Sendable {
+        let id: UUID
+        let reference: String
+        let droppedAttachments: Int
+    }
+
     struct State: Codable, Sendable {
+        var acknowledgement: Acknowledgement?
+        var origin: URL?
         var items: [FollowedReport] = []
         var revoking: Set<UUID> = []
         var always = false
@@ -86,9 +97,9 @@ private actor ReportArchive {
         self.receipts = receipts
     }
 
-    private func slot(_ purpose: String, _ id: UUID) -> ReceiptSlot {
+    private func slot(_ purpose: String, _ id: UUID, origin: URL? = nil) -> ReceiptSlot {
         let endpoint = client.endpoint
-        return ReceiptSlot(storage: receipts, account: "\(purpose).\(endpoint.origin.absoluteString)/\(endpoint.appId)/\(id)")
+        return ReceiptSlot(storage: receipts, account: "\(purpose).\((origin ?? endpoint.origin).absoluteString)/\(endpoint.appId)/\(id)")
     }
 
     func load() throws -> State {
@@ -98,6 +109,10 @@ private actor ReportArchive {
 
     private func save(_ value: State) throws -> State {
         var state = value
+        if state.items.isEmpty && state.revoking.isEmpty {
+            if state.origin != nil, state.origin != client.endpoint.origin { state.always = false }
+            state.origin = nil
+        }
         state.sequence += 1
         var folder = directory
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -116,22 +131,36 @@ private actor ReportArchive {
     }
 
     func deliver(_ payload: FeedbackSubmissionPayload, attachments: [Data], attestor: FeedbackAttestor,
-                 retry: Bool) async -> FeedbackDeliveryOutcome {
+                 retry: Bool, authorize: @escaping @MainActor @Sendable () -> Bool) async -> FeedbackDeliveryOutcome {
         guard let id = UUID(uuidString: payload.requestId) else { return .conflict }
         let pending = slot("pending", id)
         do {
-            if retry, let recorded = try load().items.first(where: { $0.id == id }) {
-                // The archive committed before an interrupted draft cleanup.
-                return .confirmed(FeedbackConfirmation(reportId: recorded.reference, follow: .accepted))
+            let state = try load()
+            if let result = state.acknowledgement, result.id == id {
+                return .confirmed(FeedbackConfirmation(reportId: result.reference,
+                                                       droppedAttachments: result.droppedAttachments, follow: .accepted))
+            }
+            guard state.origin == nil || state.origin == client.endpoint.origin else { throw FeedbackRefusal.unavailable }
+            if retry, let recorded = state.items.first(where: { $0.id == id }) {
+                return .confirmed(FeedbackConfirmation(reportId: recorded.reference,
+                                                       droppedAttachments: recorded.droppedAttachments ?? 0, follow: .accepted))
             }
             let saved = try pending.read("")
             // Never negotiate a different recipient for a restored request.
             if retry && saved == nil { throw FeedbackRefusal.unavailable }
         } catch { return .refused(.unavailable, unconfirmed: retry) }
-        let outcome = await client.deliverFollowing(payload, attachments: attachments, attestor: attestor,
-                                                     previouslyUnconfirmed: retry, store: pending)
+        // The SDK stores the negotiated recipient between OPTIONS and POST.
+        // Cross the durable retry boundary only when it is about to submit.
+        let delivery = FeedbackClient(endpoint: client.endpoint) { [client] request in
+            if request.httpMethod == "POST", request.url?.path == client.endpoint.feedbackPath {
+                guard await authorize() else { throw CancellationError() }
+            }
+            return try await client.transport(request)
+        }
+        let outcome = await delivery.deliverFollowing(payload, attachments: attachments, attestor: attestor,
+                                                       previouslyUnconfirmed: retry, store: pending)
         switch outcome {
-        case .confirmed(let sent) where sent.follow == .accepted: break
+        case .confirmed: break
         case .unconfirmed(let error) where !(error is FeedbackAttestor.UnsupportedError) || retry: break
         case .refused(_, true): break
         default: try? pending.remove("")
@@ -152,7 +181,11 @@ private actor ReportArchive {
 
     func confirm(_ item: FollowedReport, rememberAt revision: Int?) throws -> State {
         var state = try load()
-        if state.items.contains(where: { $0.id == item.id }) { return state }
+        if state.acknowledgement?.id == item.id || state.items.contains(where: { $0.id == item.id }) { return state }
+        guard state.origin == nil || state.origin == client.endpoint.origin else { throw FeedbackRefusal.unavailable }
+        state.origin = client.endpoint.origin
+        state.acknowledgement = Acknowledgement(id: item.id, reference: item.reference,
+                                                droppedAttachments: item.droppedAttachments ?? 0)
         let pending = slot("pending", item.id)
         guard let bytes = try pending.read("") else { throw FeedbackRefusal.unavailable }
         let pair = try JSONDecoder().decode(Capability.self, from: bytes)
@@ -169,6 +202,15 @@ private actor ReportArchive {
         return saved
     }
 
+    func finish(_ id: UUID, origin: URL?) throws {
+        try slot("pending", id, origin: origin).remove("")
+        var state = try load()
+        if state.acknowledgement?.id == id {
+            state.acknowledgement = nil
+            _ = try save(state)
+        }
+    }
+
     func forget(_ id: UUID) throws -> State {
         var state = try load()
         guard state.items.contains(where: { $0.id == id }) else { return state }
@@ -177,18 +219,25 @@ private actor ReportArchive {
         // Commit exclusion before any network operation. A crash here resumes cleanup.
         let saved = try save(state)
         removedDuringRefresh.insert(id)
-        try? eraseReader(id)
+        try? eraseReader(id, origin: state.origin)
         return saved
     }
 
-    private func eraseReader(_ id: UUID) throws {
-        try slot("pending", id).remove("")
-        try slot("reader", id).remove("")
+    private func eraseReader(_ id: UUID, origin: URL?) throws {
+        try slot("pending", id, origin: origin).remove("")
+        try slot("reader", id, origin: origin).remove("")
     }
 
     func revoke(_ id: UUID) async throws {
-        try eraseReader(id)
-        try await client.revokeFollow(requestId: id.uuidString, store: slot("revoke", id))
+        let saved = try load()
+        guard saved.revoking.contains(id) else { return }
+        let origin = saved.origin ?? client.endpoint.origin
+        guard let endpoint = FeedbackEndpoint.parse(origin: origin.absoluteString, appId: client.endpoint.appId) else {
+            throw FeedbackRefusal.invalid
+        }
+        try eraseReader(id, origin: origin)
+        let source = FeedbackClient(endpoint: endpoint, transport: client.transport)
+        try await source.revokeFollow(requestId: id.uuidString, store: slot("revoke", id, origin: origin))
         var state = try load()
         state.revoking.remove(id)
         _ = try save(state)
@@ -196,12 +245,15 @@ private actor ReportArchive {
 
     private var removedDuringRefresh: Set<UUID> = []
 
-    func refresh() async throws -> State {
+    func refresh(readFeed: Bool) async throws -> State {
         removedDuringRefresh.removeAll()
         defer { removedDuringRefresh.removeAll() }
         let initial = try load()
         for id in initial.revoking { try? await revoke(id) }
         guard !initial.items.isEmpty else { return try load() }
+        guard readFeed, initial.origin == nil || initial.origin == client.endpoint.origin else {
+            throw FeedbackRefusal.unavailable
+        }
         let feed = try await client.feedbackFeed()
         // Yield between recipients so a large feed cannot hold up Forget.
         // Merge only into still-live rows after the final suspension.
@@ -244,17 +296,24 @@ public final class FeedbackReports {
     private let clearAlerts: (String) -> Void
     private var state = ReportArchive.State()
     public var items: [FollowedReport] { state.items }
-    public var always: Bool { state.always }
+    private let enrollmentEnabled: Bool
+    public var canEnroll: Bool { enrollmentEnabled && (state.origin == nil || state.origin == archive.client.endpoint.origin) }
+    public var visible: Bool { canEnroll || !items.isEmpty }
+    public var always: Bool { canEnroll && state.always }
     var preferenceRevision: Int { state.preferenceRevision }
     public private(set) var loaded = false
-    public private(set) var unavailable = false
+    private var archiveUnavailable = false
+    private var feedUnavailable = false
+    public var unavailable: Bool { archiveUnavailable || feedUnavailable }
+    public private(set) var preferenceSaveFailed = false
     public private(set) var refreshing = false
     private var sending = Set<UUID>()
     private var revocations: [UUID: Task<Void, Never>] = [:]
 
     public init(client: FeedbackClient, publishers: [String: Data], directory: URL,
-                receipts: (any FeedbackReceiptStore)? = nil, clearAlerts: @escaping (String) -> Void = { _ in }) {
+                enrollmentEnabled: Bool = true, receipts: (any FeedbackReceiptStore)? = nil, clearAlerts: @escaping (String) -> Void = { _ in }) {
         archive = ReportArchive(client: client, publishers: publishers, directory: directory, receipts: receipts ?? DeviceReceipts())
+        self.enrollmentEnabled = enrollmentEnabled
         self.clearAlerts = clearAlerts
     }
 
@@ -262,20 +321,22 @@ public final class FeedbackReports {
         guard snapshot.sequence >= state.sequence else { return }
         state = snapshot
         loaded = true
-        unavailable = false
+        archiveUnavailable = false
     }
 
     public func load() async {
-        do { apply(try await archive.load()) } catch { unavailable = true }
+        do { apply(try await archive.load()) } catch { archiveUnavailable = true }
     }
 
     public func setAlways(_ enabled: Bool) async {
+        guard canEnroll else { return }
+        preferenceSaveFailed = false
         let before = state.always
         state.always = enabled
         do { apply(try await archive.setAlways(enabled)) }
         catch {
             state.always = before
-            unavailable = true
+            preferenceSaveFailed = true
         }
     }
 
@@ -285,10 +346,12 @@ public final class FeedbackReports {
         defer { refreshing = false }
         await load()
         for operation in revocations.values { await operation.value }
-        do { apply(try await archive.refresh()) }
-        catch {
+        do {
+            apply(try await archive.refresh(readFeed: canEnroll))
+            feedUnavailable = false
+        } catch {
             await load()
-            unavailable = true
+            feedUnavailable = true
         }
     }
 
@@ -302,27 +365,32 @@ public final class FeedbackReports {
             }
             return true
         } catch {
-            unavailable = true
+            archiveUnavailable = true
             return false
         }
     }
 
     func deliver(_ payload: FeedbackSubmissionPayload, attachments: [Data], attestor: FeedbackAttestor,
-                 retry: Bool, id: UUID) async -> FeedbackDeliveryOutcome? {
+                 retry: Bool, id: UUID, authorize: @escaping @MainActor @Sendable () -> Bool) async -> FeedbackDeliveryOutcome? {
         guard sending.insert(id).inserted else { return nil }
-        defer { sending.remove(id) }
-        return await archive.deliver(payload, attachments: attachments, attestor: attestor, retry: retry)
+        return await archive.deliver(payload, attachments: attachments, attestor: attestor, retry: retry, authorize: authorize)
     }
+
+    func endSending(_ id: UUID) { sending.remove(id) }
+    func isSending(_ id: UUID) -> Bool { sending.contains(id) }
+
+    func finish(_ id: UUID, origin: URL?) async { try? await archive.finish(id, origin: origin) }
 
     func hasPending(_ id: UUID) async -> Bool? { try? await archive.hasPending(id) }
 
     func confirm(_ sent: FeedbackConfirmation, id: UUID, date: Date, rememberAt revision: Int?) async -> Bool {
         do {
-            apply(try await archive.confirm(FollowedReport(id: id, reference: sent.reference, date: date),
+            apply(try await archive.confirm(FollowedReport(id: id, reference: sent.reference, date: date,
+                                                           droppedAttachments: sent.droppedAttachments),
                                             rememberAt: revision))
             return true
         } catch {
-            unavailable = true
+            archiveUnavailable = true
             return false
         }
     }

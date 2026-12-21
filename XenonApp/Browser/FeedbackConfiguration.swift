@@ -54,9 +54,10 @@ struct FeedbackConfiguration {
         self.device = device
         self.defaults = defaults
         self.directory = directory
-        if enabled, let endpoint, !pins.isEmpty {
+        if let endpoint {
             reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
-                                      publishers: pins, directory: directory.appending(path: "Reports"), receipts: receipts) { identifier in
+                                      publishers: pins, directory: directory.appending(path: "Reports"),
+                                      enrollmentEnabled: enabled && !pins.isEmpty, receipts: receipts) { identifier in
                 let center = UNUserNotificationCenter.current()
                 center.removePendingNotificationRequests(withIdentifiers: [identifier])
                 center.removeDeliveredNotifications(withIdentifiers: [identifier])

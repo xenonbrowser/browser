@@ -257,11 +257,15 @@ struct FeedbackComposerView: View {
                 }
             }
 
-            if store.reviewingLegacyReport && store.isEditable {
+            if (store.reviewingLegacyReport && store.isEditable) || store.canDiscardFollowRetry {
                 Section {
-                    Text(store.alreadyReceived
-                         ? "This report was already received. Keep your copy or discard it."
-                         : "Your earlier report may already have arrived. Review this copy before sending. Xenon will reuse its original request ID to prevent a duplicate.")
+                    if store.canDiscardFollowRetry {
+                        Text("This report may already have arrived. Discarding removes only this device’s draft. It won’t cancel a delivery or tell you whether it was received.")
+                    } else {
+                        Text(store.alreadyReceived
+                             ? "This report was already received. Keep your copy or discard it."
+                             : "Your earlier report may already have arrived. Review this copy before sending. Xenon will reuse its original request ID to prevent a duplicate.")
+                    }
                     BrowserControl(confirming: "Discard Saved Report") { confirmDiscard = true }
                         .confirmationDialog("Discard this saved report?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                             Button("Discard Report", role: .destructive) {

@@ -76,7 +76,7 @@ struct SettingsView: View {
                     Section("Library") { libraryPages }
                     Section("Xenon") {
                         pages(.features, .support)
-                        if reports != nil { pages(.feedback) }
+                        if reports?.visible == true { pages(.feedback) }
                         pages(.about)
                     }
                 } else {
@@ -186,7 +186,7 @@ struct SettingsView: View {
     /// The controls a search names, each a way to the page that holds it.
     @ViewBuilder private var results: some View {
         let matches = SettingsPage.search(query, hasHighlights: !browser.profile.replayHighlights.isEmpty,
-                                          christmasWeek: christmasWeek, following: reports != nil)
+                                          christmasWeek: christmasWeek, following: reports?.visible == true)
         if matches.isEmpty && !showsDefaultBrowser {
             ContentUnavailableView {
                 EmptyScene(symbol: "magnifyingglass")
@@ -284,8 +284,14 @@ struct SettingsView: View {
                         settingToggle("Always Follow Reports", isOn: Binding(get: { reports.always }, set: { enabled in
                             Task { await reports.setAlways(enabled) }
                         }), "Follow future regular reports on this device. You can skip any report. Turning this off keeps reports you already follow.")
-                        .disabled(!reports.loaded)
-                        if reports.unavailable && !reports.loaded { Text("Unlock this device to access reports.") }
+                        .disabled(!reports.loaded || !reports.canEnroll)
+                        if reports.preferenceSaveFailed {
+                            Text("Couldn’t save Always Follow Reports. Try again.").foregroundStyle(.red)
+                        } else if !reports.loaded && reports.unavailable {
+                            Text("Unlock this device to access reports.")
+                        } else if !reports.canEnroll {
+                            Text("Following new reports is unavailable. You can still view or forget saved reports.")
+                        }
                     }
                 }
                 .task { await reports.load() }

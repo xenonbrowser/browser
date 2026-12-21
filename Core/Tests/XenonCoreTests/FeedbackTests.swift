@@ -18,6 +18,7 @@ private final class StubTransport: @unchecked Sendable {
     private var responses: [(Data, Int, [String: String])]
     var requests: [URLRequest] = []
 
+    var duringNegotiation: (@MainActor @Sendable () throws -> Void)?
     var duringFeed: (@MainActor @Sendable () async -> Void)?
     private var failures: [URLError.Code]
 
@@ -33,6 +34,7 @@ private final class StubTransport: @unchecked Sendable {
             precondition(!responses.isEmpty, "Unexpected request: \(request.url?.path ?? "")")
             return responses.removeFirst()
         }
+        if request.httpMethod == "OPTIONS" { try await duringNegotiation?() }
         if request.url?.lastPathComponent == "updates" { await duringFeed?() }
         let response = HTTPURLResponse(
             url: request.url ?? URL(string: "https://intake.example.com")!,
@@ -874,8 +876,8 @@ private final class TestReceipts: FeedbackReceiptStore, @unchecked Sendable {
 extension FeedbackTests {
     @MainActor
     private func following(_ responses: [(Data, Int, [String: String])],
+                           name: String = UUID().uuidString,
                            _ exercise: @MainActor (StubTransport, TestReceipts, @MainActor () async -> XenonFeedbackStore) async throws -> Void) async throws {
-        let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         let directory = URL.temporaryDirectory.appending(path: name)
         defer {
@@ -1067,6 +1069,9 @@ extension FeedbackTests {
             let reports = try XCTUnwrap(next.reports)
             await reports.refresh()
             XCTAssertTrue(reports.unavailable)
+            await reports.load()
+            await reports.setAlways(true)
+            XCTAssertTrue(reports.unavailable, "A local preference write cannot establish feed availability")
             XCTAssertEqual(reports.items, saved)
             await reports.refresh()
             XCTAssertFalse(reports.unavailable)
@@ -1079,6 +1084,124 @@ extension FeedbackTests {
                 XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
                 XCTAssertFalse(request.httpShouldHandleCookies)
             }
+        }
+    }
+}
+
+extension FeedbackTests {
+    @MainActor
+    func testInterruptedNegotiationResumesBeforeFirstPost() async throws {
+        let name = UUID().uuidString
+        try await following([negotiate, negotiate] + registration + [accepted], name: name) { transport, _, launch in
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            var interrupted: Data?
+            transport.duringNegotiation = {
+                interrupted = defaults.data(forKey: XenonFeedbackStore.storageKey)
+                throw URLError(.cancelled)
+            }
+            let store = await launch()
+            store.edit { $0.notes = "Interrupted" }
+            let id = store.draft.requestId
+            store.followChoice = .always
+            await store.send()
+            transport.duringNegotiation = nil
+            defaults.set(try XCTUnwrap(interrupted), forKey: XenonFeedbackStore.storageKey)
+            let retry = await launch()
+            await retry.send()
+            XCTAssertEqual(retry.reports?.items.first?.id, id, "Interrupted OPTIONS must not permanently lock the draft")
+            XCTAssertTrue(try XCTUnwrap(retry.reports).always)
+            XCTAssertFalse(retry.isLocked)
+        }
+    }
+
+    @MainActor
+    func testFollowRetryWithoutProviderCanBeDiscardedLocally() async throws {
+        let name = UUID().uuidString
+        let failed = (Data(), 500, [String: String]())
+        try await following([negotiate] + registration + [failed, failed], name: name) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Unknown delivery" }
+            store.followChoice = .once
+            await store.send()
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            let restored = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: .temporaryDirectory.appending(path: name))
+            XCTAssertTrue(restored.isLocked)
+            XCTAssertTrue(restored.discardLegacyReport(), "A disabled provider must not trap the composer")
+            let next = await launch()
+            XCTAssertTrue(next.isEditable)
+            XCTAssertTrue(next.draft.notes.isEmpty)
+            XCTAssertEqual(transport.requests.count, 5)
+        }
+    }
+
+    @MainActor
+    func testInterruptedConfirmationPreservesPartialDeliveryAfterForget() async throws {
+        let failed = (Data(), 500, [String: String]())
+        let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())
+        try await following([negotiate] + registration + [failed, failed, revoked]) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Partial admission" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            // Commit acceptance, then stop before the composer removes its locked draft.
+            let sent = FeedbackConfirmation(reportId: "12345678abcd", droppedAttachments: 1, follow: .accepted)
+            let saved = await reports.confirm(sent, id: store.draft.requestId, date: .now, rememberAt: nil)
+            XCTAssertTrue(saved)
+            let item = try XCTUnwrap(reports.items.first)
+            let forgotten = await reports.forget(item)
+            XCTAssertTrue(forgotten)
+            await reports.refresh()
+            let retry = await launch()
+            await retry.send()
+            XCTAssertEqual(retry.confirmation?.droppedAttachments, 1, "Forget must not erase an outstanding delivery acknowledgement")
+            XCTAssertFalse(retry.isLocked)
+            XCTAssertFalse(retry.followingConfirmation)
+            XCTAssertTrue(try XCTUnwrap(retry.reports).items.isEmpty)
+            XCTAssertEqual(transport.requests.count, 6)
+        }
+    }
+
+    @MainActor
+    func testPreferenceFailureDoesNotMasqueradeAsFeedFailure() async throws {
+        let name = UUID().uuidString
+        try await following([], name: name) { _, _, launch in
+            let store = await launch()
+            let reports = try XCTUnwrap(store.reports)
+            let directory = URL.temporaryDirectory.appending(path: name)
+            try? FileManager.default.removeItem(at: directory)
+            try Data().write(to: directory)
+            await reports.setAlways(true)
+            XCTAssertFalse(reports.always)
+            XCTAssertTrue(reports.preferenceSaveFailed)
+            XCTAssertFalse(reports.unavailable, "Saving preferences and refreshing reports need distinct errors")
+        }
+    }
+}
+
+extension FeedbackTests {
+    @MainActor
+    func testRevocationKeepsOriginalServiceAfterOriginChange() async throws {
+        let name = UUID().uuidString
+        let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())
+        try await following([negotiate] + registration + [accepted, revoked], name: name) { transport, vault, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Original service" }
+            store.followChoice = .once
+            await store.send()
+            let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://second.invalid", appId: "xenon"))
+            let next = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport.send),
+                                       publishers: [:], directory: .temporaryDirectory.appending(path: name),
+                                       enrollmentEnabled: false, receipts: vault)
+            await next.load()
+            XCTAssertFalse(next.canEnroll)
+            XCTAssertTrue(next.visible)
+            let item = try XCTUnwrap(next.items.first)
+            let removed = await next.forget(item)
+            XCTAssertTrue(removed)
+            await next.refresh()
+            XCTAssertTrue(vault.accounts.isEmpty)
+            XCTAssertEqual(transport.requests.last?.url?.absoluteString, "https://example.invalid/v1/apps/xenon/follow/revoke")
         }
     }
 }
