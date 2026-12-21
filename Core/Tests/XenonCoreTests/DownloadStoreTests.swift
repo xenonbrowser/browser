@@ -8,6 +8,37 @@ import XCTest
 
 @MainActor
 final class DownloadStoreTests: XCTestCase {
+    func testRemovingAnInactiveProfileCancelsItsRunningDownload() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let started = expectation(description: "Transfer reached the local origin")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let local = try LocalPageFixture { _ in
+            started.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("Transfer was never released") }
+            return ("application/octet-stream", Data("file".utf8))
+        }
+        let original = await fixture.browser()
+        let profiles = BrowserProfiles(original: original.profile, support: fixture.directory)
+        let id = profiles.create(name: "Download")
+        let other = try XCTUnwrap(profiles.assign(id, to: "single"))
+        await other.finishRestoration()
+        let request = URLRequest(url: try local.url("/held"))
+        let view = try XCTUnwrap(other.selectedTab?.displayWebView())
+        let accepted = await other.downloads.begin(request, in: view)
+        XCTAssertTrue(accepted)
+        await fulfillment(of: [started], timeout: 10)
+        let session = other.downloads.sessionID
+        XCTAssertFalse(other.downloads.transfers.isEmpty)
+        XCTAssertTrue(profiles.assign(nil, to: "single") === original)
+        let removed = await profiles.delete(id, from: "single")
+        XCTAssertTrue(removed)
+        XCTAssertNil(profiles.downloads(for: session))
+        XCTAssertTrue(other.downloads.transfers.isEmpty)
+        XCTAssertTrue(original.downloads.files.isEmpty)
+    }
+
     func testAnonymousDownloadPublishesOnceWithoutForwardingTheReferringPage() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

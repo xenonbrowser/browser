@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import XenonCore
 import WebKit
@@ -5,9 +6,20 @@ import WebKit
 /// One live owner per local identity. No catalog entry means the original installation:
 /// its defaults, session slots, WebKit store and Keychain item never move during upgrade.
 @MainActor
-final class BrowserProfiles {
+final class BrowserProfiles: ObservableObject {
+    struct Identity: Codable, Identifiable, Equatable {
+        let id: UUID?
+        var name: String
+        var symbol = "person.crop.circle"
+        var picture: Data?
+        var locked = false
+    }
+
     private struct Catalog: Codable {
         var ids: Set<UUID> = []
+        // Optional for catalogs written before profiles could be named.
+        var identities: [Identity]?
+        var showsIcon: Bool?
         var assignments: [String: UUID] = [:]
         var removing: Set<UUID> = []
     }
@@ -16,7 +28,11 @@ final class BrowserProfiles {
     let original: BrowserStore.Profile
     private let support: URL
     private var loaded: [UUID: BrowserStore.Profile] = [:]
-    private var catalog: Catalog {
+    private var parked: [String: [UUID?: BrowserStore]] = [:]
+    private var singleScene: String?
+    private var requests: [String: UUID] = [:]
+    @Published private var unlocked: Set<String> = []
+    @Published private var catalog: Catalog {
         didSet {
             if let data = try? JSONEncoder().encode(catalog) {
                 original.defaults.set(data, forKey: Self.key)
@@ -29,17 +45,162 @@ final class BrowserProfiles {
         self.support = support
         catalog = original.defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }
             ?? Catalog()
+        original.hidesSystemActivity = identity(nil).locked
         for id in catalog.removing { Task { await erase(id) } }
     }
 
-    func create() -> UUID {
+    func identity(_ id: UUID?) -> Identity {
+        catalog.identities?.first { $0.id == id }
+            ?? Identity(id: id, name: id.map { "Profile " + $0.uuidString.prefix(4) } ?? "Default")
+    }
+
+    var hasAlternatives: Bool { !catalog.ids.isEmpty }
+
+    var choices: [Identity] {
+        [identity(nil)] + catalog.ids.map { identity($0) }.sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    func available(_ name: String, excluding current: Identity? = nil) -> Bool {
+        !name.isEmpty && !choices.contains { $0 != current && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    var showsIcon: Bool {
+        get { catalog.showsIcon ?? false }
+        set { catalog.showsIcon = newValue }
+    }
+
+    var suggestedName: String {
+        var number = catalog.ids.count + 2
+        while !available("Profile \(number)") { number += 1 }
+        return "Profile \(number)"
+    }
+
+    @discardableResult
+    func create(name: String? = nil, symbol: String = "person.crop.circle", picture: Data? = nil, locked: Bool = false) -> UUID {
         let id = UUID()
-        catalog.ids.insert(id)
+        let item = Identity(id: id, name: name ?? suggestedName, symbol: symbol, picture: picture, locked: locked)
+        var next = catalog
+        next.ids.insert(id)
+        next.identities = (next.identities ?? []) + [item]
+        catalog = next
         return id
+    }
+
+    /// Commit the identity and its protection together. A declined prompt
+    /// must never leave an unprotected profile or change this window.
+    func save(_ draft: Identity, replacing previous: Identity?, in scene: String,
+              theme: XenonTheme.Collection? = nil) async -> Bool {
+        let key = slot(scene)
+        guard !isLocked(scene) else { return false }
+        let changingLock = draft.locked != (previous?.locked ?? false)
+        let protectedEdit = previous?.locked == true && draft.id != catalog.assignments[key]
+        if changingLock || protectedEdit {
+            let reason = changingLock ? (draft.locked ? "Lock this profile" : "Turn off the profile lock") : "Edit this profile"
+            guard await confirm(scene, reason) else { return false }
+        }
+        guard !Task.isCancelled, !isLocked(scene), available(draft.name, excluding: previous) else { return false }
+        if let theme, !original.support.availableThemes.contains(theme) { return false }
+        guard let previous else {
+            let id = create(name: draft.name, symbol: draft.symbol, picture: draft.picture, locked: draft.locked)
+            theme?.apply(in: preferences(for: id))
+            return true
+        }
+        guard draft.id == previous.id, choices.contains(previous) else { return false }
+        if changingLock {
+            requests.removeAll()
+            unlocked = unlocked.filter { catalog.assignments[$0] != draft.id }
+            if draft.locked && catalog.assignments[key] == draft.id { unlocked.insert(key) }
+            if draft.id == nil {
+                original.hidesSystemActivity = draft.locked
+                original.refreshSystemLibrary()
+            }
+        }
+        catalog.identities = (catalog.identities ?? []).filter { $0.id != draft.id } + [draft]
+        theme?.apply(in: preferences(for: draft.id))
+        return true
+    }
+
+    /// A saved item or share receipt has exactly one owner. A shortcut or
+    /// ordinary web link stays with the window the system addressed.
+    func destination(for url: URL, in scene: String) -> Identity? {
+        let current = identity(catalog.assignments[slot(scene)])
+        if BrowserEntry.web(url) { return current }
+        guard url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
+              url.port == nil, url.query == nil, url.fragment == nil else { return nil }
+        switch url.host {
+        case "search", "private", "new": return url.path.isEmpty ? current : nil
+        case "favorites", "reading-list", "bookmarks": return url.path.isEmpty ? identity(nil) : nil
+        case "favorite", "bookmark", "reading", "open":
+            return UUID(uuidString: url.lastPathComponent) == nil ? nil : identity(nil)
+        default: return nil
+        }
+    }
+
+    func isLocked(_ scene: String) -> Bool {
+        let key = slot(scene)
+        return identity(catalog.assignments[key]).locked && !unlocked.contains(key)
+    }
+
+    func background(_ scene: String) {
+        if !original.supportsMultipleScenes, let singleScene, singleScene != scene { return }
+        let key = slot(scene)
+        requests[key] = nil
+        if unlocked.contains(key) { unlocked.remove(key) }
+    }
+
+    /// Authentication is a one-window grant. A newer action, backgrounding or a
+    /// policy change while the system prompt is up invalidates its result.
+    private func confirm(_ scene: String, _ reason: String) async -> Bool {
+        let key = slot(scene)
+        let request = UUID()
+        requests[key] = request
+        let accepted = await original.authenticateProfile(reason)
+        guard requests[key] == request else { return false }
+        requests[key] = nil
+        return accepted
+    }
+
+    func select(_ id: UUID?, in scene: String) async -> BrowserStore? {
+        let key = slot(scene)
+        requests[key] = nil
+        if identity(id).locked && (catalog.assignments[key] != id || isLocked(scene)) {
+            guard await confirm(scene, "Open this profile") else { return nil }
+        }
+        guard let store = assign(id, to: scene) else { return nil }
+        if identity(id).locked { unlocked.insert(key) }
+        // A switch can happen entirely within an already active scene. Start
+        // the same shields as launch before handing the tab its first address.
+        store.startContentRules()
+        return store
+    }
+
+    func delete(_ id: UUID, from scene: String) async -> Bool {
+        guard catalog.ids.contains(id), !catalog.assignments.values.contains(id), !isLocked(scene) else { return false }
+        if identity(id).locked {
+            guard await confirm(scene, "Remove this profile from this device") else { return false }
+        }
+        guard catalog.ids.contains(id), !catalog.assignments.values.contains(id) else { return false }
+        // Reconnect even after a cold launch so dispose cancels system-owned downloads.
+        _ = owner(id)
+        await remove(id)
+        return true
     }
 
     private func suite(_ id: UUID) -> String {
         (Bundle.main.bundleIdentifier ?? "Xenon") + ".profile." + id.uuidString
+    }
+
+    // Editing an inactive profile should not launch its web or download stores.
+    private func preferences(for id: UUID?) -> UserDefaults {
+        guard let id else { return original.defaults }
+        return loaded[id]?.defaults ?? UserDefaults(suiteName: suite(id))!
+    }
+
+    func theme(for id: UUID?) -> XenonTheme.Collection {
+        let value = preferences(for: id).string(forKey: XenonTheme.Collection.themeKey)
+        return value.flatMap(XenonTheme.Collection.init(rawValue:)) ?? .standard
     }
 
     private func directory(_ root: URL, _ id: UUID) -> URL {
@@ -52,9 +213,9 @@ final class BrowserProfiles {
         let root = directory(support, id)
         let cache = directory(original.cachesDirectory, id)
         // Never fall back to the installation's defaults for an identified profile.
-        let defaults = UserDefaults(suiteName: suite(id))!
+        let defaults = preferences(for: id)
         let profile = BrowserStore.Profile(
-            id: id, defaults: defaults, cachesDirectory: cache, supportsMultipleScenes: original.supportsMultipleScenes,
+            id: id, updates: original.updates, defaults: defaults, cachesDirectory: cache, supportsMultipleScenes: original.supportsMultipleScenes,
             kagiSession: .device(for: id), websiteDataStore: WKWebsiteDataStore(forIdentifier: id),
             siteIcons: SiteIcons(directory: cache.appending(path: "SiteIcons")), support: original.support,
             filterLists: FilterLists(defaults: defaults, directory: root.appending(path: "FilterLists"),
@@ -71,23 +232,36 @@ final class BrowserProfiles {
     private func slot(_ scene: String) -> String { original.supportsMultipleScenes ? scene : "single" }
 
     func connect(_ scene: String) -> BrowserStore {
-        owner(catalog.assignments[slot(scene)]).connect(scene)
+        if !original.supportsMultipleScenes, singleScene != scene {
+            if let singleScene { background(singleScene) }
+            singleScene = scene
+        }
+        return owner(catalog.assignments[slot(scene)]).connect(scene)
     }
 
-    /// Retire the old window without discarding its saved workspace. A delayed callback
-    /// retains the retired window, never a reference rebound to the new profile.
+    /// Keep the live document attached to its original owner. A suspended
+    /// workspace rejects late writes until this scene selects it again.
     func assign(_ id: UUID?, to scene: String) -> BrowserStore? {
         if let id, !catalog.ids.contains(id) { return nil }
         let key = slot(scene)
         let previous = catalog.assignments[key]
         if previous != id {
-            owner(previous).detach(sceneID: scene)
+            background(scene)
+            parked[key, default: [:]][previous] = owner(previous).detach(sceneID: scene)
             catalog.assignments[key] = id
         }
-        return connect(scene)
+        // Even a live document needs to transfer the single-scene storage
+        // slot to UIKit's replacement before a delayed discard can arrive.
+        let window = connect(scene)
+        if parked[key]?.removeValue(forKey: id) === window { window.resumeWorkspace() }
+        if previous != id { window.deferHighlights() }
+        return window
     }
 
     func discard(_ scene: String) {
+        if !original.supportsMultipleScenes, let singleScene, singleScene != scene { return }
+        background(scene)
+        parked[slot(scene)] = nil
         // The same UIKit session can have a saved workspace in several profiles.
         for profile in [original] + catalog.ids.map({ owner($0) }) { profile.discard(sceneID: scene) }
         if original.supportsMultipleScenes { catalog.assignments.removeValue(forKey: scene) }
@@ -112,6 +286,9 @@ final class BrowserProfiles {
     func remove(_ id: UUID) async {
         guard catalog.ids.contains(id) else { return }
         var next = catalog
+        requests.removeAll()
+        for key in Array(parked.keys) { parked[key]?[id] = nil }
+        next.identities?.removeAll { $0.id == id }
         next.ids.remove(id)
         next.assignments = next.assignments.filter { $0.value != id }
         next.removing.insert(id)

@@ -1,6 +1,138 @@
+import os
+import UIKit
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    private func launchWithWorkProfile() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": ""])
+        let id = UUID().uuidString
+        seedLibrary("-browser.profiles.v1", Data("""
+            {"ids":["\(id)"],"assignments":{},"removing":[],
+             "identities":[{"id":"\(id)","name":"Work","symbol":"briefcase","locked":false}]}
+            """.utf8))
+    }
+
+    func testSideToolbarSwitchesProfileInPlace() {
+        launchWithWorkProfile()
+        let control = app.buttons["Switch Profile"].firstMatch
+        guard control.appears() else { return XCTFail("Multiple profiles need a quick switcher on the side toolbar") }
+        XCTAssertEqual(control.value as? String, "Default")
+        control.tap()
+        let work = app.buttons["Switch to Work"]
+        XCTAssertTrue(work.appears())
+        XCTAssertTrue(app.buttons["Profile settings"].exists)
+        work.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Work"), object: control)
+        wait(for: [changed], timeout: uiTimeout)
+        control.tap()
+        XCTAssertTrue(app.buttons["Switch to Default"].appears())
+    }
+
+    func testFirstAddressLoadsAfterSwitchingIntoAProfile() throws {
+        launchWithWorkProfile()
+        let url = try readingFixture()
+        let control = app.buttons["Switch Profile"].firstMatch
+        XCTAssertTrue(control.appears())
+        control.tap()
+        let work = app.buttons["Switch to Work"]
+        XCTAssertTrue(work.appears())
+        work.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Work"), object: control)
+        wait(for: [changed], timeout: uiTimeout)
+        let address = app.textFields["Address"].firstMatch
+        address.tap()
+        waitForAddressKeyboard()
+        address.typeText(url.absoluteString)
+        awaitFixtureResponse(for: "/", submitsAddress: true) { address.typeText("\n") }
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears(),
+                      "The first page must render without opening a second tab")
+    }
+
+    func testReturningToLoadedProfileShowsTheDocumentEvenAfterReload() throws {
+        launchWithWorkProfile()
+        let hinge = simulatorHinge
+        hinge?.setValue(CGFloat.pi, forKey: "angle")
+        defer { hinge?.setValue(CGFloat.zero, forKey: "angle") }
+        if hinge == nil { XCUIDevice.shared.orientation = .landscapeLeft }
+        let first = OSAllocatedUnfairLock(initialState: true)
+        let local = try LocalPageFixture { path in
+            let color: String
+            if path == "/home" {
+                let original = first.withLock { initial in
+                    defer { initial = false }
+                    return initial
+                }
+                color = original ? "#00ff00" : "#00ffff"
+            } else { color = "#ff0000" }
+            let html = """
+                <meta name="viewport" content="width=device-width">
+                <meta name="theme-color" content="#131e47">
+                <style>html,body{margin:0;background:#131e47}main{position:fixed;inset:15%;background:\(color)}</style>
+                <main>\(path == "/home" ? "Home document" : "Work document")</main>
+                """
+            return ("text/html", Data(html.utf8))
+        }
+        origin = local
+        launchOntoRestoredPage(try local.url("/home"), title: "Home")
+        if hinge != nil {
+            // The upright Duo opens to a landscape interface on its inner display.
+            app.windows.firstMatch.waitForFrame { $0.width > $0.height && $0.height > 600 }
+        }
+        // A completed request and a live DOM can both belong to a detached web view.
+        func showsHome(reloaded: Bool = false) -> Bool {
+            let pixel = displayedColor { image in
+                CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
+            }
+            guard let pixel else { return false }
+            return pixel.green > 180 && pixel.red < 100 && (reloaded ? pixel.blue > 180 : pixel.blue < 100)
+        }
+        guard settles({ showsHome() }) else { return XCTFail("Initial profile never displayed its green document") }
+        let control = app.buttons["Switch Profile"].firstMatch
+        func choose(_ name: String) {
+            control.tap()
+            let target = app.buttons["Switch to " + name]
+            XCTAssertTrue(target.appears())
+            target.tap()
+            XCTAssertTrue(settles { control.value as? String == name })
+        }
+        choose("Work")
+        let address = app.textFields["Address"].firstMatch
+        address.tap()
+        waitForAddressKeyboard()
+        address.typeText(try local.url("/work").absoluteString)
+        awaitFixtureResponse(for: "/work", submitsAddress: true) { address.typeText("\n") }
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Work document"].appears())
+        waitForKeyboardDismissal(resting: control)
+        choose("Default")
+        let visibleBeforeReload = settles { showsHome() }
+        awaitFixtureResponse(for: "/home", commits: false) { app.buttons["Reload"].firstMatch.tap() }
+        XCTAssertTrue(settles { showsHome(reloaded: true) }, "The returning profile stayed blank after Reload")
+        XCTAssertTrue(visibleBeforeReload, "The returning profile lost its already loaded document")
+    }
+
+    func testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar() {
+        launchWithWorkProfile()
+        let control = app.buttons["Switch Profile"].firstMatch
+        guard control.appears() else { return XCTFail("Missing profile popover entry point") }
+        control.tap()
+        let gear = app.buttons["Profile settings"]
+        XCTAssertTrue(gear.appears())
+        gear.tap()
+        let edit = app.buttons["Edit Work"]
+        XCTAssertTrue(edit.appears(), "The gear should open Profiles directly")
+        edit.tap()
+        let remove = app.toolbars.buttons["Remove Work"].firstMatch
+        XCTAssertTrue(remove.appears(), "Removal should be in the editor toolbar")
+        remove.tap()
+        let confirm = app.buttons["Remove from This Device"]
+        XCTAssertTrue(confirm.appears())
+        confirm.tap()
+        XCTAssertTrue(remove.disappears())
+        XCTAssertTrue(edit.disappears())
+        XCTAssertTrue(app.buttons["Edit Default"].appears())
+    }
+
     func testEditingInReaderShowsTheUsualButtonsAndMore() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "settings",

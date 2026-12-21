@@ -348,6 +348,24 @@ test("package-only changes avoid simulators and WebKit owners keep their hosted 
   assert.deepEqual(rail.handset, [phoneOnly]);
 });
 
+test("profile navigation follows the switcher and settings entry points", () => {
+  const paths = ["BrowserChrome", "TabOverview", "ProfileSettings", "SettingsView"].map(name => "XenonApp/UI/" + name + ".swift");
+  const gear = "XenonUITests/EdgeToolbarUITests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar";
+  const manage = "XenonUITests/SettingsUITests/testManageProfilesFromSettings";
+  for (const path of paths) {
+    const { pad } = plan([path]);
+    assert.ok(pad.includes(gear), path);
+    if (!path.endsWith("/BrowserChrome.swift")) assert.ok(pad.includes(manage), path);
+  }
+  assert.equal(plan(paths).pad.filter(id => id === gear).length, 1);
+  const returning = "XenonUITests/EdgeToolbarUITests/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload";
+  for (const owner of ["XenonApp", "Browser/BrowserProfiles", "Browser/BrowserWebView"]) {
+    const { pad, handset } = plan(["XenonApp/" + owner + ".swift"]);
+    assert.ok(pad.includes(returning), owner);
+    assert.ok(handset.includes(returning), owner + " on iPhone");
+  }
+});
+
 test("mixed package and app tests also run the hosted suite on a test-only change", () => {
   for (const suite of ["AddressResolutionTests", "FeedbackTests", "PageToolsTests", "AcknowledgementsTests"]) {
     assert.deepEqual(plan(["Core/Tests/XenonCoreTests/" + suite + ".swift"]),
@@ -515,9 +533,19 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
   assert.deepEqual(suites, files.filter(([file]) => file !== "BrowserUITests.swift")
     .map(([file]) => "XenonUITests/" + file.replace(/\.swift$/, "")).sort());
   assert.equal(shards.flatMap(s => s.pad).filter(id => id === "XenonTests").length, 1);
+  // A web view change also selects profile restoration. The full regression
+  // runs that journey on iPad and has a separate, fixed iPhone selection.
+  const expectedPhone = [
+    "XenonTests/BrowserSessionTests",
+    "XenonUITests/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting",
+    "XenonUITests/XenonUITests/testTypingAnAddressSuggestsASiteToOpen",
+    "XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService",
+    "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton",
+    "XenonUITests/ViewportUITests/testLowWebFieldBottomHidden",
+    "XenonUITests/ViewportUITests/testLowWebFieldBottomShown",
+  ];
   const pr = plan(["XenonApp/Browser/BrowserWebView.swift"]);
-  const expectedPhone = ["XenonTests/BrowserSessionTests", ...pr.handset.filter(id => id.startsWith("XenonUITests/"))];
-  assert.equal(expectedPhone.length, 7);
+  for (const id of expectedPhone.slice(1)) assert.ok(pr.handset.includes(id), id);
   assert.ok(!pr.handset.includes("XenonTests/BrowserSessionTests"));
   assert.deepEqual(shards.at(-1).handset, expectedPhone);
   assert.deepEqual(shards.flatMap(s => s.handset), expectedPhone);

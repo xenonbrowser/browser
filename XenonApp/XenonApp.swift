@@ -1,4 +1,6 @@
 import Combine
+import CoreSpotlight
+import UserNotifications
 import FeedbackIntakeClient
 import MarketplaceKit
 import SwiftUI
@@ -32,12 +34,13 @@ struct XenonApp: App {
 }
 
 /// UIKit owns the persistent identifier, including when a disconnected scene returns.
-final class BrowserApplication: NSObject, UIApplicationDelegate {
+final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     static let profiles = BrowserProfiles(original: BrowserStore.Profile(
         supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes, systemLibrary: SystemLibrary()))
     static var profile: BrowserStore.Profile { profiles.original }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         Self.profile.downloads.reconnect()
         // The same binary can move from TestFlight to the App Store. Resolve each launch without delaying it.
         Task {
@@ -68,16 +71,26 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
         Self.profiles.endForegroundSession()
     }
 
-    static var deferredEntry: URL?
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let session = response.notification.request.content.userInfo["downloadSession"] as? String else { return }
+        await MainActor.run {
+            guard let target = Self.profiles.choices.first(where: { DownloadStore.identifier(for: $0.id) == session }) else { return }
+            Self.route(BrowserEntry.link("downloads"), target: target)
+        }
+    }
 
-    static func route(_ url: URL) {
+    static var deferredEntry: (URL, BrowserProfiles.Identity?)?
+
+    static func route(_ url: URL, target identity: BrowserProfiles.Identity? = nil) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let target = scenes.first { $0.keyWindow != nil && $0.activationState == .foregroundActive }
             ?? scenes.first { $0.activationState == .foregroundActive }
-        if let browser = (target?.delegate as? BrowserScene)?.browser {
-            browser.pendingEntry = url
+        if let scene = target?.delegate as? BrowserScene {
+            scene.receive(url, target: identity)
         } else {
-            deferredEntry = url
+            deferredEntry = (url, identity)
         }
     }
 
@@ -116,13 +129,15 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
     }
 }
 
-private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
+final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     private(set) weak var windowScene: UIWindowScene?
     /// Keep the workspace, including private panes, in memory only while UIKit has no scene for it.
     static var disconnected: [String: BrowserStore] = [:]
     /// Live scene delegates that connected in this launch and have not disconnected.
     static let activeScenes = NSHashTable<BrowserScene>.weakObjects()
     @Published private(set) var browser: BrowserStore?
+    private var previousAppearance: UIView?
+    private(set) var canBlendProfiles = false
     private(set) var sessionID: String?
     private(set) var didDisconnect = false
 
@@ -132,7 +147,7 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
         didDisconnect = false
         Self.activeScenes.add(self)
         let connected = BrowserApplication.profiles.connect(session.persistentIdentifier)
-        if scene.activationState == .background {
+        if scene.activationState == .background || BrowserApplication.profiles.isLocked(session.persistentIdentifier) {
             connected.noteBackgrounding()
         } else {
             // Start cached filter lookup and built-in shields as soon as the scene connects,
@@ -142,26 +157,121 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
         if !options.urlContexts.isEmpty || !options.userActivities.isEmpty || options.shortcutItem != nil {
             connected.deferHighlights()
         }
-        if let item = options.shortcutItem { connected.pendingEntry = BrowserEntry.link(item.type) }
+
         connected.haptics.connect(to: windowScene)
         browser = connected
+        if let item = options.shortcutItem { receive(BrowserEntry.link(item.type)) }
         Self.disconnected.removeValue(forKey: session.persistentIdentifier)
     }
 
+    // Keyboard focus can belong to another window in a split layout.
+    // The browser and its sheets still live in this scene's normal window.
+    fileprivate var browserWindow: UIWindow? {
+        guard let windowScene else { return nil }
+        if let key = windowScene.keyWindow, key.windowLevel == .normal, !key.isHidden { return key }
+        return windowScene.windows.first { !$0.isHidden && $0.windowLevel == .normal && $0.rootViewController != nil }
+    }
+
+    /// A single rendered view keeps glass controls, presented sheets and the page in sync.
+    /// Never wait for a redraw or block touches while the live window takes over.
+    func blendAppearance() {
+        endBlend()
+        guard !UIAccessibility.isReduceMotionEnabled, !lockVisible, shield == nil,
+              windowScene?.activationState == .foregroundActive, let window = browserWindow,
+              let previous = window.snapshotView(afterScreenUpdates: false) else { return }
+        previous.isUserInteractionEnabled = false
+        previous.accessibilityElementsHidden = true
+        window.addSubview(previous)
+        previousAppearance = previous
+        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            previous.alpha = 0
+        } completion: { [weak self] _ in
+            if self?.previousAppearance === previous { self?.endBlend() }
+        }
+    }
+
+    func endBlend() {
+        guard let previousAppearance else { return }
+        previousAppearance.removeFromSuperview()
+        self.previousAppearance = nil
+    }
+
+    private var shield: UIView?
+    var lockVisible = false {
+        didSet {
+            if lockVisible { endBlend() }
+            if lockVisible && windowScene?.activationState == .foregroundActive { removeShield() }
+        }
+    }
+
+    private func removeShield() {
+        shield?.removeFromSuperview()
+        shield = nil
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        endBlend()
+        guard let browser, BrowserApplication.profiles.identity(browser.profile.id).locked,
+              let window = browserWindow ?? windowScene?.windows.first, shield == nil else { return }
+        let cover = UIView(frame: window.bounds)
+        cover.backgroundColor = .systemBackground
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.accessibilityViewIsModal = true
+        window.addSubview(cover)
+        shield = cover
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        if let sessionID { BrowserApplication.profiles.background(sessionID) }
+    }
+
     func sceneDidBecomeActive(_ scene: UIScene) {
-        if let url = BrowserApplication.deferredEntry, let browser {
+        if let sessionID, lockVisible || !BrowserApplication.profiles.isLocked(sessionID) { removeShield() }
+        if let (url, identity) = BrowserApplication.deferredEntry, browser != nil {
             BrowserApplication.deferredEntry = nil
+            receive(url, target: identity)
+        }
+    }
+
+    func select(_ id: UUID?, opening url: URL? = nil) async {
+        guard let sessionID, let before = browser,
+              let next = await BrowserApplication.profiles.select(id, in: sessionID),
+              self.sessionID == sessionID, browser === before else { return }
+        next.haptics.connect(to: windowScene)
+        next.haptics.play(.tap)
+        next.uncoverProfile()
+        if let url { next.pendingEntry = url }
+        // Never carry a private pane or protected profile across a switch.
+        endBlend()
+        let profiles = BrowserApplication.profiles
+        canBlendProfiles = before !== next && url == nil &&
+            !profiles.identity(before.profile.id).locked && !profiles.identity(next.profile.id).locked &&
+            (before.tabs.isEmpty || before.selectedTab?.isPrivate == false) && before.splitTab?.isPrivate != true &&
+            next.selectedTab?.isPrivate == false && next.splitTab?.isPrivate != true
+        browser = next
+    }
+
+    /// Library IDs and app-group receipts belong to the installation profile.
+    /// Ordinary links and new-tab shortcuts belong to the receiving window.
+    func receive(_ url: URL, target: BrowserProfiles.Identity? = nil) {
+        guard let browser, let sessionID,
+              let destination = target ?? BrowserApplication.profiles.destination(for: url, in: sessionID) else { return }
+        if browser.profile.id != destination.id {
+            Task { await select(destination.id, opening: url) }
+        } else {
             browser.pendingEntry = url
         }
     }
 
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
-        browser?.pendingEntry = BrowserEntry.link(shortcutItem.type)
+        receive(BrowserEntry.link(shortcutItem.type))
         completionHandler(browser != nil)
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        endBlend()
+        if let sessionID { BrowserApplication.profiles.background(sessionID) }
         didDisconnect = true
         sessionID = nil
         Self.activeScenes.remove(self)
@@ -177,19 +287,59 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
 private struct BrowserSceneRoot: View {
     @EnvironmentObject private var scene: BrowserScene
 
+    @ObservedObject private var profiles = BrowserApplication.profiles
+
     var body: some View {
-        if let browser = scene.browser {
-            ProfileScene()
-                .defaultAppStorage(browser.profile.defaults)
-                .environment(\.profileIcons, browser.profile.siteIcons)
-                .id(ObjectIdentifier(browser))
+        Group {
+            if let browser = scene.browser, let session = scene.sessionID {
+                if profiles.isLocked(session) {
+                    VStack {
+                        PrivateLock(title: "Profile Is Locked", unlock: { await scene.select(browser.profile.id) })
+                        if profiles.hasAlternatives {
+                            ProfileMenu()
+                                .padding()
+                        }
+                    }
+                    .environmentObject(browser)
+                    .onAppear {
+                        scene.lockVisible = true
+                        browser.coverProfile()
+                    }
+                    .onDisappear { scene.lockVisible = false }
+                } else {
+                    ProfileScene(browser: browser, scene: scene)
+                        .onAppear { browser.uncoverProfile() }
+                        .defaultAppStorage(browser.profile.defaults)
+                        .environment(\.profileIcons, browser.profile.siteIcons)
+                        .environment(\.addressProfile, profiles.showsIcon ? profiles.identity(browser.profile.id) : nil)
+                }
+            }
+        }
+        .environmentObject(profiles)
+        .environment(\.hasMultipleProfiles, profiles.hasAlternatives)
+        .onOpenURL { scene.receive($0) }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            guard let url = activity.webpageURL, BrowserEntry.web(url) else { return }
+            if let browser = scene.browser, let session = scene.sessionID,
+               browser.profile.ownsSystemActivity, !profiles.isLocked(session), !browser.alwaysOpenPrivateTabs,
+               let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
+                browser.handoffTab = existing.id
+            } else { scene.receive(url, target: profiles.identity(nil)) }
+        }
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                  id.hasPrefix("bookmark/") || id.hasPrefix("reading/"),
+                  let url = URL(string: BrowserEntry.scheme + "://" + id) else { return }
+            scene.receive(url)
         }
     }
 }
 
 private struct ProfileScene: View {
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
-    @EnvironmentObject private var scene: BrowserScene
+    let browser: BrowserStore
+    let scene: BrowserScene
+    private var windowScene: UIWindowScene? { scene.windowScene }
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserAnimation) private var motion
     @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
@@ -202,70 +352,95 @@ private struct ProfileScene: View {
     @AppStorage(Snowfall.Amount.movementKey) private var movement = true
     @State private var snow = SnowMotion()
     @State private var date = XenonTheme.Collection.appearanceDate
-    @State private var previousAppearance: UIView?
+    @State private var themePreview: XenonTheme.Collection?
+    @State private var settings = SettingsView.Presentation()
+    @State private var afterSettings: SettingsView.Presentation.Action?
+
+    private struct Appearance: Equatable {
+        let profile: UUID?
+        let regular: XenonTheme.Collection
+        let privateTheme: XenonTheme.Collection?
+        let background: XenonTheme.Collection?
+        let style: String
+    }
+
+    private func closeSettings(_ action: SettingsView.Presentation.Action) {
+        afterSettings = action
+        settings.isPresented = false
+    }
 
     var body: some View {
-        if let browser = scene.browser {
-            let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
-            let holiday = XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek,
-                                                        automatic: automaticHolidays, christmas: christmas)
-            let regular = holiday ?? theme.available
-            let snowing = regular == .christmas && motion != nil && amount != .off
-            let playback = snow.playback(enabled: snowing, phase: phase)
-            let followsDevice = playback.running && movement
-            BrowserRootView(windowScene: scene.windowScene)
-                .environmentObject(browser)
-                .focusedSceneObject(browser)
-                .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
-                .browserPalette(regular.palette)
-                .environment(\.christmasWeek, christmasWeek)
-                .environment(\.regularCollection, regular)
-                .environment(\.snowpack, playback.owner)
-                .environment(\.snowRunning, playback.running)
-                .environment(\.snowAmount, amount)
-                .environment(\.snowSettles, settles)
-                .task(id: followsDevice) {
-                    snow.resetMotion()
-                    if followsDevice {
-                        let window = scene.windowScene?.keyWindow ?? scene.windowScene?.windows.first
-                        try? await snow.observeMovement(relativeTo: window)
-                    }
+        let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
+        let holiday = XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek,
+                                                    automatic: automaticHolidays, christmas: christmas)
+        let preview = themePreview?.available.palette.previewingBackground
+        let regular = preview?.collection ?? holiday ?? theme.available
+        let snowing = regular == .christmas && motion != nil && amount != .off
+        let playback = snow.playback(enabled: snowing, phase: phase)
+        let followsDevice = playback.running && movement
+        let privatePalette = SupportStore.shared.privatePalette(matching: regular, selection: privateTheme)
+        let visible = Appearance(profile: browser.profile.id, regular: regular, privateTheme: privateTheme,
+                                 background: background, style: appearance)
+        // A cold profile replaces its temporary start tab when the saved session
+        // arrives. Only consecutive regular selections can share the same fade.
+        let selection = browser.$selectedTabID.map { [browser] id in
+            browser.splitTabID == nil && browser.tabs.contains { $0.id == id && !$0.isPrivate }
+        }.removeDuplicates(by: { $0 && $1 })
+        // Keep each web view attached to its own store. Settings belongs to
+        // the window, so its navigation and scroll position survive a switch.
+        BrowserRootView(windowScene: windowScene, settings: settings)
+            .environmentObject(browser)
+            .id(ObjectIdentifier(browser))
+            .sheet(isPresented: $settings.isPresented, onDismiss: {
+                settings.action = afterSettings
+                afterSettings = nil
+            }) {
+                SettingsView(page: settings.page,
+                             onShowPage: { closeSettings(.showPage) },
+                             onShowReleaseNotes: { closeSettings(.releaseNotes) },
+                             onSendFeedback: { closeSettings(.feedback) })
+                    .environmentObject(browser)
+                    .environment(\.browserWindow, settings.window)
+                    .browserPalette(settings.fromPrivate ? privatePalette : preview ?? regular.palette)
+            }
+            .focusedSceneObject(browser)
+            .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
+            .browserPalette(preview ?? regular.palette)
+            .environment(\.profileThemePreview, $themePreview)
+            .environment(\.christmasWeek, christmasWeek)
+            .environment(\.regularCollection, regular)
+            .environment(\.snowpack, playback.owner)
+            .environment(\.snowRunning, playback.running)
+            .environment(\.snowAmount, amount)
+            .environment(\.snowSettles, settles)
+            .task(id: followsDevice) {
+                snow.resetMotion()
+                if followsDevice {
+                    try? await snow.observeMovement(relativeTo: scene.browserWindow)
                 }
-                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: regular, selection: privateTheme))
-                .onChange(of: [regular, privateTheme, background]) { blendAppearance() }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                    date = XenonTheme.Collection.appearanceDate
+            }
+            .environment(\.privateBrowserTheme, privatePalette)
+            .onChange(of: visible) { before, after in
+                guard scene.browser === browser else { return }
+                if before.profile != after.profile {
+                    themePreview = nil
+                    settings.fromPrivate = browser.selectedTab?.isPrivate == true
+                    settings.tabID = browser.selectedTab?.id
+                    guard scene.canBlendProfiles,
+                          before.regular != after.regular || before.background != after.background ||
+                          before.style != after.style else { return }
                 }
-                .onChange(of: phase, initial: true) {
-                    if phase == .active { date = XenonTheme.Collection.appearanceDate } else { endBlend() }
-                }
-                .onReceive(browser.$selectedTabID.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
-                    .dropFirst()) { _ in endBlend() }
-                .onDisappear { endBlend() }
-        }
-    }
-
-    /// A single rendered view keeps glass controls, presented sheets and the page in sync.
-    /// Never wait for a redraw or block touches while the live window takes over.
-    private func blendAppearance() {
-        guard phase == .active, motion != nil, let window = scene.windowScene?.keyWindow,
-              let previous = window.snapshotView(afterScreenUpdates: false) else { return }
-        endBlend()
-        previous.isUserInteractionEnabled = false
-        previous.accessibilityElementsHidden = true
-        window.addSubview(previous)
-        previousAppearance = previous
-        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
-            previous.alpha = 0
-        } completion: { _ in
-            if previousAppearance === previous { endBlend() }
-        }
-    }
-
-    private func endBlend() {
-        guard let previousAppearance else { return }
-        previousAppearance.removeFromSuperview()
-        self.previousAppearance = nil
+                if motion != nil { scene.blendAppearance() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                date = XenonTheme.Collection.appearanceDate
+            }
+            .onChange(of: phase, initial: true) {
+                if phase == .active { date = XenonTheme.Collection.appearanceDate } else { scene.endBlend() }
+            }
+            .onReceive(selection.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
+                .dropFirst()) { _ in if scene.browser === browser { scene.endBlend() } }
+            .onDisappear { if scene.browser === browser { scene.endBlend() } }
     }
 }
 

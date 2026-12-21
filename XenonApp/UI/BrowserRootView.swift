@@ -1,4 +1,3 @@
-import CoreSpotlight
 import Darwin
 import FeedbackIntakeClient
 import SwiftUI
@@ -24,14 +23,8 @@ struct BrowserRootView: View {
     @State private var openedDownload: URL?
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
-    @State private var settingsFromPrivate = false
-    @State private var settingsTabID: UUID?
-    @State private var settingsPage: SettingsPage?
-    @State private var showsSettings = false
-    /// Deferred until the Settings sheet finishes dismissing so a freshly mounted `WKWebView`
-    /// paints into an unoccluded window instead of stalling behind the sheet transition.
-    @State private var opensReleaseNotes = false
-    @State private var opensFeedbackAfterSettings = false
+    var settings = SettingsView.Presentation()
+    private var showsSettings: Bool { settings.isPresented }
     @State private var opensFeedbackAfterShields = false
     @State private var feedbackPresentation: XenonFeedbackMode?
     @State private var pageFeedbackTab: BrowserTab?
@@ -72,22 +65,20 @@ struct BrowserRootView: View {
         .fullScreenCover(isPresented: $browser.showsWalkthrough) {
             BrowserWalkthrough(includesFeedback: !browser.profile.feedbackTipSeen)
         }
-        .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds,
-                                                    usesBottomSheet: horizontal == .compact && vertical == .regular))
-        .onOpenURL(perform: open)
-        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-            guard browser.profile.ownsSystemActivity, let url = activity.webpageURL, BrowserEntry.web(url) else { return }
-            if !browser.alwaysOpenPrivateTabs,
-               let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
-                browser.deferHighlights()
-                revealPage()
-                browser.select(existing)
-            } else { open(url) }
+        .environment(\.browserWindow, browserWindow)
+        .onChange(of: browserWindow, initial: true) { settings.window = browserWindow }
+        .onChange(of: settings.action) { _, action in
+            guard let action else { return }
+            settings.action = nil
+            handleSettingsAction(action)
         }
-        .onContinueUserActivity(CSSearchableItemActionType) { activity in
-            if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
-               id.hasPrefix("bookmark/") || id.hasPrefix("reading/"),
-               let url = URL(string: BrowserEntry.scheme + "://" + id) { open(url) }
+        .onChange(of: browser.handoffTab, initial: true) { _, id in
+            guard let id else { return }
+            browser.handoffTab = nil
+            guard let tab = browser.tabs.first(where: { $0.id == id }) else { return }
+            browser.deferHighlights()
+            revealPage()
+            browser.select(tab)
         }
         .onChange(of: browser.pendingEntry, initial: true) { _, url in
             guard let url else { return }
@@ -136,11 +127,33 @@ struct BrowserRootView: View {
         }
     }
 
+    private var browserWindow: BrowserWindow {
+        BrowserWindow(size: viewportSize, folds: deviceFolds,
+                      usesBottomSheet: horizontal == .compact && vertical == .regular)
+    }
+
     private func openSettings(isPrivate: Bool, tab: BrowserTab?, page: SettingsPage? = nil) {
-        settingsPage = page
-        settingsTabID = tab?.isPrivate == isPrivate ? tab?.id : nil
-        settingsFromPrivate = isPrivate
-        showsSettings = true
+        settings.page = page
+        settings.tabID = tab?.isPrivate == isPrivate ? tab?.id : nil
+        settings.fromPrivate = isPrivate
+        settings.isPresented = true
+    }
+
+    private func handleSettingsAction(_ action: SettingsView.Presentation.Action) {
+        switch action {
+        case .showPage:
+            revealPage()
+        case .releaseNotes:
+            revealPage()
+            browser.showReleaseNotes()
+        case .feedback:
+            if let tab = browser.tabs.first(where: { $0.id == settings.tabID }), !browser.isLocked(tab) {
+                sheet = .init(destination: .feedback, tab: tab)
+            } else {
+                // Settings is also reachable from an empty tab overview.
+                feedbackPresentation = .general
+            }
+        }
     }
 
     /// Page-opening actions leave the overview. Simply dismissing Settings keeps it in place.
@@ -148,7 +161,7 @@ struct BrowserRootView: View {
         browser.showsWalkthrough = false
         showsTabOverview = false
         overviewCovers = false
-        showsSettings = false
+        settings.isPresented = false
         sheet = nil
     }
 
@@ -356,7 +369,7 @@ struct BrowserRootView: View {
                 let mode = feedbackPresentation ?? .general
                 let tab = mode == .pageProblem ? pageFeedbackTab : nil
                 feedbackSheet(for: tab, mode: mode)
-                    .browserPalette((tab?.isPrivate ?? settingsFromPrivate) ? privateTheme : regularTheme)
+                    .browserPalette((tab?.isPrivate ?? settings.fromPrivate) ? privateTheme : regularTheme)
             }
             .environment(\.showSheet) { destination, tab in
                 sheet = .init(destination: destination, tab: tab)
@@ -370,34 +383,6 @@ struct BrowserRootView: View {
                     opensFeedbackAfterShields = false
                     feedbackPresentation = nil
                 }
-            }
-            .sheet(isPresented: $showsSettings, onDismiss: {
-                if opensReleaseNotes {
-                    opensReleaseNotes = false
-                    browser.showReleaseNotes()
-                } else if opensFeedbackAfterSettings {
-                    opensFeedbackAfterSettings = false
-                    if let tab = browser.tabs.first(where: { $0.id == settingsTabID }), !browser.isLocked(tab) {
-                        sheet = .init(destination: .feedback, tab: tab)
-                    } else {
-                        // Settings is also reachable from an empty tab overview.
-                        feedbackPresentation = .general
-                    }
-                }
-            }) {
-                SettingsView(
-                    page: settingsPage,
-                    onShowPage: revealPage,
-                    onShowReleaseNotes: {
-                        opensReleaseNotes = true
-                        revealPage()
-                    },
-                    onSendFeedback: {
-                        opensFeedbackAfterSettings = true
-                        showsSettings = false
-                    }
-                )
-                .browserPalette(settingsFromPrivate ? privateTheme : regularTheme)
             }
         }
         .background(XenonTheme.window.ignoresSafeArea())

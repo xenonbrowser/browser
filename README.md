@@ -305,6 +305,11 @@ A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release work
 `AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
 banner, because an Icon Composer icon cannot reference another's files: change the two together.
 
+In Xenon Dev, turn on **Settings → About → Dev Diagnostics → Preview Xenon Supporter** to test
+subscription features without a purchase. The switch starts off and remembers its setting across
+launches and profiles. Turn it off to test the locked gallery. Tip rewards still require a qualifying
+tip. The preview is compiled only with `XENON_DEV` and requires the Xenon Dev bundle ID.
+
 ### Browser extensions and signing
 
 Before distribution, register the four extension identifiers under each app ID. Append `.OpenLink`,
@@ -506,8 +511,8 @@ people who skip releases. Written notes still use `changelog.d/` and open separa
 
 Set `after` to the last shipped tag without the feature, without the v. Keep that boundary fixed for each batch.
 Check the tag again before merging if a release shipped during review. The first newer version containing the
-catalog entry introduces it. The automatic popup includes missed releases. The profile retains pending IDs
-until dismissal and remembers acknowledgements across rollbacks.
+catalog entry introduces it. The automatic popup includes missed releases. The installation shares pending IDs across profiles
+until dismissal and remembers acknowledgements across rollbacks. Switching profiles never triggers a presentation.
 
 Settings → About → What’s New replays only the installed version’s batch, even after dismissal. During archiving,
 the reserved release history supplies `XenonPreviousRelease`, the highest stable tag below the marketing version.

@@ -3,11 +3,25 @@ import XenonCore
 
 /// Both lists are saved together for edits from the handle, Settings and What’s New.
 struct ToolbarButtonPreferences: DynamicProperty {
-    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+    @AppStorage(ToolbarButton.key) private var stored: String?
+    @AppStorage(ToolbarOptions.bottomKey) private var bottom = false
+    @Environment(\.hasMultipleProfiles) private var multipleProfiles
     @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
 
+    // A custom toolbar (including an explicit removal) always wins. The
+    // default keeps Tabs at the end and does not duplicate a saved More item.
+    var standard: String {
+        guard multipleProfiles, !bottom, !ToolbarButton.named(overflow).contains(.profiles) else {
+            return ToolbarButton.standard
+        }
+        let usual = ToolbarButton.stored(ToolbarButton.standard)
+        return ToolbarButton.insert(.profiles, at: usual.firstIndex(of: .tabs) ?? usual.count, into: usual)
+    }
+
+    func resetToolbar() { stored = nil }
+
     var order: ToolbarButton.Order {
-        get { ToolbarButton.Order(stored, overflow: overflow) }
+        get { ToolbarButton.Order(stored ?? standard, overflow: overflow) }
         nonmutating set {
             if stored != newValue.toolbarValue { stored = newValue.toolbarValue }
             if overflow != newValue.moreValue { overflow = newValue.moreValue }

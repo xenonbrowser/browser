@@ -981,6 +981,9 @@ private struct TabOptions: View {
     }
 
     @ViewBuilder private var submenus: some View {
+        if BrowserApplication.profiles.hasAlternatives {
+            ProfileMenu(page: unlocked && browser.selectedTab?.isPrivate == page.isPrivate ? browser.selectedTab : nil, perform: choose)
+        }
         if unlocked {
             Menu(PageMenuItem.tabActions.title, systemImage: PageMenuItem.tabActions.symbol) {
                 if !tools.sorting {
@@ -1572,6 +1575,120 @@ struct TabPan: UIGestureRecognizerRepresentable {
         func gestureRecognizer(_ recognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
             other.view is UIScrollView
+        }
+    }
+}
+
+/// The same choices are reachable from Tabs and from behind a profile lock.
+/// Only a deliberately chosen web address can cross between stores.
+struct ProfileMenu: View {
+    @EnvironmentObject private var scene: BrowserScene
+    @EnvironmentObject private var profiles: BrowserProfiles
+    @EnvironmentObject private var browser: BrowserStore
+    var page: BrowserTab?
+    var link: URL?
+    var perform: (@escaping () -> Void) -> Void = { $0() }
+    var quickSettings: (() -> Void)?
+    var addressIcon: BrowserProfiles.Identity?
+    var menuSettings: (() -> Void)?
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var presented = false
+    @State private var pending: (() -> Void)?
+
+    var body: some View {
+        if let quickSettings {
+            switcher(settings: quickSettings)
+        } else if let link {
+            openMenu(link)
+        } else {
+            let current = profiles.identity(browser.profile.id)
+            Menu {
+                if profiles.hasAlternatives { Section("Switch Profile") { targets() } }
+                if let menuSettings {
+                    Button("Profile settings", systemImage: ToolbarButton.settings.symbol,
+                           action: browser.haptics.toolbarAction(.settings, perform: menuSettings))
+                }
+                if let page, !browser.isLocked(page), let url = page.url { openMenu(url) }
+            } label: {
+                Label { Text(current.name) } icon: { ProfileIcon(item: current, size: 22) }
+            }
+            .accessibilityLabel("Profiles, " + current.name)
+            .help("Switch Profile")
+        }
+    }
+
+    private func switcher(settings: @escaping () -> Void) -> some View {
+        let button = ToolbarButton.profiles
+        let current = profiles.identity(browser.profile.id)
+        return Button(action: browser.haptics.toolbarAction(button) { presented = true }) {
+            if let addressIcon {
+                ProfileIcon(item: addressIcon, size: 20).accessibilityHidden(true)
+            } else {
+                Image(systemName: button.symbol)
+            }
+        }
+        .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
+        .accessibilityLabel(button.title)
+        .accessibilityIdentifier(addressIcon == nil ? button.title : "Address bar profile")
+        .accessibilityValue(addressIcon.map { $0.name + ", " + $0.iconDescription } ?? current.name)
+        .help(button.title)
+        .popover(isPresented: $presented) {
+            BrowserPopover(width: typeSize.isAccessibilitySize ? 300 : 260, header: {
+                HStack {
+                    Text(SettingsPage.profiles.title).font(.headline)
+                    Spacer()
+                    BrowserControl(title: "Profile settings", symbol: ToolbarButton.settings.symbol) {
+                        pending = settings
+                        presented = false
+                    }
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 6)
+                Divider()
+            }) {
+                VStack(spacing: 4) {
+                    ForEach(profiles.choices) { item in
+                        ProfileRow(item: item, active: item.id == current.id) {
+                            pending = { Task { await scene.select(item.id) } }
+                            presented = false
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(theme.ink)
+            .browserPalette(theme)
+            .onDisappear {
+                let action = pending
+                pending = nil
+                action?()
+            }
+        }
+    }
+
+    @ViewBuilder private func openMenu(_ url: URL) -> some View {
+        if BrowserEntry.web(url) {
+            Menu("Open in Another Profile", systemImage: "arrow.up.forward.square") {
+                targets(Kagi.withoutToken(url))
+            }
+        }
+    }
+
+    private func targets(_ url: URL? = nil) -> some View {
+        ForEach(profiles.choices.filter { $0.id != browser.profile.id }) { item in
+            Button {
+                perform {
+                    Task { await scene.select(item.id, opening: url) }
+                }
+            } label: {
+                Label { Text(item.name) } icon: {
+                    if item.locked { Image(systemName: "lock") }
+                    else { ProfileIcon(item: item, size: 22) }
+                }
+            }
         }
     }
 }

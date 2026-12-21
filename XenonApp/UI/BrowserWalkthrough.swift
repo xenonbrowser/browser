@@ -17,6 +17,7 @@ struct BrowserWalkthrough: View {
     private var recall = HiddenToolbarPreferences()
     private var contextual = ContextualButtonPreferences()
     @State private var sampleUnrecorded = true
+    @State private var sampleWork = false
     @State private var swipeStart: Step?
     @State private var paging = false
     @ScaledMetric(relativeTo: .body) private var highlightLimit: CGFloat = 740
@@ -373,6 +374,20 @@ struct BrowserWalkthrough: View {
 
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .profiles:
+            let switchSample = {
+                withAnimation(motion) { sampleWork.toggle() }
+                browser.haptics.play(.tap)
+            }
+            VStack(spacing: 6) {
+                Text("Try switching").font(.subheadline.bold()).foregroundStyle(.secondary)
+                ProfileRow(item: .init(id: nil, name: "Personal"), active: !sampleWork, select: switchSample)
+                Divider()
+                ProfileRow(item: .init(id: nil, name: "Work", symbol: "briefcase"), active: sampleWork, select: switchSample)
+            }
+            .padding(16)
+            .frame(maxWidth: 350)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
         case .notifications:
             VStack(spacing: 16) {
                 Label(SettingsPage.notifications.title, systemImage: SettingsPage.notifications.symbol)

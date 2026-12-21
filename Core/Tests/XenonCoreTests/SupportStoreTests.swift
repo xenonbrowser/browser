@@ -420,6 +420,28 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertEqual(winter.background(.standard).collection, .christmas)
     }
 
+    func testOnlyXenonDevCanPreviewSupporterThemes() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let key = "xenon.dev.previewSupporter"
+        XCTAssertFalse(SupportStore(defaults: fixture.defaults).active)
+        fixture.defaults.set(true, forKey: key)
+        let store = SupportStore(defaults: fixture.defaults)
+        await store.loadTipIcons()
+        #if XENON_DEV
+        XCTAssertEqual(Bundle.main.bundleIdentifier, "dev.kil.xenon.dev")
+        XCTAssertTrue(store.offers(.aurora), "The Xenon Dev preview must unlock subscription themes")
+        XCTAssertEqual(store.privatePalette(matching: .standard, selection: .ember).collection, .ember)
+        #else
+        XCTAssertFalse(store.offers(.aurora), "A saved preview flag must have no effect in the regular app")
+        #endif
+        XCTAssertNil(store.accessUntil)
+        XCTAssertEqual(store.highestTipTier, 0)
+        XCTAssertFalse(store.offers(.diamond))
+        fixture.defaults.set(false, forKey: key)
+        XCTAssertFalse(SupportStore(defaults: fixture.defaults).offers(.aurora))
+    }
+
     func testSubscriptionRestoresAndFallsBackAfterExpiration() async throws {
         let session = try session()
         let store = SupportStore()

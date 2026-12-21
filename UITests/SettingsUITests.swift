@@ -1,6 +1,211 @@
 import XCTest
 
 final class SettingsUITests: BrowserUITests {
+    func testManageProfilesFromSettings() {
+        openSettings()
+        openSettingsSearchResult("Profiles, in Profiles", typing: "profiles")
+        XCTAssertTrue(app.navigationBars["Profiles"].appears())
+        let add = app.buttons["Add profile"]
+        guard add.appears(), add.isEnabled else { return XCTFail("Creating a profile must open customization before typing a name") }
+        add.tap()
+        XCTAssertTrue(app.buttons["Choose symbol"].appears())
+        XCTAssertTrue(app.buttons["Create profile"].isEnabled, "A name is suggested for an untitled profile")
+        captureHighlight("Customize profile")
+        let name = app.textFields["New profile name"]
+        revealSettingsControl(name)
+        name.waitForRest()
+        name.tap()
+        name.typeText("Research")
+        app.buttons["Create profile"].tap()
+        XCTAssertTrue(name.disappears())
+        waitForKeyboardDismissal(resting: app.buttons["Edit Default"])
+        XCTAssertTrue(app.buttons["Edit Default"].appears(), "Saving must leave the current profile selected")
+        let research = app.buttons["Switch to Research"]
+        revealSettingsControl(research)
+        research.waitForRest()
+        captureHighlight("Profiles")
+        research.tap()
+        let home = app.buttons["Switch to Default"]
+        guard home.appears() else { return XCTFail("Switching must leave Profiles open with the previous profile selectable") }
+        XCTAssertTrue(app.navigationBars["Profiles"].exists)
+        XCTAssertFalse(research.exists)
+        captureHighlight("Research selected in Profiles")
+        app.navigationBars["Profiles"].buttons.firstMatch.tap()
+        dismissSearchedSettings()
+        let tabs = app.buttons["Tabs"].firstMatch
+        XCTAssertTrue(tabs.appears())
+        tabs.tap()
+        chooseTabOption("Profiles, Research")
+        XCTAssertTrue(app.buttons["Default"].firstMatch.appears())
+    }
+
+    func testSupporterPreviewIsConfinedToXenonDev() throws {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsPage("About")
+        let preview = app.switches["Preview Xenon Supporter"].firstMatch
+        #if XENON_DEV
+        revealSettingsControl(preview)
+        guard preview.exists else { return XCTFail("Xenon Dev needs a persistent Supporter preview") }
+        preview.setSwitch(on: true)
+        captureHighlight("DevApps Supporter preview")
+        try relaunch()
+        openSettings()
+        openSettingsPage("Browser Theme")
+        let aurora = app.buttons["Aurora"].firstMatch
+        XCTAssertTrue(aurora.appears())
+        XCTAssertNotEqual(aurora.value as? String, "Locked")
+        aurora.tap()
+        XCTAssertTrue(settles { aurora.isSelected })
+        captureHighlight("Supporter theme available in Xenon Dev")
+        #else
+        XCTAssertTrue(app.navigationBars["About"].appears())
+        XCTAssertFalse(preview.exists)
+        #endif
+    }
+
+    func testNewProfileOpensTheThemeGalleryWithOnlyDefaultUnlocked() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.appearance.t3Unlocked": "NO"])
+        openSettings()
+        openSettingsPage("Profiles")
+        let add = app.buttons["Add profile"]
+        XCTAssertTrue(add.appears())
+        add.tap()
+        let theme = app.buttons["Profile browser theme"].firstMatch
+        XCTAssertTrue(theme.appears())
+        guard theme.isEnabled else { return XCTFail("Default-only profiles must still open the theme gallery") }
+        theme.tap()
+        XCTAssertTrue(app.navigationBars["Browser Theme"].appears())
+        XCTAssertTrue(app.buttons["Aurora"].appears())
+        XCTAssertFalse(app.buttons["T3 Code"].exists)
+        XCTAssertFalse(app.buttons["Private Theme"].exists)
+        captureHighlight("Profile theme gallery")
+        tryLockedChoice("Aurora", selected: "Default", on: "Browser Theme")
+    }
+
+    func testActiveProfilePreviewsTheBrowserThemeUntilCancelled() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z"])
+        try XCTSkipUnless(app.frame.width >= 700, "Needs the start page visible above the editor sheet")
+        openSettings()
+        openSettingsPage("Profiles")
+        let edit = app.buttons["Edit Default"]
+        XCTAssertTrue(edit.appears())
+        edit.tap()
+        let row = app.buttons["Profile browser theme"].firstMatch
+        XCTAssertTrue(row.appears())
+        row.waitForRest()
+        // The browser sky is outside the editor. A change to its swatch alone cannot pass.
+        func sky() -> Int? {
+            displayedColor { image in
+                CGRect(x: image.width / 6, y: image.height / 25,
+                       width: image.width * 2 / 3, height: image.height / 40)
+            }?.blue
+        }
+        let original = try XCTUnwrap(sky())
+        row.tap()
+        let choice = app.buttons["T3 Code"].firstMatch
+        XCTAssertTrue(choice.appears())
+        choice.tap()
+        let gallery = app.navigationBars["Browser Theme"]
+        guard settles({ gallery.exists && choice.exists && choice.isSelected }) else {
+            return XCTFail("Choosing a theme must keep Browser Theme open for another selection")
+        }
+        XCTAssertTrue(settles { sky().map { $0 < original - 35 } == true },
+                      "Choosing a theme must repaint the active browser before Save")
+        captureHighlight("Live theme in active profile")
+        let standard = app.buttons["Default"].firstMatch
+        standard.tap()
+        XCTAssertTrue(settles { standard.isSelected && sky().map { abs($0 - original) < 15 } == true })
+        choice.tap()
+        XCTAssertTrue(settles { choice.isSelected && sky().map { $0 < original - 35 } == true })
+        gallery.buttons.firstMatch.tap()
+        XCTAssertTrue(row.appears())
+        XCTAssertEqual(row.value as? String, "T3 Code")
+        let cancel = app.buttons["Cancel"].firstMatch
+        cancel.waitForRest()
+        cancel.tap()
+        XCTAssertTrue(row.disappears())
+        XCTAssertTrue(settles { sky().map { abs($0 - original) < 15 } == true },
+                      "Cancel must restore the original browser theme")
+        captureHighlight("Original theme after Cancel")
+    }
+
+    func testChooseBrowserThemeWhenCreatingAndEditingAProfile() {
+        configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z"])
+        openSettings()
+        openSettingsPage("Profiles")
+        let add = app.buttons["Add profile"]
+        XCTAssertTrue(add.appears())
+        add.tap()
+        let theme = app.buttons["Profile browser theme"].firstMatch
+        guard theme.appears() else { return XCTFail("New Profile must offer a Browser Theme row") }
+        func choose(_ name: String) {
+            theme.waitForRest()
+            theme.tap()
+            XCTAssertTrue(app.navigationBars["Browser Theme"].appears())
+            let choice = app.buttons[name].firstMatch
+            XCTAssertTrue(choice.appears())
+            choice.tap()
+            XCTAssertTrue(settles { choice.exists && choice.isSelected })
+            app.navigationBars["Browser Theme"].buttons.firstMatch.tap()
+            XCTAssertTrue(settles { theme.exists && theme.value as? String == name })
+        }
+        choose("T3 Code")
+        captureHighlight("New profile theme")
+        app.buttons["Create profile"].tap()
+        XCTAssertTrue(theme.disappears())
+        let edit = app.buttons["Edit Profile 2"]
+        XCTAssertTrue(edit.appears())
+        XCTAssertTrue(app.buttons["Switch to Profile 2"].exists)
+        edit.tap()
+        XCTAssertTrue(theme.appears())
+        XCTAssertEqual(theme.value as? String, "T3 Code")
+        choose("Default")
+        captureHighlight("Edit profile theme")
+        app.buttons["Save profile"].tap()
+        XCTAssertTrue(theme.disappears())
+        edit.waitForRest()
+        edit.tap()
+        XCTAssertTrue(theme.appears())
+        XCTAssertEqual(theme.value as? String, "Default")
+    }
+
+    func testEditProfileSymbolAndShowItInTheAddressBar() {
+        openSettings()
+        openSettingsSearchResult("Profiles, in Profiles", typing: "profiles")
+        let edit = app.buttons["Edit Default"]
+        guard edit.appears() else { return XCTFail("Each profile needs a separate editor") }
+        let show = app.switches["Show Profile Icon in Address Bar"].firstMatch
+        revealSettingsControl(show)
+        show.setSwitch(on: true)
+        revealSettingsControl(edit)
+        edit.tap()
+        let choose = app.buttons["Choose symbol"]
+        XCTAssertTrue(choose.appears())
+        choose.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.appears())
+        search.tap()
+        search.typeText("airplane")
+        let plane = app.buttons["airplane"].firstMatch
+        XCTAssertTrue(plane.appears())
+        plane.tap()
+        let save = app.buttons["Save profile"]
+        XCTAssertTrue(save.appears())
+        save.tap()
+        XCTAssertTrue(edit.appears())
+        app.navigationBars["Profiles"].buttons.firstMatch.tap()
+        dismissSearchedSettings()
+        let profile = app.buttons["Address bar profile"].firstMatch
+        guard profile.appears() else { return XCTFail("The address bar icon must open the profile switcher") }
+        XCTAssertEqual(profile.value as? String, "Default, airplane")
+        profile.tap()
+        XCTAssertTrue(app.buttons["Profile settings"].appears())
+        captureHighlight("Address bar profile switcher")
+    }
+
     func testPrivacyHelpLeavesTheSwitchUnchanged() throws {
         openSettings()
         openSettingsPage("Privacy & Security")
@@ -393,7 +598,11 @@ final class SettingsUITests: BrowserUITests {
         openSettingsSearchResult("What’s New, in About", typing: "highlights")
         XCTAssertTrue(app.buttons["Release Notes"].appears())
         openSettingsPage("What’s New")
-        XCTAssertTrue(app.staticTexts["Read articles your way"].appears(), "Replay should start with this release")
+        XCTAssertTrue(app.staticTexts["A profile for each window"].appears(), "Replay should start with this release")
+        let work = app.buttons["Switch to Work"]
+        XCTAssertTrue(work.appears())
+        work.tap()
+        XCTAssertTrue(app.buttons["Switch to Personal"].appears(), "The example must switch inside the preview")
         captureHighlight("Current release in About")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())
@@ -462,16 +671,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(height.appears())
         captureHighlight("Narrow window")
         let narrow = height.frame
-        // The simulator has a hinge API in Xcode 27.3. CI also builds this test with 27.2.
-        let hinge: NSObject? = {
-            #if targetEnvironment(simulator)
-            let device = XCUIDevice.shared
-            if device.responds(to: NSSelectorFromString("hinge")) {
-                return device.value(forKey: "hinge") as? NSObject
-            }
-            #endif
-            return nil
-        }()
+        let hinge = simulatorHinge
         if let hinge {
             let foldedWidth = windowFrame.width
             hinge.setValue(CGFloat.pi, forKey: "angle")
@@ -859,6 +1059,10 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'In More:'")).firstMatch.exists)
         XCTAssertTrue((preview.value as? String)?.contains("Downloads") == true)
         app.navigationBars["Toolbars"].buttons.firstMatch.tap()
+        dismissSearchedSettings()
+    }
+
+    private func dismissSearchedSettings() {
         let close = app.buttons["Close search"]
         XCTAssertTrue(close.appears())
         close.tap()

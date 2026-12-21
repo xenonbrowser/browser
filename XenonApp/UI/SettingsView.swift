@@ -9,6 +9,19 @@ import XenonCore
 
 /// Xenon's settings, a sheet over the page.
 struct SettingsView: View {
+    // The window presents Settings. The selected workspace handles actions
+    // after dismissal, without keeping a reference to the previous store.
+    @MainActor @Observable
+    final class Presentation {
+        enum Action { case showPage, releaseNotes, feedback }
+        var isPresented = false
+        var fromPrivate = false
+        var tabID: UUID?
+        var page: SettingsPage?
+        var window = BrowserWindow(size: .zero, folds: false)
+        var action: Action?
+    }
+
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
@@ -28,7 +41,8 @@ struct SettingsView: View {
     var onSendFeedback: (() -> Void)?
 
     init(page: SettingsPage? = nil, onShowPage: @escaping () -> Void,
-         onShowReleaseNotes: @escaping () -> Void, onSendFeedback: (() -> Void)? = nil) {
+         onShowReleaseNotes: @escaping () -> Void,
+         onSendFeedback: (() -> Void)? = nil) {
         _path = State(initialValue: NavigationPath(page.map { [$0] } ?? []))
         self.onShowPage = onShowPage
         self.onShowReleaseNotes = onShowReleaseNotes
@@ -51,7 +65,7 @@ struct SettingsView: View {
                     Section("Personalization") {
                         pages(.browserTheme)
                         appearancePicker
-                        pages(.appIcon, .startPage, .toolbars, .haptics, .notifications)
+                        pages(.appIcon, .startPage, .toolbars, .haptics, .notifications, .profiles)
                     }
                     Section("Browsing") {
                         pages(.search, .privacy, .privateBrowsing, .websiteSettings, .openLinks)
@@ -226,6 +240,7 @@ struct SettingsView: View {
                 browser.newTab(url: url)
                 onShowPage()
             }
+        case .profiles: ProfileSettings()
         case .privacy: PrivacySettings()
         case .privateBrowsing: PrivateBrowsingSettings()
         case .bookmarks: library(.bookmarks)
@@ -1428,17 +1443,17 @@ private struct ToolbarButtonSettings: View {
                     .disabled(order.more.isEmpty)
                 } else {
                     Button("Reset Toolbar Buttons") {
-                        toolbarButtons.order = ToolbarButton.Order(ToolbarButton.standard, overflow: order.moreValue)
+                        toolbarButtons.resetToolbar()
                     }
-                    .disabled(order.toolbarValue == ToolbarButton.standard)
+                    .disabled(order.toolbarValue == toolbarButtons.standard)
                 }
             }
         }
     }
 }
 
-private extension XenonTheme {
-    func preview(markSize: CGFloat) -> some View {
+extension XenonTheme {
+    fileprivate func preview(markSize: CGFloat) -> some View {
         horizon(markSize: markSize)
             .background(paper)
             .overlay { headerMark(size: markSize) }
@@ -1554,7 +1569,7 @@ private struct PrivateThemeLink: View {
     }
 }
 
-private struct ThemeSettings: View {
+struct ThemeSettings: View {
     @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
     @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
     @AppStorage(Snowfall.Amount.key) private var snowfall = Snowfall.Amount.medium
@@ -1567,9 +1582,14 @@ private struct ThemeSettings: View {
     @Binding var selection: XenonTheme.Collection?
     var matching: XenonTheme?
     var privateBrowsing = false
+    var pickingForProfile = false
     @Environment(\.browserTheme) private var theme
     @Environment(\.dynamicTypeSize) private var textSize
     private let store = SupportStore.shared
+
+    // Holiday and private settings write through to the current window.
+    // A profile draft must only change its own regular theme selection.
+    private var showsBrowserOptions: Bool { matching == nil && !pickingForProfile }
 
     private var selected: XenonTheme.Collection? {
         if privateBrowsing, let selection, !store.offers(selection) { return nil }
@@ -1655,7 +1675,7 @@ private struct ThemeSettings: View {
     private func gallery(_ palette: XenonTheme) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if matching == nil {
+                if showsBrowserOptions {
                     if christmasWeek { holidayOptions(palette) }
                     PrivateThemeLink(showsChevron: true)
                         .buttonStyle(.plain)
@@ -1678,7 +1698,7 @@ private struct ThemeSettings: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected == nil ? .isSelected : [])
                 }
-                if matching == nil, regular == .christmas {
+                if showsBrowserOptions, regular == .christmas {
                     Text("Usual Theme").font(.headline).accessibilityAddTraits(.isHeader)
                 }
                 choices(tips: false)
@@ -1702,7 +1722,8 @@ private struct ThemeSettings: View {
                 let tier = store.tipIcon(for: item)?.minimumTipTier
                 AppearanceChoice(title: item.rawValue, selected: selected == item,
                                  locked: locked, tipTier: tier, choose: {
-                    if store.offers(item), !privateBrowsing || store.active { selection = item }
+                    guard store.offers(item), !privateBrowsing || store.active else { return }
+                    selection = item
                 }) {
                     (privateBrowsing ? item.privateVariant : item.palette).preview(markSize: 48).frame(height: 91)
                 }
@@ -2286,6 +2307,11 @@ private struct AboutSettings: View {
             }
             #if XENON_DEV
             Section("Dev Diagnostics") {
+                if SupportStore.canPreviewSupporter {
+                    @Bindable var store = SupportStore.shared
+                    settingToggle("Preview Xenon Supporter", isOn: $store.previewSupporter,
+                                  "Try subscription features in every Xenon Dev profile without a purchase. One-time tip rewards stay separate.")
+                }
                 Button {
                     UIPasteboard.general.string = DiagnosticLog.text
                     diagCount = DiagnosticLog.count
@@ -2550,6 +2576,15 @@ private struct SupportSettings: View {
         }
     }
 
+    private var supporterMessage: String {
+        #if XENON_DEV
+        if store.previewSupporter && store.accessUntil == nil {
+            return "You’re previewing Xenon Supporter in Xenon Dev."
+        }
+        #endif
+        return "You’re a Xenon Supporter. Your support helps keep Xenon free for everyone."
+    }
+
     private var welcome: some View {
         VStack(spacing: 7) {
             Text("Thank you!")
@@ -2557,7 +2592,7 @@ private struct SupportSettings: View {
                 .foregroundStyle(ink)
                 .accessibilityAddTraits(.isHeader)
             if store.active {
-                Text("You’re a Xenon Supporter. Your support helps keep Xenon free for everyone.")
+                Text(supporterMessage)
             } else {
                 Text("It means a lot that you want to support Xenon. Every gift helps keep it free.")
             }

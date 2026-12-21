@@ -33,10 +33,74 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    /// A version change belongs to the installation. Selecting a different
+    /// data store must neither offer the same update nor acknowledge it.
+    @MainActor
+    final class UpdateNotices: ObservableObject {
+        let needsWalkthrough: Bool
+        private let defaults: UserDefaults
+        let replayHighlights: [ReleaseNotes.Highlight]
+        @Published private(set) var highlights: [ReleaseNotes.Highlight]
+        @Published var highlightWindow: ObjectIdentifier?
+        private var highlightHistory: ReleaseNotes.HighlightHistory
+
+        private func saveHighlights() {
+            defaults.set(Array(highlightHistory.seen), forKey: Keys.seenHighlights)
+            defaults.set(Array(highlightHistory.pending), forKey: Keys.pendingHighlights)
+        }
+
+        func acknowledgeHighlights() {
+            highlightHistory.dismiss()
+            saveHighlights()
+            highlights = []
+            highlightWindow = nil
+        }
+
+        @Published var owesNotes: Bool { didSet { defaults.set(owesNotes, forKey: Keys.owesNotes) } }
+
+        init(defaults: UserDefaults) {
+            self.defaults = defaults
+            let last = defaults.string(forKey: Keys.version)
+            let legacyInstall = last == nil && defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty == false
+            // An upgrade has already used Xenon, even if it predates version tracking.
+            if defaults.object(forKey: Keys.walkthroughSeen) == nil {
+                defaults.set(last != nil || legacyInstall, forKey: Keys.walkthroughSeen)
+            }
+            let running = BrowserStore.version
+            var history = ReleaseNotes.HighlightHistory(
+                seen: defaults.stringArray(forKey: Keys.seenHighlights) ?? [],
+                pending: defaults.stringArray(forKey: Keys.pendingHighlights) ?? []
+            )
+            let pending = history.update(ReleaseNotes.highlights, running: running, last: last, usedBefore: legacyInstall)
+            highlightHistory = history
+            replayHighlights = ReleaseNotes.replayHighlights(running: running)
+            #if XENON_DEV && XENON_PREVIEW_HIGHLIGHTS
+            // Preview the actual sheet on each cold launch without resetting history or user choices.
+            needsWalkthrough = false
+            highlights = replayHighlights
+            #else
+            needsWalkthrough = !defaults.bool(forKey: Keys.walkthroughSeen)
+            highlights = pending
+            #endif
+            if !pending.isEmpty {
+                defaults.set(false, forKey: Keys.owesNotes)
+            } else if ReleaseNotes.owed(running: running, last: last, usedBefore: legacyInstall) {
+                defaults.set(true, forKey: Keys.owesNotes)
+            }
+            defaults.set(BrowserStore.version, forKey: Keys.version)
+            owesNotes = pending.isEmpty && defaults.bool(forKey: Keys.owesNotes)
+            saveHighlights()
+        }
+    }
+
     /// Library and settings have one writer per profile. A window never copies another
     /// window's tabs or waits for a defaults notification to see an edit.
-    @MainActor
-    final class Profile: ObservableObject {
+    /// Observe only the fields each window reads. Synthesizing a Combine publisher
+    /// would reflect over the entire profile on the first connection.
+    @MainActor @Observable
+    final class Profile {
+        // Preferences stored directly in UserDefaults still need to notify the other windows.
+        let defaultsChanged = ObservableObjectPublisher()
         let windows = NSHashTable<BrowserStore>.weakObjects()
         let folderRenamed = PassthroughSubject<(Bookmark.Path) -> Bookmark.Path, Never>()
         let snapshots: BrowserSnapshots
@@ -46,6 +110,7 @@ final class BrowserStore: ObservableObject {
         let sync: ProfileSync
         fileprivate let articles: OfflineArticles
         private(set) var disposed = false
+        var hidesSystemActivity = false
         var ownsSystemActivity: Bool { id == nil && !disposed }
         let systemLibrary: SystemLibrary?
         var indexing: Task<Void, Never>?
@@ -57,7 +122,11 @@ final class BrowserStore: ObservableObject {
             indexing = Task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                await systemLibrary.publish(bookmarks: bookmarks, reading: readingList, favorites: shortcuts)
+                if hidesSystemActivity {
+                    await systemLibrary.publish(bookmarks: [], reading: [], favorites: [])
+                } else {
+                    await systemLibrary.publish(bookmarks: bookmarks, reading: readingList, favorites: shortcuts)
+                }
             }
         }
         var hydrateLibrary: Task<Void, Never>?
@@ -73,8 +142,8 @@ final class BrowserStore: ObservableObject {
         var started = false
         let needsWalkthrough: Bool
         private var sceneIDs: Set<String>
-        @Published var isTestFlight = false
-        @Published private(set) var feedbackTipSeen: Bool
+        var isTestFlight = false
+        private(set) var feedbackTipSeen: Bool
 
         // The marker belongs to the process, even on iPad. Replace it before offering
         // review, so dismissal, submission and another crash all consume the old ID.
@@ -118,7 +187,7 @@ final class BrowserStore: ObservableObject {
             defaults.set(true, forKey: Keys.feedbackTipSeen)
         }
 
-        @Published var preferences: BrowserPreferences {
+        var preferences: BrowserPreferences {
             didSet {
                 snapshots.save(preferences, key: Keys.preferences)
                 if preferences.privacy != oldValue.privacy { updatePrivacy() }
@@ -129,17 +198,17 @@ final class BrowserStore: ObservableObject {
                 }
             }
         }
-        @Published var folders: [Bookmark.Path] { didSet { libraryRevision += 1 } }
-        @Published var bookmarks: [Bookmark] { didSet { libraryRevision += 1; invalidateSuggestions() } }
-        @Published var shortcuts: [QuickLink] { didSet { invalidateSuggestions() } }
-        @Published var history: [HistoryEntry] { didSet { invalidateSuggestions() } }
-        @Published var readingList: [Bookmark]
-        @Published var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
-        @Published var shieldExceptions: Set<String>
-        @Published var pastSearches: [String]
-        @Published var siteSettings: [String: SiteSettings]
-        @Published var kagiToken: String?
-        @Published var linkRules: LinkRules {
+        var folders: [Bookmark.Path] { didSet { libraryRevision += 1 } }
+        var bookmarks: [Bookmark] { didSet { libraryRevision += 1; invalidateSuggestions() } }
+        var shortcuts: [QuickLink] { didSet { invalidateSuggestions() } }
+        var history: [HistoryEntry] { didSet { invalidateSuggestions() } }
+        var readingList: [Bookmark]
+        var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
+        var shieldExceptions: Set<String>
+        var pastSearches: [String]
+        var siteSettings: [String: SiteSettings]
+        var kagiToken: String?
+        var linkRules: LinkRules {
             didSet {
                 snapshots.save(linkRules, key: Keys.links)
                 for window in windows.allObjects {
@@ -149,28 +218,13 @@ final class BrowserStore: ObservableObject {
                 }
             }
         }
-        let replayHighlights: [ReleaseNotes.Highlight]
-        @Published private(set) var highlights: [ReleaseNotes.Highlight]
-        @Published var highlightWindow: ObjectIdentifier?
-        private var highlightHistory: ReleaseNotes.HighlightHistory
-
-        private func saveHighlights() {
-            defaults.set(Array(highlightHistory.seen), forKey: Keys.seenHighlights)
-            defaults.set(Array(highlightHistory.pending), forKey: Keys.pendingHighlights)
-        }
-
-        func acknowledgeHighlights() {
-            highlightHistory.dismiss()
-            saveHighlights()
-            highlights = []
-            highlightWindow = nil
-        }
-
-        @Published var owesNotes: Bool { didSet { defaults.set(owesNotes, forKey: Keys.owesNotes) } }
-        @Published var savingArticles: Set<UUID> = []
+        let updates: UpdateNotices
+        var replayHighlights: [ReleaseNotes.Highlight] { updates.replayHighlights }
+        var highlights: [ReleaseNotes.Highlight] { updates.highlights }
+        var savingArticles: Set<UUID> = []
         /// Saves whose parser page process has answered. A slow machine can take seconds to launch one.
-        @Published var parsingArticles: Set<UUID> = []
-        @Published var failedArticles: Set<UUID> = []
+        var parsingArticles: Set<UUID> = []
+        var failedArticles: Set<UUID> = []
 
         let supportsMultipleScenes: Bool
         let kagiSession: KagiSession
@@ -184,10 +238,12 @@ final class BrowserStore: ObservableObject {
         var filters: [FilterLists.Part] = []
         private(set) var activeFilters: [WKContentRuleList] = []
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
+        let authenticateProfile: @MainActor (String) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
 
         init(
             id: UUID? = nil,
+            updates: UpdateNotices? = nil,
             defaults: UserDefaults = .standard,
             cachesDirectory: URL = .cachesDirectory,
             supportsMultipleScenes: Bool,
@@ -201,7 +257,7 @@ final class BrowserStore: ObservableObject {
             downloads: DownloadStore = DownloadStore(),
             readingDirectory: URL = URL.applicationSupportDirectory.appending(path: "Reading"),
             handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
-            authenticateOwner: @escaping @MainActor (String) async -> Bool = BrowserStore.authenticate
+            authenticateOwner: (@MainActor (String) async -> Bool)? = nil
         ) {
             self.id = id
             self.systemLibrary = id == nil ? systemLibrary : nil
@@ -215,7 +271,8 @@ final class BrowserStore: ObservableObject {
             self.support = support
             self.filterLists = filterLists ?? FilterLists(defaults: defaults)
             self.handLink = handLink
-            self.authenticateOwner = authenticateOwner
+            self.authenticateOwner = authenticateOwner ?? { await BrowserStore.authenticate($0, ifUnavailable: true) }
+            self.authenticateProfile = authenticateOwner ?? { await BrowserStore.authenticate($0, ifUnavailable: false) }
             self.defaults = defaults
             AdultSiteList.preload()
             // The blocker and each tab read the same fallback without overwriting a saved opt-out.
@@ -253,42 +310,15 @@ final class BrowserStore: ObservableObject {
             siteSettings = BrowserStore.read(defaults, [String: SiteSettings].self, key: Keys.sites) ?? [:]
             linkRules = BrowserStore.read(defaults, LinkRules.self, key: Keys.links) ?? LinkRules()
             // Nothing is kept before the first launch ends, so anything kept at all means Xenon ran before.
-            let last = defaults.string(forKey: Keys.version)
-            let legacyInstall = last == nil && defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty == false
-            // An upgrade has already used Xenon, even if it predates version tracking.
-            if defaults.object(forKey: Keys.walkthroughSeen) == nil {
-                defaults.set(last != nil || legacyInstall, forKey: Keys.walkthroughSeen)
-            }
+            let notices = updates ?? UpdateNotices(defaults: defaults)
+            self.updates = notices
+            needsWalkthrough = id == nil && notices.needsWalkthrough
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
-            let running = BrowserStore.version
-            var history = ReleaseNotes.HighlightHistory(
-                seen: defaults.stringArray(forKey: Keys.seenHighlights) ?? [],
-                pending: defaults.stringArray(forKey: Keys.pendingHighlights) ?? []
-            )
-            let pending = history.update(ReleaseNotes.highlights, running: running, last: last, usedBefore: legacyInstall)
-            highlightHistory = history
-            replayHighlights = ReleaseNotes.replayHighlights(running: running)
-            #if XENON_DEV && XENON_PREVIEW_HIGHLIGHTS
-            // Preview the actual sheet on each cold launch without resetting history or user choices.
-            needsWalkthrough = false
-            highlights = replayHighlights
-            #else
-            needsWalkthrough = !defaults.bool(forKey: Keys.walkthroughSeen)
-            highlights = pending
-            #endif
-            if !pending.isEmpty {
-                defaults.set(false, forKey: Keys.owesNotes)
-            } else if ReleaseNotes.owed(running: running, last: last, usedBefore: legacyInstall) {
-                defaults.set(true, forKey: Keys.owesNotes)
-            }
-            defaults.set(BrowserStore.version, forKey: Keys.version)
-            owesNotes = pending.isEmpty && defaults.bool(forKey: Keys.owesNotes)
             Task { [weak self] in
                 await AdultSiteList.loading.value
                 guard let self, !self.disposed else { return }
                 self.reconcileAdultSiteExclusion()
             }
-            saveHighlights()
             self.filterLists.didCommit = { [weak self] parts in
                 self?.filters = parts
                 self?.applyFilters()
@@ -319,12 +349,13 @@ final class BrowserStore: ObservableObject {
             return BrowserStore(session: session, profile: self)
         }
 
-        func detach(sceneID: String) {
+        func detach(sceneID: String) -> BrowserStore? {
             let current = session(for: storageID(sceneID))
-            for window in windows.allObjects where window.session.tabs == current.tabs {
-                window.persistSession()
-            }
-            retireOwner(of: current)
+            guard let window = windows.allObjects.first(where: { $0.session.tabs == current.tabs }) else { return nil }
+            window.persistSession()
+            window.parked = true
+            window.suspendWorkspace()
+            return window
         }
 
         func dispose() async {
@@ -342,18 +373,8 @@ final class BrowserStore: ObservableObject {
 
         private func retireOwner(of session: Session) {
             for window in windows.allObjects where window.session.tabs == session.tabs {
-                window.retired = true
-                window.noteBackgrounding()
-                window.privacyUpdateTask?.cancel()
-                window.appScan?.cancel()
-                window.deferHighlights()
-                for tab in window.tabs {
-                    tab.downloads = nil
-                    tab.endPageInteraction()
-                    tab.loadedWebView?.stopLoading()
-                }
-                window.undo = nil
-                window.launchPictureRequest = UUID()
+                window.discarded = true
+                window.suspendWorkspace()
                 windows.remove(window)
             }
         }
@@ -457,7 +478,7 @@ final class BrowserStore: ObservableObject {
     @Published private var deferredHighlights = false
 
     var canOfferHighlights: Bool {
-        !profile.highlights.isEmpty && profile.highlightWindow == nil && !deferredHighlights &&
+        !profile.highlights.isEmpty && profile.updates.highlightWindow == nil && !deferredHighlights &&
             !profile.needsWalkthrough && !showsWalkthrough && !isBackgrounded && !retired &&
             pendingEntry == nil && startPageReady && selectedTab?.isPrivate == false && splitTab?.isPrivate != true
     }
@@ -465,18 +486,18 @@ final class BrowserStore: ObservableObject {
     // Reserve on the main actor. Another root may have observed eligibility in the same render.
     func beginHighlights() -> Bool {
         guard canOfferHighlights else { return false }
-        profile.highlightWindow = ObjectIdentifier(self)
+        profile.updates.highlightWindow = ObjectIdentifier(self)
         return true
     }
 
     func deferHighlights() {
         deferredHighlights = true
-        if profile.highlightWindow == ObjectIdentifier(self) { profile.highlightWindow = nil }
+        if profile.updates.highlightWindow == ObjectIdentifier(self) { profile.updates.highlightWindow = nil }
     }
 
     func dismissHighlights() {
-        guard profile.highlightWindow == ObjectIdentifier(self) else { return }
-        profile.acknowledgeHighlights()
+        guard profile.updates.highlightWindow == ObjectIdentifier(self) else { return }
+        profile.updates.acknowledgeHighlights()
     }
 
     @Published var showsWalkthrough = false {
@@ -534,8 +555,8 @@ final class BrowserStore: ObservableObject {
         set { if !retired { profile.linkRules = newValue } }
     }
     var owesNotes: Bool {
-        get { profile.owesNotes }
-        set { if !retired { profile.owesNotes = newValue } }
+        get { profile.updates.owesNotes }
+        set { if !retired { profile.updates.owesNotes = newValue } }
     }
     var hasPendingUpdate: Bool { owesNotes || !profile.highlights.isEmpty }
     private(set) var savingArticles: Set<UUID> {
@@ -598,7 +619,59 @@ final class BrowserStore: ObservableObject {
     private var articles: OfflineArticles { profile.articles }
     private let defaults: UserDefaults
     private let session: Session
-    private var retired = false
+    private var discarded = false
+    private var parked = false
+    private var retired: Bool { discarded || parked }
+
+    private func suspendWorkspace() {
+        noteBackgrounding()
+        // A switch can resume this same worker before rule lookup returns.
+        // Only permanent retirement can cancel its pending update.
+        if discarded { privacyUpdateTask?.cancel() }
+        appScan?.cancel()
+        deferHighlights()
+        for tab in tabs {
+            tab.downloads = nil
+            tab.endPageInteraction()
+            // A parked tab still owns its navigation. Cancelling here can
+            // strand the first document or cause WebKit to request it twice.
+            if discarded { tab.loadedWebView?.stopLoading() }
+        }
+        undo = nil
+        launchPictureRequest = UUID()
+        pendingEntry = nil
+        handoffTab = nil
+        haptics.connect(to: nil)
+    }
+
+    private var covered = false
+
+    func coverProfile() {
+        covered = true
+        launchPictureRequest = UUID()
+        profile.forgetPicture(for: session)
+        noteBackgrounding()
+        invalidateSuggestions()
+        for tab in tabs {
+            tab.endPageInteraction()
+            tab.clearPagePreview()
+            tab.clearLaunchPicture()
+        }
+    }
+
+    func uncoverProfile() { covered = false }
+
+    func resumeWorkspace() {
+        guard !discarded else { return }
+        parked = false
+        leftAt = nil
+        for tab in tabs { tab.downloads = downloads }
+        // Closing the last tab leaves the overview open until we leave this
+        // profile. Resume on a start page before the window takes the store.
+        if tabs.isEmpty { insertTab().wantsAddressFocus = false }
+        schedulePrivacyUpdate()
+    }
+
     private var restoreSession: Task<Void, Never>?
     private var leftAt: Date?
     private(set) var isBackgrounded = false
@@ -653,7 +726,7 @@ final class BrowserStore: ObservableObject {
         groups = profile.snapshots.pendingValue(forKey: session.groups)
             ?? Self.read(defaults, [TabGroup].self, key: session.groups) ?? []
         profile.windows.add(self)
-        profileChanges = profile.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+        profileChanges = profile.defaultsChanged.merge(with: profile.updates.objectWillChange).sink { [weak self] in self?.objectWillChange.send() }
 
         let start = makeTab()
         tabs = [start]
@@ -730,7 +803,7 @@ final class BrowserStore: ObservableObject {
 
     private func restore(_ saved: [SavedTab], replacing start: BrowserTab,
                          picture: (metadata: LaunchPicture, image: UIImage?)?, request: UUID, generation: Int) async {
-        guard !retired else { return }
+        guard !discarded else { return }
         var restored: [BrowserTab] = []
         for entry in saved {
             restored.append(makeTab(url: entry.url, title: entry.title, isPrivate: false,
@@ -738,7 +811,7 @@ final class BrowserStore: ObservableObject {
                                     prefersBundled: true, restoring: true))
             if restored.count.isMultiple(of: 16) { await Task.yield() }
         }
-        guard !retired else { return }
+        guard !discarded else { return }
         let groupIDs = Set(groups.map(\.id))
         for tab in restored where tab.group.map(groupIDs.contains) == false { tab.group = nil }
         let untouched = tabs.count == 1 && selectedTab === start && start.url == nil
@@ -915,7 +988,7 @@ final class BrowserStore: ObservableObject {
     }
 
     /// Open the first page with cached rules and built-in shields. Compile missing lists as it loads.
-    func prepareContentRules() async {
+    func startContentRules() {
         guard !retired else { return }
         if profile.initialFiltersTask == nil {
             profile.initialFiltersTask = Task { [profile] in
@@ -934,6 +1007,11 @@ final class BrowserStore: ObservableObject {
             // A window joining after the cache read can start while missing lists compile.
             schedulePrivacyUpdate()
         }
+    }
+
+    func prepareContentRules() async {
+        guard !retired else { return }
+        startContentRules()
         await profile.initialFiltersTask?.value
         await privacyUpdateTask?.value
     }
@@ -1613,6 +1691,7 @@ final class BrowserStore: ObservableObject {
         target.load(page, prefersBundled: true)
     }
 
+    @Published var handoffTab: UUID?
     @Published var pendingEntry: URL?
     @Published var libraryDestination: BrowserSheet?
 
@@ -1623,7 +1702,7 @@ final class BrowserStore: ObservableObject {
     func setAlwaysOpenPrivateTabs(_ enabled: Bool) {
         guard !retired else { return }
         defaults.set(enabled, forKey: Self.alwaysOpenPrivateKey)
-        profile.objectWillChange.send()
+        profile.defaultsChanged.send()
     }
 
     var showsFavoritesInPrivate: Bool {
@@ -1637,7 +1716,7 @@ final class BrowserStore: ObservableObject {
     func setShowsFavoritesInPrivate(_ enabled: Bool) {
         guard !retired else { return }
         defaults.set(enabled, forKey: Self.showFavoritesInPrivateKey)
-        profile.objectWillChange.send()
+        profile.defaultsChanged.send()
         profile.invalidateSuggestions()
     }
 
@@ -1708,7 +1787,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func handoffURL(for tab: BrowserTab) -> URL? {
-        guard !retired, profile.ownsSystemActivity, tabs.contains(where: { $0 === tab }) else { return nil }
+        guard !retired, profile.ownsSystemActivity, !profile.hidesSystemActivity, tabs.contains(where: { $0 === tab }) else { return nil }
         return tab.continuationURL
     }
 
@@ -1758,18 +1837,23 @@ final class BrowserStore: ObservableObject {
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
     func open(_ url: URL) {
-        guard !retired else { return }
+        guard !retired, !covered else { return }
         if url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
            url.port == nil, url.query == nil, url.fragment == nil {
             leftAt = nil
-            guard profile.ownsSystemActivity || ["new", "private", "search"].contains(url.host ?? "") else { return }
+            guard profile.ownsSystemActivity || ["new", "private", "search", "downloads"].contains(url.host ?? "") else { return }
             switch url.host {
             case "new", "private", "search":
                 guard url.path.isEmpty else { return }
                 let tab = insertTab(isPrivate: url.host == "private" || alwaysOpenPrivateTabs)
                 tab.wantsAddressFocus = url.host == "search"
-            case "bookmarks", "favorites", "reading-list":
-                let destination: BrowserSheet = url.host == "reading-list" ? .reading : url.host == "bookmarks" ? .bookmarks : .favorites
+            case "bookmarks", "favorites", "reading-list", "downloads":
+                let destination: BrowserSheet = switch url.host {
+                case "downloads": .downloads
+                case "reading-list": .reading
+                case "bookmarks": .bookmarks
+                default: .favorites
+                }
                 if let restoreSession {
                     // The launch placeholder retires as the restored tabs arrive. Present against the surviving tab.
                     Task {
@@ -1949,7 +2033,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func returnToForeground(at now: Date = .now) {
-        guard !retired else { return }
+        guard !retired, !covered else { return }
         profile.becameActive(self)
         let wasBackgrounded = isBackgrounded
         isBackgrounded = false
@@ -2059,7 +2143,7 @@ final class BrowserStore: ObservableObject {
     func setExcludeAdultSites(_ enabled: Bool) {
         guard !retired else { return }
         defaults.set(enabled, forKey: Self.excludeAdultSitesKey)
-        profile.objectWillChange.send()
+        profile.defaultsChanged.send()
         profile.invalidateSuggestions()
         guard enabled else { return }
         if profile.hydrateLibrary != nil { profile.purgedAdultSites = true }
@@ -2135,10 +2219,10 @@ final class BrowserStore: ObservableObject {
         haptics.play(.libraryChange)
     }
 
-    /// A device with no way to ask answers yes.
-    private static func authenticate(_ reason: String) async -> Bool {
+    /// Existing private-tab preferences allow devices without a passcode. A profile always requires proof.
+    private static func authenticate(_ reason: String, ifUnavailable fallback: Bool) async -> Bool {
         let context = LAContext()
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return fallback }
         return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true
     }
 
@@ -2267,7 +2351,7 @@ final class BrowserStore: ObservableObject {
         launchPictureRequest = UUID()
         profile.forgetPicture(for: session)
         let save = protectChanges()
-        guard let tab = selectedTab, !tab.isPrivate, tab.canKeepPage,
+        guard !covered, let tab = selectedTab, !tab.isPrivate, tab.canKeepPage,
               let url = tab.url, let webView = tab.loadedWebView else { return save }
         let scroll = webView.scrollView
         let picture = LaunchPicture(url: url, top: scroll.contentOffset.y + scroll.contentInset.top)
@@ -2412,7 +2496,7 @@ final class BrowserStore: ObservableObject {
     private func bind(_ tab: BrowserTab) {
         let isPrivate = tab.isPrivate
         tab.onBackgroundLink = { [weak self, weak tab] url in
-            guard let self, let tab, tabs.contains(where: { $0 === tab }), !isLocked(tab) else { return }
+            guard let self, !retired, !covered, let tab, tabs.contains(where: { $0 === tab }), !isLocked(tab) else { return }
             let child = makeTab(url: url, isPrivate: tab.isPrivate, group: tab.group)
             tabs.append(child)
             persistSession()
@@ -2422,7 +2506,7 @@ final class BrowserStore: ObservableObject {
         }
         tab.handLink = handLink
         tab.onOpenWindow = { [weak self, weak tab] configuration, url, prompt in
-            guard let self, let tab, tabs.contains(where: { $0 === tab }) else { return nil }
+            guard let self, !retired, !covered, let tab, tabs.contains(where: { $0 === tab }) else { return nil }
             let child = makeTab(isPrivate: tab.isPrivate, group: tab.group)
             if tab.isPrivate, !isLocked(tab), privateIsLocked { unlockedPrivateTabIDs.insert(child.id) }
             let view = child.openWindow(configuration, from: tab.id, url: url, prompt: prompt)
@@ -2460,12 +2544,12 @@ final class BrowserStore: ObservableObject {
         tab.kagiToken = { [weak self] in self?.kagiToken }
         tab.isSceneBackgrounded = { [weak self] in self?.isBackgrounded == true }
         tab.isDisplayedInWindow = { [weak self, weak tab] in
-            guard let self, let tab else { return false }
+            guard let self, !covered, !retired, let tab else { return false }
             return selectedTab === tab || splitTab === tab
         }
-        tab.isPrivateLocked = { [weak self, weak tab] in
-            guard let self, let tab else { return false }
-            return isLocked(tab)
+        tab.pageAccess = { [weak self, weak tab] in
+            guard let self, let tab, !discarded, !covered, !isLocked(tab) else { return .locked }
+            return parked ? .parked : .available
         }
         tab.isExcepted = { [weak self] url in
             guard let self, let host = url.host else { return false }
@@ -2500,7 +2584,7 @@ final class BrowserStore: ObservableObject {
     private func schedulePrivacyUpdate(reload tabToReload: BrowserTab? = nil) {
         if let tabToReload, tabToReload.loadedWebView != nil { pendingSettingsReloads[tabToReload.id] = .privacy }
         privacyUpdateNeeded = true
-        guard profile.filtersReady, privacyUpdateTask == nil else { return }
+        guard !retired, profile.filtersReady, privacyUpdateTask == nil else { return }
         privacyUpdateTask = Task { [weak self] in
             await self?.applyPendingPrivacyUpdates()
         }
@@ -2508,7 +2592,7 @@ final class BrowserStore: ObservableObject {
 
     private func applyPendingPrivacyUpdates() async {
         defer { privacyUpdateTask = nil }
-        while privacyUpdateNeeded, !Task.isCancelled {
+        while privacyUpdateNeeded, !retired, !Task.isCancelled {
             privacyUpdateNeeded = false
             let settings = preferences.privacy
             let exceptions = Array(shieldExceptions)
@@ -2524,7 +2608,7 @@ final class BrowserStore: ObservableObject {
             } catch {
                 if !Task.isCancelled { privacyError = error.localizedDescription }
             }
-            guard !Task.isCancelled else { return }
+            guard !retired, !Task.isCancelled else { return }
             guard !privacyUpdateNeeded else { continue }
             rulesReady = true
             applyPrivacyToTabs()
@@ -2554,6 +2638,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private func applyPrivacyToTabs() {
+        guard !retired else { return }
         for tab in tabs { configure(tab) }
     }
 

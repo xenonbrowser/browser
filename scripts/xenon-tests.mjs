@@ -119,7 +119,14 @@ const readerToolbar = journey("PageTools", "testReaderAndListeningShareTheSideTo
 const overflow = journey("EdgeToolbar", "testSavedOverflowOpensItsToolbarAction");
 const contextual = journey("PageTools", "testDisablingContextualButtonsLeavesListeningInThePageMenu");
 const editingInReader = journey("EdgeToolbar", "testEditingInReaderShowsTheUsualButtonsAndMore");
-const chrome = [...shared, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
+const manageProfiles = journey("Settings", "testManageProfilesFromSettings");
+const quickProfiles = [journey("EdgeToolbar", "testSideToolbarSwitchesProfileInPlace"),
+  journey("EdgeToolbar", "testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar"),
+  journey("Settings", "testEditProfileSymbolAndShowItInTheAddressBar")];
+const returningProfile = journey("EdgeToolbar", "testReturningToLoadedProfileShowsTheDocumentEvenAfterReload");
+const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
+  session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
+const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
@@ -135,6 +142,7 @@ const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRe
 const reader = ["testReaderChoosesAnInstalledFont", "testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderRestoresTheOriginalPageScrollPosition",
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
+  XenonApp: [...hostedSmoke, ...uiSmoke, returningProfile],
   "Browser/PageOutput": [screenshot, ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
     "PrivateLockCancelsPendingScreenshotEvenAfterUnlock", "OversizedPageRefusesScreenshotWithoutSharingAPartialImage",
     "PrivateLockDismissesMarkup", "PrivateLockDismissesExport"].map(name => session + "/test" + name)],
@@ -149,8 +157,13 @@ const owners = {
   "Browser/AppLinks": [link, session + "/testIncomingAddressStaysPublicAndPreservesItsScheme"],
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
-  "Browser/BrowserStore": shared,
-  "Browser/BrowserProfiles": [
+  "Browser/BrowserStore": [...shared, ...profilePages],
+  "UI/ProfileSettings": [manageProfiles, ...quickProfiles,
+    hosted + "/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"],
+  "Browser/BrowserProfiles": [...profilePages, returningProfile, journey("EdgeToolbar", "testFirstAddressLoadsAfterSwitchingIntoAProfile"),
+    session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
+    session + "/testProfileLockRejectsCancelledAndStaleSwitchesAndProtectsOtherWindows",
+    manageProfiles,
     session + "/testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow",
     session + "/testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints",
     session + "/testDownloadInventoriesAndAppearanceStayWithTheirProfile",
@@ -161,12 +174,12 @@ const owners = {
   "Browser/BrowserTab": [...shared, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt")],
-  "Browser/BrowserWebView": [...shared, viewport],
+  "Browser/BrowserWebView": [...shared, viewport, returningProfile],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": [...chrome, typing, wrappedAddress],
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
+  "UI/SettingsView": [manageProfiles, ...quickProfiles, ...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     privacyHelp, closeHelp,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
@@ -181,11 +194,11 @@ const owners = {
   "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
   "UI/AddressSuggestionsPage": [...suggestions, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits")],
   // TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.
-  "UI/TabOverview": [held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
+  "UI/TabOverview": [manageProfiles, ...quickProfiles, held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
     journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address,
     journey("Settings", "testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage"), toolbarPractice],
   "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
-  "UI/ToolbarEditor": [rail, search, editingInReader, toolbarPractice,
+  "UI/ToolbarEditor": [...quickProfiles, rail, search, editingInReader, toolbarPractice,
     journey("EdgeToolbar", "testTapToAddAndRemoveToolbarButton"), journey("EdgeToolbar", "testKeepAnExtraButtonInMoreFromTheHandle"),
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesPageOnFromYoureSet",
@@ -246,7 +259,7 @@ hostedTests.set("SiteIconsTests", "SiteIconLifecycleTests");
 hostedTests.set("LibraryModelsTests", "SnapshotOrderingTests");
 const packageTests = new Set(["AdultSiteList", "BrowserLayout", "BrowserMenus", "CertificateSummary", "DefaultBrowser",
   "FilterList", "NavigationFailure", "PageColour", "Privacy", "ReleaseNotes"].map(key => key + "Tests"));
-const phoneOwners = new Set(["Browser/BrowserStore", "Browser/BrowserWebView", "Browser/BrowserTab", "UI/BrowserRootView",
+const phoneOwners = new Set(["XenonApp", "Browser/BrowserStore", "Browser/BrowserWebView", "Browser/BrowserTab", "UI/BrowserRootView",
   "UI/BrowserChrome", "UI/TabOverview", "UI/AddressSuggestionsPage", "UI/ToolbarEditor", "BrowserLayout", "LibraryModels", "AddressResolution"]);
 
 // Drop a child only when the parent selector really runs it.
@@ -340,7 +353,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
+  onPhone([returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
     privacyHelp, closeHelp, blockedPopUps, pageAttachment, crashReview, siteZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;

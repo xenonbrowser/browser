@@ -181,6 +181,7 @@ extension ToolbarButton {
         case .handle: "Handle"
         case .share: "Share"
         case .tabs: "Show Tabs"
+        case .profiles: "Switch Profile"
         case .search: "Search"
         case .bookmarks: "Bookmarks"
         case .newTab: "New Tab"
@@ -224,6 +225,7 @@ extension ToolbarButton {
         case .handle: "minus"
         case .share: "square.and.arrow.up"
         case .tabs: "square.on.square"
+        case .profiles: SettingsPage.profiles.symbol
         case .search: "magnifyingglass"
         case .bookmarks: "book"
         case .newTab: "plus"
@@ -357,6 +359,7 @@ func browserShortcuts<Actions: View>(haptics: BrowserHaptics, openSettings: @esc
 }
 
 extension EnvironmentValues {
+    @Entry var hasMultipleProfiles = false
     @Entry var pageControls: [UUID: PageControls] = [:]
 }
 
@@ -718,7 +721,7 @@ struct BrowserChrome: View {
 
     private var addressPill: some View {
         AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill,
-                     handoffInset: $handoffInset, safeBottom: safeBottom) {
+                     handoffInset: $handoffInset, safeBottom: safeBottom, profileSettings: { openSettings(.profiles) }) {
             pageMenu(iconStyle: .tint).background {
                 if onStartPage { Circle().fill(theme.tint.opacity(0.12)).padding(2) }
             }
@@ -877,6 +880,8 @@ struct BrowserChrome: View {
             ForEach(layout.inMore) { contextualButton($0, onToolbar: false) }
             ForEach(layout.left) { item in
                 switch item {
+                case .profiles:
+                    ProfileMenu(menuSettings: { openSettings(.profiles) })
                 case .pageMenu:
                     Menu(item.title, systemImage: item.symbol) { pageMenuItems }
                 case .tabs:
@@ -919,6 +924,8 @@ struct BrowserChrome: View {
                     return browser.reorder(id, onto: tab.id)
                 }
                 .help(button.title)
+        case .profiles:
+            ProfileMenu(quickSettings: { openSettings(.profiles) })
         case .pageMenu:
             pageMenu(iconStyle: toolbarColor)
         default:
@@ -979,7 +986,7 @@ struct BrowserChrome: View {
         case .feedback:
             browser.profile.acknowledgeFeedbackTip()
             showSheet(.feedback, tab)
-        case .backForward, .handle, .share, .tabs, .pageMenu: break
+        case .backForward, .handle, .share, .tabs, .pageMenu, .profiles: break
         }
     }
 
@@ -1181,6 +1188,7 @@ private struct SharePageButton: View {
 }
 
 struct AddressField<Leading: View>: View {
+    @Environment(\.addressProfile) private var addressProfile
     @Environment(\.tabOverviewPresented) private var overview
     @Environment(\.layoutDirection) private var direction
     @Environment(\.browserAnimation) private var motion
@@ -1193,6 +1201,7 @@ struct AddressField<Leading: View>: View {
     @Binding var refill: String?
     @Binding var handoffInset: CGFloat?
     let safeBottom: CGFloat
+    let profileSettings: () -> Void
     @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
@@ -1211,6 +1220,9 @@ struct AddressField<Leading: View>: View {
                         .labelStyle(.iconOnly)
                         .buttonStyle(BrowserIconButtonStyle())
                         .frame(width: 44)
+                    if let addressProfile {
+                        ProfileMenu(quickSettings: profileSettings, addressIcon: addressProfile)
+                    }
                 } else {
                     Image(systemName: tab.isPrivate ? "hand.raised.fill" : "magnifyingglass")
                         .font(.subheadline)

@@ -12,6 +12,93 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    private func foregroundBrowserScene() async throws -> BrowserScene {
+        func active() -> BrowserScene? {
+            BrowserScene.activeScenes.allObjects.first { $0.windowScene?.activationState == .foregroundActive }
+        }
+        if active() == nil {
+            let activated = expectation(forNotification: UIScene.didActivateNotification, object: nil)
+            await fulfillment(of: [activated], timeout: 15)
+        }
+        return try XCTUnwrap(active())
+    }
+
+    func testThemeBlendSurvivesRegularTabReplacementButEndsForPrivateContent() async throws {
+        let scene = try await foregroundBrowserScene()
+        let window = try XCTUnwrap(scene.windowScene?.keyWindow)
+        let browser = try XCTUnwrap(scene.browser)
+        await browser.finishRestoration()
+        let original = browser.selectedTabID
+        let replacement = browser.newTab(select: false)
+        let hidden = browser.newTab(isPrivate: true, select: false)
+        defer {
+            scene.endBlend()
+            browser.selectedTabID = original
+            browser.close(hidden)
+            browser.close(replacement)
+        }
+        let previous = window.subviews
+        scene.blendAppearance()
+        let transition = try XCTUnwrap(window.subviews.first { !previous.contains($0) })
+        // Session restoration publishes the saved tab in place of the launch
+        // placeholder. Check the overlay in this turn, before animation completion.
+        browser.selectedTabID = replacement.id
+        XCTAssertTrue(transition.superview === window, "Replacing the regular launch tab cut the theme transition short")
+        browser.selectedTabID = hidden.id
+        XCTAssertNil(transition.superview, "No previous appearance may cover a private tab")
+    }
+
+    func testThemeTransitionStaysOnTheBrowserWhenAnotherWindowHasFocus() async throws {
+        let delegate = try await foregroundBrowserScene()
+        let scene = try XCTUnwrap(delegate.windowScene)
+        let browser = try XCTUnwrap(scene.keyWindow)
+        let overlay = UIWindow(windowScene: scene)
+        overlay.windowLevel = .alert
+        overlay.rootViewController = UIViewController()
+        defer {
+            delegate.endBlend()
+            overlay.isHidden = true
+            browser.makeKey()
+        }
+        overlay.makeKeyAndVisible()
+        XCTAssertTrue(overlay.isKeyWindow)
+        let previous = browser.subviews
+        delegate.blendAppearance()
+        let transition = try XCTUnwrap(browser.subviews.first { !previous.contains($0) },
+                                       "The visible browser must blend even without keyboard focus")
+        XCTAssertTrue(transition.accessibilityElementsHidden)
+        XCTAssertFalse(transition.isUserInteractionEnabled)
+        delegate.endBlend()
+        XCTAssertNil(transition.superview)
+    }
+
+    func testSwitchingToAnEmptyProfileReturnsWithAStartPage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let home = await fixture.browser()
+        let profiles = BrowserProfiles(original: home.profile, support: fixture.directory)
+        let work = profiles.create(name: "Work")
+        let original = try XCTUnwrap(home.selectedTab)
+        let opened = await profiles.select(work, in: "single")
+        let other = try XCTUnwrap(opened)
+        await other.finishRestoration()
+        other.close(try XCTUnwrap(other.selectedTab))
+        XCTAssertTrue(other.tabs.isEmpty)
+        let events = other.tabOpenEvents
+        let returned = await profiles.select(nil, in: "single")
+        XCTAssertTrue(returned?.selectedTab === original)
+
+        // Inspect the handoff itself, before a view or foreground task can repair it.
+        let resumed = await profiles.select(work, in: "single")
+        let tab = try XCTUnwrap(resumed?.selectedTab, "An empty profile must already have a tab when switching finishes")
+        XCTAssertEqual(resumed?.tabs.count, 1)
+        XCTAssertNil(tab.url)
+        XCTAssertFalse(tab.wantsAddressFocus)
+        XCTAssertEqual(resumed?.tabOpenEvents, events)
+        _ = await profiles.select(nil, in: "single")
+        await profiles.remove(work)
+    }
+
     func testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -71,6 +158,104 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(back.folders, [folder])
     }
 
+    func testProfileLockRejectsCancelledAndStaleSwitchesAndProtectsOtherWindows() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var allow = true
+        var interrupt: (() -> Void)?
+        let first = await fixture.browser(authenticateOwner: { _ in
+            interrupt?()
+            return allow
+        })
+        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let neighbor = profiles.connect("second")
+        let work = profiles.create(name: "Work")
+        let original = profiles.identity(nil)
+        let edited = await profiles.save(.init(id: work, name: "Studio", symbol: "briefcase"),
+                                         replacing: profiles.identity(work), in: "single")
+        XCTAssertTrue(edited)
+        var locked = original
+        locked.locked = true
+        let enabled = await profiles.save(locked, replacing: original, in: "single")
+        XCTAssertTrue(enabled)
+        XCTAssertFalse(profiles.isLocked("single"))
+        XCTAssertTrue(profiles.isLocked("second"))
+        profiles.background("single")
+        first.coverProfile()
+        XCTAssertTrue(profiles.isLocked("single"))
+        let visible = try XCTUnwrap(first.selectedTab)
+        XCTAssertTrue(visible.isPrivateLocked())
+        XCTAssertFalse(visible.isDisplayedInWindow())
+        first.open(BrowserEntry.link("search"))
+        XCTAssertTrue(first.selectedTab === visible)
+
+        let switched = await profiles.select(work, in: "single")
+        let active = try XCTUnwrap(switched)
+        await active.finishRestoration()
+        allow = false
+        let refused = await profiles.select(nil, in: "single")
+        XCTAssertNil(refused)
+        XCTAssertTrue(profiles.connect("single") === active)
+        allow = true
+        interrupt = { profiles.background("single") }
+        let stale = await profiles.select(nil, in: "single")
+        XCTAssertNil(stale)
+        XCTAssertTrue(profiles.connect("single") === active)
+        interrupt = nil
+        let restored = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        XCTAssertTrue(restored.isLocked("second"))
+        XCTAssertEqual(restored.identity(work).name, "Studio")
+        XCTAssertEqual(restored.identity(work).symbol, "briefcase")
+        let unlocked = await profiles.select(nil, in: "second")
+        XCTAssertTrue(unlocked === neighbor)
+        let inUse = await profiles.delete(work, from: "second")
+        XCTAssertFalse(inUse)
+        XCTAssertTrue(profiles.connect("single") === active)
+        let back = await profiles.select(nil, in: "single")
+        XCTAssertTrue(back === first)
+        let removed = await profiles.delete(work, from: "second")
+        XCTAssertTrue(removed)
+        XCTAssertNil(profiles.assign(work, to: "second"))
+        XCTAssertTrue(profiles.connect("second") === neighbor)
+    }
+
+    func testProtectedProfileCreationSavesItsPhotoWithoutSwitching() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var approve = false
+        let window = await fixture.browser(authenticateOwner: { _ in approve })
+        let profiles = BrowserProfiles(original: window.profile, support: fixture.directory)
+        var draft = BrowserProfiles.Identity(id: UUID(), name: profiles.suggestedName, locked: true)
+        let photos = FavoritePhoto()
+        await photos.load({ LocalPageFixture.pixel }) { icon in
+            if case .picture(let bytes) = icon { draft.picture = bytes }
+        }.value
+        let picture = try XCTUnwrap(draft.picture)
+        let refused = await profiles.save(draft, replacing: nil, in: "single")
+        XCTAssertFalse(refused)
+        XCTAssertFalse(profiles.hasAlternatives)
+        approve = true
+        let discovery = try XCTUnwrap(URL(string: "https://t3.codes/"))
+        XCTAssertTrue(window.profile.support.unlockAppearance(for: discovery))
+        let saved = await profiles.save(draft, replacing: nil, in: "single", theme: .t3)
+        XCTAssertTrue(saved)
+        XCTAssertTrue(profiles.connect("single") === window)
+        XCTAssertFalse(profiles.showsIcon)
+        profiles.showsIcon = true
+        let reopened = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        XCTAssertTrue(reopened.showsIcon)
+        let work = try XCTUnwrap(reopened.choices.first { $0.name == draft.name })
+        XCTAssertEqual(work.picture, picture)
+        XCTAssertTrue(work.locked)
+        XCTAssertEqual(reopened.theme(for: work.id), .t3)
+        XCTAssertNil(fixture.defaults.string(forKey: XenonTheme.Collection.themeKey))
+        let changed = await reopened.save(work, replacing: work, in: "single", theme: .standard)
+        XCTAssertFalse(changed)
+        XCTAssertEqual(reopened.theme(for: work.id), .t3, "Declining authentication must leave the saved theme intact")
+        let denied = await reopened.select(work.id, in: "second")
+        XCTAssertNil(denied)
+    }
+
     func testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -128,6 +313,11 @@ final class BrowserSessionTests: XCTestCase {
         let id = profiles.create()
         let other = try XCTUnwrap(profiles.assign(id, to: "second"))
         await other.finishRestoration()
+        let receiptLink = BrowserEntry.link("open/" + UUID().uuidString)
+        let recipient = try XCTUnwrap(profiles.destination(for: receiptLink, in: "second"))
+        XCTAssertNil(recipient.id)
+        XCTAssertEqual(profiles.destination(for: BrowserEntry.link("search"), in: "second")?.id, id)
+        XCTAssertNil(profiles.destination(for: BrowserEntry.link("open/not-a-receipt"), in: "second"))
         let imported = URL(string: "https://shared.example/")!
         let receipt = BrowserEntry.Receipt(action: .bookmark, page: imported)
         let file = incoming.appending(path: "shared.bookmark")
@@ -251,6 +441,25 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(returned.selectedTab?.url, link)
         XCTAssertEqual(returned.tabOpenEvents, 0)
         await returned.noteLeaving().value
+    }
+
+    func testReplacementSceneKeepsTheResumedAndParkedProfilesAfterLateDiscard() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = fixture.launch(sceneID: "old", supportsMultipleScenes: false)
+        await first.finishRestoration()
+        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
+        let work = profiles.create()
+        let other = try XCTUnwrap(profiles.assign(work, to: "old"))
+        await other.finishRestoration()
+        let replacement = profiles.connect("new")
+        await replacement.finishRestoration()
+        let resumed = try XCTUnwrap(profiles.assign(nil, to: "new"))
+        XCTAssertTrue(resumed === first)
+        profiles.discard("old")
+        XCTAssertTrue(profiles.connect("new") === resumed, "A late discard must not retire the active profile")
+        XCTAssertTrue(profiles.assign(work, to: "new") === replacement, "The other live workspace must survive too")
+        await profiles.remove(work)
     }
 
     func testFallbackSessionKeepsAnIncomingAddressDuringRestore() async throws {
@@ -711,9 +920,18 @@ final class BrowserSessionTests: XCTestCase {
         await first.finishRestoration()
         await second.finishRestoration()
         let url = URL(string: "https://shared.example/")!
+        // A view that reads just the search engine should ignore
+        // bookmark changes but still update on a shared preference edit.
+        let refresh = OSAllocatedUnfairLock(initialState: false)
+        let engine = withObservationTracking {
+            first.preferences.searchEngine
+        } onChange: { refresh.withLock { $0 = true } }
+        XCTAssertNotEqual(engine, .brave)
         first.toggleBookmark("Saved", url)
         XCTAssertTrue(second.isBookmarked(url))
+        XCTAssertFalse(refresh.withLock { $0 })
         second.preferences.searchEngine = .brave
+        XCTAssertTrue(refresh.withLock { $0 }, "Changing the search engine must refresh its reader in the first window")
         XCTAssertEqual(first.preferences.searchEngine, .brave)
         let tab = try XCTUnwrap(second.selectedTab)
         tab.onNavigation?(tab, url, "Visited", true)
