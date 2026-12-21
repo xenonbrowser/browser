@@ -23,6 +23,7 @@ struct FeedbackModalView: View {
     @State private var mode: XenonFeedbackMode?
     @State private var capturedPageSnapshot: UIImage?
     @State private var expanding = false
+    @State private var transfer: Task<Void, Never>?
 
     private var title: String {
         (mode ?? initialMode) == .pageProblem ? "Report a Problem" : ToolbarButton.feedback.title
@@ -52,7 +53,8 @@ struct FeedbackModalView: View {
                         tab: page,
                         capturedPageSnapshot: page == nil ? nil : capturedPageSnapshot,
                         snapshotProvider: { snapshotProvider(page?.isPrivate == true ? nil : page) },
-                        onDone: { dismiss() }
+                        onDone: { dismiss() },
+                        transfer: $transfer
                     )
                 } else if initialMode == nil {
                     topics
@@ -74,6 +76,8 @@ struct FeedbackModalView: View {
         // Keep the starting detent available while the system animates to the larger one.
         .presentationDetents(expanding ? [short, .large] : [selected], selection: .constant(selected))
         .presentationDragIndicator(.hidden)
+        // Pushing a category hides the composer, but the same report still owns its transfer.
+        .onDisappear { transfer?.cancel() }
         .onAppear {
             if let initialMode, mode == nil { open(initialMode) }
         }
@@ -141,7 +145,8 @@ struct FeedbackComposerView: View {
     var onDone: (() -> Void)?
 
     @State private var pickedPhotos: [PhotosPickerItem] = []
-    @State private var isAttachingPageShot = false
+    @State private var choosingPhotos = false
+    @Binding var transfer: Task<Void, Never>?
     @State private var showsDiagnostics = false
     @State private var email: XenonFeedbackStore.SupportEmail?
     @State private var preparingEmail = false
@@ -161,7 +166,7 @@ struct FeedbackComposerView: View {
     }
     private var canAttachCurrentPage: Bool {
         isPageMode && !isPrivateTab && (capturedPageSnapshot != nil || tab?.url != nil)
-            && !pageShotAttached && store.isEditable && remainingImageSlots > 0 && !isAttachingPageShot
+            && !pageShotAttached && store.isEditable && remainingImageSlots > 0
     }
 
     private var selectedProblemsSummary: String {
@@ -190,7 +195,7 @@ struct FeedbackComposerView: View {
                                    symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill", feedback: .silent) {
                         Task { await store.send(snapshot: reviewedSnapshot) }
                     }
-                    .disabled(!store.canSend || (!store.isLocked && draft.includeDiagnostics && reviewedSnapshot == nil))
+                    .disabled(transfer != nil || !store.canSend || (!store.isLocked && draft.includeDiagnostics && reviewedSnapshot == nil))
                     .accessibilityIdentifier("feedback.sendButton")
                 }
                 .sheetRail()
@@ -203,18 +208,14 @@ struct FeedbackComposerView: View {
                 emailFallback(draft)
             }
         }
+        .photosPicker(isPresented: $choosingPhotos, selection: $pickedPhotos,
+                      maxSelectionCount: max(1, remainingImageSlots), matching: .images,
+                      preferredItemEncoding: .current)
         .onChange(of: pickedPhotos) { _, items in
             guard !items.isEmpty else { return }
-            let batch = Array(items.prefix(remainingImageSlots))
-            let attach = store.imageImporter(format: .jpeg)
-            pickedPhotos = []
-            Task {
-                for item in batch {
-                    if let data = try? await item.loadTransferable(type: Data.self) {
-                        await attach(data)
-                    }
-                }
-            }
+            importImages(.jpeg, sources: items.prefix(remainingImageSlots).map { item in
+                { try await item.loadTransferable(type: Data.self) }
+            })
         }
         .task(id: draft.includeDiagnostics && !store.isLocked ? draft.requestId : nil) {
             guard !store.isLocked else { return }
@@ -382,20 +383,16 @@ struct FeedbackComposerView: View {
 
     private var attachments: some View {
         HStack(spacing: 4) {
-            if store.isEditable && remainingImageSlots > 0 {
-                PhotosPicker(selection: $pickedPhotos, maxSelectionCount: remainingImageSlots, matching: .images) {
-                    Image(systemName: "photo.badge.plus").frame(width: 44, height: 44).contentShape(Rectangle())
+            if transfer != nil {
+                ProgressView().frame(width: 44, height: 44).accessibilityLabel("Attaching screenshots")
+                BrowserControl(dismissing: "Cancel attachment", symbol: "xmark.circle", action: cancelTransfer)
+            } else if store.isEditable && remainingImageSlots > 0 {
+                BrowserControl(title: "Choose Photo", symbol: "photo.badge.plus", feedback: .silent) {
+                    choosingPhotos = true
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Choose Photo")
-                .help("Choose Photo")
-                if canAttachCurrentPage || isAttachingPageShot {
-                    if isAttachingPageShot {
-                        ProgressView().frame(width: 44, height: 44)
-                    } else {
-                        BrowserControl(title: "Attach Current Page Screenshot", symbol: "camera.viewfinder",
-                                       feedback: .silent, action: attachCurrentPage)
-                    }
+                if canAttachCurrentPage {
+                    BrowserControl(title: "Attach Current Page Screenshot", symbol: "camera.viewfinder",
+                                   feedback: .silent, action: attachCurrentPage)
                 }
             }
             Spacer()
@@ -404,6 +401,7 @@ struct FeedbackComposerView: View {
                 .foregroundStyle(theme.ink.opacity(0.7))
         }
         .foregroundStyle(theme.tint)
+        .animation(motion, value: transfer != nil)
     }
 
     private var detailsSection: some View {
@@ -431,22 +429,35 @@ struct FeedbackComposerView: View {
     }
 
     private func attachCurrentPage() {
-        isAttachingPageShot = true
-        let attach = store.imageImporter(format: .png)
-        Task {
-            let data: Data?
+        importImages(.png, sources: [{
             if let capturedPageSnapshot {
-                data = await Task.detached { capturedPageSnapshot.pngData() }.value
-            } else if let tab {
-                data = await tab.captureFeedbackSnapshot()
-            } else {
-                data = nil
+                return await Task.detached { capturedPageSnapshot.pngData() }.value
             }
-            if let data {
-                await attach(data)
+            return await tab?.captureFeedbackSnapshot()
+        }])
+    }
+
+    private func importImages(_ format: FeedbackImageFormat, sources: [@MainActor () async throws -> Data?]) {
+        guard transfer == nil else { return }
+        let attach = store.imageImporter(format: format)
+        transfer = Task {
+            defer {
+                if !Task.isCancelled {
+                    pickedPhotos = []
+                    transfer = nil
+                }
             }
-            isAttachingPageShot = false
+            for source in sources {
+                guard !Task.isCancelled else { return }
+                await attach(try? await source())
+            }
         }
+    }
+
+    private func cancelTransfer() {
+        transfer?.cancel()
+        transfer = nil
+        pickedPhotos = []
     }
 
     private func attachedThumbnailTile(_ image: PreparedFeedbackImage) -> some View {
