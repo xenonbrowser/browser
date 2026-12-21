@@ -1473,6 +1473,24 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("My Reports history")
     }
 
+    func testReportNotificationChoicesStayIndependent() {
+        previewFeedback()
+        openSettings()
+        openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
+        expandSheet()
+        let started = app.switches["Work Started"].firstMatch
+        captureHighlight("Feedback notification settings")
+        XCTAssertTrue(started.appears(), "Choose milestones before requesting iOS permission")
+        guard started.exists else { return }
+        started.setSwitch(on: true)
+        XCTAssertEqual(app.switches["Report Notifications"].firstMatch.value as? String, "0")
+        let push = app.switches["Background Push"].firstMatch
+        revealSettingsControl(push, reading: true)
+        XCTAssertFalse(push.isEnabled, "The preview build has no live relay")
+        XCTAssertEqual(app.switches["Preview Details"].firstMatch.value as? String, "0")
+        captureHighlight("Report privacy choices")
+    }
+
     func testAlwaysFollowHelpFitsBesideOtherInfoButtons() {
         previewFeedback()
         openSettings()

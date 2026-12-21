@@ -1,3 +1,5 @@
+import BackgroundTasks
+import UIKit
 import FeedbackIntakeClient
 import Foundation
 import UserNotifications
@@ -6,6 +8,7 @@ import XenonCore
 @MainActor
 struct FeedbackConfiguration {
     static let shared = FeedbackConfiguration()
+    let relay: FeedbackRelay?
     let reports: FeedbackReports?
     private let endpoint: FeedbackEndpoint?
     private let transport: FeedbackClient.Transport
@@ -49,6 +52,7 @@ struct FeedbackConfiguration {
         }
         #endif
         preview = previewID != nil
+        relay = previewID == nil ? Self.configuredRelay(bundle, intake: endpoint) : nil
         self.endpoint = endpoint
         self.transport = transport
         self.device = device
@@ -57,13 +61,90 @@ struct FeedbackConfiguration {
         if let endpoint {
             reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
                                       publishers: pins, directory: directory.appending(path: "Reports"),
-                                      enrollmentEnabled: enabled && !pins.isEmpty, receipts: receipts) { identifier in
-                let center = UNUserNotificationCenter.current()
-                center.removePendingNotificationRequests(withIdentifiers: [identifier])
-                center.removeDeliveredNotifications(withIdentifiers: [identifier])
-            }
+                                      enrollmentEnabled: enabled && !pins.isEmpty, receipts: receipts,
+                                      presentAlert: Self.present, clearAlerts: Self.clearAlert)
         } else {
             reports = nil
+        }
+    }
+
+    static let refreshID = (Bundle.main.bundleIdentifier ?? "xenon") + ".reports"
+
+    func scheduleRefresh() {
+        guard reports?.canEnroll == true, reports?.items.isEmpty == false else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
+        request.earliestBeginDate = .now.addingTimeInterval(3600)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    func backgroundRefresh(silent: Bool) async -> Bool {
+        guard let reports else { return false }
+        defer { scheduleRefresh() }
+        var pushAllowed = false
+        if silent, relay != nil {
+            pushAllowed = await Self.permission() && ReportNotice.wantsPush(in: .standard)
+        }
+        return await reports.backgroundRefresh(protectedData: UIApplication.shared.isProtectedDataAvailable,
+                                               silent: silent, pushAllowed: pushAllowed)
+    }
+
+    func syncPush(token: Data? = nil) async {
+        guard let relay else { return }
+        let allowed = await Self.permission()
+        let application = UIApplication.shared
+        await relay.reconcile(in: .standard, authorized: allowed && reports?.canEnroll == true, token: token) {
+            application.registerForRemoteNotifications()
+        } unregister: {
+            if application.isRegisteredForRemoteNotifications { application.unregisterForRemoteNotifications() }
+        }
+    }
+
+    private static func configuredRelay(_ bundle: Bundle, intake: FeedbackEndpoint?) -> FeedbackRelay? {
+        #if targetEnvironment(simulator)
+        return nil
+        #else
+        guard let app = bundle.bundleIdentifier,
+              let name = bundle.object(forInfoDictionaryKey: "XenonFeedbackRelay") as? String,
+              let url = URL(string: name), url.host?.lowercased() != intake?.origin.host?.lowercased(),
+              let environment = bundle.object(forInfoDictionaryKey: "XenonFeedbackPushEnvironment") as? String else { return nil }
+        return FeedbackRelay(origin: url, app: app, environment: environment,
+                             entitlement: bundle.object(forInfoDictionaryKey: "XenonFeedbackPushEntitlement") as? String)
+        #endif
+    }
+
+    static func clearAlert(_ identifier: String) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+    }
+
+    static func permission() async -> Bool {
+        allowsAlerts(await UNUserNotificationCenter.current().notificationSettings())
+    }
+
+    static func allowsAlerts(_ settings: UNNotificationSettings) -> Bool {
+        switch settings.authorizationStatus {
+        case .authorized: return settings.alertSetting != .disabled || settings.notificationCenterSetting == .enabled
+        case .provisional, .ephemeral: return true
+        default: return false
+        }
+    }
+
+    private static func present(_ item: FollowedReport, stillOwned: @MainActor () -> Bool) async {
+        guard UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey),
+              await permission() else { return }
+        guard let channel = await BrowserApplication.releaseChannel() else { return }
+        let defaults = UserDefaults.standard
+        guard UIApplication.shared.isProtectedDataAvailable, stillOwned(),
+              let event = item.notice(in: defaults, channel: channel) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Xenon"
+        content.body = event.body(in: defaults)
+        let request = UNNotificationRequest(identifier: item.alertIdentifier, content: content, trigger: nil)
+        try? await UNUserNotificationCenter.current().add(request)
+        // Removal can race the notification center's asynchronous add.
+        if !stillOwned() || item.notice(in: defaults, channel: channel) != event || event.body(in: defaults) != content.body {
+            clearAlert(item.alertIdentifier)
         }
     }
 

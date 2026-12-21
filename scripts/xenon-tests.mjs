@@ -78,7 +78,7 @@ export function regressionShards(files, total) {
 const session = hosted + "/BrowserSessionTests";
 const privacy = hosted + "/BrowserPrivacyTests";
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
-const reportJourneys = ["testAlwaysFollowHelpFitsBesideOtherInfoButtons", "testReportHighlightReplaysWhenFollowingIsAvailable", "testFeedbackFollowChoiceIsVoluntary", "testFollowedFeedbackOpensVerifiedHistory",
+const reportJourneys = ["testReportNotificationChoicesStayIndependent", "testAlwaysFollowHelpFitsBesideOtherInfoButtons", "testReportHighlightReplaysWhenFollowingIsAvailable", "testFeedbackFollowChoiceIsVoluntary", "testFollowedFeedbackOpensVerifiedHistory",
   "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing"].map(name => journey("Settings", name));
 const pageAttachment = journey("EdgeToolbar", "testPageReportAttachesAndRemovesTheCurrentScreenshot");
 const feedbackImages = [pageAttachment, journey("EdgeToolbar", "testFeedbackMarkupSavesTheSelectedAreaInTheAttachment")];
@@ -255,7 +255,7 @@ const owners = {
   SupportStore: [hosted + "/SupportStoreTests", journey("Settings", "testLockedBrowserThemeOpensSupportWithoutSelectingIt")],
 };
 const core = {
-  Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], FeedbackReports: reportJourneys, Feedback: [...reportJourneys, ...feedbackImages, crashReview],
+  Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], FeedbackRelay: reportJourneys, FeedbackReports: reportJourneys, Feedback: [...reportJourneys, ...feedbackImages, crashReview],
   NavigationFailure: [], PageColour: [], PageTools: reader, ReleaseNotes: [], WellKnownSites: [],
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail, replayHighlights], AddressResolution: suggestions,
