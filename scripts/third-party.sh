@@ -3,6 +3,8 @@
 set -eu
 # SwiftPM and Xcode both resolve binary targets before any target build phase runs.
 if [ "$#" = 1 ] && [ "$1" = --build ]; then
+    # CI restored the framework from a cache keyed by its sources, toolchain and this script.
+    if [ "${ADBLOCK_RESTORED:-}" = true ] && [ -d .build/AdblockFFI.xcframework ]; then exit 0; fi
     crate=Core/AdblockFFI
     output=.build/AdblockFFI.xcframework
     mkdir -p .build

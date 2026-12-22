@@ -28,7 +28,8 @@ function install(name) {
   mkdirSync(dir, { recursive: true });
   const archive = join(dir, asset);
   try {
-    execFileSync("curl", ["-fsSL", `https://github.com/${repo}/releases/download/${tag}/${asset}`, "-o", archive], { stdio: "inherit" });
+    execFileSync("curl", ["-fsSL", "--connect-timeout", "10", "--retry", "5", "--retry-all-errors",
+      `https://github.com/${repo}/releases/download/${tag}/${asset}`, "-o", archive], { stdio: "inherit" });
     const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
     if (actual !== sha256) throw new Error(`${asset} ${tag} has SHA-256 ${actual}, expected ${sha256}`);
     // macOS tar reads both zip and gzip archives.
