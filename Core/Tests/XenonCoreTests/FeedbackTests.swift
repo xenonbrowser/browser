@@ -1524,7 +1524,6 @@ extension FeedbackTests {
             let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
             defer { defaults.removePersistentDomain(forName: name) }
             defaults.set(true, forKey: NoticeKind.reportAlertsKey)
-            defaults.set(true, forKey: ReportNotice.started.key)
             func stage(_ json: String) throws -> FeedbackMilestone {
                 try JSONDecoder().decode(FeedbackMilestone.self, from: Data(json.utf8))
             }
@@ -1539,6 +1538,10 @@ extension FeedbackTests {
                 XCTAssertEqual(report.alert(in: defaults, channel: .store)?.notice, .closed)
                 XCTAssertEqual(report.alert(in: defaults, channel: .store)?.body, body)
             }
+            var superseded = item
+            superseded.observe([try closed("no_action"), try stage(#"{"stage":"inProgress","channels":[]}"#)], at: .now)
+            XCTAssertNil(superseded.alert(in: defaults, channel: .store), "A reopened report never alerts as closed")
+            defaults.set(true, forKey: ReportNotice.started.key)
             var report = item
             report.observe([try stage(#"{"stage":"fixReady","channels":[]}"#)], at: .now)
             XCTAssertNil(report.alert(in: defaults, channel: .store), "A merged fix is a status, not an alert")
@@ -1789,7 +1792,8 @@ private final class TestAlerts: ReportAlertCenter {
         return true
     }
 
-    func notice(_ item: FollowedReport) -> String? { "A new issue was created from your report." }
+    var sentence = "A new issue was created from your report."
+    func notice(_ item: FollowedReport) -> String? { sentence }
 
     func release() {
         held?.resume()
@@ -1920,6 +1924,30 @@ extension FeedbackTests {
             await settle { alerts.lookups == 1 }
             XCTAssertEqual(alerts.shown.compactMap(FollowedReport.id(forAlert:)), [item.id],
                            "A slow but current presentation keeps its alert")
+        }
+    }
+
+    @MainActor
+    func testAttemptWhoseWordingChangedWhileAddingRemovesItself() async throws {
+        let publisher = TestPublisher()
+        let alerts = TestAlerts()
+        try await following([negotiate] + registration + [accepted], publisher: publisher,
+                            alerts: alerts) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Followed" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
+            alerts.hold = .add
+            let pass = Task { await reports.refresh() }
+            await settle { alerts.holding }
+            alerts.sentence = "Your report matches an existing issue."
+            alerts.release()
+            _ = await pass.value
+            XCTAssertEqual(alerts.added.count, 1)
+            XCTAssertEqual(alerts.removed, [alerts.added], "An attempt whose wording changed removes itself")
+            XCTAssertTrue(alerts.shown.isEmpty)
         }
     }
 

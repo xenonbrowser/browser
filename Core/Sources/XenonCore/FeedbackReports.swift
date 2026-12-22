@@ -158,6 +158,8 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         for event in history.reversed() {
             guard let notice = event.notice, notice.enabled(in: defaults) else { continue }
             if notice == .available, available(on: channel) == nil { continue }
+            // A later milestone reopened the report. Its status no longer says closed.
+            if notice == .closed, history.last?.stage != .closedWithoutFix { continue }
             let key = notice == .available ? notice.rawValue + "." + channel.rawValue : notice.choice.rawValue
             if pendingNotices.contains(key), event.noticeKeys.contains(key) {
                 return (notice, notice.body(for: event, channel: channel))
