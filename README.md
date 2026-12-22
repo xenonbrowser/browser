@@ -157,7 +157,7 @@ adding simulator targets. The merge queue always builds the app and the simulato
 Aim for ordinary PR validation under ten minutes. Check the preview against the actual change.
 Add a focused reproduction and an owner mapping for any missing behavior. For high-risk changes
 such as privacy boundaries or session restoration, explicitly exercise the affected failure modes
-on the relevant devices. Keep all required device approvals. Main and releases retain full regression.
+on the relevant devices. Keep all required device approvals. Main retains full regression.
 
 A checkout serializes native commands and retains one incremental DerivedData tree. Local simulator
 runs build once for a generic arm64 simulator with `build-for-testing`. The build slot is released
@@ -205,8 +205,18 @@ Building and testing after every push would spend GetMac minutes on commits that
 A change that selects no simulator test is only built. Failed tests get the same focused retries as
 [hosted regression](#hosted-regression). Download `xenon-regression-0-*` for the results.
 
-`gh pr merge <number> --match-head-commit <sha>` adds a PR to the queue once its own checks pass. Leave out
-`--delete-branch`, which the queue refuses. A PR whose build or tests fail leaves the queue without merging. Fix it,
+Add a PR to the queue once its own checks pass, with the head commit you checked. GitHub refuses if the PR has moved
+on. `gh pr merge` can't queue it: it asks for auto-merge, which this repository has turned off (XEN-506). Never use
+`--admin`, which skips the queue.
+
+```sh
+gh api graphql -f pr="$(gh pr view <number> --json id -q .id)" -f head=<sha> -f query='
+  mutation($pr: ID!, $head: GitObjectID!) {
+    enqueuePullRequest(input: {pullRequestId: $pr, expectedHeadOid: $head}) { mergeQueueEntry { state position } }
+  }'
+```
+
+A PR whose build or tests fail leaves the queue without merging. Fix it,
 rerun the failed tests locally, push and queue it again. A job that never got a runner can be queued again as it is.
 A change to a workflow file cannot merge while a release runs, even if it was queued first.
 
@@ -261,9 +271,13 @@ system failure is the sole result (whether or not a crash report includes a symb
 Missing results, missing selectors, other infrastructure errors and exhausted retries fail the job.
 The phone selection and other Macs still report their own results after an iPad failure.
 
-The release preflight reuses a successful `ios / native regression` check only on the exact release
-commit on `main`. If that result is absent, failed, cancelled or still running, the release runs the same
-coverage in three jobs on GetMac. All three must pass before publication. Internal-only TestFlight builds
+The release preflight reuses a successful `ios / native regression` check on the exact release commit on `main`
+and then runs no tests. Otherwise the release tests what changed since the newest earlier commit on `main` with
+that check (XEN-502): one GetMac job runs the tests `pnpm test` would select for those changes, and any test that
+failed for good on `main` since then. `node scripts/release-tests.mjs <sha>` prints that commit and those tests, and
+the preflight's summary names them. The full suite runs in three GetMac jobs only when `main` has no earlier full pass
+or its failures cannot be read. A break the selection does not cover can reach a release, and main's next full run
+reports it. Internal-only TestFlight builds
 keep their separate policy. A rebuild can [skip the regression](#release) when the owner asks for it.
 
 #### Test health and repair
@@ -506,7 +520,7 @@ and [IOS.md](https://github.com/MaudeCode/.github/blob/main/IOS.md)). Dispatch `
 gh workflow run release.yml --repo xenonbrowser/browser --ref main -f tag=v0.1.0
 ```
 
-The workflow reuses [hosted regression](#hosted-regression) when CI passed it on that commit and runs it otherwise. It then archives
+The workflow reuses [hosted regression](#hosted-regression) when CI passed it on that commit. Otherwise it tests what changed since main's last full pass. It then archives
 `dev.kil.xenon` at that commit with the release's version and the next App Store Connect build number, uploads it to
 TestFlight from the `testflight` environment and waits for Apple to process it. Only then does it create the `vX.Y.Z`
 tag and the GitHub release. A failed release leaves no tag. Release the same version again after fixing the cause;

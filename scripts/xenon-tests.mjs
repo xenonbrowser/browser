@@ -499,6 +499,12 @@ function changedPlan(from) {
   return plan(paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path), methods);
 }
 
+// A release also repeats the tests that main left failing (release-tests.mjs).
+function withFailed(selection, failed) {
+  const add = (ids, onPhone) => compact(new Set([...ids, ...failed.filter(({ phone }) => phone === onPhone).map(({ id }) => id)]));
+  return { ...selection, pad: add(selection.pad, false), handset: add(selection.handset, true) };
+}
+
 // Parameterized Swift Testing cases put their diagnostics under the failing argument.
 function failureMessages(nodes = []) {
   return nodes.flatMap(node => node.nodeType === "Failure Message" ? [node.name] : failureMessages(node.children));
@@ -811,7 +817,9 @@ async function recoverIdleStall(path, selection, build, recovery) {
 // A stock first boot starts about 280 simulator processes, and on a 3-core hosted Mac their threads keep every core
 // busy for the whole shard, so WebKit waits seconds for a CPU and misses the 5 s commit stage (XEN-320). Turn off the
 // services the tests don't use (scripts/simslim.json) while the simulator is still shut down, boot it, then load
-// loopback pages in Safari until one commits within a second. A failed warm-up leaves xcodebuild to boot.
+// loopback pages in Safari until one commits within a second or five in a row within 2.5 s. GetMac settles at 1.4 to 2 s
+// and never reached the first rule, so it spent the whole 3 minutes on every simulator (XEN-502). A failed
+// warm-up leaves xcodebuild to boot.
 async function warmSimulator(destination) {
   const started = Date.now();
   const server = createServer((request, response) => {
@@ -843,7 +851,7 @@ async function warmSimulator(destination) {
       execFileSync("xcrun", ["simctl", "openurl", id, `http://127.0.0.1:${server.address().port}/?page=${page}`]);
       await once(server, "/committed?page=" + page, { signal: AbortSignal.timeout(60_000) });
       pages.push((Date.now() - opened) / 1000);
-      if (pages.at(-1) < 1) break;
+      if (pages.at(-1) < 1 || (pages.length >= 5 && pages.slice(-5).every(seconds => seconds < 2.5))) break;
     }
     console.log("Warmed", destination, id, "booted in", (booted - started) / 1000 + "s, pages in", pages.join("s, ") + "s");
     return id;
@@ -1060,7 +1068,8 @@ async function main([mode, ...args]) {
       : args.length !== 2 || !Number.isInteger(index) || index < 1 || index > total) {
       throw new Error("Expected a base commit, or shard index and total shards, then DerivedData");
     }
-    const shard = mode === "ci-affected" ? changedPlan(args[0]) : regressionShards(uiSources(), total)[index - 1];
+    const shard = mode === "ci-affected" ? withFailed(changedPlan(args[0]), JSON.parse(process.env.FAILED_TESTS || "[]"))
+      : regressionShards(uiSources(), total)[index - 1];
     const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-affected" ? "affected" : index });
     // A package-only change selects no simulator tests, and in the whole-bundle fallback only one Mac runs UI
     // tests. Preserve an empty assignment explicitly for the artifact check.

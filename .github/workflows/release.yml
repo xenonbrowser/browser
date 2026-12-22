@@ -47,6 +47,7 @@ jobs:
       sha: ${{ steps.check.outputs.sha }}
       # A rebuild can skip the regression on request. A new version always needs it.
       verified: ${{ steps.check.outputs.verified == 'true' || (inputs.rebuild && inputs.skip-regression) }}
+      tests: ${{ steps.tests.outputs.tests }}
       previous-build: ${{ steps.check.outputs.previous-build }}
       notes-text: ${{ steps.notes.outputs.text }}
       notes-markdown: ${{ steps.resolve-notes.outputs.markdown }}
@@ -57,7 +58,7 @@ jobs:
           rebuild: ${{ inputs.rebuild }}
           tag: ${{ inputs.tag }}
           sha: ${{ inputs.sha }}
-          # Only the full native regression gate on this exact main commit can replace an in-run check.
+          # Only the full native regression gate on this exact main commit can replace testing in this release.
           checks: |
             ci.yml: ios / native regression
       - if: inputs.rebuild && inputs.skip-regression && steps.check.outputs.verified != 'true'
@@ -69,6 +70,18 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      - id: tests
+        name: Find what changed since main's last full pass
+        if: steps.check.outputs.verified != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.check.outputs.sha }}
+        run: |
+          tests="$(node scripts/release-tests.mjs "$SHA")"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+          jq -r --arg sha "$SHA" 'if .base == "" then "Running every simulator test: main has no usable full pass before \($sha)."
+            else "Running the tests selected by the changes from \(.base), main'"'"'s last full pass, to \($sha), and \(.failed | length) that failed on main since then." end' \
+            <<< "$tests" >> "$GITHUB_STEP_SUMMARY"
       - id: notes
         uses: MaudeCode/.github/actions/release-notes@be1504ae0177793a11a91beb01e1083149ee01a0
         with:
@@ -118,7 +131,10 @@ jobs:
     uses: ./.github/workflows/ios-verify.yml
     with:
       ref: ${{ needs.preflight.outputs.sha }}
-      regression: true
+      # Only main runs the full suite. A release runs it when main has no earlier full pass to start from.
+      base: ${{ fromJSON(needs.preflight.outputs.tests || '{}').base }}
+      failed: ${{ toJSON(fromJSON(needs.preflight.outputs.tests || '{}').failed) }}
+      regression: ${{ fromJSON(needs.preflight.outputs.tests || '{}').base == '' }}
 
   # ios-build-number returns the number this commit already uploaded for the version, and ios-publish treats a build
   # App Store Connect already holds as done, so re-running this job, or dispatching the same version from the same

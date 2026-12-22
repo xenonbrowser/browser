@@ -1,0 +1,55 @@
+// Which simulator tests a release needs when main has no full pass on its commit (XEN-502). Prints, as JSON, the
+// newest earlier commit on main whose full regression passed, and the tests that failed for good on main since then.
+// The release runs those tests and the ones its changes since that commit select. Prints an empty base when there is
+// no such commit or main's failures cannot be read, and the release then runs every test.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const GATE = "ios / native regression";
+const EVERYTHING = { base: "", failed: [] };
+
+/** `commits` is main's history from the release commit back, `runs` main's CI runs, and `jobs` and `reports` read one. */
+export function releaseTests(commits, runs, jobs, reports) {
+  const failed = new Map();
+  for (const commit of commits) {
+    for (const run of runs.filter(({ head_sha }) => head_sha === commit)) {
+      const ran = jobs(run);
+      const gate = ran.find(({ name }) => name === GATE);
+      if (gate?.conclusion === "success") return { base: commit, failed: [...failed.values()] };
+      // A shard that never got a Mac, or lost its simulator before a test ran, failed no test and leaves no report.
+      if (!ran.some(({ name, conclusion }) => name.startsWith("ios / simulator ") && conclusion === "failure")) continue;
+      const found = reports(run);
+      if (!found) return EVERYTHING;
+      for (const { id, modelName, attempts } of found.flatMap(({ findings }) => findings)) {
+        if (attempts.at(-1).result === "Failed") failed.set(modelName + id, { id, phone: modelName.startsWith("iPhone") });
+      }
+    }
+  }
+  return EVERYTHING;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { GITHUB_REPOSITORY: repo } = process.env;
+  const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 28, stdio: "pipe" });
+  const commits = execFileSync("git", ["log", "--first-parent", "-100", "--format=%H", process.argv[2]], { encoding: "utf8" })
+    .trim().split("\n");
+  const { workflow_runs: runs } = JSON.parse(gh("api", `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&per_page=100`));
+  const read = releaseTests(commits, runs.filter(({ event }) => event !== "pull_request" && event !== "merge_group"),
+    ({ id }) => JSON.parse(gh("api", `repos/${repo}/actions/runs/${id}/jobs?per_page=100`)).jobs,
+    ({ id }) => {
+      const directory = mkdtempSync(join(tmpdir(), "xenon-health-"));
+      try {
+        gh("run", "download", String(id), "--repo", repo, "--pattern", "xenon-health-*", "--dir", directory);
+        return readdirSync(directory, { recursive: true }).filter((file) => file.endsWith(".json"))
+          .map((file) => JSON.parse(readFileSync(join(directory, file), "utf8")));
+      } catch (error) {
+        return /no artifact matches/.test(error.stderr) ? [] : undefined;
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+  console.log(JSON.stringify(read));
+}
