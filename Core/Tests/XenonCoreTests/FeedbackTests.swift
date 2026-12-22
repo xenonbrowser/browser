@@ -1631,6 +1631,27 @@ extension FeedbackTests {
         XCTAssertTrue(wide.allSatisfy { bucket in widened.contains { bucket.hasPrefix($0) } }, "Wider buckets still wake every follow")
     }
 
+    func testRelayUpgradedWithoutALeaseRegistersItsBucketsAtOnceAndNeverSendsWithoutThem() async throws {
+        // 1.8.0 build 1 stored the capability but no lease record.
+        let receipts = TestReceipts()
+        try receipts.insertIfAbsent(Data(repeating: 9, count: 32), for: "wake.https://relay.invalid.dev.example.sandbox")
+        // A spare response lets a stray request fail the assertions instead of trapping.
+        let transport = StubTransport([403, 204, 204, 204].map { (Data(), $0, [:]) })
+        let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")), app: "dev.example",
+                                                environment: "sandbox", entitlement: "development", receipts: receipts,
+                                                transport: transport.send, jitter: { 3600 }))
+        let token = Data(repeating: 4, count: 32)
+        await relay.sync(token: token)
+        XCTAssertTrue(transport.requests.isEmpty, "No target yet sends nothing")
+        await relay.sync(token: token, buckets: ["0"])
+        await relay.sync(token: token)
+        XCTAssertEqual(transport.requests.map { $0.url?.path }, ["/v1/refresh", "/v1/register", "/v1/refresh"])
+        for request in transport.requests {
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            XCTAssertEqual(body["prefixes"] as? [String], ["0"])
+        }
+    }
+
     func testRelayRenewsChangedTokenRecoversExpiryAndRevokesWithoutReportData() async throws {
         let receipts = TestReceipts()
         let transport = StubTransport([204, 204, 403, 204, 503, 204].map { (Data(), $0, [:]) })
