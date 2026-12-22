@@ -337,8 +337,9 @@ with `group.`. Refresh the five profiles for each variant. Only the app uses App
 production Release app uses the approved default-browser entitlement. The archive job maps each target
 to its own profile. No extension needs a browser entitlement.
 
-The three native actions take one web link. Saving writes a protected receipt that the shared library
-imports when Xenon becomes active. Open in Xenon immediately asks the extension's window scene to open
+The three native actions take one web link and ignore text or a preview shared beside it. Saving
+writes a protected receipt that the shared library imports when Xenon becomes active. Open in Xenon
+immediately asks the extension's window scene to open
 a single-use receipt. It never opens a queued page on a later manual launch. The
 [scene method](https://developer.apple.com/documentation/uikit/uiscene/open(_:options:completionhandler:))
 is public, but [Apple does not guarantee this launch from an Action extension](https://developer.apple.com/forums/thread/773342).

@@ -36,7 +36,10 @@ final class ActionController: UIViewController {
         guard !started, let context = extensionContext else { return }
         started = true
         let providers = context.inputItems.compactMap { $0 as? NSExtensionItem }
-            .flatMap { $0.attachments ?? [] }.filter { $0.canLoadObject(ofClass: URL.self) }
+            .flatMap { $0.attachments ?? [] }.filter {
+                $0.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+                    && !$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+            }
         guard providers.count == 1, let provider = providers.first,
               let name = Bundle.main.infoDictionary?["XenonAction"] as? String,
               let action = BrowserEntry.Action(rawValue: name) else {

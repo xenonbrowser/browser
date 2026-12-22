@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Open in Xenon</string>
+	<string>Open in $(APP_SHORT_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -27,10 +27,7 @@
 			<key>NSExtensionActionWantsFullScreenPresentation</key>
 			<true/>
 			<key>NSExtensionActivationRule</key>
-			<dict>
-				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
-				<integer>1</integer>
-			</dict>
+			<string>SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $link, ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" AND NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count == 1).@count == 1</string>
 			<key>NSExtensionIconFile</key>
 			<string>XenonAction</string>
 		</dict>
