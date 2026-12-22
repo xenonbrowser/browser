@@ -2054,10 +2054,7 @@ struct SystemAlertToggle: View {
             // Remember the explicit request before the system dialog or app
             // switch. A later return from Settings must not require another tap.
             enabled = on
-            if reports {
-                push = on
-                Task { await FeedbackConfiguration.shared.syncPush() }
-            }
+            if reports { Task { await FeedbackConfiguration.shared.syncPush() } }
             guard on, status != .authorized || restricted else { return }
             if status == .notDetermined {
                 requesting = true

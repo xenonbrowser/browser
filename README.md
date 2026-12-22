@@ -589,8 +589,8 @@ settings; leave them empty for unsigned builds and profiles without push.
 
 Background Push turns on with Report Notifications and keeps its own switch. The [relay protocol](https://github.com/MaudeCode/feedback-intake/blob/ce87c2fef8bad214bc9f68e528f6983329af74f1/docs/background-updates.md)
 uses only the bundle ID, environment, APNs token, the followed buckets and a separate device-only capability.
-A follow registers at once, with the empty prefix until a feed read learns its bucket. Other bucket changes go
-out with the next renewal. With nothing followed, the app unsubscribes. Apple and the relay can observe
+Every bucket change goes out at once: a follow with the empty prefix until a feed read learns its bucket, then
+the real one. With nothing followed, the app unsubscribes. Apple and the relay can observe
 network timing. The wake carries no report information. Renew on activation, retry
 unsubscribe when next active and let the relay expire abandoned registrations after 30 days.
 Validate live delivery separately before rollout.
