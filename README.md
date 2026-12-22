@@ -322,7 +322,10 @@ remote-tracking branch. Use a full checkout with the frozen install and Node on 
 
 A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release workflow uses that identity.
 `AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
-banner, because an Icon Composer icon cannot reference another's files: change the two together.
+banner, because an Icon Composer icon cannot reference another's files. The Xenon Library widget's
+`Config/Integrations/WidgetArt.xcassets/Field.imageset/Field.svg` is a copy of `AppIcon.icon`'s `Field.svg`
+with `width` and `height` set to 370, because Xcode ships an SVG as bitmaps at up to three times that size.
+Change all three together.
 
 In Xenon Dev, turn on **Settings → About → Dev Diagnostics → Preview Xenon Supporter** to test
 subscription features without a purchase. The switch starts off and remembers its setting across
