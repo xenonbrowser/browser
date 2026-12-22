@@ -499,9 +499,19 @@ function changedPlan(from) {
   return plan(paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path), methods);
 }
 
-// A release also repeats the tests that main left failing (release-tests.mjs).
+// A release also repeats the tests that main left failing (release-tests.mjs). One that was renamed or removed since
+// then cannot run, and the change that did it already selects the tests of its file.
 function withFailed(selection, failed) {
-  const add = (ids, onPhone) => compact(new Set([...ids, ...failed.filter(({ phone }) => phone === onPhone).map(({ id }) => id)]));
+  const sources = target => {
+    const directory = target === ui ? "UITests" : "Core/Tests/XenonCoreTests";
+    return readdirSync(directory, { recursive: true }).filter(file => file.endsWith(".swift"))
+      .map(file => readFileSync(join(directory, file), "utf8"));
+  };
+  const remaining = failed.filter(({ id }) => {
+    const [target, suite, method] = id.replace(/\(.*/, "").split("/");
+    return sources(target).some(text => new RegExp(`\\b${suite}\\b`).test(text) && text.includes(`func ${method}(`));
+  });
+  const add = (ids, onPhone) => compact(new Set([...ids, ...remaining.filter(({ phone }) => phone === onPhone).map(({ id }) => id)]));
   return { ...selection, pad: add(selection.pad, false), handset: add(selection.handset, true) };
 }
 

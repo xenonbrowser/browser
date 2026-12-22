@@ -9,9 +9,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const GATE = "ios / native regression";
+const REPORT = "Publish compact test health report";
 const EVERYTHING = { base: "", failed: [] };
 
-/** `commits` is main's history from the release commit back, `runs` main's CI runs, and `jobs` and `reports` read one. */
+/** `commits` is main's history from the release commit back, `runs` main's CI runs, and `jobs` and
+ * `reports` read one: its latest jobs, and its health reports by artifact name. */
 export function releaseTests(commits, runs, jobs, reports) {
   const failed = new Map();
   for (const commit of commits) {
@@ -19,12 +21,18 @@ export function releaseTests(commits, runs, jobs, reports) {
       const ran = jobs(run);
       const gate = ran.find(({ name }) => name === GATE);
       if (gate?.conclusion === "success") return { base: commit, failed: [...failed.values()] };
-      // A shard that never got a Mac, or lost its simulator before a test ran, failed no test and leaves no report.
-      if (!ran.some(({ name, conclusion }) => name.startsWith("ios / simulator ") && conclusion === "failure")) continue;
+      // A shard that never got a Mac is cancelled. One that lost its simulator before a test finished wrote no report,
+      // so it skipped publishing one. Neither failed a test. Any other missing report hides what failed.
+      const shards = ran.filter(({ name, conclusion, steps = [] }) => name.startsWith("ios / simulator ") && conclusion === "failure"
+        && steps.find((step) => step.name === REPORT)?.conclusion !== "skipped");
+      if (!shards.length) continue;
       const found = reports(run);
-      if (!found) return EVERYTHING;
-      for (const { id, modelName, attempts } of found.flatMap(({ findings }) => findings)) {
-        if (attempts.at(-1).result === "Failed") failed.set(modelName + id, { id, phone: modelName.startsWith("iPhone") });
+      for (const { name, run_attempt } of shards) {
+        const report = found[`xenon-health-${name.match(/\d+/)[0]}-attempt-${run_attempt}`];
+        if (!report) return EVERYTHING;
+        for (const { id, modelName, attempts } of report.findings) {
+          if (attempts.at(-1).result === "Failed") failed.set(modelName + id, { id, phone: modelName.startsWith("iPhone") });
+        }
       }
     }
   }
@@ -43,10 +51,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const directory = mkdtempSync(join(tmpdir(), "xenon-health-"));
       try {
         gh("run", "download", String(id), "--repo", repo, "--pattern", "xenon-health-*", "--dir", directory);
-        return readdirSync(directory, { recursive: true }).filter((file) => file.endsWith(".json"))
-          .map((file) => JSON.parse(readFileSync(join(directory, file), "utf8")));
-      } catch (error) {
-        return /no artifact matches/.test(error.stderr) ? [] : undefined;
+        return Object.fromEntries(readdirSync(directory)
+          .map((name) => [name, JSON.parse(readFileSync(join(directory, name, "test-health.json"), "utf8"))]));
+      } catch {
+        return {}; // expired, or never uploaded
       } finally {
         rmSync(directory, { recursive: true, force: true });
       }

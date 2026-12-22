@@ -353,8 +353,9 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
   const edited = "UITests/FormsUITests.swift", method = "XenonUITests/FormsUITests/testFirst";
   cli(edited, "ci-affected", "HEAD^1", cwd);
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + method);
-  // A release adds the tests main left failing, each on the device it failed on.
-  process.env.FAILED_TESTS = JSON.stringify([{ id: "XenonUITests/FormsUITests/testSecond", phone: true }]);
+  // A release adds the tests main left failing, each on the device it failed on, unless they are gone.
+  process.env.FAILED_TESTS = JSON.stringify([{ id: "XenonUITests/FormsUITests/testSecond", phone: true },
+    { id: "XenonUITests/FormsUITests/testRenamed", phone: true }]);
   t.after(() => delete process.env.FAILED_TESTS);
   cli(edited, "ci-affected", "HEAD^1", cwd);
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/FormsUITests/testSecond");
