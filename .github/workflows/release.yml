@@ -12,6 +12,11 @@ on:
         required: false
         default: false
         type: boolean
+      skip-regression:
+        description: Publish a rebuild without the full simulator regression. Ignored for a new version
+        required: false
+        default: false
+        type: boolean
       tag:
         description: Version to release, such as v1.2.3
         required: true
@@ -40,7 +45,8 @@ jobs:
       tag: ${{ steps.check.outputs.tag }}
       version: ${{ steps.check.outputs.version }}
       sha: ${{ steps.check.outputs.sha }}
-      verified: ${{ steps.check.outputs.verified }}
+      # A rebuild can skip the regression on request. A new version always needs it.
+      verified: ${{ steps.check.outputs.verified == 'true' || (inputs.rebuild && inputs.skip-regression) }}
       previous-build: ${{ steps.check.outputs.previous-build }}
       notes-text: ${{ steps.notes.outputs.text }}
       notes-markdown: ${{ steps.resolve-notes.outputs.markdown }}
@@ -54,6 +60,8 @@ jobs:
           # Only the full native regression gate on this exact main commit can replace an in-run check.
           checks: |
             ci.yml: ios / native regression
+      - if: inputs.rebuild && inputs.skip-regression && steps.check.outputs.verified != 'true'
+        run: echo "::warning::This rebuild publishes a commit that has not passed the full simulator regression."
       # Start after the preceding version's last processed build, including any rebuilds.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

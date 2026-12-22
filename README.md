@@ -237,7 +237,7 @@ The phone selection and other Macs still report their own results after an iPad 
 The release preflight reuses a successful `ios / native regression` check only on the exact release
 commit on `main`. If that result is absent, failed, cancelled or still running, the release runs the same
 coverage in three jobs on GetMac. All three must pass before publication. Internal-only TestFlight builds
-keep their separate policy.
+keep their separate policy. A rebuild can [skip the regression](#release) when the owner asks for it.
 
 #### Test health and repair
 
@@ -484,6 +484,16 @@ The release and website keep showing the public build while its replacement is i
 A build-only update keeps the current version's What's New dismissal. Preserve the trailing TestFlight build
 comment and preceding compressed build history on the GitHub release. The last comment identifies the processed commit for the next rebuild and for public distribution.
 If a job fails after upload, rerun the failed jobs before starting another build.
+
+When the owner asks to publish a rebuild without waiting for the full regression, add `skip-regression=true`:
+
+```sh
+gh workflow run release.yml --repo xenonbrowser/browser --ref main \
+  -f tag=v1.2.3 -f sha=<full head SHA> -f rebuild=true -f skip-regression=true
+```
+
+The run warns that the commit has not passed it. Main CI still tests the commit, so check that result before
+sending the build to public testers. A new version ignores the input.
 
 Before signing, a job running only the main workflow revision reserves the receipt, note inputs and tester text as a
 create-only asset on the unpublished `xenon-archive-receipts-<version>` draft. Keep these drafts private.
