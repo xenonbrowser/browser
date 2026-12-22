@@ -9,10 +9,50 @@ import XenonCore
 /// PageHost and the scroll inset already reserve the status band. Exposing it again through
 /// CSS env(safe-area-inset-top) makes edge-to-edge pages reflow whenever the status bar hides.
 private final class TabWebView: WKWebView {
+    /// Colours from left to right.
+    final class Floor: UIView {
+        override class var layerClass: AnyClass { CAGradientLayer.self }
+        var colours: [UIColor] = [] {
+            didSet {
+                guard colours != oldValue, let layer = layer as? CAGradientLayer else { return }
+                (layer.startPoint, layer.endPoint) = (CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5))
+                // A gradient of one colour draws nothing.
+                layer.colors = (colours.count == 1 ? colours + colours : colours).map(\.cgColor)
+            }
+        }
+    }
+
     override var safeAreaInsets: UIEdgeInsets {
         var insets = super.safeAreaInsets
         insets.top = 0
         return insets
+    }
+
+    /// Continues the page's bottom edge below its end, where the controls stand. WebKit has one colour for
+    /// both ends of a page, and the status band takes that. It scrolls, and is pictured, with the page.
+    let floor = Floor()
+    private var pageSize: NSKeyValueObservation?
+
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        super.init(frame: frame, configuration: configuration)
+        floor.isUserInteractionEnabled = false
+        scrollView.insertSubview(floor, at: 0)
+        pageSize = scrollView.observe(\.contentSize) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.placeFloor() }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        placeFloor()
+    }
+
+    private func placeFloor() {
+        let page = scrollView.contentSize
+        let frame = CGRect(x: 0, y: page.height, width: max(page.width, bounds.width), height: bounds.height)
+        if floor.frame != frame { floor.frame = frame }
     }
 }
 
@@ -117,6 +157,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// What the pane's controls take of the page's bottom edge, which the page keeps its own bottom bars clear of.
     @Published var pageBottom = BrowserLayout.PageBottom.none
     private var edgeColour: UIColor?
+    /// The colour at the middle of the page's bottom edge, which goes on under the controls below it.
+    @Published private(set) var floorColour: UIColor?
     private var pinCheck: Task<Void, Never>?
     private var pinIsStale = false
     /// This tab's own request for the desktop or mobile layout; nil follows the site's stored choice.
@@ -261,7 +303,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// While the picture covers a committed page, the band keeps the colour and pinned bar of the page in it.
     private var heldPageKeepsBand = false
     /// The covered page's last colour report, applied when the picture lifts.
-    private var heldPageColour: UIColor?? = nil
+    private var heldPageColours: (top: UIColor?, bottom: [UIColor])?
     private var heldPageDeadline: Task<Void, Never>?
     weak var downloads: DownloadStore?
     var siteIcons = SiteIcons.shared
@@ -478,15 +520,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             guard let self, webView === loadedWebView, heldPage?.superview != nil, heldPageWaitsForPictures else { return nil }
             return heldPageHeight
         }
-        darkPages?.onBackground = { [weak self, weak webView] rgb in
+        darkPages?.onEdges = { [weak self, weak webView] top, bottom in
             guard let self, let webView, webView === loadedWebView else { return }
-            let colour = rgb.map {
-                UIColor(red: $0[0] / 255, green: $0[1] / 255, blue: $0[2] / 255, alpha: 1)
+            func colours(_ rgb: [Double]) -> [UIColor] {
+                stride(from: 0, to: rgb.count, by: 3).map {
+                    UIColor(red: rgb[$0] / 255, green: rgb[$0 + 1] / 255, blue: rgb[$0 + 2] / 255, alpha: 1)
+                }
             }
             // An empty page reports before its scripts fill it in; the band shows what it reports once it shows.
-            guard !heldPageKeepsBand else { return heldPageColour = .some(colour) }
-            edgeColour = colour
-            webView.underPageBackgroundColor = colour
+            guard !heldPageKeepsBand else { return heldPageColours = (colours(top).first, colours(bottom)) }
+            showEdges(top: colours(top).first, bottom: colours(bottom), in: webView)
         }
         loadedWebView = webView
         syncNavigationMarker()
@@ -621,13 +664,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
+    private func showEdges(top: UIColor?, bottom: [UIColor], in webView: WKWebView?) {
+        edgeColour = top
+        let middle = bottom.isEmpty ? nil : bottom[bottom.count / 2]
+        if floorColour != middle { floorColour = middle }
+        (webView as? TabWebView)?.floor.colours = bottom
+        webView?.underPageBackgroundColor = top
+    }
+
     private func releaseHeldPage() {
         if heldPageKeepsBand {
             heldPageKeepsBand = false
             // A page that never reported its colour shows the plain band, as it would without the picture.
-            edgeColour = heldPageColour ?? nil
-            loadedWebView?.underPageBackgroundColor = edgeColour
-            heldPageColour = nil
+            showEdges(top: heldPageColours?.top, bottom: heldPageColours?.bottom ?? [], in: loadedWebView)
+            heldPageColours = nil
             notePinnedTop()
         }
         heldPageDeadline?.cancel()
@@ -2014,8 +2064,7 @@ extension BrowserTab: WKNavigationDelegate {
         if heldPage?.superview != nil {
             heldPageKeepsBand = true
         } else {
-            edgeColour = nil
-            webView.underPageBackgroundColor = nil
+            showEdges(top: nil, bottom: [], in: webView)
             pinsItsTop = false
             pinsItsBottom = false
         }

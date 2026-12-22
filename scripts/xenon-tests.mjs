@@ -151,7 +151,9 @@ const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, c
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
-  session + "/testPrivateDarkPageReevaluatesLateStylesAndAppearance", privacy + "/testTurningOffDarkPagesRemovesAnOutstandingPreload"];
+  session + "/testPrivateDarkPageReevaluatesLateStylesAndAppearance", privacy + "/testTurningOffDarkPagesRemovesAnOutstandingPreload",
+  session + "/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOn",
+  session + "/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"];
 const filters = [privacy + "/testFreshInstallCompilesBundledFiltersOffline",
   privacy + "/testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings",
   privacy + "/testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation"];

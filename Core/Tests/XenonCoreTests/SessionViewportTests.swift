@@ -200,6 +200,100 @@ extension BrowserSessionTests {
         XCTAssertEqual(view.scrollView.contentOffset.y, 0, "The page comes to rest at the window's top")
     }
 
+    /// The red, green and blue the screen shows at each of `points`.
+    private func shownColours(in window: UIWindow, at points: [CGPoint]) throws -> [[Int]] {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let picture = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        return try points.map { point in
+            let image = try XCTUnwrap(picture.cgImage?.cropping(to: CGRect(x: point.x, y: point.y, width: 1, height: 1)))
+            var pixel = [UInt8](repeating: 0, count: 4)
+            let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return pixel.prefix(3).map(Int.init)
+        }
+    }
+
+    /// Opens a web app like Fastmail in a pane with controls over its bottom 76pt. The document never scrolls and is
+    /// one colour. The app then draws a screen inside it with colours of its own, here a slanted gradient that is
+    /// level along the top, and `footer`. A white backing for the header waits over it at zero opacity, as a site
+    /// keeps one to fade in once the page scrolls. `check` gets the header's and the screen's last colours as the
+    /// page has them.
+    private func showingAWebAppsOwnScreen(dark: Bool, footer: String,
+                                          check: (UIWindow, [[Int]]) throws -> Void) async throws {
+        guard #available(iOS 26, *) else { throw XCTSkip("The page ends above the controls from iOS 26") }
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(dark ? "On" : "Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>html,body{margin:0;height:100%;overflow:hidden;position:relative}html{background:#f4f5f5}
+            #app,.screen{position:absolute;inset:0}
+            .screen{background:linear-gradient(315deg,#0067b9 .15%,#296b9f 27.85%,#243959 54.6%)}
+            header,.stuck div{height:56px}.stuck{position:absolute;inset:0 0 auto;opacity:0}.stuck div{background:#fff}
+            footer{position:absolute;bottom:0;width:100%;height:50px;background:#7a1f1f}</style>
+            <div id="app"></div>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showingPane(of: tab)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        tab.pageBottom = BrowserLayout.PageBottom(expanded: 76, obscured: 76)
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        // The page samples its edges in the first frame after the change and reports in order, so its report is in
+        // before the script's answer a frame later.
+        let painted = try await view.callAsyncJavaScript("""
+            document.querySelector('#app').innerHTML =
+                '<div class="screen"><header>Mail</header><div class="stuck"><div></div></div>' + footer + '</div>';
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const channels = text => text.match(/rgb[(]([^)]+)[)]/g).at(-1).match(/[0-9]+/g).map(Number);
+            const last = document.querySelector('.screen').lastElementChild;
+            return [channels(getComputedStyle(document.querySelector('.screen')).backgroundImage),
+                    last.localName === 'footer' ? channels(getComputedStyle(last).backgroundColor) : []];
+            """, arguments: ["footer": footer], contentWorld: .page)
+        try await check(window, try XCTUnwrap(painted as? [[Int]]))
+    }
+
+    private nonisolated func matches(_ shown: [Int], _ expected: [Int], within: Int = 2) -> Bool {
+        zip(shown, expected).allSatisfy { abs($0 - $1) <= within }
+    }
+
+    private func assertTheEdgesContinueAWebAppsOwnScreen(dark: Bool) async throws {
+        try await showingAWebAppsOwnScreen(dark: dark, footer: "<footer>Compose</footer>") { window, colours in
+            XCTAssertEqual(colours == [[36, 57, 89], [122, 31, 31]], !dark, "Dark Page recolours the screen: \(colours)")
+            let shown = try shownColours(in: window, at: [CGPoint(x: window.bounds.midX, y: 40),
+                                                          CGPoint(x: window.bounds.midX, y: window.bounds.maxY - 38)])
+            XCTAssertTrue(matches(shown[0], colours[0]), "The status band shows \(shown[0]) over a header of \(colours[0])")
+            XCTAssertTrue(matches(shown[1], colours[1]), "The controls stand on \(shown[1]) under a footer of \(colours[1])")
+        }
+    }
+
+    func testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOn() async throws {
+        try await assertTheEdgesContinueAWebAppsOwnScreen(dark: true)
+    }
+
+    func testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOff() async throws {
+        try await assertTheEdgesContinueAWebAppsOwnScreen(dark: false)
+    }
+
+    func testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide() async throws {
+        try await showingAWebAppsOwnScreen(dark: false, footer: "") { window, _ in
+            let edge = window.bounds.maxY - 76
+            let points = [20, window.bounds.maxX - 20].flatMap { [CGPoint(x: $0, y: edge - 3), CGPoint(x: $0, y: edge + 38)] }
+            let shown = try shownColours(in: window, at: points)
+            XCTAssertTrue(matches(shown[0], shown[1], within: 6) && matches(shown[2], shown[3], within: 6),
+                          "The strip breaks from the page above it, left then right: \(shown)")
+            XCTAssertFalse(matches(shown[1], shown[3], within: 20), "The page is not slanted here: \(shown)")
+        }
+    }
+
     /// Host the real SwiftUI pane with controls over its bottom 76pt, without launching the UI runner.
     private func loadedPane(showing local: LocalPageFixture, in fixture: BrowserFixture, framedOnly: Bool = false) async throws
         -> (tab: BrowserTab, view: WKWebView, host: BrowserWebView.PageHost, window: UIWindow) {
