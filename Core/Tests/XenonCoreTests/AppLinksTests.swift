@@ -331,8 +331,13 @@ final class LinkConsentTests: XCTestCase {
         let (scene, browser, _) = await incoming(fixture) { url, _ in handed.append(url); return true }
         browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
         let post = URL(string: "https://www.reddit.com/r/swift")!
+        scene.receive(post)
+        let opening = browser.open(try XCTUnwrap(browser.pendingEntry))
+        browser.pendingEntry = nil
+        // The window can leave after the link arrives and before the app opens.
         browser.noteBackgrounding()
-        await deliver(post, to: scene)
+        await opening?.value
+        await settle(browser)
         XCTAssertEqual(handed, [])
         XCTAssertEqual(browser.tabs.map(\.url), [nil])
         browser.returnToForeground()

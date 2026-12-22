@@ -1974,11 +1974,6 @@ final class BrowserStore: ObservableObject {
                 tab.linkPrompt = prompt
             }
         }
-        // iOS opens another app only from a window in front.
-        if isBackgrounded {
-            deferredEntry = entry
-            return nil
-        }
         // An app that cannot show a link may send it to the browser, which would pass it back forever.
         if let returned = profile.handedLink, returned.url == url, Date.now.timeIntervalSince(returned.date) < 10 {
             profile.handedLink = nil
@@ -1988,6 +1983,11 @@ final class BrowserStore: ObservableObject {
         return Task {
             _ = await LinkApp.loadedCatalog()
             guard !retired else { return }
+            // iOS opens another app only from a window in front, which can change during the wait above.
+            guard !isBackgrounded else {
+                deferredEntry = entry
+                return
+            }
             profile.handedLink = (url, .now)
             if case .open(let app) = linkVerdict(for: url), await handLink(url, app) { return }
             profile.handedLink = nil
