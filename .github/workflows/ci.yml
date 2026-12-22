@@ -24,7 +24,8 @@ concurrency:
   group: >-
     ci-${{ github.event_name == 'push' && (github.run_attempt == 1 || github.triggering_actor == 'github-actions[bot]')
     && github.ref || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
-  cancel-in-progress: ${{ github.event_name == 'push' && (github.run_attempt == 1 || github.triggering_actor == 'github-actions[bot]') }}
+  # A retry never cancels: if main moved while it was starting, it waits behind the newer push's run.
+  cancel-in-progress: ${{ github.event_name == 'push' && github.run_attempt == 1 }}
 
 jobs:
   supersede:
