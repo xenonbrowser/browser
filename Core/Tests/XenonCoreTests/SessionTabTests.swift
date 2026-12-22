@@ -204,20 +204,34 @@ extension BrowserSessionTests {
     private var panelRows: String { "<div style='height:4000px;background:red'></div><div style='height:1000px;background:blue'></div>" }
 
     private func checkPanelScreenshot(_ panel: String) async throws {
-        try await withPanelPage("<header style='height:60px;background:lime'></header>\(panel)") { browser, tab, view, root in
+        // The page redraws every frame, as one with a spinner does, which makes WebKit drop a zoom set in one step.
+        try await withPanelPage("""
+            <header style='height:60px;background:lime'></header>\(panel)
+            <script>(function draw(frame) {
+                document.querySelector('header').style.opacity = frame % 2 ? 1 : 0.9;
+                requestAnimationFrame(() => draw(frame + 1));
+            })(0)</script>
+            """) { browser, tab, view, root in
             let scroller = try XCTUnwrap(panelScroller(in: view.scrollView))
             let place = "(document.querySelector('main')?.scrollTop ?? frames[0].scrollY)"
-            @MainActor func waitForPage(_ condition: String) async throws {
-                _ = try await view.callAsyncJavaScript("while (!(\(condition))) await new Promise(requestAnimationFrame)",
-                                                       contentWorld: .page)
+            @MainActor func page(reaches condition: String) async throws -> Bool {
+                try await view.callAsyncJavaScript("""
+                    for (let frame = 0; frame < 60; frame++) {
+                        if (\(condition)) return true;
+                        await new Promise(requestAnimationFrame);
+                    }
+                    return false;
+                    """, contentWorld: .page) as? Bool == true
             }
-            // Pinch first. WebKit drops a zoom it has not told the page of when a panel scrolls.
-            view.scrollView.zoomScale = 1.5
-            try await waitForPage("visualViewport.scale === 1.5")
+            view.scrollView.setZoomScale(1.5, animated: true)
+            let pinched = try await page(reaches: "visualViewport.scale === 1.5")
+            XCTAssertTrue(pinched)
             view.scrollView.contentOffset = CGPoint(x: 40, y: 70)
             scroller.setContentOffset(CGPoint(x: 0, y: 900), animated: false)
-            try await waitForPage("\(place) === 900")
+            let scrolled = try await page(reaches: "\(place) === 900")
+            XCTAssertTrue(scrolled)
             XCTAssertEqual(view.scrollView.zoomScale, 1.5, "The page must start pinched")
+            XCTAssertEqual(view.scrollView.contentOffset.y, 70, "The page must start scrolled")
             let host = try XCTUnwrap(view.superview)
             let (offset, frame, panelHeight, views) = (view.scrollView.contentOffset, view.frame, scroller.bounds.height, host.subviews)
             await tab.shareScreenshot(haptics: browser.haptics)
@@ -237,6 +251,35 @@ extension BrowserSessionTests {
             XCTAssertEqual(image.height, 5060, "The image must hold the header and all of the panel")
             // Green header, then the panel from its red top to its blue end.
             XCTAssertEqual(try bands(of: image), [2, 4, 1])
+        }
+    }
+
+    func testCancellingAPanelScreenshotReturnsThePageWhileWebKitIsHeld() async throws {
+        try await withPanelPage("<main style='flex:1;overflow-y:auto'>\(panelRows)</main>") { browser, tab, view, root in
+            let host = try XCTUnwrap(view.superview)
+            let ended = expectation(description: "The capture ended while WebKit was held")
+            ended.isInverted = true
+            let capture = Task {
+                await tab.shareScreenshot(haptics: browser.haptics)
+                ended.fulfill()
+            }
+            for _ in 0..<120 where panelScroller(in: view.scrollView) != nil {
+                _ = try await view.callAsyncJavaScript("await new Promise(requestAnimationFrame)", contentWorld: .page)
+            }
+            // The page stops answering once the panel has opened up, which leaves WebKit's drawing of it pending.
+            view.evaluateJavaScript("for (const end = performance.now() + 10000; performance.now() < end;);", completionHandler: nil)
+            await fulfillment(of: [ended], timeout: 2)
+            XCTAssertNil(panelScroller(in: view.scrollView), "The panel must have opened up")
+            XCTAssertNotEqual(host.subviews, [view], "A still picture must cover the page")
+            tab.cancelScreenshot()
+            let returned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                MainActor.assumeIsolated { host.subviews == [view] }
+            }, object: nil)
+            returned.expectationDescription = "The still picture left before WebKit answered"
+            await fulfillment(of: [returned], timeout: 5)
+            XCTAssertEqual(view.frame, host.bounds)
+            await capture.value
+            XCTAssertNil(root.presentedViewController)
         }
     }
 

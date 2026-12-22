@@ -136,13 +136,13 @@ extension BrowserTab {
         let request = UUID()
         screenshotID = request
         defer { if screenshotID == request { screenshotID = nil } }
-        return try? await captureWholePage(in: view) {
+        return try? await captureWholePage(in: view) { [self] in
             screenshotID == request && !Task.isCancelled && !isSceneBackgrounded() &&
                 outputView === view && canCaptureScreenshot
         }
     }
 
-    private func captureWholePage(in view: WKWebView, current: () -> Bool) async throws -> WholePageCapture {
+    private func captureWholePage(in view: WKWebView, current: @escaping () -> Bool) async throws -> WholePageCapture {
         let host = view.superview as? BrowserWebView.PageHost
         // A capture that was cancelled may still be putting the page back.
         await Self.poll { host?.isPageCovered != true }
@@ -156,51 +156,63 @@ extension BrowserTab {
         let scroll = view.scrollView
         let (zoom, offset) = (scroll.zoomScale, scroll.contentOffset)
         let places = panels.map { (frame: view.frame(ofPanel: $0), offset: $0.contentOffset) }
+        // Ends once WebKit has drawn the page, or at once when the capture is cancelled, however long WebKit takes.
+        let lengthened = Task { while current() { try? await Task.sleep(for: .milliseconds(50)) } }
+        let restored = Task {
+            await lengthened.value
+            host.restorePageHeight()
+            // WebKit drops the scroll view of a panel with nothing left to scroll, and makes a new one now.
+            var restored: [UIScrollView?] = []
+            await Self.poll {
+                let found = view.panelsHidingContent
+                restored = places.map { place in
+                    found.first {
+                        let frame = view.frame(ofPanel: $0)
+                        // Within a point, as the zoom may differ.
+                        return frame.insetBy(dx: -1, dy: -1).contains(place.frame) &&
+                            place.frame.insetBy(dx: -1, dy: -1).contains(frame)
+                    }
+                }
+                return documents != document || !restored.contains(nil)
+            }
+            // A new height also undoes a pinch, and a layout still on its way from the page can undo these.
+            // Lists that keep only the rows on screen use the quiet time to draw them again.
+            var quiet = 0
+            await Self.poll {
+                guard documents == document else { return true }
+                quiet += 1
+                if scroll.zoomScale != zoom {
+                    // WebKit drops a zoom set in one step when the page redraws before it hears of it.
+                    scroll.setZoomScale(zoom, animated: true)
+                    quiet = 0
+                }
+                if scroll.contentOffset != offset { (scroll.contentOffset, quiet) = (offset, 0) }
+                for case let (panel?, place) in zip(restored, places) where panel.contentOffset != place.offset {
+                    (panel.contentOffset, quiet) = (place.offset, 0)
+                }
+                return quiet == 8
+            }
+            host.uncoverPage()
+        }
         func restore() async {
-            // Finish even when the capture was cancelled, or the page would lose its place in the panel.
-            await Task {
-                host.restorePageHeight()
-                // WebKit drops the scroll view of a panel with nothing left to scroll, and makes a new one now.
-                var restored: [UIScrollView?] = []
-                await Self.poll {
-                    let found = view.panelsHidingContent
-                    restored = places.map { place in
-                        found.first {
-                            let frame = view.frame(ofPanel: $0)
-                            // Within a point, as the zoom may differ.
-                            return frame.insetBy(dx: -1, dy: -1).contains(place.frame) &&
-                                place.frame.insetBy(dx: -1, dy: -1).contains(frame)
-                        }
-                    }
-                    return documents != document || !restored.contains(nil)
-                }
-                // A new height also undoes a pinch, and a layout still on its way from the page can undo these.
-                // Lists that keep only the rows on screen use the quiet time to draw them again.
-                var quiet = 0
-                await Self.poll {
-                    guard documents == document else { return true }
-                    quiet += 1
-                    if scroll.zoomScale != zoom { (scroll.zoomScale, quiet) = (zoom, 0) }
-                    if scroll.contentOffset != offset { (scroll.contentOffset, quiet) = (offset, 0) }
-                    for case let (panel?, place) in zip(restored, places) where panel.contentOffset != place.offset {
-                        (panel.contentOffset, quiet) = (place.offset, 0)
-                    }
-                    return quiet == 5
-                }
-                host.uncoverPage()
-            }.value
+            lengthened.cancel()
+            await restored.value
         }
-        do {
-            let png = try await fit(panels, in: view, host: host, current: current)
-                ? try await drawDocument(in: view, current: current) : nil
-            await restore()
-            if let png { return (png, false) }
-        } catch {
-            await restore()
-            throw error
+        return try await withTaskCancellationHandler {
+            do {
+                if try await fit(panels, in: view, host: host, current: current) {
+                    return (try await drawDocument(in: view, current: current, drawn: restore), false)
+                }
+                await restore()
+            } catch {
+                await restore()
+                throw error
+            }
+            guard current() else { throw CancellationError() }
+            return (try await drawDocument(in: view, current: current), true)
+        } onCancel: {
+            lengthened.cancel()
         }
-        guard current() else { throw CancellationError() }
-        return (try await drawDocument(in: view, current: current), true)
     }
 
     /// Lengthens the page until the panels show what they held when the capture began. A feed may load more
@@ -260,13 +272,14 @@ extension BrowserTab {
             size.width * size.height <= 16 * 1024 * 1024
     }
 
-    private func drawDocument(in view: WKWebView, current: () -> Bool) async throws -> Data {
+    private func drawDocument(in view: WKWebView, current: () -> Bool, drawn: () async -> Void = {}) async throws -> Data {
         // WebKit draws in document coordinates, so the page's scroll position and zoom stay out of it.
         let size = view.documentSize
         guard Self.canDraw(size) else { throw CocoaError(.fileReadTooLarge) }
         let config = WKPDFConfiguration()
         config.rect = CGRect(origin: .zero, size: size)
         let pdf = try await view.pdf(configuration: config)
+        await drawn()
         guard current() else { throw CancellationError() }
         let png = try await PageDocument.screenshot(pdf: pdf, size: size)
         guard current() else { throw CancellationError() }

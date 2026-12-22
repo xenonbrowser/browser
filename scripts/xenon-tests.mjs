@@ -172,7 +172,7 @@ const owners = {
     journey("PageTools", "testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing"),
     journey("PageTools", "testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel"), ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
     "ScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel", "ScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame",
-    "ScreenshotOfAPanelThatCannotOpenUpSaysOnlyTheVisibleAreaWasCaptured", "ASmallScrollingBoxDoesNotInterruptAScreenshot",
+    "CancellingAPanelScreenshotReturnsThePageWhileWebKitIsHeld", "ScreenshotOfAPanelThatCannotOpenUpSaysOnlyTheVisibleAreaWasCaptured", "ASmallScrollingBoxDoesNotInterruptAScreenshot",
     "PrivateLockCancelsPendingScreenshotEvenAfterUnlock", "OversizedPageRefusesScreenshotWithoutSharingAPartialImage",
     "PrivateLockDismissesMarkup", "PrivateLockDismissesExport"].map(name => session + "/test" + name)],
   "UI/ReaderAppearance": reader,
