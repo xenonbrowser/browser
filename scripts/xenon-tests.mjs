@@ -868,12 +868,12 @@ async function warmSimulator(destination) {
       // The synchronous launch blocks the event loop, so the page cannot report before the wait starts.
       try {
         execFileSync("xcrun", ["simctl", "openurl", id, `http://127.0.0.1:${server.address().port}/?page=${page}`]);
+        await once(server, "/committed?page=" + page, { signal: AbortSignal.timeout(60_000) });
       } catch (error) {
-        // Beside a build, the first open can time out on a simulator that is otherwise fine.
+        // Beside a build, the first page can time out on a simulator that is otherwise fine.
         if (page > 1) throw error;
         continue;
       }
-      await once(server, "/committed?page=" + page, { signal: AbortSignal.timeout(60_000) });
       pages.push((Date.now() - opened) / 1000);
       if (pages.at(-1) < 1 || (pages.length >= 5 && pages.slice(-5).every(seconds => seconds < 2.5))) break;
     }
