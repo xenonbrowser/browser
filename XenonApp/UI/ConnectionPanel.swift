@@ -82,10 +82,10 @@ struct ConnectionPanel: View {
                     }
                 }
                 Section {
-                    Button {
+                    Button(action: browser.haptics.toolbarAction(.pageZoom) {
                         afterDismissal = showPageZoom
                         dismiss()
-                    } label: {
+                    }) {
                         Label(PageMenuItem.zoom.title, systemImage: PageMenuItem.zoom.symbol)
                     }
                 }
