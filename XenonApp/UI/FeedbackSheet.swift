@@ -146,8 +146,6 @@ struct FeedbackComposerView: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
     @State private var choosingCapture = false
-    /// Whole Page screenshots of a page that scrolls inside a panel.
-    @State private var visibleAreaImages: Set<UUID> = []
     @Binding var transfer: Task<Void, Never>?
     @State private var showsDiagnostics = false
     @State private var email: XenonFeedbackStore.SupportEmail?
@@ -455,7 +453,7 @@ struct FeedbackComposerView: View {
                         }
                     }
                 }
-                if draft.images.contains(where: { visibleAreaImages.contains($0.id) }) {
+                if draft.hasVisibleAreaImage {
                     Text("This page scrolls inside a panel, so only the visible area was captured.")
                         .font(.footnote)
                         .foregroundStyle(theme.ink.opacity(0.7))
@@ -545,7 +543,11 @@ struct FeedbackComposerView: View {
             return capture?.png
         }]) {
             guard visibleAreaOnly else { return }
-            withAnimation(motion) { visibleAreaImages.formUnion(Set(draft.images.map(\.id)).subtracting(attached)) }
+            withAnimation(motion) {
+                store.edit { draft in
+                    for image in draft.images where !attached.contains(image.id) { draft.noteVisibleArea(in: image) }
+                }
+            }
         }
     }
 

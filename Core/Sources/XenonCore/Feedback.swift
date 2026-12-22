@@ -162,9 +162,15 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     public var title: String
     public var notes: String
     public var includeDiagnostics: Bool
-    // Older drafts have neither field. These choices never enter the wire payload.
+    // Older drafts have none of these fields. They never enter the wire payload.
     private var optedOutOfTriage: Bool?
     fileprivate var alreadyReceived: Bool?
+    /// Whole Page screenshots of a page that scrolls inside a panel, where the image stops at the visible area.
+    fileprivate var visibleAreaImages: Set<UUID>?
+    public var hasVisibleAreaImage: Bool { images.contains { visibleAreaImages?.contains($0.id) == true } }
+    public mutating func noteVisibleArea(in image: PreparedFeedbackImage) {
+        visibleAreaImages = (visibleAreaImages ?? []).union([image.id])
+    }
     public var usesAITriage: Bool {
         get { optedOutOfTriage != true }
         set { optedOutOfTriage = newValue ? nil : true }
@@ -975,6 +981,8 @@ public final class XenonFeedbackStore {
             if let original {
                 guard let index = draft.images.firstIndex(of: original) else { return }
                 draft.images[index] = image
+                // A marked-up screenshot still stops at the visible area.
+                if draft.visibleAreaImages?.contains(original.id) == true { draft.noteVisibleArea(in: image) }
             } else {
                 draft.images.append(image)
             }

@@ -738,6 +738,7 @@ final class FeedbackTests: XCTestCase {
         }
         let before = store.draft.images
         let screenshot = try XCTUnwrap(before.first { $0.contentType == FeedbackImageFormat.png.rawValue })
+        store.edit { $0.noteVisibleArea(in: screenshot) }
         let failed = await store.replaceImage(screenshot, with: Data())
         XCTAssertFalse(failed)
         XCTAssertEqual(store.draft.images, before)
@@ -754,6 +755,9 @@ final class FeedbackTests: XCTestCase {
         XCTAssertNotEqual(edited.id, screenshot.id)
         let bytes = await restored.imageData(for: edited)
         XCTAssertEqual(bytes?.count, edited.bytes)
+        XCTAssertTrue(restored.draft.hasVisibleAreaImage, "The note must follow its screenshot through markup and a relaunch")
+        restored.removeImage(edited.id)
+        XCTAssertFalse(restored.draft.hasVisibleAreaImage)
     }
 
     @MainActor
