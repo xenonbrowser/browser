@@ -1935,10 +1935,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         try { Object.defineProperty(object, key, { get: getter, configurable: true }); } catch (_) {}
       };
       if (\(fingerprintProtection ? "true" : "false")) {
-        // Mask only hardware values WebKit exposes. Leave its automation status intact.
-        for (const key of ['hardwareConcurrency', 'deviceMemory']) {
-          if (key in navigator) define(Navigator.prototype, key, () => 4);
-        }
+        // WebKit already rounds the core count to 4 or 8. Leave it and the automation status
+        // alone: a replaced getter makes bot checks, such as Costco's, refuse the page's requests.
         const original = HTMLCanvasElement.prototype.toDataURL;
         HTMLCanvasElement.prototype.toDataURL = function(...args) {
           try {
