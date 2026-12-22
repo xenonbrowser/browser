@@ -21,6 +21,12 @@
       "patterns": ["let (\\w+) = app\\.buttons\\[\"Open in This Profile\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\(", "app\\.buttons\\[\"Open in This Profile\"\\](?:\\.firstMatch)?\\.tap\\("],
       "message": "test-audit ready: let the page prompt answer settle with waitForRest before tapping it. It can appear in accessibility while sliding into place."
     },
+    "ready-menu-after-sheet": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["app\\.buttons\\[\"Done\"\\](?:\\.firstMatch)?\\.tap\\(\\)\\s*\\n\\s*(?:openSettings|openPageMenu)\\("],
+      "message": "test-audit ready: wait for the dismissed sheet to leave (its Done disappears) before opening the page menu. The menu helper counts the lists on screen, and a closing sheet's list still counts."
+    },
     "ready-sheet-grabber": {
       "paths": ["UITests"],
       "multiline": true,
