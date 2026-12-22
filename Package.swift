@@ -9,9 +9,10 @@ let package = Package(
         .library(name: "XenonCore", targets: ["XenonCore"])
     ],
     dependencies: [
+        // FeedbackIntakeClient v0.9.0.
         .package(
             url: "https://github.com/MaudeCode/feedback-intake.git",
-            revision: "bf90409e3ea44818ac665fb37fbfd40cd6fc9744"
+            revision: "ce87c2fef8bad214bc9f68e528f6983329af74f1"
         ),
         // Certificate parsing for the Connection panel: 1.22.0, its ASN.1 reader 1.7.6 and Swift Crypto 5.2.0.
         .package(url: "https://github.com/apple/swift-certificates.git", revision: "64101f4859486cba9480e325a1faeac9343a1300"),

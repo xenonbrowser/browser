@@ -1497,7 +1497,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(app.switches["Always Follow"].firstMatch.value as? String, "0")
         captureHighlight("Follow Report")
         app.buttons["About Follow Report"].firstMatch.tap()
-        let help = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "No account")).firstMatch
+        let help = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "private, even from us")).firstMatch
         XCTAssertTrue(help.appears())
         captureHighlight("About following")
         XCTAssertEqual(follow.value as? String, "1")

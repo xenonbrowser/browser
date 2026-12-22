@@ -136,7 +136,9 @@ struct FeedbackConfiguration {
         guard let relay else { return }
         let allowed = await Self.permission()
         let application = UIApplication.shared
-        await relay.reconcile(in: .standard, authorized: allowed && reports?.canEnroll == true, token: token) {
+        if let reports, !reports.loaded { await reports.load() }
+        await relay.reconcile(in: .standard, authorized: allowed && reports?.canEnroll == true, token: token,
+                              buckets: reports?.buckets()) {
             application.registerForRemoteNotifications()
         } unregister: {
             if application.isRegisteredForRemoteNotifications { application.unregisterForRemoteNotifications() }
@@ -239,7 +241,15 @@ actor FeedbackPreview: DeviceAttestation {
         case "challenge": return try response(200, ["challenge": "preview"])
         case "register": return try response(200, [:])
         case "revoke": return try response(200, ["status": "revoked"])
-        case "updates": return try response(200, ["generation": 1, "envelopes": Array(updates.values.prefix(16))])
+        case "buckets": return try response(200, ["depth": 0])
+        case "p":
+            // One depth-0 bucket, padded to 64 entries like the real feed.
+            let dummies = (min(updates.count, 64)..<64).map { _ -> [String: Any] in
+                ["version": 1, "keyId": "preview",
+                 "enc": P256.KeyAgreement.PrivateKey().publicKey.x963Representation.base64EncodedString(),
+                 "ciphertext": SymmetricKey(size: .init(bitCount: 3072 * 8)).withUnsafeBytes { Data($0) }.base64EncodedString()]
+            }
+            return try response(200, ["bucket": "", "envelopes": Array(updates.values) + dummies])
         case "feedback":
             guard let data = request.httpBody, let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let id = fields["requestId"] as? String else { throw URLError(.badServerResponse) }

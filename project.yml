@@ -22,9 +22,10 @@ settings:
     APP_ICON_NAME: AppIcon
     XENON_FEEDBACK_ORIGIN: "https://cheerful-zebra-124.convex.site"
 packages:
+  # FeedbackIntakeClient v0.9.0.
   FeedbackIntakeClient:
     url: https://github.com/MaudeCode/feedback-intake.git
-    revision: bf90409e3ea44818ac665fb37fbfd40cd6fc9744
+    revision: ce87c2fef8bad214bc9f68e528f6983329af74f1
   # The same revisions Package.swift pins: certificate parsing for the Connection panel.
   SwiftCertificates:
     url: https://github.com/apple/swift-certificates.git

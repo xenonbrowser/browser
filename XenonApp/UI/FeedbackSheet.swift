@@ -271,7 +271,7 @@ struct FeedbackComposerView: View {
                     settingToggle("Follow Report", isOn: Binding(
                         get: { proposal != .never },
                         set: { proposal = $0 ? .once : .never }
-                    ), "Each report gets a separate receipt for up to 90 days. My Reports keeps your message, shared site and updates here. Forget Report clears this copy, but not what you sent. No account recovery if you lose this device. Alerts are optional.")
+                    ), "Get updates on this report for up to 90 days. Updates are private, even from us.")
                     if proposal != .never {
                         settingToggle("Always Follow", isOn: Binding(
                             get: { proposal == .always },

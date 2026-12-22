@@ -21,6 +21,7 @@ private final class StubTransport: @unchecked Sendable {
 
     var duringNegotiation: (@MainActor @Sendable () throws -> Void)?
     var duringFeed: (@MainActor @Sendable () async -> Void)?
+    var depth = 0
     private var failures: [URLError.Code]
 
     init(_ responses: [(Data, Int, [String: String])], failures: [URLError.Code] = []) {
@@ -34,11 +35,13 @@ private final class StubTransport: @unchecked Sendable {
         let next = try lock.withLock { () -> (Data, Int, [String: String]) in
             requests.append(request)
             if !failures.isEmpty { throw URLError(failures.removeFirst()) }
+            // Every feed read starts with the depth. Tests queue only bucket pages.
+            if request.url?.lastPathComponent == "buckets" { return (Data(#"{"depth":\#(depth)}"#.utf8), 200, [:]) }
             precondition(!responses.isEmpty, "Unexpected request: \(request.url?.path ?? "")")
             return responses.removeFirst()
         }
         if request.httpMethod == "OPTIONS" { try await duringNegotiation?() }
-        if request.url?.lastPathComponent == "updates" { await duringFeed?() }
+        if request.isBucketPage { await duringFeed?() }
         let response = HTTPURLResponse(
             url: request.url ?? URL(string: "https://intake.example.com")!,
             statusCode: next.1,
@@ -47,6 +50,31 @@ private final class StubTransport: @unchecked Sendable {
         )!
         return (next.0, response)
     }
+}
+
+private final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Date(timeIntervalSince1970: 1_800_000_000)
+    var now: Date { lock.withLock { current } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { current += seconds } }
+}
+
+private extension String {
+    func leftPadded(to length: Int) -> String { String(repeating: "0", count: max(0, length - count)) + self }
+}
+
+private extension URLRequest {
+    var isBucketPage: Bool { url?.deletingLastPathComponent().lastPathComponent == "buckets" }
+}
+
+/// A depth-0 bucket page: `envelopes` padded with dummies to 64, as intake serves it.
+private func bucketPage(_ envelopes: [[String: Any]] = [], bucket: String = "") throws -> (Data, Int, [String: String]) {
+    let dummies = (envelopes.count..<64).map { _ -> [String: Any] in
+        ["version": 1, "keyId": "test",
+         "enc": P256.KeyAgreement.PrivateKey().publicKey.x963Representation.base64EncodedString(),
+         "ciphertext": Data((0..<3072).map { _ in UInt8.random(in: 0...255) }).base64EncodedString()]
+    }
+    return (try JSONSerialization.data(withJSONObject: ["bucket": bucket, "envelopes": envelopes + dummies]), 200, [:])
 }
 
 final class FeedbackTests: XCTestCase {
@@ -1094,7 +1122,7 @@ extension FeedbackTests {
 
     @MainActor
     func testForgetDuringFeedErasesReaderAndRetriesOnlyRevocation() async throws {
-        let feed = (Data(#"{"generation":1,"envelopes":[]}"#.utf8), 200, [String: String]())
+        let feed = try bucketPage()
         let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())
         try await following([negotiate] + registration + [accepted, feed, (Data(), 503, [:]), revoked]) {
             transport, vault, launch in
@@ -1119,7 +1147,7 @@ extension FeedbackTests {
             XCTAssertTrue(try XCTUnwrap(relaunched.reports).items.isEmpty)
             XCTAssertTrue(vault.accounts.isEmpty)
             XCTAssertEqual(transport.requests.suffix(3).map { $0.url?.path },
-                           ["/v1/apps/xenon/updates", "/v1/apps/xenon/follow/revoke", "/v1/apps/xenon/follow/revoke"])
+                           ["/v1/apps/xenon/buckets/p", "/v1/apps/xenon/follow/revoke", "/v1/apps/xenon/follow/revoke"])
             let bodies = transport.requests.suffix(2).map(\.httpBody)
             XCTAssertEqual(bodies[0], bodies[1])
         }
@@ -1148,7 +1176,7 @@ extension FeedbackTests {
 extension FeedbackTests {
     @MainActor
     func testOfflineRefreshKeepsBothReportsAndUsesOneAnonymousFeed() async throws {
-        let feed = (Data(#"{"generation":2,"envelopes":[]}"#.utf8), 200, [String: String]())
+        let feed = try bucketPage()
         try await following([negotiate] + registration + [accepted, negotiate, accepted, (Data(), 503, [:]), feed]) {
             transport, _, launch in
             let store = await launch()
@@ -1171,9 +1199,11 @@ extension FeedbackTests {
             XCTAssertFalse(reports.unavailable)
             XCTAssertEqual(reports.items, saved)
             let reads = transport.requests.filter { $0.httpMethod == "GET" }
-            XCTAssertEqual(reads.count, 2)
+            let feed = ["https://example.invalid/v1/apps/xenon/buckets", "https://example.invalid/v1/apps/xenon/buckets/p"]
+            XCTAssertEqual(reads.map { $0.url?.absoluteString }, feed + feed)
             for request in reads {
-                XCTAssertEqual(request.url?.absoluteString, "https://example.invalid/v1/apps/xenon/updates")
+                // Nothing that varies by build or device, so headers can't narrow a bucket.
+                XCTAssertEqual(request.allHTTPHeaderFields, ["User-Agent": "Xenon", "Accept-Language": "en"])
                 XCTAssertNil(request.httpBody)
                 XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
                 XCTAssertFalse(request.httpShouldHandleCookies)
@@ -1473,19 +1503,95 @@ extension FeedbackTests {
         }
     }
 
+    @MainActor
+    func testRefreshReadsOnlyFollowedBucketsAndTheirSetFollowsForgetAndExpiry() async throws {
+        try await following([negotiate] + registration + [accepted, negotiate, accepted, negotiate, accepted]) {
+            transport, _, launch in
+            let store = await launch()
+            for message in ["One", "Two", "Three"] {
+                store.edit { $0.notes = message }
+                store.followChoice = .once
+                await store.send()
+            }
+            let reports = try XCTUnwrap(store.reports)
+            XCTAssertEqual(reports.buckets(), [], "A new follow joins at the next feed read")
+            // The leading bits of SHA-256 over each receipt's raw public key, as feedback-feed.md defines.
+            transport.depth = 6
+            let buckets = try follows(transport).map { request -> String in
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+                var key = try XCTUnwrap((body["follow"] as? [String: Any])?["publicKey"] as? String)
+                    .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+                key += String(repeating: "=", count: (4 - key.count % 4) % 4)
+                let digest = Array(SHA256.hash(data: try XCTUnwrap(Data(base64Encoded: key))))
+                return String((0..<6).map { digest[$0 / 8] & (0x80 >> ($0 % 8)) == 0 ? "0" : "1" })
+            }
+            let fetched = Set(buckets).sorted()
+            transport.append(try fetched.map { try bucketPage(bucket: $0) })
+            await reports.refresh()
+            XCTAssertFalse(reports.unavailable)
+            XCTAssertEqual(transport.requests.filter { $0.httpMethod == "GET" }.map { $0.url?.path },
+                           ["/v1/apps/xenon/buckets"] + fetched.map { "/v1/apps/xenon/buckets/p" + $0 })
+            XCTAssertEqual(reports.buckets(), Set(buckets))
+            let forgotten = try XCTUnwrap(reports.items.first)
+            transport.append([(Data(#"{"status":"revoked"}"#.utf8), 200, [:])])
+            _ = await reports.forget(forgotten)
+            XCTAssertEqual(reports.buckets(), Set(buckets.prefix(2)), "Forget drops the report's bucket")
+            let reopened = await launch()
+            XCTAssertEqual(reopened.reports?.buckets(), Set(buckets.prefix(2)))
+            XCTAssertEqual(reports.buckets(now: .now.addingTimeInterval(91 * 86_400)), [], "Expired receipts lapse")
+        }
+    }
+
+    func testRelayChangesBucketsOnlyAtAJitteredRefreshAndLetsThemLapse() async throws {
+        let receipts = TestReceipts()
+        let transport = StubTransport([204, 503, 204, 204, 204].map { (Data(), $0, [:]) })
+        let clock = TestClock()
+        let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")), app: "dev.example",
+                                                environment: "sandbox", entitlement: "development", receipts: receipts,
+                                                transport: transport.send, now: { clock.now }, jitter: { 3600 }))
+        let token = Data(repeating: 4, count: 32)
+        func sync(_ buckets: Set<String>?, after seconds: TimeInterval = 0) async {
+            clock.advance(seconds)
+            await relay.sync(token: token, buckets: buckets)
+        }
+        await sync(["0"])
+        XCTAssertTrue(transport.requests.isEmpty, "The first bucket waits for its jittered time")
+        await sync(["0"], after: 3600)
+        await sync(["0", "1"])
+        // A failed renewal keeps the change's original due time.
+        await sync(["0", "1"], after: 3600)
+        await sync(nil)
+        await sync([])
+        await sync([], after: 3600)
+        XCTAssertEqual(transport.requests.count, 5, "An empty set stops renewing instead of unsubscribing")
+        let sent = try transport.requests.map { request -> [String] in
+            XCTAssertEqual(request.allHTTPHeaderFields?["User-Agent"], "Xenon")
+            XCTAssertEqual(request.allHTTPHeaderFields?["Accept-Language"], "en")
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            return try XCTUnwrap(body["prefixes"] as? [String])
+        }
+        XCTAssertEqual(transport.requests.map { $0.url?.path }, ["/v1/register"] + Array(repeating: "/v1/refresh", count: 4))
+        XCTAssertEqual(sent, [["0"], ["0"], ["0", "1"], ["0", "1"], ["0", "1"]])
+        let wide = Set((0..<20).map { String($0, radix: 2).leftPadded(to: 5) })
+        let widened = FeedbackRelay.prefixes(wide)
+        XCTAssertLessThanOrEqual(widened.count, 16)
+        XCTAssertTrue(wide.allSatisfy { bucket in widened.contains { bucket.hasPrefix($0) } }, "Wider buckets still wake every follow")
+    }
+
     func testRelayRenewsChangedTokenRecoversExpiryAndRevokesWithoutReportData() async throws {
         let receipts = TestReceipts()
         let transport = StubTransport([204, 204, 403, 204, 503, 204].map { (Data(), $0, [:]) })
         let origin = try XCTUnwrap(URL(string: "https://relay.invalid"))
         let relay = try XCTUnwrap(FeedbackRelay(origin: origin, app: "dev.example", environment: "sandbox",
-                                                entitlement: "development", receipts: receipts, transport: transport.send))
+                                                entitlement: "development", receipts: receipts, transport: transport.send,
+                                                jitter: { 0 }))
         XCTAssertNil(FeedbackRelay(origin: origin, app: "dev.example", environment: "production", entitlement: "development"))
         XCTAssertNil(FeedbackRelay(origin: origin, app: "dev.example", environment: "sandbox", entitlement: nil))
-        await relay.sync(token: Data(repeating: 1, count: 32))
+        await relay.sync(token: Data(repeating: 1, count: 32), buckets: ["01"])
         await relay.sync(token: Data(repeating: 2, count: 32))
         await relay.sync(token: Data(repeating: 2, count: 32))
         await relay.sync(token: nil)
-        XCTAssertEqual(receipts.accounts.count, 1, "Keep the capability for offline unsubscribe")
+        XCTAssertEqual(receipts.accounts.count, 2, "Keep the capability for offline unsubscribe")
         await relay.sync(token: nil)
         XCTAssertTrue(receipts.accounts.isEmpty)
         let requests = transport.requests
@@ -1497,9 +1603,12 @@ extension FeedbackTests {
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), capability)
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertFalse(request.httpShouldHandleCookies)
-            var expected = ["app": "dev.example", "environment": "sandbox"]
-            if index < 4 { expected["token"] = String(repeating: index == 0 ? "01" : "02", count: 32) }
-            XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: XCTUnwrap(request.httpBody)), expected)
+            var expected: [String: AnyHashable] = ["app": "dev.example", "environment": "sandbox"]
+            if index < 4 {
+                expected["token"] = String(repeating: index == 0 ? "01" : "02", count: 32)
+                expected["prefixes"] = ["01"]
+            }
+            XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: AnyHashable], expected)
         }
     }
 }
@@ -1508,7 +1617,7 @@ extension FeedbackTests {
     @MainActor
     func testReportBackgroundWakeSharesRefreshAndCanExpireIndependently() async throws {
         guard #available(iOS 26, macOS 26, *) else { throw XCTSkip("Requires Task.immediate") }
-        let page = (Data(#"{"generation":2,"envelopes":[]}"#.utf8), 200, [String: String]())
+        let page = try bucketPage()
         try await following([negotiate] + registration + [accepted, page, page]) { transport, _, launch in
             let store = await launch()
             store.edit { $0.notes = "A sample" }
@@ -1518,7 +1627,7 @@ extension FeedbackTests {
             let locked = await reports.backgroundRefresh(protectedData: false, silent: false, pushAllowed: false)
             XCTAssertFalse(locked)
             _ = await reports.backgroundRefresh(protectedData: true, silent: true, pushAllowed: false)
-            XCTAssertEqual(transport.requests.filter { $0.httpMethod == "GET" }.count, 0)
+            XCTAssertEqual(transport.requests.filter(\.isBucketPage).count, 0)
             let foreground = Task.immediate { await reports.refresh() }
             let background = Task.immediate {
                 await reports.backgroundRefresh(protectedData: true, silent: false, pushAllowed: false)
@@ -1529,10 +1638,10 @@ extension FeedbackTests {
             background.cancel()
             _ = await (background.value, foreground.value, silent.value)
             XCTAssertFalse(reports.refreshing)
-            XCTAssertEqual(transport.requests.filter { $0.httpMethod == "GET" }.count, 1)
+            XCTAssertEqual(transport.requests.filter(\.isBucketPage).count, 1)
             let reopened = await launch()
             await reopened.reports?.refresh()
-            XCTAssertEqual(transport.requests.filter { $0.httpMethod == "GET" }.count, 2)
+            XCTAssertEqual(transport.requests.filter(\.isBucketPage).count, 2)
         }
     }
 
@@ -1544,10 +1653,10 @@ extension FeedbackTests {
         let transport = StubTransport([(Data(), 204, [:]), (Data(), 204, [:])])
         let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")),
                                                 app: "dev.example", environment: "production", entitlement: "production",
-                                                receipts: TestReceipts(), transport: transport.send))
+                                                receipts: TestReceipts(), transport: transport.send, jitter: { 0 }))
         var registered = false
         func reconcile(_ authorized: Bool, token: Data? = nil) async {
-            await relay.reconcile(in: defaults, authorized: authorized, token: token,
+            await relay.reconcile(in: defaults, authorized: authorized, token: token, buckets: ["1"],
                                   register: { registered = true }, unregister: { registered = false })
         }
         defaults.set(true, forKey: NoticeKind.systemDownload.key)
@@ -1595,7 +1704,7 @@ private struct TestPublisher {
             return ["version": 1, "keyId": "test", "enc": sender.encapsulatedKey.base64EncodedString(),
                     "ciphertext": try sender.seal(message).base64EncodedString()]
         }
-        return (try JSONSerialization.data(withJSONObject: ["generation": generation, "envelopes": envelopes]), 200, [:])
+        return try bucketPage(envelopes)
     }
 }
 
@@ -1720,7 +1829,7 @@ extension FeedbackTests {
         let publisher = TestPublisher()
         let alerts = TestAlerts()
         let deadline = TestDeadline()
-        let empty = (Data(#"{"generation":0,"envelopes":[]}"#.utf8), 200, [String: String]())
+        let empty = try bucketPage()
         try await following([negotiate] + registration + [accepted, empty, empty], publisher: publisher,
                             alerts: alerts, deadline: deadline) { transport, _, launch in
             let store = await launch()
@@ -1847,14 +1956,14 @@ extension FeedbackTests {
                                            ("https://relay.invalid", "dev.example", "production")] {
             let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: origin)), app: app, environment: environment,
                                                     entitlement: environment == "sandbox" ? "development" : "production",
-                                                    receipts: receipts, transport: transport.send))
-            await relay.sync(token: token)
+                                                    receipts: receipts, transport: transport.send, jitter: { 0 }))
+            await relay.sync(token: token, buckets: ["1"])
         }
         XCTAssertEqual(transport.requests.map { $0.url?.absoluteString }, [
             "https://relay.invalid/v1/register", "https://relay.invalid/v1/refresh", "https://relay.invalid/v1/refresh",
             "https://relay.invalid/v1/register", "https://other.invalid/v1/register", "https://relay.invalid/v1/register"
         ])
-        XCTAssertEqual(receipts.accounts.count, 4)
+        XCTAssertEqual(receipts.accounts.filter { !$0.hasSuffix(".prefixes") }.count, 4)
         XCTAssertEqual(Set(transport.requests.prefix(3).map { $0.value(forHTTPHeaderField: "Authorization") }).count, 1)
     }
 }
