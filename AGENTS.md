@@ -110,7 +110,8 @@ Use the changed methods and smoke tests in the preview. Unmapped native inputs g
 Add focused tests for uncovered risks, especially privacy and session restoration. Never substitute
 a smoke pass for direct proof of the fix. [Hosted regression](README.md#hosted-regression) runs on
 five parallel GitHub-hosted Macs for main and manual CI. Releases reuse a complete pass on the selected
-commit or run the suite on three GetMac runners.
+commit or run the suite on three GetMac runners. A rebuild may skip it with `skip-regression` only when the
+owner asks for that build.
 Record the selection and results in the PR.
 Inspect existing results with `pnpm test:health <bundle.xcresult>`.
 Rerun only failures with `pnpm test:failed <bundle.xcresult>` and report the original result separately.
