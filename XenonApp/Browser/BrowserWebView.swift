@@ -34,8 +34,9 @@ struct BrowserWebView: UIViewRepresentable {
         host.tabShortID = tab.shortID
         host.clipsToBounds = true
         host.addSubview(webView)
+        host.addSubview(host.cover)
+        host.cover.isUserInteractionEnabled = host.usesObscuredInsets
         if #available(iOS 26, *) {
-            host.addSubview(host.cover)
             for event in [UIResponder.keyboardWillHideNotification, UIResponder.keyboardWillShowNotification,
                           UIResponder.keyboardWillChangeFrameNotification] {
                 NotificationCenter.default.addObserver(host, selector: #selector(PageHost.keyboardChanged),
@@ -95,7 +96,7 @@ struct BrowserWebView: UIViewRepresentable {
         // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
         // with no bar fills the window and scrolls up through its top inset, behind the status icons.
         if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
-        if context.coordinator.slidingTo == nil { host.setBackdrop(tab.bandColour) }
+        if context.coordinator.slidingTo == nil { host.setBackdrop(tab.bandColour, floor: tab.floorColour) }
         // WebKit places a page's pinned bars where the page will come to rest, at once, even inside a UIView
         // animation: a tab bar would drop below the window and ride back up. Wherever WebKit lays the page
         // out against these edges, they move frame by frame instead, and the page with them.
@@ -139,6 +140,8 @@ struct BrowserWebView: UIViewRepresentable {
             if #available(iOS 26, *) { return true }
             return false
         }
+        /// Over the band where the web view runs under it, and otherwise over what a page that pins its bottom
+        /// leaves the controls.
         let cover = UIView()
         var band: CGFloat = 0 { didSet { if band != oldValue { setNeedsLayout() } } }
         var bottom = BrowserLayout.PageBottom.none { didSet { if bottom != oldValue { setNeedsLayout() } } }
@@ -190,9 +193,10 @@ struct BrowserWebView: UIViewRepresentable {
             layoutPageIfReady()
         }
 
-        func setBackdrop(_ color: UIColor) {
+        func setBackdrop(_ color: UIColor, floor: UIColor?) {
             if backgroundColor != color { backgroundColor = color }
-            if cover.backgroundColor != color { cover.backgroundColor = color }
+            let covering = usesObscuredInsets ? color : floor
+            if cover.backgroundColor != covering { cover.backgroundColor = covering }
         }
 
         override func didMoveToWindow() {
@@ -267,6 +271,7 @@ struct BrowserWebView: UIViewRepresentable {
             if bounds.height - band <= clear.band { clear.band = 0 }
             let frame = CGRect(x: bounds.minX, y: bounds.minY + band,
                                width: bounds.width, height: bounds.height - band - clear.band)
+            cover.frame = CGRect(x: 0, y: frame.maxY, width: bounds.width, height: clear.band)
             for page in subviews where page !== cover && page.frame != frame {
                 DiagnosticLog.record("tab[\(tabShortID)] PageHost.layoutSubviews frame=\(NSCoder.string(for: frame)) win=\(window != nil)")
                 page.frame = frame
@@ -383,7 +388,7 @@ struct BrowserWebView: UIViewRepresentable {
                                                         contentWorld: .defaultClient)
                 guard let self, self.slide?.link === link else { return }
                 self.stopBandAnimation()
-                host?.setBackdrop(self.tab.bandColour)
+                host?.setBackdrop(self.tab.bandColour, floor: self.tab.floorColour)
             }
         }
 

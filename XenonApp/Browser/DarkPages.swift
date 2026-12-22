@@ -63,48 +63,83 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           addEventListener('pageshow', event => { if (event.persisted) register(); });
           addEventListener('pagehide', () => bridge.postMessage({id, active: false}));
         } else {
-          let previous, candidate, changes, reported;
-          // Only a vertical gradient with ordinary stops has a single unambiguous top colour.
-          const topColor = (element, style, edgeY) => {
+          let previous, candidate, changes, reported, bottom = null;
+          // The colour a linear gradient of ordinary stops has at a point of its tile, as three channels.
+          const gradientColor = (image, width, height, x, y) => {
+            const gradient = /^linear-gradient\((?:(to top|to right|to bottom|to left|-?[0-9.]+deg), )?(.+)\)$/.exec(image);
+            if (!gradient) return null;
+            const stops = gradient[2].split(/, (?=rgb\()/).map(stop => /^rgb\(([^)]+)\)(?: ([0-9.]+)%)?$/.exec(stop));
+            if (stops.length < 2 || stops.some(stop => !stop)) return null;
+            const colors = stops.map(stop => stop[1].match(/[0-9.]+/g).map(Number));
+            const places = stops.map(stop => stop[2] === undefined ? null : stop[2] / 100);
+            places[0] ??= 0;
+            places[places.length - 1] ??= 1;
+            for (let i = 1; i < places.length; i++) {
+              if (places[i] === null) {
+                const next = places.findIndex((place, index) => index > i && place !== null);
+                places[i] = places[i - 1] + (places[next] - places[i - 1]) / (next - i + 1);
+              }
+              places[i] = Math.max(places[i], places[i - 1]);
+            }
+            const named = {'to top': 0, 'to right': 90, 'to bottom': 180, 'to left': 270};
+            const angle = (gradient[1] ? named[gradient[1]] ?? parseFloat(gradient[1]) : 180) * Math.PI / 180;
+            const [across, down] = [Math.sin(angle), -Math.cos(angle)];
+            const place = 0.5 + ((x - width / 2) * across + (y - height / 2) * down) /
+              (Math.abs(width * across) + Math.abs(height * down));
+            const next = places.findIndex(stop => stop >= place - 1e-6);
+            if (next < 1) return colors.at(next);
+            const part = (place - places[next - 1]) / (places[next] - places[next - 1]);
+            return colors[next].map((channel, index) =>
+              Math.round(colors[next - 1][index] + (channel - colors[next - 1][index]) * part));
+          };
+          // The colour an element has along the page's top or bottom edge at `line`, or null when that is unclear.
+          // A gradient at the bottom gives its colours from left to right.
+          const edgeColor = (element, style, line, atBottom) => {
             if (style.backgroundImage === 'none') return style.backgroundColor;
             const bounds = element.getBoundingClientRect();
-            let top = bounds.top - edgeY;
+            let inset = atBottom ? line - bounds.bottom : bounds.top - line;
             // WebKit can move a pinned header past the hit-test line during
             // a viewport change. Its gradient is anchored to the header.
-            if (top < -1) {
+            if (inset < -1 && !atBottom) {
               for (let node = element; node && node !== document.body; node = node.parentElement) {
                 const box = getComputedStyle(node);
                 if (box.top === '0px' && (box.position === 'sticky' || box.position === 'fixed')) {
-                  top = bounds.top - node.getBoundingClientRect().top;
+                  inset = bounds.top - node.getBoundingClientRect().top;
                   break;
                 }
               }
             }
-            if (top < -1 || style.backgroundAttachment !== 'scroll') return null;
-            const gradient = /^linear-gradient\((?:(to top|to bottom|0deg|180deg), )?(.+)\)$/.exec(style.backgroundImage);
-            if (!gradient) return null;
+            if (inset < -1 || style.backgroundAttachment !== 'scroll') return null;
             const dimension = (value, span) => {
               if (value.endsWith('px')) return parseFloat(value);
               if (value.endsWith('%')) return parseFloat(value) * span / 100;
               return NaN;
             };
             const size = style.backgroundSize.split(' ');
-            if (size[0] === 'cover' || size[0] === 'contain') return null;
+            const width = size[0] === 'auto' ? bounds.width : dimension(size[0], bounds.width);
             const height = !size[1] || size[1] === 'auto' ? bounds.height : dimension(size[1], bounds.height);
-            const y = top + dimension(style.backgroundPositionY, bounds.height - height);
-            if (!Number.isFinite(y)) return null;
-            if (style.backgroundRepeat === 'no-repeat') {
-              const width = size[0] === 'auto' ? bounds.width : dimension(size[0], bounds.width);
-              const x = bounds.left + dimension(style.backgroundPositionX, bounds.width - width);
-              if (!Number.isFinite(x)) return null;
-              if (y > 1 || y + height <= 1 || x > innerWidth / 2 || x + width <= innerWidth / 2) return style.backgroundColor;
-            }
-            if (Math.abs(y) > 1 || height <= 1) return null;
-            const stops = gradient[2].split(/, (?=rgb\()/);
-            const colors = stops.map(stop => /^(rgb\([^)]+\))(?: ([0-9.]+)%)?$/.exec(stop));
-            if (colors.length < 2 || colors.some(stop => !stop || Number(stop[2]) > 100)) return null;
-            const up = gradient[1] === '0deg' || gradient[1] === 'to top';
-            return (up ? colors.at(-1) : colors[0])[1];
+            const left = dimension(style.backgroundPositionX, bounds.width - width);
+            const top = dimension(style.backgroundPositionY, bounds.height - height);
+            const repeat = style.backgroundRepeat;
+            if (![width, height, left, top].every(Number.isFinite) || width <= 1 || height <= 1 ||
+                !['no-repeat', 'repeat', 'repeat-x', 'repeat-y'].includes(repeat)) return null;
+            const [tilesX, tilesY] = [repeat === 'repeat' || repeat === 'repeat-x', repeat === 'repeat' || repeat === 'repeat-y'];
+            // Find the tile a pixel inside the edge, then read its colour at the edge itself.
+            const wrap = (value, span) => (value % span + span) % span;
+            let y = (atBottom ? bounds.height - 1 : 1) - top;
+            if (tilesY) y = wrap(y, height);
+            const middle = innerWidth / 2 - bounds.left - left;
+            if (y < 0 || y >= height || (!tilesX && (middle < 0 || middle >= width))) return style.backgroundColor;
+            y += atBottom ? 1 : -1;
+            const at = x => gradientColor(style.backgroundImage, width, height,
+              tilesX ? wrap(x, width) : Math.min(width, Math.max(0, x)), y);
+            const color = at(middle);
+            if (!color) return null;
+            const across = [0, 0.25, 0.5, 0.75, 1].map(part => at(1 + part * (innerWidth - 2) - bounds.left - left));
+            if (atBottom) return across.map(color => `rgb(${color.join(', ')})`).join(' ');
+            // The band is one flat colour, so a gradient that changes across the top has none to give it.
+            return across.some(other => other.some((channel, index) => Math.abs(channel - color[index]) > 8))
+              ? null : `rgb(${color.join(', ')})`;
           };
           globalThis.__xenonReportBackground = (frame = false) => {
             if (!changes && document.body) {
@@ -113,42 +148,58 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
                 changes.observe(element, {attributes: true, attributeFilter: ['style', 'class', 'bgcolor']});
               }
               if (document.head) changes.observe(document.head, {childList: true, subtree: true});
+              // A web app replaces whole screens inside the body. Sample at most once a frame.
+              new MutationObserver(refreshEdge).observe(document.body, {childList: true, subtree: true});
             }
             // During a pull-down WebKit reports a negative scroll position. Follow the
             // document edge instead of sampling the empty space above the page.
             const edgeY = Math.max(0, -scrollY);
             const hits = document.elementsFromPoint(innerWidth / 2, edgeY + 1);
-            const edge = hits.filter(element =>
+            const wide = hits => hits.filter(element =>
               element !== document.body && element !== document.documentElement &&
               element.getBoundingClientRect().width >= innerWidth * 0.85);
             // An image can hide both its own backing colour and the paint of its ancestors.
             // If the edge is ambiguous, use the page, then release the override to WebKit.
-            const visibleColor = elements => {
+            const visibleColor = (elements, line = edgeY, atBottom = false) => {
               for (const element of elements) {
                 if (!element) continue;
-                const color = topColor(element, getComputedStyle(element), edgeY);
+                const color = edgeColor(element, getComputedStyle(element), line, atBottom);
                 if (color === null || color.startsWith('rgb(')) return color;
               }
               return null;
             };
             // A site's visible header takes precedence in both modes. Without
             // one, leave light pages to WebKit and the site's theme colour.
-            const color = visibleColor(edge) ?? (__xenonSetDark.requested
-              ? visibleColor([document.body, document.documentElement]) : null);
+            const page = [document.body, document.documentElement];
+            const color = visibleColor(wide(hits)) ?? (__xenonSetDark.requested ? visibleColor(page) : null);
+            // The page ends above the controls, and what shows below it continues its bottom edge.
+            // ponytail: a long page is sampled from 200 px before its end, more than the controls take, so
+            // its footer is known before anything shows below it.
+            const end = document.documentElement.scrollHeight - scrollY;
+            if (end < innerHeight + 200) {
+              const line = Math.min(innerHeight, end);
+              const scheme = getComputedStyle(document.documentElement).colorScheme;
+              const dark = scheme.includes('dark') &&
+                (!scheme.includes('light') || matchMedia('(prefers-color-scheme: dark)').matches);
+              // Without a background of its own, a page that is not dark is WebKit's white.
+              bottom = visibleColor(wide(document.elementsFromPoint(innerWidth / 2, line - 1)), line, true) ??
+                visibleColor(page, line, true) ?? (dark ? null : 'rgb(255, 255, 255)');
+            }
+            const edges = `${color}|${bottom}`;
             // Sticky layout can briefly expose the body underneath the header.
             // Confirm a new colour on the next paint before changing the band.
-            if (previous !== undefined && color !== previous && scrollY > 0 &&
-                (frame !== true || candidate !== color)) {
+            if (previous !== undefined && edges !== previous && scrollY > 0 &&
+                (frame !== true || candidate !== edges)) {
               // Native scroll callbacks and mutations can run before the same
               // paint. Only a frame callback can supply a confirming sample.
-              if (frame === true) candidate = color;
+              if (frame === true) candidate = edges;
               refreshEdge();
               return hits;
             }
             candidate = undefined;
-            if (color !== previous) {
-              previous = color;
-              reported = bridge.postMessage(color ? color.match(/[0-9.]+/g).slice(0, 3).map(Number) : []);
+            if (edges !== previous) {
+              previous = edges;
+              reported = bridge.postMessage([color, bottom].map(edge => edge ? edge.match(/[0-9.]+/g).map(Number) : []));
             }
             return hits;
           };
@@ -220,12 +271,14 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           for (const event of ['resize', 'focusin', 'focusout', 'transitionend']) {
             addEventListener(event, refreshEdge, true);
           }
-          addEventListener('pagehide', () => { candidate = previous = undefined; });
+          addEventListener('pagehide', () => { candidate = previous = undefined; bottom = null; });
         }
         """#
     }
 
-    var onBackground: (([Double]?) -> Void)?
+    /// The page's top colour, and its bottom colours from left to right, as red, green and blue up to 255.
+    /// Each is empty where the page has none to give.
+    var onEdges: ((_ top: [Double], _ bottom: [Double]) -> Void)?
     /// The main document's dark theme is in place, or with `true`, a reloaded page is rebuilt and its pictures in view are drawn.
     var onThemed: ((_ pictured: Bool) -> Void)?
     /// The height, in CSS pixels, of the page a reload keeps on screen; `nil` when nothing is held.
@@ -327,8 +380,9 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
-        if message.frameInfo.isMainFrame, let rgb = message.body as? [Double], rgb.isEmpty || rgb.count == 3 {
-            onBackground?(rgb.isEmpty ? nil : rgb)
+        if message.frameInfo.isMainFrame, let edges = message.body as? [[Double]], edges.count == 2,
+           edges[0].isEmpty || edges[0].count == 3, edges[1].count.isMultiple(of: 3), edges[1].count <= 15 {
+            onEdges?(edges[0], edges[1])
             return replyHandler(nil, nil)
         }
         if !message.frameInfo.isMainFrame, let frame = message.body as? [String: Any],
