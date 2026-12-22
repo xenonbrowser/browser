@@ -99,6 +99,8 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
                 return !["youtube.com", "youtu.be", "spotify.com"].contains { LinkRules.covers($0, url) }
             case "s", "t":
                 return !["x.com", "twitter.com"].contains { LinkRules.covers($0, url) }
+            case "share_id":
+                return !LinkRules.covers("reddit.com", url)
             default: return true
             }
         }
