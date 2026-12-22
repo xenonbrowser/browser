@@ -1544,7 +1544,7 @@ extension FeedbackTests {
 
     func testRelayChangesBucketsOnlyAtAJitteredRefreshAndLetsThemLapse() async throws {
         let receipts = TestReceipts()
-        let transport = StubTransport(Array(repeating: (Data(), 204, [:]), count: 5))
+        let transport = StubTransport([204, 503, 204, 204, 204].map { (Data(), $0, [:]) })
         let clock = TestClock()
         let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")), app: "dev.example",
                                                 environment: "sandbox", entitlement: "development", receipts: receipts,
@@ -1558,6 +1558,7 @@ extension FeedbackTests {
         XCTAssertTrue(transport.requests.isEmpty, "The first bucket waits for its jittered time")
         await sync(["0"], after: 3600)
         await sync(["0", "1"])
+        // A failed renewal keeps the change's original due time.
         await sync(["0", "1"], after: 3600)
         await sync(nil)
         await sync([])

@@ -108,11 +108,12 @@ public actor FeedbackRelay {
         if token.isEmpty, existing == nil { return try receipts.remove(leaseAccount) }
         var lease = try receipts.read(leaseAccount).flatMap { try? JSONDecoder().decode(Lease.self, from: $0) }
             ?? Lease(prefixes: existing == nil ? [] : nil)
-        let saved = lease
+        var saved = lease
         func save() throws {
             guard lease != saved else { return }
             try receipts.remove(leaseAccount)
             try receipts.insertIfAbsent(JSONEncoder().encode(lease), for: leaseAccount)
+            saved = lease
         }
         // Add and remove buckets at a random later refresh, never right after a follow,
         // Forget or expiry, so the timing can't tie a bucket to a report.
@@ -128,6 +129,8 @@ public actor FeedbackRelay {
             if lease.next == [] { lease = Lease(prefixes: []) }
             return try save()
         }
+        // Keep a pending change's due time even if this renewal fails.
+        try save()
         if existing == nil {
             let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
             try receipts.insertIfAbsent(secret, for: account)
