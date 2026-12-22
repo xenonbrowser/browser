@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "DiamondSky.jpg", "idiom": "universal" },
+    { "filename": "DiamondSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "DiamondSky-dark.jpg",
+      "filename": "DiamondSky-dark.heic",
       "idiom": "universal"
     }
   ],

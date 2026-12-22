@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "SupportSky.png", "idiom": "universal" },
+    { "filename": "SupportSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "SupportSky-dark.png",
+      "filename": "SupportSky-dark.heic",
       "idiom": "universal"
     }
   ],

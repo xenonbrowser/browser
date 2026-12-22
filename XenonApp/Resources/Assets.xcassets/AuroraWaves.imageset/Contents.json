@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "AuroraWaves.png", "idiom": "universal" },
+    { "filename": "AuroraWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "AuroraWaves-dark.png",
+      "filename": "AuroraWaves-dark.heic",
       "idiom": "universal"
     }
   ],

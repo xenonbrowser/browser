@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "T3 CodeSky.jpg", "idiom": "universal" },
+    { "filename": "T3 CodeSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "T3 CodeSky-dark.jpg",
+      "filename": "T3 CodeSky-dark.heic",
       "idiom": "universal"
     }
   ],

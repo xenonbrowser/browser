@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "RippleSky.jpg", "idiom": "universal" },
+    { "filename": "RippleSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "RippleSky-dark.jpg",
+      "filename": "RippleSky-dark.heic",
       "idiom": "universal"
     }
   ],

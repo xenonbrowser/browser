@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "OpalWaves.jpg", "idiom": "universal" },
+    { "filename": "OpalWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "OpalWaves-dark.jpg",
+      "filename": "OpalWaves-dark.heic",
       "idiom": "universal"
     }
   ],

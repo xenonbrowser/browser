@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "RewindSky.jpg", "idiom": "universal" },
+    { "filename": "RewindSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "RewindSky-dark.jpg",
+      "filename": "RewindSky-dark.heic",
       "idiom": "universal"
     }
   ],

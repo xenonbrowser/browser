@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "OpalSky.jpg", "idiom": "universal" },
+    { "filename": "OpalSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "OpalSky-dark.jpg",
+      "filename": "OpalSky-dark.heic",
       "idiom": "universal"
     }
   ],

@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "RippleWaves.jpg", "idiom": "universal" },
+    { "filename": "RippleWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "RippleWaves-dark.jpg",
+      "filename": "RippleWaves-dark.heic",
       "idiom": "universal"
     }
   ],

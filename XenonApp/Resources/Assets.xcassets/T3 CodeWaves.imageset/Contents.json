@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "T3 CodeWaves.jpg", "idiom": "universal" },
+    { "filename": "T3 CodeWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "T3 CodeWaves-dark.jpg",
+      "filename": "T3 CodeWaves-dark.heic",
       "idiom": "universal"
     }
   ],

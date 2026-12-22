@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "ChristmasTown.jpg", "idiom": "universal" },
+    { "filename": "ChristmasTown.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "ChristmasTown-dark.jpg",
+      "filename": "ChristmasTown-dark.heic",
       "idiom": "universal"
     }
   ],

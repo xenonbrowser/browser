@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "AlloySky.jpg", "idiom": "universal" },
+    { "filename": "AlloySky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "AlloySky-dark.jpg",
+      "filename": "AlloySky-dark.heic",
       "idiom": "universal"
     }
   ],

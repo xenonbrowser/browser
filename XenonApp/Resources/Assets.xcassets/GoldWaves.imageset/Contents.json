@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "GoldWaves.jpg", "idiom": "universal" },
+    { "filename": "GoldWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "GoldWaves-dark.jpg",
+      "filename": "GoldWaves-dark.heic",
       "idiom": "universal"
     }
   ],

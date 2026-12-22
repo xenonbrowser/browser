@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "OrbitSky.jpg", "idiom": "universal" },
+    { "filename": "OrbitSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "OrbitSky-dark.jpg",
+      "filename": "OrbitSky-dark.heic",
       "idiom": "universal"
     }
   ],
