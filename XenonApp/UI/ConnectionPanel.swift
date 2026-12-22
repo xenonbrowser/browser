@@ -33,7 +33,7 @@ extension BrowserTab {
     }
 }
 
-/// Whether the page's connection is secure, its certificates, its site data and a way to its Website Settings.
+/// Whether the page's connection is secure, its certificates, its site data and the ways to its zoom and Website Settings.
 /// The lock in the address field and the page menu's Connection item both open it.
 struct ConnectionPanel: View {
     @EnvironmentObject private var browser: BrowserStore
@@ -41,6 +41,8 @@ struct ConnectionPanel: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.showSheet) private var showSheet
     @ObservedObject var tab: BrowserTab
+    /// Opens the site's zoom over the page.
+    let showPageZoom: () -> Void
     @State private var certificates: ServerCertificates?
     @State private var checkedCertificates = false
     @State private var siteData: [WKWebsiteDataRecord]?
@@ -77,6 +79,14 @@ struct ConnectionPanel: View {
                         }
                         .accessibilityLabel("Blocked Pop-ups")
                         .accessibilityValue(tab.blockedPopUps.count.formatted())
+                    }
+                }
+                Section {
+                    Button(action: browser.haptics.toolbarAction(.pageZoom) {
+                        afterDismissal = showPageZoom
+                        dismiss()
+                    }) {
+                        Label(PageMenuItem.zoom.title, systemImage: PageMenuItem.zoom.symbol)
                     }
                 }
                 if connection.hasCertificate { certificateSection }

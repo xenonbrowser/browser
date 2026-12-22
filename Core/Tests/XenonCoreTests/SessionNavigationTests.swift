@@ -597,6 +597,31 @@ extension BrowserSessionTests {
         XCTAssertFalse(browser.shieldsAreEnabled(for: second.url))
     }
 
+    func testSiteZoomReplacesOnlyTheZoomOfTheTabItIsSetFrom() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        defer { browser.noteLeaving() }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let sameSite = browser.newTab(select: false), following = browser.newTab(select: false)
+        let elsewhere = browser.newTab(select: false)
+        tab.url = URL(string: "https://www.first.test/a")
+        sameSite.url = URL(string: "https://first.test/b")
+        following.url = URL(string: "https://first.test/c")
+        elsewhere.url = URL(string: "https://second.test/")
+        (tab.zoom, sameSite.zoom) = (1.5, 2)
+        browser.setZoom(1.25, for: tab)
+        XCTAssertEqual([tab, sameSite, following, elsewhere].map(\.effectiveZoom), [1.25, 2, 1.25, 1],
+                       "The page menu's zoom on another tab stays that tab's own")
+        // Default is a choice too, even where the site never had a zoom of its own.
+        elsewhere.zoom = 3
+        browser.setZoom(nil, for: elsewhere)
+        XCTAssertEqual(elsewhere.effectiveZoom, 1)
+        tab.zoom = 1.5
+        browser.resetSite(for: tab)
+        XCTAssertEqual([tab, sameSite, following].map(\.effectiveZoom), [1, 2, 1])
+    }
+
     func testSystemActionsPreserveThePageAndResolveOnlyCurrentFavorites() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

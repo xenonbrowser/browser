@@ -135,6 +135,43 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["130%"].isSelected, "The menu must mark the 130% active on the page")
     }
 
+    func testToolbarZoomStaysOpenOverThePageAndSavesForTheSite() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
+                   "-xenon.pill.buttons": "tabs,newPrivateTab,siteSettings,pageZoom"])
+        let page = try openReadingFixture()
+        app.buttons["Page Zoom"].firstMatch.tap()
+        let plus = app.buttons["Increase page zoom"]
+        XCTAssertTrue(plus.appears(), "The toolbar's Page Zoom should open over the page")
+        plus.waitForRest()
+        plus.tap()
+        plus.tap()
+        // The page answers behind the open popover.
+        assertVHMatchesWindow(in: page, zoom: 125)
+        XCTAssertTrue(plus.isHittable, "Repeated steps must keep the popover open")
+        app.buttons["Page Zoom"].firstMatch.tap()
+        XCTAssertTrue(plus.disappears(), "Tapping the button again should close the popover")
+        app.buttons["Website Settings"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Website Settings"].appears())
+        XCTAssertTrue(app.staticTexts["125%"].appears(), "Website Settings must show the zoom chosen over the page")
+    }
+
+    func testConnectionZoomReplacesTheTabsOwnZoom() throws {
+        configure(["-xenon.pill.buttons": "tabs,newPrivateTab"])
+        let page = try openReadingFixture()
+        openPageMenu()
+        chooseMenuItem("Page Zoom", "75%")
+        assertVHMatchesWindow(in: page, zoom: 75)
+        app.buttons["Connection is not secure"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Connection"].appears())
+        chooseMenuItem("Page Zoom")
+        let plus = app.buttons["Increase page zoom"]
+        XCTAssertTrue(plus.appears(), "Connection should hand over to the zoom above the page")
+        XCTAssertFalse(app.navigationBars.firstMatch.exists, "No sheet may stand over the page")
+        plus.waitForRest()
+        plus.tap()
+        assertVHMatchesWindow(in: page, zoom: 115)
+    }
+
     func testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck() throws {
         // Even with Move Buttons Clear of Camera on, a page with no pinned bar of its own fills the
         // window and keeps its frame and `100vh` unchanged when the toolbars tuck.

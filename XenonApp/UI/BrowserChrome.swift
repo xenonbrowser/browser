@@ -209,6 +209,7 @@ extension ToolbarButton {
         case .favorites: "Favorites"
         case .downloads: "Downloads"
         case .siteSettings: "Website Settings"
+        case .pageZoom: PageMenuItem.zoom.title
         case .feedback: "Send Feedback"
         case .moveAside: PageMenuItem.moveAside.title
         }
@@ -253,6 +254,7 @@ extension ToolbarButton {
         case .favorites: "star"
         case .downloads: "arrow.down.circle"
         case .siteSettings: "globe"
+        case .pageZoom: PageMenuItem.zoom.symbol
         case .feedback: "exclamationmark.bubble"
         case .moveAside: PageMenuItem.moveAside.symbol
         }
@@ -261,7 +263,7 @@ extension ToolbarButton {
     /// Buttons that act on a loaded page and wait for one.
     var needsPage: Bool {
         [.share, .reload, .reader, .find, .addBookmark, .addReadingList, .copyLink, .translate, .darkPage,
-         .desktopSite, .contentBlockers, .siteSettings].contains(self)
+         .desktopSite, .contentBlockers, .siteSettings, .pageZoom].contains(self)
     }
 }
 
@@ -424,8 +426,15 @@ struct BrowserChrome: View {
     let openSettings: (SettingsPage?) -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var customizing = false
-    private enum ReaderAnchor { case address, toolbar }
-    @State private var readerOptions: ReaderAnchor?
+    /// A compact popover over the page, and the control it points at.
+    private struct Popout: Identifiable, Hashable {
+        enum Content { case reader, pageZoom }
+        enum Anchor { case address, toolbar }
+        let content: Content
+        let anchor: Anchor
+        var id: Self { self }
+    }
+    @State private var popout: Popout?
 
     private var recall = HiddenToolbarPreferences()
     @AppStorage(ToolbarOptions.rightKey) private var storedRight = true
@@ -721,31 +730,58 @@ struct BrowserChrome: View {
                                        bottom: 0, right: rtl ? insets.leading : insets.trailing)
     }
 
-    private func presentsReaderOptions(_ source: ReaderAnchor) -> Binding<Bool> {
-        Binding { readerOptions == source } set: { showing in
-            if !showing && readerOptions == source { readerOptions = nil }
+    /// The popout while it `belongs` to the control asking, which alone can take it down.
+    private func presents(_ belongs: @escaping (Popout) -> Bool) -> Binding<Popout?> {
+        Binding { popout.flatMap { belongs($0) ? $0 : nil } } set: { next in
+            if next == nil, popout.map(belongs) == true { popout = nil }
         }
     }
 
-    private var readerSettings: some View {
-        ReaderAppearance(family: tab.readerFamily) {
-            readerOptions = nil
-            tab.toggleReader(haptics: browser.haptics)
+    private func popoutContent(_ popout: Popout) -> some View {
+        Group {
+            switch popout.content {
+            case .reader:
+                ReaderAppearance(family: tab.readerFamily) {
+                    self.popout = nil
+                    tab.toggleReader(haptics: browser.haptics)
+                }
+            case .pageZoom:
+                BrowserPopover { SiteZoomPicker(tab: tab).padding(16) }
+            }
         }
         .browserPalette(theme)
     }
 
+    /// Opens a popout beside the button on the toolbar. A menu closes with its button, so from there it points at
+    /// the address.
+    @ViewBuilder private func popoutButton(_ content: Popout.Content, title: String, symbol: String,
+                                           onToolbar: Bool) -> some View {
+        let own = Popout(content: content, anchor: onToolbar ? .toolbar : .address)
+        let button = Button(title, systemImage: symbol, action: browser.haptics.action { popout = own })
+        if onToolbar {
+            button
+                .help(title)
+                .popover(item: presents { $0 == own }, content: popoutContent)
+                .onDisappear { if popout == own { popout = nil } }
+        } else {
+            button
+        }
+    }
+
     private var addressPill: some View {
         AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill,
-                     handoffInset: $handoffInset, safeBottom: safeBottom, profileSettings: { openSettings(.profiles) }) {
+                     handoffInset: $handoffInset, safeBottom: safeBottom, profileSettings: { openSettings(.profiles) },
+                     showPageZoom: { popout = Popout(content: .pageZoom, anchor: .address) }) {
             pageMenu(iconStyle: .tint).background {
                 if onStartPage { Circle().fill(theme.tint.opacity(0.12)).padding(2) }
             }
         }
         .id(tab.id)
-        .popover(isPresented: presentsReaderOptions(.address)) { readerSettings }
-        .onChange(of: tab.isReader) { if !tab.isReader { readerOptions = nil } }
-        .onChange(of: tab.id) { readerOptions = nil; handoffInset = nil }
+        .popover(item: presents { $0.anchor == .address }, content: popoutContent)
+        .onChange(of: tab.isReader) { if !tab.isReader, popout?.content == .reader { popout = nil } }
+        // The zoom belongs to one site. Its own pages can rewrite their address as they are resized.
+        .onChange(of: BrowserStore.siteHost(tab.url?.host)) { if popout?.content == .pageZoom { popout = nil } }
+        .onChange(of: tab.id) { popout = nil; handoffInset = nil }
         // Pulling the address toward the middle of the screen spreads the tabs out.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
             let pull = addressAtTop ? drag.translation.height : -drag.translation.height
@@ -869,14 +905,7 @@ struct BrowserChrome: View {
                     .help(action.title)
             }
         case .readerAppearance:
-            if onToolbar {
-                Button(action.title, systemImage: action.symbol, action: browser.haptics.action { readerOptions = .toolbar })
-                    .help(action.title)
-                    .popover(isPresented: presentsReaderOptions(.toolbar)) { readerSettings }
-                    .onDisappear { if readerOptions == .toolbar { readerOptions = nil } }
-            } else {
-                Button(action.title, systemImage: action.symbol, action: browser.haptics.action { readerOptions = .address })
-            }
+            popoutButton(.reader, title: action.title, symbol: action.symbol, onToolbar: onToolbar)
         case .pauseResume:
             if speech.paused {
                 Button("Resume Listening", systemImage: "play") { speech.resume(haptics: browser.haptics) }
@@ -900,6 +929,8 @@ struct BrowserChrome: View {
                     ProfileMenu(menuSettings: { openSettings(.profiles) })
                 case .pageMenu:
                     Menu(item.title, systemImage: item.symbol) { pageMenuItems }
+                case .pageZoom:
+                    pageZoomButton(onToolbar: false)
                 case .tabs:
                     Button(item.title, systemImage: item.symbol,
                            action: browser.haptics.toolbarAction(.tabs, perform: showTabs))
@@ -944,6 +975,8 @@ struct BrowserChrome: View {
             ProfileMenu(quickSettings: { openSettings(.profiles) })
         case .pageMenu:
             pageMenu(iconStyle: toolbarColor)
+        case .pageZoom:
+            pageZoomButton(onToolbar: true)
         default:
             Button(button == .reload && tab.isLoading ? "Stop loading" : button.title,
                    systemImage: button == .reload && tab.isLoading ? "xmark" : button.symbol,
@@ -951,6 +984,12 @@ struct BrowserChrome: View {
                 .disabled(button.needsPage && tab.url == nil)
                 .help(button.title)
         }
+    }
+
+    private func pageZoomButton(onToolbar: Bool) -> some View {
+        let button = ToolbarButton.pageZoom
+        return popoutButton(.pageZoom, title: button.title, symbol: button.symbol, onToolbar: onToolbar)
+            .disabled(tab.url == nil)
     }
 
     private func historyButton(backwards: Bool) -> some View {
@@ -1002,7 +1041,7 @@ struct BrowserChrome: View {
         case .feedback:
             browser.profile.acknowledgeFeedbackTip()
             showSheet(.feedback, tab)
-        case .backForward, .handle, .share, .tabs, .pageMenu, .profiles: break
+        case .backForward, .handle, .share, .tabs, .pageMenu, .profiles, .pageZoom: break
         }
     }
 
@@ -1218,6 +1257,7 @@ struct AddressField<Leading: View>: View {
     @Binding var handoffInset: CGFloat?
     let safeBottom: CGFloat
     let profileSettings: () -> Void
+    let showPageZoom: () -> Void
     @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
@@ -1412,7 +1452,7 @@ struct AddressField<Leading: View>: View {
         return BrowserControl(title: connection.title, symbol: connection.symbol) { tab.showsConnection = true }
             .foregroundStyle(onStartPage ? theme.tint : Color.primary)
             .popover(isPresented: $tab.showsConnection) {
-                ConnectionPanel(tab: tab)
+                ConnectionPanel(tab: tab, showPageZoom: showPageZoom)
                     .frame(idealWidth: 380, idealHeight: 680)
                     .browserPalette(theme)
                     .presentationDetents([.medium, .large])

@@ -696,7 +696,8 @@ public enum ContextualButton: String, StoredOrder, Identifiable, Sendable {
 public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     case backForward, handle, share, tabs, search, bookmarks, newTab, reload, history, reader, find,
          addBookmark, addReadingList, newPrivateTab, closeTab, copyLink, translate, darkPage, desktopSite,
-         contentBlockers, hideToolbars, settings, pageMenu, favorites, downloads, siteSettings, moveAside, profiles, feedback
+         contentBlockers, hideToolbars, settings, pageMenu, favorites, downloads, siteSettings, moveAside, profiles, feedback,
+         pageZoom
 
     public static let key = "xenon.pill.buttons"
     public static let standard = "backForward,handle,share,tabs"
