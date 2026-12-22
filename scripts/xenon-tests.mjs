@@ -89,7 +89,8 @@ const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledF
   "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing",
   "testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"].map(name => journey("Settings", name));
 const pageAttachment = journey("EdgeToolbar", "testPageReportAttachesAndRemovesTheCurrentScreenshot");
-const feedbackImages = [pageAttachment, journey("EdgeToolbar", "testFeedbackMarkupSavesTheSelectedAreaInTheAttachment")];
+const feedbackImages = [pageAttachment, journey("EdgeToolbar", "testFeedbackMarkupSavesTheSelectedAreaInTheAttachment"),
+  journey("EdgeToolbar", "testPastedImagesAttachToTheReportUpToTheLimit")];
 const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForReview");
 const settings = journey("Settings", "testSettingsSurface");
 const holidays = [journey("Settings", "testAutomaticHolidayThemesRemembersTheChristmasOptOut"),

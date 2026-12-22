@@ -527,6 +527,37 @@ final class EdgeToolbarUITests: BrowserUITests {
                       "The box must still be visible after reopening the saved image")
     }
 
+    func testPastedImagesAttachToTheReportUpToTheLimit() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        reportCurrentPage()
+        addTeardownBlock { @MainActor in UIPasteboard.general.items = [] }
+        let copied = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).image { context in
+            UIColor.systemGreen.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+        }
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        message.tap()
+        UIPasteboard.general.string = "Pasted words"
+        app.typeKey("v", modifierFlags: .command)
+        XCTAssertTrue(settles { message.value as? String == "Pasted words" }, "Copied text must still paste into the message")
+        XCTAssertTrue(app.staticTexts["Screenshots 0/3"].exists)
+
+        UIPasteboard.general.images = [copied]
+        message.press(forDuration: 1)
+        let paste = app.menuItems["Paste"].firstMatch
+        guard paste.appears() else { return XCTFail("The message must offer Paste for a copied image") }
+        paste.tap()
+        XCTAssertTrue(app.staticTexts["Screenshots 1/3"].appears(), "The copied image never reached the report")
+        XCTAssertTrue(app.buttons["View screenshot"].firstMatch.appears())
+        XCTAssertEqual(message.value as? String, "Pasted words", "Pasting an image must leave the message alone")
+
+        UIPasteboard.general.images = [copied, copied, copied]
+        app.typeKey("v", modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts["Screenshots 3/3"].appears(), "The remaining places must fill from the clipboard")
+        XCTAssertTrue(app.staticTexts["Attach up to 3 images."].appears(), "The report must say why an image was left out")
+    }
+
     func testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress() throws {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         seedLibrary("-xenon.feedback.privateRecovery.v1", Data("""
