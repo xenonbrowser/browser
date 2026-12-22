@@ -36,6 +36,12 @@ struct XenonApp: App {
             if phase == .background { FeedbackConfiguration.shared.scheduleRefresh() }
             if phase == .active { Task { await FeedbackConfiguration.shared.syncPush() } }
         }
+        // A follow, Forget or feed read changes what the relay should wake this device for. The first load is the
+        // activation's own.
+        .onChange(of: FeedbackConfiguration.shared.reports?.buckets()) { known, _ in
+            guard !Self.testing, known != nil else { return }
+            Task { await FeedbackConfiguration.shared.syncPush() }
+        }
         .backgroundTask(.appRefresh(FeedbackConfiguration.refreshID)) {
             _ = await FeedbackConfiguration.shared.backgroundRefresh(silent: false)
         }

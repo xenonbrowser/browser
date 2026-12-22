@@ -2022,7 +2022,7 @@ struct SystemAlertToggle: View {
     @AppStorage(ReportNotice.started.key, store: .standard) private var started = ReportNotice.started.defaultEnabled
     @AppStorage(ReportNotice.closed.key, store: .standard) private var closed = ReportNotice.closed.defaultEnabled
     @AppStorage(ReportNotice.available.key, store: .standard) private var available = ReportNotice.available.defaultEnabled
-    @AppStorage(ReportNotice.pushKey, store: .standard) private var push = false
+    @AppStorage(ReportNotice.pushKey, store: .standard) private var push = true
     @State private var restricted = false
     // Banners or sounds switched off for Xenon in iOS Settings.
     @State private var quiet = false
@@ -2054,10 +2054,7 @@ struct SystemAlertToggle: View {
             // Remember the explicit request before the system dialog or app
             // switch. A later return from Settings must not require another tap.
             enabled = on
-            if reports {
-                if !on { push = false }
-                Task { await FeedbackConfiguration.shared.syncPush() }
-            }
+            if reports { Task { await FeedbackConfiguration.shared.syncPush() } }
             guard on, status != .authorized || restricted else { return }
             if status == .notDetermined {
                 requesting = true
@@ -2067,6 +2064,7 @@ struct SystemAlertToggle: View {
                     _ = try? await center.requestAuthorization(options: [.alert, .sound])
                     await readPermission()
                     requesting = false
+                    if reports { await FeedbackConfiguration.shared.syncPush() }
                 }
             } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                 openURL(url)
@@ -2103,9 +2101,9 @@ struct SystemAlertToggle: View {
             Toggle(ReportNotice.started.title, isOn: $started)
             Toggle(ReportNotice.available.title, isOn: $available)
             Toggle(ReportNotice.closed.title, isOn: $closed)
-            Toggle("Background Push", isOn: $push)
+            Toggle("Background Push", isOn: Binding { push && enabled } set: { push = $0 })
                 .disabled(FeedbackConfiguration.shared.relay == nil || !enabled || restricted || status != .authorized)
-                .settingHelp("Background Push", "A separate service stores this device’s Apple push token to prompt checks, without report details. Turning this off requests removal. Registrations expire after 30 days without renewal. iOS may skip checks. My Reports works without push.")
+                .settingHelp("Background Push", "Lets updates reach you while Xenon is in the background. A separate service stores this device’s Apple push token to prompt checks, without report details. Turning this off requests removal. Registrations expire after 30 days without renewal. iOS may skip checks. My Reports works without push.")
                 .onChange(of: push) { Task { await FeedbackConfiguration.shared.syncPush() } }
             if FeedbackConfiguration.shared.relay == nil {
                 Text("Background push is unavailable in this build.")

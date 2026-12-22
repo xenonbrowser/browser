@@ -23,17 +23,13 @@ public actor FeedbackRelay {
     private let account: String
     private let receipts: any FeedbackReceiptStore
     private let transport: FeedbackClient.Transport
-    private let now: @Sendable () -> Date
-    private let jitter: @Sendable () -> TimeInterval
     private var syncing = false
     private var pending: Data?
-    private var wanted: Set<String>?
+    private var prefixes: [String]?
 
     public init?(origin: URL, app: String, environment: String, entitlement: String?,
                  receipts: (any FeedbackReceiptStore)? = nil,
-                 transport: @escaping FeedbackClient.Transport = FeedbackClient.defaultTransport,
-                 now: @escaping @Sendable () -> Date = { .now },
-                 jitter: @escaping @Sendable () -> TimeInterval = { .random(in: 3600...21_600) }) {
+                 transport: @escaping FeedbackClient.Transport = FeedbackClient.defaultTransport) {
         guard origin.scheme == "https", origin.host != nil, origin.port == nil,
               origin.path.isEmpty || origin.path == "/", origin.query == nil, origin.fragment == nil,
               origin.user == nil, origin.password == nil, !app.isEmpty,
@@ -47,15 +43,14 @@ public actor FeedbackRelay {
         self.account = "wake.\(root.absoluteString).\(app).\(environment)"
         self.receipts = receipts ?? DeviceReceipts()
         self.transport = FeedbackClient.anonymous(transport)
-        self.now = now
-        self.jitter = jitter
     }
 
     @MainActor
-    /// `buckets` are the followed receipts' feed buckets, or nil to keep the registered ones.
+    /// `buckets` are the followed receipts' feed buckets, or nil before they load.
     public func reconcile(in defaults: UserDefaults, authorized: Bool, token: Data?, buckets: Set<String>?,
                           register: () -> Void, unregister: () -> Void) async {
-        guard authorized, ReportNotice.wantsPush(in: defaults) else {
+        // With nothing to follow there is nothing to be woken for.
+        guard authorized, ReportNotice.wantsPush(in: defaults), buckets != [] else {
             unregister()
             await sync(token: nil)
             return
@@ -69,7 +64,7 @@ public actor FeedbackRelay {
     func sync(token: Data?, buckets: Set<String>? = nil) async {
         if let token, !(16...256).contains(token.count) { return }
         pending = token ?? Data()
-        if buckets != nil { wanted = buckets }
+        if let buckets { prefixes = Self.prefixes(buckets) }
         guard !syncing else { return }
         syncing = true
         defer { syncing = false }
@@ -80,14 +75,6 @@ public actor FeedbackRelay {
         }
     }
 
-    /// The registered buckets and a change waiting for its jittered time. Nil prefixes mean
-    /// nothing registered yet, as after an upgrade from a build that kept no lease.
-    private struct Lease: Codable, Equatable {
-        var prefixes: [String]?
-        var next: [String]?
-        var due: Date?
-    }
-
     private struct Body: Encodable {
         let app: String
         let environment: String
@@ -95,45 +82,18 @@ public actor FeedbackRelay {
         var prefixes: [String]?
     }
 
-    /// The relay takes at most 16 prefixes. Widen to parent buckets until they fit.
+    /// The relay takes at most 16 prefixes. Widen to parent buckets until they fit. The empty prefix covers them all.
     static func prefixes(_ buckets: Set<String>) -> [String] {
-        var set = buckets
+        var set = buckets.contains("") ? [""] : buckets
         while set.count > 16 { set = Set(set.map { String($0.dropLast()) }) }
         return set.sorted()
     }
 
     private func update(_ token: Data) async throws {
         let existing = try receipts.read(account)
-        let leaseAccount = account + ".prefixes"
-        if token.isEmpty, existing == nil { return try receipts.remove(leaseAccount) }
-        var lease = try receipts.read(leaseAccount).flatMap { try? JSONDecoder().decode(Lease.self, from: $0) }
-            ?? Lease(prefixes: existing == nil ? [] : nil)
-        var saved = lease
-        func save() throws {
-            guard lease != saved else { return }
-            try receipts.remove(leaseAccount)
-            try receipts.insertIfAbsent(JSONEncoder().encode(lease), for: leaseAccount)
-            saved = lease
-        }
-        // Add and remove buckets at a random later refresh, never right after a follow,
-        // Forget or expiry, so the timing can't tie a bucket to a report.
-        if !token.isEmpty, let wanted {
-            let target = Self.prefixes(wanted)
-            if target == lease.prefixes { lease.next = nil; lease.due = nil }
-            else if target != lease.next { lease.next = target; lease.due = now().addingTimeInterval(jitter()) }
-        }
-        var prefixes = lease.prefixes
-        // With nothing registered yet, send the target at once: those buckets were already followed.
-        if let next = lease.next, lease.prefixes == nil || lease.due.map({ $0 <= now() }) == true { prefixes = next }
-        // The relay refuses a registration without prefixes. Wait for a target.
+        if token.isEmpty, existing == nil { return }
+        // The relay refuses a registration without prefixes. Wait for the followed reports to load.
         if !token.isEmpty, prefixes == nil { return }
-        // With nothing to follow, stop renewing and let the registration lapse.
-        if !token.isEmpty, prefixes == [] {
-            if lease.next == [] { lease = Lease(prefixes: []) }
-            return try save()
-        }
-        // Keep a pending change's due time even if this renewal fails.
-        try save()
         if existing == nil {
             let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
             try receipts.insertIfAbsent(secret, for: account)
@@ -157,24 +117,14 @@ public actor FeedbackRelay {
             guard response.url == url, response.statusCode != 204 || data.isEmpty else { throw URLError(.badServerResponse) }
             return response.statusCode
         }
-        var status: Int
         if token.isEmpty {
-            status = try await send("unsubscribe")
-            if status == 204 || status == 403 {
-                try receipts.remove(account)
-                try receipts.remove(leaseAccount)
-            }
-            return
+            let status = try await send("unsubscribe")
+            if status == 204 || status == 403 { try receipts.remove(account) }
         } else if existing == nil {
-            status = try await send("register")
-        } else {
-            status = try await send("refresh")
-            if status == 403, pending == nil { status = try await send("register") }
+            _ = try await send("register")
+        } else if try await send("refresh") == 403, pending == nil {
+            _ = try await send("register")
         }
-        guard status == 204 else { return }
-        lease.prefixes = prefixes
-        if prefixes == lease.next { lease.next = nil; lease.due = nil }
-        try save()
     }
 
     private static func hex(_ data: Data) -> String {
