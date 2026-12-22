@@ -76,16 +76,21 @@ jobs:
             touch "$RUNNER_TEMP/runtimes-ready"
           ' > "$RUNNER_TEMP/runtimes.log" 2>&1 &
       - uses: ./.github/actions/setup-ci
-      # Main writes the caches that merge queue jobs read. Release archives use neither.
+      # Main writes these caches and merge queue jobs read them. Release archives use neither. GetMac points jobs at a
+      # cache of its own, which main's GitHub Macs can't fill, so both steps name GitHub's.
       - name: Restore the compiled ad blocker
         id: adblock
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env: &github-cache
+          ACTIONS_RESULTS_URL: https://results-receiver.actions.githubusercontent.com/
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/AdblockFFI.xcframework
           key: adblock-${{ runner.arch }}-${{ hashFiles('Core/AdblockFFI/**', 'rust-toolchain.toml', 'scripts/third-party.sh', '.github/actions/setup-ios/action.yml') }}
       # This workflow is part of the key because its build settings are.
       - name: Restore the compiled icon catalog
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: icons
+        env: *github-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/icon-catalog
           key: icon-catalog-${{ hashFiles('XenonApp/Resources/**', 'project.yml', 'scripts/actool', 'scripts/app-icon-bitmaps.m', '.github/actions/setup-ios/action.yml', '.github/workflows/ios-verify.yml') }}
@@ -138,6 +143,18 @@ jobs:
           -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
           -derivedDataPath "$RUNNER_TEMP/XenonDerivedData" ${{ inputs.background && '-enableCodeCoverage YES' || '' }}
           SHRINK_APP_ICONS=YES
+      - name: Save the compiled ad blocker for the merge queue
+        if: github.ref == 'refs/heads/main' && inputs.background && steps.adblock.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/AdblockFFI.xcframework
+          key: ${{ steps.adblock.outputs.cache-primary-key }}
+      - name: Save the compiled icon catalog for the merge queue
+        if: github.ref == 'refs/heads/main' && inputs.background && steps.icons.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/icon-catalog
+          key: ${{ steps.icons.outputs.cache-primary-key }}
       # Only the queue compares one PR with its base. A release's base is several PRs older, and its archive is checked.
       - name: Compare the app's size with the recorded one
         if: inputs.base == 'HEAD^1'
