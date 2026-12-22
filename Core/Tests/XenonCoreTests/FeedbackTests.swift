@@ -1853,7 +1853,10 @@ private final class TestDeadline: @unchecked Sendable {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 let early = lock.withLock { () -> Result<Void, Error>? in
-                    if Task.isCancelled { return .failure(CancellationError()) }
+                    if Task.isCancelled {
+                        fired = false
+                        return .failure(CancellationError())
+                    }
                     if fired {
                         fired = false
                         return .success(())
@@ -1888,9 +1891,14 @@ private final class TestDeadline: @unchecked Sendable {
 extension FeedbackTests {
     @MainActor
     private func settle(_ condition: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
-        for _ in 0..<1000 where !condition() { await Task.yield() }
-        // Only main-actor work may finish behind a settle. Never carry on as if it had.
-        if !condition() { XCTFail("Main-actor work never settled", file: file, line: line) }
+        // The shared 15 s ceiling of underHostCeiling. A deadline hop leaves the main actor, so no yield count bounds it.
+        let ceiling = ContinuousClock.now.advanced(by: .seconds(15))
+        while !condition() {
+            guard ContinuousClock.now < ceiling else {
+                return XCTFail("Host load: the awaited state never arrived within 15 s", file: file, line: line)
+            }
+            await Task.yield()
+        }
     }
 
     private var follows: (StubTransport) -> [URLRequest] {
