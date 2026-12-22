@@ -218,7 +218,8 @@ targets:
 
 targetTemplates:
   # The share sheet's actions. iOS hides an action whose dictionary rule leaves out anything the app shares,
-  # so this rule asks for one web link and allows text or a preview beside it.
+  # so this rule asks for one web link and allows text or a preview beside it. Messages shares a selected link
+  # as text alone, and a rule cannot read text, so text on its own is accepted and searched for a link.
   LinkAction:
     sources:
       - Config/Integrations/ActionController.swift
@@ -234,7 +235,11 @@ targetTemplates:
               NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count == 1).@count == 1 AND
               SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $link,
               ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" AND
-              NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count > 1).@count == 0
+              NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count > 1).@count == 0 OR
+              extensionItems.@count == 1 AND SUBQUERY(extensionItems, $item, $item.attachments.@count == 1 AND
+              SUBQUERY($item.attachments, $text,
+              ANY $text.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text" AND
+              NOT (ANY $text.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count == 1).@count == 1
   BrowserExtension:
     type: app-extension
     platform: iOS

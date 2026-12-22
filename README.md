@@ -337,7 +337,8 @@ with `group.`. Refresh the five profiles for each variant. Only the app uses App
 production Release app uses the approved default-browser entitlement. The archive job maps each target
 to its own profile. No extension needs a browser entitlement.
 
-The three native actions take one web link and ignore text or a preview shared beside it. Saving
+The three native actions take one web link and ignore text or a preview shared beside it. From text
+alone, which Messages shares for a selected link, they take the first link. Saving
 writes a protected receipt that the shared library imports when Xenon becomes active. Open in Xenon
 immediately asks the extension's window scene to open
 a single-use receipt. It never opens a queued page on a later manual launch. The

@@ -11,6 +11,13 @@ enum BrowserEntry {
             url.host?.isEmpty == false && url.user == nil && url.password == nil
     }
 
+    /// The first web link in shared text.
+    static func web(in text: String) -> URL? {
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        return detector?.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .lazy.compactMap(\.url).first(where: web)
+    }
+
     enum Collection: String, CaseIterable, Sendable {
         case favorite, bookmark, reading
 
