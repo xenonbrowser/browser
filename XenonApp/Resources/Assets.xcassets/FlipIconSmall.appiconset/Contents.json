@@ -1,0 +1,141 @@
+{
+  "images": [
+    {
+      "filename": "FlipIconSmall-light-120.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "60x60"
+    },
+    {
+      "filename": "FlipIconSmall-light-180.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "3x",
+      "size": "60x60"
+    },
+    {
+      "filename": "FlipIconSmall-light-152.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "76x76"
+    },
+    {
+      "filename": "FlipIconSmall-light-167.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "83.5x83.5"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "FlipIconSmall-dark-120.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "60x60"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "FlipIconSmall-dark-180.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "3x",
+      "size": "60x60"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "FlipIconSmall-dark-152.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "76x76"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "FlipIconSmall-dark-167.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "83.5x83.5"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ],
+      "filename": "FlipIconSmall-tinted-120.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "60x60"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ],
+      "filename": "FlipIconSmall-tinted-180.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "3x",
+      "size": "60x60"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ],
+      "filename": "FlipIconSmall-tinted-152.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "76x76"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ],
+      "filename": "FlipIconSmall-tinted-167.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "83.5x83.5"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1,
+    "source": "072f2e6f117884046686827f1f642f1f3006f3a9cc37eeb06ac61e4b060fe2f5"
+  }
+}

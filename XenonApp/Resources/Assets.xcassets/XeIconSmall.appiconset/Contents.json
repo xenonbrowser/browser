@@ -1,0 +1,141 @@
+{
+  "images": [
+    {
+      "filename": "XeIconSmall-light-120.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "60x60"
+    },
+    {
+      "filename": "XeIconSmall-light-180.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "3x",
+      "size": "60x60"
+    },
+    {
+      "filename": "XeIconSmall-light-152.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "76x76"
+    },
+    {
+      "filename": "XeIconSmall-light-167.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "83.5x83.5"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "XeIconSmall-dark-120.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "60x60"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "XeIconSmall-dark-180.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "3x",
+      "size": "60x60"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "XeIconSmall-dark-152.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "76x76"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "XeIconSmall-dark-167.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "83.5x83.5"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ],
+      "filename": "XeIconSmall-tinted-120.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "60x60"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ],
+      "filename": "XeIconSmall-tinted-180.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "3x",
+      "size": "60x60"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ],
+      "filename": "XeIconSmall-tinted-152.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "76x76"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ],
+      "filename": "XeIconSmall-tinted-167.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "scale": "2x",
+      "size": "83.5x83.5"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1,
+    "source": "6e3c96993c8345d7fde34e5e6366d6d684679f13a03f5ae55754ecfb4a288f98"
+  }
+}

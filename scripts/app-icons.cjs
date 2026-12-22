@@ -1,16 +1,21 @@
 #!/usr/bin/env node
 // `pnpm app-icons`: validates XenonApp/Resources/AppIcons.json against XenonApp/Resources/*.icon,
-// renders Light/Dark Settings preview imagesets with Xcode's Icon Composer `ictool`, removes stale
-// previews, and regenerates Xenon.xcodeproj.
+// renders Light/Dark Settings preview imagesets with Xcode's Icon Composer `ictool`, exports the
+// Home Screen bitmaps iOS 18 draws for each alternate (<IconId>Small.appiconset), removes stale sets,
+// and regenerates Xenon.xcodeproj.
 //
-// `pnpm app-icons --check`: validates the manifest, .icon bundles, and preview imagesets without writing.
+// `pnpm app-icons --check`: validates the manifest, .icon bundles, preview imagesets and small sets without writing.
 //
 // `pnpm app-icons --new <IconId> [--title <Title>] [--subtitle <Subtitle>] [--category <id>] [--category-title <Title>]`:
 //   scaffolds a new .icon bundle reusing AppIcon's shared Symbol.svg, adds it (and its category, if new)
 //   to AppIcons.json, renders previews, and regenerates Xenon.xcodeproj.
 
 const { execFileSync } = require("node:child_process");
-const { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = require("node:fs");
+const { createHash } = require("node:crypto");
+const {
+  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+} = require("node:fs");
+const { tmpdir } = require("node:os");
 const { dirname, join, resolve } = require("node:path");
 
 const root = join(__dirname, "..");
@@ -211,13 +216,67 @@ function syncPreviews(icons) {
     }
     writeFileSync(join(dir, "Contents.json"), previewContentsJson(setName));
   }
+  removeStaleSets("Preview.imageset", expectedSets);
+}
 
+function removeStaleSets(suffix, expectedSets) {
   for (const entry of readdirSync(assetsDir)) {
-    if (entry.endsWith("Preview.imageset") && !expectedSets.has(entry)) {
+    if (entry.endsWith(suffix) && !expectedSets.has(entry)) {
       rmSync(join(assetsDir, entry), { recursive: true, force: true });
-      console.log(`Removed stale preview ${entry}`);
+      console.log(`Removed stale ${entry}`);
     }
   }
+}
+
+// Identifies the artwork a small set was made from. The set's Contents.json records it as info.source.
+function artworkHash(iconId) {
+  const bundle = join(resourcesDir, `${iconId}.icon`);
+  const hash = createHash("sha256");
+  for (const file of readdirSync(bundle, { recursive: true }).sort()) {
+    const path = join(bundle, file);
+    if (statSync(path).isFile() && !file.endsWith(".DS_Store")) hash.update(`${file}\0`).update(readFileSync(path));
+  }
+  return hash.digest("hex");
+}
+
+// Why an alternate's small set cannot be used, or undefined when it is complete and current.
+function smallSetProblem(iconId) {
+  const dir = join(assetsDir, `${iconId}Small.appiconset`);
+  const contents = join(dir, "Contents.json");
+  if (!existsSync(contents)) return `missing ${dir}`;
+  const { images, info } = JSON.parse(readFileSync(contents, "utf8"));
+  const missing = images.find(({ filename }) => !existsSync(join(dir, filename)));
+  if (missing) return `missing ${join(dir, missing.filename)}`;
+  if (info.source !== artworkHash(iconId)) return `${dir} is out of date`;
+}
+
+function syncSmallSets(icons) {
+  const alternates = icons.filter((icon) => icon.primary !== true).map((icon) => icon.id);
+  const stale = alternates.filter(smallSetProblem);
+  if (stale.length > 0) {
+    const primary = icons.find((icon) => icon.primary === true).id;
+    const work = mkdtempSync(join(tmpdir(), "app-icons-"));
+    try {
+      // actool draws the only full squares: ictool exports have rounded, transparent corners.
+      execFileSync("xcrun", [
+        "actool", ...[primary, ...stale].map((id) => join(resourcesDir, `${id}.icon`)),
+        "--compile", work, "--platform", "iphoneos", "--minimum-deployment-target", "18.3",
+        "--target-device", "iphone", "--target-device", "ipad",
+        "--app-icon", primary, ...stale.flatMap((id) => ["--alternate-app-icon", id]),
+        "--output-partial-info-plist", join(work, "Info.plist"),
+      ], { stdio: "pipe" });
+      for (const id of stale) {
+        execFileSync(join(__dirname, "actool"), ["export", join(work, "Assets.car"), assetsDir, id], { stdio: "inherit" });
+        const path = join(assetsDir, `${id}Small.appiconset/Contents.json`);
+        const contents = JSON.parse(readFileSync(path, "utf8"));
+        contents.info.source = artworkHash(id);
+        writeFileSync(path, `${JSON.stringify(contents, null, 2)}\n`);
+      }
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+  removeStaleSets("Small.appiconset", new Set(alternates.map((id) => `${id}Small.appiconset`)));
 }
 
 function parseFlags(args) {
@@ -290,6 +349,10 @@ function main() {
   if (flags.check) {
     syncProjectAlternates(icons, true);
     checkPreviews(icons);
+    for (const icon of icons.filter((icon) => icon.primary !== true)) {
+      const problem = smallSetProblem(icon.id);
+      if (problem) fail(`${problem} — run \`pnpm app-icons\``);
+    }
     console.log(`app-icons: ${icons.length} icons across ${manifest.categories.length} categories OK`);
     return;
   }
@@ -297,6 +360,7 @@ function main() {
   syncDevIcon(icons);
   syncProjectAlternates(icons, false);
   syncPreviews(icons);
+  syncSmallSets(icons);
   runXcodeGen();
   console.log(`app-icons: synced ${icons.length} icons across ${manifest.categories.length} categories`);
 }

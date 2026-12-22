@@ -757,6 +757,7 @@
 				E9E4C3C512629738B349CAEC /* Frameworks */,
 				78517F18255F30AA959C4E08 /* Embed Foundation Extensions */,
 				40F4105FE9873942D554270D /* Embed Frameworks */,
+				5FC61FD9669D67370CE86038 /* Check alternate app icons */,
 			);
 			buildRules = (
 			);
@@ -983,6 +984,30 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		5FC61FD9669D67370CE86038 /* Check alternate app icons */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/scripts/actool",
+				"$(SRCROOT)/scripts/app-icon-bitmaps.m",
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Assets.car",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppIcons.json",
+			);
+			name = "Check alternate app icons";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/app-icons.checked",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "[ \"$SHRINK_APP_ICONS\" != YES ] || scripts/actool check \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\ntouch \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
 		C855449D4BC186487B962282 /* Bundle third-party resources */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -1521,6 +1546,9 @@
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "$(APP_ICON_NAME)";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_EXEC = "$(ASSETCATALOG_EXEC_SHRINK_$(SHRINK_APP_ICONS))";
+				ASSETCATALOG_EXEC_SHRINK_NO = actool;
+				ASSETCATALOG_EXEC_SHRINK_YES = "$(SRCROOT)/scripts/actool";
 				CODE_SIGN_ENTITLEMENTS = "$(APP_ENTITLEMENTS_FILE)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
@@ -1533,6 +1561,7 @@
 				PRODUCT_NAME = Xenon;
 				PROVISIONING_PROFILE_SPECIFIER = "$(APP_PROFILE_SPECIFIER)";
 				SDKROOT = iphoneos;
+				SHRINK_APP_ICONS = YES;
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				XENON_FEEDBACK_FOLLOWING = YES;
@@ -1622,6 +1651,9 @@
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "$(APP_ICON_NAME)";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_EXEC = "$(ASSETCATALOG_EXEC_SHRINK_$(SHRINK_APP_ICONS))";
+				ASSETCATALOG_EXEC_SHRINK_NO = actool;
+				ASSETCATALOG_EXEC_SHRINK_YES = "$(SRCROOT)/scripts/actool";
 				CODE_SIGN_ENTITLEMENTS = "$(APP_ENTITLEMENTS_FILE)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
@@ -1634,6 +1666,7 @@
 				PRODUCT_NAME = Xenon;
 				PROVISIONING_PROFILE_SPECIFIER = "$(APP_PROFILE_SPECIFIER)";
 				SDKROOT = iphoneos;
+				SHRINK_APP_ICONS = NO;
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

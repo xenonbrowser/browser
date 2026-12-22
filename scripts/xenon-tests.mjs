@@ -326,7 +326,7 @@ export function plan(paths, methods = new Map()) {
   const chosen = new Set();
   const phoneMethods = new Set();
   const checks = new Set(paths.filter(path =>
-    path === "scripts/check-responsiveness.mjs" || path === "scripts/third-party.test.mjs"));
+    ["scripts/check-responsiveness.mjs", "scripts/third-party.test.mjs", "scripts/app-icon-bitmaps.test.mjs"].includes(path)));
   let native = false, fallback;
   const add = ids => ids.forEach(id => chosen.add(id));
   const onPhone = ids => ids.forEach(id => phoneMethods.add(id));

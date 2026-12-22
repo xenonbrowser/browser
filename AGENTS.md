@@ -68,7 +68,8 @@ PRs and prior decisions first. Audits never change labels, code or release statu
   `pnpm app-icons --new <IconId> --title "<Title>" [--subtitle "<Subtitle>"] --category <id> [--category-title "<Title>"]`,
   by default keep the shared sculpted Liquid Glass X (`AppIcon.icon/Assets/Symbol.svg`) over a full-bleed `fill-specializations`
   (Default + Dark) and a non-blank atmospheric `Field.svg` (no Safari-style compass dials or wireframe dev grids), then
-  run `pnpm app-icons` to validate, regenerate Light/Dark Settings previews via `ictool`, and update `Xenon.xcodeproj`.
+  run `pnpm app-icons` to validate, regenerate Light/Dark Settings previews via `ictool`, export the small bitmaps
+  that [Release builds ship for iOS 18](README.md#alternate-app-icons), and update `Xenon.xcodeproj`.
   Preview Default, Dark, Clear, and Tinted renders with `ictool` before committing icon changes, and get approval before
   changing the primary `AppIcon.icon`. Preserve approved alternate silhouettes, including Xe.
 - A change to the shipped app (`XenonApp/`, `Core/Sources/`, `Config/`, `project.yml`) adds its release note,
@@ -118,7 +119,7 @@ Rerun only failures with `pnpm test:failed <bundle.xcresult>` and report the ori
 
 - `xcrun swift test` runs `XenonCoreTests` (`Core/Tests/XenonCoreTests`) for `Core/`.
 - `pnpm test:focus` runs selected `XenonTests` and `XenonUITests` (`UITests/`) on iPad.
-- `pnpm app-icons --check` verifies `AppIcons.json`, `.icon` bundles, and Settings preview imagesets match.
+- `pnpm app-icons --check` verifies `AppIcons.json`, `.icon` bundles, Settings preview imagesets and small icon sets match.
 - `node --test scripts/ci-routing.test.cjs` runs the routing test for CI changes.
 - `node --test site/build.test.mjs` builds and tests the website for `site/` changes.
 

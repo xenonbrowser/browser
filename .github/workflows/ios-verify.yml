@@ -54,11 +54,12 @@ jobs:
       - name: Enforce browser responsiveness
         if: matrix.shard == 0 || matrix.shard == 2
         run: node scripts/check-responsiveness.mjs
-      - name: Test built-app verification on disposable bundles
+      - name: Test built-app verification and small app icons on disposable bundles
         if: matrix.shard == 0 || matrix.shard == 2
         run: |
           node --test --test-reporter=spec --test-reporter-destination=stdout \
-            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/third-party.xml" scripts/third-party.test.mjs
+            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/third-party.xml" \
+            scripts/third-party.test.mjs scripts/app-icon-bitmaps.test.mjs
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/third-party.xml"
       - name: Check whether the PR changes Swift package inputs
         if: matrix.shard == 0 && github.event_name == 'pull_request'
