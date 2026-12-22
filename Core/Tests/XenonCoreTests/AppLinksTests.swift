@@ -265,6 +265,110 @@ final class LinkConsentTests: XCTestCase {
         }
     }
 
+    func testALinkFromAnotherAppGoesToItsSitesApp() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var handed: [String] = []
+        let (scene, browser, _) = await incoming(fixture) { url, app in
+            handed.append("\(app?.name ?? "none") \(url.absoluteString)")
+            return true
+        }
+        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        let post = URL(string: "https://www.reddit.com/r/swift/comments/1")!
+        await deliver(post, to: scene)
+        XCTAssertEqual(handed, ["Apollo \(post)"])
+        XCTAssertEqual(browser.tabs.map(\.url), [nil], "The page must not load as well")
+
+        // An app that sends the link straight back cannot show it. Handing it over again would never end.
+        await deliver(post, to: scene)
+        XCTAssertEqual(handed.count, 1)
+        XCTAssertEqual(browser.tabs.map(\.url), [post])
+        await deliver(post, to: scene)
+        XCTAssertEqual(handed.count, 2, "Only the returned link stays")
+        await browser.noteLeaving().value
+    }
+
+    func testALinkFromAnotherAppStaysWithoutARuleThatOpensIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (scene, browser, _) = await incoming(fixture) { url, _ in
+            XCTFail("\(url) left Xenon")
+            return true
+        }
+        browser.linkRules.otherSites = .allow
+        browser.linkRules.offered["Apollo"] = true
+        browser.linkRules.sites["never.example"] = LinkRule(opens: false)
+        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        browser.linkRules.setSiteChoice(.ask, for: "reddit.com")
+        for (address, app) in [("https://unknown.example/", nil), ("https://never.example/", nil),
+                               ("https://www.reddit.com/r/swift", "Apollo")] as [(String, String?)] {
+            await deliver(URL(string: address)!, to: scene)
+            let tab = try XCTUnwrap(browser.selectedTab)
+            XCTAssertEqual(tab.url?.absoluteString, address)
+            XCTAssertEqual(tab.linkPrompt?.apps.first?.name, app, address)
+        }
+        await browser.noteLeaving().value
+    }
+
+    func testALinkFromAnotherAppLoadsWhenItsAppCannotTakeIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var attempts = 0
+        let (scene, browser, _) = await incoming(fixture) { _, _ in attempts += 1; return false }
+        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        let post = URL(string: "https://www.reddit.com/r/swift")!
+        await deliver(post, to: scene)
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(browser.tabs.map(\.url), [post])
+        await browser.noteLeaving().value
+    }
+
+    /// iOS refuses to open another app from the background, so the link waits for the window.
+    func testALinkFromAnotherAppWaitsForItsWindow() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var handed: [URL] = []
+        let (scene, browser, _) = await incoming(fixture) { url, _ in handed.append(url); return true }
+        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        let post = URL(string: "https://www.reddit.com/r/swift")!
+        scene.receive(post)
+        let opening = browser.open(try XCTUnwrap(browser.pendingEntry))
+        browser.pendingEntry = nil
+        // The window can leave after the link arrives and before the app opens.
+        browser.noteBackgrounding()
+        await opening?.value
+        await settle(browser)
+        XCTAssertEqual(handed, [])
+        XCTAssertEqual(browser.tabs.map(\.url), [nil])
+        browser.returnToForeground()
+        await settle(browser)
+        XCTAssertEqual(handed, [post])
+        await browser.noteLeaving().value
+    }
+
+    func testOnlyALinkFromAnotherAppFollowsItsRuleAfterTheProfileQuestion() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var handed: [URL] = []
+        let (scene, browser, profiles) = await incoming(fixture) { url, _ in handed.append(url); return true }
+        let work = profiles.create(name: "Work")
+        profiles.setWebsite("www.reddit.com", profile: work.uuidString)
+        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        let post = URL(string: "https://www.reddit.com/r/swift")!
+        let saved = Bookmark(title: "Saved", url: post)
+        browser.keepBookmark(saved, imported: true)
+        // A saved page was chosen in Xenon, so it loads. The same page sent by another app leaves.
+        for (link, expected) in [(BrowserEntry.link("bookmark/\(saved.id)"), []), (post, [post])] {
+            await deliver(link, to: scene)
+            browser.openHere(try XCTUnwrap(browser.profilePrompt))
+            browser.profilePrompt = nil
+            await settle(browser)
+            XCTAssertEqual(handed, expected)
+            XCTAssertEqual(browser.tabs.map(\.url), [post])
+        }
+        await profiles.remove(work)
+    }
+
     /// A number or address in the text opens nothing by itself. A map link set to Always that no app takes
     /// says so instead of doing nothing.
     func testAnAlwaysMapLinkNoAppTakesSaysSo() async throws {
@@ -401,6 +505,28 @@ final class LinkConsentTests: XCTestCase {
             await fulfillment(of: [asked], timeout: 15)
             XCTAssertEqual(tab.url, start, script)
             XCTAssertEqual(view.url, start, script)
+        }
+    }
+
+    private func incoming(
+        _ fixture: BrowserFixture, handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool
+    ) async -> (BrowserScene, BrowserStore, BrowserProfiles) {
+        let browser = await fixture.browser(handLink: handLink)
+        let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
+        return (BrowserScene(profiles: profiles, sessionID: "single"), browser, profiles)
+    }
+
+    /// A link as iOS hands it to the window.
+    private func deliver(_ url: URL, to scene: BrowserScene) async {
+        await scene.receive(url)?.value
+        if let browser = scene.browser { await settle(browser) }
+    }
+
+    /// What BrowserRootView does with a waiting entry.
+    private func settle(_ browser: BrowserStore) async {
+        while let entry = browser.pendingEntry {
+            browser.pendingEntry = nil
+            await browser.open(entry)?.value
         }
     }
 

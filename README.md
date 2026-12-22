@@ -22,6 +22,7 @@ Before changing a native interface, follow the [shared Xenon UI rules](XenonApp/
 - A site's own bars kept below the camera on the outer display
 - Open Links in Apps: a tapped link stays in Xenon unless you let it leave. Xenon asks once per site (Open Once, Always
   Open, Never) for an app it offers, remembers the answer per site and per link scheme, and lists them in Settings.
+  A link from another app follows the answer remembered for its site.
   `scripts/link-apps.cjs` builds the list of apps on offer from `scripts/link-apps.txt`
 - No analytics, accounts, first-party ads, or Google service dependency
 - Privacy manifest, core tests, and routed GitHub Actions CI
@@ -708,7 +709,7 @@ Keep these browser requirements intact when changing Xenon.
 | A URL field, search tools or curated bookmarks on launch | The address field is on screen at launch, over the start page or the restored tab |
 | No Universal Links claimed for specific domains | The app has no associated-domains entitlement |
 | None of the restricted usage keys (photo library, always-on location, HomeKit, always-on Bluetooth, Health) | `Config/Info.plist` requests Face ID, camera, microphone and location while in use |
-| A link opens its destination directly and renders what the site sent | `BrowserRootView` hands an incoming link to `BrowserStore.open`, which loads that URL unchanged in a tab. The rule that rewrote every `http://` request to HTTPS is off unless the user turns it on. Reader and zoom are off by default. Answer Cookie Popups is on by default for supported sites. Xenon keeps it off if the user disabled it in the welcome walkthrough or in Settings → Privacy & Security. Dark Pages defaults to Match System: a bright page turns dark only while Xenon is in Dark Mode, and Website Settings turns it off for every site and the Shields panel for one |
+| A link opens its destination directly and renders what the site sent | `BrowserRootView` hands an incoming link to `BrowserStore.open`, which loads that URL unchanged in a tab. Only a site the user saved a choice for in Open Links in Apps differs: Ask shows the question over the loaded page, and Always hands the link to the chosen app, or loads it when no app takes it. The rule that rewrote every `http://` request to HTTPS is off unless the user turns it on. Reader and zoom are off by default. Answer Cookie Popups is on by default for supported sites. Xenon keeps it off if the user disabled it in the welcome walkthrough or in Settings → Privacy & Security. Dark Pages defaults to Match System: a bright page turns dark only while Xenon is in Dark Mode, and Website Settings turns it off for every site and the Shields panel for one |
 
 ## Privacy model
 
