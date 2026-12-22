@@ -3,7 +3,8 @@ name: CI
 # CI.md in MaudeCode/.github: the router selects the suites a change reaches from .github/ci-suites.json, each suite
 # runs in its own job (the ios suite through ios-verify.yml, which release.yml also runs), and CI Gate, the required
 # check, passes when every selected suite passed. Pull requests leave the ios suite to the merge queue, which builds
-# each one once on the commit that will land (XEN-501).
+# each one once on the commit that will land (XEN-501) and runs the tests its changes select (XEN-503). Only main runs
+# every test.
 on:
   pull_request:
   merge_group:
@@ -20,13 +21,13 @@ permissions:
   contents: read
 
 concurrency:
-  # Main pushes supersede one another, and the automatic retries of ci-runner-retry.yml with them. The router carries
-  # forward changes since the last success. Manual runs and manual reruns keep independent groups.
+  # One main push tests at a time and always finishes. Only the newest waiting push, or automatic retry of
+  # ci-runner-retry.yml, follows it. The router carries forward changes since the last success. Manual runs and manual
+  # reruns keep independent groups.
   group: >-
     ci-${{ github.event_name == 'push' && (github.run_attempt == 1 || github.triggering_actor == 'github-actions[bot]')
     && github.ref || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
-  # A retry never cancels: if main moved while it was starting, it waits behind the newer push's run.
-  cancel-in-progress: ${{ github.event_name == 'push' && github.run_attempt == 1 }}
+  cancel-in-progress: false
 
 jobs:
   supersede:
@@ -97,8 +98,8 @@ jobs:
           fi
           if [ "$IS_PR" = "true" ] && [ "$IOS" = "true" ]; then
             suites="$(jq -cn --argjson suites "$SUITES" '$suites | map(select(. != "ios"))')"
-            echo "::notice::The merge queue builds the ios suite for this pull request."
-            echo "Pull request: the merge queue builds the ios suite before it merges." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::The merge queue builds the app and runs the affected tests for this pull request."
+            echo "Pull request: the merge queue builds the app and runs the affected tests before it merges." >> "$GITHUB_STEP_SUMMARY"
             {
               echo "ios=false"
               echo "suites=$suites"
@@ -130,7 +131,9 @@ jobs:
     if: needs.changes.outputs.ios == 'true'
     uses: ./.github/workflows/ios-verify.yml
     with:
-      # The merge queue only builds. Main and manual runs test on GitHub's Macs.
+      # The merge queue runs the affected tests on GetMac. Main and manual runs test everything on GitHub's Macs.
+      # The queue squashes a PR into one commit, so its first parent is the base.
+      base: ${{ github.event_name == 'merge_group' && 'HEAD^1' || '' }}
       regression: ${{ github.event_name != 'merge_group' }}
       background: ${{ github.event_name != 'merge_group' }}
 
