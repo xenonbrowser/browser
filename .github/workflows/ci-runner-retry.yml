@@ -48,7 +48,8 @@ jobs:
             exit 0
           fi
           # A newer push cancels the retry of an older one, so don't start a retry main has already moved past.
-          if [ "$EVENT" = push ] && [ "$(gh api "repos/$REPO/commits/main" --jq .sha)" != "$SHA" ]; then
+          head="$(gh api "repos/$REPO/commits/main" --jq .sha)"
+          if [ "$EVENT" = push ] && [ "$head" != "$SHA" ]; then
             echo "Main has moved past $SHA, and the newer push's run covers it: nothing to retry."
             exit 0
           fi
