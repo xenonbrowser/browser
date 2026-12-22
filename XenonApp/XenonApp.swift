@@ -323,7 +323,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     }
 
     /// Only a switch the person asked for confirms with a tap. An incoming system action stays silent.
-    func select(_ id: UUID?, opening url: URL? = nil, suggested: Bool = false,
+    func select(_ id: UUID?, opening entry: BrowserStore.Entry? = nil, suggested: Bool = false,
                 feedback: BrowserHaptics.Feedback = .automatic) async {
         guard let sessionID, let before = browser,
               let next = await profiles.select(id, in: sessionID, suggested: suggested),
@@ -331,10 +331,10 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         next.haptics.connect(to: windowScene)
         if feedback == .automatic { next.haptics.play(.tap) }
         next.uncoverProfile()
-        if let url { next.pendingEntry = url }
+        if let entry { next.pendingEntry = entry }
         // Never carry a private pane or protected profile across a switch.
         endBlend()
-        canBlendProfiles = before !== next && url == nil &&
+        canBlendProfiles = before !== next && entry == nil &&
             !profiles.identity(before.profile.id).locked && !profiles.identity(next.profile.id).locked &&
             (before.tabs.isEmpty || before.selectedTab?.isPrivate == false) && before.splitTab?.isPrivate != true &&
             next.selectedTab?.isPrivate == false && next.splitTab?.isPrivate != true
@@ -348,11 +348,12 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         guard let browser, let sessionID,
               let destination = target ?? profiles.destination(for: url, in: sessionID) else { return nil }
         if BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search") {
-            if !browser.requestProfile(for: url, explicit: target) { browser.pendingEntry = url }
+            let entry = BrowserStore.Entry(url: url, incoming: BrowserEntry.web(url))
+            if !browser.requestProfile(for: url, explicit: target, incoming: entry.incoming) { browser.pendingEntry = entry }
         } else if browser.profile.id != destination.id {
-            return Task { await select(destination.id, opening: url, feedback: .silent) }
+            return Task { await select(destination.id, opening: .init(url: url), feedback: .silent) }
         } else {
-            browser.pendingEntry = url
+            browser.pendingEntry = .init(url: url)
         }
         return nil
     }

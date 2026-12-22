@@ -67,7 +67,7 @@ struct ProfilePromptActions: View {
                 guard scene.browser === browser, let profiles = browser.profiles,
                       !browser.isBackgrounded, !profiles.isLocked(browser.profileScene),
                       profiles.resolve(prompt.target.routingID) == prompt.target else { return }
-                await scene.select(prompt.target.id, opening: prompt.url, suggested: !prompt.explicit)
+                await scene.select(prompt.target.id, opening: prompt.entry, suggested: !prompt.explicit)
             }
         }
         Button("Open in This Profile") {

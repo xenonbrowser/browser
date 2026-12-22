@@ -80,7 +80,7 @@ extension BrowserSessionTests {
         first.splitTabID = secret.id
         XCTAssertFalse(first.beginHighlights())
         first.splitTabID = nil
-        first.pendingEntry = URL(string: "https://incoming.example")
+        first.pendingEntry = .init(url: URL(string: "https://incoming.example")!)
         XCTAssertFalse(first.beginHighlights())
         first.pendingEntry = nil
         XCTAssertTrue(first.beginHighlights())

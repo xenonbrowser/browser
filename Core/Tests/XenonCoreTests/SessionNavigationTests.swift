@@ -193,6 +193,90 @@ extension BrowserSessionTests {
     }
 
     private func checkChefCookie(control: String, saved: String) async throws {
+        try await checkAnswer(to: """
+            <div class="chefcookie" id="cc-banner">
+              <button class="chefcookie__button--settings">Settings</button>
+              <section hidden>
+                <div class="chefcookie__group"><span class="chefcookie__group-title">Required</span>
+                  <input type="checkbox" checked disabled></div>
+                <div class="chefcookie__group">
+                  <span class="chefcookie__group-title">Cookie di profilazione - facoltativi</span>
+                  <label>\(control)<span class="chefcookie__group-checkbox-icon">Profiling</span></label></div>
+                <button class="chefcookie__button--accept">Save</button>
+              </section>
+            </div>
+            <script>
+            const panel = document.querySelector('section'), saves = [];
+            document.querySelector('button').onclick = () => { panel.hidden = false; };
+            panel.querySelector('button').onclick = () => {
+              saves.push(Array.from(panel.querySelectorAll('input'), input => input.checked));
+            };
+            const report = () => panel.hidden ? 'unopened' : JSON.stringify(saves);
+            </script>
+            """, reports: saved)
+    }
+
+    func testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm() async throws {
+        try await checkTrustArc(refusable: true, reports: #"[["Submit",false,false],"form reachable"]"#)
+    }
+
+    func testTrustArcPanelStaysOpenWhenARefusalFails() async throws {
+        try await checkTrustArc(refusable: false, reports: #"["form covered"]"#)
+    }
+
+    /// TrustArc's panel as bambulab.com shows it: a shadow root in the page itself, with every category already on.
+    private func checkTrustArc(refusable: Bool, reports: String) async throws {
+        try await checkAnswer(to: """
+            <input id="email" type="email">
+            <div id="truste-consent-track">
+              <div id="truste-consent-content">
+                <button id="truste-show-consent">Cookie Settings</button><button id="truste-consent-button">OK</button>
+              </div>
+            </div>
+            <script>
+            const banner = document.querySelector('#truste-consent-track'), saves = [];
+            const category = name => `<div role="radiogroup" class="bucket-switch-wrapper stv-radio-buttons-wrapper">
+              <label role="option" aria-selected="false" class="trustarc-optout-btn choicebutton">NO ${name}</label>
+              <label role="option" aria-selected="true" class="trustarc-optin-btn choicebutton">YES ${name}</label></div>`;
+            document.querySelector('#truste-consent-button').onclick = () => saves.push(['OK']);
+            document.querySelector('#truste-show-consent').onclick = () => {
+              const overlay = document.createElement('div');
+              overlay.className = 'truste_box_overlay';
+              overlay.style = 'position:fixed;inset:0;background:white';
+              overlay.innerHTML = '<div class="truste_popframe trustarc_newcm_container"></div>';
+              document.body.append(overlay);
+              const root = overlay.firstChild.attachShadow({mode: 'open'});
+              root.innerHTML = category('Analytical') + category('Advertising') + `
+                <button class="btn trustarc-primary-btn submit">Submit</button>
+                <button class="btn trustarc-acceptall-btn submit">Accept All</button>`;
+              const refusable = [true, \(refusable)];
+              root.querySelectorAll('[role=radiogroup]').forEach((group, index) => {
+                const choices = [...group.children];
+                for (const choice of choices) choice.onclick = () => {
+                  // The real panel redraws after the click has returned.
+                  if (refusable[index]) setTimeout(() => choices.forEach(
+                    other => other.setAttribute('aria-selected', other === choice)));
+                };
+              });
+              for (const button of root.querySelectorAll('button')) button.onclick = () => {
+                saves.push([button.textContent, ...Array.from(root.querySelectorAll('.trustarc-optin-btn'),
+                                                              choice => choice.ariaSelected === 'true')]);
+                overlay.remove();
+                banner.remove();
+              };
+            };
+            const report = () => {
+              const field = document.querySelector('#email'), box = field.getBoundingClientRect();
+              const front = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+              return JSON.stringify([...saves, front === field ? 'form reachable' : 'form covered']);
+            };
+            </script>
+            """, reports: reports)
+    }
+
+    /// Loads a banner page and compares what its `report()` returns once the engine has finished with it.
+    private func checkAnswer(to body: String, reports: String,
+                             file: StaticString = #filePath, line: UInt = #line) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         fixture.defaults.set(true, forKey: BrowserTab.cookiePopupsKey)
@@ -202,26 +286,9 @@ extension BrowserSessionTests {
             if path == "/" { return ("text/html", Data("<title>Start</title>".utf8)) }
             if path == "/finished" { return ("text/plain", Data()) }
             return ("text/html", Data("""
-                <!doctype html><meta charset="utf-8">
-                <div class="chefcookie" id="cc-banner">
-                  <button class="chefcookie__button--settings">Settings</button>
-                  <section hidden>
-                    <div class="chefcookie__group"><span class="chefcookie__group-title">Required</span>
-                      <input type="checkbox" checked disabled></div>
-                    <div class="chefcookie__group">
-                      <span class="chefcookie__group-title">Cookie di profilazione - facoltativi</span>
-                      <label>\(control)<span class="chefcookie__group-checkbox-icon">Profiling</span></label></div>
-                    <button class="chefcookie__button--accept">Save</button>
-                  </section>
-                </div>
+                <!doctype html><meta charset="utf-8">\(body)
                 <script>
-                const panel = document.querySelector('section'), saves = [];
-                document.querySelector('button').onclick = () => { panel.hidden = false; };
-                panel.querySelector('button').onclick = () => {
-                  saves.push(Array.from(panel.querySelectorAll('input'), input => input.checked));
-                };
-                document.addEventListener('finished', () =>
-                  fetch('/finished', {method:'POST', body:panel.hidden ? 'unopened' : JSON.stringify(saves)}));
+                document.addEventListener('finished', () => fetch('/finished', {method:'POST', body:report()}));
                 </script>
                 """.utf8))
         }
@@ -241,7 +308,7 @@ extension BrowserSessionTests {
         let next = page.appendingPathComponent("banner")
         guard await completedNavigation(of: tab, action: { tab.load(next) }) else { return }
         await fulfillment(of: [finished], timeout: 15)
-        XCTAssertEqual(banner.submissions("/finished"), ["POST \(saved)"])
+        XCTAssertEqual(banner.submissions("/finished"), ["POST \(reports)"], file: file, line: line)
     }
 
     func testDisablingCookieAnswersRemovesTheScriptOnNextNavigation() async throws {
@@ -528,6 +595,31 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.shieldsAreEnabled(for: first.url))
         XCTAssertEqual(browser.site(for: second.url), SiteSettings(zoom: 1.25, darkPage: true))
         XCTAssertFalse(browser.shieldsAreEnabled(for: second.url))
+    }
+
+    func testSiteZoomReplacesOnlyTheZoomOfTheTabItIsSetFrom() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        defer { browser.noteLeaving() }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let sameSite = browser.newTab(select: false), following = browser.newTab(select: false)
+        let elsewhere = browser.newTab(select: false)
+        tab.url = URL(string: "https://www.first.test/a")
+        sameSite.url = URL(string: "https://first.test/b")
+        following.url = URL(string: "https://first.test/c")
+        elsewhere.url = URL(string: "https://second.test/")
+        (tab.zoom, sameSite.zoom) = (1.5, 2)
+        browser.setZoom(1.25, for: tab)
+        XCTAssertEqual([tab, sameSite, following, elsewhere].map(\.effectiveZoom), [1.25, 2, 1.25, 1],
+                       "The page menu's zoom on another tab stays that tab's own")
+        // Default is a choice too, even where the site never had a zoom of its own.
+        elsewhere.zoom = 3
+        browser.setZoom(nil, for: elsewhere)
+        XCTAssertEqual(elsewhere.effectiveZoom, 1)
+        tab.zoom = 1.5
+        browser.resetSite(for: tab)
+        XCTAssertEqual([tab, sameSite, following].map(\.effectiveZoom), [1, 2, 1])
     }
 
     func testSystemActionsPreserveThePageAndResolveOnlyCurrentFavorites() async throws {

@@ -1168,7 +1168,10 @@ final class SettingsUITests: BrowserUITests {
         // The site's own switches, and the way into the filter lists.
         XCTAssertTrue(app.switches["Content Blockers"].appears(within: controlTimeout))
         XCTAssertFalse(app.switches["Don’t Record"].exists, "Private tabs never record visits")
-        XCTAssertTrue(app.switches["Request Desktop Website"].exists)
+        // The sheet can open at half height, with this row still below the fold.
+        let desktop = app.switches["Request Desktop Website"]
+        revealSettingsControl(desktop)
+        XCTAssertTrue(desktop.isHittable)
         let details = app.buttons["Show protection details"]
         revealSettingsControl(details)
         XCTAssertTrue(details.isHittable)

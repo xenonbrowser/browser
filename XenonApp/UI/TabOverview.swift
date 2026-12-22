@@ -1688,7 +1688,7 @@ struct ProfileMenu: View {
         ForEach(profiles.choices.filter { $0.id != browser.profile.id }) { item in
             Button {
                 perform {
-                    Task { await scene.select(item.id, opening: url) }
+                    Task { await scene.select(item.id, opening: url.map { .init(url: $0) }) }
                 }
             } label: {
                 Label { Text(item.name) } icon: {

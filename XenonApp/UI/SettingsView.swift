@@ -518,6 +518,8 @@ extension View {
                         LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22)
                     }
                     .padding(.top, -6)
+                    // Fade at the sheet's edge, not above the home indicator, where it can hide the next section's header.
+                    .ignoresSafeArea(.container, edges: .bottom)
                 }
                 .background {
                     Color.clear

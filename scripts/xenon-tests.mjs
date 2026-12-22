@@ -9,7 +9,7 @@ import { changedPaths, gitIn, select } from "@maudecode/ci/lib/suites.js";
 import durations from "../.github/test-durations.json" with { type: "json" };
 import routes from "../.github/ci-suites.json" with { type: "json" };
 import { install } from "./pinned-releases.cjs";
-import { testCoverage } from "./ui-test-coverage.mjs";
+import { recordedMaps, testCoverage, unaffectedBy } from "./ui-test-coverage.mjs";
 
 const hosted = "XenonTests";
 const ui = "XenonUITests";
@@ -90,7 +90,9 @@ const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledF
   "testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"].map(name => journey("Settings", name));
 const pageAttachment = journey("EdgeToolbar", "testPageReportAttachesAndRemovesTheCurrentScreenshot");
 const panelAttachment = journey("EdgeToolbar", "testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured");
-const feedbackImages = [pageAttachment, panelAttachment, journey("EdgeToolbar", "testFeedbackMarkupSavesTheSelectedAreaInTheAttachment")];
+const feedbackImages = [pageAttachment, panelAttachment,
+  journey("EdgeToolbar", "testFeedbackMarkupSavesTheSelectedAreaInTheAttachment"),
+  journey("EdgeToolbar", "testPastedImagesAttachToTheReportUpToTheLimit")];
 const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForReview");
 const settings = journey("Settings", "testSettingsSurface");
 const holidays = [journey("Settings", "testAutomaticHolidayThemesRemembersTheChristmasOptOut"),
@@ -99,6 +101,8 @@ const artwork = hosted + "/SupportStoreTests/testEachThemeBundlesDayAndNightArtw
 const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLayout");
 const website = journey("Settings", "testWebsiteSettingsPanel");
 const siteZoom = journey("Viewport", "testSiteZoomFitsAtTheLargestTextSize");
+const toolbarZoom = journey("Viewport", "testToolbarZoomStaysOpenOverThePageAndSavesForTheSite");
+const connectionZoom = journey("Viewport", "testConnectionZoomReplacesTheTabsOwnZoom");
 const rail = journey("EdgeToolbar", "testCustomizeToolbarFromTheHandle");
 const tabs = journey("TabOverview", "testTabOverviewSelectsAndClosesAPrivateTab");
 const address = phone.filter(id => id.startsWith(journey("Xenon") + "/"));
@@ -149,8 +153,9 @@ const profileRouting = [websiteProfile, journey("Settings", "testOpeningAnAssign
   session + "/testFocusLeavesFormAndRedirectInOriginAndHandsOffOnlyTheNewAddress"];
 const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
-const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
+const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
+  session + "/testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
   session + "/testPrivateDarkPageReevaluatesLateStylesAndAppearance", privacy + "/testTurningOffDarkPagesRemovesAnOutstandingPreload",
@@ -163,6 +168,7 @@ const library = journey("Library", "testHistoryFromEmptyOverviewSettingsShowsThe
 const typing = journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix");
 const wrappedAddress = journey("Address", "testReturnOpensTheAddressEditedOnAWrappedLine");
 const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRequest";
+const incomingLink = hosted + "/LinkConsentTests/testALinkFromAnotherAppGoesToItsSitesApp";
 
 const reader = ["testReaderChoosesAnInstalledFont", "testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderRestoresTheOriginalPageScrollPosition",
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
@@ -183,7 +189,7 @@ const owners = {
   "Browser/CookieAnswers": cookies,
   "Browser/DarkPages": darkPages,
   "Browser/FilterLists": filters,
-  "Browser/AppLinks": [link, session + "/testIncomingAddressStaysPublicAndPreservesItsScheme"],
+  "Browser/AppLinks": [link, incomingLink, session + "/testIncomingAddressStaysPublicAndPreservesItsScheme"],
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
   "Browser/BrowserStore": [...shared, ...profilePages],
@@ -210,6 +216,7 @@ const owners = {
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [manageProfiles, ...quickProfiles, ...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     aboveHelp, privacyHelp, closeHelp,
+    session + "/testSkySheetShowsRowsBelowTheSafeArea",
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt"),
@@ -223,7 +230,7 @@ const owners = {
     ...["testTheStartPageShowsTheSectionsChosenForIt", "testReturningFromTheNextTabKeepsTheStartPagePosition"]
     .map(name => journey("StartPage", name)), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
-  "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
+  "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage"), connectionZoom],
   "UI/AddressSuggestionsPage": [...suggestions, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits")],
   // TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.
   "UI/TabOverview": [manageProfiles, ...quickProfiles, held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
@@ -238,7 +245,7 @@ const owners = {
     .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight, notificationsHighlight)
     .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
-  "UI/ShieldsPanel": [...filters, websiteProfile, website, siteZoom, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
+  "UI/ShieldsPanel": [...filters, websiteProfile, website, siteZoom, toolbarZoom, connectionZoom, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
   "UI/PrivateLock": [...shared, journey("Settings", "testUnrecordedSitesLockHidesTheEditor"),
     session + "/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
     session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
@@ -327,8 +334,12 @@ function testOwner(name) {
 
 const converterInput = path => path.startsWith("Core/AdblockFFI/") || path === "rust-toolchain.toml";
 const packageInput = path => converterInput(path) || path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved";
+// What the icon and bundle script tests read, and what can change the compiled app icons.
+const bundleInput = path => path.startsWith("XenonApp/Resources/") || path === "project.yml" ||
+  /^scripts\/(actool$|app-icon|third-party|check-filter-catalog)/.test(path);
 
-export function plan(paths, methods = new Map()) {
+// `unaffected` says whether a UI test of a changed file's list is known not to run the change (ui-test-coverage.mjs).
+export function plan(paths, methods = new Map(), unaffected = () => false) {
   const chosen = new Set();
   const phoneMethods = new Set();
   const checks = new Set(paths.filter(path =>
@@ -355,9 +366,10 @@ export function plan(paths, methods = new Map()) {
     } else if (path === "XenonApp/Resources/Acknowledgements.json") {
       add([hosted + "/AcknowledgementsTests", journey("Settings", "testAcknowledgementsCreditAComponentWithItsLicence")]);
     } else if (feature && Object.hasOwn(app ? owners : core, feature)) {
-      add((app ? owners : core)[feature]);
-      if (phoneOwners.has(feature)) onPhone(phoneSmoke);
-      if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout"].includes(feature)) onPhone(webFields);
+      const affected = (ids, phone) => ids.filter(id => !id.startsWith(ui + "/") || !unaffected(path, id, phone));
+      add(affected((app ? owners : core)[feature], false));
+      if (phoneOwners.has(feature)) onPhone(affected(phoneSmoke, true));
+      if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout"].includes(feature)) onPhone(affected(webFields, true));
     } else if (path.startsWith("UITests/")) {
       const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
       const ids = methods.get(path);
@@ -389,7 +401,7 @@ export function plan(paths, methods = new Map()) {
     }
   }
   onPhone([...reportJourneys, websiteProfile, returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
-    aboveHelp, privacyHelp, closeHelp, blockedPopUps, ...feedbackImages, crashReview, siteZoom].filter(id => chosen.has(id)));
+    aboveHelp, privacyHelp, closeHelp, blockedPopUps, ...feedbackImages, crashReview, siteZoom, connectionZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;
@@ -504,7 +516,23 @@ function changedPlan(from) {
       name === "BrowserUITests" ? uiSources() : []);
     if (ids) methods.set(path, ids);
   }
-  return plan(paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path), methods);
+  const changed = paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path);
+  const listed = plan(changed, methods);
+  // Only a checkout and the merge queue leave tests out. Main still runs everything after them, but nothing runs after
+  // a release.
+  if (from && from !== "HEAD^1") return listed;
+  let maps, unaffected;
+  const selection = plan(changed, methods, (...test) => {
+    maps ??= recordedMaps(git);
+    return (unaffected ??= unaffectedBy(maps, git, base))(...test);
+  });
+  const left = [...listed.pad.filter(id => !selection.pad.includes(id)),
+    ...listed.handset.filter(id => !selection.handset.includes(id)).map(id => id + " (iPhone)")];
+  if (left.length) {
+    console.log("Left out " + left.length + " UI tests that ran none of the changed code when main recorded them at " +
+      [...new Set(maps.map(({ commit }) => commit.slice(0, 8)))].join(", ") + ":\n  " + left.join("\n  "));
+  }
+  return selection;
 }
 
 // A release also repeats the tests that main left failing (release-tests.mjs). One that was renamed or removed since
@@ -868,8 +896,14 @@ async function warmSimulator(destination) {
     for (let page = 1; Date.now() - booted < 180_000; page++) {
       const opened = Date.now();
       // The synchronous launch blocks the event loop, so the page cannot report before the wait starts.
-      execFileSync("xcrun", ["simctl", "openurl", id, `http://127.0.0.1:${server.address().port}/?page=${page}`]);
-      await once(server, "/committed?page=" + page, { signal: AbortSignal.timeout(60_000) });
+      try {
+        execFileSync("xcrun", ["simctl", "openurl", id, `http://127.0.0.1:${server.address().port}/?page=${page}`]);
+        await once(server, "/committed?page=" + page, { signal: AbortSignal.timeout(60_000) });
+      } catch (error) {
+        // Beside a build, the first page can time out on a simulator that is otherwise fine.
+        if (page > 1) throw error;
+        continue;
+      }
       pages.push((Date.now() - opened) / 1000);
       if (pages.at(-1) < 1 || (pages.length >= 5 && pages.slice(-5).every(seconds => seconds < 2.5))) break;
     }
@@ -943,6 +977,7 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
 }
 
 const receipt = ".build/xenon-validation.json";
+const warmedDevices = ".build/warmed-simulators.json";
 const digest = value => createHash("sha256").update(value).digest("hex");
 
 // Only isolate ordinary XCTest methods. Helpers, fixture code, app sources,
@@ -992,8 +1027,10 @@ function recordCoverage(profiles, products, reports) {
   try {
     const app = join(products, "Build/Products/Debug-iphonesimulator/Xenon.app");
     const tests = testCoverage(profiles, app);
-    const ran = new Set(reports.flatMap(report => report.tests)
-      .filter(test => test.id.startsWith(ui + "/") && test.result !== "Skipped").map(test => test.id));
+    const results = reports.flatMap(report => report.tests).filter(test => test.id.startsWith(ui + "/"));
+    const ran = new Set(results.filter(test => test.result !== "Skipped").map(test => test.id));
+    // A test that never passed may have stopped before the code it checks.
+    for (const { id } of results) if (!results.some(test => test.id === id && test.result === "Passed")) delete tests[id];
     const missing = [...ran].filter(id => !tests[id]);
     if (missing.length) console.warn("::warning::No recorded app code for " + missing.join(", "));
     const [{ modelName, osVersion }] = reports[0].devices;
@@ -1056,14 +1093,15 @@ async function validate(selection, pad, handset) {
 }
 
 async function main([mode, ...args]) {
-  if (mode === "package-changed") {
+  if (mode === "changed-inputs") {
     const [base] = args;
-    // Run SwiftPM if the PR base is unavailable in the shallow checkout.
+    // Run every check if the PR base is unavailable in the shallow checkout.
+    let paths;
     try {
-      return console.log(!base || changedPaths(gitIn(process.cwd()), base, "HEAD").some(packageInput));
-    } catch {
-      return console.log(true);
-    }
+      if (base) paths = changedPaths(gitIn(process.cwd()), base, "HEAD");
+    } catch {}
+    console.log("package=" + (!paths || paths.some(packageInput)));
+    return console.log("bundle=" + (!paths || paths.some(bundleInput)));
   }
   if (mode === "health") {
     if (!args.length) throw new Error("Specify one or more .xcresult paths");
@@ -1081,6 +1119,16 @@ async function main([mode, ...args]) {
   }
   const pad = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=latest";
   const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=latest";
+  const affected = base => withFailed(changedPlan(base), JSON.parse(process.env.FAILED_TESTS || "[]"));
+  const assigned = shard => [[shard.pad, pad], [shard.handset, handset]].filter(([selection]) => selection.length);
+  // CI starts this before the build. It holds the test lock, so ci-affected waits for it (XEN-508).
+  if (mode === "ci-warm") {
+    if (args.length !== 1 || !args[0]) throw new Error("Expected a base commit");
+    const warmed = {};
+    for (const [, device] of assigned(affected(args[0]))) warmed[device] = await warmSimulator(device) ?? null;
+    mkdirSync(".build", { recursive: true });
+    return writeFileSync(warmedDevices, JSON.stringify(warmed));
+  }
   if (mode === "ci-shard" || mode === "ci-affected") {
     const products = args.pop();
     const [index, total] = args.map(Number);
@@ -1088,7 +1136,7 @@ async function main([mode, ...args]) {
       : args.length !== 2 || !Number.isInteger(index) || index < 1 || index > total) {
       throw new Error("Expected a base commit, or shard index and total shards, then DerivedData");
     }
-    const shard = mode === "ci-affected" ? withFailed(changedPlan(args[0]), JSON.parse(process.env.FAILED_TESTS || "[]"))
+    const shard = mode === "ci-affected" ? affected(args[0])
       : regressionShards(uiSources(), total)[index - 1];
     const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-affected" ? "affected" : index });
     // A package-only change selects no simulator tests, and in the whole-bundle fallback only one Mac runs UI
@@ -1103,9 +1151,9 @@ async function main([mode, ...args]) {
     const profiles = process.env.RECORD_COVERAGE === "true" ? resolve(".build/ui-profiles") : undefined;
     // xcodebuild passes it to the UI tests as XENON_COVERAGE.
     if (profiles) process.env.TEST_RUNNER_XENON_COVERAGE = profiles;
-    for (const [selection, device] of [[shard.pad, pad], [shard.handset, handset]]) {
-      if (!selection.length) continue;
-      const warmed = await warmSimulator(device), first = reports.length;
+    const ready = existsSync(warmedDevices) ? JSON.parse(readFileSync(warmedDevices, "utf8")) : {};
+    for (const [selection, device] of assigned(shard)) {
+      const warmed = device in ready ? ready[device] : await warmSimulator(device), first = reports.length;
       if (profiles) mkdirSync(profiles, { recursive: true });
       try {
         await simulate(selection, device, build, 2, reports);
@@ -1158,7 +1206,7 @@ async function main([mode, ...args]) {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   // A kernel lock survives neither a crash nor a killed process. Waiting here holds no lease.
-  if (process.platform === "darwin" && !args.includes("--dry-run") && !["health", "fast", "prepush", "package-changed"].includes(args[0]) &&
+  if (process.platform === "darwin" && !args.includes("--dry-run") && !["health", "fast", "prepush", "changed-inputs"].includes(args[0]) &&
       process.env.XENON_TEST_LOCK !== process.cwd()) {
     mkdirSync(".build", { recursive: true });
     const child = spawnSync("/usr/bin/lockf", ["-k", ".build/xenon-test.lock", process.execPath, process.argv[1], ...args], {

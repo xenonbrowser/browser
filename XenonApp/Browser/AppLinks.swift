@@ -9,9 +9,14 @@ extension LinkApp {
         return (try? JSONDecoder().decode([LinkApp].self, from: data)) ?? []
     }()
 
+    /// The first read decodes the file, so it stays off the main actor.
+    static func loadedCatalog() async -> [LinkApp] {
+        await Task.detached(priority: .utility) { catalog }.value
+    }
+
     /// The catalog apps iOS reports installed. It answers only for the schemes Info.plist lists, 50 at most.
     @MainActor static func installed() async -> Set<String> {
-        let apps = await Task.detached(priority: .utility) { catalog }.value
+        let apps = await loadedCatalog()
         var found = Set<String>()
         for app in apps where app.detect == true {
             guard let scheme = app.schemes.first, let url = URL(string: "\(scheme)://") else { continue }

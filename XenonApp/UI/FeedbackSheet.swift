@@ -3,6 +3,7 @@ import MessageUI
 import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import XenonCore
 
 /// The toolbar and About start with the same choice. Direct links open the same composer in their known mode.
@@ -440,10 +441,9 @@ struct FeedbackComposerView: View {
     private var messageSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
-                TextField(isPageMode ? "What happened on this page?" : "What’s on your mind?",
-                          text: Binding(get: { draft.notes }, set: { value in store.edit { $0.notes = value } }),
-                          axis: .vertical)
-                    .lineLimit(5...12)
+                FeedbackMessageField(prompt: isPageMode ? "What happened on this page?" : "What’s on your mind?",
+                                     text: Binding(get: { draft.notes }, set: { value in store.edit { $0.notes = value } }),
+                                     takesImages: store.isEditable && transfer == nil, attach: attachPasted)
                     .disabled(!store.isEditable)
                     .accessibilityIdentifier("feedback.message")
                 if !draft.images.isEmpty {
@@ -541,6 +541,19 @@ struct FeedbackComposerView: View {
             visibleAreaOnly = capture?.visibleAreaOnly == true
             return capture?.png
         }])
+    }
+
+    private func attachPasted(_ images: [NSItemProvider]) {
+        // Read one image past the free places, so the importer reports the limit without loading the rest.
+        importImages(.jpeg, sources: images.prefix(remainingImageSlots + 1).map { image in
+            {
+                try await withCheckedThrowingContinuation { loaded in
+                    _ = image.loadDataRepresentation(for: .image) { data, error in
+                        loaded.resume(with: error.map(Result.failure) ?? .success(data))
+                    }
+                }
+            }
+        })
     }
 
     private func importImages(_ format: FeedbackImageFormat, visibleAreaOnly: @escaping @MainActor () -> Bool = { false },
@@ -781,6 +794,97 @@ private extension XenonTheme {
         .accessibilityLabel(title)
         .accessibilityValue(detail ?? "")
         .accessibilityAddTraits(selected == true ? .isSelected : [])
+    }
+}
+
+/// SwiftUI's text field can't take a pasted image before iOS 27. A text view decides what Paste does.
+private struct FeedbackMessageField: UIViewRepresentable {
+    @Environment(\.browserTheme) private var theme
+    let prompt: String
+    @Binding var text: String
+    let takesImages: Bool
+    let attach: ([NSItemProvider]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    func makeUIView(context: Context) -> MessageView {
+        let view = MessageView()
+        view.delegate = context.coordinator
+        view.backgroundColor = .clear
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.placeholder.font = view.font
+        view.placeholder.adjustsFontForContentSizeCategory = true
+        view.placeholder.textColor = .placeholderText
+        view.placeholder.numberOfLines = 0
+        // The text view already speaks the prompt as its label.
+        view.placeholder.isAccessibilityElement = false
+        view.addSubview(view.placeholder)
+        return view
+    }
+
+    func updateUIView(_ view: MessageView, context: Context) {
+        context.coordinator.text = $text
+        // Setting equal text would drop the selection and an unfinished input-method composition.
+        if view.text != text { view.text = text }
+        view.placeholder.text = prompt
+        view.placeholder.isHidden = !text.isEmpty
+        view.accessibilityLabel = prompt
+        view.isEditable = context.environment.isEnabled
+        view.isSelectable = context.environment.isEnabled
+        view.textColor = context.environment.isEnabled ? .label : .secondaryLabel
+        view.tintColor = UIColor(theme.tint)
+        view.takesImages = takesImages
+        view.attach = attach
+    }
+
+    /// Grow from five lines to twelve, then scroll inside the field.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: MessageView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0, width.isFinite, let font = uiView.font else { return nil }
+        let line = font.lineHeight + font.leading
+        let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        return CGSize(width: width, height: min(max(fitted, line * 5), line * 12).rounded(.up))
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var text: Binding<String>
+
+        init(text: Binding<String>) { self.text = text }
+
+        func textViewDidChange(_ view: UITextView) {
+            text.wrappedValue = view.text
+            view.invalidateIntrinsicContentSize()
+        }
+    }
+
+    final class MessageView: UITextView {
+        let placeholder = UILabel()
+        var takesImages = false
+        var attach: (([NSItemProvider]) -> Void)?
+
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            if action == #selector(paste(_:)), takesImages, UIPasteboard.general.hasImages { return true }
+            return super.canPerformAction(action, withSender: sender)
+        }
+
+        override func paste(_ sender: Any?) {
+            let clipboard = UIPasteboard.general
+            guard takesImages, clipboard.hasImages else { return super.paste(sender) }
+            // Some apps copy words together with a picture of them. Keep both.
+            if clipboard.hasStrings { super.paste(sender) }
+            attach?(clipboard.itemProviders.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) })
+            // An image leaves the text alone, so the keyboard would keep suggesting the paste.
+            inputDelegate?.textWillChange(self)
+            inputDelegate?.textDidChange(self)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let height = placeholder.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
+            placeholder.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+        }
     }
 }
 

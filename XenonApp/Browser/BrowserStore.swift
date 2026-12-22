@@ -251,6 +251,8 @@ final class BrowserStore: ObservableObject {
         var filters: [FilterLists.Part] = []
         private(set) var activeFilters: [WKContentRuleList] = []
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
+        /// The last link from outside Xenon that an app took.
+        var handedLink: (url: URL, date: Date)?
         let authenticateProfile: @MainActor (String) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
 
@@ -655,7 +657,7 @@ final class BrowserStore: ObservableObject {
         undo = nil
         launchPictureRequest = UUID()
         pendingEntry = nil
-        deferredAddress = nil
+        deferredEntry = nil
         handoffTab = nil
         haptics.connect(to: nil)
     }
@@ -1737,8 +1739,14 @@ final class BrowserStore: ObservableObject {
 
     @Published var handoffTab: UUID?
     @Published var requestedReportFix: UUID?
-    @Published var pendingEntry: URL?
-    private var deferredAddress: URL?
+    /// An address waiting for the window to open it.
+    struct Entry: Equatable {
+        let url: URL
+        /// Whether a link outside Xenon led here, so Open Links in Apps decides where it goes.
+        var incoming = false
+    }
+    @Published var pendingEntry: Entry?
+    private var deferredEntry: Entry?
     weak var profiles: BrowserProfiles?
     var profileScene = ""
     struct ProfilePrompt: Identifiable {
@@ -1753,6 +1761,8 @@ final class BrowserStore: ObservableObject {
         let prefersBundled: Bool
         /// Asked by Open in New Tab or a drop on Tabs: keeping it here adds a tab, never reusing the start page.
         let newTab: Bool
+        let incoming: Bool
+        var entry: Entry { Entry(url: url, incoming: incoming) }
     }
     @Published var profilePrompt: ProfilePrompt?
 
@@ -1762,7 +1772,7 @@ final class BrowserStore: ObservableObject {
     func requestProfile(for url: URL, from tab: BrowserTab? = nil,
                         explicit: BrowserProfiles.Identity? = nil, newWindow: Bool = false,
                         input: String? = nil, query: String? = nil, prefersBundled: Bool = false,
-                        newTab: Bool = false) -> Bool {
+                        newTab: Bool = false, incoming: Bool = false) -> Bool {
         guard !retired, let profiles, profiles.hasAlternatives,
               tab?.isPrivate != true, !alwaysOpenPrivateTabs,
               BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search")
@@ -1770,7 +1780,7 @@ final class BrowserStore: ObservableObject {
         // A covered window has not consented to any route. A fresh external
         // address waits for the lock. Late page callbacks cannot queue a switch.
         if covered || isBackgrounded || profiles.isLocked(profileScene) {
-            if tab == nil { deferredAddress = url }
+            if tab == nil { deferredEntry = Entry(url: url, incoming: incoming) }
             return true
         }
         if let tab, !tabs.contains(where: { $0 === tab }) { return false }
@@ -1779,7 +1789,7 @@ final class BrowserStore: ObservableObject {
               target.id != profile.id else { return false }
         profilePrompt = ProfilePrompt(target: target, url: Kagi.withoutToken(url), explicit: explicit != nil,
                                       sourceID: tab?.id, newWindow: newWindow, input: input, query: query,
-                                      prefersBundled: prefersBundled, newTab: newTab)
+                                      prefersBundled: prefersBundled, newTab: newTab, incoming: incoming)
         return true
     }
 
@@ -1790,7 +1800,7 @@ final class BrowserStore: ObservableObject {
             return
         }
         guard let id = prompt.sourceID, !prompt.newWindow else {
-            pendingEntry = prompt.url
+            pendingEntry = prompt.entry
             return
         }
         guard let source = tabs.first(where: { $0.id == id }), !source.isPrivate, !isLocked(source) else { return }
@@ -1941,6 +1951,52 @@ final class BrowserStore: ObservableObject {
             await profile.indexing?.value
             await systemLibrary.remove(items.map(\.0) + changes.map(\.0))
         }
+    }
+
+    /// Opens what the window was waiting to show. A link from outside Xenon first follows the choice saved for its
+    /// site in Open Links in Apps. Without a saved choice it loads, since the person already chose this browser.
+    @discardableResult
+    func open(_ entry: Entry) -> Task<Void, Never>? {
+        let url = cleanLink(entry.url, isPrivate: alwaysOpenPrivateTabs)
+        guard entry.incoming, !retired, !covered, BrowserEntry.web(url),
+              let choice = linkRules.policy(for: url).rule?.choice, choice != .deny else {
+            open(entry.url, routed: true)
+            return nil
+        }
+        if choice == .ask {
+            leftAt = nil
+            let tab = openLink(entry.url, routed: true)
+            findInstalledApps()
+            return Task {
+                await appScan?.value
+                guard !retired, tabs.contains(where: { $0 === tab }), case .ask(let prompt) = linkVerdict(for: url),
+                      prompt.concerns(tab.url) else { return }
+                tab.linkPrompt = prompt
+            }
+        }
+        // An app that cannot show a link may send it to the browser, which would pass it back forever.
+        if let returned = profile.handedLink, returned.url == url, Date.now.timeIntervalSince(returned.date) < 10 {
+            profile.handedLink = nil
+            open(entry.url, routed: true)
+            return nil
+        }
+        return Task {
+            _ = await LinkApp.loadedCatalog()
+            guard !retired else { return }
+            // iOS opens another app only from a window in front, which can change during the wait above.
+            guard !isBackgrounded else {
+                deferredEntry = entry
+                return
+            }
+            profile.handedLink = (url, .now)
+            if case .open(let app) = linkVerdict(for: url), await handLink(url, app) { return }
+            profile.handedLink = nil
+            if !retired { pendingEntry = Entry(url: entry.url) }
+        }
+    }
+
+    private func linkVerdict(for url: URL) -> LinkVerdict {
+        linkRules.verdict(for: url, catalog: LinkApp.catalog, installed: installedApps)
     }
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
@@ -2148,9 +2204,9 @@ final class BrowserStore: ObservableObject {
         profile.becameActive(self)
         let wasBackgrounded = isBackgrounded
         isBackgrounded = false
-        if let url = deferredAddress {
-            deferredAddress = nil
-            if !requestProfile(for: url) { pendingEntry = url }
+        if let entry = deferredEntry {
+            deferredEntry = nil
+            if !requestProfile(for: entry.url, incoming: entry.incoming) { pendingEntry = entry }
         }
         if let leftAt {
             self.leftAt = nil
@@ -2379,6 +2435,12 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    /// The site controls speak for the page they are used on last, over the zoom its tab was given from the page menu.
+    func setZoom(_ value: Double?, for tab: BrowserTab) {
+        updateSite(for: tab.url) { $0.zoom = value }
+        tab.zoom = nil
+    }
+
     func siteHasOwnSettings(_ url: URL?, in tab: BrowserTab? = nil) -> Bool {
         guard let host = normalizedHost(url?.host) else { return false }
         var settings = siteSettings[host] ?? SiteSettings()
@@ -2399,6 +2461,7 @@ final class BrowserStore: ObservableObject {
         } else {
             forgetSite(host)
         }
+        tab.zoom = nil
         if shieldExceptions.contains(host) { toggleShields(for: tab, feedback: .silent) }
     }
 
@@ -2645,7 +2708,7 @@ final class BrowserStore: ObservableObject {
         }
         tab.linkVerdict = { [weak self] url in
             guard let self, !retired else { return .stay }
-            return linkRules.verdict(for: url, catalog: LinkApp.catalog, installed: installedApps)
+            return linkVerdict(for: url)
         }
         tab.onAppFound = { [weak self, weak tab] url in
             // With other links allowed, a site whose app took a link is listed so it can be turned off.
