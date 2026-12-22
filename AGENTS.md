@@ -90,11 +90,15 @@ PRs and prior decisions first. Audits never change labels, code or release statu
   holds design evidence only.
 - CI routes each change to its suites through `.github/ci-suites.json`; `CI Gate` is the required check. Every
   tracked path needs a rule there: `scripts/ci-routing.test.cjs` fails CI for a path no rule names, so a change that
-  adds a file a rule does not cover adds or extends a rule in the same change. Ordinary PR CI builds the simulator tests without booting a device.
+  adds a file a rule does not cover adds or extends a rule in the same change. The merge queue
+  builds the simulator tests once per PR, without booting a device. PR runs never build the app.
 - After focused proof and local review, push and open an app PR as a draft immediately. Start the
   affected tests and any required DevApps delivery in parallel with review. Mark it ready after the
-  review round and corrections so iOS CI starts while other validation finishes. Require ready CI,
-  local results and any required device approval before merge.
+  review round and corrections. Require green PR checks, local results and any required device approval before merge.
+- Merge with `gh pr merge <number> --match-head-commit <sha>`. That puts the PR in the
+  [merge queue](README.md#merge-queue), which builds the app and merges it. The command returns first, so confirm the
+  merge on `main` before closing the ticket. If the queue drops the PR, read the failed `merge_group` run and fix it.
+  Never push to a queued PR: that takes it out of the queue.
 
 **Validation.** Read the [native test workflow](README.md#native-test-workflow) before adding or changing tests.
 Every agent, including Factory workers, uses `pnpm test` as the app PR gate. Preview with
@@ -105,7 +109,7 @@ and inspect revised wording on affected layouts. Use the Xenon scheme and the sh
 Keep local runs serial per checkout. Never dispatch or wait for a separate full regression for an
 ordinary PR. If a run is interrupted, keep the completed cases and pass only unrun selectors to
 `pnpm test:focus` on iPad or `pnpm test:phone` on iPhone. Report the original tested commit for any
-reused local results. Always require CI on the current PR head.
+reused local results. Always require CI on the current PR head and in the merge queue.
 Use the changed methods and smoke tests in the preview. Unmapped native inputs get smoke coverage.
 Add focused tests for uncovered risks, especially privacy and session restoration. Never substitute
 a smoke pass for direct proof of the fix. [Hosted regression](README.md#hosted-regression) runs on
@@ -133,7 +137,7 @@ these owners must extend the applicable deterministic checks. A timing sample al
 ## Main CI repair
 
 Keep main and manual regression on five GitHub-hosted Macs. Never switch these jobs to GetMac or
-suggest doing so, even for a retry or rollback. GetMac is reserved for PR checks and release fallback.
+suggest doing so, even for a retry or rollback. GetMac is reserved for merge queue builds and release fallback.
 
 When Factory assigns a failed `ci.yml` run, verify the repository, main branch, event and commit before
 acting. Ignore cancelled runs and PR checks. Read the failed job logs and `xenon-health-*` artifacts first.
