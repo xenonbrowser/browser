@@ -212,6 +212,7 @@ final class XenonUITests: BrowserUITests {
         address.typeText(String(host.dropLast()))
         XCTAssertTrue(app.buttons[host + ", " + host].appears())
         // A matching suggestion may appear before the field publishes its completed suffix.
+        // Probe for XEN-508. Never merge this comment.
         waitForAddress(address, toEqual: host)
         XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready").firstMatch.appears(),
                       "The tab's page process or page scripts were not ready")
