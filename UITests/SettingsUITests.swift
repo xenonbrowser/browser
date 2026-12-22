@@ -1083,8 +1083,8 @@ final class SettingsUITests: BrowserUITests {
     func testWalkthroughReplaysFromAboutAndEditsLiveSettings() throws {
         XCUIDevice.shared.orientation = .portrait
         openSettings()
-        // Search reaches About without dragging the whole list. testSettingsAboutOffersBothFeedbackTopics opens About
-        // from the list.
+        // Search reaches About without dragging the whole list. testFeedbackPageLeadsWithSendFeedbackWithoutFollowing
+        // opens About from the list.
         openSettingsSearchResult("Replay Walkthrough, in About", typing: "walkthrough")
         openSettingsPage("Replay Walkthrough")
         XCTAssertTrue(app.staticTexts["Welcome to Xenon"].appears(within: controlTimeout))
@@ -1683,7 +1683,7 @@ final class SettingsUITests: BrowserUITests {
     func testReportNotificationChoicesStayIndependent() {
         previewFeedback()
         openSettings()
-        openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
+        openSettingsSearchResult("Work Started, in Feedback › Notifications", typing: "work started")
         expandSheet()
         let started = app.switches["Work Started"].firstMatch
         captureHighlight("Feedback notification settings")
@@ -1747,11 +1747,41 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.switches["Report Notifications"].exists)
     }
 
-    func testSettingsAboutOffersBothFeedbackTopics() {
+    /// A build without report following still has Feedback, led by Send Feedback. About no longer offers it.
+    func testFeedbackPageLeadsWithSendFeedbackWithoutFollowing() {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         openSettings()
         openSettingsPage("About")
-        openGeneralFeedback(from: app.collectionViews.buttons["Send Feedback"].firstMatch)
+        XCTAssertTrue(app.navigationBars["About"].appears())
+        XCTAssertFalse(app.collectionViews.buttons["Send Feedback"].exists, "Send Feedback moved to Feedback")
+        app.navigationBars["About"].buttons.firstMatch.tap()
+        openSettingsPage("Feedback")
+        let send = app.collectionViews.buttons["Send Feedback"].firstMatch
+        XCTAssertTrue(send.appears())
+        XCTAssertFalse(app.buttons["My Reports"].exists)
+        XCTAssertFalse(app.switches["Always Follow Reports"].exists)
+        captureHighlight("Feedback without following")
+        openGeneralFeedback(from: send)
+    }
+
+    /// With following, Send Feedback stays first, Always Follow stays on Feedback and the alerts get their own page.
+    func testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications() {
+        previewFeedback()
+        openSettings()
+        openSettingsPage("Feedback")
+        let send = app.collectionViews.buttons["Send Feedback"].firstMatch
+        let reports = app.buttons["My Reports"].firstMatch
+        XCTAssertTrue(send.appears())
+        XCTAssertTrue(reports.appears())
+        XCTAssertLessThan(send.frame.maxY, reports.frame.minY, "Send Feedback must lead the page")
+        XCTAssertTrue(app.switches["Always Follow Reports"].firstMatch.exists)
+        XCTAssertFalse(app.switches["Report Notifications"].exists, "Report alerts belong on the Notifications page")
+        captureHighlight("Feedback page")
+        openSettingsPage("Notifications")
+        XCTAssertTrue(app.navigationBars["Notifications"].appears())
+        XCTAssertTrue(app.switches["Report Notifications"].firstMatch.appears())
+        XCTAssertTrue(app.switches["Work Started"].firstMatch.exists)
+        captureHighlight("Feedback notifications")
     }
 
     // The form is the same from every entry. The TestFlight toolbar reaches it without the About route above.

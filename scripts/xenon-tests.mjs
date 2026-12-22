@@ -85,7 +85,8 @@ const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" 
 const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledFixNoticeOpensTheChangeWithoutAlerts",
   "testReportNotificationChoicesStayIndependent", "testReportNotificationOpensDetailsFromMyReports",
   "testAlwaysFollowHelpFitsBesideOtherInfoButtons", "testReportHighlightReplaysWhenFollowingIsAvailable", "testFeedbackFollowChoiceIsVoluntary", "testFollowedFeedbackOpensVerifiedHistory",
-  "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing"].map(name => journey("Settings", name));
+  "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing",
+  "testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"].map(name => journey("Settings", name));
 const pageAttachment = journey("EdgeToolbar", "testPageReportAttachesAndRemovesTheCurrentScreenshot");
 const feedbackImages = [pageAttachment, journey("EdgeToolbar", "testFeedbackMarkupSavesTheSelectedAreaInTheAttachment")];
 const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForReview");
@@ -202,7 +203,10 @@ const owners = {
     aboveHelp, privacyHelp, closeHelp,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
-    journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
+    journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt"),
+    journey("Settings", "testFeedbackPageLeadsWithSendFeedbackWithoutFollowing"),
+    journey("Settings", "testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"),
+    journey("Settings", "testReportNotificationChoicesStayIndependent")],
   "UI/OpenLinksInApps": [link, settings],
   // Returning to a scrolled start page crosses the overview's previews of a large favorites library.
   "UI/NewTabView": [launch, topAddress,
@@ -257,7 +261,7 @@ const owners = {
   "Browser/FeedbackConfiguration": reportJourneys,
   "UI/FeedbackSheet": [...reportJourneys, website, ...feedbackImages, crashReview, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
     journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),
-    journey("Settings", "testSettingsAboutOffersBothFeedbackTopics"), journey("Settings", "testGeneralFeedbackLetsYouOptOutOfTriage")],
+    journey("Settings", "testFeedbackPageLeadsWithSendFeedbackWithoutFollowing"), journey("Settings", "testGeneralFeedbackLetsYouOptOutOfTriage")],
   SupportStore: [hosted + "/SupportStoreTests", journey("Settings", "testLockedBrowserThemeOpensSupportWithoutSelectingIt")],
 };
 const core = {
