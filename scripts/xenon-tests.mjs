@@ -322,6 +322,9 @@ function testOwner(name) {
 
 const converterInput = path => path.startsWith("Core/AdblockFFI/") || path === "rust-toolchain.toml";
 const packageInput = path => converterInput(path) || path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved";
+// What the icon and bundle script tests read, and what can change the compiled app icons.
+const bundleInput = path => path.startsWith("XenonApp/Resources/") || path === "project.yml" ||
+  /^scripts\/(actool$|app-icon|third-party|check-filter-catalog)/.test(path);
 
 export function plan(paths, methods = new Map()) {
   const chosen = new Set();
@@ -863,7 +866,13 @@ async function warmSimulator(destination) {
     for (let page = 1; Date.now() - booted < 180_000; page++) {
       const opened = Date.now();
       // The synchronous launch blocks the event loop, so the page cannot report before the wait starts.
-      execFileSync("xcrun", ["simctl", "openurl", id, `http://127.0.0.1:${server.address().port}/?page=${page}`]);
+      try {
+        execFileSync("xcrun", ["simctl", "openurl", id, `http://127.0.0.1:${server.address().port}/?page=${page}`]);
+      } catch (error) {
+        // Beside a build, the first open can time out on a simulator that is otherwise fine.
+        if (page > 1) throw error;
+        continue;
+      }
       await once(server, "/committed?page=" + page, { signal: AbortSignal.timeout(60_000) });
       pages.push((Date.now() - opened) / 1000);
       if (pages.at(-1) < 1 || (pages.length >= 5 && pages.slice(-5).every(seconds => seconds < 2.5))) break;
@@ -938,6 +947,7 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
 }
 
 const receipt = ".build/xenon-validation.json";
+const warmedDevices = ".build/warmed-simulators.json";
 const digest = value => createHash("sha256").update(value).digest("hex");
 
 // Only isolate ordinary XCTest methods. Helpers, fixture code, app sources,
@@ -1051,14 +1061,15 @@ async function validate(selection, pad, handset) {
 }
 
 async function main([mode, ...args]) {
-  if (mode === "package-changed") {
+  if (mode === "changed-inputs") {
     const [base] = args;
-    // Run SwiftPM if the PR base is unavailable in the shallow checkout.
+    // Run every check if the PR base is unavailable in the shallow checkout.
+    let paths;
     try {
-      return console.log(!base || changedPaths(gitIn(process.cwd()), base, "HEAD").some(packageInput));
-    } catch {
-      return console.log(true);
-    }
+      if (base) paths = changedPaths(gitIn(process.cwd()), base, "HEAD");
+    } catch {}
+    console.log("package=" + (!paths || paths.some(packageInput)));
+    return console.log("bundle=" + (!paths || paths.some(bundleInput)));
   }
   if (mode === "health") {
     if (!args.length) throw new Error("Specify one or more .xcresult paths");
@@ -1076,6 +1087,16 @@ async function main([mode, ...args]) {
   }
   const pad = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=latest";
   const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=latest";
+  const affected = base => withFailed(changedPlan(base), JSON.parse(process.env.FAILED_TESTS || "[]"));
+  const assigned = shard => [[shard.pad, pad], [shard.handset, handset]].filter(([selection]) => selection.length);
+  // CI starts this before the build. It holds the test lock, so ci-affected waits for it (XEN-508).
+  if (mode === "ci-warm") {
+    if (args.length !== 1 || !args[0]) throw new Error("Expected a base commit");
+    const warmed = {};
+    for (const [, device] of assigned(affected(args[0]))) warmed[device] = await warmSimulator(device) ?? null;
+    mkdirSync(".build", { recursive: true });
+    return writeFileSync(warmedDevices, JSON.stringify(warmed));
+  }
   if (mode === "ci-shard" || mode === "ci-affected") {
     const products = args.pop();
     const [index, total] = args.map(Number);
@@ -1083,7 +1104,7 @@ async function main([mode, ...args]) {
       : args.length !== 2 || !Number.isInteger(index) || index < 1 || index > total) {
       throw new Error("Expected a base commit, or shard index and total shards, then DerivedData");
     }
-    const shard = mode === "ci-affected" ? withFailed(changedPlan(args[0]), JSON.parse(process.env.FAILED_TESTS || "[]"))
+    const shard = mode === "ci-affected" ? affected(args[0])
       : regressionShards(uiSources(), total)[index - 1];
     const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-affected" ? "affected" : index });
     // A package-only change selects no simulator tests, and in the whole-bundle fallback only one Mac runs UI
@@ -1098,9 +1119,9 @@ async function main([mode, ...args]) {
     const profiles = process.env.RECORD_COVERAGE === "true" ? resolve(".build/ui-profiles") : undefined;
     // xcodebuild passes it to the UI tests as XENON_COVERAGE.
     if (profiles) process.env.TEST_RUNNER_XENON_COVERAGE = profiles;
-    for (const [selection, device] of [[shard.pad, pad], [shard.handset, handset]]) {
-      if (!selection.length) continue;
-      const warmed = await warmSimulator(device), first = reports.length;
+    const ready = existsSync(warmedDevices) ? JSON.parse(readFileSync(warmedDevices, "utf8")) : {};
+    for (const [selection, device] of assigned(shard)) {
+      const warmed = device in ready ? ready[device] : await warmSimulator(device), first = reports.length;
       if (profiles) mkdirSync(profiles, { recursive: true });
       try {
         await simulate(selection, device, build, 2, reports);
@@ -1153,7 +1174,7 @@ async function main([mode, ...args]) {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   // A kernel lock survives neither a crash nor a killed process. Waiting here holds no lease.
-  if (process.platform === "darwin" && !args.includes("--dry-run") && !["health", "fast", "prepush", "package-changed"].includes(args[0]) &&
+  if (process.platform === "darwin" && !args.includes("--dry-run") && !["health", "fast", "prepush", "changed-inputs"].includes(args[0]) &&
       process.env.XENON_TEST_LOCK !== process.cwd()) {
     mkdirSync(".build", { recursive: true });
     const child = spawnSync("/usr/bin/lockf", ["-k", ".build/xenon-test.lock", process.execPath, process.argv[1], ...args], {

@@ -202,6 +202,11 @@ PR runs check the tooling, the site and the release note. They never build the a
 app once on GetMac, on the commit that will land, and runs the tests `pnpm test` selects for the PR, on iPad and
 iPhone, in the same job (`ios / build and affected tests`, XEN-501 and XEN-503). It then squashes the PR into `main`.
 Building and testing after every push would spend GetMac minutes on commits that a later push replaces.
+
+To keep the job short, it boots the simulators the selected tests need while the app builds, and it restores the
+compiled ad blocker and icon catalog from caches that `main` writes. The icon and bundle script tests run only when a
+PR touches `XenonApp/Resources/`, `project.yml` or those scripts. `main` always runs them (XEN-508).
+
 A change that selects no simulator test is only built. The job also compares the built app with its
 [recorded size](AGENTS.md#app-size). Failed tests get the same focused retries as
 [hosted regression](#hosted-regression). Download `xenon-regression-0-*` for the results.

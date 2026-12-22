@@ -351,6 +351,10 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
     { cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, CHANGE: change,
       STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", GITHUB_STEP_SUMMARY: "" } });
   const edited = "UITests/FormsUITests.swift", method = "XenonUITests/FormsUITests/testFirst";
+  // The fixture has no simulators to boot, so the early start leaves the iPad to xcodebuild and never asks for an iPhone.
+  cli(edited, "ci-warm", "HEAD^1");
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")),
+    { "name=iPad Pro 11-inch (M5),OS=latest": null });
   cli(edited, "ci-affected", "HEAD^1", cwd);
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + method);
   // A release adds the tests main left failing, each on the device it failed on, unless they are gone.
@@ -428,17 +432,19 @@ test("the responsiveness checker adds no simulator selectors to a storage change
   assert.deepEqual(plan([...paths, ...checks]), { ...plan(paths), checks: ["scripts/third-party.test.mjs"] });
 });
 
-test("PR CI and local SwiftPM selection use the same package inputs and fail closed without a base", t => {
+test("CI skips the package and icon checks only when a readable base shows neither input changed", t => {
   const cwd = simulatorFixture(t);
   const cli = (...args) => execFileSync(process.execPath,
-    [join(import.meta.dirname, "xenon-tests.mjs"), "package-changed", ...args],
+    [join(import.meta.dirname, "xenon-tests.mjs"), "changed-inputs", ...args],
     { cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH } }).trim();
-  assert.equal(cli(), "true");
-  assert.equal(cli("base"), "false");
+  assert.equal(cli(), "package=true\nbundle=true");
+  assert.equal(cli("base"), "package=false\nbundle=false");
   writeFileSync(join(cwd, "git"), '#!/bin/sh\nexit 128\n');
-  assert.equal(cli("missing"), "true");
+  assert.equal(cli("missing"), "package=true\nbundle=true");
   writeFileSync(join(cwd, "git"), '#!/bin/sh\nprintf "Package.resolved\\\\0"\n');
-  assert.equal(cli("base"), "true");
+  assert.equal(cli("base"), "package=true\nbundle=false");
+  writeFileSync(join(cwd, "git"), '#!/bin/sh\nprintf "XenonApp/Resources/GoldIcon.icon/icon.json\\0"\n');
+  assert.equal(cli("base"), "package=false\nbundle=true");
 });
 
 test("a widely used UI helper samples two classes without dropping directly edited cases", () => {

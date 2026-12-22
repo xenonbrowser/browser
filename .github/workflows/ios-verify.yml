@@ -57,30 +57,73 @@ jobs:
           # A release names an older base, so it fetches the history (0) as well.
           fetch-depth: ${{ inputs.base == 'HEAD^1' && '2' || inputs.base != '' && '0' || '1' }}
           persist-credentials: false
+      # GetMac's image has 30 simulator runtimes, and macOS builds a missing dyld cache for half of them as soon as the
+      # machine boots. That took all four cores for minutes and held the first simulator boot for up to four (XEN-508).
+      - name: Remove the runtimes that would build a cache the tests don't use
+        if: ${{ !inputs.background }}
+        run: |
+          version=$(sed -n "s/.*xcode-version: '\(.*\)'/\1/p" .github/actions/setup-ios/action.yml)
+          export KEEP="com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}"
+          nohup bash -c '
+            runtimes=$(xcrun simctl runtime list -j | jq -r ".[] | [.identifier, .runtimeIdentifier, .build] | @tsv")
+            if grep -q "$KEEP[[:space:]]" <<< "$runtimes"; then
+              while read -r id runtime build; do
+                [ "$runtime" = "$KEEP" ] || compgen -G "/Library/Developer/CoreSimulator/Caches/dyld/*/$runtime.$build" > /dev/null ||
+                  xcrun simctl runtime delete "$id" &
+              done <<< "$runtimes"
+              wait
+            fi
+            touch "$RUNNER_TEMP/runtimes-ready"
+          ' > "$RUNNER_TEMP/runtimes.log" 2>&1 &
       - uses: ./.github/actions/setup-ci
+      # Main writes the caches that merge queue jobs read. Release archives use neither.
+      - name: Restore the compiled ad blocker
+        id: adblock
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/AdblockFFI.xcframework
+          key: adblock-${{ runner.arch }}-${{ hashFiles('Core/AdblockFFI/**', 'rust-toolchain.toml', 'scripts/third-party.sh', '.github/actions/setup-ios/action.yml') }}
+      # This workflow is part of the key because its build settings are.
+      - name: Restore the compiled icon catalog
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/icon-catalog
+          key: icon-catalog-${{ hashFiles('XenonApp/Resources/**', 'project.yml', 'scripts/actool', 'scripts/app-icon-bitmaps.m', '.github/actions/setup-ios/action.yml', '.github/workflows/ios-verify.yml') }}
+      - name: Let the icon compiler use that folder
+        run: mkdir -p .build/icon-catalog
       - uses: ./.github/actions/setup-ios
+        env:
+          ADBLOCK_RESTORED: ${{ steps.adblock.outputs.cache-hit }}
+      # They boot and load their first pages beside the build. The test step waits for them.
+      - name: Start the simulators the selected tests need
+        if: inputs.base != ''
+        env:
+          BASE: ${{ inputs.base }}
+          FAILED_TESTS: ${{ inputs.failed }}
+        run: |
+          nohup bash -c 'for _ in {1..180}; do [ -f "$RUNNER_TEMP/runtimes-ready" ] && break; sleep 1; done
+            cat "$RUNNER_TEMP/runtimes.log"
+            node scripts/xenon-tests.mjs ci-warm "$BASE"' > "$RUNNER_TEMP/warm-up.log" 2>&1 &
+      - name: Check which inputs the changes touch
+        if: matrix.shard == 0
+        id: changed
+        env:
+          BASE: ${{ inputs.base }}
+        run: node scripts/xenon-tests.mjs changed-inputs "$BASE" >> "$GITHUB_OUTPUT"
       # Shard 1 also runs the app-hosted tests, the last shard the phone selection.
       # Shard 2 owns the package checks. Shard 0 is the merge queue's build and affected tests.
       - name: Enforce browser responsiveness
         if: matrix.shard == 0 || matrix.shard == 2
         run: node scripts/check-responsiveness.mjs
       - name: Test built-app verification and small app icons on disposable bundles
-        if: matrix.shard == 0 || matrix.shard == 2
+        if: matrix.shard == 2 || (matrix.shard == 0 && steps.changed.outputs.bundle != 'false')
         run: |
           node --test --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/third-party.xml" \
             scripts/third-party.test.mjs scripts/app-icon-bitmaps.test.mjs
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/third-party.xml"
-      - name: Check whether the PR changes Swift package inputs
-        if: matrix.shard == 0
-        id: package
-        env:
-          BASE: ${{ inputs.base }}
-        run: |
-          changed="$(node scripts/xenon-tests.mjs package-changed "$BASE")"
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - name: Run the Swift package tests on macOS
-        if: matrix.shard == 2 || (matrix.shard == 0 && steps.package.outputs.changed != 'false')
+        if: matrix.shard == 2 || (matrix.shard == 0 && steps.changed.outputs.package != 'false')
         # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
         run: |
           swift test --xunit-output "$RUNNER_TEMP/xenon-core.xml"
@@ -88,13 +131,13 @@ jobs:
       # The generic simulator destination also builds Intel slices unless ARCHS is explicit.
       # Each Apple silicon runner builds only the binaries it will use.
       # Main and manual runs also record which app code each UI test runs (XEN-491).
-      # The queue's build gets the small alternate icons that ship, so its size can stand in for the real app's.
+      # Every build gets the small alternate icons that ship, so the queue can compare its size with the real app's.
       - name: Build the app and its tests for the simulator
         run: >-
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
           -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
           -derivedDataPath "$RUNNER_TEMP/XenonDerivedData" ${{ inputs.background && '-enableCodeCoverage YES' || '' }}
-          ${{ inputs.base == 'HEAD^1' && 'SHRINK_APP_ICONS=YES' || '' }}
+          SHRINK_APP_ICONS=YES
       # Only the queue compares one PR with its base. A release's base is several PRs older, and its archive is checked.
       - name: Compare the app's size with the recorded one
         if: inputs.base == 'HEAD^1'
@@ -117,6 +160,7 @@ jobs:
           RECORD_COVERAGE: ${{ inputs.background }}
         run: |
           if [ -n "$BASE" ]; then
+            trap 'cat "$RUNNER_TEMP/warm-up.log"' EXIT
             node scripts/xenon-tests.mjs ci-affected "$BASE" "$RUNNER_TEMP/XenonDerivedData"
           else
             node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"
