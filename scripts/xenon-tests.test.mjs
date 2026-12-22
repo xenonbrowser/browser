@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { changedMethods, plan, regressionShards, cases, failedSelection, recurring, runDestinations, verify } from "./xenon-tests.mjs";
 
+// No test reads this machine's saved recordings.
+process.env.XENON_COVERAGE_CACHE = ".coverage-cache";
+
 const affected = paths => plan(paths).pad;
 
 test("PR smoke preserves direct edits without expanding shared or unknown inputs to whole targets", () => {
@@ -153,6 +156,7 @@ function simulatorFixture(t) {
   writeFileSync(join(cwd, "scripts/check-responsiveness.mjs"), "");
   const command = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
   command("scripts/third-party.sh", '[ "$1" = --build ]');
+  command("gh", "exit 1");
   command("git", `case "$1" in
     rev-parse) cat head ;;
     show) cat original ;;
@@ -775,6 +779,83 @@ test("a recording shard maps each UI test to the app lines all its launches ran 
   assert.deepEqual(JSON.parse(readFileSync(output, "utf8")), { commit: "fixture", shard: 2, devices: [{ modelName: "iPad",
     osVersion: "27.2", tests: { "XenonUITests/FormsUITests/testPair": { "XenonApp/UI/Forms.swift": [[3, 4], [7, 7], [9, 9], [20, 20]] } } }] });
   assert.match(recorded.stderr, /::warning::No recorded app code for XenonUITests\/FormsUITests\/testBroken/);
+});
+
+test("a UI test is left out only when main's recording proves it ran none of the changed code", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "xenon-prune-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+    { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  const path = "XenonApp/UI/LibraryView.swift", uiTest = "UITests/LibraryUITests.swift";
+  const source = ["func history() {", "    open()", "}", "var stored = 1", "var other = 2", "func filter() {", "    close()", "}", "// end"];
+  const body = call => `final class LibraryUITests: BrowserUITests {
+    func testHistoryFromEmptyOverviewSettingsShowsTheChosenPage() { ${call}() }
+}`;
+  mkdirSync(join(cwd, "XenonApp/UI"), { recursive: true });
+  mkdirSync(join(cwd, "UITests"));
+  const commit = (lines, test = "old") => {
+    writeFileSync(join(cwd, path), lines.join("\n"));
+    writeFileSync(join(cwd, uiTest), body(test));
+    git("add", "XenonApp", "UITests");
+    git("commit", "-qm", "commit");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q");
+  writeFileSync(join(cwd, ".git/info/exclude"), "/*\n!/XenonApp\n!/UITests\n");
+  const recorded = commit(source.with(6, "    shut()"));
+  // Main has moved on since the recording: every line sits two lower and the filter's call is new.
+  const main = ["import SwiftUI", "", ...source];
+  commit(main);
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  const history = "XenonUITests/LibraryUITests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage";
+  const filter = "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery";
+  const unrecorded = "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops";
+  const every = [history, filter, unrecorded];
+  const map = { commit: recorded, shard: 1, devices: [{ modelName: "iPad Pro", tests: { [history]: { [path]: [[1, 3]] }, [filter]: { [path]: [[6, 8]] } } }] };
+  const artifact = (id, name, run = {}) => ({ id, name, expired: false, created_at: "2026-12-22T00:00:00Z",
+    workflow_run: { head_branch: "main", head_repository_id: 1, repository_id: 1, ...run } });
+  // A fork's map and a pull request's are newer, and neither may be used.
+  writeFileSync(join(cwd, "list.json"), JSON.stringify({ artifacts: [artifact(1, "xenon-coverage-1-attempt-1", { head_repository_id: 2 }),
+    artifact(2, "xenon-coverage-1-attempt-1", { head_branch: "gh-readonly-queue/main/pr-1" }), artifact(3, "xenon-coverage-1-attempt-2")] }));
+  writeFileSync(join(cwd, "gh"), `#!/bin/sh
+    [ "$ONLINE" = yes ] || exit 1
+    case "$2" in */artifacts/3/zip) cat map.zip ;; *artifacts\\?*) cat list.json ;; *) exit 1 ;; esac`, { mode: 0o755 });
+  const record = value => {
+    writeFileSync(join(cwd, "ui-coverage.json"), JSON.stringify(value));
+    execFileSync("zip", ["-q", "map.zip", "ui-coverage.json"], { cwd });
+    rmSync(join(cwd, ".coverage-cache"), { recursive: true, force: true });
+  };
+  const run = (online, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
+    { cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, ONLINE: online } });
+  const selected = (lines, online = "yes") => {
+    if (lines) writeFileSync(join(cwd, path), lines.join("\n"));
+    else rmSync(join(cwd, path));
+    const output = run(online, "affected", "--dry-run"), kept = output.slice(output.indexOf("Validation"));
+    for (const id of every) assert.notEqual(kept.includes(id), output.slice(0, -kept.length).includes(id), output);
+    if (kept.length < output.length) assert.ok(output.includes("main recorded them at " + recorded.slice(0, 8)), output);
+    return every.filter(id => kept.includes(id));
+  };
+  record(map);
+  assert.deepEqual(selected(main.with(3, "    show()"), "no"), every, "no recording");
+  assert.deepEqual(selected(main.with(3, "    show()")), [history, unrecorded]);
+  assert.deepEqual(selected(main.with(3, "    show()"), "no"), [history, unrecorded], "the saved copy");
+  assert.deepEqual(selected(main.toSpliced(8, 0, "    log()")), every, "beside a line that differs in the recorded commit");
+  assert.deepEqual(selected(main.toSpliced(5, 0, "func added() {}")), [history, unrecorded], "beside one line that ran");
+  assert.deepEqual(selected(main.toSpliced(6, 0, "var added = 3")), every, "between two lines no test ran");
+  assert.deepEqual(selected(main.with(5, "var stored = 3").with(3, "    show()")), every, "a line no test ran");
+  assert.deepEqual(selected(main.with(8, "    end()")), every, "a line that differs in the recorded commit");
+  assert.deepEqual(selected(main.with(10, "// done")), [unrecorded], "a comment");
+  assert.deepEqual(selected(), every, "a deleted file");
+  writeFileSync(join(cwd, uiTest), body("edited"));
+  assert.deepEqual(selected(main.with(7, "func filter(_ all: Bool) {")), every, "a test the change edits");
+  record({ ...map, commit: "0".repeat(40) });
+  assert.deepEqual(selected(main.with(7, "func filter(_ all: Bool) {")), every, "a recorded commit git cannot fetch");
+  // The queue leaves out the same tests. A release names an older commit and keeps them all.
+  record(map);
+  commit(main.with(3, "    show()"));
+  writeFileSync(join(cwd, "xcrun"), "#!/bin/sh\nexit 1", { mode: 0o755 });
+  assert.match(run("yes", "ci-warm", "HEAD^1"), /Left out 1 UI tests/);
+  assert.doesNotMatch(run("yes", "ci-warm", git("rev-parse", "HEAD^1")), /Left out/);
 });
 
 test("default validation reuses a clean success and invalidates it on changed inputs and failure", t => {

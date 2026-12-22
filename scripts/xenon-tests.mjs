@@ -9,7 +9,7 @@ import { changedPaths, gitIn, select } from "@maudecode/ci/lib/suites.js";
 import durations from "../.github/test-durations.json" with { type: "json" };
 import routes from "../.github/ci-suites.json" with { type: "json" };
 import { install } from "./pinned-releases.cjs";
-import { testCoverage } from "./ui-test-coverage.mjs";
+import { recordedMaps, testCoverage, unaffectedBy } from "./ui-test-coverage.mjs";
 
 const hosted = "XenonTests";
 const ui = "XenonUITests";
@@ -332,7 +332,8 @@ const packageInput = path => converterInput(path) || path.startsWith("Core/") ||
 const bundleInput = path => path.startsWith("XenonApp/Resources/") || path === "project.yml" ||
   /^scripts\/(actool$|app-icon|third-party|check-filter-catalog)/.test(path);
 
-export function plan(paths, methods = new Map()) {
+// `unaffected` says whether a UI test of a changed file's list is known not to run the change (ui-test-coverage.mjs).
+export function plan(paths, methods = new Map(), unaffected = () => false) {
   const chosen = new Set();
   const phoneMethods = new Set();
   const checks = new Set(paths.filter(path =>
@@ -359,9 +360,10 @@ export function plan(paths, methods = new Map()) {
     } else if (path === "XenonApp/Resources/Acknowledgements.json") {
       add([hosted + "/AcknowledgementsTests", journey("Settings", "testAcknowledgementsCreditAComponentWithItsLicence")]);
     } else if (feature && Object.hasOwn(app ? owners : core, feature)) {
-      add((app ? owners : core)[feature]);
-      if (phoneOwners.has(feature)) onPhone(phoneSmoke);
-      if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout"].includes(feature)) onPhone(webFields);
+      const affected = (ids, phone) => ids.filter(id => !id.startsWith(ui + "/") || !unaffected(path, id, phone));
+      add(affected((app ? owners : core)[feature], false));
+      if (phoneOwners.has(feature)) onPhone(affected(phoneSmoke, true));
+      if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout"].includes(feature)) onPhone(affected(webFields, true));
     } else if (path.startsWith("UITests/")) {
       const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
       const ids = methods.get(path);
@@ -508,7 +510,23 @@ function changedPlan(from) {
       name === "BrowserUITests" ? uiSources() : []);
     if (ids) methods.set(path, ids);
   }
-  return plan(paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path), methods);
+  const changed = paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path);
+  const listed = plan(changed, methods);
+  // Only a checkout and the merge queue leave tests out. Main still runs everything after them, but nothing runs after
+  // a release.
+  if (from && from !== "HEAD^1") return listed;
+  let maps, unaffected;
+  const selection = plan(changed, methods, (...test) => {
+    maps ??= recordedMaps(git);
+    return (unaffected ??= unaffectedBy(maps, git, base))(...test);
+  });
+  const left = [...listed.pad.filter(id => !selection.pad.includes(id)),
+    ...listed.handset.filter(id => !selection.handset.includes(id)).map(id => id + " (iPhone)")];
+  if (left.length) {
+    console.log("Left out " + left.length + " UI tests that ran none of the changed code when main recorded them at " +
+      [...new Set(maps.map(({ commit }) => commit.slice(0, 8)))].join(", ") + ":\n  " + left.join("\n  "));
+  }
+  return selection;
 }
 
 // A release also repeats the tests that main left failing (release-tests.mjs). One that was renamed or removed since
@@ -1003,8 +1021,10 @@ function recordCoverage(profiles, products, reports) {
   try {
     const app = join(products, "Build/Products/Debug-iphonesimulator/Xenon.app");
     const tests = testCoverage(profiles, app);
-    const ran = new Set(reports.flatMap(report => report.tests)
-      .filter(test => test.id.startsWith(ui + "/") && test.result !== "Skipped").map(test => test.id));
+    const results = reports.flatMap(report => report.tests).filter(test => test.id.startsWith(ui + "/"));
+    const ran = new Set(results.filter(test => test.result !== "Skipped").map(test => test.id));
+    // A test that never passed may have stopped before the code it checks.
+    for (const { id } of results) if (!results.some(test => test.id === id && test.result === "Passed")) delete tests[id];
     const missing = [...ran].filter(id => !tests[id]);
     if (missing.length) console.warn("::warning::No recorded app code for " + missing.join(", "));
     const [{ modelName, osVersion }] = reports[0].devices;
