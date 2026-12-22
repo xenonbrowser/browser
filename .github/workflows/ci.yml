@@ -19,12 +19,12 @@ permissions:
   contents: read
 
 concurrency:
-  # Only initial main pushes supersede one another. The router carries forward
-  # changes since the last success. Manual runs and retries keep independent groups.
+  # Main pushes supersede one another, and the automatic retries of ci-runner-retry.yml with them. The router carries
+  # forward changes since the last success. Manual runs and manual reruns keep independent groups.
   group: >-
-    ci-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref
-    || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
-  cancel-in-progress: ${{ github.event_name == 'push' && github.run_attempt == 1 }}
+    ci-${{ github.event_name == 'push' && (github.run_attempt == 1 || github.triggering_actor == 'github-actions[bot]')
+    && github.ref || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && (github.run_attempt == 1 || github.triggering_actor == 'github-actions[bot]') }}
 
 jobs:
   supersede:

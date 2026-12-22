@@ -32,6 +32,8 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           lost="$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --jq '.jobs[]' |
             jq -s . | node scripts/ci-runner-retry.mjs)"
@@ -43,6 +45,11 @@ jobs:
           latest="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_attempt)"
           if [ "$latest" != "$ATTEMPT" ]; then
             echo "Attempt $latest has started since attempt $ATTEMPT: nothing to retry."
+            exit 0
+          fi
+          # A retry of a push joins main's concurrency group, where it would cancel the run of a newer push.
+          if [ "$EVENT" = push ] && [ "$(gh api "repos/$REPO/commits/main" --jq .sha)" != "$SHA" ]; then
+            echo "Main has moved past $SHA, and the newer push's run covers it: nothing to retry."
             exit 0
           fi
           echo "::notice::GitHub never gave these jobs a runner: ${lost//$'\n'/, }. Rerunning attempt $ATTEMPT's failed jobs."

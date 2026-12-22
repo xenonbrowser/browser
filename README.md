@@ -203,9 +203,10 @@ and `branch_regression=true`. Scheduled and manual runs on main need no extra in
 Every push to `main` runs full simulator regression on five GitHub-hosted Macs, even for notes-only
 commits that might be selected for release. A newer push cancels the previous push. The suite router
 compares against the last successful run so changes from cancelled runs carry forward. Manual dispatches,
-including the daily full CI run through GitHub Scheduler, and retries have independent concurrency groups.
+including the daily full CI run through GitHub Scheduler, and manual reruns have independent concurrency groups.
 When GitHub drops a shard without ever giving it a runner and nothing else failed, the CI runner retry
 workflow reruns the run's failed jobs on the same commit, at most twice. A job that ran and failed is never retried.
+A newer push cancels such a retry, and a push that main has moved past is not retried.
 Ordinary PR CI keeps the single GetMac package and simulator build job. Simulator builds target arm64
 on Apple silicon. No simulator job gets signing credentials.
 
