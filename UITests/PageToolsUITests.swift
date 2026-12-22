@@ -32,15 +32,19 @@ final class PageToolsUITests: BrowserUITests {
         add(selected)
     }
 
-    func testFullPageScreenshotOpensShareSheet() throws {
-        _ = try openReadingFixture(path: "reader-scroll")
+    private func openPageToolsAtScreenshot() {
         openPageMenu()
         chooseMenuItem("More Page Tools")
-        let menu = app.collectionViews.buttons
-        // A landscape phone exposes only the first few rows until the submenu scrolls.
+        // A phone exposes only the first rows until the submenu scrolls.
         let pageTools = app.collectionViews.containing(.button, identifier: "Website Settings").firstMatch
         guard pageTools.appears() else { return XCTFail("More Page Tools did not open") }
-        if !menu["Full Page Screenshot"].firstMatch.exists { pageTools.swipeUp(velocity: .fast) }
+        if !pageTools.buttons["Full Page Screenshot"].exists { pageTools.swipeUp(velocity: .fast) }
+    }
+
+    func testFullPageScreenshotOpensShareSheet() throws {
+        _ = try openReadingFixture(path: "reader-scroll")
+        openPageToolsAtScreenshot()
+        let menu = app.collectionViews.buttons
         guard menu["Export PDF"].firstMatch.appears() else { return XCTFail("Missing page tools") }
         guard menu["Full Page Screenshot"].firstMatch.exists else {
             return XCTFail("Full Page Screenshot is missing beside Export PDF")
@@ -61,8 +65,8 @@ final class PageToolsUITests: BrowserUITests {
 
     func testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing() throws {
         try launchOntoPanelPage()
-        openPageMenu()
-        chooseMenuItem("More Page Tools", "Full Page Screenshot")
+        openPageToolsAtScreenshot()
+        chooseMenuItem("Full Page Screenshot")
         let notice = app.alerts["Only the visible area was captured"]
         guard notice.appears() else { return XCTFail("The page scrolls in a panel, but nothing said the image stops there") }
         notice.waitForRest()
