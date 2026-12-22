@@ -1969,6 +1969,32 @@ extension FeedbackTests {
     }
 
     @MainActor
+    func testNewMilestoneMarksAReportUntilItIsOpened() async throws {
+        let publisher = TestPublisher()
+        try await following([negotiate] + registration + [accepted], publisher: publisher) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Followed" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            XCTAssertFalse(reports.items[0].hasUpdate, "Sending a report is not news")
+
+            transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
+            await reports.refresh()
+            XCTAssertTrue(reports.items[0].hasUpdate)
+            await reports.markViewed(reports.items[0])
+            XCTAssertFalse(reports.items[0].hasUpdate, "Opening the report clears its mark")
+
+            transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
+            await reports.refresh()
+            XCTAssertFalse(reports.items[0].hasUpdate, "A replayed feed is not news")
+            transport.append([try publisher.page(2, ["ticketCreated", "inProgress"], for: follows(transport))])
+            await reports.refresh()
+            XCTAssertTrue(reports.items[0].hasUpdate)
+        }
+    }
+
+    @MainActor
     func testAttemptWhoseWordingChangedWhileAddingRemovesItself() async throws {
         let publisher = TestPublisher()
         let alerts = TestAlerts()

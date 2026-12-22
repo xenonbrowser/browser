@@ -131,6 +131,9 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     // Existing histories predate the per-report choice.
     fileprivate var muted: Bool?
     public var isMuted: Bool { muted == true }
+    // Set when the newest milestone changes, cleared when the person opens the report.
+    fileprivate var unviewed: Bool?
+    public var hasUpdate: Bool { unviewed == true }
     public var alertIdentifier: String { "feedback." + id.uuidString }
 
     /// Each presentation has its own identifier, so an attempt can remove itself
@@ -207,6 +210,7 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         let fresh = current.subtracting(seen).union(current.intersection(pendingNotices ?? []))
         pendingNotices = fresh.isEmpty || isMuted ? nil : fresh
         seenNotices = seen.union(current)
+        if let latest = events.last, latest != history.last, latest.stage != .accepted { unviewed = true }
         history = events
         observedDates = next
     }
@@ -421,6 +425,13 @@ private actor ReportArchive {
         return try save(state)
     }
 
+    func markViewed(_ id: UUID) throws -> State {
+        var state = try load()
+        guard let index = state.items.firstIndex(where: { $0.id == id }), state.items[index].hasUpdate else { return state }
+        state.items[index].unviewed = nil
+        return try save(state)
+    }
+
     func forget(_ id: UUID) throws -> State {
         var state = try load()
         guard state.items.contains(where: { $0.id == id }) else { return state }
@@ -535,6 +546,8 @@ private actor ReportArchive {
                     state.items[index].observedDates = update.observedDates
                     state.items[index].revision = update.revision
                     state.items[index].seenNotices = update.seenNotices
+                    // Only news in this pass marks the row. A report opened meanwhile stays cleared.
+                    if update.hasUpdate, update.history.last != current.history.last { state.items[index].unviewed = true }
                     state.items[index].pendingNotices = current.isMuted ? nil : update.pendingNotices
                 }
             }
@@ -814,6 +827,12 @@ public final class FeedbackReports {
             archiveUnavailable = true
             return false
         }
+    }
+
+    /// Opening a report's details clears its Updated mark.
+    public func markViewed(_ item: FollowedReport) async {
+        guard item.hasUpdate else { return }
+        do { apply(try await archive.markViewed(item.id)) } catch { archiveUnavailable = true }
     }
 
     public func forget(_ item: FollowedReport) async -> Bool {

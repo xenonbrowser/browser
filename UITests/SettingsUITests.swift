@@ -1647,6 +1647,8 @@ final class SettingsUITests: BrowserUITests {
     private func tapReportUpdate() {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
         XCTAssertTrue(row.appears())
+        XCTAssertTrue(settles { row.value as? String == "Updated" }, "A report with news is marked until it is opened")
+        captureHighlight("Updated report in My Reports")
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.85)))
         let update = springboard.buttons.matching(NSPredicate(format: "label CONTAINS %@",
