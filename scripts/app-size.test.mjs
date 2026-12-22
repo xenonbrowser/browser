@@ -16,6 +16,16 @@ test("a size within 3% of the recorded one passes", () => {
   }
 });
 
+test("the 3% and 10% limits themselves pass, and one byte more than 3% fails", () => {
+  const recorded = size({ filesMB: 36.2 });
+  for (const filesMB of [37.286, 35.114]) assert.deepEqual(check({ filesMB, codeMB: 60 }, recorded, recorded).problems, []);
+  for (const filesMB of [37.286001, 35.113999]) onlyProblem(check({ filesMB, codeMB: 60 }, recorded, recorded));
+  for (const filesMB of [1, 10, 37, 41]) {
+    const risen = size({ filesMB: filesMB * 11 / 10 });
+    assert.deepEqual(check({ filesMB: risen.filesMB, codeMB: 60 }, risen, size({ filesMB })).problems, []);
+  }
+});
+
 for (const [name, measured, problem, recorded] of [
   ["file growth", { filesMB: 41.34, codeMB: 60 }, /^filesMB is 41\.3, 3\.4% above the recorded 40/, { filesMB: 41.3 }],
   ["code growth", { filesMB: 40, codeMB: 62 }, /^codeMB is 62\.0, 3\.3% above the recorded 60/, { codeMB: 62 }],
@@ -70,6 +80,7 @@ test("without a recorded size in the base, only the measured rules and the ceili
 test("an archive is held to the files rules only", () => {
   const options = { filesOnly: true };
   assert.deepEqual(check({ filesMB: 40, codeMB: 20 }, size(), null, options).problems, []);
+  assert.deepEqual(check({ filesMB: 40, codeMB: 20 }, size({ codeMB: 70 }), size(), options).problems, []);
   assert.match(onlyProblem(check({ filesMB: 42, codeMB: 20 }, size(), null, options)), /^filesMB is 42\.0/);
 });
 

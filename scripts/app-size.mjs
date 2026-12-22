@@ -16,6 +16,7 @@ const record = ".github/app-size.json";
 const machO = new Set(["cffaedfe", "cefaedfe", "cafebabe", "cafebabf"]);
 const mb = bytes => bytes / 1e6;
 const round = value => Math.round(value * 10) / 10;
+const rounding = 1e-9; // far less than one byte of the app, so a size exactly at a limit passes
 
 function validate(size, source) {
   for (const key of ["filesMB", "codeMB", "filesCeilingMB"]) {
@@ -32,9 +33,10 @@ export function check(measured, recorded, base, { filesOnly = false } = {}) {
   if (base) validate(base, `${record} in the base commit`);
   const problems = [];
   const next = { ...recorded };
-  for (const key of filesOnly ? ["filesMB"] : ["filesMB", "codeMB"]) {
+  const keys = filesOnly ? ["filesMB"] : ["filesMB", "codeMB"];
+  for (const key of keys) {
     const change = measured[key] / recorded[key] - 1;
-    if (Math.abs(change) <= 0.03) continue;
+    if (Math.abs(change) <= 0.03 + rounding) continue;
     next[key] = round(measured[key]);
     problems.push(`${key} is ${measured[key].toFixed(1)}, ${(Math.abs(change) * 100).toFixed(1)}% ` +
       (change > 0 ? `above the recorded ${recorded[key]}. Fix the cause. Record the growth only if it is needed.`
@@ -47,7 +49,7 @@ export function check(measured, recorded, base, { filesOnly = false } = {}) {
 
   const approved = Boolean(base && recorded.approved && recorded.approved !== base.approved);
   const raises = size => [
-    ...["filesMB", "codeMB"].filter(key => base && size[key] > base[key] * 1.1)
+    ...keys.filter(key => base && size[key] / base[key] - 1 > 0.1 + rounding)
       .map(key => `${key} rises more than 10%, from ${base[key]} to ${size[key]}`),
     ...(size.filesCeilingMB > (base ?? recorded).filesCeilingMB
       ? [`filesCeilingMB rises from ${(base ?? recorded).filesCeilingMB} to ${size.filesCeilingMB}`] : []),

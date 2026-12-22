@@ -141,7 +141,8 @@ these owners must extend the applicable deterministic checks. A timing sample al
 
 The merge queue measures every app it builds with `scripts/app-size.mjs` and fails a PR whose files or code differ by
 more than 3% from `.github/app-size.json`. TestFlight and App Store archives are held to the files number before the
-upload. The numbers are megabytes on a 3x iPhone, before Apple's compression.
+upload, unless their commit is older than the script. The numbers are megabytes on a 3x iPhone, before Apple's
+compression.
 
 When you add artwork:
 
