@@ -550,6 +550,8 @@ function readBundle(path, allowRelaunch = false) {
 
 // Xcode reports a pre-test runner startup crash, signal, timeout or UI-testing initialization failure
 // as a synthetic case under System Failures, sometimes without a symbolicated handleStalledWait: frame.
+// It reports "server died" when CoreSimulator's SimLaunchHost crashes under the launch. launchd restarts that service,
+// so the relaunch boots the simulator again. Any other install or launch error can be the build's own and fails.
 // Require a single path down the entire tree so a partially executed suite never restarts.
 function startupStall(nodes) {
   while (nodes?.length === 1) {
@@ -558,7 +560,7 @@ function startupStall(nodes) {
       const [issue] = node.children;
       return issue.nodeType === "Test Case" && !issue.nodeIdentifierURL && issue.result === "Failed"
         && failureMessages(issue.children).some(message =>
-          /^(?:(?:The test runner (?:crashed|timed out)|Test crashed with signal \w+) while preparing to run tests|The test runner failed to initialize for UI testing)\b/.test(message));
+          /^(?:(?:The test runner (?:crashed|timed out)|Test crashed with signal \w+) while preparing to run tests|The test runner failed to initialize for UI testing)\b|^Failed to install or launch the test runner\b.*\(ipc\/mig\) server died\b/.test(message));
     }
     if (node.nodeType === "Test Case") return false;
     nodes = node.children;
@@ -891,7 +893,7 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
     throw new Error("Unexpected regression simulator for " + path);
   }
   if (report.stalled) {
-    console.warn("::warning::XCTest stalled before running any tests. Relaunching once on " + id);
+    console.warn("::warning::XCTest failed before running any tests. Relaunching once on " + id);
     return simulate(selection, "id=" + id, build, retries, reports, undefined, retried);
   }
   describe(report);
