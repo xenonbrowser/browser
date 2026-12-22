@@ -33,6 +33,12 @@
       "patterns": ["let (\\w+) = app\\.buttons\\[\"Sheet Grabber\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\("],
       "message": "test-audit ready: wait for the sheet grabber to rest before tapping it, then check that it moved up. The accessibility value can lag the sheet."
     },
+    "leak-half-height-sheet-row": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\"Website Settings\"\\)(?:(?!\\n    \\}|revealSettingsControl\\()[\\s\\S])*?XCTAssertTrue\\(app\\.switches\\[\"[^\"]+\"\\](?:\\.firstMatch)?\\.exists\\)"],
+      "message": "test-audit leak: bring a Website Settings row into view with revealSettingsControl before asserting it. After a test that sends a keyboard shortcut, the sheet opens at half height and has not created the rows below."
+    },
     "ready-keyboard-after-field": {
       "paths": ["UITests"],
       "multiline": true,
