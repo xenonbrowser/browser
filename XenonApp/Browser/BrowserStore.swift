@@ -2435,6 +2435,12 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    /// The site controls speak for the page they are used on last, over the zoom its tab was given from the page menu.
+    func setZoom(_ value: Double?, for tab: BrowserTab) {
+        updateSite(for: tab.url) { $0.zoom = value }
+        tab.zoom = nil
+    }
+
     func siteHasOwnSettings(_ url: URL?, in tab: BrowserTab? = nil) -> Bool {
         guard let host = normalizedHost(url?.host) else { return false }
         var settings = siteSettings[host] ?? SiteSettings()
@@ -2455,6 +2461,7 @@ final class BrowserStore: ObservableObject {
         } else {
             forgetSite(host)
         }
+        tab.zoom = nil
         if shieldExceptions.contains(host) { toggleShields(for: tab, feedback: .silent) }
     }
 

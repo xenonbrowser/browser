@@ -54,7 +54,9 @@ struct PageZoomPicker: View {
                 Menu {
                     picker.pickerStyle(.inline)
                 } label: {
-                    current.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    // The largest text shrinks before a word breaks in the narrow popover.
+                    current.lineLimit(2).minimumScaleFactor(0.5)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityLabel(Text("\(title), \(current)"))
             }
@@ -64,6 +66,23 @@ struct PageZoomPicker: View {
             BrowserControl(title: "Increase page zoom\(context)", symbol: "plus") { selection = steps.higher }
                 .disabled(steps.higher == value)
         }
+    }
+}
+
+/// The zoom saved for the tab's site, in Website Settings and in the popover over its page.
+struct SiteZoomPicker: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserWindow) private var window
+    @ObservedObject var tab: BrowserTab
+    @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
+    @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
+
+    var body: some View {
+        PageZoomPicker(title: PageMenuItem.zoom.title,
+                       selection: Binding { browser.site(for: tab.url).zoom } set: { browser.setZoom($0, for: tab) },
+                       defaultZoom: window.layout == .compact ? foldedZoom : openZoom)
+            // A page with no site has nowhere to keep the choice.
+            .disabled(BrowserStore.siteHost(tab.url?.host) == nil)
     }
 }
 
@@ -80,8 +99,6 @@ struct SiteSettingsPanel: View {
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
     @AppStorage(BrowserTab.privateDarkPagesKey) private var privateDarkPages = false
     @AppStorage(BrowserTab.popUpBannersKey) private var popUpBanners = true
-    @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
-    @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
     @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
 
@@ -157,8 +174,7 @@ struct SiteSettingsPanel: View {
                                defaultValue: popUpBanners ? "On" : "Off")
                     siteChoice("Dark Page", symbol: "moon", selection: binding(\.darkPage),
                                defaultValue: tab.isPrivate && privateDarkPages ? "On" : darkPages)
-                    PageZoomPicker(title: "Page Zoom", selection: binding(\.zoom),
-                                   defaultZoom: compact ? foldedZoom : openZoom)
+                    SiteZoomPicker(tab: tab)
                     siteChoice("Move Buttons Clear of Camera", symbol: "camera.metering.none", selection: binding(\.clearCamera),
                                defaultValue: (compact ? clearsCameraFolded : clearsCameraOpen) ? "On" : "Off")
                     Toggle(isOn: Binding { site.desktop == true } set: { on in

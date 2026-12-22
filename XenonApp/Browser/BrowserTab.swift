@@ -165,7 +165,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private var desktopRequest: Bool?
     var isDesktopSite: Bool { desktopSite(for: url) }
     /// This tab's own zoom; `nil` follows the Website Settings default for the display.
-    @Published var zoom: Double? { didSet { applyZoom() } }
+    @Published var zoom: Double? { didSet { if zoom != oldValue { applyZoom() } } }
     var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
     enum TranslationState: Equatable {
         case original, translating(UUID), translated(UUID, showsNotice: Bool), failed

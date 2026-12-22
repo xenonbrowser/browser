@@ -98,6 +98,8 @@ const artwork = hosted + "/SupportStoreTests/testEachThemeBundlesDayAndNightArtw
 const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLayout");
 const website = journey("Settings", "testWebsiteSettingsPanel");
 const siteZoom = journey("Viewport", "testSiteZoomFitsAtTheLargestTextSize");
+const toolbarZoom = journey("Viewport", "testToolbarZoomStaysOpenOverThePageAndSavesForTheSite");
+const connectionZoom = journey("Viewport", "testConnectionZoomReplacesTheTabsOwnZoom");
 const rail = journey("EdgeToolbar", "testCustomizeToolbarFromTheHandle");
 const tabs = journey("TabOverview", "testTabOverviewSelectsAndClosesAPrivateTab");
 const address = phone.filter(id => id.startsWith(journey("Xenon") + "/"));
@@ -148,7 +150,7 @@ const profileRouting = [websiteProfile, journey("Settings", "testOpeningAnAssign
   session + "/testFocusLeavesFormAndRedirectInOriginAndHandsOffOnlyTheNewAddress"];
 const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
-const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
+const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
@@ -221,7 +223,7 @@ const owners = {
     ...["testTheStartPageShowsTheSectionsChosenForIt", "testReturningFromTheNextTabKeepsTheStartPagePosition"]
     .map(name => journey("StartPage", name)), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
-  "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
+  "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage"), connectionZoom],
   "UI/AddressSuggestionsPage": [...suggestions, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits")],
   // TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.
   "UI/TabOverview": [manageProfiles, ...quickProfiles, held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
@@ -236,7 +238,7 @@ const owners = {
     .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight, notificationsHighlight)
     .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
-  "UI/ShieldsPanel": [...filters, websiteProfile, website, siteZoom, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
+  "UI/ShieldsPanel": [...filters, websiteProfile, website, siteZoom, toolbarZoom, connectionZoom, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
   "UI/PrivateLock": [...shared, journey("Settings", "testUnrecordedSitesLockHidesTheEditor"),
     session + "/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
     session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
@@ -390,7 +392,7 @@ export function plan(paths, methods = new Map()) {
     }
   }
   onPhone([...reportJourneys, websiteProfile, returningProfile, topAddress, wrappedAddress, resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight,
-    aboveHelp, privacyHelp, closeHelp, blockedPopUps, ...feedbackImages, crashReview, siteZoom].filter(id => chosen.has(id)));
+    aboveHelp, privacyHelp, closeHelp, blockedPopUps, ...feedbackImages, crashReview, siteZoom, connectionZoom].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

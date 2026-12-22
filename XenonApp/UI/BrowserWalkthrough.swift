@@ -124,7 +124,7 @@ struct BrowserWalkthrough: View {
         case .tabLayout:
             "Choose Stack to flip through tabs one at a time or Tiles to see them in a grid."
         case .website:
-            "In the page menu, choose blocking, pop-up banners, dark pages, zoom and desktop view for one site. Tap the connection icon to see blocked pop-ups. Find stricter protections in Settings → Privacy & Security."
+            "In the page menu, choose blocking, pop-up banners, dark pages, zoom and desktop view for one site. Tap the connection icon to adjust zoom or see blocked pop-ups. Find stricter protections in Settings → Privacy & Security."
         case .lock:
             "Keep existing private tabs hidden until you unlock them each time you return to Xenon. Starting a new private search stays immediate."
         case .links:
