@@ -199,7 +199,9 @@ public struct LinkRules: Codable, Equatable, Sendable {
 
     static func covers(_ site: String, _ url: URL) -> Bool {
         let parts = site.split(separator: "/", maxSplits: 1)
-        guard let host = url.host?.lowercased(), let claimed = parts.first,
+        // A closing dot only marks the name as complete.
+        guard let name = url.host?.lowercased(), case let host = name.hasSuffix(".") ? String(name.dropLast()) : name,
+              let claimed = parts.first,
               host == claimed || host.hasSuffix(".\(claimed)") else { return false }
         guard parts.count > 1 else { return true }
         let path = "/\(parts[1])"

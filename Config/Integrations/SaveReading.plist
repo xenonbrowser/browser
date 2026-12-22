@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Add to Reading List in Xenon</string>
+	<string>Add to Reading List in $(APP_SHORT_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIcons</key>
@@ -33,10 +33,7 @@
 		<key>NSExtensionAttributes</key>
 		<dict>
 			<key>NSExtensionActivationRule</key>
-			<dict>
-				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
-				<integer>1</integer>
-			</dict>
+			<string>SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $link, ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" AND NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count == 1).@count == 1 AND SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $link, ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" AND NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count &gt; 1).@count == 0 OR extensionItems.@count == 1 AND SUBQUERY(extensionItems, $item, $item.attachments.@count == 1 AND SUBQUERY($item.attachments, $text, ANY $text.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text" AND NOT (ANY $text.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count == 1).@count == 1</string>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.ui-services</string>

@@ -1,8 +1,12 @@
-use adblock::FilterSet;
 use adblock::content_blocking::{CbResourceType, CbRule, CbType, ignore_previous_fp_documents};
+use adblock::lists::parse_filter;
+use adblock::request::Request;
+use adblock::{Engine, FilterSet};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::ffi::{CString, c_char};
-use std::{panic, slice, str};
+use std::panic::{self, AssertUnwindSafe};
+use std::{ptr, slice, str};
 
 #[repr(C)]
 #[derive(Default)]
@@ -217,9 +221,144 @@ pub unsafe extern "C" fn xenon_convert_filters(text: *const u8, length: usize) -
 /// Pass the unmodified result of xenon_convert_filters exactly once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xenon_free_rules(rules: XenonRules) {
-    for ptr in [rules.blocks, rules.exceptions, rules.hides] {
-        if !ptr.is_null() {
-            drop(unsafe { CString::from_raw(ptr) });
+    for list in [rules.blocks, rules.exceptions, rules.hides] {
+        if !list.is_null() {
+            drop(unsafe { CString::from_raw(list) });
         }
+    }
+}
+
+/// A list's `removeparam` rules and its exceptions, which adblock-rust refuses to parse.
+pub struct XenonLinkRules {
+    rules: Engine,
+    exceptions: Engine,
+}
+
+const _: () = {
+    const fn shared<T: Send + Sync>() {}
+    shared::<XenonLinkRules>();
+};
+
+fn engine(list: String) -> Engine {
+    let mut set = FilterSet::new(false);
+    set.add_filter_list(list, Default::default());
+    Engine::new_with_filter_set(set)
+}
+
+fn link_rules(text: &str) -> Option<XenonLinkRules> {
+    let (mut rules, mut exceptions) = (String::new(), String::new());
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('!') || !line.contains("removeparam") {
+            continue;
+        }
+        let Some(exception) = line.strip_prefix("@@") else {
+            if parse_filter(line, false, Default::default()).is_ok() {
+                rules.push_str(line);
+                rules.push('\n');
+            }
+            continue;
+        };
+        // An exception exempts what the same rule without its @@ would remove. One that names no
+        // parameter exempts the page, so match it as a rule for the page itself.
+        let Some((pattern, options)) = exception.rsplit_once('$') else {
+            continue;
+        };
+        let options = options.split(',').map(|option| match option {
+            "removeparam" => "document",
+            _ => option,
+        });
+        exceptions.push_str(pattern);
+        exceptions.push('$');
+        exceptions.push_str(&options.collect::<Vec<_>>().join(","));
+        exceptions.push('\n');
+    }
+    (!rules.is_empty()).then(|| XenonLinkRules {
+        rules: engine(rules),
+        exceptions: engine(exceptions),
+    })
+}
+
+/// Names of the parameters `engine` removes from a page's address, or `*` when it matches the page.
+fn parameters(engine: &Engine, url: &str) -> Option<String> {
+    fn names(url: &str) -> HashSet<&str> {
+        let url = url.split('#').next().unwrap_or_default();
+        let query = url.split_once('?').map_or("", |parts| parts.1);
+        // adblock-rust leaves a parameter without a value alone.
+        query
+            .split('&')
+            .filter_map(|field| field.split_once('='))
+            .filter(|(_, value)| !value.is_empty())
+            .map(|(name, _)| name)
+            .collect()
+    }
+    let result = engine.check_network_request(&Request::new(url, url, "document", "GET").ok()?);
+    if result.filter.is_some() {
+        return Some("*".to_owned());
+    }
+    let rewritten = result.rewritten_url?;
+    let removed: Vec<_> = names(url).difference(&names(&rewritten)).copied().collect();
+    Some(removed.join("\n"))
+}
+
+/// Null when the text has no usable `removeparam` rule.
+///
+/// # Safety
+/// The input must remain readable for `length` bytes through this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xenon_link_rules(text: *const u8, length: usize) -> *mut XenonLinkRules {
+    if text.is_null() {
+        return ptr::null_mut();
+    }
+    panic::catch_unwind(|| {
+        let bytes = unsafe { slice::from_raw_parts(text, length) };
+        link_rules(str::from_utf8(bytes).ok()?)
+    })
+    .ok()
+    .flatten()
+    .map_or(ptr::null_mut(), |rules| Box::into_raw(Box::new(rules)))
+}
+
+/// # Safety
+/// `rules` must come from xenon_link_rules and `url` must remain readable for `length` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xenon_link_parameters(
+    rules: *const XenonLinkRules,
+    url: *const u8,
+    length: usize,
+    exempt: bool,
+) -> *mut c_char {
+    if rules.is_null() || url.is_null() {
+        return ptr::null_mut();
+    }
+    panic::catch_unwind(AssertUnwindSafe(|| {
+        let rules = unsafe { &*rules };
+        let url = str::from_utf8(unsafe { slice::from_raw_parts(url, length) }).ok()?;
+        let engine = if exempt {
+            &rules.exceptions
+        } else {
+            &rules.rules
+        };
+        CString::new(parameters(engine, url)?).ok()
+    }))
+    .ok()
+    .flatten()
+    .map_or(ptr::null_mut(), CString::into_raw)
+}
+
+/// # Safety
+/// Pass a result of xenon_link_parameters at most once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xenon_free_parameters(names: *mut c_char) {
+    if !names.is_null() {
+        drop(unsafe { CString::from_raw(names) });
+    }
+}
+
+/// # Safety
+/// Pass a result of xenon_link_rules at most once, with no call still using it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xenon_free_link_rules(rules: *mut XenonLinkRules) {
+    if !rules.is_null() {
+        drop(unsafe { Box::from_raw(rules) });
     }
 }

@@ -140,7 +140,7 @@ check("UI/ConnectionPanel", [
 ]);
 
 // WebKit isolates its async API to MainActor. Keep the batch and conversion on the concurrent executor.
-for (const method of ["prepare", "compile"]) {
+for (const method of ["prepare", "compile", "linkRules"]) {
   check("Browser/FilterLists", [
     [/^(?!.*@concurrent\b)/, "Prepare and compile filter lists outside the main actor."],
   ], new RegExp(`^.*static func ${method}\\(`, "m"));

@@ -70,6 +70,7 @@ the build phase's inputs and outputs. Keep third-party sources and license texts
 The same build step downloads the default filters into the app and caches valid copies in `.build/FilterLists/`.
 The first build needs network access. Later builds can use the cache offline. The manifest also supplies the
 catalog for Settings → Privacy & Security → Filter Lists. Optional lists download only when enabled.
+The `Links` list supplies the parameters Clean Tracking Links removes. It refreshes with the others and has no row there.
 To verify a built app, run `scripts/third-party.sh --check /path/to/Xenon.app`.
 
 Commit the regenerated project with every `project.yml` change; CI regenerates it and fails when the two differ.
@@ -337,8 +338,10 @@ with `group.`. Refresh the five profiles for each variant. Only the app uses App
 production Release app uses the approved default-browser entitlement. The archive job maps each target
 to its own profile. No extension needs a browser entitlement.
 
-The three native actions take one web link. Saving writes a protected receipt that the shared library
-imports when Xenon becomes active. Open in Xenon immediately asks the extension's window scene to open
+The three native actions take one web link and ignore text or a preview shared beside it. From text
+alone, which Messages shares for a selected link, they take the first link. Saving
+writes a protected receipt that the shared library imports when Xenon becomes active. Open in Xenon
+immediately asks the extension's window scene to open
 a single-use receipt. It never opens a queued page on a later manual launch. The
 [scene method](https://developer.apple.com/documentation/uikit/uiscene/open(_:options:completionhandler:))
 is public, but [Apple does not guarantee this launch from an Action extension](https://developer.apple.com/forums/thread/773342).

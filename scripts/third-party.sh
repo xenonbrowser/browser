@@ -63,7 +63,7 @@ done
 # The default lists ship offline. Runtime and build read the same catalog.
 valid_list() {
     [ -s "$1" ] && LC_ALL=C awk '
-        NR == 1 && !/^(\[Adblock[^]]*\]|! (Title|Checksum): .+)/ { exit }
+        NR == 1 && !/^(!?\[Adblock[^]]*\]|! (Title|Checksum): .+)/ { exit }
         /^[[:space:]]*[^![:space:][]/ { rule = 1; exit }
         END { exit !rule }
     ' "$1"

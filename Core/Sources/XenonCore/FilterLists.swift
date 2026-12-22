@@ -83,3 +83,33 @@ public enum FilterListConverter {
             .first { !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || $0 == "." } }
     }
 }
+
+/// The parameters a maintained list removes from links, such as AdGuard's URL Tracking filter.
+public final class LinkCleaningRules: Sendable {
+    // The engine locks its own cache, so any thread may ask while another builds a replacement.
+    private nonisolated(unsafe) let rules: OpaquePointer
+
+    /// Parse away from the main actor. Nil when `text` has no rule that removes a parameter.
+    public init?(_ text: String) {
+        var text = text
+        guard let rules = text.withUTF8({ xenon_link_rules($0.baseAddress, $0.count) }) else { return nil }
+        self.rules = rules
+    }
+
+    deinit { xenon_free_link_rules(rules) }
+
+    /// Whether the list removes a parameter from `url`, or keeps one there whatever else would remove it.
+    /// Nil leaves the choice to Xenon's own rules.
+    func removal(from url: URL) -> (Substring) -> Bool? {
+        let removed = names(in: url, exempt: false), kept = names(in: url, exempt: true)
+        if kept == ["*"] { return { _ in false } }
+        return { kept.contains($0) ? false : removed.contains($0) ? true : nil }
+    }
+
+    private func names(in url: URL, exempt: Bool) -> Set<Substring> {
+        var address = url.absoluteString
+        guard let names = address.withUTF8({ xenon_link_parameters(rules, $0.baseAddress, $0.count, exempt) }) else { return [] }
+        defer { xenon_free_parameters(names) }
+        return Set(String(cString: names).split(separator: "\n"))
+    }
+}

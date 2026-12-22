@@ -2765,7 +2765,7 @@ final class BrowserStore: ObservableObject {
 
     func cleanLink(_ url: URL, isPrivate: Bool) -> URL {
         guard url.query != nil, shieldsAreEnabled(for: url), allowsBlocking(isPrivate: isPrivate) else { return url }
-        return preferences.privacy.cleanedLink(url)
+        return preferences.privacy.cleanedLink(url, rules: filterLists.linkRules)
     }
 
     private func allowsBlocking(isPrivate: Bool) -> Bool {

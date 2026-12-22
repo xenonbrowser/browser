@@ -15,6 +15,10 @@ struct PrivacyTests {
         ("https://youtu.be/abc?si=abc&t=42", "https://youtu.be/abc?t=42"),
         ("https://open.spotify.com/track/id?si=1", "https://open.spotify.com/track/id"),
         ("https://x.com/name/status/1?s=20&t=123&ref_src=x", "https://x.com/name/status/1"),
+        ("https://reddit.com/r/a/comments/1/b/c/?context=3&share_id=x", "https://reddit.com/r/a/comments/1/b/c/?context=3"),
+        ("https://old.reddit.com/r/a/comments/1/?share_id=x", "https://old.reddit.com/r/a/comments/1/"),
+        ("https://WWW.Reddit.com./r/a?share_id=1&%73hare_id=2&sort=new", "https://WWW.Reddit.com./r/a?sort=new"),
+        ("https://notreddit.com/?share_id=x&utm_id=3", "https://notreddit.com/?share_id=x"),
         ("https://notyoutube.com/?si=1&s=a&t=2&utm_id=3", "https://notyoutube.com/?si=1&s=a&t=2"),
         ("https://example.test/?code=abc&state=ok&utm_campaign=x", "https://example.test/?code=abc&state=ok&utm_campaign=x"),
         ("https://example.test/?fbclid=x#access_token=a", "https://example.test/?fbclid=x#access_token=a"),
@@ -24,6 +28,41 @@ struct PrivacyTests {
     func cleanTrackingLinks(input: String, expected: String) throws {
         let url = try #require(URL(string: input))
         #expect(PrivacySettings().cleanedLink(url).absoluteString == expected)
+    }
+
+    @Test(arguments: [
+        ("https://example.test/?q=a+b%26c&clid=1&q=%2f&flag#clid=2", "https://example.test/?q=a+b%26c&q=%2f&flag#clid=2"),
+        ("https://www.shop.test/item?ref=mail&id=2", "https://www.shop.test/item?id=2"),
+        ("https://example.test/?ref=mail", "https://example.test/?ref=mail"),
+        ("https://example.test/?clid=1&gclid=2", "https://example.test/"),
+        ("https://example.test/?widget=1&asset=2", "https://example.test/?widget=1&asset=2"),
+        ("https://kept.test/?clid=1&other=2&utm_source=x", "https://kept.test/?clid=1"),
+        ("https://scoped.test/?clid=1&other=2", "https://scoped.test/?clid=1"),
+        ("https://archive.test/?clid=1&utm_source=x", "https://archive.test/?clid=1&utm_source=x"),
+        ("https://named.test/?utm_source=x&utm_medium=y", "https://named.test/?utm_source=x"),
+        ("https://example.test/?code=abc&state=ok&clid=1", "https://example.test/?code=abc&state=ok&clid=1")
+    ])
+    func aMaintainedListAddsParametersSitesAndExceptions(input: String, expected: String) throws {
+        let rules = try #require(LinkCleaningRules("""
+        ! Title: Links
+        $removeparam=clid
+        $removeparam=other
+        $script,removeparam=widget
+        $removeparam=/^asset$/
+        ||shop.test^$removeparam=ref
+        @@||kept.test^$removeparam=clid
+        @@$removeparam=clid,domain=scoped.test
+        @@||archive.test^$removeparam
+        @@||named.test^$removeparam=utm_source
+        """))
+        let url = try #require(URL(string: input))
+        #expect(PrivacySettings().cleanedLink(url, rules: rules).absoluteString == expected)
+        #expect(PrivacySettings(stripTrackingParameters: false).cleanedLink(url, rules: rules) == url)
+        #expect(PrivacySettings(shieldLevel: .off).cleanedLink(url, rules: rules) == url)
+    }
+
+    @Test func aListWithoutParameterRulesIsRefused() {
+        #expect(LinkCleaningRules("[Adblock Plus 2.0]\n||ads.example^\n@@||kept.test^$removeparam\n$removeparam=/x/") == nil)
     }
 
     @Test func disabledLinkCleaningKeepsTheOriginalAddress() throws {

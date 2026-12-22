@@ -7,6 +7,33 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    /// Apps share a link with its title or a preview beside it, and Messages shares one as text alone. iOS shows an action only when its rule accepts
+    /// everything shared.
+    func testShareActionsAcceptOneWebLinkOrTextThatMayHoldOne() throws {
+        let link = ["public.url"], text = ["public.utf8-plain-text"], file = ["public.file-url", "public.url"]
+        let shares: [(items: [[[String]]], shown: Bool)] = [
+            ([[link]], true), ([[text, link]], true), ([[text], [link]], true), ([[link, ["public.jpeg"]]], true),
+            ([[text]], true), ([[["public.plain-text"]]], true), ([[text], [text]], false), ([[["public.file-url"] + text]], false),
+            ([[text, ["public.jpeg"]]], false), ([[file]], false), ([[link, link]], false), ([[link], [link]], false),
+            ([[link], [link, link]], false),
+        ]
+        for name in ["OpenLink", "SaveBookmark", "SaveReading"] {
+            let url = try XCTUnwrap(Bundle.main.builtInPlugInsURL).appending(path: "\(name).appex")
+            let point = try XCTUnwrap(Bundle(url: url)?.infoDictionary?["NSExtension"] as? [String: Any])
+            let attributes = try XCTUnwrap(point["NSExtensionAttributes"] as? [String: Any])
+            let rule = NSPredicate(format: try XCTUnwrap(attributes["NSExtensionActivationRule"] as? String))
+            for share in shares {
+                let items = share.items.map { ["attachments": $0.map { ["registeredTypeIdentifiers": $0] }] }
+                XCTAssertEqual(rule.evaluate(with: ["extensionItems": items]), share.shown, "\(name) \(share.items)")
+            }
+        }
+        let shared = "https://www.reddit.com/r/goldenretrievers/s/MuRr2fihMU"
+        for text in [shared, "look \(shared) ok", "a@example.com \(shared)"] {
+            XCTAssertEqual(BrowserEntry.web(in: text)?.absoluteString, shared)
+        }
+        XCTAssertNil(BrowserEntry.web(in: "call a@example.com"))
+    }
+
     /// Locking the original profile hides it at once; each exported copy stays reported until its removal succeeds.
     func testLockRetriesEachFailedWithdrawalOnActivationAndExportsNothingNew() async throws {
         for adapter in SystemCopies.Adapter.allCases {

@@ -287,6 +287,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var followsTap = false
     /// The link this tab loaded again as its own, which iOS hands to no app.
     private var ownLoad: URL?
+    /// Addresses Xenon has loaded without their tracking since the last tap or address. A site that answers one
+    /// by putting the parameter back needs it, and cleaning it again would reload the page forever.
+    /// ponytail: a script opening the same link twice keeps its tracking the second time.
+    private var cleanedLoads = Set<URL>()
     /// The stored choices for a page's site; the store answers.
     var siteSettings: (URL?) -> SiteSettings = { _ in SiteSettings() }
     /// Keeps the Dark Page button's choice for a page's site; `nil` follows the Dark Pages setting.
@@ -943,6 +947,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         loadedFromForm = false
         clearLaunchPicture()
         followsTap = false
+        cleanedLoads = [url]
         clearPagePreview()
         let canonical = Self.publicURL(url)
         controls = .shown
@@ -2374,6 +2379,7 @@ extension BrowserTab: WKNavigationDelegate {
             case .linkActivated:
                 followsTap = true
                 loadedFromForm = false
+                cleanedLoads = []
             case .backForward:
                 followsTap = false
                 loadedFromForm = false
@@ -2400,6 +2406,7 @@ extension BrowserTab: WKNavigationDelegate {
                 var request = navigationAction.request
                 request.url = destination
                 ownLoad = destination
+                cleanedLoads.insert(destination)
                 // Replacing a restoration request must not turn it into a new history visit.
                 let restoring = navigationAction.navigationType == .other && reconstruction != nil
                 track(webView.load(request), restoring: restoring)
@@ -2421,7 +2428,8 @@ extension BrowserTab: WKNavigationDelegate {
               action.request.httpMethod == "GET",
               action.navigationType == .linkActivated || (action.navigationType == .other && !loadedFromForm)
         else { return url }
-        return cleanLink(url)
+        let destination = cleanLink(url)
+        return action.navigationType == .other && cleanedLoads.contains(destination) ? url : destination
     }
 
     /// Sends a followed link to another app when Open Links in Apps says so. One that stays may

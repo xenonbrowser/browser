@@ -362,6 +362,41 @@ final class BrowserPrivacyTests: XCTestCase {
         await second.noteLeaving().value
     }
 
+    func testLinkListCleansOpenedLinksAndKeepsItsLastWorkingEdition() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let bundled = fixture.directory.appending(path: "links.txt")
+        let fetched = fixture.directory.appending(path: "Fetched")
+        try edition("1", rule: "$removeparam=first").write(to: bundled)
+        fixture.defaults.removeObject(forKey: "xenon.filters.checked")
+        var instant = Date(timeIntervalSince1970: 1_700_000_000)
+        // AdGuard comments out the header of this list.
+        var remote = Data("!".utf8) + edition("2", rule: "$removeparam=second")
+        let lists = FilterLists(defaults: fixture.defaults, directory: fetched, bundled: ["adguard-links": bundled],
+                                store: fixture.ruleStore, now: { instant }, fetch: { url in
+            guard url.lastPathComponent == "17.txt" else { throw URLError(.notConnectedToInternet) }
+            return remote
+        })
+        let browser = await fixture.browser(filterLists: lists)
+        let link = try XCTUnwrap(URL(string: "https://example.test/?first=1&second=2&gclid=3"))
+        await browser.prepareContentRules()
+        await lists.linkRulesTask?.value
+        XCTAssertEqual(browser.cleanLink(link, isPrivate: false).query, "second=2")
+        XCTAssertFalse(lists.sources.contains { $0.id == "adguard-links" }, "Settings offers no second switch")
+
+        await lists.refresh()
+        XCTAssertEqual(browser.cleanLink(link, isPrivate: false).query, "first=1")
+        instant.addTimeInterval(86_401)
+        remote = Data("<html>Sign in to this network</html>".utf8)
+        await lists.refresh()
+        XCTAssertEqual(browser.cleanLink(link, isPrivate: false).query, "first=1")
+
+        let reopened = FilterLists(defaults: fixture.defaults, directory: fetched, bundled: [:], store: fixture.ruleStore)
+        await reopened.load(compiling: false)
+        await reopened.linkRulesTask?.value
+        XCTAssertEqual(PrivacySettings().cleanedLink(link, rules: reopened.linkRules).query, "first=1")
+    }
+
     func testChangingOnlyTheSearchEngineSavesWithoutUpdatingPrivacyRules() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1199,16 +1234,16 @@ final class BrowserPrivacyTests: XCTestCase {
         let accepted = await filters.refresh()
         XCTAssertEqual(accepted?.count, 2)
         XCTAssertEqual(filters.compiledVersions(), ["easylist": "2"])
-        XCTAssertEqual(requests, 8)
+        XCTAssertEqual(requests, 9)
         let tooSoon = await filters.refresh()
         XCTAssertNil(tooSoon)
-        XCTAssertEqual(requests, 8)
+        XCTAssertEqual(requests, 9)
 
         instant.addTimeInterval(86_401)
         remote = Data()
         let declined = await filters.refresh()
         XCTAssertNil(declined)
-        XCTAssertEqual(requests, 16)
+        XCTAssertEqual(requests, 18)
         XCTAssertEqual(filters.compiledVersions(), ["easylist": "2"])
         instant.addTimeInterval(86_401)
         remote = edition("3", rule: "/wrong.png$image\n##.advert")

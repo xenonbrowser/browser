@@ -35,23 +35,37 @@ final class ActionController: UIViewController {
     private func begin() {
         guard !started, let context = extensionContext else { return }
         started = true
-        let providers = context.inputItems.compactMap { $0 as? NSExtensionItem }
-            .flatMap { $0.attachments ?? [] }.filter { $0.canLoadObject(ofClass: URL.self) }
-        guard providers.count == 1, let provider = providers.first,
-              let name = Bundle.main.infoDictionary?["XenonAction"] as? String,
-              let action = BrowserEntry.Action(rawValue: name) else {
+        let attachments = context.inputItems.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
+        let links = attachments.filter {
+            $0.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+                && !$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        }
+        guard let name = Bundle.main.infoDictionary?["XenonAction"] as? String,
+              let action = BrowserEntry.Action(rawValue: name),
+              let provider = links.first ?? attachments.first, links.count <= 1 else {
             context.cancelRequest(withError: URLError(.badURL))
             return
         }
-        _ = provider.loadObject(ofClass: URL.self) { [weak self] url, _ in
-            Task { @MainActor in await self?.receive(url, action: action) }
+        if links.isEmpty {
+            // Messages offers only `public.plain-text`, which String's own loader refuses.
+            provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) { [weak self] item, _ in
+                let text = item as? String ?? (item as? Data).flatMap { String(data: $0, encoding: .utf8) }
+                let url = text.flatMap(BrowserEntry.web(in:))
+                Task { @MainActor in await self?.receive(url, action: action) }
+            }
+        } else {
+            _ = provider.loadObject(ofClass: URL.self) { [weak self] url, _ in
+                Task { @MainActor in await self?.receive(url, action: action) }
+            }
         }
     }
 
     private func receive(_ url: URL?, action: BrowserEntry.Action) async {
         guard let context = extensionContext else { return }
         do {
-            guard let url else { throw URLError(.badURL) }
+            guard let url else {
+                throw URLError(.badURL, userInfo: [NSLocalizedDescriptionKey: "There’s no web link in what you shared."])
+            }
             let file = try await Task.detached { try BrowserEntry.submit(url, action: action) }.value
             guard !dismissed, !isBeingDismissed else {
                 discard(file)

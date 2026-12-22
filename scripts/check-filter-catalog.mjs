@@ -21,7 +21,7 @@ if (!Array.isArray(catalog) || catalog.length !== filters.length) {
 }
 
 // Match FilterLists.Source even when the manifest itself contains a bad record.
-const groups = ["Ads", "Trackers", "Security", "Annoyances"];
+const groups = ["Ads", "Trackers", "Security", "Annoyances", "Links"];
 const ids = new Set();
 for (const [index, source] of catalog.entries()) {
   if (!isDeepStrictEqual(source, filters[index])) {

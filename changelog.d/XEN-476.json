@@ -1,0 +1,1 @@
+{"entries": [{"category": "Changed", "summary": "Clean Tracking Links now uses AdGuard's list, so it removes tracking codes on far more sites, including Reddit, TikTok, Amazon and LinkedIn."}, {"category": "Fixed", "summary": "A site that adds a tracking code back to its own address opens instead of reloading over and over."}]}
