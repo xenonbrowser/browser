@@ -204,7 +204,7 @@ struct PageToolsTests {
         <div id="inner" style="height:300px"><p></p><input><p></p></div><p></p></div>
         """)
         try await run("document.querySelector('input').focus({preventScroll: true})", in: view)
-        _ = try await view.callAsyncJavaScript(PageTools.revealField, contentWorld: .defaultClient)
+        _ = try await view.callAsyncJavaScript(PageTools.revealField, arguments: ["rising": false], contentWorld: .defaultClient)
         let shown = """
         (() => {
           const box = document.querySelector('input').getBoundingClientRect(), frame = inner.getBoundingClientRect();
@@ -212,6 +212,17 @@ struct PageToolsTests {
         })()
         """
         #expect(try await run(shown, in: view) as? Bool == true)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aFieldItsOwnScrollerCanRevealMovesNothingAroundIt() async throws {
+        let view = await page("""
+        <style>body{margin:0;overflow:hidden} div{overflow-y:auto} p{height:900px;margin:0} input{display:block}</style>
+        <div id="outer" style="height:100vh"><div id="inner" style="height:300px;margin-top:250px"><p></p><input><p></p></div><p></p></div>
+        """)
+        try await run("void outer.addEventListener('scroll', () => outer.title = 'moved')", in: view)
+        try await run("document.querySelector('input').focus({preventScroll: true})", in: view)
+        _ = try await view.callAsyncJavaScript(PageTools.revealField, arguments: ["rising": false], contentWorld: .defaultClient)
+        #expect(try await run("[inner.scrollTop > 0, outer.title]", in: view) as? [AnyHashable] == [true, ""])
     }
 
     @Test func translationCoversAllOfAPageAndWhatItAddsUntilItEnds() async throws {

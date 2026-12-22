@@ -159,9 +159,27 @@ struct BrowserWebView: UIViewRepresentable {
         private var seating = false
         private var keyboard: (screen: UIScreen, bounds: CGRect, frame: CGRect, hiding: Bool)?
 
+        /// Whether the page shrinks for the keyboard and brings the field up inside itself. A field can keep the
+        /// page's focus while the keyboard is away, so this stands until the next field or page.
+        private var revealsInside = false
+
+        /// A field on the page took the focus.
+        func fieldFocused(revealsInside: Bool) {
+            self.revealsInside = revealsInside
+            guard let keyboard, !keyboard.hiding else { return }
+            revealField(rising: true)
+        }
+
+        private func revealField(rising: Bool) {
+            guard let page = subviews.first as? WKWebView, rising ? revealsInside : page.isTyping else { return }
+            page.callAsyncJavaScript(PageTools.revealField, arguments: ["rising": rising], in: nil, in: .defaultClient,
+                                     completionHandler: nil)
+        }
+
         @objc func keyboardChanged(_ note: Notification) {
             guard let screen = window?.windowScene?.screen else { return }
             if let source = note.object as? UIScreen, source !== screen { return }
+            let wasUp = keyboard?.hiding == false
             keyboard = nil
             if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
                frame.intersects(screen.bounds) {
@@ -169,17 +187,15 @@ struct BrowserWebView: UIViewRepresentable {
             }
             // WebKit starts revealing the focused field before the next layout pass.
             layoutPageIfReady()
+            if !wasUp, keyboard?.hiding == false { revealField(rising: true) }
         }
 
-        @objc func keyboardShown() {
-            guard let page = subviews.first as? WKWebView, page.isTyping else { return }
-            page.callAsyncJavaScript(PageTools.revealField, arguments: [:], in: nil, in: .defaultClient,
-                                     completionHandler: nil)
-        }
+        @objc func keyboardShown() { revealField(rising: false) }
 
         /// A new page has taken the web view.
         func seatPage() {
             seating = true
+            revealsInside = false
             layoutPageIfReady()
         }
 
@@ -189,6 +205,16 @@ struct BrowserWebView: UIViewRepresentable {
             // dragging as a page arrives does, and that page starts under the band. Asking WebKit for its
             // seat is the upgrade.
             if !scroll.isDecelerating { seating = false }
+            // WebKit slides the page up under a rising keyboard. It would drop back as it shrinks, with its field.
+            // A page it zooms into for small text is its to place.
+            if revealsInside, keyboard?.hiding == false, (subviews.first as? WKWebView)?.isTyping == true,
+               scroll.contentOffset.y != -scroll.contentInset.top, scroll.zoomScale == scroll.minimumZoomScale,
+               !scroll.isTracking, !scroll.isDecelerating, !scroll.isZooming {
+                UIView.performWithoutAnimation { scroll.contentOffset.y = -scroll.contentInset.top }
+                // The slide is an animation, and would play out on screen all the same.
+                scroll.layer.removeAllAnimations()
+                return
+            }
             // WebKit sends a page to the top it was last told of, and a page that scrolls up under the band was
             // told of none while it was scrolled. Sent to its top by a script or the status bar, not a finger,
             // it comes to rest below the band as a new page does.

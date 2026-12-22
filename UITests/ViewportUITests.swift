@@ -77,7 +77,10 @@ final class ViewportUITests: BrowserUITests {
 
     /// The page asks WebKit to shrink it above the keyboard, which clips the field out of its inner scroller.
     func testFieldInAScrollerThatShrinksForTheKeyboard() throws {
-        try checkShellField(viewport: ",interactive-widget=resizes-content", script: "")
+        try checkShellField(viewport: ",interactive-widget=resizes-content", script: """
+            addEventListener('scroll', () => lead.textContent = 'Page moved');
+            """)
+        XCTAssertFalse(app.webViews.staticTexts["Page moved"].exists, "The page slid away and snapped back")
     }
 
     /// The page keeps its document at the top and makes room for the keyboard by its own measure of the viewport.

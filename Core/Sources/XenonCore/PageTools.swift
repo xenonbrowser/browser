@@ -362,13 +362,40 @@ public enum PageTools {
     /// Puts the page's own text back and stops looking for more to translate.
     public static let endTranslation = "globalThis.__xenonTranslation?.stop()"
 
-    /// Reveals the field being typed in once the keyboard is up, if the page left it out of sight.
+    /// The page's own scrollers around a field, nearest first. A fixed box moves with no scroller outside it.
+    private static let scrollers = #"""
+    const scrollers = field => {
+      const found = [];
+      for (let node = field; node && getComputedStyle(node).position !== 'fixed';) {
+        node = node.assignedSlot ?? node.parentElement ?? node.getRootNode().host;
+        if (node && node !== document.scrollingElement && getComputedStyle(node).overflowY !== 'visible') found.push(node);
+      }
+      return found;
+    };
+    """#
+
+    /// Tells the app, as a field takes focus, whether its page shrinks for the keyboard and scrolls only inside.
+    /// WebKit's scroll of such a page is undone as the page shrinks.
+    public static let reportField = #"""
+    addEventListener('focusin', event => {
+      \#(scrollers)
+      const root = document.scrollingElement;
+      webkit.messageHandlers.xenonField.postMessage(
+        !!document.querySelector('meta[name="viewport" i]')?.content.includes('resizes-content')
+          && root.scrollHeight <= root.clientHeight
+          && scrollers(event.composedPath()[0]).some(node => /auto|scroll/.test(getComputedStyle(node).overflowY)));
+    });
+    """#
+
+    /// Reveals the field being typed in once the keyboard is up, if the page left it out of sight. With `rising`
+    /// the keyboard is on its way, and the field is brought up with it as soon as the page shrinks.
     ///
     /// WebKit reveals a field against the page as it was when the keyboard began to rise. A page that shrinks for
     /// the keyboard after that clips the field out of its own scroller. A page that measures the keyboard while
     /// WebKit holds it scrolled past its end finds none, and is told to measure again. A field in sight stays where
     /// it is, and one inside a frame is left to WebKit.
     public static let revealField = #"""
+    \#(scrollers)
     const focused = () => {
       let field = document.activeElement;
       while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
@@ -394,22 +421,46 @@ public enum PageTools {
       done(box.right > 0 && box.left < innerWidth &&
         Math.min(seen.bottom, top + height) - Math.max(seen.top, top) < Math.min(box.height, 60) - 1);
     }).observe(field));
-    await settled();
-    if (focused() !== field || !await hidden()) return;
-    visualViewport.dispatchEvent(new Event('resize'));
-    await settled();
-    if (focused() !== field || !await hidden()) return;
     // The document's own scroll is WebKit's, and moving it would cut the page's measure of the keyboard short again.
-    // A fixed box moves with no scroller outside it.
-    for (let node = field; getComputedStyle(node).position !== 'fixed';) {
-      node = node.assignedSlot ?? node.parentElement ?? node.getRootNode().host;
-      if (!node) break;
-      if (node === document.scrollingElement || getComputedStyle(node).overflowY === 'visible') continue;
-      const box = field.getBoundingClientRect(), frame = node.getBoundingClientRect(), view = visualViewport;
-      const top = Math.max(frame.top, view.offsetTop), bottom = Math.min(frame.bottom, view.offsetTop + view.height);
-      // A scroller that is itself out of sight holds the field at its near edge until the one around it moves.
-      const middle = Math.max(frame.top + box.height / 2, Math.min(frame.bottom - box.height / 2, (top + bottom) / 2));
-      node.scrollBy({top: (box.top + box.bottom) / 2 - middle, behavior: 'instant'});
+    // A smooth scroll of WebKit's stops short on screen when the page shrinks under it, and the page is not told. This
+    // one takes aim again each frame. `left` is how much of the way is still to go.
+    const reveal = async () => {
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches, begun = performance.now();
+      for (let left = 1; left > 0 && focused() === field;) {
+        const rest = still ? 0 : Math.max(0, 1 - (performance.now() - begun) / 350) ** 3;
+        // The nearest scroller with room centres the field. `ahead` is what it still brings, and one around it moves
+        // only for a field that would even then be out of sight.
+        const box = field.getBoundingClientRect(), half = box.height / 2, view = visualViewport;
+        let ahead = 0, centred = false;
+        for (const node of scrollers(field)) {
+          const frame = node.getBoundingClientRect(), end = Math.max(0, node.scrollHeight - node.clientHeight);
+          const top = Math.max(frame.top, view.offsetTop), bottom = Math.min(frame.bottom, view.offsetTop + view.height);
+          const middle = box.top + half - ahead;
+          const aim = centred ? Math.max(top + half, Math.min(bottom - half, middle)) : (top + bottom) / 2;
+          centred ||= end > 0;
+          // A scroller that is itself out of sight holds the field at its near edge until the one around it moves.
+          const place = Math.max(frame.top + half, Math.min(frame.bottom - half, aim));
+          // One laid out from its end counts back from zero.
+          const [low, high] = node.scrollTop < 0 ? [-end, 0] : [0, end];
+          const way = Math.max(low, Math.min(high, node.scrollTop + middle - place)) - node.scrollTop;
+          ahead += way;
+          node.scrollBy({top: way * (1 - rest / left), behavior: 'instant'});
+        }
+        left = rest;
+        // The observer answers once a frame.
+        if (left > 0) await hidden();
+      }
+    };
+    if (rising) {
+      for (let tries = 0; tries < 30 && focused() === field; tries++) if (await hidden()) return reveal();
+      return;
+    }
+    // The page can measure before WebKit is done, and lay itself out again after the field is revealed.
+    for (let tries = 0; tries < 5; tries++) {
+      await settled();
+      if (focused() !== field || !await hidden()) return;
+      visualViewport.dispatchEvent(new Event('resize'));
+      if (await hidden()) await reveal();
     }
     """#
 }

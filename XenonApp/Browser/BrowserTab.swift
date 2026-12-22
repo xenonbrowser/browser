@@ -506,6 +506,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // This also covers script opens from frames and leaves tapped POST windows intact.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.userContentController.add(PopUpObserver(), name: "xenonBlockedPopUp")
+        configuration.userContentController.add(FieldObserver(), contentWorld: .defaultClient, name: "xenonField")
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
         let webView = TabWebView(frame: .zero, configuration: configuration)
         darkPages?.onThemed = { [weak self, weak webView] pictured in
@@ -1857,6 +1858,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         traceNavigation("scripts reinstalled", in: webView)
         controller.removeAllUserScripts()
         controller.addUserScript(PopUpObserver.script)
+        if let script = FieldObserver.script { controller.addUserScript(script) }
         if let privacyScript { controller.addUserScript(privacyScript) }
         darkPages?.install(on: controller, enabled: dark)
         if let readerEngine { controller.addUserScript(readerEngine) }
@@ -2586,6 +2588,21 @@ extension BrowserTab: WKUIDelegate {
     func webViewDidClose(_ webView: WKWebView) {
         guard webView === loadedWebView, let openerID else { return }
         onCloseWindow?(self, openerID)
+    }
+
+    /// Tells the page's host about a field that takes focus, before the keyboard rises for it.
+    @MainActor private final class FieldObserver: NSObject, WKScriptMessageHandler {
+        /// Older WebKit does not shrink a page that asks for it, and brings the field up by scrolling the page.
+        static let script: WKUserScript? = {
+            guard #available(iOS 27.3, *) else { return nil }
+            return WKUserScript(source: PageTools.reportField, injectionTime: .atDocumentStart, forMainFrameOnly: true,
+                                in: .defaultClient)
+        }()
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, let revealsInside = message.body as? Bool else { return }
+            (message.webView?.superview as? BrowserWebView.PageHost)?.fieldFocused(revealsInside: revealsInside)
+        }
     }
 
     /// The controller retains its handler. Resolve the tab through the reporting view's weak delegate.
