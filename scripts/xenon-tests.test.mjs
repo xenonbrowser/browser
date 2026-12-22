@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -680,6 +680,55 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     assert.match(summary, /Forms\/slow .*` Passed 45\.0s with 10\.0s XCTest launch/);
   });
 }
+
+test("a recording shard maps each UI test to the app lines all its launches ran and survives a broken profile", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "xenon-coverage-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, "UITests"));
+  writeFileSync(join(cwd, "UITests/Extra.swift"), "class Other: XCTestCase {}");
+  mkdirSync(join(cwd, "Build/Products"), { recursive: true });
+  writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
+  const command = (name, body) => writeFileSync(join(cwd, name), `#!${process.execPath}\n${body}`, { mode: 0o755 });
+  command("git", 'console.log("fixture")');
+  // testPair launches the app twice. Its second launch reaches a screen the first did not.
+  command("xcodebuild", `
+    const fs = require("node:fs");
+    const profiles = process.env.TEST_RUNNER_XENON_COVERAGE;
+    fs.mkdirSync(process.argv[process.argv.indexOf("-resultBundlePath") + 1]);
+    for (const name of ["testPair.1.app", "testPair.2.app", "testBroken.3.app"]) {
+      if (profiles) fs.writeFileSync(profiles + "/FormsUITests." + name + ".profraw", name);
+    }
+  `);
+  command("xcrun", `
+    const fs = require("node:fs");
+    const args = process.argv.slice(2);
+    if (args[0] === "llvm-profdata") {
+      if (args.some(arg => arg.includes("testBroken"))) { console.error("malformed profile"); process.exit(1); }
+      fs.writeFileSync(args.at(-1), String(args.filter(arg => arg.endsWith(".profraw")).length));
+    } else if (args[0] === "llvm-cov") {
+      const second = fs.readFileSync(args.find(arg => arg.startsWith("-instr-profile=")).slice(15), "utf8") === "2" ? 1 : 0;
+      const file = (path, ...lines) => ["SF:" + process.cwd() + "/" + path, ...lines.map(line => "DA:" + line), "end_of_record"];
+      console.log([...file("XenonApp/UI/Forms.swift", "3,1", "4,2", "7,1", "8,0", "9,1", "20," + second),
+        ...file("Core/Sources/XenonCore/Unused.swift", "1,0"), ...file(".build/Package/Library.swift", "1,1")].join("\\n"));
+    } else {
+      console.log(JSON.stringify({ devices: [{ deviceId: "leased", modelName: "iPad", osVersion: "27.2" }],
+        testNodes: ["testPair", "testBroken"].map(name => ({ nodeType: "Test Case", result: "Passed", durationInSeconds: 1,
+          nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/FormsUITests/" + name })) }));
+    }
+  `);
+  const shard = record => spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
+    { cwd, encoding: "utf8", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "",
+      GITHUB_STEP_SUMMARY: "", RECORD_COVERAGE: record } });
+  const output = join(cwd, ".build/ui-coverage.json");
+  assert.equal(shard("false").status, 0);
+  assert.equal(existsSync(output), false);
+  const recorded = shard("true");
+  assert.equal(recorded.status, 0, recorded.stderr);
+  // LLVM does not count lines 5 and 6, so no test claims them. Line 8 did not run.
+  assert.deepEqual(JSON.parse(readFileSync(output, "utf8")), { commit: "fixture", shard: 2, devices: [{ modelName: "iPad",
+    osVersion: "27.2", tests: { "XenonUITests/FormsUITests/testPair": { "XenonApp/UI/Forms.swift": [[3, 4], [7, 7], [9, 9], [20, 20]] } } }] });
+  assert.match(recorded.stderr, /::warning::No recorded app code for XenonUITests\/FormsUITests\/testBroken/);
+});
 
 test("default validation reuses a clean success and invalidates it on changed inputs and failure", t => {
   const cwd = simulatorFixture(t);

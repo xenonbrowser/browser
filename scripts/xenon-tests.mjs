@@ -9,6 +9,7 @@ import { changedPaths, gitIn, select } from "@maudecode/ci/lib/suites.js";
 import durations from "../.github/test-durations.json" with { type: "json" };
 import routes from "../.github/ci-suites.json" with { type: "json" };
 import { install } from "./pinned-releases.cjs";
+import { testCoverage } from "./ui-test-coverage.mjs";
 
 const hosted = "XenonTests";
 const ui = "XenonUITests";
@@ -953,6 +954,25 @@ function validationKeys(source, selection, pad, handset) {
   return { key, method: id => methods.has(id) ? base + methods.get(id) : key };
 }
 
+// The map only guides later selections, so a gap in it warns and never changes the regression's result.
+function recordCoverage(profiles, products, reports) {
+  try {
+    const app = join(products, "Build/Products/Debug-iphonesimulator/Xenon.app");
+    const tests = testCoverage(profiles, app);
+    const ran = new Set(reports.flatMap(report => report.tests)
+      .filter(test => test.id.startsWith(ui + "/") && test.result !== "Skipped").map(test => test.id));
+    const missing = [...ran].filter(id => !tests[id]);
+    if (missing.length) console.warn("::warning::No recorded app code for " + missing.join(", "));
+    const [{ modelName, osVersion }] = reports[0].devices;
+    return [{ modelName, osVersion, tests }];
+  } catch (error) {
+    console.warn("::warning::UI test coverage was not recorded: " + error.message.split("\n")[0]);
+    return [];
+  } finally {
+    rmSync(profiles, { recursive: true, force: true });
+  }
+}
+
 async function validate(selection, pad, handset) {
   const source = checkout();
   const keys = validationKeys(source, selection, pad, handset);
@@ -1042,21 +1062,29 @@ async function main([mode, ...args]) {
       writeFileSync(".build/xenon-results/assignment.json", JSON.stringify({ ...build, ...shard }));
       return;
     }
-    const errors = [], reports = [];
+    const errors = [], reports = [], coverage = [];
+    const profiles = process.env.RECORD_COVERAGE === "true" ? resolve(".build/ui-profiles") : undefined;
+    // xcodebuild passes it to the UI tests as XENON_COVERAGE.
+    if (profiles) process.env.TEST_RUNNER_XENON_COVERAGE = profiles;
     for (const [selection, device] of [[shard.pad, pad], [shard.handset, handset]]) {
       if (!selection.length) continue;
       const warmed = await warmSimulator(device), first = reports.length;
+      if (profiles) mkdirSync(profiles, { recursive: true });
       try {
         await simulate(selection, device, build, 2, reports);
       } catch (error) {
         errors.push(error);
       }
+      if (profiles) coverage.push(...recordCoverage(profiles, args[2], reports.slice(first)));
       const ran = reports[first]?.devices[0]?.deviceId;
       if (warmed && ran && ran.toUpperCase() !== warmed.toUpperCase()) {
         console.warn("::warning::Warmed simulator " + warmed + " but " + device + " ran on " + ran);
       }
     }
     if (reports.length) reportHealth(build, reports);
+    if (coverage.length) {
+      writeFileSync(".build/ui-coverage.json", JSON.stringify({ commit: build.commit, shard: index, devices: coverage }));
+    }
     if (errors.length) throw new AggregateError(errors, "Simulator regression failed");
     return;
   }
