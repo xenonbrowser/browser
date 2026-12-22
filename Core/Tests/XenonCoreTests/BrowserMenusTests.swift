@@ -68,6 +68,20 @@ struct BrowserMenusTests {
         #expect(results.contains(SettingsPage.Match(page: .about, control: "Release Notes")))
     }
 
+    /// Send Feedback lives on Feedback on every build. Following, and its alerts on the Notifications sub page,
+    /// need report following.
+    @Test func feedbackSearchOffersSendFeedbackWithoutFollowing() {
+        let send = SettingsPage.Match(page: .feedback, control: "Send Feedback")
+        #expect(SettingsPage.search("send feedback", following: false) == [send])
+        #expect(SettingsPage.search("feedback", following: false) == [send])
+        #expect(SettingsPage.search("work started", following: false).isEmpty)
+        let started = SettingsPage.Match(page: .reportNotifications, control: "Work Started")
+        #expect(SettingsPage.search("work started", following: true) == [started])
+        #expect(SettingsPage.search("always follow", following: true)
+                == [SettingsPage.Match(page: .feedback, control: "Always Follow Reports")])
+        #expect(!SettingsPage.search("send feedback", following: true).contains { $0.page == .about })
+    }
+
     @Test func settingsSearchIgnoresEmptyInputAndWordOrder() {
         #expect(SettingsPage.search("  ").isEmpty)
         #expect(SettingsPage.search("Zoom page").contains(SettingsPage.Match(page: .websiteSettings, control: "Page Zoom")))

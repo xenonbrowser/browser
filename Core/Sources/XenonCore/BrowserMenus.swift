@@ -125,7 +125,8 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     public static let popUpBannerTitle = "Pop-up Blocked Banner"
     case profiles, search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
-         browserTheme, appIcon, startPage, toolbars, haptics, notifications, websiteSettings, openLinks, features, feedback, support, about
+         browserTheme, appIcon, startPage, toolbars, haptics, notifications, websiteSettings, openLinks, features, feedback,
+         reportNotifications, support, about
 
     public var id: Self { self }
 
@@ -152,6 +153,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .features: "Features"
         case .support: "Support Xenon"
         case .feedback: "Feedback"
+        case .reportNotifications: "Notifications"
         case .about: "About"
         }
     }
@@ -179,11 +181,18 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .features: "sparkles"
         case .support: "heart"
         case .feedback: "bubble.left.and.bubble.right"
+        case .reportNotifications: "bell.badge"
         case .about: "info.circle"
         }
     }
 
     public static let whatsNew = "What’s New"
+    public static let sendFeedback = "Send Feedback"
+
+    /// Where a search result says the control is. A sub page names the page that leads to it.
+    public var location: String {
+        self == .reportNotifications ? SettingsPage.feedback.title + " › " + title : title
+    }
 
     /// The controls the page holds, by the names they show, and words people search for them by.
     public var controls: [(title: String, terms: [String])] {
@@ -236,9 +245,11 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                          ("Translate Pages Into", ["translate", "language"]),
                          ("Listen to Page Voices", ["speech", "reader", "premium", "enhanced", "download", "reading voice", "siri"])]
         case .support: [("Support Xenon", ["supporter", "tip", "subscription", "restore purchases"])]
-        case .feedback: [("My Reports", ["status"]), ("Always Follow Reports", []), ("Report Notifications", ["alerts", "background push"])] +
-            ReportNotice.allCases.filter { $0 != .matched }.map { ($0.title, ["report notifications"]) }
-        case .about: [(Self.whatsNew, ["highlights"]), ("Release Notes", ["version", "changelog"]), ("Replay Walkthrough", ["tour", "onboarding"]), ("Send Feedback", []), ("License", []),
+        case .feedback: [(Self.sendFeedback, ["report a problem", "bug", "idea"]), ("My Reports", ["status"]),
+                         ("Always Follow Reports", [])]
+        case .reportNotifications: [("Report Notifications", ["alerts", "background push", "feedback"])] +
+            ReportNotice.allCases.filter { $0 != .matched }.map { ($0.title, ["report notifications", "feedback"]) }
+        case .about: [(Self.whatsNew, ["highlights"]), ("Release Notes", ["version", "changelog"]), ("Replay Walkthrough", ["tour", "onboarding"]), ("License", []),
                       ("Acknowledgements", ["credits", "open source", "third-party", "licenses"])]
         }
     }
@@ -274,8 +285,10 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         guard query.contains(where: { !$0.isWhitespace }) else { return [] }
         let finds = matcher(for: query)
         var named: [Match] = [], related: [Match] = []
-        for page in allCases where page != .feedback || following {
+        // Every build can send feedback. Following reports, and its alerts, need report following.
+        for page in allCases where page != .reportNotifications || following {
             var controls = page.controls
+            if !following && page == .feedback { controls = controls.filter { $0.title == sendFeedback } }
             if christmasWeek && page == .browserTheme { controls += holidayControls }
             for control in controls {
                 if !hasHighlights && page == .about && control.title == whatsNew { continue }

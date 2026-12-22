@@ -76,8 +76,7 @@ struct SettingsView: View {
                     Section("Library") { libraryPages }
                     Section("Xenon") {
                         pages(.features, .support)
-                        if reports?.visible == true { pages(.feedback) }
-                        pages(.about)
+                        pages(.feedback, .about)
                     }
                 } else {
                     defaultBrowser
@@ -138,7 +137,7 @@ struct SettingsView: View {
         Picker(selection: $appearance) {
             ForEach(Self.appearances, id: \.self) { Text($0).tag($0) }
         } label: {
-            Label { Text("Appearance") } icon: { XenonTheme.glyph("circle.lefthalf.filled", color: theme.primary, styled: true) }
+            rowLabel("Appearance", symbol: "circle.lefthalf.filled")
         }
     }
 
@@ -146,11 +145,16 @@ struct SettingsView: View {
         pages(.bookmarks, .readingList, .history, .downloads, .tabGroups, .importExport)
     }
 
+    /// A settings row's title beside its tinted icon tile, as the page rows show it.
+    private func rowLabel(_ title: String, symbol: String) -> some View {
+        Label { Text(title) } icon: { XenonTheme.glyph(symbol, color: theme.primary, styled: true) }
+    }
+
     @ViewBuilder private var defaultBrowser: some View {
         if showsDefaultBrowser {
             Button(action: browser.openDefaultApps) {
                 HStack {
-                    Label { Text(Self.defaultBrowserTitle) } icon: { XenonTheme.glyph("globe", color: theme.primary, styled: true) }
+                    rowLabel(Self.defaultBrowserTitle, symbol: "globe")
                     Spacer()
                     if browser.defaultBrowser.status == true {
                         Image(systemName: "checkmark").accessibilityLabel("Xenon is the default")
@@ -198,13 +202,13 @@ struct SettingsView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(match.control).font(.body.weight(.medium)).foregroundStyle(theme.ink)
-                            Text(match.page.title).font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
+                            Text(match.page.location).font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
                         }
                     } icon: {
                         icon(match.page)
                     }
                 }
-                .accessibilityLabel(match.control + ", in " + match.page.title)
+                .accessibilityLabel(match.control + ", in " + match.page.location)
             }
         }
     }
@@ -236,6 +240,20 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier(page.title)
         }
+    }
+
+    /// Dismisses Settings and opens the full-screen feedback composer, from a row styled like the page rows.
+    private func sendFeedback(_ open: @escaping () -> Void) -> some View {
+        Button(action: browser.haptics.action(.automatic, perform: open)) {
+            HStack {
+                rowLabel(SettingsPage.sendFeedback, symbol: ToolbarButton.feedback.symbol)
+                    .foregroundStyle(theme.ink)
+                Spacer()
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
+        }
+        .accessibilityIdentifier(SettingsPage.sendFeedback)
     }
 
     /// The page itself, the same whether the list or a search leads to it.
@@ -277,8 +295,11 @@ struct SettingsView: View {
         case .features: FeatureSettings()
         case .support: SupportSettings()
         case .feedback:
-            if let reports {
-                Form {
+            Form {
+                if let onSendFeedback {
+                    Section { sendFeedback(onSendFeedback) }
+                }
+                if let reports, reports.visible {
                     Section {
                         NavigationLink {
                             MyReportsView(reports: reports)
@@ -293,7 +314,6 @@ struct SettingsView: View {
                             Task { await reports.setAlways(enabled) }
                         }), "Keep future messages and status on this device. Turning this off keeps reports you already follow.")
                         .disabled(!reports.loaded || !reports.canEnroll)
-                        SystemAlertToggle(reports: true, showChoices: true)
                         if reports.preferenceSaveFailed {
                             Text("Couldn’t save Always Follow Reports. Try again.").foregroundStyle(.red)
                         } else if !reports.loaded && reports.unavailable {
@@ -301,12 +321,15 @@ struct SettingsView: View {
                         } else if !reports.canEnroll {
                             Text("Following new reports is unavailable. You can still view or forget saved reports.")
                         }
+                        pages(.reportNotifications)
                     }
                 }
-                .task { await reports.load() }
             }
+            .task { await reports?.load() }
+        case .reportNotifications:
+            Form { Section { SystemAlertToggle(reports: true, showChoices: true) } }
         case .about:
-            AboutSettings(showNotes: onShowReleaseNotes, sendFeedback: onSendFeedback)
+            AboutSettings(showNotes: onShowReleaseNotes)
         }
     }
 
@@ -2049,7 +2072,7 @@ struct SystemAlertToggle: View {
                 openURL(url)
             }
         }, reports
-            ? "See when an issue is created, work starts, a fix is in an update or a report is closed. Your message and website stay private. Choose updates in Settings → Feedback."
+            ? "See when an issue is created, work starts, a fix is in an update or a report is closed. Your message and website stay private. Choose updates in Settings → Feedback → Notifications."
             : "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
         // iOS owns the choice once it's off there. The row below opens it.
         .disabled(status == nil || requesting || (reports && (status == .denied || restricted)))
@@ -2370,8 +2393,6 @@ private struct AboutSettings: View {
     @State private var replaysWalkthrough = false
     /// Opens what changed in this version, in a tab behind Settings.
     let showNotes: () -> Void
-    /// Dismisses Settings and opens the full-screen feedback composer.
-    let sendFeedback: (() -> Void)?
     #if XENON_DEV
     @State private var copiedDiag = false
     @State private var diagCount = DiagnosticLog.count
@@ -2395,9 +2416,6 @@ private struct AboutSettings: View {
                     Label("Replay Walkthrough", systemImage: "play.circle")
                 }
                 .fullScreenCover(isPresented: $replaysWalkthrough) { BrowserWalkthrough() }
-                if let sendFeedback {
-                    Button(action: sendFeedback) { Label(ToolbarButton.feedback.title, systemImage: ToolbarButton.feedback.symbol) }
-                }
                 Link(destination: XenonFeedbackStore.repositoryURL) {
                     Label {
                         Text("Xenon Browser source code")
