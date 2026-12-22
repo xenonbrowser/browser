@@ -3,6 +3,7 @@ import CryptoKit
 import FeedbackIntakeClient
 import Foundation
 import ImageIO
+import Observation
 import UniformTypeIdentifiers
 import XCTest
 @testable import XenonCore
@@ -1343,14 +1344,15 @@ extension FeedbackTests {
             let item = try XCTUnwrap(reports.items.first)
             XCTAssertEqual(item.title, "sensitive.example")
             XCTAssertEqual(item.message, "The button is hidden.\nAfter rotating the phone.")
-            let file = URL.temporaryDirectory.appending(path: name).appending(path: "history.json")
-            let history = try String(contentsOf: file, encoding: .utf8)
-            XCTAssertFalse(history.contains("checkout"))
-            XCTAssertFalse(history.contains("item=1"))
+            let disk = ReportFiles(name)
+            let saved = try disk.contents()
+            XCTAssertTrue(saved.contains("button is hidden"))
+            XCTAssertFalse(saved.contains("checkout"))
+            XCTAssertFalse(saved.contains("item=1"))
             let removed = await reports.forget(item)
             XCTAssertTrue(removed)
             await reports.refresh()
-            let forgotten = try String(contentsOf: file, encoding: .utf8)
+            let forgotten = try disk.contents()
             XCTAssertFalse(forgotten.contains("button is hidden"))
             XCTAssertFalse(forgotten.contains("sensitive.example"))
         }
@@ -1658,16 +1660,14 @@ extension FeedbackTests {
             store.followChoice = .once
             await store.send()
             let reports = try XCTUnwrap(store.reports)
-            let locked = await reports.backgroundRefresh(protectedData: false, silent: false, pushAllowed: false)
-            XCTAssertFalse(locked)
-            _ = await reports.backgroundRefresh(protectedData: true, silent: true, pushAllowed: false)
+            _ = await reports.backgroundRefresh(silent: true, pushAllowed: false)
             XCTAssertEqual(transport.requests.filter(\.isBucketPage).count, 0)
             let foreground = Task.immediate { await reports.refresh() }
             let background = Task.immediate {
-                await reports.backgroundRefresh(protectedData: true, silent: false, pushAllowed: false)
+                await reports.backgroundRefresh(silent: false, pushAllowed: false)
             }
             let silent = Task.immediate {
-                await reports.backgroundRefresh(protectedData: true, silent: true, pushAllowed: true)
+                await reports.backgroundRefresh(silent: true, pushAllowed: true)
             }
             background.cancel()
             _ = await (background.value, foreground.value, silent.value)
@@ -1806,6 +1806,69 @@ private final class TestAlerts: ReportAlertCenter {
     }
 }
 
+/// A report archive's files. No test host locks its storage, so `lock` withholds what a locked device
+/// would, judged by the protection class each file was really written with.
+private struct ReportFiles {
+    let directory: URL
+    init(_ name: String) { directory = .temporaryDirectory.appending(path: name) }
+
+    var history: URL { directory.appending(path: "history.json") }
+    var text: URL { directory.appending(path: "text.json") }
+
+    private func files() throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+    }
+
+    func protection(_ file: URL) throws -> FileProtectionType? {
+        try FileManager.default.attributesOfItem(atPath: file.path)[.protectionKey] as? FileProtectionType
+    }
+
+    func lock(beforeFirstUnlock: Bool = false) throws {
+        let withheld = try files().filter { try beforeFirstUnlock || protection($0) == .complete }
+        XCTAssertFalse(withheld.isEmpty, "Locking must withhold something")
+        for file in withheld { try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path) }
+    }
+
+    func unlock() throws {
+        for file in try files() { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+    }
+
+    /// Everything that can be read now.
+    func contents() throws -> String {
+        try files().filter { FileManager.default.isReadableFile(atPath: $0.path) }
+            .map { try String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
+    }
+
+    /// An archive as Xenon saved it before the text had its own file.
+    func writeEarlier(_ rows: String) throws -> Data {
+        let data = Data("""
+            {"acknowledgement": {"id": "00000000-0000-0000-0000-00000000000A", "reference": "aaaa1111", "droppedAttachments": 1},
+             "origin": "https://example.invalid", "items": [\(rows)],
+             "shownFixes": ["note-0123456789abcdef0123456789abcdef"], "revoking": ["00000000-0000-0000-0000-00000000000F"],
+             "buckets": ["00000000-0000-0000-0000-00000000000A", "1a"], "always": true, "preferenceRevision": 3, "sequence": 9}
+            """.utf8)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try data.write(to: history, options: [.atomic, .completeFileProtection])
+        return data
+    }
+
+    static let alerting = """
+        {"id": "00000000-0000-0000-0000-00000000000A", "reference": "aaaa1111", "date": 800000000, "title": "sensitive.example",
+         "message": "The button is hidden.", "droppedAttachments": 1, "observedDates": [null, 800000100], "revision": 4,
+         "unviewed": true, "seenNotices": ["issue"], "pendingNotices": ["available.testflight"],
+         "history": [{"stage": "ticketCreated", "channels": []},
+                     {"stage": "available", "channels": [{"channel": "testflight", "version": "1.8.0", "build": "2",
+                                                          "note": "note-0123456789abcdef0123456789abcdef"}]}]}
+        """
+    static let muted = """
+        {"id": "00000000-0000-0000-0000-00000000000B", "reference": "bbbb2222", "date": 700000000, "title": "General Report",
+         "message": "An idea.", "history": [], "revision": 1, "muted": true}
+        """
+    static let untitled = """
+        {"id": "00000000-0000-0000-0000-00000000000C", "reference": "cccc3333", "date": 600000000, "history": [], "revision": 0}
+        """
+}
+
 /// The refresh deadline expires only when the test fires it.
 private final class TestDeadline: @unchecked Sendable {
     private let lock = NSLock()
@@ -1886,7 +1949,7 @@ extension FeedbackTests {
             let page = try publisher.page(1, ["accepted", "ticketCreated"], for: follows(transport))
             transport.append([page, page])
             vault.unreadable = { $0.hasPrefix("reader.") && $0.hasSuffix(locked.id.uuidString) }
-            let changed = await reports.backgroundRefresh(protectedData: true, silent: false, pushAllowed: false)
+            let changed = await reports.backgroundRefresh(silent: false, pushAllowed: false)
             XCTAssertTrue(changed, "A committed match is new data even when another reader is unavailable")
             XCTAssertTrue(reports.unavailable, "The unreadable report keeps the saved-status warning")
             XCTAssertEqual(reports.items.first { $0.id == readable.id }?.history.last?.stage, .ticketCreated)
@@ -2083,20 +2146,281 @@ extension FeedbackTests {
                             publishers: ["test": Data()], directory: directory, receipts: TestReceipts())
         }
         let reports = cold()
-        let locked = await reports.backgroundRefresh(protectedData: false, silent: false, pushAllowed: false)
-        XCTAssertFalse(locked)
-        XCTAssertTrue(reports.wantsBackgroundRefresh, "An unread archive is not known to be empty")
-        // An unreadable archive stands in for complete file protection.
+        // An unreadable archive stands in for a device that has not been unlocked since it started.
         try FileManager.default.createDirectory(at: directory.appending(path: "history.json"), withIntermediateDirectories: true)
-        await reports.load()
+        let locked = await reports.backgroundRefresh(silent: false, pushAllowed: false)
+        XCTAssertFalse(locked)
         XCTAssertTrue(reports.unavailable)
-        XCTAssertTrue(reports.wantsBackgroundRefresh)
+        XCTAssertTrue(reports.wantsBackgroundRefresh, "An unread archive is not known to be empty")
         try FileManager.default.removeItem(at: directory.appending(path: "history.json"))
         await reports.load()
         XCTAssertFalse(reports.wantsBackgroundRefresh, "A successful load proves there is nothing to follow")
         let disabled = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: StubTransport([]).send),
                                        publishers: [:], directory: directory, enrollmentEnabled: false, receipts: TestReceipts())
         XCTAssertFalse(disabled.wantsBackgroundRefresh)
+    }
+
+    @MainActor
+    private func followSiteReport(_ store: XenonFeedbackStore) async throws {
+        let address = try XCTUnwrap(URL(string: "https://sensitive.example/checkout"))
+        store.open(mode: .pageProblem, pageContext: XenonPageContext(url: address, isPrivate: false))
+        store.edit { $0.notes = "The button is hidden." }
+        store.followChoice = .once
+        await store.send()
+    }
+
+    @MainActor
+    func testWakeOnALockedDeviceAlertsAndTheTextReturnsAfterUnlock() async throws {
+        let name = UUID().uuidString
+        let disk = ReportFiles(name)
+        let publisher = TestPublisher()
+        let alerts = TestAlerts()
+        try await following([negotiate] + registration + [accepted], name: name, publisher: publisher,
+                            alerts: alerts) { transport, vault, launch in
+            try await followSiteReport(await launch())
+            try disk.lock()
+            vault.unreadable = { !$0.hasPrefix("reader.") }
+            let woken = await launch()
+            let reports = try XCTUnwrap(woken.reports)
+            transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
+            let changed = await reports.backgroundRefresh(silent: true, pushAllowed: true)
+            XCTAssertTrue(changed, "A wake on a locked device reads the feed")
+            let id = try XCTUnwrap(reports.items.first?.id)
+            XCTAssertEqual(alerts.added.compactMap(FollowedReport.id(forAlert:)), [id])
+            XCTAssertNil(reports.items[0].title)
+            XCTAssertNil(reports.items[0].message)
+            let readable = try disk.contents()
+            XCTAssertTrue(readable.contains("ticketCreated"))
+            XCTAssertFalse(readable.contains("sensitive.example"))
+            XCTAssertFalse(readable.contains("button is hidden"))
+
+            try disk.unlock()
+            vault.unreadable = nil
+            transport.append([try bucketPage()])
+            await reports.refresh()
+            XCTAssertEqual(reports.items[0].title, "sensitive.example")
+            XCTAssertEqual(reports.items[0].message, "The button is hidden.")
+            XCTAssertEqual(reports.items[0].history.map(\.stage), [.ticketCreated])
+            let relaunched = await launch()
+            XCTAssertEqual(relaunched.reports?.items, reports.items)
+            XCTAssertEqual(alerts.added.count, 1)
+        }
+    }
+
+    @MainActor
+    func testLockedRefreshKeepsTextTheRunningAppHasRead() async throws {
+        let name = UUID().uuidString
+        let disk = ReportFiles(name)
+        let publisher = TestPublisher()
+        try await following([negotiate] + registration + [accepted], name: name, publisher: publisher) { transport, _, launch in
+            let store = await launch()
+            try await followSiteReport(store)
+            let reports = try XCTUnwrap(store.reports)
+            try disk.lock()
+            transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
+            let changed = await reports.backgroundRefresh(silent: true, pushAllowed: true)
+            XCTAssertTrue(changed)
+            XCTAssertEqual(reports.items.first?.title, "sensitive.example")
+            try disk.unlock()
+            let relaunched = await launch()
+            XCTAssertEqual(relaunched.reports?.items, reports.items)
+        }
+    }
+
+    @MainActor
+    func testUnlockDuringALockedRefreshShowsTextBeforeTheFeedAnswers() async throws {
+        let name = UUID().uuidString
+        let disk = ReportFiles(name)
+        let empty = try bucketPage()
+        try await following([negotiate] + registration + [accepted, empty], name: name) { transport, _, launch in
+            try await followSiteReport(await launch())
+            try disk.lock()
+            let woken = await launch()
+            let reports = try XCTUnwrap(woken.reports)
+            var opened: Task<Bool, Never>?
+            let shown = expectation(description: "The unlocked archive replaces the rows")
+            transport.duringFeed = {
+                do { try disk.unlock() } catch { XCTFail("\(error)") }
+                withObservationTracking { _ = reports.items } onChange: { shown.fulfill() }
+                opened = Task { await reports.refresh() }
+                await self.fulfillment(of: [shown], timeout: 15)
+                XCTAssertEqual(reports.items.first?.title, "sensitive.example")
+            }
+            _ = await reports.backgroundRefresh(silent: true, pushAllowed: true)
+            _ = await opened?.value
+            XCTAssertEqual(transport.requests.filter(\.isBucketPage).count, 1, "Opening the app joins the running refresh")
+        }
+    }
+
+    @MainActor
+    func testWakeBeforeTheFirstUnlockChangesNothing() async throws {
+        let name = UUID().uuidString
+        let disk = ReportFiles(name)
+        let empty = try bucketPage()
+        try await following([negotiate] + registration + [accepted, empty], name: name) { transport, _, launch in
+            let store = await launch()
+            try await followSiteReport(store)
+            let sent = try XCTUnwrap(store.reports).items
+            try disk.lock(beforeFirstUnlock: true)
+            let woken = await launch()
+            let reports = try XCTUnwrap(woken.reports)
+            let changed = await reports.backgroundRefresh(silent: true, pushAllowed: true)
+            XCTAssertFalse(changed)
+            XCTAssertTrue(reports.unavailable)
+            XCTAssertNil(reports.buckets(), "An unread archive must not look like nothing is followed")
+            XCTAssertEqual(transport.requests.filter(\.isBucketPage).count, 0)
+            await reports.setAlways(true)
+            XCTAssertTrue(reports.preferenceSaveFailed)
+
+            try disk.unlock()
+            await reports.refresh()
+            XCTAssertFalse(reports.unavailable)
+            XCTAssertEqual(reports.items, sent)
+            XCTAssertEqual(reports.items.first?.message, "The button is hidden.")
+        }
+    }
+
+    @MainActor
+    func testChangesOnALockedDeviceNeverLoseReportText() async throws {
+        let name = UUID().uuidString
+        let disk = ReportFiles(name)
+        try await following([negotiate] + registration + [accepted, negotiate, accepted, accepted], name: name) { _, _, launch in
+            try await followSiteReport(await launch())
+            try disk.lock()
+            let store = await launch()
+            let reports = try XCTUnwrap(store.reports)
+            let item = try XCTUnwrap(reports.items.first)
+            let muted = await reports.setMuted(true, for: item)
+            XCTAssertTrue(muted)
+            let forgotten = await reports.forget(item)
+            XCTAssertFalse(forgotten, "Forget can't succeed while the text can't be removed")
+            store.edit { $0.notes = "Sent while locking" }
+            store.followChoice = .once
+            await store.send()
+            XCTAssertTrue(store.isLocked, "A receipt whose text can't be saved waits for a retry")
+
+            try disk.unlock()
+            await reports.load()
+            XCTAssertEqual(reports.items.map(\.message), ["The button is hidden."])
+            XCTAssertEqual(reports.items.map(\.isMuted), [true])
+            await store.send()
+            let relaunched = await launch()
+            XCTAssertEqual(relaunched.reports?.items.map(\.message), ["Sent while locking", "The button is hidden."])
+        }
+    }
+
+    @MainActor
+    func testLockedRefreshLeavesARevocationForTheNextUnlock() async throws {
+        let name = UUID().uuidString
+        let disk = ReportFiles(name)
+        let failed = (Data(), 500, [String: String]())
+        let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())
+        let empty = try bucketPage()
+        try await following([negotiate] + registration + [accepted, negotiate, accepted, failed, failed, empty],
+                            name: name) { transport, vault, launch in
+            let store = await launch()
+            try await followSiteReport(store)
+            try await followSiteReport(store)
+            let first = try XCTUnwrap(store.reports)
+            let item = try XCTUnwrap(first.items.first)
+            let forgotten = await first.forget(item)
+            XCTAssertTrue(forgotten)
+            await first.refresh()
+            func revocations() -> Int { transport.requests.filter { $0.url?.lastPathComponent == "revoke" }.count }
+            XCTAssertEqual(revocations(), 2)
+
+            try disk.lock()
+            vault.unreadable = { !$0.hasPrefix("reader.") }
+            let woken = await launch()
+            let reports = try XCTUnwrap(woken.reports)
+            transport.append([empty])
+            _ = await reports.backgroundRefresh(silent: true, pushAllowed: true)
+            XCTAssertFalse(reports.unavailable, "A revocation that needs an unlock doesn't fail the refresh")
+            XCTAssertEqual(revocations(), 2)
+
+            try disk.unlock()
+            vault.unreadable = nil
+            transport.append([revoked, empty])
+            await reports.refresh()
+            XCTAssertEqual(revocations(), 3)
+            XCTAssertFalse(vault.accounts.contains { $0.hasSuffix(item.id.uuidString) })
+        }
+    }
+
+    @MainActor
+    func testEarlierArchiveMovesItsTextWithoutLosingAnything() async throws {
+        for rows in [[ReportFiles.alerting, ReportFiles.muted, ReportFiles.untitled], [ReportFiles.untitled]] {
+            let name = UUID().uuidString
+            let disk = ReportFiles(name)
+            try await following([], name: name) { _, _, launch in
+                let joined = rows.joined(separator: ",")
+                var earlier = try XCTUnwrap(JSONSerialization.jsonObject(with: disk.writeEarlier(joined)) as? [String: Any])
+                let expected = try JSONDecoder().decode([FollowedReport].self, from: Data("[\(joined)]".utf8))
+                let upgraded = await launch()
+                XCTAssertEqual(upgraded.reports?.items, expected)
+                let relaunched = await launch()
+                XCTAssertEqual(relaunched.reports?.items, expected)
+                XCTAssertEqual(relaunched.reports?.always, true)
+
+                XCTAssertEqual(try disk.protection(disk.history), .completeUntilFirstUserAuthentication)
+                if rows.count > 1 { XCTAssertEqual(try disk.protection(disk.text), .complete) }
+                let history = try Data(contentsOf: disk.history)
+                var moved = try XCTUnwrap(JSONSerialization.jsonObject(with: history) as? [String: Any])
+                XCTAssertEqual(moved.removeValue(forKey: "separateText") as? Bool, true)
+                XCTAssertEqual(moved.removeValue(forKey: "sequence") as? Int, 10, "An archive moves once")
+                earlier["sequence"] = nil
+                earlier["items"] = (earlier["items"] as? [[String: Any]])?.map { row in
+                    row.filter { !["title", "message"].contains($0.key) }
+                }
+                XCTAssertEqual(moved as NSDictionary, earlier as NSDictionary, "Everything but the text stays where it was")
+            }
+        }
+    }
+
+    @MainActor
+    func testInterruptedMoveFinishesAndDropsTextNoReportUses() async throws {
+        let name = UUID().uuidString
+        let disk = ReportFiles(name)
+        try await following([], name: name) { _, _, launch in
+            // The text file was written and the history was not, or an older Xenon saved the history again.
+            let bare = ReportFiles.muted.replacing(#""title": "General Report","#, with: "").replacing(#""message": "An idea.","#, with: "")
+            _ = try disk.writeEarlier([ReportFiles.alerting, bare].joined(separator: ","))
+            try Data("""
+                ["00000000-0000-0000-0000-00000000000B", {"title": "General Report", "message": "An idea."},
+                 "00000000-0000-0000-0000-00000000000D", {"title": "forgotten.example", "message": "Gone."}]
+                """.utf8).write(to: disk.text)
+            for _ in 0..<2 {
+                let store = await launch()
+                XCTAssertEqual(store.reports?.items.map(\.title), ["sensitive.example", "General Report"])
+                XCTAssertEqual(store.reports?.items.map(\.message), ["The button is hidden.", "An idea."])
+            }
+            XCTAssertFalse(try disk.contents().contains("forgotten.example"))
+        }
+    }
+
+    @MainActor
+    func testEarlierArchiveSurvivesAMoveThatFails() async throws {
+        let name = UUID().uuidString
+        let disk = ReportFiles(name)
+        try await following([], name: name) { _, _, launch in
+            let earlier = try disk.writeEarlier(ReportFiles.alerting)
+            try disk.lock()
+            let locked = await launch()
+            XCTAssertEqual(locked.reports?.unavailable, true)
+            try disk.unlock()
+            XCTAssertEqual(try Data(contentsOf: disk.history), earlier)
+
+            // No room to write either file.
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: disk.directory.path)
+            let full = await launch()
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: disk.directory.path)
+            XCTAssertEqual(full.reports?.items.first?.message, "The button is hidden.")
+            XCTAssertEqual(try Data(contentsOf: disk.history), earlier)
+
+            let moved = await launch()
+            XCTAssertEqual(moved.reports?.items, full.reports?.items)
+            XCTAssertEqual(try disk.protection(disk.history), .completeUntilFirstUserAuthentication)
+        }
     }
 
     func testEquivalentRelayRootsShareOneCapabilityPerAppAndEnvironment() async throws {
@@ -2201,9 +2525,9 @@ extension FeedbackTests {
                 await composer.send()
             }
             XCTAssertEqual(reports.items.count, messages.count)
-            _ = await reports.backgroundRefresh(protectedData: true, silent: true, pushAllowed: false)
+            _ = await reports.backgroundRefresh(silent: true, pushAllowed: false)
             XCTAssertNil(reports.nextFix)
-            _ = await reports.backgroundRefresh(protectedData: true, silent: true, pushAllowed: true)
+            _ = await reports.backgroundRefresh(silent: true, pushAllowed: true)
             let offline = archive()
             await offline.load()
             if messages == ["Different report"] {
