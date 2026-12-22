@@ -39,5 +39,11 @@ jobs:
             echo "Every failed job ran, or the failure has another cause: nothing to retry."
             exit 0
           fi
+          # The rerun endpoint acts on the run's latest attempt, so retry only while that is the attempt checked here.
+          latest="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_attempt)"
+          if [ "$latest" != "$ATTEMPT" ]; then
+            echo "Attempt $latest has started since attempt $ATTEMPT: nothing to retry."
+            exit 0
+          fi
           echo "::notice::GitHub never gave these jobs a runner: ${lost//$'\n'/, }. Rerunning attempt $ATTEMPT's failed jobs."
           gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs" >/dev/null
