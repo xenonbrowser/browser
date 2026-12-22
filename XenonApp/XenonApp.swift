@@ -117,8 +117,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         let id = Self.reportID(notification.request)
         guard id != nil || Self.isBundle(notification.request) else { return [] }
         return await MainActor.run {
-            guard UIApplication.shared.isProtectedDataAvailable,
-                  UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey),
+            guard UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey),
                   let reports = FeedbackConfiguration.shared.reports
             else { return [] }
             return SystemReportAlerts.foregroundPresentation(for: id, in: reports.items)

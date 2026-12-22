@@ -128,8 +128,7 @@ struct FeedbackConfiguration {
         if silent, relay != nil {
             pushAllowed = await Self.permission() && ReportNotice.wantsPush(in: .standard)
         }
-        return await reports.backgroundRefresh(protectedData: UIApplication.shared.isProtectedDataAvailable,
-                                               silent: silent, pushAllowed: pushAllowed)
+        return await reports.backgroundRefresh(silent: silent, pushAllowed: pushAllowed)
     }
 
     func syncPush(token: Data? = nil) async {
@@ -188,8 +187,7 @@ struct FeedbackConfiguration {
 
     private static func presentable(_ item: FollowedReport) async -> String? {
         guard UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey), await permission(),
-              let channel = await BrowserApplication.releaseChannel(),
-              UIApplication.shared.isProtectedDataAvailable else { return nil }
+              let channel = await BrowserApplication.releaseChannel() else { return nil }
         return item.alert(in: .standard, channel: channel)?.body
     }
 

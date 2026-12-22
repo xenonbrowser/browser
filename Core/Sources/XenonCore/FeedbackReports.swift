@@ -125,6 +125,19 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     }
 
     public fileprivate(set) var message: String?
+
+    /// What the person wrote or shared. It is stored apart from the rest of the
+    /// report, in a file only an unlocked device can read.
+    fileprivate struct Text: Codable, Equatable {
+        var title: String?
+        var message: String?
+    }
+
+    fileprivate var text: Text? {
+        get { title == nil && message == nil ? nil : Text(title: title, message: message) }
+        set { (title, message) = (newValue?.title, newValue?.message) }
+    }
+
     public fileprivate(set) var observedDates: [Date?]?
     fileprivate var droppedAttachments: Int?
     public fileprivate(set) var history: [FeedbackMilestone] = []
@@ -289,13 +302,19 @@ private actor ReportArchive {
         var always = false
         var preferenceRevision = 0
         var sequence = 0
+        // Set once the report text has its own file. Earlier archives kept it in the rows.
+        var separateText: Bool?
+        // The device is locked, so the rows are here without their text. Never saved.
+        var textLocked: Bool?
     }
 
     let client: FeedbackClient
     let publishers: [String: Data]
     let directory: URL
     let receipts: any FeedbackReceiptStore
+    // A refresh needs this file while the device is locked, so it opens from the first unlock after a restart.
     private var file: URL { directory.appending(path: "history.json") }
+    private var textFile: URL { directory.appending(path: "text.json") }
 
     init(client: FeedbackClient, publishers: [String: Data], directory: URL, receipts: any FeedbackReceiptStore) {
         self.client = client
@@ -310,8 +329,26 @@ private actor ReportArchive {
     }
 
     func load() throws -> State {
-        do { return try JSONDecoder().decode(State.self, from: Data(contentsOf: file)) }
+        var state: State
+        do { state = try JSONDecoder().decode(State.self, from: Data(contentsOf: file)) }
         catch CocoaError.fileReadNoSuchFile { return State() }
+        guard let saved = try? loadText() else {
+            state.textLocked = true
+            return state
+        }
+        for index in state.items.indices where state.items[index].text == nil {
+            state.items[index].text = saved[state.items[index].id]
+        }
+        // Move an earlier archive's text to its own file, or clear text an interrupted Forget left.
+        // If that fails, the files still hold everything and the next load tries again.
+        let stale = saved.keys.contains { id in !state.items.contains { $0.id == id } }
+        return state.separateText == true && !stale ? state : (try? save(state)) ?? state
+    }
+
+    /// Throws while the device is locked. Only a missing file means there is no text.
+    private func loadText() throws -> [UUID: FollowedReport.Text] {
+        do { return try JSONDecoder().decode([UUID: FollowedReport.Text].self, from: Data(contentsOf: textFile)) }
+        catch CocoaError.fileReadNoSuchFile { return [:] }
     }
 
     private func save(_ value: State) throws -> State {
@@ -321,13 +358,34 @@ private actor ReportArchive {
             state.origin = nil
         }
         state.sequence += 1
+        state.separateText = true
+        var stored = state
+        stored.textLocked = nil
+        var text: [UUID: FollowedReport.Text] = [:]
+        for index in stored.items.indices {
+            text[stored.items[index].id] = stored.items[index].text
+            stored.items[index].text = nil
+        }
+        let saved = try? loadText()
+        // Never drop text that has nowhere to go.
+        guard saved != nil || text.isEmpty else { throw FeedbackRefusal.unavailable }
         var folder = directory
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var protection = URLResourceValues()
         protection.isExcludedFromBackup = true
         try folder.setResourceValues(protection)
-        try JSONEncoder().encode(state).write(to: file, options: [.atomic, .completeFileProtection])
+        // Text is written before its row and removed after it, so an interrupted save can only
+        // leave text no report uses. A row without text here never erases what the file holds.
+        let all = (saved ?? [:]).merging(text) { $1 }
+        if let saved, all != saved { try write(all) }
+        try JSONEncoder().encode(stored).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let kept = all.filter { id, _ in stored.items.contains { $0.id == id } }
+        if kept.count != all.count { try write(kept) }
         return state
+    }
+
+    private func write(_ text: [UUID: FollowedReport.Text]) throws {
+        try JSONEncoder().encode(text).write(to: textFile, options: [.atomic, .completeFileProtection])
     }
 
     func setAlways(_ enabled: Bool) throws -> State {
@@ -436,6 +494,8 @@ private actor ReportArchive {
     func forget(_ id: UUID) throws -> State {
         var state = try load()
         guard state.items.contains(where: { $0.id == id }) else { return state }
+        // A locked device can't remove the text, so nothing is forgotten yet.
+        guard state.textLocked != true else { throw FeedbackRefusal.unavailable }
         state.items.removeAll { $0.id == id }
         state.buckets?[id] = nil
         // Retain only decisions still supported by another local history.
@@ -618,7 +678,7 @@ public final class FeedbackReports {
     private let enrollmentEnabled: Bool
     public var canEnroll: Bool { enrollmentEnabled && (state.origin == nil || state.origin == archive.client.endpoint.origin) }
     public var visible: Bool { canEnroll || !items.isEmpty }
-    /// A locked cold wake has not read the archive yet. Only a successful
+    /// A wake before the first unlock can't read the archive. Only a successful
     /// load can show that nothing is followed.
     public var wantsBackgroundRefresh: Bool { canEnroll && (!loaded || !items.isEmpty) }
     public var always: Bool { canEnroll && state.always }
@@ -656,7 +716,15 @@ public final class FeedbackReports {
 
     private func apply(_ snapshot: ReportArchive.State) {
         guard snapshot.sequence >= state.sequence else { return }
-        state = snapshot
+        var next = snapshot
+        if next.textLocked == true {
+            // A refresh on a locked device keeps the text this process has already read.
+            for index in next.items.indices where next.items[index].text == nil {
+                next.items[index].text = items.first { $0.id == next.items[index].id }?.text
+            }
+            if loaded { next.textLocked = state.textLocked }
+        }
+        state = next
         loaded = true
         archiveUnavailable = false
     }
@@ -684,8 +752,9 @@ public final class FeedbackReports {
     @ObservationIgnored private var operation: Task<Void, Never>?
     @ObservationIgnored private var waiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
 
-    public func backgroundRefresh(protectedData: Bool, silent: Bool, pushAllowed: Bool) async -> Bool {
-        guard protectedData, canEnroll, !silent || pushAllowed else { return false }
+    /// Runs on a locked device too, once it has been unlocked since it started.
+    public func backgroundRefresh(silent: Bool, pushAllowed: Bool) async -> Bool {
+        guard canEnroll, !silent || pushAllowed else { return false }
         return await refresh()
     }
 
@@ -698,7 +767,11 @@ public final class FeedbackReports {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 waiters[id] = continuation
-                guard operation == nil else { return }
+                guard operation == nil else {
+                    // The running pass may have started on a locked device. Show the text without waiting for its feed.
+                    if state.textLocked == true { Task { await load() } }
+                    return
+                }
                 refreshing = true
                 let pass = Pass()
                 deadline = Task { [timeout] in

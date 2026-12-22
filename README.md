@@ -583,7 +583,13 @@ Regular foreground use, My Reports and opportunistic background refresh read the
 the followed receipts' [buckets](https://github.com/MaudeCode/feedback-intake/blob/ce87c2fef8bad214bc9f68e528f6983329af74f1/docs/feedback-feed.md#bucket-prefix),
 revalidating unchanged ones by ETag. The app checks ownership on this device. Feed and relay requests send the
 fixed User-Agent `Xenon` and `Accept-Language: en`, never the build, system version or device languages. iOS can defer or skip background work, especially after a
-force quit or while protected data is locked. Reopen Xenon to catch up. Delivery is best effort.
+force quit. Reopen Xenon to catch up. Delivery is best effort.
+
+`Application Support/XenonFeedback/Reports` holds two files. `history.json` has what a refresh needs and is readable from the
+first unlock after a restart, so a wake can alert on a locked device. `text.json` has each report's message and title,
+which can name a site, and is readable only while the device is unlocked. A locked refresh leaves it untouched, and My
+Reports reads it again after unlock. Before the first unlock neither opens, and the archive counts as unavailable, never
+as empty. The simulator doesn't enforce file protection, so confirm locked delivery on a phone with a signed build.
 
 The App Store profile carries Push Notifications with `aps-environment` `production`. Leave extensions alone.
 Verify the **exported** app’s `aps-environment` and bundle identifier against the profile and the isolated relay
