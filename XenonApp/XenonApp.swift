@@ -147,7 +147,8 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let target = scenes.first { $0.keyWindow != nil && $0.activationState == .foregroundActive }
             ?? scenes.first { $0.activationState == .foregroundActive }
-        if let scene = target?.delegate as? BrowserScene {
+        // SwiftUI owns the scene's delegate, so find Xenon's scene by its window scene.
+        if let target, let scene = BrowserScene.activeScenes.allObjects.first(where: { $0.windowScene === target }) {
             scene.receive(url, target: identity)
         } else {
             deferredEntry = (url, identity)
