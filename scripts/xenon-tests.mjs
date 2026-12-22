@@ -150,6 +150,7 @@ const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAn
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
 const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
+  session + "/testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
   session + "/testPrivateDarkPageReevaluatesLateStylesAndAppearance", privacy + "/testTurningOffDarkPagesRemovesAnOutstandingPreload",

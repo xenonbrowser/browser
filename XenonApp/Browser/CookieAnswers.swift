@@ -42,6 +42,26 @@ extension PageTools {
               });
             }
           }
+          // The pinned TrustArc bar rule only opens the settings, expecting them in a frame of their own.
+          // The current panel is a shadow root in the page. Save there only once every choice reads No.
+          const trustArc = rules.trustarcbar?.methods;
+          const settings = trustArc?.find(method => method.name === 'OPEN_OPTIONS')?.action;
+          if (settings?.type === 'list') {
+            const inPanel = selector => ({parent: {selector: '.trustarc_newcm_container'}, target: {selector}});
+            const choice = '.stv-radio-buttons-wrapper', no = '.trustarc-optout-btn';
+            const unrefused = inPanel(`${choice}:not(:has(${no}[aria-selected=true])), .trustarc-optin-btn[aria-selected=true]`);
+            const wait = {type: 'waitcss', retries: 100, waitTime: 50};
+            // An older panel is an iframe that answers itself. Waiting on it here would end by taking
+            // focus from a field the person has since started typing in.
+            settings.actions.push({...wait, target: {selector: '.truste_popframe'}},
+              {type: 'ifcss', target: {selector: 'iframe.truste_popframe'}, falseAction: {...wait, ...inPanel(choice)}});
+            trustArc.push(
+              {name: 'DO_CONSENT', action: {type: 'list', actions: [
+                {type: 'multiclick', ...inPanel(no)},
+                {...wait, ...unrefused, negated: true, retries: 20}]}},
+              {name: 'SAVE_CONSENT', action: {type: 'ifcss', ...inPanel(choice), trueAction: {type: 'ifcss', ...unrefused,
+                falseAction: {type: 'click', ...inPanel('.trustarc-primary-btn.submit'), noTimeout: true}}}});
+          }
           ConsentEngine.singleton = new VisibleConsentEngine(rules, declined, () => {});
           // The pinned ChefCookie rule has only an opt-in action. Its Accept button also
           // saves settings, so never let the generic click run without a verified refusal.
