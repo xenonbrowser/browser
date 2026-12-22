@@ -553,13 +553,15 @@ The preview shows the eligible pages on each cold launch in a regular tab, even 
 
 Release builds follow reports on TestFlight and the App Store alike. A fix alerts only once the device's own
 channel has a build with it, and names that version. A merged fix that no update carries yet is a My Reports status.
-A report closed without a fix alerts once with its reason.
+A report closed without a fix alerts once with its reason. When two or more reports have news in one refresh, a single
+alert counts them and opens My Reports. Muted reports never count.
 `project.yml` sets the Release values; Debug builds and Xenon Dev leave following and push off.
 For a disposable Xenon Dev preview, compile with `XENON_PREVIEW_REPORTS` and `XENON_PREVIEW_FEEDBACK` alongside `XENON_DEV`. Send a sample report and
 follow it. Enable Report Notifications on the confirmation, then open My Reports. The in-process
 publisher authenticates sample history for that report. The preview never registers for remote notifications.
 Send “Sample fix” to follow the session’s first change, then “Sample fix 2” for a second entry when available.
 Send “Sample merged” for a fix no update carries yet, or “Sample closed” for a report closed as not reproducible.
+Send two sample reports before opening My Reports to see them share one alert.
 Open My Reports to refresh. View fix opens the bundled changelog at that change. Opening Release Notes from
 Settings marks all matching changes on the installed page. Public links never include those markers.
 In Settings → Feedback, choose milestones independently of download alerts. Alerts name the milestone

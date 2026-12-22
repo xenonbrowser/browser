@@ -195,8 +195,9 @@ struct SystemReportAlerts: ReportAlertCenter {
         return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
     }
 
-    static func foregroundPresentation(for id: UUID, in reports: [FollowedReport]) -> UNNotificationPresentationOptions {
-        guard reports.contains(where: { $0.id == id && !$0.isMuted }) else { return [] }
+    /// A nil report is a bundled alert, shown while any followed report still alerts.
+    static func foregroundPresentation(for id: UUID?, in reports: [FollowedReport]) -> UNNotificationPresentationOptions {
+        guard reports.contains(where: { (id == nil || $0.id == id) && !$0.isMuted }) else { return [] }
         return [.banner, .list, .sound]
     }
 

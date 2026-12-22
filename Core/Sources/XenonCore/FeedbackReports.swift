@@ -48,6 +48,9 @@ public enum ReportNotice: String, CaseIterable, Sendable {
             return "A fix for an issue you reported is in Xenon \(version). Update to get it."
         }
     }
+
+    /// One alert for several reports with news in the same refresh. It never names any of them.
+    public static func bundleBody(count: Int) -> String { "\(count) reports you follow have updates." }
 }
 
 private extension FeedbackMilestone {
@@ -133,6 +136,10 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     /// Each presentation has its own identifier, so an attempt can remove itself
     /// without touching a newer alert for the same report.
     fileprivate func alertAttempt() -> String { alertIdentifier + "." + UUID().uuidString }
+
+    /// A bundled alert covers several reports and opens My Reports.
+    public static let bundleAlertPrefix = "feedback.updates."
+    fileprivate static func bundleAttempt() -> String { bundleAlertPrefix + UUID().uuidString }
 
     /// The report behind a legacy or per-attempt alert identifier.
     public static func id(forAlert identifier: String) -> UUID? {
@@ -731,20 +738,37 @@ public final class FeedbackReports {
         // Another report's unreadable receipt keeps the warning without hiding this pass's matches.
         feedUnavailable = result.partial
         pass.changed = before != items.map(\.history)
+        var consumed: [FollowedReport] = []
         for item in items where item.pendingNotices != nil {
             do {
-                guard let consumed = try await archive.consumeNotice(item) else { continue }
-                apply(consumed)
+                guard let snapshot = try await archive.consumeNotice(item) else { continue }
+                apply(snapshot)
             } catch is CancellationError {
                 break
             } catch {
                 feedUnavailable = true
                 continue
             }
-            // The handoff is committed. Finish it even if this pass has ended.
-            await present(item)
+            consumed.append(item)
         }
+        // The handoffs are committed. Finish them even if this pass has ended.
+        await present(consumed)
         return pass.changed
+    }
+
+    /// One report with news keeps its own sentence. Several share one alert and one sound.
+    private func present(_ consumed: [FollowedReport]) async {
+        guard let alerts else { return }
+        var news: [FollowedReport] = []
+        for item in consumed {
+            if await presentable(item) != nil { news.append(item) }
+        }
+        // A report muted or forgotten while this pass ran never counts.
+        news.removeAll { item in !items.contains { $0.id == item.id && !$0.isMuted } }
+        if news.count == 1 { return await present(news[0]) }
+        guard news.count > 1, canEnroll else { return }
+        // ponytail: a bundle replaces no earlier alert. Each report's own status stays in My Reports.
+        _ = await alerts.add(FollowedReport.bundleAttempt(), body: ReportNotice.bundleBody(count: news.count))
     }
 
     private func present(_ item: FollowedReport) async {

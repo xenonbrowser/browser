@@ -100,9 +100,14 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         return FollowedReport.id(forAlert: request.identifier)
     }
 
+    private nonisolated static func isBundle(_ request: UNNotificationRequest) -> Bool {
+        request.trigger == nil && request.identifier.hasPrefix(FollowedReport.bundleAlertPrefix)
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        guard let id = Self.reportID(notification.request) else { return [] }
+        let id = Self.reportID(notification.request)
+        guard id != nil || Self.isBundle(notification.request) else { return [] }
         return await MainActor.run {
             guard UIApplication.shared.isProtectedDataAvailable,
                   UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey),
@@ -118,6 +123,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         let open = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         let request = response.notification.request
         let report = Self.reportID(request)
+        let bundle = Self.isBundle(request)
         let session = request.content.userInfo["downloadSession"] as? String
         // UIKit restores the scene snapshot from the completion itself. The
         // async delegate bridge can call that completion off the main thread.
@@ -126,6 +132,8 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
             guard open else { return }
             if let report {
                 Self.route(BrowserEntry.link("report/\(report)"), target: Self.profiles.identity(nil))
+            } else if bundle {
+                Self.route(BrowserEntry.link("report"), target: Self.profiles.identity(nil))
             } else if let session,
                       let target = Self.profiles.choices.first(where: { DownloadStore.identifier(for: $0.id) == session }) {
                 Self.route(BrowserEntry.link("downloads"), target: target)

@@ -20,7 +20,9 @@ struct BrowserRootView: View {
     /// when the app opens, not on their way there.
     @State private var hasOpened = false
     @State private var sheet: BrowserSheet.Presentation?
-    @State private var pendingReport: UUID?
+    /// A report alert's tap: one report's details, or My Reports for a bundled alert.
+    private enum ReportRequest: Equatable { case list, item(UUID) }
+    @State private var pendingReport: ReportRequest?
     @State private var openedDownload: URL?
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
@@ -96,9 +98,8 @@ struct BrowserRootView: View {
         .onChange(of: browser.pendingEntry, initial: true) { _, url in
             guard let url else { return }
             browser.pendingEntry = nil
-            if url.host == "report", url.scheme == BrowserEntry.scheme,
-               let id = UUID(uuidString: url.lastPathComponent) {
-                pendingReport = id
+            if url.host == "report", url.scheme == BrowserEntry.scheme {
+                pendingReport = UUID(uuidString: url.lastPathComponent).map(ReportRequest.item) ?? .list
             } else {
                 pendingReport = nil
                 open(url)
@@ -132,12 +133,19 @@ struct BrowserRootView: View {
             }
         }
         .task(id: refreshReports ? pendingReport : nil) {
-            guard refreshReports, let id = pendingReport, let reports = feedbackStore.reports else { return }
+            guard refreshReports, let request = pendingReport, let reports = feedbackStore.reports else { return }
             await reports.load()
-            guard !Task.isCancelled, pendingReport == id, refreshReports else { return }
+            guard !Task.isCancelled, pendingReport == request, refreshReports else { return }
             pendingReport = nil
-            guard let tab = browser.selectedTab, !browser.isLocked(tab),
-                  reports.items.contains(where: { $0.id == id && !$0.isMuted }) else { return }
+            guard let tab = browser.selectedTab, !browser.isLocked(tab) else { return }
+            guard case .item(let id) = request else {
+                if !reports.items.isEmpty {
+                    revealPage()
+                    sheet = .init(destination: .report, tab: tab)
+                }
+                return
+            }
+            guard reports.items.contains(where: { $0.id == id && !$0.isMuted }) else { return }
             if reports.fix(for: id) != nil {
                 browser.requestedReportFix = id
             } else {
@@ -266,8 +274,8 @@ struct BrowserRootView: View {
             case .downloads, .report:
                 NavigationStack {
                     Group {
-                        if let id = presentation.reportID, let reports = feedbackStore.reports {
-                            if refreshReports { MyReportsView(reports: reports, reportID: id) }
+                        if presentation.destination == .report, let reports = feedbackStore.reports {
+                            if refreshReports { MyReportsView(reports: reports, reportID: presentation.reportID) }
                         } else {
                             DownloadsList().settingsPage("Downloads")
                         }

@@ -1784,8 +1784,11 @@ private final class TestAlerts: ReportAlertCenter {
         await withCheckedContinuation { held = $0 }
     }
 
+    private(set) var bodies: [String] = []
+
     func add(_ identifier: String, body: String) async -> Bool {
         added.append(identifier)
+        bodies.append(body)
         await pause(at: .add)
         if refuses { return false }
         shown.append(identifier)
@@ -1924,6 +1927,42 @@ extension FeedbackTests {
             await settle { alerts.lookups == 1 }
             XCTAssertEqual(alerts.shown.compactMap(FollowedReport.id(forAlert:)), [item.id],
                            "A slow but current presentation keeps its alert")
+        }
+    }
+
+    @MainActor
+    func testSeveralReportsWithNewsShareOneAlertThatMutedReportsNeverJoin() async throws {
+        let publisher = TestPublisher()
+        let alerts = TestAlerts()
+        try await following([negotiate] + registration + [accepted, negotiate, accepted, negotiate, accepted],
+                            publisher: publisher, alerts: alerts) { transport, _, launch in
+            let store = await launch()
+            for notes in ["One", "Two", "Three"] {
+                store.edit { $0.notes = notes }
+                store.followChoice = .once
+                await store.send()
+            }
+            let reports = try XCTUnwrap(store.reports)
+            XCTAssertEqual(reports.items.count, 3)
+            let muted = await reports.setMuted(true, for: reports.items[0])
+            XCTAssertTrue(muted)
+
+            transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
+            await reports.refresh()
+            XCTAssertEqual(alerts.bodies, ["2 reports you follow have updates."], "A muted report never counts")
+            XCTAssertTrue(try XCTUnwrap(alerts.added.first).hasPrefix(FollowedReport.bundleAlertPrefix))
+            XCTAssertNil(FollowedReport.id(forAlert: try XCTUnwrap(alerts.added.first)))
+
+            transport.append([try publisher.page(2, ["ticketCreated"], for: follows(transport))])
+            await reports.refresh()
+            XCTAssertEqual(alerts.added.count, 1, "Bundled reports count as seen")
+
+            let second = await reports.setMuted(true, for: reports.items[1])
+            XCTAssertTrue(second)
+            transport.append([try publisher.page(3, ["ticketCreated", "inProgress"], for: follows(transport))])
+            await reports.refresh()
+            XCTAssertEqual(alerts.bodies.last, alerts.sentence, "One report with news keeps its own sentence")
+            XCTAssertEqual(alerts.added.last.flatMap(FollowedReport.id(forAlert:)), reports.items[2].id)
         }
     }
 
@@ -2067,9 +2106,12 @@ extension FeedbackTests {
             XCTAssertEqual(request.content.sound, .default)
             let id = try XCTUnwrap(FollowedReport.id(forAlert: request.identifier))
             XCTAssertEqual(SystemReportAlerts.foregroundPresentation(for: id, in: reports.items), [.banner, .list, .sound])
+            XCTAssertEqual(SystemReportAlerts.foregroundPresentation(for: nil, in: reports.items), [.banner, .list, .sound])
             let muted = await reports.setMuted(true, for: report)
             XCTAssertTrue(muted)
             XCTAssertTrue(SystemReportAlerts.foregroundPresentation(for: id, in: reports.items).isEmpty)
+            XCTAssertTrue(SystemReportAlerts.foregroundPresentation(for: nil, in: reports.items).isEmpty,
+                          "A bundle needs a report that still alerts")
         }
     }
 
