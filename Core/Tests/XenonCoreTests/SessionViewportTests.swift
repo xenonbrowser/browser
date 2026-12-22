@@ -220,7 +220,9 @@ extension BrowserSessionTests {
 
     /// Opens a web app like Fastmail in a pane with controls over its bottom 76pt. The document never scrolls and is
     /// one colour. The app then draws a screen inside it with colours of its own, here a slanted gradient that is
-    /// level along the top, and `footer`. `check` gets the header's and the screen's last colours as the page has them.
+    /// level along the top, and `footer`. A white backing for the header waits over it at zero opacity, as a site
+    /// keeps one to fade in once the page scrolls. `check` gets the header's and the screen's last colours as the
+    /// page has them.
     private func showingAWebAppsOwnScreen(dark: Bool, footer: String,
                                           check: (UIWindow, [[Int]]) throws -> Void) async throws {
         guard #available(iOS 26, *) else { throw XCTSkip("The page ends above the controls from iOS 26") }
@@ -234,7 +236,8 @@ extension BrowserSessionTests {
             <style>html,body{margin:0;height:100%;overflow:hidden;position:relative}html{background:#f4f5f5}
             #app,.screen{position:absolute;inset:0}
             .screen{background:linear-gradient(315deg,#0067b9 .15%,#296b9f 27.85%,#243959 54.6%)}
-            header{height:56px}footer{position:absolute;bottom:0;width:100%;height:50px;background:#7a1f1f}</style>
+            header,.stuck div{height:56px}.stuck{position:absolute;inset:0 0 auto;opacity:0}.stuck div{background:#fff}
+            footer{position:absolute;bottom:0;width:100%;height:50px;background:#7a1f1f}</style>
             <div id="app"></div>
             """.utf8)) }
         let tab = try XCTUnwrap(browser.selectedTab)
@@ -247,7 +250,8 @@ extension BrowserSessionTests {
         // The page samples its edges in the first frame after the change and reports in order, so its report is in
         // before the script's answer a frame later.
         let painted = try await view.callAsyncJavaScript("""
-            document.querySelector('#app').innerHTML = '<div class="screen"><header>Mail</header>' + footer + '</div>';
+            document.querySelector('#app').innerHTML =
+                '<div class="screen"><header>Mail</header><div class="stuck"><div></div></div>' + footer + '</div>';
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const channels = text => text.match(/rgb[(]([^)]+)[)]/g).at(-1).match(/[0-9]+/g).map(Number);
             const last = document.querySelector('.screen').lastElementChild;

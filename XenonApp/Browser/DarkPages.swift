@@ -155,8 +155,10 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             // document edge instead of sampling the empty space above the page.
             const edgeY = Math.max(0, -scrollY);
             const hits = document.elementsFromPoint(innerWidth / 2, edgeY + 1);
+            // A layer at zero opacity, such as a header's backing before it fades in, still takes the hit.
             const wide = hits => hits.filter(element =>
               element !== document.body && element !== document.documentElement &&
+              element.checkVisibility({opacityProperty: true}) &&
               element.getBoundingClientRect().width >= innerWidth * 0.85);
             // An image can hide both its own backing colour and the paint of its ancestors.
             // If the edge is ambiguous, use the page, then release the override to WebKit.
