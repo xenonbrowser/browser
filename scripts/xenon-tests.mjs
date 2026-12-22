@@ -337,7 +337,7 @@ export function plan(paths, methods = new Map()) {
     if (checks.has(path)) continue;
     // Suite infrastructure may select all of hosted CI without changing any native binaries.
     if (entry.rule !== null && (path.startsWith(".github/") ||
-        [".node-version", "package.json", "XenonApp/AGENTS.md", "scripts/xenon-tests.mjs"].includes(path))) continue;
+        [".node-version", "package.json", "XenonApp/AGENTS.md", "scripts/xenon-tests.mjs", "scripts/app-size.mjs"].includes(path))) continue;
     native = true;
     // Every surface can draw this artwork, so the smoke tests below still run.
     if (path.startsWith("XenonApp/Resources/Assets.xcassets/")) add([artwork, ...holidays]);

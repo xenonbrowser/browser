@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { check } from "./app-size.mjs";
+
+const size = (changes = {}) => ({ filesMB: 40, codeMB: 60, filesCeilingMB: 50, approved: null, ...changes });
+const old = "XEN-1: an earlier change";
+const agreed = "XEN-2: the owner agreed to 45 MB for offline maps";
+const onlyProblem = result => {
+  assert.equal(result.problems.length, 1, result.problems.join("\n"));
+  return result.problems[0];
+};
+
+test("a size within 3% of the recorded one passes", () => {
+  for (const measured of [{ filesMB: 41.1, codeMB: 61.7 }, { filesMB: 38.9, codeMB: 58.3 }]) {
+    assert.deepEqual(check(measured, size(), size()), { problems: [], next: size(), needsApproval: [] });
+  }
+});
+
+test("the 3% and 10% limits themselves pass, and one byte more than 3% fails", () => {
+  const recorded = size({ filesMB: 36.2 });
+  for (const filesMB of [37.286, 35.114]) assert.deepEqual(check({ filesMB, codeMB: 60 }, recorded, recorded).problems, []);
+  for (const filesMB of [37.286001, 35.113999]) onlyProblem(check({ filesMB, codeMB: 60 }, recorded, recorded));
+  for (const filesMB of [1, 10, 37, 41]) {
+    const risen = size({ filesMB: filesMB * 11 / 10 });
+    assert.deepEqual(check({ filesMB: risen.filesMB, codeMB: 60 }, risen, size({ filesMB })).problems, []);
+  }
+});
+
+for (const [name, measured, problem, recorded] of [
+  ["file growth", { filesMB: 41.34, codeMB: 60 }, /^filesMB is 41\.3, 3\.4% above the recorded 40/, { filesMB: 41.3 }],
+  ["code growth", { filesMB: 40, codeMB: 62 }, /^codeMB is 62\.0, 3\.3% above the recorded 60/, { codeMB: 62 }],
+  ["a file saving", { filesMB: 38, codeMB: 60 }, /^filesMB is 38\.0, 5\.0% below the recorded 40/, { filesMB: 38 }],
+  ["a code saving", { filesMB: 40, codeMB: 57 }, /^codeMB is 57\.0, 5\.0% below the recorded 60/, { codeMB: 57 }],
+]) {
+  test(`${name} over 3% fails with the size to record, and passes once recorded`, () => {
+    const failed = check(measured, size(), size());
+    assert.match(onlyProblem(failed), problem);
+    assert.deepEqual(failed.next, size(recorded));
+    assert.deepEqual(failed.needsApproval, []);
+    assert.deepEqual(check(measured, failed.next, size()).problems, []);
+  });
+}
+
+test("a recorded rise over 10% needs an approved value the base does not have", () => {
+  const measured = { filesMB: 45, codeMB: 60 };
+  const recorded = approved => size({ filesMB: 45, approved });
+  assert.match(onlyProblem(check(measured, recorded(null), size())), /^filesMB rises more than 10%, from 40 to 45/);
+  assert.match(onlyProblem(check(measured, recorded(old), size({ approved: old }))), /^filesMB rises more than 10%/);
+  assert.deepEqual(check(measured, recorded(agreed), size({ approved: old })).problems, []);
+
+  const code = { filesMB: 40, codeMB: 67 };
+  assert.match(onlyProblem(check(code, size({ codeMB: 67 }), size())), /^codeMB rises more than 10%, from 60 to 67/);
+});
+
+test("growth that will need approval says so before it is recorded, and its placeholder is refused", () => {
+  const failed = check({ filesMB: 45, codeMB: 60 }, size(), size());
+  assert.match(failed.needsApproval.join(), /^filesMB rises more than 10%, from 40 to 45$/);
+  assert.throws(() => check({ filesMB: 45, codeMB: 60 }, failed.next, size()), /approved must name the ticket/);
+});
+
+test("files above the ceiling fail until the owner approves a higher one", () => {
+  const base = size({ filesMB: 49 });
+  const measured = { filesMB: 51, codeMB: 60 };
+  const above = check(measured, size({ filesMB: 51 }), base);
+  assert.match(onlyProblem(above), /^The recorded filesMB 51 is above the ceiling of 50/);
+  assert.equal(above.next.filesCeilingMB, 64);
+  assert.match(above.needsApproval.join(), /^filesCeilingMB rises from 50 to 64$/);
+
+  const raised = approved => size({ filesMB: 51, filesCeilingMB: 64, approved });
+  assert.match(onlyProblem(check(measured, raised(null), base)), /^filesCeilingMB rises from 50 to 64/);
+  assert.deepEqual(check(measured, raised(agreed), base).problems, []);
+});
+
+test("without a recorded size in the base, only the measured rules and the ceiling apply", () => {
+  assert.deepEqual(check({ filesMB: 40, codeMB: 60 }, size(), null).problems, []);
+  assert.match(onlyProblem(check({ filesMB: 42, codeMB: 60 }, size(), null)), /^filesMB is 42\.0/);
+  assert.match(onlyProblem(check({ filesMB: 51, codeMB: 60 }, size({ filesMB: 51 }), null)), /above the ceiling/);
+});
+
+test("an archive is held to the files rules only", () => {
+  const options = { filesOnly: true };
+  assert.deepEqual(check({ filesMB: 40, codeMB: 20 }, size(), null, options).problems, []);
+  assert.deepEqual(check({ filesMB: 40, codeMB: 20 }, size({ codeMB: 70 }), size(), options).problems, []);
+  assert.match(onlyProblem(check({ filesMB: 42, codeMB: 20 }, size(), null, options)), /^filesMB is 42\.0/);
+});
+
+test("a recorded size with a missing number is refused", () => {
+  assert.throws(() => check({ filesMB: 40, codeMB: 60 }, size({ codeMB: undefined }), null), /codeMB must be a positive number/);
+});

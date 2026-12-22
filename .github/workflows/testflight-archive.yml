@@ -113,6 +113,10 @@ jobs:
         run: |
           node .release-tools/scripts/archive-notes.mjs verify
           grep -qx 'verified=true' "$GITHUB_OUTPUT"
+      # Older selected revisions have no recorded size.
+      - name: Compare the archived app's size with the recorded one
+        if: hashFiles('scripts/app-size.mjs') != ''
+        run: node scripts/app-size.mjs "$RUNNER_TEMP/Xenon.xcarchive/Products/Applications/Xenon.app" --files-only
       - uses: MaudeCode/.github/actions/ios-publish@2718c17fcbc5904efc1663b334c49e7384b3594d
         with:
           archive: ${{ runner.temp }}/Xenon.xcarchive

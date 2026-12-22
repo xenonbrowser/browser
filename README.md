@@ -202,7 +202,8 @@ PR runs check the tooling, the site and the release note. They never build the a
 app once on GetMac, on the commit that will land, and runs the tests `pnpm test` selects for the PR, on iPad and
 iPhone, in the same job (`ios / build and affected tests`, XEN-501 and XEN-503). It then squashes the PR into `main`.
 Building and testing after every push would spend GetMac minutes on commits that a later push replaces.
-A change that selects no simulator test is only built. Failed tests get the same focused retries as
+A change that selects no simulator test is only built. The job also compares the built app with its
+[recorded size](AGENTS.md#app-size). Failed tests get the same focused retries as
 [hosted regression](#hosted-regression). Download `xenon-regression-0-*` for the results.
 
 Add a PR to the queue once its own checks pass, with the head commit you checked. GitHub refuses if the PR has moved
@@ -376,7 +377,7 @@ A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release work
 `AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
 banner, because an Icon Composer icon cannot reference another's files. The Xenon Library widget's
 `Config/Integrations/WidgetArt.xcassets/Field.imageset/Field.svg` is a copy of `AppIcon.icon`'s `Field.svg`
-with `width` and `height` set to 370, because Xcode ships an SVG as bitmaps at up to three times that size.
+with `width` and `height` set to 370 to [keep the download small](AGENTS.md#app-size).
 Change all three together.
 
 In Xenon Dev, turn on **Settings → About → Dev Diagnostics → Preview Xenon Supporter** to test

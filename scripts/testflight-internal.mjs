@@ -19,6 +19,8 @@ export const APP_PATHS = [
   "Package.resolved",
   "LICENSE",
   "changelog.d",
+  // The archive is checked against the size recorded at its own commit, so a corrected size needs a new build.
+  ".github/app-size.json",
 ];
 
 const STABLE_TAG_RE = /^v(\d+)\.(\d+)\.(\d+)$/u;
