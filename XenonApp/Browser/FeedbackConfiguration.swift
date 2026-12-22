@@ -182,14 +182,24 @@ struct FeedbackConfiguration {
     }
 }
 
-private struct SystemReportAlerts: ReportAlertCenter {
+struct SystemReportAlerts: ReportAlertCenter {
     private var center: UNUserNotificationCenter { .current() }
 
-    func add(_ identifier: String, body: String) async -> Bool {
+    static func request(_ identifier: String, body: String) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = "Xenon"
         content.body = body
-        return (try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))) != nil
+        content.sound = .default
+        return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+    }
+
+    static func foregroundPresentation(for id: UUID, in reports: [FollowedReport]) -> UNNotificationPresentationOptions {
+        guard reports.contains(where: { $0.id == id && !$0.isMuted }) else { return [] }
+        return [.banner, .list, .sound]
+    }
+
+    func add(_ identifier: String, body: String) async -> Bool {
+        (try? await center.add(Self.request(identifier, body: body))) != nil
     }
 
     func identifiers() async -> [String] {

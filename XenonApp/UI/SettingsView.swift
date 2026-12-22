@@ -2038,7 +2038,7 @@ struct SystemAlertToggle: View {
                 if reports { reportsFirst = true }
                 Task {
                     let center = UNUserNotificationCenter.current()
-                    _ = try? await center.requestAuthorization(options: [.alert])
+                    _ = try? await center.requestAuthorization(options: [.alert, .sound])
                     await readPermission()
                     requesting = false
                 }
