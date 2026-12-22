@@ -103,14 +103,12 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         guard let id = Self.reportID(notification.request) else { return [] }
-        // A foreground catch-up can leave a notification in the list, never
-        // a banner over a private pane or a different window.
         return await MainActor.run {
             guard UIApplication.shared.isProtectedDataAvailable,
                   UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey),
-                  FeedbackConfiguration.shared.reports?.items.contains(where: { $0.id == id && !$0.isMuted }) == true
+                  let reports = FeedbackConfiguration.shared.reports
             else { return [] }
-            return [.list]
+            return SystemReportAlerts.foregroundPresentation(for: id, in: reports.items)
         }
     }
 

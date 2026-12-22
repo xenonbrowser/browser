@@ -1860,9 +1860,29 @@ extension FeedbackTests {
 }
 
 #if !SWIFT_PACKAGE && DEBUG && targetEnvironment(simulator)
+import UserNotifications
 @testable import Xenon
 
 extension FeedbackTests {
+    @MainActor
+    func testFollowedReportRequestsStandardNotificationPresentation() async throws {
+        try await following([negotiate] + registration + [accepted]) { _, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Sample report" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            let report = try XCTUnwrap(reports.items.first)
+            let request = SystemReportAlerts.request(report.alertIdentifier, body: ReportNotice.issue.body)
+            XCTAssertEqual(request.content.sound, .default)
+            let id = try XCTUnwrap(FollowedReport.id(forAlert: request.identifier))
+            XCTAssertEqual(SystemReportAlerts.foregroundPresentation(for: id, in: reports.items), [.banner, .list, .sound])
+            let muted = await reports.setMuted(true, for: report)
+            XCTAssertTrue(muted)
+            XCTAssertTrue(SystemReportAlerts.foregroundPresentation(for: id, in: reports.items).isEmpty)
+        }
+    }
+
     func testReleaseConfigurationFollowsReportsOnlyWithAPublisherPin() throws {
         let shipped = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "XenonFeedbackPublishers") as? [String: Data])
         XCTAssertFalse(shipped.isEmpty)
