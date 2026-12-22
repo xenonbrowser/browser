@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "DiamondWaves.jpg", "idiom": "universal" },
+    { "filename": "DiamondWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "DiamondWaves-dark.jpg",
+      "filename": "DiamondWaves-dark.heic",
       "idiom": "universal"
     }
   ],

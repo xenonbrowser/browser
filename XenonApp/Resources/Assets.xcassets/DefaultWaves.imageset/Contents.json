@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "DefaultWaves.png", "idiom": "universal" },
+    { "filename": "DefaultWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "DefaultWaves-dark.png",
+      "filename": "DefaultWaves-dark.heic",
       "idiom": "universal"
     }
   ],

@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "OrbitWaves.jpg", "idiom": "universal" },
+    { "filename": "OrbitWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "OrbitWaves-dark.jpg",
+      "filename": "OrbitWaves-dark.heic",
       "idiom": "universal"
     }
   ],

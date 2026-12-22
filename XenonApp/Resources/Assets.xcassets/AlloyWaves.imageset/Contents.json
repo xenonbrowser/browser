@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "AlloyWaves.jpg", "idiom": "universal" },
+    { "filename": "AlloyWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "AlloyWaves-dark.jpg",
+      "filename": "AlloyWaves-dark.heic",
       "idiom": "universal"
     }
   ],

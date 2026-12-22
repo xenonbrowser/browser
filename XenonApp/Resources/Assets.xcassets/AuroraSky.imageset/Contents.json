@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "AuroraSky.png", "idiom": "universal" },
+    { "filename": "AuroraSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "AuroraSky-dark.png",
+      "filename": "AuroraSky-dark.heic",
       "idiom": "universal"
     }
   ],

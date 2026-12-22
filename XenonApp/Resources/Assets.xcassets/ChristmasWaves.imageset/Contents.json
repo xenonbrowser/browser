@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "ChristmasWaves.jpg", "idiom": "universal" },
+    { "filename": "ChristmasWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "ChristmasWaves-dark.jpg",
+      "filename": "ChristmasWaves-dark.heic",
       "idiom": "universal"
     }
   ],

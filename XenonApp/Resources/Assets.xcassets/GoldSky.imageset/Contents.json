@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "GoldSky.jpg", "idiom": "universal" },
+    { "filename": "GoldSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "GoldSky-dark.jpg",
+      "filename": "GoldSky-dark.heic",
       "idiom": "universal"
     }
   ],

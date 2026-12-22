@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "RewindWaves.jpg", "idiom": "universal" },
+    { "filename": "RewindWaves.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "RewindWaves-dark.jpg",
+      "filename": "RewindWaves-dark.heic",
       "idiom": "universal"
     }
   ],

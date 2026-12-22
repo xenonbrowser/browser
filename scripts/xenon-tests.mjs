@@ -94,6 +94,7 @@ const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForR
 const settings = journey("Settings", "testSettingsSurface");
 const holidays = [journey("Settings", "testAutomaticHolidayThemesRemembersTheChristmasOptOut"),
   journey("Settings", "testSnowfallCanStopWithoutDisablingTheChristmasTheme")];
+const artwork = hosted + "/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork";
 const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLayout");
 const website = journey("Settings", "testWebsiteSettingsPanel");
 const siteZoom = journey("Viewport", "testSiteZoomFitsAtTheLargestTextSize");
@@ -237,7 +238,7 @@ const owners = {
     session + "/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
     session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
   // A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.
-  "UI/XenonTheme": [...holidays, hosted + "/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
+  "UI/XenonTheme": [...holidays, artwork,
     hosted + "/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
     hosted + "/SupportStoreTests/testFrostRequiresSustainedSnowAndThawsBeforeAnotherBuildUp",
     hosted + "/SupportStoreTests/testSnowStartsAboveThePageAndRespectsTheSelectedAmount",
@@ -338,6 +339,8 @@ export function plan(paths, methods = new Map()) {
     if (entry.rule !== null && (path.startsWith(".github/") ||
         [".node-version", "package.json", "XenonApp/AGENTS.md", "scripts/xenon-tests.mjs"].includes(path))) continue;
     native = true;
+    // Every surface can draw this artwork, so the smoke tests below still run.
+    if (path.startsWith("XenonApp/Resources/Assets.xcassets/")) add([artwork, ...holidays]);
     const app = /^XenonApp\/(.+)\.swift$/.exec(path)?.[1];
     const model = /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
     const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];

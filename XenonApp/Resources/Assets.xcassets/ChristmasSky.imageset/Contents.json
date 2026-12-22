@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "ChristmasSky.jpg", "idiom": "universal" },
+    { "filename": "ChristmasSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "ChristmasSky-dark.jpg",
+      "filename": "ChristmasSky-dark.heic",
       "idiom": "universal"
     }
   ],

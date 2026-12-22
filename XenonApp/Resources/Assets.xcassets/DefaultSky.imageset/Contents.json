@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "DefaultSky.png", "idiom": "universal" },
+    { "filename": "DefaultSky.heic", "idiom": "universal" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "DefaultSky-dark.png",
+      "filename": "DefaultSky-dark.heic",
       "idiom": "universal"
     }
   ],
