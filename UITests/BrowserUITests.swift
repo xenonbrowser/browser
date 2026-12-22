@@ -204,6 +204,23 @@ class BrowserUITests: XCTestCase {
         awaitFixtureResponse(for: url.path.isEmpty ? "/" : url.path, relaunches: true) { _ = app }
     }
 
+    /// Launches onto a page laid out like a mail client: one screen tall, with its messages in a scrolling panel.
+    /// A `fixed` panel keeps its height on a taller screen, so a whole page screenshot cannot open it up.
+    func launchOntoPanelPage(fixed: Bool = false) throws {
+        let local = try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width"><title>Inbox</title>
+                <body style="margin:0;height:100vh;display:flex;flex-direction:column;font:20px -apple-system">
+                <header style="padding:20px;background:#dde">Inbox</header><main style="flex:1;overflow-y:auto">
+                \((1...60).map { "<p style='margin:0;padding:18px;border-bottom:1px solid #ccc'>Message \($0)</p>" }.joined())
+                \(fixed ? "<script>document.querySelector('main').style.flex = `0 0 ${innerHeight * .8}px`</script>" : "")
+                """.utf8))
+        }
+        origin = local
+        launchOntoRestoredPage(try local.url("/"), title: "Inbox")
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Message 1"].appears(), "The panel did not draw")
+    }
+
     var app: XCUIApplication {
         if let running { return running }
         let application = XCUIApplication()

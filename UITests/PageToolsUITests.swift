@@ -32,15 +32,19 @@ final class PageToolsUITests: BrowserUITests {
         add(selected)
     }
 
-    func testFullPageScreenshotOpensShareSheet() throws {
-        _ = try openReadingFixture(path: "reader-scroll")
+    private func openPageToolsAtScreenshot() {
         openPageMenu()
         chooseMenuItem("More Page Tools")
-        let menu = app.collectionViews.buttons
-        // A landscape phone exposes only the first few rows until the submenu scrolls.
+        // A phone exposes only the first rows until the submenu scrolls.
         let pageTools = app.collectionViews.containing(.button, identifier: "Website Settings").firstMatch
         guard pageTools.appears() else { return XCTFail("More Page Tools did not open") }
-        if !menu["Full Page Screenshot"].firstMatch.exists { pageTools.swipeUp(velocity: .fast) }
+        if !pageTools.buttons["Full Page Screenshot"].exists { pageTools.swipeUp(velocity: .fast) }
+    }
+
+    func testFullPageScreenshotOpensShareSheet() throws {
+        _ = try openReadingFixture(path: "reader-scroll")
+        openPageToolsAtScreenshot()
+        let menu = app.collectionViews.buttons
         guard menu["Export PDF"].firstMatch.appears() else { return XCTFail("Missing page tools") }
         guard menu["Full Page Screenshot"].firstMatch.exists else {
             return XCTFail("Full Page Screenshot is missing beside Export PDF")
@@ -57,6 +61,43 @@ final class PageToolsUITests: BrowserUITests {
         share.name = "Share full page"
         share.lifetime = .keepAlways
         add(share)
+    }
+
+    func testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing() throws {
+        try launchOntoPanelPage(fixed: true)
+        openPageToolsAtScreenshot()
+        chooseMenuItem("Full Page Screenshot")
+        let notice = app.alerts["Only the visible area was captured"]
+        guard notice.appears() else { return XCTFail("The page scrolls in a panel, but nothing said the image stops there") }
+        notice.waitForRest()
+        let explained = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        explained.name = "Visible area only"
+        explained.lifetime = .keepAlways
+        add(explained)
+        notice.buttons["Share"].tap()
+        XCTAssertTrue(app.otherElements["ShareSheet.RemoteContainerView"].firstMatch.appears(),
+                      "Share must still offer the visible area")
+    }
+
+    func testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel() throws {
+        try launchOntoPanelPage()
+        let page = app.webViews.firstMatch
+        page.swipeUp(velocity: .slow)
+        let message = page.staticTexts["Message 12"]
+        XCTAssertTrue(message.appears())
+        message.waitForRest()
+        let place = message.frame
+        XCTAssertFalse(page.staticTexts["Message 1"].isHittable, "The panel did not scroll")
+        openPageToolsAtScreenshot()
+        chooseMenuItem("Full Page Screenshot")
+        let sheet = app.otherElements["ShareSheet.RemoteContainerView"].firstMatch
+        guard sheet.appears() else { return XCTFail("A panel that opens up must go straight to the share sheet") }
+        sheet.waitForRest()
+        let share = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        share.name = "Share full panel"
+        share.lifetime = .keepAlways
+        add(share)
+        XCTAssertEqual(message.frame.minY, place.minY, accuracy: 1, "The page must keep its place in the panel")
     }
 
     func testReaderAndListeningShareTheSideToolbar() throws {

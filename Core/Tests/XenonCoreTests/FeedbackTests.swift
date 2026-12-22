@@ -734,7 +734,7 @@ final class FeedbackTests: XCTestCase {
         let store = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory)
         let photo = try fixtureImage()
         for format in [FeedbackImageFormat.jpeg, .png, .jpeg] {
-            await store.addImage(photo, format: format)
+            await store.imageImporter(format: format, visibleAreaOnly: { format == .png })(photo)
         }
         let before = store.draft.images
         let screenshot = try XCTUnwrap(before.first { $0.contentType == FeedbackImageFormat.png.rawValue })
@@ -754,6 +754,9 @@ final class FeedbackTests: XCTestCase {
         XCTAssertNotEqual(edited.id, screenshot.id)
         let bytes = await restored.imageData(for: edited)
         XCTAssertEqual(bytes?.count, edited.bytes)
+        XCTAssertTrue(restored.draft.hasVisibleAreaImage, "The note must follow its screenshot through markup and a relaunch")
+        restored.removeImage(edited.id)
+        XCTAssertFalse(restored.draft.hasVisibleAreaImage)
     }
 
     @MainActor

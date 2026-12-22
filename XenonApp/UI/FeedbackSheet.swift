@@ -453,6 +453,12 @@ struct FeedbackComposerView: View {
                         }
                     }
                 }
+                if draft.hasVisibleAreaImage {
+                    Text("This page scrolls inside a panel, so only the visible area was captured.")
+                        .font(.footnote)
+                        .foregroundStyle(theme.ink.opacity(0.7))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let imageError = store.imageError {
                     Text(imageError).font(.footnote).foregroundStyle(.red)
                 }
@@ -527,10 +533,13 @@ struct FeedbackComposerView: View {
     private func attachCurrentPage(wholePage: Bool) {
         // A tab card may predate the page's first paint. Capture only on request,
         // and only if the tab still shows the page this draft was opened for.
-        importImages(.png, sources: [{
+        var visibleAreaOnly = false
+        importImages(.png, visibleAreaOnly: { visibleAreaOnly }, sources: [{
             guard let tab, tab.url == draft.pageContext?.url else { return nil }
-            if wholePage { return await tab.captureWholePageForFeedback() }
-            return await tab.captureFeedbackSnapshot()
+            guard wholePage else { return await tab.captureFeedbackSnapshot() }
+            let capture = await tab.captureWholePageForFeedback()
+            visibleAreaOnly = capture?.visibleAreaOnly == true
+            return capture?.png
         }])
     }
 
@@ -547,9 +556,10 @@ struct FeedbackComposerView: View {
         })
     }
 
-    private func importImages(_ format: FeedbackImageFormat, sources: [@MainActor () async throws -> Data?]) {
+    private func importImages(_ format: FeedbackImageFormat, visibleAreaOnly: @escaping @MainActor () -> Bool = { false },
+                              sources: [@MainActor () async throws -> Data?]) {
         guard transfer == nil else { return }
-        let attach = store.imageImporter(format: format)
+        let attach = store.imageImporter(format: format, visibleAreaOnly: visibleAreaOnly)
         transfer = Task {
             defer {
                 if !Task.isCancelled {

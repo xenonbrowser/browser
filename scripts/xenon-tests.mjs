@@ -89,7 +89,9 @@ const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledF
   "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing",
   "testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"].map(name => journey("Settings", name));
 const pageAttachment = journey("EdgeToolbar", "testPageReportAttachesAndRemovesTheCurrentScreenshot");
-const feedbackImages = [pageAttachment, journey("EdgeToolbar", "testFeedbackMarkupSavesTheSelectedAreaInTheAttachment"),
+const panelAttachment = journey("EdgeToolbar", "testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured");
+const feedbackImages = [pageAttachment, panelAttachment,
+  journey("EdgeToolbar", "testFeedbackMarkupSavesTheSelectedAreaInTheAttachment"),
   journey("EdgeToolbar", "testPastedImagesAttachToTheReportUpToTheLimit")];
 const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForReview");
 const settings = journey("Settings", "testSettingsSurface");
@@ -172,7 +174,11 @@ const reader = ["testReaderChoosesAnInstalledFont", "testReaderExplainsWhenThePa
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
   XenonApp: [...hostedSmoke, ...uiSmoke, returningProfile],
-  "Browser/PageOutput": [screenshot, pageAttachment, ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
+  "Browser/PageOutput": [screenshot, pageAttachment, panelAttachment,
+    journey("PageTools", "testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing"),
+    journey("PageTools", "testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel"), ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
+    "ScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel", "ScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame",
+    "CancellingAPanelScreenshotReturnsThePageWhileWebKitIsHeld", "ScreenshotOfAPanelThatCannotOpenUpSaysOnlyTheVisibleAreaWasCaptured", "ASmallScrollingBoxDoesNotInterruptAScreenshot",
     "PrivateLockCancelsPendingScreenshotEvenAfterUnlock", "OversizedPageRefusesScreenshotWithoutSharingAPartialImage",
     "PrivateLockDismissesMarkup", "PrivateLockDismissesExport"].map(name => session + "/test" + name)],
   "UI/ReaderAppearance": reader,
