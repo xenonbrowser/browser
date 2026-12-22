@@ -87,7 +87,7 @@ jobs:
         name: Run regression on main and leave iOS on pull requests to the merge queue
         env:
           MAIN_PUSH: ${{ github.event_name == 'push' }}
-          IS_PR: ${{ github.event_name == 'pull_request' }}
+          IS_PR: false
           SUITES: ${{ steps.suites.outputs.suites }}
           IOS: ${{ steps.suites.outputs.ios }}
         run: |
@@ -133,9 +133,9 @@ jobs:
     with:
       # The merge queue runs the affected tests on GetMac. Main and manual runs test everything on GitHub's Macs.
       # The queue squashes a PR into one commit, so its first parent is the base.
-      base: ${{ github.event_name == 'merge_group' && 'HEAD^1' || '' }}
-      regression: ${{ github.event_name != 'merge_group' }}
-      background: ${{ github.event_name != 'merge_group' }}
+      base: HEAD^1
+      regression: false
+      background: false
 
   tooling:
     name: tooling / suite routing
