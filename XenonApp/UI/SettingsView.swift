@@ -2000,6 +2000,8 @@ struct SystemAlertToggle: View {
     @AppStorage(ReportNotice.available.key, store: .standard) private var available = ReportNotice.available.defaultEnabled
     @AppStorage(ReportNotice.pushKey, store: .standard) private var push = false
     @State private var restricted = false
+    // An install that granted alerts before sounds were requested keeps that choice. iOS never asks again.
+    @State private var quiet = false
     var showChoices = false
     @AppStorage(NoticeKind.systemDownload.key) private var downloads: Bool?
     // Report subscriptions belong to the device. The rest of the scene uses
@@ -2055,8 +2057,9 @@ struct SystemAlertToggle: View {
             if legacyFirst && !reportsFirst { reportsFirst = true }
             await readPermission()
         }
-        if reports && (status == .denied || restricted) {
-            Label(restricted ? "Notifications are restricted on this device." : "Notifications are off in iOS.",
+        if reports && (status == .denied || restricted || (quiet && enabled)) {
+            Label(restricted ? "Notifications are restricted on this device."
+                  : status == .denied ? "Notifications are off in iOS." : "Banners or sounds are off for Xenon in iOS.",
                   systemImage: "bell.slash")
             BrowserControl(title: "Open Notification Settings", symbol: "gear") {
                 if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
@@ -2079,9 +2082,18 @@ struct SystemAlertToggle: View {
     }
 
     private func readPermission() async {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        let center = UNUserNotificationCenter.current()
+        var settings = await center.notificationSettings()
+        // Installs granted before report alerts asked for sound have no Sounds
+        // switch. Asking again never prompts once authorized; it adds the switch.
+        if reports, enabled, settings.authorizationStatus == .authorized, settings.soundSetting == .notSupported {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            settings = await center.notificationSettings()
+        }
         status = settings.authorizationStatus
         restricted = reports && status == .authorized && !FeedbackConfiguration.allowsAlerts(settings)
+        quiet = reports && (status == .provisional ||
+            (status == .authorized && (settings.alertSetting != .enabled || settings.soundSetting != .enabled)))
     }
 }
 

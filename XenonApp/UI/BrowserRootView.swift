@@ -134,7 +134,8 @@ struct BrowserRootView: View {
         }
         .task(id: refreshReports ? pendingReport : nil) {
             guard refreshReports, let request = pendingReport, let reports = feedbackStore.reports else { return }
-            await reports.load()
+            // A running app already holds the archive. Reading it again would wait behind a refresh.
+            if !reports.loaded { await reports.load() }
             guard !Task.isCancelled, pendingReport == request, refreshReports else { return }
             pendingReport = nil
             guard let tab = browser.selectedTab, !browser.isLocked(tab) else { return }
