@@ -1795,14 +1795,20 @@ private final class TestAlerts: ReportAlertCenter {
     // An accepted attempt ends with its lookup. Nothing suspends after it.
     private(set) var lookups = 0
     var refuses = false
-    var hold: Step?
+    private var hold: (step: Step, act: () -> Void)?
     private var held: CheckedContinuation<Void, Never>?
-    var holding: Bool { held != nil }
+
+    /// Holds the next call at `step` until `release()`, and runs `act` from inside the held call. A test that waited
+    /// for the call to arrive instead timed how soon a loaded runner scheduled the refresh, and released too early.
+    func hold(_ step: Step, then act: @escaping () -> Void) { hold = (step, act) }
 
     private func pause(at step: Step) async {
-        guard hold == step else { return }
-        hold = nil
-        await withCheckedContinuation { held = $0 }
+        guard let hold, hold.step == step else { return }
+        self.hold = nil
+        await withCheckedContinuation {
+            held = $0
+            hold.act()
+        }
     }
 
     private(set) var bodies: [String] = []
@@ -1840,16 +1846,22 @@ private final class TestAlerts: ReportAlertCenter {
 private final class TestDeadline: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: CheckedContinuation<Void, Error>?
+    // A deadline fired before its pass started waiting still expires it.
+    private var fired = false
 
     func wait() async throws {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                let cancelled = lock.withLock { () -> Bool in
-                    if Task.isCancelled { return true }
+                let early = lock.withLock { () -> Result<Void, Error>? in
+                    if Task.isCancelled { return .failure(CancellationError()) }
+                    if fired {
+                        fired = false
+                        return .success(())
+                    }
                     pending = continuation
-                    return false
+                    return nil
                 }
-                if cancelled { continuation.resume(throwing: CancellationError()) }
+                if let early { continuation.resume(with: early) }
             }
         } onCancel: {
             take()?.resume(throwing: CancellationError())
@@ -1863,13 +1875,22 @@ private final class TestDeadline: @unchecked Sendable {
         }
     }
 
-    func fire() { take()?.resume() }
+    func fire() {
+        let waiting = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+            defer { pending = nil }
+            if pending == nil { fired = true }
+            return pending
+        }
+        waiting?.resume()
+    }
 }
 
 extension FeedbackTests {
     @MainActor
-    private func settle(_ condition: @MainActor () -> Bool) async {
+    private func settle(_ condition: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
         for _ in 0..<1000 where !condition() { await Task.yield() }
+        // Only main-actor work may finish behind a settle. Never carry on as if it had.
+        if !condition() { XCTFail("Main-actor work never settled", file: file, line: line) }
     }
 
     private var follows: (StubTransport) -> [URLRequest] {
@@ -1937,11 +1958,8 @@ extension FeedbackTests {
 
             transport.duringFeed = nil
             transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
-            alerts.hold = .add
-            let slow = Task { await reports.refresh() }
-            await settle { alerts.holding }
-            deadline.fire()
-            let changed = await slow.value
+            alerts.hold(.add) { deadline.fire() }
+            let changed = await reports.refresh()
             XCTAssertTrue(changed, "The deadline still reports the committed update")
             XCTAssertFalse(reports.unavailable, "A slow presentation is not a feed failure")
             alerts.release()
@@ -2027,12 +2045,11 @@ extension FeedbackTests {
             await store.send()
             let reports = try XCTUnwrap(store.reports)
             transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
-            alerts.hold = .add
-            let pass = Task { await reports.refresh() }
-            await settle { alerts.holding }
-            alerts.sentence = "Your report matches an existing issue."
-            alerts.release()
-            _ = await pass.value
+            alerts.hold(.add) {
+                alerts.sentence = "Your report matches an existing issue."
+                alerts.release()
+            }
+            _ = await reports.refresh()
             XCTAssertEqual(alerts.added.count, 1)
             XCTAssertEqual(alerts.removed, [alerts.added], "An attempt whose wording changed removes itself")
             XCTAssertTrue(alerts.shown.isEmpty)
@@ -2058,11 +2075,8 @@ extension FeedbackTests {
                               try publisher.page(3, ["ticketCreated", "inProgress", "closedWithoutFix"], for: requests)])
 
             // The old attempt is accepted, then stalls looking up earlier alerts.
-            alerts.hold = .lookup
-            let old = Task { await reports.refresh() }
-            await settle { alerts.holding }
-            deadline.fire()
-            _ = await old.value
+            alerts.hold(.lookup) { deadline.fire() }
+            _ = await reports.refresh()
             let successor = await reports.refresh()
             XCTAssertTrue(successor)
             XCTAssertEqual(alerts.added.count, 2)

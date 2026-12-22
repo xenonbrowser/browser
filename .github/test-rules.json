@@ -130,6 +130,12 @@
       "patterns": ["\\blet \\w+ = \\w+\\.backgroundColor\\s*$"],
       "message": "test-audit clock: compare the band with the colour the page reports (wait for it with reportBand), never with the colour the host shows when the check starts. The page's report can land after that, and the band catching up reads as a flash."
     },
+    "clock-task-then-settle-for-fake": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["= Task \\{[^\\n]*\\}\\s*\\n\\s*await (?:self\\.)?settle\\w* ?[{(]"],
+      "message": "test-audit clock: act from inside the fake the operation waits on (TestAlerts.hold(_:then:)), never by starting the operation in a Task and settling until the fake reports the call. A loaded runner reaches the fake after the settle gives up, and the early release leaves the operation held for good."
+    },
     "heavy-first-responder-before-load": {
       "paths": ["Core/Tests"],
       "multiline": true,
