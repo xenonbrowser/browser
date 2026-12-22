@@ -9,6 +9,7 @@ For app changes, include the [responsiveness evidence](https://github.com/xenonb
 - [ ] Record the focused tests you ran, their results and the commit. The merge queue runs the `pnpm test` selection. Include affected devices, runtime and fixture sizes when relevant.
 - [ ] Show progress before releasing blocked work, including privacy and late replies where applicable.
 - [ ] Compare launch, app switching, Tabs and address input against the budgets. Attach changed UI evidence.
+- [ ] If `.github/app-size.json` changes, give the size before and after and the reason ([App size](https://github.com/xenonbrowser/browser/blob/main/AGENTS.md#app-size)).
 
 For a native UI change, follow the [Xenon UI rules](https://github.com/xenonbrowser/browser/blob/main/XenonApp/AGENTS.md).
 

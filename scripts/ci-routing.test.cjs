@@ -22,9 +22,9 @@ test("an app, package or project change runs only the iOS suite", () => {
   }
 });
 
-test("the simulator runner needs both its tooling tests and hosted iOS coverage", () => {
+test("the simulator runner and the app size check need both their tooling tests and the iOS job", () => {
   assert.deepEqual(select(config, ["scripts/ci-routing.test.cjs"]).selected, ["tooling"]);
-  for (const path of ["scripts/xenon-tests.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json"]) {
+  for (const path of ["scripts/xenon-tests.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios", "tooling"], path);
   }
 });
@@ -35,8 +35,8 @@ test("a site change runs only the site suite", () => {
   }
 });
 
-test("the iOS verify workflow or its setup runs only the iOS suite", () => {
-  for (const path of [".github/workflows/ios-verify.yml", ...filesUnder(".github/actions/setup-ios")]) {
+test("the iOS verify workflow, its setup or the recorded app size runs only the iOS suite", () => {
+  for (const path of [".github/workflows/ios-verify.yml", ".github/app-size.json", ...filesUnder(".github/actions/setup-ios")]) {
     assert.deepEqual(select(config, [path]).selected, ["ios"], path);
   }
 });

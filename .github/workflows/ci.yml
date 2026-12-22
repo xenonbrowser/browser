@@ -154,7 +154,7 @@ jobs:
         run: |
           node --test --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/routing.xml" \
-            scripts/ci-routing.test.cjs scripts/release-notes.test.mjs scripts/distribution.test.mjs scripts/testflight-internal.test.mjs scripts/xenon-tests.test.mjs scripts/design-update.test.mjs scripts/feedback-evidence.test.mjs scripts/tool-updates.test.cjs scripts/ci-runner-retry.test.mjs scripts/release-tests.test.mjs
+            scripts/ci-routing.test.cjs scripts/release-notes.test.mjs scripts/distribution.test.mjs scripts/testflight-internal.test.mjs scripts/xenon-tests.test.mjs scripts/design-update.test.mjs scripts/feedback-evidence.test.mjs scripts/tool-updates.test.cjs scripts/ci-runner-retry.test.mjs scripts/release-tests.test.mjs scripts/app-size.test.mjs
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/routing.xml"
 
   site:

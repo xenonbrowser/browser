@@ -137,6 +137,40 @@ late replies. Use the [responsiveness budgets and release checklist](README.md#r
 The affected selection runs the applicable checks above. A change to
 these owners must extend the applicable deterministic checks. A timing sample alone cannot prove independence.
 
+## App size
+
+The merge queue measures every app it builds with `scripts/app-size.mjs` and fails a PR whose files or code differ by
+more than 3% from `.github/app-size.json`. TestFlight and App Store archives are held to the files number before the
+upload. The numbers are megabytes on a 3x iPhone, before Apple's compression.
+
+When you add artwork:
+
+- **Backgrounds** are HEIC at quality 90, exported from a lossless original and never from a JPEG:
+  `sips -s format heic -s formatOptions 90 <in>.png --out <out>.heic`. Attach the original, or the program that drew
+  it, to the ticket.
+- **SVGs in an asset catalog** ship as bitmaps at 1x, 2x and 3x of their declared `width` and `height`. Set those to
+  the size the app draws, not the 1024 canvas. Copy icon artwork into another catalog at that size, never symlink it.
+- **App icons** are added only with `pnpm app-icons`, which makes the small copies iOS 18 needs.
+- **Unused images** are deleted in the PR that stops using them.
+
+Measure a change that adds artwork, bundled files or a dependency before you queue it:
+
+```sh
+xcodebuild build -project Xenon.xcodeproj -scheme Xenon -destination 'generic/platform=iOS Simulator' \
+  ARCHS=arm64 CODE_SIGNING_ALLOWED=NO SHRINK_APP_ICONS=YES -derivedDataPath .build/app-size
+node scripts/app-size.mjs .build/app-size/Build/Products/Debug-iphonesimulator/Xenon.app --base origin/main
+```
+
+When the check fails:
+
+1. Find the cause in the printed list and fix it first. Never remove an icon, theme or feature, or lower approved
+   quality, to pass.
+2. If the growth is real, or the app got smaller, commit the JSON the check prints. Put the size before and after and
+   the reason in the PR.
+3. If the output says it needs approval, ask the owner with a structured question that gives the size before and after
+   and what users get for it. A recorded number that rises more than 10% and a higher ceiling both need this. Fill in
+   `approved` with the ticket and what the owner agreed to only after an explicit yes. An older value does not count.
+
 ## Main CI repair
 
 Keep main and manual regression on five GitHub-hosted Macs. Never switch these jobs to GetMac or

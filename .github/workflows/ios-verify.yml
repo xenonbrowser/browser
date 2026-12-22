@@ -88,11 +88,21 @@ jobs:
       # The generic simulator destination also builds Intel slices unless ARCHS is explicit.
       # Each Apple silicon runner builds only the binaries it will use.
       # Main and manual runs also record which app code each UI test runs (XEN-491).
+      # The queue's build gets the small alternate icons that ship, so its size can stand in for the real app's.
       - name: Build the app and its tests for the simulator
         run: >-
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
           -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
           -derivedDataPath "$RUNNER_TEMP/XenonDerivedData" ${{ inputs.background && '-enableCodeCoverage YES' || '' }}
+          ${{ inputs.base == 'HEAD^1' && 'SHRINK_APP_ICONS=YES' || '' }}
+      # Only the queue compares one PR with its base. A release's base is several PRs older, and its archive is checked.
+      - name: Compare the app's size with the recorded one
+        if: inputs.base == 'HEAD^1'
+        env:
+          BASE: ${{ inputs.base }}
+        run: >-
+          node scripts/app-size.mjs "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
+          --base "$BASE"
       - name: Verify bundled third-party files and licences
         run: scripts/third-party.sh --check "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
 

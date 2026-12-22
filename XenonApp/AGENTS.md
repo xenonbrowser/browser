@@ -57,8 +57,7 @@ prompts and purchase dialogs under system control.
 - Use `startCanvas`, `horizon` and `headerMark` for coordinated artwork. Supply day and night assets and verify the
   thumbnail, full header, wide layouts and tab preview. Anchor rings and decorations to the mark. Preserve its aspect
   ratio, keep the entire silhouette visible and extend the background through safe areas and overscroll.
-- Background artwork is HEIC at quality 90, exported from a lossless original and never from a JPEG:
-  `sips -s format heic -s formatOptions 90 <in>.png --out <out>.heic`.
+- Before adding or replacing artwork, follow the format and size rules in [App size](../AGENTS.md#app-size).
 - Keep visual choices and access rules together. Use `AppearanceChoice` and the icon manifest. Paid choices stay
   visible and open Support Xenon while locked. Discoveries stay hidden until unlocked. Respect independent subscription
   and tip access, refunds, restoration and fallback. Use StoreKit's localized prices. Keep previews out of production.

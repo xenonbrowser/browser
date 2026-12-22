@@ -7,11 +7,11 @@
   "rules": [
     {"paths": ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "Docs/**", "site/README.md", "changelog.d/**", ".coderabbit.yaml", ".gitignore"], "suites": []},
     {"paths": ["XenonApp/**", "Core/**", "rust-toolchain.toml", "UITests/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/check-responsiveness.mjs", "scripts/actool", "scripts/app-icons.cjs", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"], "suites": ["ios"]},
-    {"paths": ["scripts/xenon-tests.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json"], "suites": ["ios", "tooling"]},
+    {"paths": ["scripts/xenon-tests.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs"], "suites": ["ios", "tooling"]},
     {"paths": ["scripts/**"], "suites": ["tooling"]},
     {"paths": ["site/**"], "suites": ["site"]},
     {"paths": [".github/pull_request_template.md"], "suites": []},
-    {"paths": [".github/workflows/ios-verify.yml", ".github/actions/setup-ios/**"], "suites": ["ios"]},
+    {"paths": [".github/app-size.json", ".github/workflows/ios-verify.yml", ".github/actions/setup-ios/**"], "suites": ["ios"]},
     {"paths": [".github/workflows/tool-updates.yml", ".github/workflows/ci-runner-retry.yml", ".github/workflows/release.yml", ".github/workflows/distribution.yml", ".github/workflows/ios-publish.yml", ".github/workflows/testflight-*.yml", ".github/workflows/release-freeze.yml", ".github/actionlint.yaml", ".githooks/**", ".github/ci-suites.json"], "suites": ["tooling"]},
     {"paths": [".github/workflows/ci.yml", ".github/actions/setup-ci/**", ".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"], "suites": "*"}
   ]
