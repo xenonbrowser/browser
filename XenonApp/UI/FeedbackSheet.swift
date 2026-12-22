@@ -1209,7 +1209,7 @@ struct MyReportsView: View {
             }
         }
         .privacySensitive()
-        .animation(phase == .active ? motion : nil, value: reports.items)
+        .animation(phase == .active ? motion : nil, value: [reports.active, reports.archived])
         .settingsPage(reportID == nil ? "My Reports" : "Report Details")
         .onChange(of: current?.id) { _, id in
             if reportID != nil && id == nil { dismiss() }
@@ -1247,50 +1247,73 @@ struct MyReportsView: View {
     @ViewBuilder private var list: some View {
         if reports.items.isEmpty {
             if reports.loaded || reports.unavailable {
-                ContentUnavailableView {
-                    EmptyScene(symbol: SettingsPage.feedback.symbol)
-                    Text(reports.unavailable ? "Reports Unavailable" : "No Followed Reports")
-                        .font(.title2.bold()).foregroundStyle(theme.ink)
-                } description: {
-                    Text(reports.unavailable ? "Unlock this device and try again." : "Choose Follow Report when you send feedback.")
-                }
+                empty(reports.unavailable ? "Reports Unavailable" : "No Followed Reports",
+                      reports.unavailable ? "Unlock this device and try again." : "Choose Follow Report when you send feedback.")
             } else {
                 ProgressView("Loading reports")
             }
         } else {
-            Section {
-                ForEach(reports.items) { item in
-                    NavigationLink {
-                        MyReportsView(reports: reports, reportID: item.id)
-                    } label: {
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                identity(item).fixedSize()
-                                Spacer(minLength: 8)
-                                badge(item).fixedSize()
-                            }
-                            VStack(alignment: .leading, spacing: 8) {
-                                identity(item)
-                                badge(item)
-                            }
-                        }
-                        .padding(.vertical, 4)
+            let archived = reports.archived
+            let access = Text("Only this device can check these reports. If you lose it, you lose access to updates.")
+            if reports.active.isEmpty {
+                empty("No Active Reports", "This version of Xenon has the fix for every report you follow.")
+            } else {
+                Section {
+                    rows(reports.active)
+                } footer: {
+                    if archived.isEmpty { access }
+                }
+            }
+            if !archived.isEmpty {
+                Section {
+                    rows(archived)
+                } header: {
+                    Text("Archived")
+                } footer: {
+                    access
+                }
+            }
+        }
+    }
+
+    private func empty(_ title: String, _ description: String) -> some View {
+        ContentUnavailableView {
+            EmptyScene(symbol: SettingsPage.feedback.symbol)
+            Text(title).font(.title2.bold()).foregroundStyle(theme.ink)
+        } description: {
+            Text(description)
+        }
+    }
+
+    private func rows(_ items: [FollowedReport]) -> some View {
+        ForEach(items) { item in
+            NavigationLink {
+                MyReportsView(reports: reports, reportID: item.id)
+            } label: {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        identity(item).fixedSize()
+                        Spacer(minLength: 8)
+                        badge(item).fixedSize()
                     }
-                    .listRowBackground(updatedBackground(item))
-                    .accessibilityValue(item.hasUpdate ? "Updated" : "")
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button("Forget Report", systemImage: "trash") { forgetting = item }
-                            .tint(.red)
-                        Button(item.isMuted ? "Unmute" : "Mute",
-                               systemImage: item.isMuted ? "bell" : "bell.slash") {
-                            setMuted(!item.isMuted, for: item)
-                        }
-                        .tint(theme.tint)
-                        .disabled(savingMute != nil)
+                    VStack(alignment: .leading, spacing: 8) {
+                        identity(item)
+                        badge(item)
                     }
                 }
-            } footer: {
-                Text("Only this device can check these reports. If you lose it, you lose access to updates.")
+                .padding(.vertical, 4)
+            }
+            .listRowBackground(updatedBackground(item))
+            .accessibilityValue(item.hasUpdate ? "Updated" : "")
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("Forget Report", systemImage: "trash") { forgetting = item }
+                    .tint(.red)
+                Button(item.isMuted ? "Unmute" : "Mute",
+                       systemImage: item.isMuted ? "bell" : "bell.slash") {
+                    setMuted(!item.isMuted, for: item)
+                }
+                .tint(theme.tint)
+                .disabled(savingMute != nil)
             }
         }
     }

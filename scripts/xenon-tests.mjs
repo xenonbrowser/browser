@@ -83,7 +83,7 @@ const systemCopies = ["testLockRetriesEachFailedWithdrawalOnActivationAndExports
   "testWithdrawalSurvivesRelaunchAndDiscardsReadingChangesFromTheStaleWidget",
   "testALatePublishCannotRestoreWithdrawnCopies"].map(method => session + "/" + method);
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
-const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledFixNoticeOpensTheChangeWithoutAlerts",
+const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledFixMovesItsOpenedReportToArchived", "testInstalledFixNoticeOpensTheChangeWithoutAlerts",
   "testReportNotificationChoicesStayIndependent", "testReportNotificationOpensDetailsFromMyReports",
   "testAlwaysFollowHelpFitsBesideOtherInfoButtons", "testReportHighlightReplaysWhenFollowingIsAvailable", "testFeedbackFollowChoiceIsVoluntary", "testFollowedFeedbackOpensVerifiedHistory",
   "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing",

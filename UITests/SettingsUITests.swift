@@ -1598,6 +1598,26 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Reported release entry")
     }
 
+    func testInstalledFixMovesItsOpenedReportToArchived() {
+        let row = openAvailableReportList()
+        XCTAssertTrue(settles { row.value as? String == "Updated" })
+        XCTAssertFalse(app.staticTexts["Archived"].exists, "An unopened update stays in the main list")
+        captureHighlight("Fixed report before opening")
+        row.tap()
+        let details = app.navigationBars["Report Details"]
+        XCTAssertTrue(app.staticTexts["Sample fix"].appears())
+        details.waitForRest()
+        XCTAssertTrue(details.exists, "Archiving a report must leave its open details in place")
+        details.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Archived"].appears())
+        XCTAssertTrue(app.staticTexts["No Active Reports"].exists)
+        captureHighlight("Archived report")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Sample fix"].appears(), "An archived report keeps its message")
+        XCTAssertTrue(app.staticTexts["Status History"].exists)
+        XCTAssertTrue(details.buttons["Forget Report"].exists, "An archived report can be forgotten")
+    }
+
     func testReportNotificationOpensDetailsFromMyReports() {
         followSampleWithAlerts()
         app.buttons["My Reports"].firstMatch.tap()
