@@ -37,6 +37,9 @@ test("a release runs every test without an earlier full pass or when main's fail
   assert.deepEqual(select({ older: [gate("skipped")] }), everything);
   // A pass on a commit outside the release's history proves nothing about it.
   assert.deepEqual(select({ later: [gate("success")] }), everything);
+  // A shard stopped during its tests, such as by its time limit.
+  assert.deepEqual(select({ older: [{ ...shard(1, "cancelled"), steps: [{ name: "Run the simulator tests", conclusion: "cancelled" }] },
+    gate("failure")], passed: [gate("success")] }), everything);
   // One failed shard's report expired or never uploaded, even though the other's is readable.
   assert.deepEqual(select({ older: [shard(2, "failure"), shard(3, "failure"), gate("failure")], passed: [gate("success")] },
     { older: { "xenon-health-3-attempt-2": { findings: [] } } }), everything);

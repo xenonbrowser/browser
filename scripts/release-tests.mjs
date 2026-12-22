@@ -10,6 +10,10 @@ import { fileURLToPath } from "node:url";
 
 const GATE = "ios / native regression";
 const REPORT = "Publish compact test health report";
+// Before XEN-503 this step was called "Run simulator regression", and each push to main cancelled the run before it.
+// Those cancellations say nothing about the tests, so only the current name counts.
+const TESTS = "Run the simulator tests";
+const ended = ({ steps = [] }, step) => steps.find(({ name }) => name === step)?.conclusion;
 const EVERYTHING = { base: "", failed: [] };
 
 /** `commits` is main's history from the release commit back, `runs` main's CI runs, and `jobs` and
@@ -21,10 +25,12 @@ export function releaseTests(commits, runs, jobs, reports) {
       const ran = jobs(run);
       const gate = ran.find(({ name }) => name === GATE);
       if (gate?.conclusion === "success") return { base: commit, failed: [...failed.values()] };
+      const all = ran.filter(({ name }) => name.startsWith("ios / simulator "));
+      // Stopped during its tests, by its time limit or by hand, a shard leaves no report of what had failed.
+      if (all.some((shard) => shard.conclusion !== "failure" && ended(shard, TESTS) === "cancelled")) return EVERYTHING;
       // A shard that never got a Mac is cancelled. One that lost its simulator before a test finished wrote no report,
       // so it skipped publishing one. Neither failed a test. Any other missing report hides what failed.
-      const shards = ran.filter(({ name, conclusion, steps = [] }) => name.startsWith("ios / simulator ") && conclusion === "failure"
-        && steps.find((step) => step.name === REPORT)?.conclusion !== "skipped");
+      const shards = all.filter((shard) => shard.conclusion === "failure" && ended(shard, REPORT) !== "skipped");
       if (!shards.length) continue;
       const found = reports(run);
       for (const { name, run_attempt } of shards) {
