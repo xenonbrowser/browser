@@ -108,6 +108,7 @@ targets:
       # Runs before signing, so a build can never ship the large bitmaps or an icon without artwork.
       - name: Check alternate app icons
         script: |
+          set -e
           [ "$SHRINK_APP_ICONS" != YES ] || scripts/actool check "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
           touch "$SCRIPT_OUTPUT_FILE_0"
         inputFiles:

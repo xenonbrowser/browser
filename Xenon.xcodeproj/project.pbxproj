@@ -1006,7 +1006,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "[ \"$SHRINK_APP_ICONS\" != YES ] || scripts/actool check \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\ntouch \"$SCRIPT_OUTPUT_FILE_0\"\n";
+			shellScript = "set -e\n[ \"$SHRINK_APP_ICONS\" != YES ] || scripts/actool check \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\ntouch \"$SCRIPT_OUTPUT_FILE_0\"\n";
 		};
 		C855449D4BC186487B962282 /* Bundle third-party resources */ = {
 			isa = PBXShellScriptBuildPhase;
