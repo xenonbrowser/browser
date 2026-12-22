@@ -94,11 +94,12 @@ PRs and prior decisions first. Audits never change labels, code or release statu
   adds a file a rule does not cover adds or extends a rule in the same change. The merge queue
   builds the app and runs the affected tests once per PR, on GetMac. PR runs never build the app.
 - After focused proof and local review, push and open an app PR as a draft immediately. Start any
-  required DevApps delivery in parallel with review. Mark it ready after the review round and corrections. Require green PR checks, focused local results and any
-  required device approval before merge.
-- Merge with `gh pr merge <number> --match-head-commit <sha>`. That puts the PR in the
-  [merge queue](README.md#merge-queue), which builds the app, runs the affected tests and merges it. The command returns first, so confirm the
-  merge on `main` before closing the ticket. If the queue drops the PR, read the failed `merge_group` run and fix it.
+  required DevApps delivery in parallel with review. Mark it ready after the review round and corrections. Require
+  green PR checks, focused local results and any required device approval before merge.
+- Merge by adding the PR to the [merge queue](README.md#merge-queue) with the command there, not `gh pr merge`. The
+  queue builds the app, runs the affected tests and merges the PR. The command returns first, so keep watching the PR
+  and confirm the merge on `main` before closing the ticket. If the queue drops the PR, read the failed `merge_group`
+  run and fix it.
   Never push to a queued PR: that takes it out of the queue.
 
 **Validation.** Read the [native test workflow](README.md#native-test-workflow) before adding or changing tests.
@@ -116,7 +117,7 @@ Use the changed methods and smoke tests in the preview. Unmapped native inputs g
 Add focused tests for uncovered risks, especially privacy and session restoration. Never substitute
 a smoke pass for direct proof of the fix. [Hosted regression](README.md#hosted-regression) runs on
 five parallel GitHub-hosted Macs for main and manual CI. Releases reuse a complete pass on the selected
-commit or run the suite on three GetMac runners. A rebuild may skip it with `skip-regression` only when the
+commit or run the tests selected by the changes since main's last complete pass on one GetMac runner. A rebuild may skip it with `skip-regression` only when the
 owner asks for that build.
 Record the selection and results in the PR.
 Inspect existing results with `pnpm test:health <bundle.xcresult>`.

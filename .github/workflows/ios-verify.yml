@@ -1,7 +1,7 @@
 name: iOS verification
 
-# The merge queue builds each PR and runs the tests its changes select, and main runs every test. Release verification
-# uses the pinned ref.
+# The merge queue builds each PR and runs the tests its changes select, and main runs every test. A release runs what
+# changed since main's last full pass, at the pinned ref.
 on:
   workflow_call:
     inputs:
@@ -17,6 +17,10 @@ on:
         description: Without regression, run only the tests that the changes since this commit select
         type: string
         default: ""
+      failed:
+        description: Tests to run as well as the selected ones, as JSON from scripts/release-tests.mjs
+        type: string
+        default: "[]"
       ref:
         description: Commit to verify; empty for the commit that triggered the caller
         type: string
@@ -50,7 +54,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           # The queue squashes a PR into one commit. Its parent is the tested base.
-          fetch-depth: ${{ inputs.base != '' && 2 || 1 }}
+          # A release names an older base, so it fetches the history (0) as well.
+          fetch-depth: ${{ inputs.base == 'HEAD^1' && '2' || inputs.base != '' && '0' || '1' }}
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - uses: ./.github/actions/setup-ios
@@ -94,6 +99,7 @@ jobs:
       - name: Run the simulator tests
         env:
           BASE: ${{ inputs.base }}
+          FAILED_TESTS: ${{ inputs.failed }}
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ strategy.job-total }}
           # xcodebuild passes it to the UI tests as XENON_HOSTED for the page-start ceiling in BrowserUITests.swift.
