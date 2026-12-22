@@ -56,7 +56,7 @@ final class ViewportUITests: BrowserUITests {
         let clear = settles { field.frame.maxY <= edge && field.isHittable }
         XCTAssertTrue(clear, "Field \(field.frame) behind keyboard at \(edge)")
         app.typeText("test")
-        XCTAssertEqual(field.value as? String, "test")
+        XCTAssertTrue(settles { field.value as? String == "test" }, "Typed test, the field holds \(field.value ?? "nothing")")
         XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY)
         XCTAssertTrue(field.isHittable)
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -128,7 +128,7 @@ final class ViewportUITests: BrowserUITests {
         let clear = settles { field.frame.maxY <= edge && field.frame.minY >= 0 }
         XCTAssertTrue(clear, "Field \(field.frame) behind keyboard at \(edge) before any typing")
         app.typeText("test")
-        XCTAssertEqual(field.value as? String, "test")
+        XCTAssertTrue(settles { field.value as? String == "test" }, "Typed test, the field holds \(field.value ?? "nothing")")
         XCTAssertLessThanOrEqual(field.frame.maxY, edge)
         app.buttons["Show toolbars"].firstMatch.tap()
         waitForKeyboardDismissal(resting: field)
