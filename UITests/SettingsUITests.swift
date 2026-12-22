@@ -1603,7 +1603,11 @@ final class SettingsUITests: BrowserUITests {
 
     func testReportNotificationOpensDetailsOverSettings() {
         followSampleWithAlerts()
-        app.buttons["Done"].firstMatch.tap()
+        let done = app.buttons["Done"].firstMatch
+        done.tap()
+        // The page menu counts the lists on screen before its tap. A closing sheet's list still counts, and the menu
+        // that replaces it adds none, so the sheet must be gone first.
+        XCTAssertTrue(done.disappears())
         openSettings()
         openSettingsPage("Feedback")
         let reports = app.buttons["My Reports"].firstMatch
