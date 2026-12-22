@@ -64,7 +64,7 @@ final class PageToolsUITests: BrowserUITests {
     }
 
     func testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing() throws {
-        try launchOntoPanelPage()
+        try launchOntoPanelPage(fixed: true)
         openPageToolsAtScreenshot()
         chooseMenuItem("Full Page Screenshot")
         let notice = app.alerts["Only the visible area was captured"]
@@ -77,6 +77,27 @@ final class PageToolsUITests: BrowserUITests {
         notice.buttons["Share"].tap()
         XCTAssertTrue(app.otherElements["ShareSheet.RemoteContainerView"].firstMatch.appears(),
                       "Share must still offer the visible area")
+    }
+
+    func testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel() throws {
+        try launchOntoPanelPage()
+        let page = app.webViews.firstMatch
+        page.swipeUp(velocity: .slow)
+        let message = page.staticTexts["Message 12"]
+        XCTAssertTrue(message.appears())
+        message.waitForRest()
+        let place = message.frame
+        XCTAssertFalse(page.staticTexts["Message 1"].isHittable, "The panel did not scroll")
+        openPageToolsAtScreenshot()
+        chooseMenuItem("Full Page Screenshot")
+        let sheet = app.otherElements["ShareSheet.RemoteContainerView"].firstMatch
+        guard sheet.appears() else { return XCTFail("A panel that opens up must go straight to the share sheet") }
+        sheet.waitForRest()
+        let share = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        share.name = "Share full panel"
+        share.lifetime = .keepAlways
+        add(share)
+        XCTAssertEqual(message.frame.minY, place.minY, accuracy: 1, "The page must keep its place in the panel")
     }
 
     func testReaderAndListeningShareTheSideToolbar() throws {

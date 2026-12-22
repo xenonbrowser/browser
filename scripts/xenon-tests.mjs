@@ -169,9 +169,10 @@ const reader = ["testReaderChoosesAnInstalledFont", "testReaderExplainsWhenThePa
 const owners = {
   XenonApp: [...hostedSmoke, ...uiSmoke, returningProfile],
   "Browser/PageOutput": [screenshot, pageAttachment, panelAttachment,
-    journey("PageTools", "testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing"), ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
-    "ScreenshotOfAPageScrollingInAPanelSaysOnlyTheVisibleAreaWasCaptured",
-    "ScreenshotOfAPageScrollingInAFrameSaysOnlyTheVisibleAreaWasCaptured", "ASmallScrollingBoxDoesNotInterruptAScreenshot",
+    journey("PageTools", "testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing"),
+    journey("PageTools", "testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel"), ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
+    "ScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel", "ScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame",
+    "ScreenshotOfAPanelThatCannotOpenUpSaysOnlyTheVisibleAreaWasCaptured", "ASmallScrollingBoxDoesNotInterruptAScreenshot",
     "PrivateLockCancelsPendingScreenshotEvenAfterUnlock", "OversizedPageRefusesScreenshotWithoutSharingAPartialImage",
     "PrivateLockDismissesMarkup", "PrivateLockDismissesExport"].map(name => session + "/test" + name)],
   "UI/ReaderAppearance": reader,

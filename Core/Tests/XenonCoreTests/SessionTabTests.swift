@@ -145,22 +145,26 @@ extension BrowserSessionTests {
             let image = try XCTUnwrap(UIImage(data: data)?.cgImage)
             XCTAssertEqual(image.width, Int(view.bounds.width.rounded()))
             XCTAssertEqual(image.height, 15_000)
-            // Decode the middle column top to bottom, merging adjacent rows of the same colour.
-            let strip = try XCTUnwrap(CGContext(data: nil, width: 1, height: image.height, bitsPerComponent: 8,
-                                                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
-                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            strip.draw(image, in: CGRect(x: -image.width / 2, y: 0, width: image.width, height: image.height))
-            let pixels = try XCTUnwrap(strip.data).assumingMemoryBound(to: UInt8.self)
-            var bands: [Int] = []
-            for row in 0..<image.height {
-                let rgb = (0..<3).reduce(0) { ($0 << 1) | (pixels[row * 4 + $1] > 128 ? 1 : 0) }
-                if bands.last != rgb { bands.append(rgb) }
-            }
             // Black sticky header, red top, green middle and blue footer across WebKit's PDF page break.
-            XCTAssertEqual(bands, [0, 4, 2, 1])
+            XCTAssertEqual(try bands(of: image), [0, 4, 2, 1])
             sheet.completionWithItemsHandler?(nil, false, nil, nil)
             XCTAssertNil(tab.presentedDocument)
         }
+    }
+
+    /// The colours down the middle column, one bit each for red, green and blue, with adjacent equal rows merged.
+    private func bands(of image: CGImage) throws -> [Int] {
+        let strip = try XCTUnwrap(CGContext(data: nil, width: 1, height: image.height, bitsPerComponent: 8,
+                                            bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        strip.draw(image, in: CGRect(x: -image.width / 2, y: 0, width: image.width, height: image.height))
+        let pixels = try XCTUnwrap(strip.data).assumingMemoryBound(to: UInt8.self)
+        var bands: [Int] = []
+        for row in 0..<image.height {
+            let rgb = (0..<3).reduce(0) { ($0 << 1) | (pixels[row * 4 + $1] > 128 ? 1 : 0) }
+            if bands.last != rgb { bands.append(rgb) }
+        }
+        return bands
     }
 
     func testPrivateLockCancelsPendingScreenshotEvenAfterUnlock() async throws {
@@ -189,29 +193,66 @@ extension BrowserSessionTests {
         }
     }
 
-    func testScreenshotOfAPageScrollingInAPanelSaysOnlyTheVisibleAreaWasCaptured() async throws {
+    func testScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel() async throws {
         try await checkPanelScreenshot("<main style='flex:1;overflow-y:auto'>\(panelRows)</main>")
     }
 
-    func testScreenshotOfAPageScrollingInAFrameSaysOnlyTheVisibleAreaWasCaptured() async throws {
+    func testScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame() async throws {
         try await checkPanelScreenshot("<iframe style='flex:1;border:0' srcdoc=\"<body style='margin:0'>\(panelRows)\"></iframe>")
     }
 
-    private var panelRows: String { "<div style='height:5000px;background:linear-gradient(red,blue)'></div>" }
+    private var panelRows: String { "<div style='height:4000px;background:red'></div><div style='height:1000px;background:blue'></div>" }
 
     private func checkPanelScreenshot(_ panel: String) async throws {
         try await withPanelPage("<header style='height:60px;background:lime'></header>\(panel)") { browser, tab, view, root in
             let scroller = try XCTUnwrap(panelScroller(in: view.scrollView))
+            let place = "(document.querySelector('main')?.scrollTop ?? frames[0].scrollY)"
+            @MainActor func waitForPage(_ condition: String) async throws {
+                _ = try await view.callAsyncJavaScript("while (!(\(condition))) await new Promise(requestAnimationFrame)",
+                                                       contentWorld: .page)
+            }
+            // Pinch first. WebKit drops a zoom it has not told the page of when a panel scrolls.
+            view.scrollView.zoomScale = 1.5
+            try await waitForPage("visualViewport.scale === 1.5")
+            view.scrollView.contentOffset = CGPoint(x: 40, y: 70)
             scroller.setContentOffset(CGPoint(x: 0, y: 900), animated: false)
-            let offset = view.scrollView.contentOffset
+            try await waitForPage("\(place) === 900")
+            XCTAssertEqual(view.scrollView.zoomScale, 1.5, "The page must start pinched")
+            let host = try XCTUnwrap(view.superview)
+            let (offset, frame, panelHeight, views) = (view.scrollView.contentOffset, view.frame, scroller.bounds.height, host.subviews)
+            await tab.shareScreenshot(haptics: browser.haptics)
+            let restored = try XCTUnwrap(panelScroller(in: view.scrollView), "The panel must scroll again")
+            XCTAssertEqual(restored.contentOffset.y, 900)
+            XCTAssertEqual(restored.bounds.height, panelHeight)
+            let kept = try await view.evaluateJavaScript(place) as? Double
+            XCTAssertEqual(kept, 900, "The page must keep its place in the panel")
+            XCTAssertEqual(view.scrollView.zoomScale, 1.5, "The page must stay pinched")
+            XCTAssertEqual(view.scrollView.contentOffset, offset)
+            XCTAssertEqual(view.frame, frame)
+            XCTAssertEqual(host.subviews, views, "The still picture must leave with the capture")
+            await waitForPageOutput(in: root)
+            XCTAssertTrue(root.presentedViewController is UIActivityViewController)
+            let file = try XCTUnwrap(tab.presentedDocument?.file)
+            let image = try XCTUnwrap(UIImage(contentsOfFile: file.path)?.cgImage)
+            XCTAssertEqual(image.height, 5060, "The image must hold the header and all of the panel")
+            // Green header, then the panel from its red top to its blue end.
+            XCTAssertEqual(try bands(of: image), [2, 4, 1])
+        }
+    }
+
+    func testScreenshotOfAPanelThatCannotOpenUpSaysOnlyTheVisibleAreaWasCaptured() async throws {
+        try await withPanelPage("""
+            <main style="overflow-y:auto">\(panelRows)</main>
+            <script>document.querySelector('main').style.height = innerHeight * .8 + 'px'</script>
+            """) { browser, tab, view, root in
+            let frame = view.frame
             await tab.shareScreenshot(haptics: browser.haptics)
             await waitForPageOutput(in: root)
             let notice = try XCTUnwrap(root.presentedViewController as? UIAlertController,
                                        "The share sheet offered one screen as the whole page")
             XCTAssertEqual(notice.title, "Only the visible area was captured")
             XCTAssertEqual(notice.actions.map(\.title), ["Cancel", "Share"])
-            XCTAssertEqual(scroller.contentOffset.y, 900)
-            XCTAssertEqual(view.scrollView.contentOffset, offset)
+            XCTAssertEqual(view.frame, frame)
             let file = try XCTUnwrap(tab.presentedDocument?.file)
             let image = try XCTUnwrap(UIImage(contentsOfFile: file.path)?.cgImage)
             XCTAssertEqual(image.height, Int(view.scrollView.contentSize.height.rounded(.up)))
@@ -282,9 +323,10 @@ extension BrowserSessionTests {
         }
         // Give the web view its own pane, independent of the host window's orientation.
         root.view = UIView(frame: window.bounds)
-        view.frame = CGRect(x: 0, y: 0, width: min(500, window.bounds.width), height: window.bounds.height)
-        view.autoresizingMask = []
-        root.view.addSubview(view)
+        let host = BrowserWebView.PageHost(frame: CGRect(x: 0, y: 0, width: min(500, window.bounds.width),
+                                                         height: window.bounds.height))
+        host.addSubview(view)
+        root.view.addSubview(host)
         await completedNavigation(of: tab) { tab.load(page) }
         let laidOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             MainActor.assumeIsolated { ready(view) }

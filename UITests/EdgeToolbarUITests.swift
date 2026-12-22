@@ -421,7 +421,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     func testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
-        try launchOntoPanelPage()
+        try launchOntoPanelPage(fixed: true)
         reportCurrentPage()
         let capture = app.buttons["Attach Current Page Screenshot"]
         XCTAssertTrue(capture.appears())
