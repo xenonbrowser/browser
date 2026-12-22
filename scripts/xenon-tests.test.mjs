@@ -696,8 +696,10 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
       assert.equal(args[args.indexOf("-xctestrun") + 1], product);
       if (args !== calls[0]) assert.equal(args[args.indexOf("-destination") + 1], "platform=iOS Simulator,id=leased");
     }
-    if (["stalled", "partial", "unrelated"].includes(outcome)) return;
-    const { findings } = JSON.parse(readFileSync(join(cwd, ".build/test-health.json"), "utf8"));
+    const { complete, findings } = JSON.parse(readFileSync(join(cwd, ".build/test-health.json"), "utf8"));
+    // A release trusts only the failure list of a shard that ran everything it was given.
+    assert.equal(complete, !["stalled", "partial", "unrelated"].includes(outcome));
+    if (!complete) return;
     const entry = name => findings.find(row => row.id === "XenonUITests/Forms/" + name);
     // The budget measures the test's own stages. XCTest's launch is as long for the system Settings app (XEN-337).
     assert.equal(entry("ok"), undefined);

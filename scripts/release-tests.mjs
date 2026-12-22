@@ -28,14 +28,14 @@ export function releaseTests(commits, runs, jobs, reports) {
       const all = ran.filter(({ name }) => name.startsWith("ios / simulator "));
       // Stopped during its tests, by its time limit or by hand, a shard leaves no report of what had failed.
       if (all.some((shard) => shard.conclusion !== "failure" && ended(shard, TESTS) === "cancelled")) return EVERYTHING;
-      // A shard that never got a Mac is cancelled. One that lost its simulator before a test finished wrote no report,
-      // so it skipped publishing one. Neither failed a test. Any other missing report hides what failed.
+      // A shard that never got a Mac is cancelled. One that failed before it reached its tests wrote no report, so it
+      // skipped publishing one. Neither failed a test. Any other missing or incomplete report hides what failed.
       const shards = all.filter((shard) => shard.conclusion === "failure" && ended(shard, REPORT) !== "skipped");
       if (!shards.length) continue;
       const found = reports(run);
       for (const { name, run_attempt } of shards) {
         const report = found[`xenon-health-${name.match(/\d+/)[0]}-attempt-${run_attempt}`];
-        if (!report) return EVERYTHING;
+        if (!report || report.complete === false) return EVERYTHING;
         for (const { id, modelName, attempts } of report.findings) {
           if (attempts.at(-1).result === "Failed") failed.set(modelName + id, { id, phone: modelName.startsWith("iPhone") });
         }

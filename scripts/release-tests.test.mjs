@@ -14,7 +14,7 @@ const select = (jobs, reports = {}, commits = history) => releaseTests(commits,
 test("a release starts from main's newest full pass and repeats what failed for good since then", () => {
   const passed = [shard(1, "success"), gate("success")];
   const jobs = {
-    // Neither shard ran a test: one never got a Mac and the other lost its simulator first.
+    // Neither shard ran a test: one never got a Mac and the other failed while preparing.
     release: [shard(1, "cancelled"), shard(3, "failure", "skipped"), gate("failure")],
     older: [shard(3, "failure"), shard(5, "failure"), gate("failure")],
     passed, ancient: passed,
@@ -43,4 +43,7 @@ test("a release runs every test without an earlier full pass or when main's fail
   // One failed shard's report expired or never uploaded, even though the other's is readable.
   assert.deepEqual(select({ older: [shard(2, "failure"), shard(3, "failure"), gate("failure")], passed: [gate("success")] },
     { older: { "xenon-health-3-attempt-2": { findings: [] } } }), everything);
+  // A report from a shard that did not get through all its tests.
+  assert.deepEqual(select({ older: [shard(3, "failure"), gate("failure")], passed: [gate("success")] },
+    { older: { "xenon-health-3-attempt-2": { complete: false, findings: [] } } }), everything);
 });

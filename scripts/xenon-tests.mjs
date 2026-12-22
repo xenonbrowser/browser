@@ -659,7 +659,8 @@ function launchTime(bundle, id) {
   }
 }
 
-function reportHealth({ commit, shard }, reports) {
+// `complete` is false when a device stopped before it ran its whole selection, so failures may be missing here.
+function reportHealth({ commit, shard }, reports, complete) {
   const { budgetSeconds } = durations;
   const findings = testHistories(reports).flatMap(row => {
     const failed = row.attempts.some(a => a.result === "Failed");
@@ -670,10 +671,11 @@ function reportHealth({ commit, shard }, reports) {
     const slow = row.attempts.some(a => a.seconds - (a.launch ?? 0) > budgetSeconds && a.result !== "Skipped");
     return failed || slow ? [{ ...row, flaky, slow }] : [];
   });
-  writeFileSync(".build/test-health.json", JSON.stringify({ commit, shard, budgetSeconds, findings }, null, 2));
+  writeFileSync(".build/test-health.json", JSON.stringify({ commit, shard, complete, budgetSeconds, findings }, null, 2));
   if (!process.env.GITHUB_STEP_SUMMARY) return;
   const lines = ["### Simulator health", "",
     "Tests over " + budgetSeconds + "s without XCTest's app launches, or with failures, in attempt order.", ""];
+  if (!complete) lines.push("**A device stopped before it ran all its tests. Failures may be missing here.**", "");
   if (!findings.length) lines.push("No slow or failed cases recorded.");
   for (const row of findings) {
     const label = [row.id, row.modelName, row.osVersion].join(" ").replace(/[^a-zA-Z0-9_./():, -]/g, "_");
@@ -1089,6 +1091,7 @@ async function main([mode, ...args]) {
       return;
     }
     const errors = [], reports = [], coverage = [];
+    let complete = true;
     const profiles = process.env.RECORD_COVERAGE === "true" ? resolve(".build/ui-profiles") : undefined;
     // xcodebuild passes it to the UI tests as XENON_COVERAGE.
     if (profiles) process.env.TEST_RUNNER_XENON_COVERAGE = profiles;
@@ -1101,13 +1104,15 @@ async function main([mode, ...args]) {
       } catch (error) {
         errors.push(error);
       }
+      // simulate() keeps a bundle only once every requested test has run in it.
+      if (reports.length === first) complete = false;
       if (profiles) coverage.push(...recordCoverage(profiles, products, reports.slice(first)));
       const ran = reports[first]?.devices[0]?.deviceId;
       if (warmed && ran && ran.toUpperCase() !== warmed.toUpperCase()) {
         console.warn("::warning::Warmed simulator " + warmed + " but " + device + " ran on " + ran);
       }
     }
-    if (reports.length) reportHealth(build, reports);
+    reportHealth(build, reports, complete);
     if (coverage.length) {
       writeFileSync(".build/ui-coverage.json", JSON.stringify({ commit: build.commit, shard: index, devices: coverage }));
     }
