@@ -7,6 +7,8 @@ name: Release Freeze
 on:
   pull_request_target:
     types: [opened, reopened, synchronize]
+  # The merge queue tests a commit of its own, which needs the status too.
+  merge_group:
 
 permissions: {}
 
@@ -16,7 +18,7 @@ jobs:
     name: Set release-freeze status
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: { statuses: write, pull-requests: read, actions: read }
+    permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
     steps:
-      - uses: MaudeCode/.github/actions/release-freeze@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+      - uses: MaudeCode/.github/actions/release-freeze@6507f50b3d818c2e593a92ce76ec54940a0a8171
         with: { mode: pull-request }

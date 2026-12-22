@@ -19,7 +19,7 @@
     "test:failed": "node scripts/xenon-tests.mjs failed"
   },
   "devDependencies": {
-    "@maudecode/ci": "github:MaudeCode/.github#3e379810a1269406aab0b5452d232e2b43fd81b9",
+    "@maudecode/ci": "github:MaudeCode/.github#6507f50b3d818c2e593a92ce76ec54940a0a8171",
     "@mozilla/readability": "0.6.0",
     "consent-o-matic": "github:cavi-au/Consent-O-Matic#8ca8500d26434c586039e126ad091e1bfccd205d",
     "darkreader": "4.9.135",

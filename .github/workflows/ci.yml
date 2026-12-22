@@ -1,11 +1,12 @@
 name: CI
 
 # CI.md in MaudeCode/.github: the router selects the suites a change reaches from .github/ci-suites.json, each suite
-# runs in its own job (the ios suite through ios-verify.yml, which release.yml also runs; draft PRs hold ios until
-# ready_for_review), and CI Gate, the required check, passes when every selected suite passed.
+# runs in its own job (the ios suite through ios-verify.yml, which release.yml also runs), and CI Gate, the required
+# check, passes when every selected suite passed. Pull requests leave the ios suite to the merge queue, which builds
+# each one once on the commit that will land (XEN-501).
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
   push:
     branches: [main]
   workflow_dispatch:
@@ -80,12 +81,12 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - id: suites
-        uses: MaudeCode/.github/actions/ci-suites@3e379810a1269406aab0b5452d232e2b43fd81b9
+        uses: MaudeCode/.github/actions/ci-suites@6507f50b3d818c2e593a92ce76ec54940a0a8171
       - id: select
-        name: Run regression on main and hold iOS on draft pull requests
+        name: Run regression on main and leave iOS on pull requests to the merge queue
         env:
           MAIN_PUSH: ${{ github.event_name == 'push' }}
-          IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+          IS_PR: ${{ github.event_name == 'pull_request' }}
           SUITES: ${{ steps.suites.outputs.suites }}
           IOS: ${{ steps.suites.outputs.ios }}
         run: |
@@ -94,10 +95,10 @@ jobs:
             IOS=true
             SUITES="$(jq -cn --argjson suites "$SUITES" '$suites + ["ios"] | unique')"
           fi
-          if [ "$IS_DRAFT" = "true" ] && [ "$IOS" = "true" ]; then
+          if [ "$IS_PR" = "true" ] && [ "$IOS" = "true" ]; then
             suites="$(jq -cn --argjson suites "$SUITES" '$suites | map(select(. != "ios"))')"
-            echo "::notice::Holding the ios suite on this draft pull request until it is ready for review."
-            echo "Draft pull request: held the ios suite until the pull request is ready for review." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::The merge queue builds the ios suite for this pull request."
+            echo "Pull request: the merge queue builds the ios suite before it merges." >> "$GITHUB_STEP_SUMMARY"
             {
               echo "ios=false"
               echo "suites=$suites"
@@ -129,8 +130,9 @@ jobs:
     if: needs.changes.outputs.ios == 'true'
     uses: ./.github/workflows/ios-verify.yml
     with:
-      regression: ${{ github.event_name != 'pull_request' }}
-      background: ${{ github.event_name != 'pull_request' }}
+      # The merge queue only builds. Main and manual runs test on GitHub's Macs.
+      regression: ${{ github.event_name != 'merge_group' }}
+      background: ${{ github.event_name != 'merge_group' }}
 
   tooling:
     name: tooling / suite routing

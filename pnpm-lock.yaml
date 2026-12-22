@@ -176,8 +176,8 @@ importers:
   .:
     devDependencies:
       '@maudecode/ci':
-        specifier: github:MaudeCode/.github#3e379810a1269406aab0b5452d232e2b43fd81b9
-        version: https://codeload.github.com/MaudeCode/.github/tar.gz/3e379810a1269406aab0b5452d232e2b43fd81b9
+        specifier: github:MaudeCode/.github#6507f50b3d818c2e593a92ce76ec54940a0a8171
+        version: https://codeload.github.com/MaudeCode/.github/tar.gz/6507f50b3d818c2e593a92ce76ec54940a0a8171
       '@mozilla/readability':
         specifier: 0.6.0
         version: 0.6.0
@@ -205,8 +205,8 @@ importers:
 
 packages:
 
-  '@maudecode/ci@https://codeload.github.com/MaudeCode/.github/tar.gz/3e379810a1269406aab0b5452d232e2b43fd81b9':
-    resolution: {gitHosted: true, integrity: sha512-aKGfVXKT2FJI6iPS2YajozoPgBl2KDvF2CQTszKSAvGuxjxxx0hx/1cs3Ocvl1nKa88STTgPZKfgTcC057w30A==, tarball: https://codeload.github.com/MaudeCode/.github/tar.gz/3e379810a1269406aab0b5452d232e2b43fd81b9}
+  '@maudecode/ci@https://codeload.github.com/MaudeCode/.github/tar.gz/6507f50b3d818c2e593a92ce76ec54940a0a8171':
+    resolution: {gitHosted: true, integrity: sha512-UT137v1fQhCSw4ff9/RFEWWRCFGTM+gX2BMmk/20MA9pjOuYtFb1wf1ejIW3IkhljpVLvOOo+R50ZXcYEcAC1g==, tarball: https://codeload.github.com/MaudeCode/.github/tar.gz/6507f50b3d818c2e593a92ce76ec54940a0a8171}
     version: 0.0.0
     engines: {node: '>=22.5.0'}
     hasBin: true
@@ -255,7 +255,7 @@ packages:
 
 snapshots:
 
-  '@maudecode/ci@https://codeload.github.com/MaudeCode/.github/tar.gz/3e379810a1269406aab0b5452d232e2b43fd81b9': {}
+  '@maudecode/ci@https://codeload.github.com/MaudeCode/.github/tar.gz/6507f50b3d818c2e593a92ce76ec54940a0a8171': {}
 
   '@mozilla/readability@0.6.0': {}
 

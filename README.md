@@ -37,7 +37,7 @@ For that reason, Blink is **not** hidden behind a fake setting in this project. 
 Requirements: macOS with Xcode 27.2 (the version `.github/actions/setup-ios` pins for CI), the Node version in
 `.node-version` and pnpm. The project builds in Swift 6 language mode and requires iOS or iPadOS 18.3 or later.
 
-Background CI uses GitHub's `xcode-27` image. PR verification and release fallback use GetMac's
+Background CI uses GitHub's `xcode-27` image. Merge queue builds and release fallback use GetMac's
 `getmac-tahoe-rc` image, which requires the organization's `Default` runner group to allow public repositories.
 Only GetMac jobs remove the `registry.npmjs.org` override from `/etc/hosts` and flush DNS before checkout
 because GetMac's cache sends Brotli that pnpm can't decode.
@@ -100,9 +100,9 @@ Turn on the pre-push hook once per clone, after `pnpm install --frozen-lockfile`
 git config core.hooksPath .githooks
 ```
 
-For iOS changes the hook checks test rules and responsiveness without compiling Swift. Ready iOS PRs build the simulator targets and run Swift package tests when package inputs change. Never push with `--no-verify`; fix what it reports and push again.
+For iOS changes the hook checks test rules and responsiveness without compiling Swift. The [merge queue](#merge-queue) builds the simulator targets and runs Swift package tests when package inputs change. Never push with `--no-verify`; fix what it reports and push again.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (a simulator build, Swift package tests for package changes, plus full verification outside PRs), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. Ordinary PRs use the local simulator pool for targeted UI tests.
+CI (`.github/workflows/ci.yml`) runs on every pull request, in the merge queue, on every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (a simulator build and Swift package tests for package changes in the merge queue, full verification on `main`, nothing on the PR itself), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. Ordinary PRs use the local simulator pool for targeted UI tests.
 
 ### Native test workflow
 
@@ -137,10 +137,10 @@ the result bundle. Pass only the missing selectors to `pnpm test:focus` for iPad
 
 The default command compares the merge base with `origin/main` to this checkout, including staged,
 unstaged and untracked work. It uses the CI paths and the feature owners in `scripts/xenon-tests.mjs`.
-All native plans run the responsiveness checks. Local and PR Swift package tests run for changes to
-`Core/`, `Package.swift` or `Package.resolved`. PR CI also runs them if it cannot compare the base.
+All native plans run the responsiveness checks. Local and merge queue Swift package tests run for changes to
+`Core/`, `Package.swift` or `Package.resolved`. The queue also runs them if it cannot compare the base.
 Changes to the responsiveness checker and third-party bundle test run their Node checks without
-adding simulator targets. A ready iOS PR always builds the app and the simulator tests.
+adding simulator targets. The merge queue always builds the app and the simulator tests for an iOS PR.
 
 - A change to an XCTest method selects that method. A class helper selects the methods that call it,
   including through other helpers. Changes to class setup or unsupported declarations keep suite
@@ -193,7 +193,18 @@ destination. Editing app code, a fixture or a helper invalidates the shared evid
 require identical inputs. Dirty checkouts, forced remote runs, missing results and toolchain or runtime
 changes require fresh evidence. Failed and skipped methods never count as cached passes. Root docs,
 `Docs/`, release fragments and site changes alone do not invalidate tests. Record the original commit
-printed for reused results. Ready CI must pass on the current commit.
+printed for reused results. CI must pass on the current commit.
+
+#### Merge queue
+
+PR runs check the tooling, the site and the release note. They never build the app. GitHub's merge queue builds the
+app and its simulator tests once, on the commit that will land, then squashes the PR into `main` (XEN-501).
+A build after every push would spend GetMac minutes on commits that a later push replaces.
+
+`gh pr merge <number> --match-head-commit <sha>` adds a PR to the queue once its own checks pass. Leave out
+`--delete-branch`, which the queue refuses. The queue builds one PR at a time. A PR whose build fails leaves the queue
+without merging; fix it, push and queue it again. A build that never got a runner can be queued again as it is.
+A change to a workflow file cannot merge while a release runs, even if it was queued first.
 
 #### Hosted regression
 
@@ -208,7 +219,7 @@ including the daily full CI run through GitHub Scheduler, and manual reruns have
 When GitHub drops a shard without ever giving it a runner and nothing else failed, the CI runner retry
 workflow reruns the run's failed jobs on the same commit, at most twice. A job that ran and failed is never retried.
 A newer push cancels such a retry, and a push that main has moved past is not retried.
-Ordinary PR CI keeps the single GetMac package and simulator build job. Simulator builds target arm64
+The merge queue runs the single GetMac package and simulator build job. Simulator builds target arm64
 on Apple silicon. No simulator job gets signing credentials.
 
 On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection

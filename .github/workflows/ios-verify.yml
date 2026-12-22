@@ -1,6 +1,6 @@
 name: iOS verification
 
-# CI builds selected PR changes and tests every main commit. Release verification uses the pinned ref.
+# The merge queue builds selected PR changes, and CI tests every main commit. Release verification uses the pinned ref.
 on:
   workflow_call:
     inputs:
@@ -44,13 +44,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-          # A PR checkout is the merge commit. Its first parent is the tested base.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+          # The queue squashes a PR into one commit. Its parent is the tested base.
+          fetch-depth: ${{ github.event_name == 'merge_group' && 2 || 1 }}
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - uses: ./.github/actions/setup-ios
       # Shard 1 also runs the app-hosted tests, the last shard the phone selection.
-      # Shard 2 owns the package checks. Shard 0 is the ordinary compile-only PR path.
+      # Shard 2 owns the package checks. Shard 0 is the merge queue's compile-only path.
       - name: Enforce browser responsiveness
         if: matrix.shard == 0 || matrix.shard == 2
         run: node scripts/check-responsiveness.mjs
@@ -61,10 +61,10 @@ jobs:
             --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/third-party.xml" scripts/third-party.test.mjs
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/third-party.xml"
       - name: Check whether the PR changes Swift package inputs
-        if: matrix.shard == 0 && github.event_name == 'pull_request'
+        if: matrix.shard == 0 && github.event_name == 'merge_group'
         id: package
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           changed="$(node scripts/xenon-tests.mjs package-changed "$BASE")"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
