@@ -22,7 +22,8 @@ public enum ReportNotice: String, CaseIterable, Sendable {
     }
 
     public static func wantsPush(in defaults: UserDefaults) -> Bool {
-        defaults.bool(forKey: NoticeKind.reportAlertsKey) && defaults.bool(forKey: pushKey)
+        // Report Notifications brings Background Push with it. Only an explicit choice turns it off.
+        defaults.bool(forKey: NoticeKind.reportAlertsKey) && defaults.object(forKey: pushKey) as? Bool ?? true
     }
 
     public var defaultEnabled: Bool { self != .started }
@@ -623,11 +624,11 @@ public final class FeedbackReports {
     public var always: Bool { canEnroll && state.always }
     /// The buckets the wake relay should follow, or nil before the archive loads. Receipts expire
     /// 90 days after sending, so their buckets lapse with them. Muted reports stay in, so muting
-    /// never shows up at the relay.
+    /// never shows up at the relay. Until a feed read learns a report's bucket, the empty prefix covers it.
     public func buckets(now: Date = .now) -> Set<String>? {
         guard loaded, !archiveUnavailable else { return nil }
         let live = items.filter { $0.date > now.addingTimeInterval(-90 * 86_400) }
-        return Set(live.compactMap { state.buckets?[$0.id] })
+        return Set(live.map { state.buckets?[$0.id] ?? "" })
     }
     var preferenceRevision: Int { state.preferenceRevision }
     public private(set) var loaded = false

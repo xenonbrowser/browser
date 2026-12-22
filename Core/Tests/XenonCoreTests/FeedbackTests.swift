@@ -52,13 +52,6 @@ private final class StubTransport: @unchecked Sendable {
     }
 }
 
-private final class TestClock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var current = Date(timeIntervalSince1970: 1_800_000_000)
-    var now: Date { lock.withLock { current } }
-    func advance(_ seconds: TimeInterval) { lock.withLock { current += seconds } }
-}
-
 private extension String {
     func leftPadded(to length: Int) -> String { String(repeating: "0", count: max(0, length - count)) + self }
 }
@@ -1567,7 +1560,7 @@ extension FeedbackTests {
                 await store.send()
             }
             let reports = try XCTUnwrap(store.reports)
-            XCTAssertEqual(reports.buckets(), [], "A new follow joins at the next feed read")
+            XCTAssertEqual(reports.buckets(), [""], "The empty prefix covers a follow until a feed read learns its bucket")
             // The leading bits of SHA-256 over each receipt's raw public key, as feedback-feed.md defines.
             transport.depth = 6
             let buckets = try follows(transport).map { request -> String in
@@ -1595,61 +1588,29 @@ extension FeedbackTests {
         }
     }
 
-    func testRelayChangesBucketsOnlyAtAJitteredRefreshAndLetsThemLapse() async throws {
-        let receipts = TestReceipts()
-        let transport = StubTransport([204, 503, 204, 204, 204].map { (Data(), $0, [:]) })
-        let clock = TestClock()
+    func testRelaySendsEachBucketChangeAtOnceAndNeverARequestWithoutBuckets() async throws {
+        let transport = StubTransport(Array(repeating: (Data(), 204, [:]), count: 4))
         let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")), app: "dev.example",
-                                                environment: "sandbox", entitlement: "development", receipts: receipts,
-                                                transport: transport.send, now: { clock.now }, jitter: { 3600 }))
+                                                environment: "sandbox", entitlement: "development", receipts: TestReceipts(),
+                                                transport: transport.send))
         let token = Data(repeating: 4, count: 32)
-        func sync(_ buckets: Set<String>?, after seconds: TimeInterval = 0) async {
-            clock.advance(seconds)
+        await relay.sync(token: token)
+        XCTAssertTrue(transport.requests.isEmpty, "Reports that haven't loaded send nothing")
+        for buckets in [["", "01"], ["0"], ["0", "1"], nil] as [Set<String>?] {
             await relay.sync(token: token, buckets: buckets)
         }
-        await sync(["0"])
-        XCTAssertTrue(transport.requests.isEmpty, "The first bucket waits for its jittered time")
-        await sync(["0"], after: 3600)
-        await sync(["0", "1"])
-        // A failed renewal keeps the change's original due time.
-        await sync(["0", "1"], after: 3600)
-        await sync(nil)
-        await sync([])
-        await sync([], after: 3600)
-        XCTAssertEqual(transport.requests.count, 5, "An empty set stops renewing instead of unsubscribing")
         let sent = try transport.requests.map { request -> [String] in
             XCTAssertEqual(request.allHTTPHeaderFields?["User-Agent"], "Xenon")
             XCTAssertEqual(request.allHTTPHeaderFields?["Accept-Language"], "en")
             let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
             return try XCTUnwrap(body["prefixes"] as? [String])
         }
-        XCTAssertEqual(transport.requests.map { $0.url?.path }, ["/v1/register"] + Array(repeating: "/v1/refresh", count: 4))
-        XCTAssertEqual(sent, [["0"], ["0"], ["0", "1"], ["0", "1"], ["0", "1"]])
+        XCTAssertEqual(transport.requests.map { $0.url?.path }, ["/v1/register"] + Array(repeating: "/v1/refresh", count: 3))
+        XCTAssertEqual(sent, [[""], ["0"], ["0", "1"], ["0", "1"]])
         let wide = Set((0..<20).map { String($0, radix: 2).leftPadded(to: 5) })
         let widened = FeedbackRelay.prefixes(wide)
         XCTAssertLessThanOrEqual(widened.count, 16)
         XCTAssertTrue(wide.allSatisfy { bucket in widened.contains { bucket.hasPrefix($0) } }, "Wider buckets still wake every follow")
-    }
-
-    func testRelayUpgradedWithoutALeaseRegistersItsBucketsAtOnceAndNeverSendsWithoutThem() async throws {
-        // 1.8.0 build 1 stored the capability but no lease record.
-        let receipts = TestReceipts()
-        try receipts.insertIfAbsent(Data(repeating: 9, count: 32), for: "wake.https://relay.invalid.dev.example.sandbox")
-        // A spare response lets a stray request fail the assertions instead of trapping.
-        let transport = StubTransport([403, 204, 204, 204].map { (Data(), $0, [:]) })
-        let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")), app: "dev.example",
-                                                environment: "sandbox", entitlement: "development", receipts: receipts,
-                                                transport: transport.send, jitter: { 3600 }))
-        let token = Data(repeating: 4, count: 32)
-        await relay.sync(token: token)
-        XCTAssertTrue(transport.requests.isEmpty, "No target yet sends nothing")
-        await relay.sync(token: token, buckets: ["0"])
-        await relay.sync(token: token)
-        XCTAssertEqual(transport.requests.map { $0.url?.path }, ["/v1/refresh", "/v1/register", "/v1/refresh"])
-        for request in transport.requests {
-            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
-            XCTAssertEqual(body["prefixes"] as? [String], ["0"])
-        }
     }
 
     func testRelayRenewsChangedTokenRecoversExpiryAndRevokesWithoutReportData() async throws {
@@ -1657,15 +1618,14 @@ extension FeedbackTests {
         let transport = StubTransport([204, 204, 403, 204, 503, 204].map { (Data(), $0, [:]) })
         let origin = try XCTUnwrap(URL(string: "https://relay.invalid"))
         let relay = try XCTUnwrap(FeedbackRelay(origin: origin, app: "dev.example", environment: "sandbox",
-                                                entitlement: "development", receipts: receipts, transport: transport.send,
-                                                jitter: { 0 }))
+                                                entitlement: "development", receipts: receipts, transport: transport.send))
         XCTAssertNil(FeedbackRelay(origin: origin, app: "dev.example", environment: "production", entitlement: "development"))
         XCTAssertNil(FeedbackRelay(origin: origin, app: "dev.example", environment: "sandbox", entitlement: nil))
         await relay.sync(token: Data(repeating: 1, count: 32), buckets: ["01"])
         await relay.sync(token: Data(repeating: 2, count: 32))
         await relay.sync(token: Data(repeating: 2, count: 32))
         await relay.sync(token: nil)
-        XCTAssertEqual(receipts.accounts.count, 2, "Keep the capability for offline unsubscribe")
+        XCTAssertEqual(receipts.accounts.count, 1, "Keep the capability for offline unsubscribe")
         await relay.sync(token: nil)
         XCTAssertTrue(receipts.accounts.isEmpty)
         let requests = transport.requests
@@ -1720,35 +1680,39 @@ extension FeedbackTests {
     }
 
     @MainActor
-    func testReportPushRequiresItsOwnConsentAndRevokesOnPermissionLoss() async throws {
+    func testReportPushFollowsReportAlertsUntilTurnedOffOrNothingIsFollowed() async throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        let transport = StubTransport([(Data(), 204, [:]), (Data(), 204, [:])])
+        let transport = StubTransport(Array(repeating: (Data(), 204, [:]), count: 6))
         let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")),
                                                 app: "dev.example", environment: "production", entitlement: "production",
-                                                receipts: TestReceipts(), transport: transport.send, jitter: { 0 }))
+                                                receipts: TestReceipts(), transport: transport.send))
         var registered = false
-        func reconcile(_ authorized: Bool, token: Data? = nil) async {
-            await relay.reconcile(in: defaults, authorized: authorized, token: token, buckets: ["1"],
+        func reconcile(_ authorized: Bool = true, token: Data? = nil, buckets: Set<String>? = ["1"]) async {
+            await relay.reconcile(in: defaults, authorized: authorized, token: token, buckets: buckets,
                                   register: { registered = true }, unregister: { registered = false })
         }
         defaults.set(true, forKey: NoticeKind.systemDownload.key)
-        await reconcile(true)
-        XCTAssertFalse(registered)
+        await reconcile()
+        XCTAssertFalse(registered, "Download alerts never register for push")
         defaults.set(true, forKey: NoticeKind.reportAlertsKey)
-        await reconcile(true)
-        XCTAssertFalse(registered)
-        defaults.set(true, forKey: ReportNotice.pushKey)
         await reconcile(false)
         XCTAssertFalse(registered)
-        await reconcile(true)
-        XCTAssertTrue(registered)
+        await reconcile()
+        XCTAssertTrue(registered, "Report alerts bring push with them")
         let token = Data(repeating: 7, count: 32)
-        await reconcile(true, token: token)
+        await reconcile(token: token)
         await reconcile(false, token: token)
         XCTAssertFalse(registered)
-        XCTAssertEqual(transport.requests.map { $0.url?.path }, ["/v1/register", "/v1/unsubscribe"])
+        await reconcile(token: token)
+        await reconcile(token: token, buckets: [])
+        await reconcile(token: token)
+        defaults.set(false, forKey: ReportNotice.pushKey)
+        await reconcile(token: token)
+        XCTAssertFalse(registered)
+        XCTAssertEqual(transport.requests.map { $0.url?.path },
+                       Array(repeating: ["/v1/register", "/v1/unsubscribe"], count: 3).flatMap { $0 })
         XCTAssertTrue(defaults.bool(forKey: NoticeKind.systemDownload.key))
     }
 }
@@ -2147,14 +2111,14 @@ extension FeedbackTests {
                                            ("https://relay.invalid", "dev.example", "production")] {
             let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: origin)), app: app, environment: environment,
                                                     entitlement: environment == "sandbox" ? "development" : "production",
-                                                    receipts: receipts, transport: transport.send, jitter: { 0 }))
+                                                    receipts: receipts, transport: transport.send))
             await relay.sync(token: token, buckets: ["1"])
         }
         XCTAssertEqual(transport.requests.map { $0.url?.absoluteString }, [
             "https://relay.invalid/v1/register", "https://relay.invalid/v1/refresh", "https://relay.invalid/v1/refresh",
             "https://relay.invalid/v1/register", "https://other.invalid/v1/register", "https://relay.invalid/v1/register"
         ])
-        XCTAssertEqual(receipts.accounts.filter { !$0.hasSuffix(".prefixes") }.count, 4)
+        XCTAssertEqual(receipts.accounts.count, 4)
         XCTAssertEqual(Set(transport.requests.prefix(3).map { $0.value(forHTTPHeaderField: "Authorization") }).count, 1)
     }
 }

@@ -258,7 +258,9 @@ struct FeedbackComposerView: View {
         let snapshot = reviewedSnapshot
         Task {
             await store.send(snapshot: snapshot)
-            if store.followingConfirmation { browser.haptics.play(.tap) }
+            guard store.followingConfirmation else { return }
+            browser.haptics.play(.tap)
+            await FeedbackConfiguration.shared.syncPush()
         }
     }
 
