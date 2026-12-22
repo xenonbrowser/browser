@@ -345,11 +345,19 @@ class BrowserUITests: XCTestCase {
         waitForAddressKeyboard()
     }
 
-    /// XCTest attaches the simulator's hardware keyboard at the first key it sends. After the on-screen keyboard has
-    /// typed, that first key can be lost or lose its Shift. A keyboard user's iPad already has its keyboard, so a test
-    /// of keyboard commands presses Command-Y, which Xenon leaves alone, before anything else.
-    func attachHardwareKeyboard() {
-        app.typeKey("y", modifierFlags: .command)
+    /// A keyboard user's iPad tells the system which shortcuts Xenon handles as Xenon opens. Once an earlier test has
+    /// typed on the on-screen keyboard, the simulator opens Xenon without a hardware keyboard, and XCTest attaches one
+    /// only with the next key it sends. Until UIKit then registers Xenon's commands, up to a second later, SpringBoard
+    /// takes each shortcut it also claims, such as Shift-Command-] (its Command-}) and Command-F, and the key never
+    /// reaches Xenon. Find on Page is one of those, so its bar opening proves the registration is in place.
+    func awaitKeyboardCommands() {
+        let find = app.searchFields["find.searchField"]
+        XCTAssertTrue(settles {
+            app.typeKey("f", modifierFlags: .command)
+            return find.exists
+        }, "Xenon never received its keyboard commands")
+        app.buttons["find.doneButton"].tap()
+        XCTAssertTrue(find.disappears())
     }
 
     /// Navigate by destination as the sheet height and the visible personalization options vary.
