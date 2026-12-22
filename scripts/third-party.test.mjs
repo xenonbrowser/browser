@@ -33,6 +33,11 @@ function check(t, catalog, filters = sources, list = "[Adblock Plus 2.0]\n||exam
   return spawnSync(join(import.meta.dirname, "third-party.sh"), ["--check", "Xenon.app"], { cwd, encoding: "utf8" });
 }
 
+test("accepts AdGuard's commented Adblock header", (t) => {
+  const result = check(t, sources, sources, "![Adblock Plus 2.0]\n$removeparam=clid\n");
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test("accepts an equivalent catalog with just the default list bundled", (t) => {
   const result = check(t, JSON.stringify(sources, null, 2));
   assert.equal(result.status, 0, result.stderr);

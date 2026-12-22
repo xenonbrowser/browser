@@ -70,6 +70,7 @@ the build phase's inputs and outputs. Keep third-party sources and license texts
 The same build step downloads the default filters into the app and caches valid copies in `.build/FilterLists/`.
 The first build needs network access. Later builds can use the cache offline. The manifest also supplies the
 catalog for Settings → Privacy & Security → Filter Lists. Optional lists download only when enabled.
+The `Links` list supplies the parameters Clean Tracking Links removes. It refreshes with the others and has no row there.
 To verify a built app, run `scripts/third-party.sh --check /path/to/Xenon.app`.
 
 Commit the regenerated project with every `project.yml` change; CI regenerates it and fails when the two differ.

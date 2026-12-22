@@ -109,6 +109,13 @@
       "defaultOn": false
     },
     {
+      "id": "adguard-links",
+      "name": "AdGuard URL Tracking",
+      "group": "Links",
+      "address": "https://filters.adtidy.org/extension/ublock/filters/17.txt",
+      "defaultOn": true
+    },
+    {
       "id": "ubo-privacy",
       "name": "uBlock Origin Privacy",
       "group": "Trackers",

@@ -78,20 +78,24 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         sendDoNotTrack = try values.decodeIfPresent(Bool.self, forKey: .sendDoNotTrack) ?? true
     }
 
+    /// What to remove before the maintained list has loaded, or without one.
     private static let trackingKeys: Set<String> = [
         "fbclid", "gclid", "dclid", "msclkid", "yclid", "mc_cid", "mc_eid", "igshid", "igsh",
         "_hsenc", "_hsmi", "mkt_tok", "vero_id", "oly_enc_id", "oly_anon_id", "ref_src", "ref_url"
     ]
 
     /// Filter the original fields so repeated keys, bare flags, pluses and percent escapes survive.
-    public func cleanedLink(_ url: URL) -> URL {
+    /// `rules` adds a maintained list, whose exceptions also undo the names known here.
+    public func cleanedLink(_ url: URL, rules: LinkCleaningRules? = nil) -> URL {
         guard stripTrackingParameters, shieldLevel != .off,
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let query = parts.percentEncodedQuery, !query.isEmpty else { return url }
         let fields = query.split(separator: "&", omittingEmptySubsequences: false)
+        let listed = rules?.removal(from: url)
         let kept = fields.filter { field in
             let raw = field.prefix { $0 != "=" }
+            if let removes = listed?(raw) { return !removes }
             let key = (raw.removingPercentEncoding ?? String(raw)).lowercased()
             if key.hasPrefix("utm_") || Self.trackingKeys.contains(key) { return false }
             switch key {

@@ -29,7 +29,7 @@
   {
     "id": "adguard",
     "name": "AdGuard",
-    "use": "Ad, tracking and annoyance filters",
+    "use": "Ad, tracking, annoyance and link cleaning filters",
     "copyright": "© Adguard Software Ltd.",
     "url": "https://github.com/AdguardTeam/AdguardFilters",
     "license": "GNU General Public License v3",

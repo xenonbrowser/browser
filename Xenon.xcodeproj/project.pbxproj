@@ -1037,6 +1037,8 @@
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/ubo-filters.txt",
 				"$(SRCROOT)/.build/FilterLists/easyprivacy.txt",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/easyprivacy.txt",
+				"$(SRCROOT)/.build/FilterLists/adguard-links.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/adguard-links.txt",
 				"$(SRCROOT)/.build/FilterLists/ubo-privacy.txt",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/ubo-privacy.txt",
 				"$(SRCROOT)/.build/FilterLists/ubo-badware.txt",

@@ -344,6 +344,23 @@ final class LinkConsentTests: XCTestCase {
         XCTAssertEqual(page.count("/article?q=swift&utm_source=mail"), 0)
     }
 
+    func testASiteThatPutsItsParameterBackLoadsInsteadOfReloadingForever() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let page = try LocalPageFixture { _ in
+            ("text/html", Data("<script>if (!location.search) location.replace('/needs?utm_source=site')</script>".utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        _ = tab.displayWebView()
+        let answered = page.nextResponse(for: "/needs?utm_source=site")
+        tab.load(try page.url("/needs?utm_source=mail"))
+        await fulfillment(of: [answered], timeout: 15)
+        XCTAssertEqual(page.count("/needs"), 1)
+        XCTAssertEqual(page.count("/needs?utm_source=mail"), 0)
+    }
+
     func testALinkMeantForSafariLoadsInTheTab() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

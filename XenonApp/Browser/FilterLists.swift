@@ -9,11 +9,16 @@ final class FilterLists: ObservableObject {
     struct Source: Decodable, Identifiable, Sendable {
         enum Group: String, Decodable, CaseIterable, Sendable {
             case ads = "Ads", trackers = "Trackers", security = "Security", annoyances = "Annoyances"
+            /// Parameters to remove from links. WebKit has no such rule, and Clean Tracking Links is its only switch.
+            case links = "Links"
+
+            static let allCases: [Self] = [.ads, .trackers, .security, .annoyances]
 
             func allowed(by settings: PrivacySettings) -> Bool {
                 switch self {
                 case .ads: settings.blockAds
                 case .trackers: settings.blockTrackers
+                case .links: settings.stripTrackingParameters
                 case .security, .annoyances: true
                 }
             }
@@ -63,6 +68,10 @@ final class FilterLists: ObservableObject {
     private let removeList: @MainActor (WKContentRuleListStore, String) async throws -> Void
     private let compiler: Compiler
     @Published private(set) var sources: [Source] = []
+    /// Nil until the list has been read, which no link waits for.
+    private(set) var linkRules: LinkCleaningRules?
+    private var linkSource: Source?
+    private(set) var linkRulesTask: Task<Void, Never>?
     @Published private(set) var pending = Set<String>()
     @Published private(set) var failed = Set<String>()
     @Published private var snapshot: Snapshot
@@ -137,11 +146,14 @@ final class FilterLists: ObservableObject {
         guard let store else { return [] }
         let request = revision
         if sources.isEmpty {
-            sources = await Task.detached(priority: .userInitiated) {
+            let catalog: [Source] = await Task.detached(priority: .userInitiated) {
                 guard let file = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: "FilterLists"),
                       let data = try? Data(contentsOf: file) else { return [] }
                 return (try? JSONDecoder().decode([Source].self, from: data)) ?? []
             }.value
+            sources = catalog.filter { $0.group != .links }
+            linkSource = catalog.first { $0.group == .links }
+            loadLinkRules()
         }
         guard request == revision else { return [] }
         let saved = snapshot
@@ -167,7 +179,39 @@ final class FilterLists: ObservableObject {
         let checked = now().timeIntervalSince1970
         guard !disposed, checked - defaults.double(forKey: Self.checkedKey) > 86_400 else { return nil }
         defaults.set(checked, forKey: Self.checkedKey)
-        return await rebuild(settings, downloading: Set(selected(settings).map(\.id))).value
+        let parts = await rebuild(settings, downloading: Set(selected(settings).map(\.id))).value
+        await refreshLinkRules(settings)
+        return parts
+    }
+
+    private func loadLinkRules() {
+        guard linkRulesTask == nil, let id = linkSource?.id else { return }
+        let files = [directory.appending(path: id + ".txt"), Self.fallback(id, in: bundled)]
+        linkRulesTask = Task { linkRules = await Self.linkRules(from: files) }
+    }
+
+    /// The current rules stay until a download proves usable.
+    private func refreshLinkRules(_ settings: PrivacySettings) async {
+        guard let source = linkSource, source.group.allowed(by: settings) else { return }
+        await linkRulesTask?.value
+        guard let data = try? await fetch(source.address), let rules = await Self.linkRules(from: data), !disposed else { return }
+        linkRules = rules
+        try? await saveDownloads([source.id: data], directory)
+    }
+
+    @concurrent private static func linkRules(from files: [URL?]) async -> LinkCleaningRules? {
+        for file in files {
+            if let file, let data = try? Data(contentsOf: file), let rules = await linkRules(from: data) { return rules }
+        }
+        return nil
+    }
+
+    @concurrent private static func linkRules(from data: Data) async -> LinkCleaningRules? {
+        validText(data).flatMap(LinkCleaningRules.init)
+    }
+
+    private nonisolated static func fallback(_ id: String, in bundled: [String: URL]?) -> URL? {
+        bundled == nil ? Bundle.main.url(forResource: id, withExtension: "txt", subdirectory: "FilterLists") : bundled?[id]
     }
 
     func activeRules(_ parts: [Part], settings: PrivacySettings) -> [WKContentRuleList] {
@@ -321,8 +365,7 @@ final class FilterLists: ObservableObject {
         for source in selection {
             let id = source.id
             let local = directory.appending(path: id + ".txt")
-            let fallback = bundled == nil
-                ? Bundle.main.url(forResource: id, withExtension: "txt", subdirectory: "FilterLists") : bundled?[id]
+            let fallback = Self.fallback(id, in: bundled)
             func candidate(_ data: Data?) -> (String, String)? {
                 guard let data, let text = validText(data) else { return nil }
                 let hash = digest(data)
@@ -361,7 +404,7 @@ final class FilterLists: ObservableObject {
 
     private nonisolated static func validText(_ data: Data) -> String? {
         guard let text = String(data: data, encoding: .utf8),
-              text.hasPrefix("[Adblock") || text.hasPrefix("! Title: ") || text.hasPrefix("! Checksum: "),
+              text.hasPrefix("[Adblock") || text.hasPrefix("![Adblock") || text.hasPrefix("! Title: ") || text.hasPrefix("! Checksum: "),
               text.split(whereSeparator: \.isNewline).contains(where: {
                   guard let first = $0.first(where: { !$0.isWhitespace }) else { return false }
                   return first != "!" && first != "["
