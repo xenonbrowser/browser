@@ -231,7 +231,10 @@ targetTemplates:
             NSExtensionActivationRule: >-
               SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $link,
               ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" AND
-              NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count == 1).@count == 1
+              NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count == 1).@count == 1 AND
+              SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $link,
+              ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" AND
+              NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count > 1).@count == 0
   BrowserExtension:
     type: app-extension
     platform: iOS

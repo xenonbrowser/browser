@@ -27,7 +27,7 @@
 			<key>NSExtensionActionWantsFullScreenPresentation</key>
 			<true/>
 			<key>NSExtensionActivationRule</key>
-			<string>SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $link, ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" AND NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count == 1).@count == 1</string>
+			<string>SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $link, ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" AND NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count == 1).@count == 1 AND SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $link, ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" AND NOT (ANY $link.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count &gt; 1).@count == 0</string>
 			<key>NSExtensionIconFile</key>
 			<string>XenonAction</string>
 		</dict>

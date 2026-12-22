@@ -14,6 +14,7 @@ extension BrowserSessionTests {
         let shares: [(items: [[[String]]], shown: Bool)] = [
             ([[link]], true), ([[text, link]], true), ([[text], [link]], true), ([[link, ["public.jpeg"]]], true),
             ([[text]], false), ([[file]], false), ([[link, link]], false), ([[link], [link]], false),
+            ([[link], [link, link]], false),
         ]
         for name in ["OpenLink", "SaveBookmark", "SaveReading"] {
             let url = try XCTUnwrap(Bundle.main.builtInPlugInsURL).appending(path: "\(name).appex")
