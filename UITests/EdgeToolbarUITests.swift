@@ -174,6 +174,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         }
         if history.exists { history.tap() }
         XCTAssertTrue(history.disappears(), "History should fill the last regular slot")
+        // A cleared Search slides from More back into the grid.
+        search.waitForRest()
         let hint = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tap a button to keep'")).firstMatch
         XCTAssertTrue(hint.appears())
         XCTAssertLessThanOrEqual(hint.frame.maxY, search.frame.minY, "More instructions should sit above the grid")
