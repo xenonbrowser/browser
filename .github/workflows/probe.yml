@@ -1,0 +1,29 @@
+name: Probe
+on: pull_request
+permissions:
+  contents: read
+env:
+  KEY: probe-${{ github.run_id }}
+jobs:
+  write:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "$ACTIONS_RESULTS_URL"; mkdir -p .build/probe; date > .build/probe/x
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: .build/probe, key: "${{ env.KEY }}" }
+  read:
+    needs: write
+    runs-on: getmac-tahoe-rc
+    timeout-minutes: 5
+    steps:
+      - run: env | grep -i "ACTIONS_\|cache" | sed 's/TOKEN=.*/TOKEN=…/'; grep -v "^#" /etc/hosts
+      - id: plain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: .build/probe, key: "${{ env.KEY }}" }
+      - id: github
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          ACTIONS_RESULTS_URL: https://results-receiver.actions.githubusercontent.com/
+        with: { path: .build/probe, key: "${{ env.KEY }}" }
+      - run: echo "plain=${{ steps.plain.outputs.cache-hit }} github=${{ steps.github.outputs.cache-hit }}"; cat .build/probe/x
