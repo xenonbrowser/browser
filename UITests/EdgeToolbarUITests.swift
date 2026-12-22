@@ -154,9 +154,10 @@ final class EdgeToolbarUITests: BrowserUITests {
 
     func testKeepAnExtraButtonInMoreFromTheHandle() {
         XCUIDevice.shared.orientation = .portrait
+        // A launch override would hide this test's own edit, so the More choice an earlier run saved on this
+        // simulator (a retry's included) is cleared in the editor below.
         configure(["-xenon.pill.bottom": "NO",
                    "-xenon.pill.buttons": "backForward,handle,share,tabs,reload,find,newTab,history"])
-        XCTAssertTrue(app.buttons["History"].firstMatch.appears(), "History should fill the last regular slot")
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.waitForRest()
@@ -166,12 +167,20 @@ final class EdgeToolbarUITests: BrowserUITests {
         more.tap()
         let search = app.buttons["toolbar.more.search"]
         XCTAssertTrue(search.appears())
+        let history = app.buttons["toolbar.more.history"]
+        if search.isSelected {
+            search.tap()
+            XCTAssertTrue(search.wait(for: \.isSelected, toEqual: false, timeout: uiTimeout))
+        }
+        if history.exists { history.tap() }
+        XCTAssertTrue(history.disappears(), "History should fill the last regular slot")
+        // A cleared Search slides from More back into the grid.
+        search.waitForRest()
         let hint = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tap a button to keep'")).firstMatch
         XCTAssertTrue(hint.appears())
         XCTAssertLessThanOrEqual(hint.frame.maxY, search.frame.minY, "More instructions should sit above the grid")
-        if !search.isSelected { search.tap() }
+        search.tap()
         XCTAssertTrue(search.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
-        let history = app.buttons["toolbar.more.history"]
         XCTAssertTrue(history.appears())
         XCTAssertTrue(history.isSelected, "The displaced last button must immediately belong to More")
         history.waitForRest()
@@ -188,6 +197,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         app.buttons["Done"].tap()
         let menu = app.buttons["More Toolbar Buttons"]
         XCTAssertTrue(menu.appears())
+        // The rail is still leaving the editor when its menu appears. A tap then lands on New Tab.
+        menu.waitForRest()
         menu.tap()
         chooseMenuItem("Search")
         waitForAddressKeyboard()
