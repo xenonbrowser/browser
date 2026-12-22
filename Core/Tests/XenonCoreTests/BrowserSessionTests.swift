@@ -774,38 +774,40 @@ final class BrowserSessionTests: XCTestCase {
         let container = try XCTUnwrap(sheet.presentationController?.containerView)
         let frame = sheet.view.convert(sheet.view.bounds, to: container)
         let sample = CGPoint(x: frame.midX, y: frame.maxY - 12)
+        let rgb = try pixel(at: sample, in: container)
+        // Default's dark canvas blends navy paper into mist. System gray has nearly equal channels.
+        XCTAssertGreaterThan(rgb.blue - rgb.red, 25, "Expected navy below the sheet content, got RGB \(rgb)")
+    }
+
+    func testSkySheetShowsRowsBelowTheSafeArea() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let appeared = expectation(description: "List appeared")
+        let host = UIHostingController(rootView: ScrollView { Color.red.frame(height: 4000).onAppear { appeared.fulfill() } }
+            .skySheet(nil, theme: .standard))
+        // The home indicator's inset on a folded Duo. A section header can land inside it.
+        host.additionalSafeAreaInsets.bottom = 34
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        await fulfillment(of: [appeared], timeout: 15)
+        let rgb = try pixel(at: CGPoint(x: window.bounds.midX, y: window.bounds.maxY - 26), in: window)
+        XCTAssertGreaterThan(rgb.red - rgb.blue, 150, "Expected the red row above the bottom fade, got RGB \(rgb)")
+    }
+
+    private func pixel(at point: CGPoint, in view: UIView) throws -> (red: Int, green: Int, blue: Int) {
         let pixel = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                             space: CGColorSpaceCreateDeviceRGB(),
                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         UIGraphicsPushContext(pixel)
         defer { UIGraphicsPopContext() }
-        pixel.translateBy(x: -sample.x, y: -sample.y)
-        XCTAssertTrue(container.drawHierarchy(in: container.bounds, afterScreenUpdates: true))
+        pixel.translateBy(x: -point.x, y: -point.y)
+        XCTAssertTrue(view.drawHierarchy(in: view.bounds, afterScreenUpdates: true))
         let rgba = try XCTUnwrap(pixel.data).assumingMemoryBound(to: UInt8.self)
-        // Default's dark canvas blends navy paper into mist. System gray has nearly equal channels.
-        XCTAssertGreaterThan(Int(rgba[2]) - Int(rgba[0]), 25, "Expected navy below the sheet content, got RGB \(rgba[0]), \(rgba[1]), \(rgba[2])")
-    }
-
-    func testSkySheetFlashesTheScrollIndicatorAsItOpens() async throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        let flashed = expectation(description: "Scroll indicator flashed")
-        flashed.assertForOverFulfill = false
-        let flash = try XCTUnwrap(class_getInstanceMethod(UIScrollView.self, #selector(UIScrollView.flashScrollIndicators)))
-        let system = method_setImplementation(flash, imp_implementationWithBlock({ (view: UIScrollView) in
-            if view.window === window { flashed.fulfill() }
-        } as @convention(block) (UIScrollView) -> Void))
-        window.rootViewController = UIHostingController(rootView: Form {
-            ForEach(0..<60) { Text("Row \($0)") }
-        }
-        .skySheet(nil, theme: .standard))
-        window.isHidden = false
-        defer {
-            method_setImplementation(flash, system)
-            window.isHidden = true
-            window.rootViewController = nil
-        }
-        await fulfillment(of: [flashed], timeout: 15)
+        return (Int(rgba[0]), Int(rgba[1]), Int(rgba[2]))
     }
 
     func testReconnectedWindowKeepsItsStartPageDeadlineUnlessALinkArrived() async throws {

@@ -509,8 +509,6 @@ extension View {
             self
                 .sheetSurface(theme)
                 .scrollContentBackground(.hidden)
-                // The bottom fade can hide the row that shows the list continues, so the scroll indicator shows it on opening.
-                .scrollIndicatorsFlash(onAppear: true)
                 .mask {
                     // The header sits in the bar, whose bottom edge is this view's top. Its controls end 6 points
                     // above that edge, so rows fade in from there to 10 points below it and stay hidden behind the rest.
@@ -520,6 +518,8 @@ extension View {
                         LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22)
                     }
                     .padding(.top, -6)
+                    // Fade at the sheet's edge, not above the home indicator, where it can hide the next section's header.
+                    .ignoresSafeArea(.container, edges: .bottom)
                 }
                 .background {
                     Color.clear
