@@ -1950,8 +1950,9 @@ extension FeedbackTests {
             transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
             await reports.refresh()
             XCTAssertEqual(alerts.bodies, ["2 reports you follow have updates."], "A muted report never counts")
-            XCTAssertTrue(try XCTUnwrap(alerts.added.first).hasPrefix(FollowedReport.bundleAlertPrefix))
-            XCTAssertNil(FollowedReport.id(forAlert: try XCTUnwrap(alerts.added.first)))
+            let bundle = try XCTUnwrap(alerts.added.first)
+            XCTAssertTrue(bundle.hasPrefix(FollowedReport.bundleAlertPrefix))
+            XCTAssertNil(FollowedReport.id(forAlert: bundle))
 
             transport.append([try publisher.page(2, ["ticketCreated"], for: follows(transport))])
             await reports.refresh()
@@ -1959,6 +1960,7 @@ extension FeedbackTests {
 
             let second = await reports.setMuted(true, for: reports.items[1])
             XCTAssertTrue(second)
+            XCTAssertFalse(alerts.shown.contains(bundle), "Muting a bundled report clears the bundle")
             transport.append([try publisher.page(3, ["ticketCreated", "inProgress"], for: follows(transport))])
             await reports.refresh()
             XCTAssertEqual(alerts.bodies.last, alerts.sentence, "One report with news keeps its own sentence")

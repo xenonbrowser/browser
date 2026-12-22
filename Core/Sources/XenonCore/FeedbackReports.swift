@@ -137,9 +137,19 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     /// without touching a newer alert for the same report.
     fileprivate func alertAttempt() -> String { alertIdentifier + "." + UUID().uuidString }
 
-    /// A bundled alert covers several reports and opens My Reports.
+    /// A bundled alert covers several reports and opens My Reports. Its identifier lists them,
+    /// so muting or forgetting any one of them clears it.
     public static let bundleAlertPrefix = "feedback.updates."
-    fileprivate static func bundleAttempt() -> String { bundleAlertPrefix + UUID().uuidString }
+    fileprivate static func bundleAttempt(_ reports: [FollowedReport]) -> String {
+        ([bundleAlertPrefix + UUID().uuidString] + reports.map(\.id.uuidString)).joined(separator: ".")
+    }
+
+    /// Whether a report's own or bundled alert identifier covers this report.
+    fileprivate func covers(alert identifier: String) -> Bool {
+        if Self.id(forAlert: identifier) == id { return true }
+        guard identifier.hasPrefix(Self.bundleAlertPrefix) else { return false }
+        return identifier.split(separator: ".").contains { UUID(uuidString: String($0)) == id }
+    }
 
     /// The report behind a legacy or per-attempt alert identifier.
     public static func id(forAlert identifier: String) -> UUID? {
@@ -767,8 +777,7 @@ public final class FeedbackReports {
         news.removeAll { item in !items.contains { $0.id == item.id && !$0.isMuted } }
         if news.count == 1 { return await present(news[0]) }
         guard news.count > 1, canEnroll else { return }
-        // ponytail: a bundle replaces no earlier alert. Each report's own status stays in My Reports.
-        _ = await alerts.add(FollowedReport.bundleAttempt(), body: ReportNotice.bundleBody(count: news.count))
+        _ = await alerts.add(FollowedReport.bundleAttempt(news), body: ReportNotice.bundleBody(count: news.count))
     }
 
     private func present(_ item: FollowedReport) async {
@@ -791,7 +800,7 @@ public final class FeedbackReports {
 
     private func clearAlerts(for item: FollowedReport) async {
         guard let alerts else { return }
-        let attempts = await alerts.identifiers().filter { FollowedReport.id(forAlert: $0) == item.id }
+        let attempts = await alerts.identifiers().filter(item.covers(alert:))
         if !attempts.isEmpty { alerts.remove(attempts) }
     }
 
