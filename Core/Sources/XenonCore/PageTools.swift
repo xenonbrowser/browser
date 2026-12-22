@@ -407,7 +407,9 @@ public enum PageTools {
       if (node === document.scrollingElement || getComputedStyle(node).overflowY === 'visible') continue;
       const box = field.getBoundingClientRect(), frame = node.getBoundingClientRect(), view = visualViewport;
       const top = Math.max(frame.top, view.offsetTop), bottom = Math.min(frame.bottom, view.offsetTop + view.height);
-      node.scrollBy({top: (box.top + box.bottom - top - bottom) / 2, behavior: 'instant'});
+      // A scroller that is itself out of sight holds the field at its near edge until the one around it moves.
+      const middle = Math.max(frame.top + box.height / 2, Math.min(frame.bottom - box.height / 2, (top + bottom) / 2));
+      node.scrollBy({top: (box.top + box.bottom) / 2 - middle, behavior: 'instant'});
     }
     """#
 }

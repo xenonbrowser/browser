@@ -197,6 +197,23 @@ struct PageToolsTests {
         #expect(try await run(paint, in: view) as? [String] == original)
     }
 
+    @Test(.timeLimit(.minutes(1))) func aFieldInAScrollerBelowTheFoldOfAnotherIsRevealed() async throws {
+        let view = await page("""
+        <style>body{margin:0;overflow:hidden} div{overflow-y:auto} p{height:900px;margin:0} input{display:block}</style>
+        <div id="outer" style="height:100vh"><p></p>
+        <div id="inner" style="height:300px"><p></p><input><p></p></div><p></p></div>
+        """)
+        try await run("document.querySelector('input').focus({preventScroll: true})", in: view)
+        _ = try await view.callAsyncJavaScript(PageTools.revealField, contentWorld: .defaultClient)
+        let shown = """
+        (() => {
+          const box = document.querySelector('input').getBoundingClientRect(), frame = inner.getBoundingClientRect();
+          return box.top >= Math.max(frame.top, 0) && box.bottom <= Math.min(frame.bottom, innerHeight);
+        })()
+        """
+        #expect(try await run(shown, in: view) as? Bool == true)
+    }
+
     @Test func translationCoversAllOfAPageAndWhatItAddsUntilItEnds() async throws {
         let view = await page("<p>first</p>" + String(repeating: "<p>middle</p>", count: 1600) + "<p>last</p>")
         // Stands in for the translator: the text in capitals.
