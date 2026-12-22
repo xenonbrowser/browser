@@ -155,6 +155,19 @@ adding simulator targets. The merge queue always builds the app and the simulato
   for launch, held storage, privacy, navigation, tabs, typing and Return across the relevant devices.
   Unmapped paths appear in the preview. The preview keeps the tests selected by other changes.
 
+A UI test is then left out if `main`'s [recording](#hosted-regression) shows that it ran none of the changed code
+(XEN-500). This applies only to tests listed for a changed Swift file in `XenonApp/` or `Core/Sources/`. The preview
+names the tests it left out and the recorded commits. A file keeps its whole list when the recording can't answer:
+
+- The file is new or deleted.
+- No recorded test ran one of the changed lines, or either line around added code. A stored property is one example.
+- A changed line is different in the recorded commit, or that commit can't be fetched.
+
+A test missing from the recording always runs. So do app-hosted tests, tests the PR edits and the smoke tests for
+unmapped inputs. `pnpm test` downloads each shard's newest recording from `main` with `gh` and keeps it in
+`~/Library/Caches/xenon-ui-coverage`. Without GitHub it uses the saved copies, and without those it runs every listed
+test. The merge queue applies the same rule. Releases don't, because nothing tests the app after them.
+
 Aim for ordinary PR validation under ten minutes. Check the preview against the actual change.
 Add a focused reproduction and an owner mapping for any missing behavior. For high-risk changes
 such as privacy boundaries or session restoration, explicitly exercise the affected failure modes
@@ -258,8 +271,9 @@ The five GitHub Macs also build with coverage and record which app code each UI 
 `BrowserUITests.swift` keeps its own LLVM profile, and the shard turns them into a small `xenon-coverage-*`
 artifact, kept for 30 days: `ui-coverage.json` lists the commit, device and, for each UI test, the line ranges of
 `XenonApp/` and `Core/Sources/` it ran across all its launches and retries. App-hosted tests share one process, so
-they are not in it. A profile that cannot be read leaves a warning and never fails the shard. PR CI, releases and
-local runs build without coverage, and `pnpm test` does not read the map yet. Download the latest complete one with
+they are not in it, and neither is a test that never passed. A profile that cannot be read leaves a warning and never
+fails the shard. PR CI, releases and local runs build without coverage. `pnpm test` and the merge queue use the map to
+[leave out tests](#native-test-workflow). Download one with
 `gh run download <run> --repo xenonbrowser/browser --pattern 'xenon-coverage-*'`.
 
 A stock iOS simulator's first boot starts about 280 processes, enough to keep a 3-core hosted Mac fully
@@ -280,8 +294,8 @@ The phone selection and other Macs still report their own results after an iPad 
 
 The release preflight reuses a successful `ios / native regression` check on the exact release commit on `main`
 and then runs no tests. Otherwise the release tests what changed since the newest earlier commit on `main` with
-that check (XEN-502): one GetMac job runs the tests `pnpm test` would select for those changes, and any test that
-failed for good on `main` since then. `node scripts/release-tests.mjs <sha>` prints that commit and those tests, and
+that check (XEN-502): one GetMac job runs the tests `pnpm test` would list for those changes, without leaving any out,
+and any test that failed for good on `main` since then. `node scripts/release-tests.mjs <sha>` prints that commit and those tests, and
 the preflight's summary names them. The full suite runs in three GetMac jobs only when `main` has no earlier full pass
 or its failures cannot be read. A break the selection does not cover can reach a release, and main's next full run
 reports it. Internal-only TestFlight builds

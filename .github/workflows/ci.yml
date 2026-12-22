@@ -129,6 +129,7 @@ jobs:
     name: ios
     needs: changes
     if: needs.changes.outputs.ios == 'true'
+    permissions: { contents: read, actions: read }
     uses: ./.github/workflows/ios-verify.yml
     with:
       # The merge queue runs the affected tests on GetMac. Main and manual runs test everything on GitHub's Macs.

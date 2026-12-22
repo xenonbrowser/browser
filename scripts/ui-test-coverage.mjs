@@ -1,7 +1,7 @@
 // Which app code each UI test runs, from the profile every launch keeps in BrowserUITests.swift (XEN-491).
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Join only neighbouring lines that ran. A line LLVM does not count, such as a stored property, stays unclaimed.
@@ -44,4 +44,110 @@ export function testCoverage(profiles, app) {
     rmSync(scratch, { recursive: true, force: true });
   }
   return tests;
+}
+
+// Main's newest map of each shard whose commit git can compare with. Shards count on their own because a shard that
+// never got a Mac or failed leaves no map. Without GitHub the saved copies still answer.
+export function recordedMaps(git, cache = process.env.XENON_COVERAGE_CACHE || join(homedir(), "Library/Caches/xenon-ui-coverage")) {
+  const artifacts = "repos/xenonbrowser/browser/actions/artifacts";
+  const gh = path => execFileSync("gh", ["api", path], { timeout: 20_000, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+  const shards = [1, 2, 3, 4, 5], newest = new Map();
+  const file = shard => join(cache, shard + ".json");
+  try {
+    mkdirSync(cache, { recursive: true });
+    for (let page = 1; page <= 3 && newest.size < shards.length; page++) {
+      for (const { id, name, expired, created_at, workflow_run: run } of JSON.parse(gh(`${artifacts}?per_page=100&page=${page}`)).artifacts) {
+        const shard = Number(/^xenon-coverage-(\d)-/.exec(name)?.[1]);
+        // A fork can name its branch main, so match the repository too.
+        if (!shard || expired || run.head_branch !== "main" || run.head_repository_id !== run.repository_id) continue;
+        if (!newest.has(shard)) newest.set(shard, { id, created: Date.parse(created_at) });
+      }
+    }
+    for (const [shard, { id, created }] of newest) {
+      if (existsSync(file(shard)) && statSync(file(shard)).mtimeMs >= created) continue;
+      const scratch = mkdtempSync(join(cache, "download-"));
+      try {
+        const zip = join(scratch, "map.zip"), map = join(scratch, "map.json");
+        writeFileSync(zip, gh(`${artifacts}/${id}/zip`));
+        writeFileSync(map, execFileSync("unzip", ["-p", zip, "ui-coverage.json"], { maxBuffer: 64 * 1024 * 1024 }));
+        renameSync(map, file(shard));
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    }
+  } catch (error) {
+    console.warn("Could not refresh the UI test map: " + error.message.split("\n")[0]);
+  }
+  return shards.flatMap(shard => {
+    try {
+      const map = JSON.parse(readFileSync(file(shard), "utf8"));
+      try {
+        git(["cat-file", "-e", map.commit + "^{commit}"]);
+      } catch {
+        // The merge queue's checkout holds two commits. Cutting the history of a full clone would damage it.
+        const shallow = git(["rev-parse", "--is-shallow-repository"]).trim() === "true";
+        git(["fetch", "--quiet", "--no-tags", ...shallow ? ["--depth=1"] : [], "origin", map.commit]);
+      }
+      return [map];
+    } catch {
+      return [];
+    }
+  });
+}
+
+const hunks = diff => [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)]
+  .map(([, from, removed = 1, to, added = 1]) => [from, removed, to, added].map(Number));
+
+// Each base line an edit replaces, or the two neighbours of code it only inserts. Comments and blank lines run nothing.
+function edits(diff, before, after) {
+  const code = (lines, first, count) => Array.from({ length: count }, (_, i) => first + i)
+    .filter(line => !/^\s*(?:\/\/.*)?$/.test(lines[line - 1] ?? ""));
+  return hunks(diff).flatMap(([from, removed, to, added]) => {
+    const replaced = code(before, from, removed).map(line => [line]);
+    if (replaced.length || !code(after, to, added).length) return replaced;
+    return [removed ? [from - 1, from + removed] : [from, from + 1]];
+  });
+}
+
+// Where an unchanged base line sits in the recorded commit. A line that differs there has no answer.
+function recordedLine(line, moved) {
+  let shift = 0;
+  for (const [from, removed, to, added] of moved) {
+    const start = removed ? from : from + 1;
+    if (line < start) break;
+    if (line < start + removed) return;
+    shift = to + (added || 1) - start - removed;
+  }
+  return line + shift;
+}
+
+// Whether the maps prove that a test ran none of the code edited in a file since `base`. An edit that no recorded test
+// ran proves nothing, because LLVM may not count the line, such as a stored property.
+export function unaffectedBy(maps, git, base) {
+  const files = new Map();
+  function runs(path) {
+    const [before, after] = [git(["show", base + ":" + path]), readFileSync(path, "utf8")].map(text => text.split("\n"));
+    const edited = edits(git(["diff", "-U0", "--no-renames", base, "--", path]), before, after);
+    return maps.flatMap(({ commit, devices }) => {
+      const moved = hunks(git(["diff", "-U0", "--no-renames", base, commit, "--", path]));
+      const recorded = edited.map(lines => lines.map(line => recordedLine(line, moved)));
+      return devices.flatMap(({ modelName, tests }) => Object.entries(tests).map(([test, covered]) => ({
+        test, phone: modelName.startsWith("iPhone"),
+        ran: recorded.map(lines => lines.map(line => line && (covered[path] ?? []).some(([first, last]) => first <= line && line <= last))),
+      })));
+    });
+  }
+  return (path, test, phone = false) => {
+    if (!files.has(path)) {
+      try {
+        files.set(path, runs(path));
+      } catch {
+        files.set(path, []); // A new or deleted file
+      }
+    }
+    const recorded = files.get(path), own = recorded.find(run => run.test === test && run.phone === phone);
+    // The iPad's record also stands for tests that only it recorded, so code that only an iPhone ran keeps them.
+    return !!own && own.ran.every((lines, i) => lines.every(ran => ran === false) &&
+      recorded.some(run => (phone || !run.phone) && run.ran[i].includes(true)));
+  };
 }

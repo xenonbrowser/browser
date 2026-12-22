@@ -28,6 +28,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # the merge queue downloads main's record of the code each UI test runs
 
 jobs:
   verify:
@@ -105,6 +106,7 @@ jobs:
         env:
           BASE: ${{ inputs.base }}
           FAILED_TESTS: ${{ inputs.failed }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           nohup bash -c 'for _ in {1..180}; do [ -f "$RUNNER_TEMP/runtimes-ready" ] && break; sleep 1; done
             cat "$RUNNER_TEMP/runtimes.log"
@@ -170,6 +172,7 @@ jobs:
         env:
           BASE: ${{ inputs.base }}
           FAILED_TESTS: ${{ inputs.failed }}
+          GH_TOKEN: ${{ github.token }}
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ strategy.job-total }}
           # xcodebuild passes it to the UI tests as XENON_HOSTED for the page-start ceiling in BrowserUITests.swift.
