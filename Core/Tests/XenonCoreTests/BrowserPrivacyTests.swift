@@ -18,8 +18,9 @@ final class BrowserPrivacyTests: XCTestCase {
         let view = tab.displayWebView()
         let url = try XCTUnwrap(SearchEngine.google.searchURL(for: "example"))
         let signals = """
-        Object.fromEntries(['webdriver', 'hardwareConcurrency', 'deviceMemory', 'globalPrivacyControl', 'doNotTrack']
-          .filter(key => key in navigator).map(key => [key, String(navigator[key])]))
+        Object.fromEntries(['webdriver', 'hardwareConcurrency', 'globalPrivacyControl', 'doNotTrack']
+          .filter(key => key in navigator).map(key => [key, String(navigator[key])])
+          .concat([['hardwareGetter', String(Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get)]]))
         """
         let html = "<script>window.firstRead = \(signals)</script>"
         for mask in 0..<8 {
@@ -27,12 +28,10 @@ final class BrowserPrivacyTests: XCTestCase {
                                            sendGlobalPrivacyControl: mask & 2 != 0, sendDoNotTrack: mask & 4 != 0)
             tab.configurePrivacy(ruleList: nil, filters: [], settings: settings)
             await completedNavigation(of: tab) { view.loadHTMLString(html, baseURL: url) }
-            // WebKit's isolated world has no page scripts. Preserve its automation signal in every mode.
+            // WebKit's isolated world has no page scripts. Preserve its automation signal and core count in
+            // every mode: Costco's bot check refuses its product search once the core count's getter is replaced.
             let native = try await view.callAsyncJavaScript("return \(signals)", contentWorld: .defaultClient)
             var expected = try XCTUnwrap(native as? [String: String])
-            if settings.blockFingerprinting {
-                for key in ["hardwareConcurrency", "deviceMemory"] where expected[key] != nil { expected[key] = "4" }
-            }
             if settings.sendGlobalPrivacyControl { expected["globalPrivacyControl"] = "true" }
             if settings.sendDoNotTrack { expected["doNotTrack"] = "1" }
             let actual = try await view.evaluateJavaScript("window.firstRead")
