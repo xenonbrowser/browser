@@ -1190,6 +1190,13 @@ struct MyReportsView: View {
     @State private var savingMute: UUID?
     let reports: FeedbackReports
     var reportID: UUID? = nil
+    /// Lists only the reports whose fix is installed. The main list links here, so it never grows with them.
+    var showsArchive = false
+
+    private var title: String {
+        if reportID != nil { return "Report Details" }
+        return showsArchive ? "Archived Reports" : "My Reports"
+    }
 
     private var current: FollowedReport? {
         reports.items.first { $0.id == reportID }
@@ -1210,11 +1217,11 @@ struct MyReportsView: View {
         }
         .privacySensitive()
         .animation(phase == .active ? motion : nil, value: [reports.active, reports.archived])
-        .settingsPage(reportID == nil ? "My Reports" : "Report Details")
+        .settingsPage(title)
         .onChange(of: current?.id) { _, id in
             if reportID != nil && id == nil { dismiss() }
         }
-        .task { if reportID == nil { await reports.refresh() } }
+        .task { if reportID == nil, !showsArchive { await reports.refresh() } }
         .task(id: current?.hasUpdate) { if let current { await reports.markViewed(current) } }
         .refreshable { await reports.refresh() }
         .toolbar {
@@ -1253,24 +1260,30 @@ struct MyReportsView: View {
                 ProgressView("Loading reports")
             }
         } else {
-            let archived = reports.archived
-            let access = Text("Only this device can check these reports. If you lose it, you lose access to updates.")
-            if reports.active.isEmpty {
-                empty("No Active Reports", "This version of Xenon has the fix for every report you follow.")
+            let shown = showsArchive ? reports.archived : reports.active
+            if shown.isEmpty {
+                empty(showsArchive ? "No Archived Reports" : "No Active Reports",
+                      showsArchive ? "Reports move here after you open a fix that this version of Xenon has."
+                          : "This version of Xenon has the fix for every report you follow.")
             } else {
                 Section {
-                    rows(reports.active)
+                    rows(shown)
                 } footer: {
-                    if archived.isEmpty { access }
+                    Text("Only this device can check these reports. If you lose it, you lose access to updates.")
                 }
             }
-            if !archived.isEmpty {
+            if !showsArchive, !reports.archived.isEmpty {
                 Section {
-                    rows(archived)
-                } header: {
-                    Text("Archived")
-                } footer: {
-                    access
+                    NavigationLink {
+                        MyReportsView(reports: reports, showsArchive: true)
+                    } label: {
+                        LabeledContent {
+                            Text(reports.archived.count.formatted()).monospacedDigit()
+                        } label: {
+                            Label("Archived", systemImage: "archivebox")
+                        }
+                    }
+                    .accessibilityIdentifier("Archived Reports")
                 }
             }
         }

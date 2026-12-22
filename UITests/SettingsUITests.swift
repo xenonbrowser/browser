@@ -1601,7 +1601,8 @@ final class SettingsUITests: BrowserUITests {
     func testInstalledFixMovesItsOpenedReportToArchived() {
         let row = openAvailableReportList()
         XCTAssertTrue(settles { row.value as? String == "Updated" })
-        XCTAssertFalse(app.staticTexts["Archived"].exists, "An unopened update stays in the main list")
+        let archive = app.buttons["Archived Reports"].firstMatch
+        XCTAssertFalse(archive.exists, "An unopened update stays in the main list")
         captureHighlight("Fixed report before opening")
         row.tap()
         let details = app.navigationBars["Report Details"]
@@ -1609,9 +1610,13 @@ final class SettingsUITests: BrowserUITests {
         details.waitForRest()
         XCTAssertTrue(details.exists, "Archiving a report must leave its open details in place")
         details.buttons.firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Archived"].appears())
-        XCTAssertTrue(app.staticTexts["No Active Reports"].exists)
-        captureHighlight("Archived report")
+        XCTAssertTrue(app.staticTexts["No Active Reports"].appears())
+        XCTAssertFalse(row.exists, "Archived reports must not lengthen the main list")
+        captureHighlight("Archived row")
+        archive.tap()
+        XCTAssertTrue(app.navigationBars["Archived Reports"].appears())
+        XCTAssertTrue(row.appears())
+        captureHighlight("Archived page")
         row.tap()
         XCTAssertTrue(app.staticTexts["Sample fix"].appears(), "An archived report keeps its message")
         XCTAssertTrue(app.staticTexts["Status History"].exists)
