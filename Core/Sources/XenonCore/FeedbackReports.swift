@@ -248,6 +248,8 @@ private actor ReportArchive {
         // A later receipt can match the same note after its first presentation.
         var shownFixes: Set<String>?
         var revoking: Set<UUID> = []
+        // Each report's feed bucket at the last read depth, for the wake relay only.
+        var buckets: [UUID: String]?
         var always = false
         var preferenceRevision = 0
         var sequence = 0
@@ -392,6 +394,7 @@ private actor ReportArchive {
         var state = try load()
         guard state.items.contains(where: { $0.id == id }) else { return state }
         state.items.removeAll { $0.id == id }
+        state.buckets?[id] = nil
         // Retain only decisions still supported by another local history.
         state.shownFixes?.formIntersection(state.items.flatMap { $0.history.flatMap { $0.channels.map(\.note) } })
         state.revoking.insert(id)
@@ -442,6 +445,8 @@ private actor ReportArchive {
     }
 
     private var removedDuringRefresh: Set<UUID> = []
+    // Unchanged buckets revalidate with their ETag.
+    private var cache: FeedbackBuckets?
 
     /// `partial` reports a reader that could not be opened. Matches for the
     /// other reports are still committed and their notices stay deliverable.
@@ -458,21 +463,28 @@ private actor ReportArchive {
         guard readFeed, initial.origin == nil || initial.origin == client.endpoint.origin else {
             throw FeedbackRefusal.unavailable
         }
-        let feed = try await client.feedbackFeed()
+        var unavailable = false
+        let readers = initial.items.compactMap { item -> (FollowedReport, FeedbackUpdateReader)? in
+            guard let reader = try? client.updateReader(requestId: item.id.uuidString, after: item.revision,
+                                                        store: slot("reader", item.id)) else {
+                unavailable = true
+                return nil
+            }
+            return (item, reader)
+        }
+        // Download only the followed receipts' own buckets.
+        let feed = try await client.feedbackBuckets(for: readers.map(\.1), previous: cache)
+        cache = feed
         await answered()
         // Yield between recipients so a large feed cannot hold up Forget.
         // Merge only into still-live rows after the final suspension.
         var matched: [UUID: FollowedReport] = [:]
-        var unavailable = false
-        for var item in initial.items {
+        var buckets: [UUID: String] = [:]
+        for (var item, var reader) in readers {
             await Task.yield()
             try Task.checkCancellation()
             guard !removedDuringRefresh.contains(item.id) else { continue }
-            guard var reader = try? client.updateReader(requestId: item.id.uuidString, after: item.revision,
-                                                        store: slot("reader", item.id)) else {
-                unavailable = true
-                continue
-            }
+            buckets[item.id] = reader.bucketPrefix(depth: feed.depth)
             if let events = reader.match(feed, publishers: publishers) {
                 item.observe(events, at: .now)
                 item.revision = reader.revision
@@ -481,7 +493,9 @@ private actor ReportArchive {
         }
         try Task.checkCancellation()
         var state = try load()
-        if !matched.isEmpty {
+        let known = state.buckets ?? [:]
+        state.buckets = known.merging(buckets.filter { id, _ in state.items.contains { $0.id == id } }) { $1 }
+        if !matched.isEmpty || state.buckets != known {
             for index in state.items.indices {
                 let current = state.items[index]
                 if let update = matched[current.id], update.revision > current.revision {
@@ -563,6 +577,14 @@ public final class FeedbackReports {
     /// load can show that nothing is followed.
     public var wantsBackgroundRefresh: Bool { canEnroll && (!loaded || !items.isEmpty) }
     public var always: Bool { canEnroll && state.always }
+    /// The buckets the wake relay should follow, or nil before the archive loads. Receipts expire
+    /// 90 days after sending, so their buckets lapse with them. Muted reports stay in, so muting
+    /// never shows up at the relay.
+    public func buckets(now: Date = .now) -> Set<String>? {
+        guard loaded, !archiveUnavailable else { return nil }
+        let live = items.filter { $0.date > now.addingTimeInterval(-90 * 86_400) }
+        return Set(live.compactMap { state.buckets?[$0.id] })
+    }
     var preferenceRevision: Int { state.preferenceRevision }
     public private(set) var loaded = false
     private var archiveUnavailable = false
@@ -578,7 +600,8 @@ public final class FeedbackReports {
                 loadNotes: @escaping @Sendable () async -> ReleaseNotes.Installed? = { nil },
                 presentable: @escaping Presentable = { _ in nil }, alerts: (any ReportAlertCenter)? = nil,
                 timeout: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(20)) }) {
-        archive = ReportArchive(client: client, publishers: publishers, directory: directory, receipts: receipts ?? DeviceReceipts())
+        archive = ReportArchive(client: FeedbackClient(endpoint: client.endpoint, transport: FeedbackClient.anonymous(client.transport)),
+                                publishers: publishers, directory: directory, receipts: receipts ?? DeviceReceipts())
         self.loadNotes = loadNotes
         self.enrollmentEnabled = enrollmentEnabled
         self.presentable = presentable

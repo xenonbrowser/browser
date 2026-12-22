@@ -562,8 +562,10 @@ Settings marks all matching changes on the installed page. Public links never in
 In Settings → Feedback, choose milestones independently of download alerts. Alerts name the milestone
 without showing the report text, address or reference. Forgetting a report clears its pending and delivered alerts.
 
-Regular foreground use, My Reports and opportunistic background refresh use the same common feed.
-The app checks ownership on this device. iOS can defer or skip background work, especially after a
+Regular foreground use, My Reports and opportunistic background refresh read the feed's depth, then only
+the followed receipts' [buckets](https://github.com/MaudeCode/feedback-intake/blob/ce87c2fef8bad214bc9f68e528f6983329af74f1/docs/feedback-feed.md#bucket-prefix),
+revalidating unchanged ones by ETag. The app checks ownership on this device. Feed and relay requests send the
+fixed User-Agent `Xenon` and `Accept-Language: en`, never the build, system version or device languages. iOS can defer or skip background work, especially after a
 force quit or while protected data is locked. Reopen Xenon to catch up. Delivery is best effort.
 
 The App Store profile carries Push Notifications with `aps-environment` `production`. Leave extensions alone.
@@ -578,8 +580,10 @@ settings; leave them empty for unsigned builds and profiles without push.
 - `XenonFeedbackPushEntitlement` — the verified exported entitlement, `development` or `production`.
 - `XenonFeedbackPushEnvironment` — `sandbox` for development, `production` for distribution.
 
-Require an explicit Background Push opt-in. The [relay protocol](https://github.com/MaudeCode/feedback-intake/blob/bf90409e3ea44818ac665fb37fbfd40cd6fc9744/docs/background-updates.md)
-uses only the bundle ID, environment, APNs token and a separate device-only capability. Apple and the
+Require an explicit Background Push opt-in. The [relay protocol](https://github.com/MaudeCode/feedback-intake/blob/ce87c2fef8bad214bc9f68e528f6983329af74f1/docs/background-updates.md)
+uses only the bundle ID, environment, APNs token, the followed buckets and a separate device-only capability.
+Bucket changes from a follow, Forget, receipt expiry or a deeper feed wait one to six hours and go out with the
+next renewal. With nothing followed, the app stops renewing and lets the registration expire. Apple and the
 relay can observe network timing. The wake carries no report information. Renew on activation, retry
 unsubscribe when next active and let the relay expire abandoned registrations after 30 days.
 Validate live delivery separately before rollout.
