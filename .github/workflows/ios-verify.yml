@@ -1,6 +1,7 @@
 name: iOS verification
 
-# The merge queue builds selected PR changes, and CI tests every main commit. Release verification uses the pinned ref.
+# The merge queue builds each PR and runs the tests its changes select, and main runs every test. Release verification
+# uses the pinned ref.
 on:
   workflow_call:
     inputs:
@@ -12,6 +13,10 @@ on:
         description: Run all simulator tests (five GitHub Macs or three GetMac runners)
         type: boolean
         default: false
+      base:
+        description: Without regression, run only the tests that the changes since this commit select
+        type: string
+        default: ""
       ref:
         description: Commit to verify; empty for the commit that triggered the caller
         type: string
@@ -22,13 +27,13 @@ permissions:
 
 jobs:
   verify:
-    name: ${{ inputs.regression && format('simulator {0} of {1}', matrix.shard, strategy.job-total) || 'package tests and simulator build' }}
+    name: ${{ inputs.regression && format('simulator {0} of {1}', matrix.shard, strategy.job-total) || 'build and affected tests' }}
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(!inputs.regression && '[0]' || inputs.background && '[1,2,3,4,5]' || '[1,2,3]') }}
     runs-on: ${{ inputs.background && 'xcode-27' || 'getmac-tahoe-rc' }}
-    timeout-minutes: ${{ inputs.regression && 120 || 20 }}
+    timeout-minutes: ${{ inputs.regression && 120 || 90 }}
     steps:
       # GetMac's npm cache sends Brotli even when pnpm doesn't request it, so pnpm can't decode metadata.
       # Remove this step once the cache honours Accept-Encoding.
@@ -45,12 +50,12 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           # The queue squashes a PR into one commit. Its parent is the tested base.
-          fetch-depth: ${{ github.event_name == 'merge_group' && 2 || 1 }}
+          fetch-depth: ${{ inputs.base != '' && 2 || 1 }}
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - uses: ./.github/actions/setup-ios
       # Shard 1 also runs the app-hosted tests, the last shard the phone selection.
-      # Shard 2 owns the package checks. Shard 0 is the merge queue's compile-only path.
+      # Shard 2 owns the package checks. Shard 0 is the merge queue's build and affected tests.
       - name: Enforce browser responsiveness
         if: matrix.shard == 0 || matrix.shard == 2
         run: node scripts/check-responsiveness.mjs
@@ -62,10 +67,10 @@ jobs:
             scripts/third-party.test.mjs scripts/app-icon-bitmaps.test.mjs
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/third-party.xml"
       - name: Check whether the PR changes Swift package inputs
-        if: matrix.shard == 0 && github.event_name == 'merge_group'
+        if: matrix.shard == 0
         id: package
         env:
-          BASE: ${{ github.event.merge_group.base_sha }}
+          BASE: ${{ inputs.base }}
         run: |
           changed="$(node scripts/xenon-tests.mjs package-changed "$BASE")"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
@@ -77,7 +82,7 @@ jobs:
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP"/xenon-core*.xml
       # The generic simulator destination also builds Intel slices unless ARCHS is explicit.
       # Each Apple silicon runner builds only the binaries it will use.
-      # Background CI also records which app code each UI test runs (XEN-491).
+      # Main and manual runs also record which app code each UI test runs (XEN-491).
       - name: Build the app and its tests for the simulator
         run: >-
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
@@ -86,17 +91,22 @@ jobs:
       - name: Verify bundled third-party files and licences
         run: scripts/third-party.sh --check "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
 
-      - name: Run simulator regression
-        if: inputs.regression
+      - name: Run the simulator tests
         env:
+          BASE: ${{ inputs.base }}
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ strategy.job-total }}
           # xcodebuild passes it to the UI tests as XENON_HOSTED for the page-start ceiling in BrowserUITests.swift.
           TEST_RUNNER_XENON_HOSTED: "1"
           RECORD_COVERAGE: ${{ inputs.background }}
-        run: node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"
+        run: |
+          if [ -n "$BASE" ]; then
+            node scripts/xenon-tests.mjs ci-affected "$BASE" "$RUNNER_TEMP/XenonDerivedData"
+          else
+            node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"
+          fi
       - name: Publish compact test health report
-        if: ${{ !cancelled() && inputs.regression && hashFiles('.build/test-health.json') != '' }}
+        if: ${{ !cancelled() && hashFiles('.build/test-health.json') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: xenon-health-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
@@ -104,7 +114,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish the app code each UI test runs
-        if: ${{ !cancelled() && inputs.regression && hashFiles('.build/ui-coverage.json') != '' }}
+        if: ${{ !cancelled() && hashFiles('.build/ui-coverage.json') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: xenon-coverage-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
@@ -112,7 +122,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Preserve simulator results and focused retries
-        if: ${{ !cancelled() && inputs.regression }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: xenon-regression-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
