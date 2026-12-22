@@ -213,6 +213,13 @@ class BrowserUITests: XCTestCase {
 
     private func launch(_ application: XCUIApplication) {
         application.launchArguments = arguments.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }
+        // Each launch records the app code it ran under this test's name for the coverage map (XEN-491). The app and
+        // XenonCore each keep their own file (%m), or one overwrites the other's counters. Continuous mode (%c) keeps
+        // the counters on disk, because XCTest ends the app before it could write them on exit.
+        if let profiles = ProcessInfo.processInfo.environment["XENON_COVERAGE"] {
+            let test = name.filter { !"-[]".contains($0) }.replacingOccurrences(of: " ", with: ".")
+            application.launchEnvironment["LLVM_PROFILE_FILE"] = "\(profiles)/\(test).%p.%m%c.profraw"
+        }
         // XCTest logs the whole accessibility tree for each query it evaluates in the app, and Xcode mirrors the
         // app's log to a terminal the test run drains. On a loaded runner every query then waited on that terminal
         // with the app's main thread held, long enough to hold back the keyboard a check was waiting for.

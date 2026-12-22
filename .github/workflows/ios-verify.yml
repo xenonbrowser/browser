@@ -76,11 +76,12 @@ jobs:
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP"/xenon-core*.xml
       # The generic simulator destination also builds Intel slices unless ARCHS is explicit.
       # Each Apple silicon runner builds only the binaries it will use.
+      # Background CI also records which app code each UI test runs (XEN-491).
       - name: Build the app and its tests for the simulator
         run: >-
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
           -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
-          -derivedDataPath "$RUNNER_TEMP/XenonDerivedData"
+          -derivedDataPath "$RUNNER_TEMP/XenonDerivedData" ${{ inputs.background && '-enableCodeCoverage YES' || '' }}
       - name: Verify bundled third-party files and licences
         run: scripts/third-party.sh --check "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
 
@@ -91,6 +92,7 @@ jobs:
           TOTAL: ${{ strategy.job-total }}
           # xcodebuild passes it to the UI tests as XENON_HOSTED for the page-start ceiling in BrowserUITests.swift.
           TEST_RUNNER_XENON_HOSTED: "1"
+          RECORD_COVERAGE: ${{ inputs.background }}
         run: node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"
       - name: Publish compact test health report
         if: ${{ !cancelled() && inputs.regression && hashFiles('.build/test-health.json') != '' }}
@@ -100,6 +102,14 @@ jobs:
           path: .build/test-health.json
           if-no-files-found: error
           retention-days: 14
+      - name: Publish the app code each UI test runs
+        if: ${{ !cancelled() && inputs.regression && hashFiles('.build/ui-coverage.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: xenon-coverage-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: .build/ui-coverage.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Preserve simulator results and focused retries
         if: ${{ !cancelled() && inputs.regression }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

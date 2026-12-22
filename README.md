@@ -219,6 +219,14 @@ class layout sends the entire UI target to the second Mac so a new test cannot d
 Each job keeps its own build products. See the `xenon-regression-*` artifacts for the selected tests,
 results and result bundles from each attempt.
 
+The five GitHub Macs also build with coverage and record which app code each UI test runs. Every launch in
+`BrowserUITests.swift` keeps its own LLVM profile, and the shard turns them into a small `xenon-coverage-*`
+artifact, kept for 30 days: `ui-coverage.json` lists the commit, device and, for each UI test, the line ranges of
+`XenonApp/` and `Core/Sources/` it ran across all its launches and retries. App-hosted tests share one process, so
+they are not in it. A profile that cannot be read leaves a warning and never fails the shard. PR CI, releases and
+local runs build without coverage, and `pnpm test` does not read the map yet. Download the latest complete one with
+`gh run download <run> --repo xenonbrowser/browser --pattern 'xenon-coverage-*'`.
+
 A stock iOS simulator's first boot starts about 280 processes, enough to keep a 3-core hosted Mac fully
 busy for a whole shard (XEN-320). Before booting, each shard turns off the services the tests don't use
 with the pinned [simslim](https://github.com/mobai-app/simslim) and `scripts/simslim.json`, then loads
