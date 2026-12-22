@@ -59,6 +59,22 @@ final class PageToolsUITests: BrowserUITests {
         add(share)
     }
 
+    func testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing() throws {
+        try launchOntoPanelPage()
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Full Page Screenshot")
+        let notice = app.alerts["Only the visible area was captured"]
+        guard notice.appears() else { return XCTFail("The page scrolls in a panel, but nothing said the image stops there") }
+        notice.waitForRest()
+        let explained = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        explained.name = "Visible area only"
+        explained.lifetime = .keepAlways
+        add(explained)
+        notice.buttons["Share"].tap()
+        XCTAssertTrue(app.otherElements["ShareSheet.RemoteContainerView"].firstMatch.appears(),
+                      "Share must still offer the visible area")
+    }
+
     func testReaderAndListeningShareTheSideToolbar() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share",

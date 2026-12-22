@@ -80,18 +80,28 @@ extension BrowserTab {
         }
 
         do {
-            let png = try await wholePagePNG(in: view, current: current)
-            let document = try await Task.detached { try PageDocument(data: png, type: .png) }.value
+            let capture = try await captureWholePage(in: view, current: current)
+            let document = try await Task.detached { try PageDocument(data: capture.png, type: .png) }.value
             guard current() else { return }
-            let sheet = shareSheet(for: [document.file], in: view)
             presentedDocument = document
-            sheet.completionWithItemsHandler = { [weak self, weak document] _, _, _, _ in
-                guard let document, self?.presentedDocument === document else { return }
-                self?.presentedDocument = nil
-                document.finishSharing()
+            guard capture.visibleAreaOnly else { return share(document, in: view, from: root, haptics: haptics) }
+            // The document owns the notice too, so a private lock or navigation dismisses both.
+            let notice = UIAlertController(title: "Only the visible area was captured",
+                                           message: "This page scrolls inside a panel, so a full page screenshot can’t include the rest.",
+                                           preferredStyle: .alert)
+            notice.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
+                self?.finishSharing(document)
+            })
+            let share = UIAlertAction(title: "Share", style: .default) { [weak self, weak view, weak root] _ in
+                guard let self, presentedDocument === document else { return }
+                guard let view, let root, outputView === view, root.presentedViewController == nil else {
+                    return finishSharing(document)
+                }
+                self.share(document, in: view, from: root, haptics: haptics)
             }
-            document.show(sheet, from: root)
-            haptics.play(.tap)
+            notice.addAction(share)
+            notice.preferredAction = share
+            document.show(notice, from: root)
         } catch CocoaError.fileReadTooLarge {
             fail("This page is too large for a full page screenshot.")
         } catch {
@@ -99,21 +109,40 @@ extension BrowserTab {
         }
     }
 
+    private func share(_ document: PageDocument, in view: WKWebView, from root: UIViewController, haptics: BrowserHaptics) {
+        let sheet = shareSheet(for: [document.file], in: view)
+        sheet.completionWithItemsHandler = { [weak self, weak document] _, _, _, _ in
+            guard let document else { return }
+            self?.finishSharing(document)
+        }
+        document.show(sheet, from: root)
+        haptics.play(.tap)
+    }
+
+    private func finishSharing(_ document: PageDocument) {
+        guard presentedDocument === document else { return }
+        presentedDocument = nil
+        document.finishSharing()
+    }
+
+    /// `visibleAreaOnly` marks a page that scrolls inside a panel, where the document ends at the visible area.
+    typealias WholePageCapture = (png: Data, visibleAreaOnly: Bool)
+
     /// Feedback already owns the presented sheet. Deliver the same pixels without
     /// presenting an activity controller or writing an extra file.
-    func captureWholePageForFeedback() async -> Data? {
+    func captureWholePageForFeedback() async -> WholePageCapture? {
         guard !isPrivate, canCaptureScreenshot, screenshotID == nil, presentedDocument == nil,
               let view = outputView else { return nil }
         let request = UUID()
         screenshotID = request
         defer { if screenshotID == request { screenshotID = nil } }
-        return try? await wholePagePNG(in: view) {
+        return try? await captureWholePage(in: view) {
             screenshotID == request && !Task.isCancelled && !isSceneBackgrounded() &&
                 outputView === view && canCaptureScreenshot
         }
     }
 
-    private func wholePagePNG(in view: WKWebView, current: () -> Bool) async throws -> Data {
+    private func captureWholePage(in view: WKWebView, current: () -> Bool) async throws -> WholePageCapture {
         // WebKit draws in document coordinates. Freeze the loaded extent without scrolling or resizing the page.
         let scroll = view.scrollView
         let size = CGSize(width: ceil(scroll.contentSize.width / scroll.zoomScale),
@@ -123,13 +152,14 @@ extension BrowserTab {
               size.width * size.height <= 16 * 1024 * 1024 else {
             throw CocoaError(.fileReadTooLarge)
         }
+        let visibleAreaOnly = view.scrollsInsidePanel
         let config = WKPDFConfiguration()
         config.rect = CGRect(origin: .zero, size: size)
         let pdf = try await view.pdf(configuration: config)
         guard current() else { throw CancellationError() }
         let png = try await PageDocument.screenshot(pdf: pdf, size: size)
         guard current() else { throw CancellationError() }
-        return png
+        return (png, visibleAreaOnly)
     }
 
     func present(_ document: PageDocument, markup: Bool) {
@@ -164,6 +194,26 @@ extension BrowserTab {
             alert.addAction(UIAlertAction(title: "OK", style: .default))
             root.present(alert, animated: true)
         }
+    }
+}
+
+private extension WKWebView {
+    /// The document fits one screen, and scrolling containers or frames with more content cover at least half of it.
+    /// WebKit gives each of those its own scroll view, so frames from other sites count and the page runs no script.
+    var scrollsInsidePanel: Bool {
+        let document = CGRect(origin: .zero, size: scrollView.contentSize)
+        guard document.height * scrollView.minimumZoomScale / scrollView.zoomScale <= bounds.height + 1 else { return false }
+        func covered(in view: UIView) -> CGFloat {
+            view.subviews.filter { !$0.isHidden }.reduce(0) { area, child in
+                // Rounding or a clipped line leaves a few points to scroll in panels that look complete.
+                guard let panel = child as? UIScrollView, panel.contentSize.height > panel.bounds.height + 44 else {
+                    return area + covered(in: child)
+                }
+                let visible = panel.convert(panel.bounds, to: scrollView).intersection(document)
+                return area + visible.width * visible.height
+            }
+        }
+        return covered(in: scrollView) >= document.width * document.height / 2
     }
 }
 

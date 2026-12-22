@@ -146,6 +146,8 @@ struct FeedbackComposerView: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
     @State private var choosingCapture = false
+    /// Whole Page screenshots of a page that scrolls inside a panel.
+    @State private var visibleAreaImages: Set<UUID> = []
     @Binding var transfer: Task<Void, Never>?
     @State private var showsDiagnostics = false
     @State private var email: XenonFeedbackStore.SupportEmail?
@@ -453,6 +455,12 @@ struct FeedbackComposerView: View {
                         }
                     }
                 }
+                if draft.images.contains(where: { visibleAreaImages.contains($0.id) }) {
+                    Text("This page scrolls inside a panel, so only the visible area was captured.")
+                        .font(.footnote)
+                        .foregroundStyle(theme.ink.opacity(0.7))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let imageError = store.imageError {
                     Text(imageError).font(.footnote).foregroundStyle(.red)
                 }
@@ -527,14 +535,22 @@ struct FeedbackComposerView: View {
     private func attachCurrentPage(wholePage: Bool) {
         // A tab card may predate the page's first paint. Capture only on request,
         // and only if the tab still shows the page this draft was opened for.
+        let attached = Set(draft.images.map(\.id))
+        var visibleAreaOnly = false
         importImages(.png, sources: [{
             guard let tab, tab.url == draft.pageContext?.url else { return nil }
-            if wholePage { return await tab.captureWholePageForFeedback() }
-            return await tab.captureFeedbackSnapshot()
-        }])
+            guard wholePage else { return await tab.captureFeedbackSnapshot() }
+            let capture = await tab.captureWholePageForFeedback()
+            visibleAreaOnly = capture?.visibleAreaOnly == true
+            return capture?.png
+        }]) {
+            guard visibleAreaOnly else { return }
+            withAnimation(motion) { visibleAreaImages.formUnion(Set(draft.images.map(\.id)).subtracting(attached)) }
+        }
     }
 
-    private func importImages(_ format: FeedbackImageFormat, sources: [@MainActor () async throws -> Data?]) {
+    private func importImages(_ format: FeedbackImageFormat, sources: [@MainActor () async throws -> Data?],
+                              attached: @escaping @MainActor () -> Void = {}) {
         guard transfer == nil else { return }
         let attach = store.imageImporter(format: format)
         transfer = Task {
@@ -548,6 +564,7 @@ struct FeedbackComposerView: View {
                 guard !Task.isCancelled else { return }
                 await attach(try? await source())
             }
+            attached()
         }
     }
 

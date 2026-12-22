@@ -1,5 +1,4 @@
 #if !SWIFT_PACKAGE && os(iOS)
-import Combine
 import Foundation
 import SwiftUI
 import UIKit
@@ -190,7 +189,78 @@ extension BrowserSessionTests {
         }
     }
 
+    func testScreenshotOfAPageScrollingInAPanelSaysOnlyTheVisibleAreaWasCaptured() async throws {
+        try await checkPanelScreenshot("<main style='flex:1;overflow-y:auto'>\(panelRows)</main>")
+    }
+
+    func testScreenshotOfAPageScrollingInAFrameSaysOnlyTheVisibleAreaWasCaptured() async throws {
+        try await checkPanelScreenshot("<iframe style='flex:1;border:0' srcdoc=\"<body style='margin:0'>\(panelRows)\"></iframe>")
+    }
+
+    private var panelRows: String { "<div style='height:5000px;background:linear-gradient(red,blue)'></div>" }
+
+    private func checkPanelScreenshot(_ panel: String) async throws {
+        try await withPanelPage("<header style='height:60px;background:lime'></header>\(panel)") { browser, tab, view, root in
+            let scroller = try XCTUnwrap(panelScroller(in: view.scrollView))
+            scroller.setContentOffset(CGPoint(x: 0, y: 900), animated: false)
+            let offset = view.scrollView.contentOffset
+            await tab.shareScreenshot(haptics: browser.haptics)
+            await waitForPageOutput(in: root)
+            let notice = try XCTUnwrap(root.presentedViewController as? UIAlertController,
+                                       "The share sheet offered one screen as the whole page")
+            XCTAssertEqual(notice.title, "Only the visible area was captured")
+            XCTAssertEqual(notice.actions.map(\.title), ["Cancel", "Share"])
+            XCTAssertEqual(scroller.contentOffset.y, 900)
+            XCTAssertEqual(view.scrollView.contentOffset, offset)
+            let file = try XCTUnwrap(tab.presentedDocument?.file)
+            let image = try XCTUnwrap(UIImage(contentsOfFile: file.path)?.cgImage)
+            XCTAssertEqual(image.height, Int(view.scrollView.contentSize.height.rounded(.up)))
+        }
+    }
+
+    func testASmallScrollingBoxDoesNotInterruptAScreenshot() async throws {
+        try await withPanelPage("""
+            <div style="height:120px;overflow-y:auto"><div style="height:2000px;background:lime"></div></div>
+            """) { browser, tab, view, root in
+            XCTAssertNotNil(panelScroller(in: view.scrollView))
+            await tab.shareScreenshot(haptics: browser.haptics)
+            await waitForPageOutput(in: root)
+            XCTAssertTrue(root.presentedViewController is UIActivityViewController)
+        }
+    }
+
+    private func panelScroller(in view: UIView) -> UIScrollView? {
+        for child in view.subviews {
+            if let scroll = child as? UIScrollView, scroll.contentSize.height > scroll.bounds.height { return scroll }
+            if let scroll = panelScroller(in: child) { return scroll }
+        }
+        return nil
+    }
+
+    /// A document exactly one screen tall, handed over once its inner scroller is on screen.
+    private func withPanelPage(_ body: String,
+                               check: (BrowserStore, BrowserTab, WKWebView, UIViewController) async throws -> Void) async throws {
+        try await withScreenshotPage(html: """
+            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <body style="margin:0;height:100vh;display:flex;flex-direction:column">\(body)
+            """, ready: { [self] in panelScroller(in: $0.scrollView) != nil }, check: check)
+    }
+
     private func withScreenshotPage(height: Int = 15_000,
+                                    check: (BrowserStore, BrowserTab, WKWebView, UIViewController) async throws -> Void) async throws {
+        try await withScreenshotPage(html: """
+            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>body{margin:0;height:\(height)px;background:blue}
+            header{position:sticky;top:0;height:50px;background:black}
+            main{height:4950px;background:red}section{height:5000px;background:lime}</style>
+            <header></header><main></main><section></section>
+            """, ready: { $0.scrollView.contentSize.height == CGFloat(height) }) { browser, tab, view, root in
+            view.scrollView.setContentOffset(CGPoint(x: 0, y: 6000), animated: false)
+            try await check(browser, tab, view, root)
+        }
+    }
+
+    private func withScreenshotPage(html: String, ready: @escaping @MainActor (WKWebView) -> Bool,
                                     check: (BrowserStore, BrowserTab, WKWebView, UIViewController) async throws -> Void) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -199,13 +269,7 @@ extension BrowserSessionTests {
         await browser.setPrivateLock(true)
         let tab = browser.newTab(isPrivate: true, select: false)
         browser.openInSplitView(tab)
-        let local = try LocalPageFixture { _ in ("text/html", Data("""
-            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-            <style>body{margin:0;height:\(height)px;background:blue}
-            header{position:sticky;top:0;height:50px;background:black}
-            main{height:4950px;background:red}section{height:5000px;background:lime}</style>
-            <header></header><main></main><section></section>
-            """.utf8)) }
+        let local = try LocalPageFixture { _ in ("text/html", Data(html.utf8)) }
         let page = try local.url()
         let view = tab.displayWebView()
         let window = try showing(view)
@@ -221,14 +285,12 @@ extension BrowserSessionTests {
         view.frame = CGRect(x: 0, y: 0, width: min(500, window.bounds.width), height: window.bounds.height)
         view.autoresizingMask = []
         root.view.addSubview(view)
-        let laidOut = expectation(description: "WebKit reported the complete document extent")
-        let size = view.scrollView.publisher(for: \.contentSize)
-            .first { $0.height == CGFloat(height) }
-            .sink { _ in laidOut.fulfill() }
-        defer { size.cancel() }
         await completedNavigation(of: tab) { tab.load(page) }
+        let laidOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { ready(view) }
+        }, object: nil)
+        laidOut.expectationDescription = "WebKit reported the complete page layout"
         await fulfillment(of: [laidOut], timeout: 15)
-        view.scrollView.setContentOffset(CGPoint(x: 0, y: 6000), animated: false)
         try await check(browser, tab, view, root)
     }
 
