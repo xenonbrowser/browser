@@ -1993,6 +1993,7 @@ struct NotificationRow: View {
 
 /// iOS grants one permission to Xenon. Each use still needs its own choice.
 struct SystemAlertToggle: View {
+    @Environment(\.browserTheme) private var theme
     let reports: Bool
     @AppStorage(ReportNotice.issue.key, store: .standard) private var issue = ReportNotice.issue.defaultEnabled
     @AppStorage(ReportNotice.started.key, store: .standard) private var started = ReportNotice.started.defaultEnabled
@@ -2000,7 +2001,7 @@ struct SystemAlertToggle: View {
     @AppStorage(ReportNotice.available.key, store: .standard) private var available = ReportNotice.available.defaultEnabled
     @AppStorage(ReportNotice.pushKey, store: .standard) private var push = false
     @State private var restricted = false
-    // An install that granted alerts before sounds were requested keeps that choice. iOS never asks again.
+    // Banners or sounds switched off for Xenon in iOS Settings.
     @State private var quiet = false
     var showChoices = false
     @AppStorage(NoticeKind.systemDownload.key) private var downloads: Bool?
@@ -2050,7 +2051,8 @@ struct SystemAlertToggle: View {
         }, reports
             ? "See when an issue is created, work starts, a fix is in an update or a report is closed. Your message and website stay private. Choose updates in Settings → Feedback."
             : "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
-        .disabled(status == nil || requesting)
+        // iOS owns the choice once it's off there. The row below opens it.
+        .disabled(status == nil || requesting || (reports && (status == .denied || restricted)))
         .task(id: scene) {
             guard scene == .active else { return }
             if reports, reportAlerts == nil, let legacyChoice { reportAlerts = legacyChoice }
@@ -2058,12 +2060,20 @@ struct SystemAlertToggle: View {
             await readPermission()
         }
         if reports && (status == .denied || restricted || (quiet && enabled)) {
-            Label(restricted ? "Notifications are restricted on this device."
-                  : status == .denied ? "Notifications are off in iOS." : "Banners or sounds are off for Xenon in iOS.",
-                  systemImage: "bell.slash")
-            BrowserControl(title: "Open Notification Settings", symbol: "gear") {
+            Button {
                 if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+            } label: {
+                HStack {
+                    Label(restricted ? "Notifications are restricted on this device."
+                          : status == .denied ? "Notifications are off in iOS." : "Banners or sounds are off for Xenon in iOS.",
+                          systemImage: "bell.slash")
+                        .font(.subheadline)
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrow.up.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                }
             }
+            .foregroundStyle(theme.ink)
+            .accessibilityHint("Opens Notification Settings")
         }
         if reports && showChoices {
             Toggle(ReportNotice.issue.title, isOn: $issue)
@@ -2082,18 +2092,13 @@ struct SystemAlertToggle: View {
     }
 
     private func readPermission() async {
-        let center = UNUserNotificationCenter.current()
-        var settings = await center.notificationSettings()
-        // Installs granted before report alerts asked for sound have no Sounds
-        // switch. Asking again never prompts once authorized; it adds the switch.
-        if reports, enabled, settings.authorizationStatus == .authorized, settings.soundSetting == .notSupported {
-            _ = try? await center.requestAuthorization(options: [.alert, .sound])
-            settings = await center.notificationSettings()
-        }
+        let settings = reports ? await FeedbackConfiguration.notificationSettings()
+            : await UNUserNotificationCenter.current().notificationSettings()
         status = settings.authorizationStatus
         restricted = reports && status == .authorized && !FeedbackConfiguration.allowsAlerts(settings)
+        // Only switches iOS shows. An install that never asked for sound has none to turn on.
         quiet = reports && (status == .provisional ||
-            (status == .authorized && (settings.alertSetting != .enabled || settings.soundSetting != .enabled)))
+            (status == .authorized && (settings.alertSetting == .disabled || settings.soundSetting == .disabled)))
     }
 }
 

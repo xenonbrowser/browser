@@ -160,7 +160,22 @@ struct FeedbackConfiguration {
     }
 
     static func permission() async -> Bool {
-        allowsAlerts(await UNUserNotificationCenter.current().notificationSettings())
+        allowsAlerts(await notificationSettings())
+    }
+
+    static let askedForSoundKey = "xenon.notifications.askedForSound"
+
+    /// Xenon 1.7 and 1.8 asked for banners alone, so those installs have no Sounds switch.
+    /// Asking again once permission exists never prompts; iOS adds the switch quietly. Done once per install.
+    static func notificationSettings() async -> UNNotificationSettings {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: askedForSoundKey), settings.authorizationStatus == .authorized,
+              settings.soundSetting != .enabled else { return settings }
+        defaults.set(true, forKey: askedForSoundKey)
+        _ = try? await center.requestAuthorization(options: [.alert, .sound])
+        return await center.notificationSettings()
     }
 
     static func allowsAlerts(_ settings: UNNotificationSettings) -> Bool {
