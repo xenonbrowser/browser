@@ -1111,6 +1111,7 @@ struct MyReportsView: View {
             if reportID != nil && id == nil { dismiss() }
         }
         .task { if reportID == nil { await reports.refresh() } }
+        .task(id: current?.hasUpdate) { if let current { await reports.markViewed(current) } }
         .refreshable { await reports.refresh() }
         .toolbar {
             if let current {
@@ -1171,6 +1172,8 @@ struct MyReportsView: View {
                         }
                         .padding(.vertical, 4)
                     }
+                    .listRowBackground(updatedBackground(item))
+                    .accessibilityValue(item.hasUpdate ? "Updated" : "")
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button("Forget Report", systemImage: "trash") { forgetting = item }
                             .tint(.red)
@@ -1184,6 +1187,20 @@ struct MyReportsView: View {
                 }
             } footer: {
                 Text("Only this device can check these reports. If you lose it, you lose access to updates.")
+            }
+        }
+    }
+
+    /// A report with news since it was last opened: an accent edge over a faint wash.
+    private func updatedBackground(_ item: FollowedReport) -> some View {
+        theme.panel.overlay(alignment: .leading) {
+            if item.hasUpdate {
+                LinearGradient(colors: [theme.tint.opacity(0.1), .clear], startPoint: .leading, endPoint: .trailing)
+                    .overlay(alignment: .leading) {
+                        // Inset clear of the section's rounded corners.
+                        Capsule().fill(theme.tint).frame(width: 4).padding(.vertical, 12).padding(.leading, 6)
+                    }
+                    .transition(.opacity)
             }
         }
     }
@@ -1205,7 +1222,12 @@ struct MyReportsView: View {
 
     private func badge(_ item: FollowedReport) -> some View {
         let status = item.history.last
-        return Text(status?.stage == .closedWithoutFix ? "Closed" : status?.descriptionForReport ?? "Received")
+        let short: String? = switch status?.stage {
+        case .closedWithoutFix: "Closed"
+        case .fixReady: "Fixed"
+        default: status?.descriptionForReport
+        }
+        return Text(short ?? "Received")
             .statusBadge(tint: status?.stage == .available ? .green : theme.tint)
     }
 
@@ -1367,7 +1389,7 @@ private extension FeedbackMilestone.Stage {
         case .ticketCreated: "Issue created"
         case .confirmedExisting: "Matched an existing issue"
         case .inProgress: "In progress"
-        case .fixReady: "Fix ready"
+        case .fixReady: "Fixed, coming in a future update"
         case .available: "Fix available"
         case .closedWithoutFix: "Closed without a fix"
         }

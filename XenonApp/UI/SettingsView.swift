@@ -1993,13 +1993,16 @@ struct NotificationRow: View {
 
 /// iOS grants one permission to Xenon. Each use still needs its own choice.
 struct SystemAlertToggle: View {
+    @Environment(\.browserTheme) private var theme
     let reports: Bool
     @AppStorage(ReportNotice.issue.key, store: .standard) private var issue = ReportNotice.issue.defaultEnabled
     @AppStorage(ReportNotice.started.key, store: .standard) private var started = ReportNotice.started.defaultEnabled
-    @AppStorage(ReportNotice.ready.key, store: .standard) private var ready = ReportNotice.ready.defaultEnabled
+    @AppStorage(ReportNotice.closed.key, store: .standard) private var closed = ReportNotice.closed.defaultEnabled
     @AppStorage(ReportNotice.available.key, store: .standard) private var available = ReportNotice.available.defaultEnabled
     @AppStorage(ReportNotice.pushKey, store: .standard) private var push = false
     @State private var restricted = false
+    // Banners or sounds switched off for Xenon in iOS Settings.
+    @State private var quiet = false
     var showChoices = false
     @AppStorage(NoticeKind.systemDownload.key) private var downloads: Bool?
     // Report subscriptions belong to the device. The rest of the scene uses
@@ -2046,27 +2049,37 @@ struct SystemAlertToggle: View {
                 openURL(url)
             }
         }, reports
-            ? "See when an issue is created, work starts or a fix is available. Your message and website stay private. Choose updates in Settings → Feedback."
+            ? "See when an issue is created, work starts, a fix is in an update or a report is closed. Your message and website stay private. Choose updates in Settings → Feedback."
             : "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
-        .disabled(status == nil || requesting)
+        // iOS owns the choice once it's off there. The row below opens it.
+        .disabled(status == nil || requesting || (reports && (status == .denied || restricted)))
         .task(id: scene) {
             guard scene == .active else { return }
             if reports, reportAlerts == nil, let legacyChoice { reportAlerts = legacyChoice }
             if legacyFirst && !reportsFirst { reportsFirst = true }
             await readPermission()
         }
-        if reports && (status == .denied || restricted) {
-            Label(restricted ? "Notifications are restricted on this device." : "Notifications are off in iOS.",
-                  systemImage: "bell.slash")
-            BrowserControl(title: "Open Notification Settings", symbol: "gear") {
+        if reports && (status == .denied || restricted || (quiet && enabled)) {
+            Button {
                 if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+            } label: {
+                HStack {
+                    Label(restricted ? "Notifications are restricted on this device."
+                          : status == .denied ? "Notifications are off in iOS." : "Banners or sounds are off for Xenon in iOS.",
+                          systemImage: "bell.slash")
+                        .font(.subheadline)
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrow.up.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                }
             }
+            .foregroundStyle(theme.ink)
+            .accessibilityHint("Opens Notification Settings")
         }
         if reports && showChoices {
             Toggle(ReportNotice.issue.title, isOn: $issue)
             Toggle(ReportNotice.started.title, isOn: $started)
-            Toggle(ReportNotice.ready.title, isOn: $ready)
             Toggle(ReportNotice.available.title, isOn: $available)
+            Toggle(ReportNotice.closed.title, isOn: $closed)
             Toggle("Background Push", isOn: $push)
                 .disabled(FeedbackConfiguration.shared.relay == nil || !enabled || restricted || status != .authorized)
                 .settingHelp("Background Push", "A separate service stores this device’s Apple push token to prompt checks, without report details. Turning this off requests removal. Registrations expire after 30 days without renewal. iOS may skip checks. My Reports works without push.")
@@ -2079,9 +2092,13 @@ struct SystemAlertToggle: View {
     }
 
     private func readPermission() async {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        let settings = reports ? await FeedbackConfiguration.notificationSettings()
+            : await UNUserNotificationCenter.current().notificationSettings()
         status = settings.authorizationStatus
         restricted = reports && status == .authorized && !FeedbackConfiguration.allowsAlerts(settings)
+        // Only switches iOS shows. An install that never asked for sound has none to turn on.
+        quiet = reports && (status == .provisional ||
+            (status == .authorized && (settings.alertSetting == .disabled || settings.soundSetting == .disabled)))
     }
 }
 

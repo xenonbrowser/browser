@@ -5,7 +5,7 @@ import Security
 
 /// Subscriptions are device choices. They never become fields on a request.
 public enum ReportNotice: String, CaseIterable, Sendable {
-    case issue, matched, started, ready, available
+    case issue, matched, started, closed, available
 
     // A new issue and a match share one subscription and one delivery slot.
     fileprivate var choice: Self { self == .matched ? .issue : self }
@@ -16,7 +16,7 @@ public enum ReportNotice: String, CaseIterable, Sendable {
         switch self {
         case .issue, .matched: "Issue Created or Matched"
         case .started: "Work Started"
-        case .ready: "Fix Ready"
+        case .closed: "Closed Without a Fix"
         case .available: "Fix Available"
         }
     }
@@ -25,33 +25,44 @@ public enum ReportNotice: String, CaseIterable, Sendable {
         defaults.bool(forKey: NoticeKind.reportAlertsKey) && defaults.bool(forKey: pushKey)
     }
 
-    public var defaultEnabled: Bool { choice == .issue || self == .available }
+    public var defaultEnabled: Bool { self != .started }
 
     public func enabled(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: key) as? Bool ?? defaultEnabled
     }
 
-    /// Only fixed milestone wording can reach the Lock Screen.
-    public var body: String {
+    /// Only fixed milestone wording and a validated version can reach the Lock Screen.
+    public func body(for event: FeedbackMilestone, channel: FeedbackMilestone.Release.Channel) -> String {
         switch self {
         case .issue: return "A new issue was created from your report."
         case .matched: return "Your report matches an existing issue."
         case .started: return "Work started on an issue you reported."
-        case .ready: return "A fix is ready for an issue you reported."
-        case .available: return "A fix for an issue you reported is now available."
+        case .closed:
+            switch event.reason {
+            case .cannotReproduce: return "We couldn’t reproduce an issue you reported."
+            case .outOfScope: return "An issue you reported is outside what Xenon will change."
+            case .noAction, nil: return "An issue you reported was closed without a change."
+            }
+        case .available:
+            let version = event.channels.first { $0.channel == channel }?.version ?? ""
+            return "A fix for an issue you reported is in Xenon \(version). Update to get it."
         }
     }
+
+    /// One alert for several reports with news in the same refresh. It never names any of them.
+    public static func bundleBody(count: Int) -> String { "\(count) reports you follow have updates." }
 }
 
 private extension FeedbackMilestone {
+    // A merged fix is a My Reports status. Only an installable build alerts.
     var notice: ReportNotice? {
         switch stage {
         case .ticketCreated: .issue
         case .confirmedExisting: .matched
         case .inProgress: .started
-        case .fixReady: .ready
+        case .closedWithoutFix: .closed
         case .available: .available
-        case .accepted, .closedWithoutFix: nil
+        case .accepted, .fixReady: nil
         }
     }
 
@@ -120,11 +131,28 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     // Existing histories predate the per-report choice.
     fileprivate var muted: Bool?
     public var isMuted: Bool { muted == true }
+    // Set when the newest milestone changes, cleared when the person opens the report.
+    fileprivate var unviewed: Bool?
+    public var hasUpdate: Bool { unviewed == true }
     public var alertIdentifier: String { "feedback." + id.uuidString }
 
     /// Each presentation has its own identifier, so an attempt can remove itself
     /// without touching a newer alert for the same report.
     fileprivate func alertAttempt() -> String { alertIdentifier + "." + UUID().uuidString }
+
+    /// A bundled alert covers several reports and opens My Reports. Its identifier lists them,
+    /// so muting or forgetting any one of them clears it.
+    public static let bundleAlertPrefix = "feedback.updates."
+    fileprivate static func bundleAttempt(_ reports: [FollowedReport]) -> String {
+        ([bundleAlertPrefix + UUID().uuidString] + reports.map(\.id.uuidString)).joined(separator: ".")
+    }
+
+    /// Whether a report's own or bundled alert identifier covers this report.
+    fileprivate func covers(alert identifier: String) -> Bool {
+        if Self.id(forAlert: identifier) == id { return true }
+        guard identifier.hasPrefix(Self.bundleAlertPrefix) else { return false }
+        return identifier.split(separator: ".").contains { UUID(uuidString: String($0)) == id }
+    }
 
     /// The report behind a legacy or per-attempt alert identifier.
     public static func id(forAlert identifier: String) -> UUID? {
@@ -143,13 +171,19 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         return latest.channels.first { $0.channel == channel }
     }
 
-    public func notice(in defaults: UserDefaults, channel: FeedbackMilestone.Release.Channel) -> ReportNotice? {
+    /// The alert the system may show now: its choice and fixed wording.
+    public func alert(in defaults: UserDefaults,
+                      channel: FeedbackMilestone.Release.Channel) -> (notice: ReportNotice, body: String)? {
         guard defaults.bool(forKey: NoticeKind.reportAlertsKey), !isMuted, let pendingNotices else { return nil }
         for event in history.reversed() {
             guard let notice = event.notice, notice.enabled(in: defaults) else { continue }
             if notice == .available, available(on: channel) == nil { continue }
+            // A later milestone reopened the report. Its status no longer says closed.
+            if notice == .closed, history.last?.stage != .closedWithoutFix { continue }
             let key = notice == .available ? notice.rawValue + "." + channel.rawValue : notice.choice.rawValue
-            if pendingNotices.contains(key), event.noticeKeys.contains(key) { return notice }
+            if pendingNotices.contains(key), event.noticeKeys.contains(key) {
+                return (notice, notice.body(for: event, channel: channel))
+            }
         }
         return nil
     }
@@ -176,6 +210,7 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         let fresh = current.subtracting(seen).union(current.intersection(pendingNotices ?? []))
         pendingNotices = fresh.isEmpty || isMuted ? nil : fresh
         seenNotices = seen.union(current)
+        if let latest = events.last, latest != history.last, latest.stage != .accepted { unviewed = true }
         history = events
         observedDates = next
     }
@@ -390,6 +425,13 @@ private actor ReportArchive {
         return try save(state)
     }
 
+    func markViewed(_ id: UUID) throws -> State {
+        var state = try load()
+        guard let index = state.items.firstIndex(where: { $0.id == id }), state.items[index].hasUpdate else { return state }
+        state.items[index].unviewed = nil
+        return try save(state)
+    }
+
     func forget(_ id: UUID) throws -> State {
         var state = try load()
         guard state.items.contains(where: { $0.id == id }) else { return state }
@@ -504,6 +546,8 @@ private actor ReportArchive {
                     state.items[index].observedDates = update.observedDates
                     state.items[index].revision = update.revision
                     state.items[index].seenNotices = update.seenNotices
+                    // Only news in this pass marks the row. A report opened meanwhile stays cleared.
+                    if update.hasUpdate, update.history.last != current.history.last { state.items[index].unviewed = true }
                     state.items[index].pendingNotices = current.isMuted ? nil : update.pendingNotices
                 }
             }
@@ -563,8 +607,8 @@ public final class FeedbackReports {
         }
     }
 
-    /// The notice the system may show for a report now, or nil.
-    public typealias Presentable = @MainActor (FollowedReport) async -> ReportNotice?
+    /// The alert wording the system may show for a report now, or nil.
+    public typealias Presentable = @MainActor (FollowedReport) async -> String?
     private let presentable: Presentable
     private let alerts: (any ReportAlertCenter)?
     private let timeout: @Sendable () async throws -> Void
@@ -717,20 +761,36 @@ public final class FeedbackReports {
         // Another report's unreadable receipt keeps the warning without hiding this pass's matches.
         feedUnavailable = result.partial
         pass.changed = before != items.map(\.history)
+        var consumed: [FollowedReport] = []
         for item in items where item.pendingNotices != nil {
             do {
-                guard let consumed = try await archive.consumeNotice(item) else { continue }
-                apply(consumed)
+                guard let snapshot = try await archive.consumeNotice(item) else { continue }
+                apply(snapshot)
             } catch is CancellationError {
                 break
             } catch {
                 feedUnavailable = true
                 continue
             }
-            // The handoff is committed. Finish it even if this pass has ended.
-            await present(item)
+            consumed.append(item)
         }
+        // The handoffs are committed. Finish them even if this pass has ended.
+        await present(consumed)
         return pass.changed
+    }
+
+    /// One report with news keeps its own sentence. Several share one alert and one sound.
+    private func present(_ consumed: [FollowedReport]) async {
+        guard let alerts else { return }
+        var news: [FollowedReport] = []
+        for item in consumed {
+            if await presentable(item) != nil { news.append(item) }
+        }
+        // A report muted or forgotten while this pass ran never counts.
+        news.removeAll { item in !items.contains { $0.id == item.id && !$0.isMuted } }
+        if news.count == 1 { return await present(news[0]) }
+        guard news.count > 1, canEnroll else { return }
+        _ = await alerts.add(FollowedReport.bundleAttempt(news), body: ReportNotice.bundleBody(count: news.count))
     }
 
     private func present(_ item: FollowedReport) async {
@@ -738,14 +798,14 @@ public final class FeedbackReports {
         func owned() -> Bool {
             canEnroll && items.contains { $0.id == item.id && !$0.isMuted && $0.revision == item.revision }
         }
-        guard let notice = await presentable(item), owned() else { return }
+        guard let body = await presentable(item), owned() else { return }
         // Each attempt has its own identifier and removes only itself once it loses
         // ownership. It replaces earlier alerts after the system accepts it, and only
         // while it still owns the report, so a late attempt cannot remove a newer one.
         let attempt = item.alertAttempt()
-        guard await alerts.add(attempt, body: notice.body) else { return }
+        guard await alerts.add(attempt, body: body) else { return }
         let current = await presentable(item)
-        guard owned(), current == notice else { return alerts.remove([attempt]) }
+        guard owned(), current == body else { return alerts.remove([attempt]) }
         let earlier = await alerts.identifiers().filter { $0 != attempt && FollowedReport.id(forAlert: $0) == item.id }
         guard owned() else { return alerts.remove([attempt]) }
         if !earlier.isEmpty { alerts.remove(earlier) }
@@ -753,7 +813,7 @@ public final class FeedbackReports {
 
     private func clearAlerts(for item: FollowedReport) async {
         guard let alerts else { return }
-        let attempts = await alerts.identifiers().filter { FollowedReport.id(forAlert: $0) == item.id }
+        let attempts = await alerts.identifiers().filter(item.covers(alert:))
         if !attempts.isEmpty { alerts.remove(attempts) }
     }
 
@@ -767,6 +827,12 @@ public final class FeedbackReports {
             archiveUnavailable = true
             return false
         }
+    }
+
+    /// Opening a report's details clears its Updated mark.
+    public func markViewed(_ item: FollowedReport) async {
+        guard item.hasUpdate else { return }
+        do { apply(try await archive.markViewed(item.id)) } catch { archiveUnavailable = true }
     }
 
     public func forget(_ item: FollowedReport) async -> Bool {

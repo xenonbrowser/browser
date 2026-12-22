@@ -160,7 +160,22 @@ struct FeedbackConfiguration {
     }
 
     static func permission() async -> Bool {
-        allowsAlerts(await UNUserNotificationCenter.current().notificationSettings())
+        allowsAlerts(await notificationSettings())
+    }
+
+    static let askedForSoundKey = "xenon.notifications.askedForSound"
+
+    /// Xenon 1.7 and 1.8 asked for banners alone, so those installs have no Sounds switch.
+    /// Asking again once permission exists never prompts; iOS adds the switch quietly. Done once per install.
+    static func notificationSettings() async -> UNNotificationSettings {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: askedForSoundKey), settings.authorizationStatus == .authorized,
+              settings.soundSetting != .enabled else { return settings }
+        defaults.set(true, forKey: askedForSoundKey)
+        _ = try? await center.requestAuthorization(options: [.alert, .sound])
+        return await center.notificationSettings()
     }
 
     static func allowsAlerts(_ settings: UNNotificationSettings) -> Bool {
@@ -171,11 +186,11 @@ struct FeedbackConfiguration {
         }
     }
 
-    private static func presentable(_ item: FollowedReport) async -> ReportNotice? {
+    private static func presentable(_ item: FollowedReport) async -> String? {
         guard UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey), await permission(),
               let channel = await BrowserApplication.releaseChannel(),
               UIApplication.shared.isProtectedDataAvailable else { return nil }
-        return item.notice(in: .standard, channel: channel)
+        return item.alert(in: .standard, channel: channel)?.body
     }
 
     func composer() -> XenonFeedbackStore {
@@ -195,8 +210,9 @@ struct SystemReportAlerts: ReportAlertCenter {
         return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
     }
 
-    static func foregroundPresentation(for id: UUID, in reports: [FollowedReport]) -> UNNotificationPresentationOptions {
-        guard reports.contains(where: { $0.id == id && !$0.isMuted }) else { return [] }
+    /// A nil report is a bundled alert, shown while any followed report still alerts.
+    static func foregroundPresentation(for id: UUID?, in reports: [FollowedReport]) -> UNNotificationPresentationOptions {
+        guard reports.contains(where: { (id == nil || $0.id == id) && !$0.isMuted }) else { return [] }
         return [.banner, .list, .sound]
     }
 
@@ -270,6 +286,10 @@ actor FeedbackPreview: DeviceAttestation {
                                      ciphersuite: .P256_SHA256_AES_GCM_256,
                                      info: Data("feedback-update/v1\nxenon\npreview".utf8), authenticatedBy: publisher)
         var events = ["accepted", "ticketCreated", "inProgress"].map { ["stage": $0, "channels": []] as [String: Any] }
+        if message.contains("Sample merged") { events.append(["stage": "fixReady", "channels": []]) }
+        if message.contains("Sample closed") {
+            events.append(["stage": "closedWithoutFix", "reason": "cannot_reproduce", "channels": []])
+        }
         if message.contains("Sample fix"), let folder = FeedbackConfiguration.changelog(preview: true),
            let sample = try? String(contentsOf: folder.appending(path: "sample.txt"), encoding: .utf8),
            let note = sample.split(separator: "\n").dropFirst(message.contains("Sample fix 2") ? 1 : 0).first {

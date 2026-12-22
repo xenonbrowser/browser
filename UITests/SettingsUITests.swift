@@ -1596,6 +1596,31 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testReportNotificationOpensDetailsFromMyReports() {
+        followSampleWithAlerts()
+        app.buttons["My Reports"].firstMatch.tap()
+        tapReportUpdate()
+    }
+
+    func testReportNotificationOpensDetailsOverSettings() {
+        followSampleWithAlerts()
+        app.buttons["Done"].firstMatch.tap()
+        openSettings()
+        openSettingsPage("Feedback")
+        let reports = app.buttons["My Reports"].firstMatch
+        XCTAssertTrue(reports.appears())
+        reports.tap()
+        // The banner arrives while Xenon stays active, as it does on a device.
+        let banner = springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
+        guard banner.appears() else { return XCTFail("The update should show a banner over Settings") }
+        banner.tap()
+        let opened = app.navigationBars["Report Details"].appears()
+        captureHighlight("Report opened over Settings")
+        XCTAssertTrue(opened, "Tapping the banner must open Report Details above Settings")
+        XCTAssertFalse(app.navigationBars["Feedback"].exists, "Settings must close for the report")
+    }
+
+    /// Sends a followed sample report with Report Notifications on and Work Started off.
+    private func followSampleWithAlerts() {
         previewFeedback()
         configure(["-xenon.feedback.notice.started": "NO"])
         openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
@@ -1605,23 +1630,29 @@ final class SettingsUITests: BrowserUITests {
         send.tap()
         let alerts = app.switches["Report Notifications"].firstMatch
         XCTAssertTrue(alerts.appears())
-        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         if alerts.value as? String != "1" {
             // A first grant must finish before the switch can reflect it.
             alerts.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).press(forDuration: 0.2)
-            let allow = system.alerts.buttons["Allow"].firstMatch
+            let allow = springboard.alerts.buttons["Allow"].firstMatch
             XCTAssertTrue(settles { allow.exists || alerts.value as? String == "1" })
             if allow.exists { allow.tap() }
         }
         XCTAssertTrue(settles { alerts.value as? String == "1" })
         captureHighlight("Report notification consent")
-        app.buttons["My Reports"].firstMatch.tap()
+    }
+
+    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
+    /// My Reports has refreshed and posted the sample's alert. Opens it from Notification Center.
+    private func tapReportUpdate() {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
         XCTAssertTrue(row.appears())
+        XCTAssertTrue(settles { row.value as? String == "Updated" }, "A report with news is marked until it is opened")
+        captureHighlight("Updated report in My Reports")
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.85)))
-        let update = system.buttons.matching(NSPredicate(format: "label CONTAINS %@",
-                                                        "A new issue was created from your report.")).firstMatch
+        let update = springboard.buttons.matching(NSPredicate(format: "label CONTAINS %@",
+                                                             "A new issue was created from your report.")).firstMatch
         guard update.appears() else {
             captureHighlight("Notification Center")
             return XCTFail("The verified update should appear in Notification Center")
@@ -1629,7 +1660,7 @@ final class SettingsUITests: BrowserUITests {
         update.waitForRest()
         captureHighlight("Report milestone in Notification Center")
         update.tap()
-        let confirm = system.buttons["Open"].firstMatch
+        let confirm = springboard.buttons["Open"].firstMatch
         if confirm.exists { confirm.tap() }
         XCTAssertTrue(update.disappears(), "SpringBoard must hand the tap back to Xenon")
         let opened = app.navigationBars["Report Details"].appears()
