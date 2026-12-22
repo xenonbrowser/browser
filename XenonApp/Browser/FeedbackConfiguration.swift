@@ -171,11 +171,11 @@ struct FeedbackConfiguration {
         }
     }
 
-    private static func presentable(_ item: FollowedReport) async -> ReportNotice? {
+    private static func presentable(_ item: FollowedReport) async -> String? {
         guard UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey), await permission(),
               let channel = await BrowserApplication.releaseChannel(),
               UIApplication.shared.isProtectedDataAvailable else { return nil }
-        return item.notice(in: .standard, channel: channel)
+        return item.alert(in: .standard, channel: channel)?.body
     }
 
     func composer() -> XenonFeedbackStore {

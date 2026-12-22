@@ -1996,7 +1996,7 @@ struct SystemAlertToggle: View {
     let reports: Bool
     @AppStorage(ReportNotice.issue.key, store: .standard) private var issue = ReportNotice.issue.defaultEnabled
     @AppStorage(ReportNotice.started.key, store: .standard) private var started = ReportNotice.started.defaultEnabled
-    @AppStorage(ReportNotice.ready.key, store: .standard) private var ready = ReportNotice.ready.defaultEnabled
+    @AppStorage(ReportNotice.closed.key, store: .standard) private var closed = ReportNotice.closed.defaultEnabled
     @AppStorage(ReportNotice.available.key, store: .standard) private var available = ReportNotice.available.defaultEnabled
     @AppStorage(ReportNotice.pushKey, store: .standard) private var push = false
     @State private var restricted = false
@@ -2046,7 +2046,7 @@ struct SystemAlertToggle: View {
                 openURL(url)
             }
         }, reports
-            ? "See when an issue is created, work starts or a fix is available. Your message and website stay private. Choose updates in Settings → Feedback."
+            ? "See when an issue is created, work starts, a fix is in an update or a report is closed. Your message and website stay private. Choose updates in Settings → Feedback."
             : "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
         .disabled(status == nil || requesting)
         .task(id: scene) {
@@ -2065,8 +2065,8 @@ struct SystemAlertToggle: View {
         if reports && showChoices {
             Toggle(ReportNotice.issue.title, isOn: $issue)
             Toggle(ReportNotice.started.title, isOn: $started)
-            Toggle(ReportNotice.ready.title, isOn: $ready)
             Toggle(ReportNotice.available.title, isOn: $available)
+            Toggle(ReportNotice.closed.title, isOn: $closed)
             Toggle("Background Push", isOn: $push)
                 .disabled(FeedbackConfiguration.shared.relay == nil || !enabled || restricted || status != .authorized)
                 .settingHelp("Background Push", "A separate service stores this device’s Apple push token to prompt checks, without report details. Turning this off requests removal. Registrations expire after 30 days without renewal. iOS may skip checks. My Reports works without push.")

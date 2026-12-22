@@ -1205,7 +1205,12 @@ struct MyReportsView: View {
 
     private func badge(_ item: FollowedReport) -> some View {
         let status = item.history.last
-        return Text(status?.stage == .closedWithoutFix ? "Closed" : status?.descriptionForReport ?? "Received")
+        let short: String? = switch status?.stage {
+        case .closedWithoutFix: "Closed"
+        case .fixReady: "Fixed"
+        default: status?.descriptionForReport
+        }
+        return Text(short ?? "Received")
             .statusBadge(tint: status?.stage == .available ? .green : theme.tint)
     }
 
@@ -1367,7 +1372,7 @@ private extension FeedbackMilestone.Stage {
         case .ticketCreated: "Issue created"
         case .confirmedExisting: "Matched an existing issue"
         case .inProgress: "In progress"
-        case .fixReady: "Fix ready"
+        case .fixReady: "Fixed, coming in a future update"
         case .available: "Fix available"
         case .closedWithoutFix: "Closed without a fix"
         }

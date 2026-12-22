@@ -1481,25 +1481,75 @@ extension FeedbackTests {
             let name = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
             defer { defaults.removePersistentDomain(forName: name) }
-            XCTAssertNil(item.notice(in: defaults, channel: .store))
+            XCTAssertNil(item.alert(in: defaults, channel: .store))
             defaults.set(true, forKey: NoticeKind.reportAlertsKey)
-            XCTAssertEqual(item.notice(in: defaults, channel: .store)?.key, ReportNotice.issue.key)
-            XCTAssertEqual(ReportNotice.issue.body, "A new issue was created from your report.")
-            XCTAssertEqual(item.notice(in: defaults, channel: .store)?.body, "Your report matches an existing issue.")
-            XCTAssertEqual(item.notice(in: defaults, channel: .testflight), .available)
+            XCTAssertEqual(item.alert(in: defaults, channel: .store)?.notice.key, ReportNotice.issue.key)
+            XCTAssertEqual(item.alert(in: defaults, channel: .store)?.body, "Your report matches an existing issue.")
+            XCTAssertEqual(item.alert(in: defaults, channel: .testflight)?.body,
+                           "A fix for an issue you reported is in Xenon 2.0. Update to get it.")
             defaults.set(true, forKey: ReportNotice.started.key)
-            XCTAssertEqual(item.notice(in: defaults, channel: .store), .started)
-            defaults.set(true, forKey: ReportNotice.ready.key)
-            XCTAssertEqual(item.notice(in: defaults, channel: .store), .ready)
+            XCTAssertEqual(item.alert(in: defaults, channel: .store)?.notice, .started)
+            // A saved choice for the retired Fix Ready alert never revives it.
+            defaults.set(true, forKey: "xenon.feedback.notice.ready")
+            XCTAssertEqual(item.alert(in: defaults, channel: .store)?.notice, .started)
+            var storeOnly = item
+            storeOnly.observe([try JSONDecoder().decode(FeedbackMilestone.self, from: Data("""
+                {"stage":"available","channels":[
+                  {"channel":"store","version":"1.9.0","build":"7","note":"note-0123456789abcdef0123456789abcdef"}]}
+                """.utf8))], at: .now)
+            XCTAssertNil(storeOnly.alert(in: defaults, channel: .testflight), "TestFlight never alerts for an App Store build")
+            XCTAssertEqual(storeOnly.alert(in: defaults, channel: .store)?.body,
+                           "A fix for an issue you reported is in Xenon 1.9.0. Update to get it.")
             var corrected = item
             corrected.observe([events[3], try JSONDecoder().decode(FeedbackMilestone.self, from: Data(
                 #"{"stage":"accepted","channels":[]}"#.utf8))], at: .now)
-            XCTAssertNil(corrected.notice(in: defaults, channel: .testflight),
+            XCTAssertNil(corrected.alert(in: defaults, channel: .testflight),
                            "A withdrawn build must not generate an available alert")
             var restored = try JSONDecoder().decode(FollowedReport.self, from: JSONEncoder().encode(item))
             restored.observe([], at: .now)
             restored.observe(events, at: .now)
-            XCTAssertNil(restored.notice(in: defaults, channel: .testflight), "A correction cannot re-alert across launches")
+            XCTAssertNil(restored.alert(in: defaults, channel: .testflight), "A correction cannot re-alert across launches")
+        }
+    }
+
+    @MainActor
+    func testClosedReportsAlertOncePerReasonAndNeverAfterReopening() async throws {
+        try await following([negotiate] + registration + [accepted]) { _, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Private details" }
+            store.followChoice = .once
+            await store.send()
+            let item = try XCTUnwrap(store.reports?.items.first)
+            let name = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            defaults.set(true, forKey: NoticeKind.reportAlertsKey)
+            defaults.set(true, forKey: ReportNotice.started.key)
+            func stage(_ json: String) throws -> FeedbackMilestone {
+                try JSONDecoder().decode(FeedbackMilestone.self, from: Data(json.utf8))
+            }
+            func closed(_ reason: String) throws -> FeedbackMilestone {
+                try stage(#"{"stage":"closedWithoutFix","reason":"\#(reason)","channels":[]}"#)
+            }
+            for (reason, body) in [("cannot_reproduce", "We couldn’t reproduce an issue you reported."),
+                                   ("out_of_scope", "An issue you reported is outside what Xenon will change."),
+                                   ("no_action", "An issue you reported was closed without a change.")] {
+                var report = item
+                report.observe([try closed(reason)], at: .now)
+                XCTAssertEqual(report.alert(in: defaults, channel: .store)?.notice, .closed)
+                XCTAssertEqual(report.alert(in: defaults, channel: .store)?.body, body)
+            }
+            var report = item
+            report.observe([try stage(#"{"stage":"fixReady","channels":[]}"#)], at: .now)
+            XCTAssertNil(report.alert(in: defaults, channel: .store), "A merged fix is a status, not an alert")
+            report.observe([try closed("no_action")], at: .now)
+            XCTAssertEqual(report.alert(in: defaults, channel: .store)?.notice, .closed)
+            report.observe([try stage(#"{"stage":"inProgress","channels":[]}"#)], at: .now)
+            XCTAssertEqual(report.alert(in: defaults, channel: .store)?.notice, .started)
+            report.observe([try closed("out_of_scope")], at: .now)
+            XCTAssertNil(report.alert(in: defaults, channel: .store), "A reclosed report never alerts again")
+            report.observe([try stage(#"{"stage":"inProgress","channels":[]}"#)], at: .now)
+            XCTAssertNil(report.alert(in: defaults, channel: .store), "A reopened report never alerts again")
         }
     }
 
@@ -1697,7 +1747,10 @@ private struct TestPublisher {
                                          info: Data("feedback-update/v1\nxenon\ntest".utf8), authenticatedBy: key)
             let snapshot = try JSONSerialization.data(withJSONObject: [
                 "expiresAt": Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000),
-                "events": stages.map { ["stage": $0, "channels": []] as [String: Any] }
+                "events": stages.map {
+                    ["stage": $0, "channels": []].merging($0 == "closedWithoutFix" ? ["reason": "no_action"] : [:]) { a, _ in a }
+                        as [String: Any]
+                }
             ])
             var message = try JSONSerialization.data(withJSONObject: ["revision": generation, "payload": snapshot.base64EncodedString()])
             message.append(Data(repeating: 32, count: 3056 - message.count))
@@ -1736,7 +1789,7 @@ private final class TestAlerts: ReportAlertCenter {
         return true
     }
 
-    func notice(_ item: FollowedReport) -> ReportNotice? { .issue }
+    func notice(_ item: FollowedReport) -> String? { "A new issue was created from your report." }
 
     func release() {
         held?.resume()
@@ -1886,7 +1939,7 @@ extension FeedbackTests {
             let requests = follows(transport)
             transport.append([try publisher.page(1, ["ticketCreated"], for: requests),
                               try publisher.page(2, ["ticketCreated", "inProgress"], for: requests),
-                              try publisher.page(3, ["ticketCreated", "inProgress", "fixReady"], for: requests)])
+                              try publisher.page(3, ["ticketCreated", "inProgress", "closedWithoutFix"], for: requests)])
 
             // The old attempt is accepted, then stalls looking up earlier alerts.
             alerts.hold = .lookup
@@ -1982,7 +2035,7 @@ extension FeedbackTests {
             await store.send()
             let reports = try XCTUnwrap(store.reports)
             let report = try XCTUnwrap(reports.items.first)
-            let request = SystemReportAlerts.request(report.alertIdentifier, body: ReportNotice.issue.body)
+            let request = SystemReportAlerts.request(report.alertIdentifier, body: "A new issue was created from your report.")
             XCTAssertEqual(request.content.sound, .default)
             let id = try XCTUnwrap(FollowedReport.id(forAlert: request.identifier))
             XCTAssertEqual(SystemReportAlerts.foregroundPresentation(for: id, in: reports.items), [.banner, .list, .sound])

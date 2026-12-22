@@ -5,7 +5,7 @@ import Security
 
 /// Subscriptions are device choices. They never become fields on a request.
 public enum ReportNotice: String, CaseIterable, Sendable {
-    case issue, matched, started, ready, available
+    case issue, matched, started, closed, available
 
     // A new issue and a match share one subscription and one delivery slot.
     fileprivate var choice: Self { self == .matched ? .issue : self }
@@ -16,7 +16,7 @@ public enum ReportNotice: String, CaseIterable, Sendable {
         switch self {
         case .issue, .matched: "Issue Created or Matched"
         case .started: "Work Started"
-        case .ready: "Fix Ready"
+        case .closed: "Closed Without a Fix"
         case .available: "Fix Available"
         }
     }
@@ -25,33 +25,41 @@ public enum ReportNotice: String, CaseIterable, Sendable {
         defaults.bool(forKey: NoticeKind.reportAlertsKey) && defaults.bool(forKey: pushKey)
     }
 
-    public var defaultEnabled: Bool { choice == .issue || self == .available }
+    public var defaultEnabled: Bool { self != .started }
 
     public func enabled(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: key) as? Bool ?? defaultEnabled
     }
 
-    /// Only fixed milestone wording can reach the Lock Screen.
-    public var body: String {
+    /// Only fixed milestone wording and a validated version can reach the Lock Screen.
+    public func body(for event: FeedbackMilestone, channel: FeedbackMilestone.Release.Channel) -> String {
         switch self {
         case .issue: return "A new issue was created from your report."
         case .matched: return "Your report matches an existing issue."
         case .started: return "Work started on an issue you reported."
-        case .ready: return "A fix is ready for an issue you reported."
-        case .available: return "A fix for an issue you reported is now available."
+        case .closed:
+            switch event.reason {
+            case .cannotReproduce: return "We couldn’t reproduce an issue you reported."
+            case .outOfScope: return "An issue you reported is outside what Xenon will change."
+            case .noAction, nil: return "An issue you reported was closed without a change."
+            }
+        case .available:
+            let version = event.channels.first { $0.channel == channel }?.version ?? ""
+            return "A fix for an issue you reported is in Xenon \(version). Update to get it."
         }
     }
 }
 
 private extension FeedbackMilestone {
+    // A merged fix is a My Reports status. Only an installable build alerts.
     var notice: ReportNotice? {
         switch stage {
         case .ticketCreated: .issue
         case .confirmedExisting: .matched
         case .inProgress: .started
-        case .fixReady: .ready
+        case .closedWithoutFix: .closed
         case .available: .available
-        case .accepted, .closedWithoutFix: nil
+        case .accepted, .fixReady: nil
         }
     }
 
@@ -143,13 +151,17 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         return latest.channels.first { $0.channel == channel }
     }
 
-    public func notice(in defaults: UserDefaults, channel: FeedbackMilestone.Release.Channel) -> ReportNotice? {
+    /// The alert the system may show now: its choice and fixed wording.
+    public func alert(in defaults: UserDefaults,
+                      channel: FeedbackMilestone.Release.Channel) -> (notice: ReportNotice, body: String)? {
         guard defaults.bool(forKey: NoticeKind.reportAlertsKey), !isMuted, let pendingNotices else { return nil }
         for event in history.reversed() {
             guard let notice = event.notice, notice.enabled(in: defaults) else { continue }
             if notice == .available, available(on: channel) == nil { continue }
             let key = notice == .available ? notice.rawValue + "." + channel.rawValue : notice.choice.rawValue
-            if pendingNotices.contains(key), event.noticeKeys.contains(key) { return notice }
+            if pendingNotices.contains(key), event.noticeKeys.contains(key) {
+                return (notice, notice.body(for: event, channel: channel))
+            }
         }
         return nil
     }
@@ -563,8 +575,8 @@ public final class FeedbackReports {
         }
     }
 
-    /// The notice the system may show for a report now, or nil.
-    public typealias Presentable = @MainActor (FollowedReport) async -> ReportNotice?
+    /// The alert wording the system may show for a report now, or nil.
+    public typealias Presentable = @MainActor (FollowedReport) async -> String?
     private let presentable: Presentable
     private let alerts: (any ReportAlertCenter)?
     private let timeout: @Sendable () async throws -> Void
@@ -738,14 +750,14 @@ public final class FeedbackReports {
         func owned() -> Bool {
             canEnroll && items.contains { $0.id == item.id && !$0.isMuted && $0.revision == item.revision }
         }
-        guard let notice = await presentable(item), owned() else { return }
+        guard let body = await presentable(item), owned() else { return }
         // Each attempt has its own identifier and removes only itself once it loses
         // ownership. It replaces earlier alerts after the system accepts it, and only
         // while it still owns the report, so a late attempt cannot remove a newer one.
         let attempt = item.alertAttempt()
-        guard await alerts.add(attempt, body: notice.body) else { return }
+        guard await alerts.add(attempt, body: body) else { return }
         let current = await presentable(item)
-        guard owned(), current == notice else { return alerts.remove([attempt]) }
+        guard owned(), current == body else { return alerts.remove([attempt]) }
         let earlier = await alerts.identifiers().filter { $0 != attempt && FollowedReport.id(forAlert: $0) == item.id }
         guard owned() else { return alerts.remove([attempt]) }
         if !earlier.isEmpty { alerts.remove(earlier) }
