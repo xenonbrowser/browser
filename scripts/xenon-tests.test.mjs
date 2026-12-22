@@ -590,6 +590,8 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
     "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton",
     "XenonUITests/ViewportUITests/testLowWebFieldBottomHidden",
     "XenonUITests/ViewportUITests/testLowWebFieldBottomShown",
+    "XenonUITests/ViewportUITests/testFieldInAScrollerThatShrinksForTheKeyboard",
+    "XenonUITests/ViewportUITests/testFieldInAScrollerThatMeasuresTheKeyboard",
   ];
   const pr = plan(["XenonApp/Browser/BrowserWebView.swift"]);
   for (const id of expectedPhone.slice(1)) assert.ok(pr.handset.includes(id), id);

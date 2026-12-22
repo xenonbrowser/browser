@@ -75,6 +75,63 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(settles { height.label == viewport }, "Viewport stayed at \(height.label), expected \(viewport)")
     }
 
+    /// The page asks WebKit to shrink it above the keyboard, which clips the field out of its inner scroller.
+    func testFieldInAScrollerThatShrinksForTheKeyboard() throws {
+        try checkShellField(viewport: ",interactive-widget=resizes-content", script: "")
+    }
+
+    /// The page keeps its document at the top and makes room for the keyboard by its own measure of the viewport.
+    func testFieldInAScrollerThatMeasuresTheKeyboard() throws {
+        try checkShellField(viewport: "", script: """
+            const fit = () => {
+              document.documentElement.scrollTop = 0;
+              const keyboard = innerHeight - visualViewport.height;
+              room.style.height = (keyboard > 10 ? keyboard : 0) + 'px';
+            };
+            visualViewport.addEventListener('resize', fit);
+            visualViewport.addEventListener('scroll', fit);
+            addEventListener('scroll', () => setTimeout(() => scrollTo(0, 0)));
+            """)
+    }
+
+    /// A page whose document never scrolls, with a field at the end of the scroller inside it.
+    private func checkShellField(viewport: String, script: String) throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Requires the docked iPhone keyboard")
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom"])
+        let html = """
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1\(viewport)">
+        <style>html,body{margin:0;height:100%;overflow:hidden}#shell{height:100%;overflow-y:auto}
+        input{display:block;width:60%;height:44px;margin:0 20%;font-size:18px}</style>
+        <div id="shell"><div id="lead"></div><input aria-label="Email" autocapitalize="none"><div id="room"></div></div>
+        <script>lead.style.height = innerHeight - 160 + 'px';
+        \(script)</script>
+        """
+        let server = try LocalPageFixture(timeout: uiTimeout) { _ in ("text/html", Data(html.utf8)) }
+        origin = server
+        launchOntoRestoredPage(try server.url(), title: "Sign in")
+        let field = app.webViews.firstMatch.textFields["Email"]
+        XCTAssertTrue(field.appears())
+        field.waitForRest()
+        let before = field.frame
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.appears())
+        // The bar over the keys belongs to the keyboard too, and XCTest leaves it out of the keyboard's frame.
+        let done = app.toolbars.buttons["Done"].firstMatch
+        XCTAssertTrue(done.appears())
+        done.waitForRest()
+        let edge = done.frame.minY
+        XCTAssertGreaterThan(before.maxY, edge, "The keyboard never reached the field")
+        let clear = settles { field.frame.maxY <= edge && field.frame.minY >= 0 }
+        XCTAssertTrue(clear, "Field \(field.frame) behind keyboard at \(edge) before any typing")
+        app.typeText("test")
+        XCTAssertEqual(field.value as? String, "test")
+        XCTAssertLessThanOrEqual(field.frame.maxY, edge)
+        app.buttons["Show toolbars"].firstMatch.tap()
+        waitForKeyboardDismissal(resting: field)
+        XCTAssertTrue(settles { field.frame.matches(before) }, "Field came back to \(field.frame), not \(before)")
+    }
+
     func testAddressFloatsOverTheFullPageAndZoomKeepsItsHeight() throws {
         let page = try openReadingFixture()
         let address = app.textFields.firstMatch

@@ -497,8 +497,7 @@ struct BrowserChrome: View {
     private var typingOnPage: Bool {
         guard #available(iOS 26, *), !onStartPage, tab.pageError == nil, !isEditing, !tab.wantsAddressFocus,
               !customizing, BrowserLayout.hasKeyboard(safeBottom: safeBottom) else { return false }
-        // WebKit's content view, inside the page's scroll view, holds the keyboard for a field on the page.
-        return tab.loadedWebView?.scrollView.subviews.contains(where: \.isFirstResponder) == true
+        return tab.loadedWebView?.isTyping == true
     }
 
     private func showToolbars() {

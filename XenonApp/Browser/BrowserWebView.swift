@@ -42,6 +42,8 @@ struct BrowserWebView: UIViewRepresentable {
                 NotificationCenter.default.addObserver(host, selector: #selector(PageHost.keyboardChanged),
                                                        name: event, object: nil)
             }
+            NotificationCenter.default.addObserver(host, selector: #selector(PageHost.keyboardShown),
+                                                   name: UIResponder.keyboardDidShowNotification, object: nil)
         }
         return host
     }
@@ -167,6 +169,12 @@ struct BrowserWebView: UIViewRepresentable {
             }
             // WebKit starts revealing the focused field before the next layout pass.
             layoutPageIfReady()
+        }
+
+        @objc func keyboardShown() {
+            guard let page = subviews.first as? WKWebView, page.isTyping else { return }
+            page.callAsyncJavaScript(PageTools.revealField, arguments: [:], in: nil, in: .defaultClient,
+                                     completionHandler: nil)
         }
 
         /// A new page has taken the web view.
@@ -431,4 +439,9 @@ struct BrowserWebView: UIViewRepresentable {
             if tab.controls != next { tab.controls = next }
         }
     }
+}
+
+extension WKWebView {
+    /// WebKit's content view, inside the page's scroll view, holds the keyboard for a field on the page.
+    var isTyping: Bool { scrollView.subviews.contains(where: \.isFirstResponder) }
 }

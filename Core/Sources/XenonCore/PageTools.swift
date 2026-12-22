@@ -361,4 +361,53 @@ public enum PageTools {
 
     /// Puts the page's own text back and stops looking for more to translate.
     public static let endTranslation = "globalThis.__xenonTranslation?.stop()"
+
+    /// Reveals the field being typed in once the keyboard is up, if the page left it out of sight.
+    ///
+    /// WebKit reveals a field against the page as it was when the keyboard began to rise. A page that shrinks for
+    /// the keyboard after that clips the field out of its own scroller. A page that measures the keyboard while
+    /// WebKit holds it scrolled past its end finds none, and is told to measure again. A field in sight stays where
+    /// it is, and one inside a frame is left to WebKit.
+    public static let revealField = #"""
+    const focused = () => {
+      let field = document.activeElement;
+      while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+      return field;
+    };
+    const field = focused();
+    if (!field || field === document.body || field.localName === 'iframe') return;
+    // WebKit is still scrolling as the keyboard arrives, and a page can lay itself out again some time later.
+    const settled = async () => {
+      for (let last, tries = 0; tries < 8; tries++) {
+        const now = [visualViewport.height, visualViewport.offsetTop, field.getBoundingClientRect().top].join();
+        if (now === last) return;
+        last = now;
+        await new Promise(done => setTimeout(done, 150));
+      }
+    };
+    // The observer knows what every scroller around the field clips. The keyboard is the visual viewport's to know.
+    // Of an editor taller than a line or two, a part in sight is enough. A field kept off to the side is one the
+    // page never shows.
+    const hidden = () => new Promise(done => new IntersectionObserver(([entry], watch) => {
+      watch.disconnect();
+      const {boundingClientRect: box, intersectionRect: seen} = entry, {offsetTop: top, height} = visualViewport;
+      done(box.right > 0 && box.left < innerWidth &&
+        Math.min(seen.bottom, top + height) - Math.max(seen.top, top) < Math.min(box.height, 60) - 1);
+    }).observe(field));
+    await settled();
+    if (focused() !== field || !await hidden()) return;
+    visualViewport.dispatchEvent(new Event('resize'));
+    await settled();
+    if (focused() !== field || !await hidden()) return;
+    // The document's own scroll is WebKit's, and moving it would cut the page's measure of the keyboard short again.
+    // A fixed box moves with no scroller outside it.
+    for (let node = field; getComputedStyle(node).position !== 'fixed';) {
+      node = node.assignedSlot ?? node.parentElement ?? node.getRootNode().host;
+      if (!node) break;
+      if (node === document.scrollingElement || getComputedStyle(node).overflowY === 'visible') continue;
+      const box = field.getBoundingClientRect(), frame = node.getBoundingClientRect(), view = visualViewport;
+      const top = Math.max(frame.top, view.offsetTop), bottom = Math.min(frame.bottom, view.offsetTop + view.height);
+      node.scrollBy({top: (box.top + box.bottom - top - bottom) / 2, behavior: 'instant'});
+    }
+    """#
 }
