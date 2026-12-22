@@ -786,6 +786,28 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertGreaterThan(Int(rgba[2]) - Int(rgba[0]), 25, "Expected navy below the sheet content, got RGB \(rgba[0]), \(rgba[1]), \(rgba[2])")
     }
 
+    func testSkySheetFlashesTheScrollIndicatorAsItOpens() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let flashed = expectation(description: "Scroll indicator flashed")
+        flashed.assertForOverFulfill = false
+        let flash = try XCTUnwrap(class_getInstanceMethod(UIScrollView.self, #selector(UIScrollView.flashScrollIndicators)))
+        let system = method_setImplementation(flash, imp_implementationWithBlock({ (view: UIScrollView) in
+            if view.window === window { flashed.fulfill() }
+        } as @convention(block) (UIScrollView) -> Void))
+        window.rootViewController = UIHostingController(rootView: Form {
+            ForEach(0..<60) { Text("Row \($0)") }
+        }
+        .skySheet(nil, theme: .standard))
+        window.isHidden = false
+        defer {
+            method_setImplementation(flash, system)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        await fulfillment(of: [flashed], timeout: 15)
+    }
+
     func testReconnectedWindowKeepsItsStartPageDeadlineUnlessALinkArrived() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
