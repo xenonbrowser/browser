@@ -1,0 +1,16 @@
+#!/bin/sh
+# Release builds run this in place of actool (SHRINK_APP_ICONS in project.yml), so the catalog and its Info.plist
+# entries are small before Xcode copies and signs them. See scripts/app-icon-bitmaps.m.
+# Xcode looks up the tool's version by this file's name, so it must stay `actool`.
+set -eu
+command=compile
+case "${1:-}" in
+    check | export) command=$1; shift ;;
+esac
+work=$(mktemp -d "${TMPDIR:-/tmp}/app-icon-bitmaps.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+# Xcode's build environment names the iOS SDK. This tool runs on the Mac.
+env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET xcrun --sdk macosx clang -fobjc-arc -Wall \
+    -framework Foundation -framework ImageIO -framework CoreGraphics \
+    -o "$work/tool" "$(dirname "$0")/app-icon-bitmaps.m"
+"$work/tool" "$command" "$@"

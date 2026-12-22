@@ -104,6 +104,21 @@ targets:
       # Settings > About shows the repository's own licence file.
       - path: LICENSE
         buildPhase: resources
+    postBuildScripts:
+      # Runs before signing, so a build can never ship the large bitmaps or an icon without artwork.
+      - name: Check alternate app icons
+        script: |
+          set -e
+          [ "$SHRINK_APP_ICONS" != YES ] || scripts/actool check "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          touch "$SCRIPT_OUTPUT_FILE_0"
+        inputFiles:
+          - $(SRCROOT)/scripts/actool
+          - $(SRCROOT)/scripts/app-icon-bitmaps.m
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Assets.car
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppIcons.json
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/app-icons.checked
     dependencies:
       - target: OpenLink
       - target: SaveBookmark
@@ -125,12 +140,19 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: $(APP_ICON_NAME)
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # Release builds replace the alternates' 1024 px bitmaps with Home Screen sizes (scripts/actool).
+        # Pass SHRINK_APP_ICONS=YES to xcodebuild for a small Debug build.
+        SHRINK_APP_ICONS: NO
+        ASSETCATALOG_EXEC: $(ASSETCATALOG_EXEC_SHRINK_$(SHRINK_APP_ICONS))
+        ASSETCATALOG_EXEC_SHRINK_NO: actool
+        ASSETCATALOG_EXEC_SHRINK_YES: $(SRCROOT)/scripts/actool
         SUPPORTS_MACCATALYST: NO
       configs:
         Debug:
           APP_ENTITLEMENTS_FILE: Config/Development.entitlements
         Release:
           APP_ENTITLEMENTS_FILE: Config/Xenon.entitlements
+          SHRINK_APP_ICONS: YES
           # Report following and fix alerts, for TestFlight and the App Store alike. The push
           # values match Xenon.entitlements; Config/Dev.xcconfig turns all of them off.
           XENON_FEEDBACK_FOLLOWING: YES

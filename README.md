@@ -308,6 +308,28 @@ Find the test that would catch the regression and extend it first. Give each add
   Check the harness with `node --test scripts/xenon-tests.test.mjs` and
   `pnpm exec maudecode-ci rules --config .github/test-rules.json`.
 
+## Alternate app icons
+
+For each `.icon`, `actool` adds three 1024 px bitmaps that only iOS versions before 26 draw, at 180 px or less. They
+would make up about half of the download. Release builds replace them with small ones and keep the icon stack that
+iOS 26 and later draw:
+
+- `pnpm app-icons` exports `<IconId>Small.appiconset` for each alternate, in light, dark and tinted at 120, 152, 167
+  and 180 px, from the full squares `actool` draws. Each set records the hash of its `.icon`, and
+  `pnpm app-icons --check` fails when a set is missing or out of date. Only outdated sets are exported again.
+- `project.yml` points `ASSETCATALOG_EXEC` at `scripts/actool`. It runs the real `actool` with the small sets added,
+  then `scripts/app-icon-bitmaps.m` moves their bitmaps onto the alternates' names and drops the `Small` names from
+  the catalog and `Info.plist`. The primary icon keeps its 1024 px bitmaps, which the App Store needs.
+- The **Check alternate app icons** build phase stops the build before signing when an alternate has no icon stack,
+  lacks a small bitmap or still has a large one.
+
+The step edits the catalog with CoreUI, a private framework of macOS. It runs only on the Mac that builds, and nothing
+from it ships. If a new Xcode changes the format, the build fails with an `error: app icons:` message.
+
+Debug builds skip the step. Pass `SHRINK_APP_ICONS=YES` to `xcodebuild` to include it, for example to measure a simulator
+build. To inspect a built app, run `scripts/actool check /path/to/Xenon.app`. Changes to the step are tested by
+`node --test scripts/app-icon-bitmaps.test.mjs`.
+
 ## Xenon Dev
 
 Development builds for a phone use the side-by-side Xenon Dev identity in `Config/Dev.xcconfig`: bundle ID

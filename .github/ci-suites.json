@@ -6,7 +6,7 @@
   },
   "rules": [
     {"paths": ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "Docs/**", "site/README.md", "changelog.d/**", ".coderabbit.yaml", ".gitignore"], "suites": []},
-    {"paths": ["XenonApp/**", "Core/**", "rust-toolchain.toml", "UITests/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/check-responsiveness.mjs"], "suites": ["ios"]},
+    {"paths": ["XenonApp/**", "Core/**", "rust-toolchain.toml", "UITests/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/check-responsiveness.mjs", "scripts/actool", "scripts/app-icons.cjs", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"], "suites": ["ios"]},
     {"paths": ["scripts/xenon-tests.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json"], "suites": ["ios", "tooling"]},
     {"paths": ["scripts/**"], "suites": ["tooling"]},
     {"paths": ["site/**"], "suites": ["site"]},
