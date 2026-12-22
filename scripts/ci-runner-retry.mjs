@@ -1,4 +1,4 @@
-// GitHub-hosted Macs (`xcode-27`) are short of capacity (XEN-205): GitHub can drop a main simulator shard after 15
+// GitHub-hosted Macs (`xcode-27`) are short of capacity (XEN-205): GitHub can drop a simulator job after 15
 // minutes without ever giving it a runner ("The job was not acquired by Runner of type hosted"). The
 // ci-runner-retry.yml workflow reads a failed CI run's jobs (a JSON array on stdin), and this prints the jobs GitHub
 // never started, one per line, when they alone explain the failure. A job that ran and failed prints nothing, so a

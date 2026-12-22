@@ -330,6 +330,36 @@ test("a clean review edit reuses only passing methods with intact evidence and m
   assert.deepEqual(run("fixture", changed, "", "another-pad"), both);
 });
 
+test("a pull request job runs the tests its base commit selects and accepts a change that needs no simulator", t => {
+  const cwd = simulatorFixture(t);
+  mkdirSync(join(cwd, "UITests"));
+  mkdirSync(join(cwd, "Build/Products"), { recursive: true });
+  writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
+  const suite = first => `final class FormsUITests: BrowserUITests {
+    func testFirst() { ${first}() }
+    func testSecond() { second() }
+}`;
+  writeFileSync(join(cwd, "original"), suite("old"));
+  writeFileSync(join(cwd, "UITests/FormsUITests.swift"), suite("new"));
+  // CI's shallow checkout has no origin/main, and its own files are not part of the pull request.
+  const git = join(cwd, "git");
+  writeFileSync(git, readFileSync(git, "utf8").replace('case "$1" in', `case "$1" in
+    merge-base) exit 128 ;;
+    ls-files) printf 'XenonApp/Unmapped.swift\\0' ;;
+    diff) case "$*" in *"HEAD^1"*) printf '%s\\0' "$CHANGE" ;; *) exit 128 ;; esac ;;`));
+  const cli = (change, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
+    { cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, CHANGE: change,
+      STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", GITHUB_STEP_SUMMARY: "" } });
+  const edited = "UITests/FormsUITests.swift", method = "XenonUITests/FormsUITests/testFirst";
+  assert.deepEqual(JSON.parse(cli(edited, "ci-plan", "HEAD^1")), { native: true, pad: [method], handset: [] });
+  cli(edited, "ci-affected", "HEAD^1", cwd);
+  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + method);
+  rmSync(join(cwd, "selectors"));
+  cli("Core/Sources/XenonCore/CertificateSummary.swift", "ci-affected", "HEAD^1", cwd);
+  assert.equal(existsSync(join(cwd, "selectors")), false);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/xenon-results/assignment.json"), "utf8")).pad, []);
+});
+
 test("package-only changes avoid simulators and WebKit owners keep their hosted cases", () => {
   assert.deepEqual(plan(["Core/Sources/XenonCore/CertificateSummary.swift"]), { native: true, pad: [], handset: [], swift: true });
   const cookie = plan(["XenonApp/Browser/CookieAnswers.swift", "Core/Tests/XenonCoreTests/SessionNavigationTests.swift"]);

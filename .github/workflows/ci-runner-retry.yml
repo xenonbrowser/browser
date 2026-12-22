@@ -1,13 +1,12 @@
 name: CI runner retry
 
-# GitHub can drop a main simulator shard after 15 minutes without a runner while its hosted Macs are short of
-# capacity (XEN-205). This reruns such a CI run's failed jobs on the same commit, at most twice. A job that ran and
+# GitHub can drop a simulator job of main or a pull request after 15 minutes without a runner while its hosted Macs are
+# short of capacity (XEN-205). This reruns such a CI run's failed jobs on the same commit, at most twice. A job that ran and
 # failed is never retried: scripts/ci-runner-retry.mjs decides.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: [main]
 
 permissions: {}
 
@@ -15,7 +14,8 @@ jobs:
   retry:
     name: Rerun jobs GitHub never started
     if: >-
-      github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event != 'pull_request'
+      github.event.workflow_run.conclusion == 'failure' && (github.event.workflow_run.event == 'pull_request'
+      || github.event.workflow_run.event != 'merge_group' && github.event.workflow_run.head_branch == 'main')
       && github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -47,7 +47,7 @@ jobs:
             echo "Attempt $latest has started since attempt $ATTEMPT: nothing to retry."
             exit 0
           fi
-          # A newer push cancels the retry of an older one, so don't start a retry main has already moved past.
+          # The newer push's run covers this commit, so don't start a retry main has already moved past.
           head="$(gh api "repos/$REPO/commits/main" --jq .sha)"
           if [ "$EVENT" = push ] && [ "$head" != "$SHA" ]; then
             echo "Main has moved past $SHA, and the newer push's run covers it: nothing to retry."

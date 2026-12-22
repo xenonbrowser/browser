@@ -2,10 +2,11 @@ name: CI
 
 # CI.md in MaudeCode/.github: the router selects the suites a change reaches from .github/ci-suites.json, each suite
 # runs in its own job (the ios suite through ios-verify.yml, which release.yml also runs), and CI Gate, the required
-# check, passes when every selected suite passed. Pull requests leave the ios suite to the merge queue, which builds
-# each one once on the commit that will land (XEN-501).
+# check, passes when every selected suite passed. A ready pull request runs the simulator tests `pnpm test` selects
+# (XEN-503), the merge queue builds the app once on the commit that will land (XEN-501), and main runs every test.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
   push:
     branches: [main]
@@ -20,13 +21,13 @@ permissions:
   contents: read
 
 concurrency:
-  # Main pushes supersede one another, and the automatic retries of ci-runner-retry.yml with them. The router carries
-  # forward changes since the last success. Manual runs and manual reruns keep independent groups.
+  # One main push tests at a time and always finishes. Only the newest waiting push, or automatic retry of
+  # ci-runner-retry.yml, follows it. The router carries forward changes since the last success. Manual runs and manual
+  # reruns keep independent groups.
   group: >-
     ci-${{ github.event_name == 'push' && (github.run_attempt == 1 || github.triggering_actor == 'github-actions[bot]')
     && github.ref || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
-  # A retry never cancels: if main moved while it was starting, it waits behind the newer push's run.
-  cancel-in-progress: ${{ github.event_name == 'push' && github.run_attempt == 1 }}
+  cancel-in-progress: false
 
 jobs:
   supersede:
@@ -82,11 +83,15 @@ jobs:
           persist-credentials: false
       - id: suites
         uses: MaudeCode/.github/actions/ci-suites@6507f50b3d818c2e593a92ce76ec54940a0a8171
+      - name: Install the test selector
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft && steps.suites.outputs.ios == 'true'
+        uses: ./.github/actions/setup-ci
       - id: select
-        name: Run regression on main and leave iOS on pull requests to the merge queue
+        name: Run regression on main and the affected tests on ready pull requests
         env:
           MAIN_PUSH: ${{ github.event_name == 'push' }}
           IS_PR: ${{ github.event_name == 'pull_request' }}
+          DRAFT: ${{ github.event.pull_request.draft }}
           SUITES: ${{ steps.suites.outputs.suites }}
           IOS: ${{ steps.suites.outputs.ios }}
         run: |
@@ -96,19 +101,23 @@ jobs:
             SUITES="$(jq -cn --argjson suites "$SUITES" '$suites + ["ios"] | unique')"
           fi
           if [ "$IS_PR" = "true" ] && [ "$IOS" = "true" ]; then
-            suites="$(jq -cn --argjson suites "$SUITES" '$suites | map(select(. != "ios"))')"
-            echo "::notice::The merge queue builds the ios suite for this pull request."
-            echo "Pull request: the merge queue builds the ios suite before it merges." >> "$GITHUB_STEP_SUMMARY"
-            {
-              echo "ios=false"
-              echo "suites=$suites"
-            } >> "$GITHUB_OUTPUT"
-          else
-            {
-              echo "ios=$IOS"
-              echo "suites=$SUITES"
-            } >> "$GITHUB_OUTPUT"
+            if [ "$DRAFT" = "true" ]; then
+              IOS=false
+              echo "Draft: the affected simulator tests run once the pull request is ready." >> "$GITHUB_STEP_SUMMARY"
+            else
+              # HEAD is GitHub's merge of the pull request, so its first parent is main.
+              plan="$(node scripts/xenon-tests.mjs ci-plan 'HEAD^1')"
+              IOS="$(jq -r .native <<< "$plan")"
+              { echo "Affected tests:"; echo '```json'; jq . <<< "$plan"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            if [ "$IOS" = "false" ]; then
+              SUITES="$(jq -cn --argjson suites "$SUITES" '$suites | map(select(. != "ios"))')"
+            fi
           fi
+          {
+            echo "ios=$IOS"
+            echo "suites=$SUITES"
+          } >> "$GITHUB_OUTPUT"
       # A change to the shipped app adds its release note (RELEASES.md in MaudeCode/.github, "Release notes"). The
       # paths are what ships: tests, the generated project, documentation and CI need none.
       - name: Check the release note
@@ -130,8 +139,9 @@ jobs:
     if: needs.changes.outputs.ios == 'true'
     uses: ./.github/workflows/ios-verify.yml
     with:
-      # The merge queue only builds. Main and manual runs test on GitHub's Macs.
-      regression: ${{ github.event_name != 'merge_group' }}
+      # The merge queue only builds, on GetMac. Everything else tests on GitHub's Macs.
+      regression: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+      base: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
       background: ${{ github.event_name != 'merge_group' }}
 
   tooling:

@@ -480,12 +480,13 @@ export function changedMethods(name, before, after, files = []) {
   if (selected.size) return [...selected];
 }
 
-function changedPlan() {
+// A checkout is compared with its merge base on main, uncommitted work included. CI names the base commit instead.
+function changedPlan(from) {
   const git = gitIn(process.cwd());
-  const base = git(["merge-base", "origin/main", "HEAD"]).trim();
+  const base = from ?? git(["merge-base", "origin/main", "HEAD"]).trim();
   const paths = [
     git(["diff", "--no-renames", "--name-only", "-z", base, "--"]),
-    git(["ls-files", "--others", "--exclude-standard", "-z"]),
+    from ? "" : git(["ls-files", "--others", "--exclude-standard", "-z"]),
   ].join("").split("\0").filter(Boolean);
   const methods = new Map();
   for (const path of paths) {
@@ -1052,15 +1053,22 @@ async function main([mode, ...args]) {
   }
   const pad = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=latest";
   const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=latest";
-  if (mode === "ci-shard") {
+  // The changes job reads this to decide whether a pull request needs a Mac.
+  if (mode === "ci-plan") {
+    if (args.length !== 1) throw new Error("Expected a base commit");
+    return console.log(JSON.stringify(changedPlan(args[0])));
+  }
+  if (mode === "ci-shard" || mode === "ci-affected") {
+    const products = args.pop();
     const [index, total] = args.map(Number);
-    if (args.length !== 3 || !Number.isInteger(index) || index < 1 || index > total) {
-      throw new Error("Expected shard index, total shards and DerivedData");
+    if (mode === "ci-affected" ? args.length !== 1 || !args[0]
+      : args.length !== 2 || !Number.isInteger(index) || index < 1 || index > total) {
+      throw new Error("Expected a base commit, or shard index and total shards, then DerivedData");
     }
-    const shard = regressionShards(uiSources(), total)[index - 1];
-    const build = builtTests(resolve(args[2]), { ...checkout(), shard: index });
-    // In the whole-bundle fallback, only one Mac runs UI tests. Preserve its
-    // siblings' empty assignments explicitly for the artifact check.
+    const shard = mode === "ci-affected" ? changedPlan(args[0]) : regressionShards(uiSources(), total)[index - 1];
+    const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-affected" ? "affected" : index });
+    // A package-only change selects no simulator tests, and in the whole-bundle fallback only one Mac runs UI
+    // tests. Preserve an empty assignment explicitly for the artifact check.
     if (!shard.pad.length && !shard.handset.length) {
       mkdirSync(".build/xenon-results", { recursive: true });
       writeFileSync(".build/xenon-results/assignment.json", JSON.stringify({ ...build, ...shard }));
@@ -1079,7 +1087,7 @@ async function main([mode, ...args]) {
       } catch (error) {
         errors.push(error);
       }
-      if (profiles) coverage.push(...recordCoverage(profiles, args[2], reports.slice(first)));
+      if (profiles) coverage.push(...recordCoverage(profiles, products, reports.slice(first)));
       const ran = reports[first]?.devices[0]?.deviceId;
       if (warmed && ran && ran.toUpperCase() !== warmed.toUpperCase()) {
         console.warn("::warning::Warmed simulator " + warmed + " but " + device + " ran on " + ran);
@@ -1123,7 +1131,7 @@ async function main([mode, ...args]) {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   // A kernel lock survives neither a crash nor a killed process. Waiting here holds no lease.
-  if (process.platform === "darwin" && !args.includes("--dry-run") && !["health", "fast", "prepush", "package-changed"].includes(args[0]) &&
+  if (process.platform === "darwin" && !args.includes("--dry-run") && !["health", "fast", "prepush", "package-changed", "ci-plan"].includes(args[0]) &&
       process.env.XENON_TEST_LOCK !== process.cwd()) {
     mkdirSync(".build", { recursive: true });
     const child = spawnSync("/usr/bin/lockf", ["-k", ".build/xenon-test.lock", process.execPath, process.argv[1], ...args], {
