@@ -1615,6 +1615,26 @@ extension FeedbackTests {
         XCTAssertTrue(wide.allSatisfy { bucket in widened.contains { bucket.hasPrefix($0) } }, "Wider buckets still wake every follow")
     }
 
+    /// A refresh on a locked device can change the buckets while the relay's capability is unreadable.
+    func testLockedBucketChangeKeepsTheRegistrationUntilUnlock() async throws {
+        let transport = StubTransport(Array(repeating: (Data(), 204, [:]), count: 2))
+        let vault = TestReceipts()
+        let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")), app: "dev.example",
+                                                environment: "production", entitlement: "production", receipts: vault,
+                                                transport: transport.send))
+        let token = Data(repeating: 4, count: 32)
+        await relay.sync(token: token, buckets: ["0"])
+        vault.locked = true
+        await relay.sync(token: token, buckets: ["1"])
+        await relay.sync(token: nil)
+        XCTAssertEqual(transport.requests.count, 1, "A locked change sends nothing, neither a registration nor its removal")
+        vault.locked = false
+        await relay.sync(token: token, buckets: ["1"])
+        XCTAssertEqual(transport.requests.map { $0.url?.path }, ["/v1/register", "/v1/refresh"])
+        XCTAssertEqual(Set(transport.requests.map { $0.allHTTPHeaderFields?["Authorization"] }).count, 1, "The capability is kept")
+        XCTAssertEqual(vault.accounts.count, 1)
+    }
+
     func testRelayRenewsChangedTokenRecoversExpiryAndRevokesWithoutReportData() async throws {
         let receipts = TestReceipts()
         let transport = StubTransport([204, 204, 403, 204, 503, 204].map { (Data(), $0, [:]) })
