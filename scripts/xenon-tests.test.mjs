@@ -572,7 +572,7 @@ test("the release split reduces the longest first pass from GetMac run 500673314
 });
 
 // Each of these fails once before any test runs, then the shard relaunches and recovers.
-const startupOutcomes = ["startup", "unsymbolicated", "timeout", "signal", "initialize"];
+const startupOutcomes = ["startup", "unsymbolicated", "timeout", "signal", "initialize", "launcher"];
 for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOutcomes, "stalled", "partial", "unrelated", "skipped"]) {
   test("hosted regression retries only failing methods on the same device: " + outcome, t => {
     const cwd = mkdtempSync(join(tmpdir(), "xenon-retry-"));
@@ -614,13 +614,15 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
           : process.env.OUTCOME === "signal" ? "Test crashed with signal abrt while preparing to run tests."
           : process.env.OUTCOME === "initialize"
             ? "The test runner failed to initialize for UI testing. (Underlying Error: Timed out waiting for AX loaded notification)"
+          : process.env.OUTCOME === "launcher"
+            ? "Failed to install or launch the test runner. (Underlying Error: The operation couldn’t be completed. (Mach error -308 - (ipc/mig) server died))"
           : process.env.OUTCOME === "unrelated" ? "Test crashed with signal abrt."
           : "The test runner crashed while preparing to run tests: XenonUITests-Runner at -[XCTWaiter(StallHandling) handleStalledWait:]";
         const systemFailure = { nodeType: "Test Suite", name: "System Failures", children: [{
           nodeType: "Test Case", result: "Failed", name: "XenonUITests-Runner (123) encountered an error",
           children: [{ nodeType: "Failure Message", name: message }],
         }] };
-        testNodes.push(["unsymbolicated", "timeout", "signal", "initialize", "unrelated"].includes(process.env.OUTCOME)
+        testNodes.push(["unsymbolicated", "timeout", "signal", "initialize", "launcher", "unrelated"].includes(process.env.OUTCOME)
           ? { nodeType: "Test Plan", name: "Xenon", children: [{ nodeType: "UI test bundle", name: "XenonUITests", children: [systemFailure] }] }
           : systemFailure);
       }
