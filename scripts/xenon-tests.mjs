@@ -162,6 +162,7 @@ const library = journey("Library", "testHistoryFromEmptyOverviewSettingsShowsThe
 const typing = journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix");
 const wrappedAddress = journey("Address", "testReturnOpensTheAddressEditedOnAWrappedLine");
 const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRequest";
+const incomingLink = hosted + "/LinkConsentTests/testALinkFromAnotherAppGoesToItsSitesApp";
 
 const reader = ["testReaderChoosesAnInstalledFont", "testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderRestoresTheOriginalPageScrollPosition",
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
@@ -178,7 +179,7 @@ const owners = {
   "Browser/CookieAnswers": cookies,
   "Browser/DarkPages": darkPages,
   "Browser/FilterLists": filters,
-  "Browser/AppLinks": [link, session + "/testIncomingAddressStaysPublicAndPreservesItsScheme"],
+  "Browser/AppLinks": [link, incomingLink, session + "/testIncomingAddressStaysPublicAndPreservesItsScheme"],
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
   "Browser/BrowserStore": [...shared, ...profilePages],

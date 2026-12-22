@@ -95,14 +95,15 @@ struct BrowserRootView: View {
         } message: { prompt in
             Text("\(BrowserProfiles.host(prompt.url) ?? "New Tab") will open in \(prompt.target.name).")
         }
-        .onChange(of: browser.pendingEntry, initial: true) { _, url in
-            guard let url else { return }
+        .onChange(of: browser.pendingEntry, initial: true) { _, entry in
+            guard let entry else { return }
+            let url = entry.url
             browser.pendingEntry = nil
             if url.host == "report", url.scheme == BrowserEntry.scheme {
                 pendingReport = UUID(uuidString: url.lastPathComponent).map(ReportRequest.item) ?? .list
             } else {
                 pendingReport = nil
-                open(url)
+                open(entry)
             }
         }
         .onChange(of: browser.libraryDestination, initial: true) { _, destination in
@@ -224,10 +225,10 @@ struct BrowserRootView: View {
         sheet = nil
     }
 
-    private func open(_ url: URL) {
+    private func open(_ entry: BrowserStore.Entry) {
         browser.deferHighlights()
         revealPage()
-        browser.open(url, routed: true)
+        browser.open(entry)
     }
 
     @State private var pageControls: [UUID: PageControls] = [:]

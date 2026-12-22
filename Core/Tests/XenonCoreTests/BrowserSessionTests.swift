@@ -436,7 +436,7 @@ final class BrowserSessionTests: XCTestCase {
             window.openHere(prompt)
             if let entry = window.pendingEntry {
                 window.pendingEntry = nil
-                window.open(entry, routed: true)
+                window.open(entry)
             }
         }
 
@@ -676,11 +676,11 @@ final class BrowserSessionTests: XCTestCase {
         let downloads = BrowserEntry.link("downloads")
         await scene.receive(downloads, target: profiles.identity(work))?.value
         XCTAssertTrue(scene.browser === other)
-        XCTAssertEqual(other.pendingEntry, downloads)
+        XCTAssertEqual(other.pendingEntry?.url, downloads)
         let saved = BrowserEntry.link("bookmark/" + page.id.uuidString)
         await scene.receive(saved)?.value
         XCTAssertTrue(scene.browser === home)
-        XCTAssertEqual(home.pendingEntry, saved)
+        XCTAssertEqual(home.pendingEntry?.url, saved)
         XCTAssertEqual(taps, 0, "A notification or saved item opened the other profile, not a tap")
 
         var locked = profiles.identity(nil)
