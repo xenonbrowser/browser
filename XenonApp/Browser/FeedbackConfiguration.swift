@@ -270,6 +270,10 @@ actor FeedbackPreview: DeviceAttestation {
                                      ciphersuite: .P256_SHA256_AES_GCM_256,
                                      info: Data("feedback-update/v1\nxenon\npreview".utf8), authenticatedBy: publisher)
         var events = ["accepted", "ticketCreated", "inProgress"].map { ["stage": $0, "channels": []] as [String: Any] }
+        if message.contains("Sample merged") { events.append(["stage": "fixReady", "channels": []]) }
+        if message.contains("Sample closed") {
+            events.append(["stage": "closedWithoutFix", "reason": "cannot_reproduce", "channels": []])
+        }
         if message.contains("Sample fix"), let folder = FeedbackConfiguration.changelog(preview: true),
            let sample = try? String(contentsOf: folder.appending(path: "sample.txt"), encoding: .utf8),
            let note = sample.split(separator: "\n").dropFirst(message.contains("Sample fix 2") ? 1 : 0).first {
