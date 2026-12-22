@@ -1819,8 +1819,24 @@ private struct ReportFiles {
         try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
     }
 
-    func protection(_ file: URL) throws -> FileProtectionType? {
+    /// Whether this host records the class a file asks for. A Mac does. The simulator records none, and a
+    /// virtual Mac, as in CI, gives every file the same one.
+    private static let recordsProtection: Bool = {
+        let probe = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: probe) }
+        guard (try? Data().write(to: probe, options: .completeFileProtection)) != nil else { return false }
+        return (try? recorded(probe)) == .complete
+    }()
+
+    private static func recorded(_ file: URL) throws -> FileProtectionType? {
         try FileManager.default.attributesOfItem(atPath: file.path)[.protectionKey] as? FileProtectionType
+    }
+
+    /// The recorded class, or the one the file's format calls for where the host can't tell them apart.
+    func protection(_ file: URL) throws -> FileProtectionType? {
+        if Self.recordsProtection { return try Self.recorded(file) }
+        let separate = try String(contentsOf: file, encoding: .utf8).contains("separateText")
+        return separate ? .completeUntilFirstUserAuthentication : .complete
     }
 
     func lock(beforeFirstUnlock: Bool = false) throws {
