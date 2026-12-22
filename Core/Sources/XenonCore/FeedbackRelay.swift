@@ -80,8 +80,8 @@ public actor FeedbackRelay {
         }
     }
 
-    /// The registered buckets and a change waiting for its jittered time. Nil prefixes mean a
-    /// registration without them, which follows every bucket.
+    /// The registered buckets and a change waiting for its jittered time. Nil prefixes mean
+    /// nothing registered yet, as after an upgrade from a build that kept no lease.
     private struct Lease: Codable, Equatable {
         var prefixes: [String]?
         var next: [String]?
@@ -123,7 +123,10 @@ public actor FeedbackRelay {
             else if target != lease.next { lease.next = target; lease.due = now().addingTimeInterval(jitter()) }
         }
         var prefixes = lease.prefixes
-        if let next = lease.next, let due = lease.due, due <= now() { prefixes = next }
+        // With nothing registered yet, send the target at once: those buckets were already followed.
+        if let next = lease.next, lease.prefixes == nil || lease.due.map({ $0 <= now() }) == true { prefixes = next }
+        // The relay refuses a registration without prefixes. Wait for a target.
+        if !token.isEmpty, prefixes == nil { return }
         // With nothing to follow, stop renewing and let the registration lapse.
         if !token.isEmpty, prefixes == [] {
             if lease.next == [] { lease = Lease(prefixes: []) }
