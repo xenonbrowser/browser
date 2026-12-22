@@ -212,8 +212,9 @@ final class AddressUITests: BrowserUITests {
         launchOntoRestoredPage(url, title: "Keyboard article")
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.staticTexts["Long article"].appears())
-        // The first key, sent before the on-screen keyboard types, also attaches the hardware keyboard (see
-        // `attachHardwareKeyboard`).
+        // The first key, sent before the on-screen keyboard types, also attaches the hardware keyboard. SpringBoard
+        // claims none of Command-L, [, ] or R, so they reach Xenon before it registers its commands (see
+        // `awaitKeyboardCommands`).
         app.typeKey("l", modifierFlags: .command)
         openAddress(url.absoluteString + "saved")
         let saved = page.staticTexts["Saved destination"]
@@ -246,7 +247,7 @@ final class AddressUITests: BrowserUITests {
         launchOntoRestoredPage(url.appendingPathComponent("saved"), title: "Keyboard article", afterBlankTab: true)
         let saved = app.webViews.firstMatch.staticTexts["Saved destination"]
         XCTAssertTrue(saved.appears())
-        attachHardwareKeyboard()
+        awaitKeyboardCommands()
         // Next and Previous Tab go round the group; Reopen Closed Tab brings back the one just closed.
         let tabs = app.buttons["Tabs"].firstMatch
         let count = try XCTUnwrap(tabs.value as? String)
