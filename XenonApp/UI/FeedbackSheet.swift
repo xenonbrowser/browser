@@ -1197,8 +1197,8 @@ struct MyReportsView: View {
             if item.hasUpdate {
                 LinearGradient(colors: [theme.tint.opacity(0.1), .clear], startPoint: .leading, endPoint: .trailing)
                     .overlay(alignment: .leading) {
-                        UnevenRoundedRectangle(bottomTrailingRadius: 2, topTrailingRadius: 2)
-                            .fill(theme.tint).frame(width: 4).padding(.vertical, 10)
+                        // Inset clear of the section's rounded corners.
+                        Capsule().fill(theme.tint).frame(width: 4).padding(.vertical, 12).padding(.leading, 6)
                     }
                     .transition(.opacity)
             }
