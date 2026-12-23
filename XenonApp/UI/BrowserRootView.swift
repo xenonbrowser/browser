@@ -694,6 +694,11 @@ private struct BrowserPage: View {
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
     @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
 
+    /// An address in the status band comes down over the page to be typed in.
+    private var typingInset: CGFloat {
+        tab.editingAddress ? max(addressInset, BrowserLayout.addressHeight + 12) : addressInset
+    }
+
     var body: some View {
         Group {
             if browser.isLocked(tab) {
@@ -707,13 +712,14 @@ private struct BrowserPage: View {
         }
         .animation(motion, value: browser.tabOpenEvents)
         .animation(motion, value: browser.tabCloseEvents)
+        .animation(motion, value: typingInset > addressInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var pageContent: some View {
         ZStack {
             if tab.url == nil {
-                NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: addressInset,
+                NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: typingInset,
                            topInset: bleed.top, sideInset: bleed.leading, paneWidth: chromeSize.width)
                     // Floating windows can have a smaller top inset than the system window controls.
                     .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom

@@ -414,6 +414,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     func testTopAddressRestsBesideTheClockOnTheDuoCover() throws {
         try launchOnTheDuoCover(address: "Top")
         assertAddressRestsBesideTheClock()
+        assertAddressIsTypedInAcrossTheCover()
     }
 
     func testMoveAsideLiftsTheAddressBesideTheClockOnTheDuoCover() throws {
@@ -422,6 +423,11 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertGreaterThan(app.textFields.firstMatch.frame.minY, windowFrame.midY)
         openPageMenu()
         chooseMenuItem("Move Aside")
+        assertAddressRestsBesideTheClock()
+        assertAddressIsTypedInAcrossTheCover()
+        XCTAssertLessThan(app.keyboards.firstMatch.frame.minY - app.textFields.firstMatch.frame.maxY, 40,
+                          "A bottom address must be typed in at the bottom")
+        app.buttons["Cancel"].firstMatch.tap()
         assertAddressRestsBesideTheClock()
     }
 
@@ -437,6 +443,20 @@ final class EdgeToolbarUITests: BrowserUITests {
         let address = app.textFields.firstMatch
         XCTAssertTrue(settles { address.frame.maxY < 82 && address.frame.maxX < 276 },
                       "The address rests at \(address.frame), outside the status band", file: file, line: line)
+        attachScreen()
+    }
+
+    /// The band is too narrow to type in, so a tapped address leaves it for the pane's full width.
+    private func assertAddressIsTypedInAcrossTheCover(file: StaticString = #filePath, line: UInt = #line) {
+        let address = app.textFields.firstMatch
+        address.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.appears(), file: file, line: line)
+        XCTAssertTrue(settles { address.frame.minY > 82 && address.frame.width > 250 },
+                      "The address is typed in at \(address.frame), not across the pane", file: file, line: line)
+        attachScreen()
+    }
+
+    private func attachScreen() {
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.lifetime = .keepAlways
         add(image)

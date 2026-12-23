@@ -118,9 +118,10 @@ struct BrowserLayoutTests {
         #expect(bottom.maxY == cover.height - 2)
         #expect(bottom.midX == cover.width / 2)
         #expect(BrowserLayout.addressFrame(pane: cover, lane: nil, atTop: true).minY == 8)
-        // Editing widens a pill inside the pane; one in the lane has no more room.
+        // Editing takes the pane's width, so a pill in the lane leaves it for the pane.
         #expect(BrowserLayout.addressFrame(pane: cover, lane: nil, atTop: false, editing: true).width == 434)
-        #expect(BrowserLayout.addressFrame(pane: cover, lane: lane, atTop: true, editing: true).width == 244)
+        #expect(BrowserLayout.addressFrame(pane: cover, lane: lane, atTop: true, editing: true)
+                == CGRect(x: 16, y: 8, width: 434, height: 46))
         // Over a home indicator the resting pill dips toward it; a keyboard or an edit keeps it inside.
         let dipped = { (safeBottom: CGFloat, editing: Bool) in
             BrowserLayout.addressFrame(pane: cover, lane: nil, atTop: false, editing: editing,

@@ -460,9 +460,9 @@ struct BrowserChrome: View {
     private var hasHandle: Bool { toolbarButtons.order.pinned.contains(.handle) }
 
     /// Where the controls stand, and the stored buttons they have room for: fewer on a screen too short, or a
-    /// bar too narrow, for them all.
+    /// bar too narrow, for them all. Controls moved aside stand in their own place while the address is typed in.
     private var placement: (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
-        placement(aside: tab.controlsAside)
+        placement(aside: tab.controlsAside && !isEditing)
     }
 
     /// The same, with the controls moved `aside` or resting in their own place.
@@ -532,9 +532,9 @@ struct BrowserChrome: View {
             previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing, hidden: recall.style)
         // A page behind the address while it is typed in keeps clear of the field.
         let controlsEdge = atTop ? VerticalEdge.top : .bottom
-        // Keep the outside edge anchored to the status band or keyboard as lines wrap.
+        // Keep the outside edge anchored to the top of the pane or the keyboard as lines wrap.
         let growth = isEditing ? max(0, editorHeight - address.height) : 0
-        let controlsHeight = (alone.minY < 0 ? 0 : BrowserLayout.addressHeight + 12) + growth + held
+        let controlsHeight = BrowserLayout.addressHeight + 12 + growth + held
         ZStack {
             // A start page behind the field is left as it is, to be used or to show what is typed.
             let showStartPage = onStartPage || startPageWhenTapped

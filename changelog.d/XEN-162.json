@@ -1,1 +1,5 @@
-{"entries": [{"category": "Fixed", "summary": "On an iPhone Duo with iOS 27.3, an address bar at the top now sits beside the clock again, and Move Aside lifts a bottom address bar there."}]}
+{"entries": [
+  {"category": "Fixed", "summary": "On an iPhone Duo with iOS 27.3, an address bar at the top now sits beside the clock again, and Move Aside lifts a bottom address bar there."},
+  {"category": "Changed", "summary": "Tapping an address bar you moved aside now brings it back to its usual place before you type."},
+  {"category": "Changed", "summary": "On an iPhone Duo, tapping a top address bar beside the clock now opens it below the clock at full width."}
+]}
