@@ -21,10 +21,15 @@ enum SystemView: String {
     case quickLook = "com.apple.quicklook.UIExtension"
     case fontPicker = "com.apple.UIKit.FontPickerUIService"
 
-    /// Xenon has the shared ceiling to ask for the view. Only the launched process gets the cold-launch ceiling.
-    func shows(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+    /// Xenon has the shared ceiling to ask for the view. Only a process that `action` launched gets the cold-launch
+    /// ceiling: one already running says nothing about this request, so the view itself must show under the shared one.
+    func shows(_ element: XCUIElement, after action: () -> Void,
+               file: StaticString = #filePath, line: UInt = #line) -> Bool {
         let process = XCUIApplication(bundleIdentifier: rawValue)
-        guard settles({ element.exists || ![.unknown, .notRunning].contains(process.state) }) else {
+        func isRunning() -> Bool { ![.unknown, .notRunning].contains(process.state) }
+        let startsCold = !isRunning()
+        action()
+        guard settles({ element.exists || startsCold && isRunning() }) else {
             XCTFail("Xenon did not ask iOS for \(rawValue)", file: file, line: line)
             return false
         }
