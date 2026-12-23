@@ -46,6 +46,17 @@ fn webkit_rule(mut rule: CbRule, source: &str, excluded: &[&str]) -> Option<Valu
                 name.insert(0, '*');
             }
         }
+        if let Some(selector) = &mut rule.action.selector
+            && let Some(compound) = selector.strip_suffix(" ~ *")
+            // `:has` cannot nest. Leaving any other unusual selector alone is only slower.
+            && !compound.contains([' ', '\t', ',', '>', '+', '~'])
+            && !compound.contains(":has")
+        {
+            // WebKit walks back through every earlier sibling to test `X ~ *`. Asking whether the
+            // parent holds an `X` first fails at once on almost every page. The one place this
+            // no longer matches is directly under a shadow root, which has no parent element.
+            *selector = format!(":is(:has(> {compound}) > *):is({selector})");
+        }
     } else {
         // Brave escapes internal separators as literal carets and drops the
         // final one. A path can also end where the last separator would match.
@@ -87,6 +98,10 @@ fn webkit_rule(mut rule: CbRule, source: &str, excluded: &[&str]) -> Option<Valu
         }
     } else if rule.action.typ == CbType::Block {
         value["trigger"]["resource-type"] = json!(SUBRESOURCES);
+    } else if rule.action.typ == CbType::CssDisplayNone && rule.trigger.if_domain.is_some() {
+        // Without a type, WebKit checks every site's hides again for each image and script. Documents
+        // include frames. Hides for all sites keep every type, or they miss blank frames.
+        value["trigger"]["resource-type"] = json!(["document"]);
     }
     Some(value)
 }
