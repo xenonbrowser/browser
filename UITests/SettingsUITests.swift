@@ -1632,10 +1632,16 @@ final class SettingsUITests: BrowserUITests {
     func testReportNotificationOpensDetailsOverSettings() {
         followSampleWithAlerts()
         let done = app.buttons["Done"].firstMatch
-        done.tap()
+        // A tap through Xenon waits for it to go idle, and a quick host has closed the sheet by then. SpringBoard's
+        // returns while the sheet still slides away.
+        let target = done.frame
+        springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.midX, dy: target.midY)).tap()
         // The page menu counts the lists on screen before its tap. A closing sheet's list still counts, and the menu
-        // that replaces it adds none, so the sheet must be gone first.
+        // that replaces it adds none, so the sheet must be gone first. Done leaves with it only if
+        // Feedback Sent stays up until then.
         XCTAssertTrue(done.disappears())
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch.exists,
+                       "Feedback Sent must stay until its sheet has closed")
         openSettings()
         openSettingsPage("Feedback")
         let reports = app.buttons["My Reports"].firstMatch

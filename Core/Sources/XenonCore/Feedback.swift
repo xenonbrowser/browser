@@ -1007,10 +1007,6 @@ public final class XenonFeedbackStore {
         if temporary { privateImages?[id] = nil } else { removed.discard(from: directory) }
     }
 
-    public func dismissConfirmation() {
-        confirmation = nil
-    }
-
     public func diagnosticsPreview(snapshot: XenonDiagnosticsSnapshot?) -> String? {
         if let bytes = pendingBody {
             return (try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["diagnostics"] as? String
