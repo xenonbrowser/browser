@@ -54,7 +54,7 @@ test("an alternate keeps its icon stack and gets Home Screen bitmaps under its o
   const large = renditions(join(root, "large"));
   const shrunk = renditions(output);
   const expected = ["Any", "UIAppearanceDark", "ISAppearanceTintable"].flatMap((appearance) =>
-    ["phone", "pad"].flatMap((idiom) => [120, 152, 167, 180].map((size) => `${appearance} ${idiom} ${size}`)));
+    ["phone 120", "phone 180", "pad 152", "pad 167"].map((size) => `${appearance} ${size}`));
   assert.deepEqual([...new Set(bitmaps(shrunk, "Alt"))].sort(), expected.sort());
   assert.equal(shrunk.filter((row) => row.Name === "Alt" && row.AssetType === "IconImageStack").length, 3);
   assert.equal(bitmaps(large, "Main").length, 6);
@@ -87,7 +87,7 @@ test("the committed small sets match their icons, and a missing or outdated one 
 
 for (const [reason, inputs, message] of [
   ["small set", ["Main.icon", "Alt.icon"], /Alt has no light 120 px phone bitmap/],
-  ["small bitmap", ["Main.icon", "Alt.icon", "Partial.xcassets"], /Alt has no dark 152 px phone bitmap/],
+  ["small bitmap", ["Main.icon", "Alt.icon", "Partial.xcassets"], /Alt has no dark 152 px pad bitmap/],
   ["icon stack", ["Main.icon", "Small.xcassets", "Flat.xcassets"], /Alt has no light icon stack/],
 ]) {
   test(`the build stops and names the alternate without its ${reason}`, () => {

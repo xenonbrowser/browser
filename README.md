@@ -357,11 +357,12 @@ iOS 26 and later draw:
 - `pnpm app-icons` exports `<IconId>Small.appiconset` for each alternate, in light, dark and tinted at 120, 152, 167
   and 180 px, from the full squares `actool` draws. Each set records the hash of its `.icon`, and
   `pnpm app-icons --check` fails when a set is missing or out of date. Only outdated sets are exported again.
-- `project.yml` points `ASSETCATALOG_EXEC` at `scripts/actool`. It runs the real `actool` with the small sets added,
-  then `scripts/app-icon-bitmaps.m` moves their bitmaps onto the alternates' names and drops the `Small` names from
-  the catalog and `Info.plist`. The primary icon keeps its 1024 px bitmaps, which the App Store needs.
+- `project.yml` points `ASSETCATALOG_EXEC` at `scripts/actool`. It runs the real `actool`, then
+  `scripts/app-icon-bitmaps.m` compiles the small sets twice, with the 120 and 180 px sizes for iPhone and the 152 and
+  167 px sizes for iPad, and puts those bitmaps under the alternates' names. `actool` would give every device all four
+  sizes. The primary icon keeps its 1024 px bitmaps, which the App Store needs.
 - The **Check alternate app icons** build phase stops the build before signing when an alternate has no icon stack,
-  lacks a small bitmap or still has a large one.
+  lacks a bitmap for a device or has one that device never shows.
 
 The step edits the catalog with CoreUI, a private framework of macOS. It runs only on the Mac that builds, and nothing
 from it ships. If a new Xcode changes the format, the build fails with an `error: app icons:` message.
