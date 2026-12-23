@@ -548,6 +548,7 @@ struct BrowserRootView: View {
                     site.darkPage.map { "Dark Page=\($0 ? "on" : "off")" },
                     site.zoom.map { "Zoom=\($0.formatted(.percent))" },
                     site.desktop == true ? "Desktop=on" : nil,
+                    site.location.map { "Location=\($0 ? "allow" : "deny")" },
                     site.clearCamera.map { "ClearCamera=\($0 ? "on" : "off")" },
                 ].compactMap { $0 }
                 if !parts.isEmpty { siteOverrides = parts.joined(separator: ", ") }

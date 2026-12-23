@@ -2180,6 +2180,7 @@ private struct WebsiteSettings: View {
     private static func summary(of site: SiteSettings?) -> String {
         [site?.zoom.map { $0.formatted(.percent) }, site?.darkPage.map { $0 ? "Dark" : "Not dark" },
          site?.popUpBanners.map { $0 ? "Pop-up banner on" : "Pop-up banner off" },
+         site?.location.map { $0 ? "Location allowed" : "Location not allowed" },
          site?.reader == true ? "Automatic Reader" : nil, site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 }

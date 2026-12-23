@@ -104,6 +104,11 @@ const holidays = [journey("Settings", "testAutomaticHolidayThemesRemembersTheChr
 const artwork = hosted + "/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork";
 const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLayout");
 const website = journey("Settings", "testWebsiteSettingsPanel");
+const siteLocation = [journey("Xenon", "testAllowedLocationHoldsAfterAReloadAndARelaunch"),
+  journey("Xenon", "testDeclinedLocationHoldsUntilWebsiteSettingsAllowsIt"),
+  ...["testLocationChoiceBelongsToOneSiteInVisibleRegularTabs", "testUnansweredAndPrivateLocationQuestionsSaveNothing",
+    "testPageBeingLeftCannotUseTheNextSitesLocationChoice", "testChangingLocationReloadsOnlyAPageThatHeardAnotherAnswer"]
+    .map(name => hosted + "/BrowserPrivacyTests/" + name)];
 const siteZoom = journey("Viewport", "testSiteZoomFitsAtTheLargestTextSize");
 const toolbarZoom = journey("Viewport", "testToolbarZoomStaysOpenOverThePageAndSavesForTheSite");
 const connectionZoom = journey("Viewport", "testConnectionZoomReplacesTheTabsOwnZoom");
@@ -223,7 +228,8 @@ const owners = {
   // A History row with no tab open creates the web view, so WebKit launches its page process at the load.
   "Browser/BrowserTab": [...shared, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
-    journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt")],
+    journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt"),
+    ...siteLocation],
   "Browser/BrowserWebView": [...shared, viewport, ...hostPill, returningProfile],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": [...chrome, typing, wrappedAddress, session + "/testTheRestingAddressStaysInSightInTheStatusBand"],
@@ -261,7 +267,7 @@ const owners = {
     .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight, notificationsHighlight)
     .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
-  "UI/ShieldsPanel": [...filters, websiteProfile, website, siteZoom, toolbarZoom, connectionZoom, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
+  "UI/ShieldsPanel": [...filters, ...siteLocation, websiteProfile, website, siteZoom, toolbarZoom, connectionZoom, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
   "UI/PrivateLock": [...shared, journey("Settings", "testUnrecordedSitesLockHidesTheEditor"),
     session + "/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
     session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],

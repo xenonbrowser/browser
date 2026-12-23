@@ -12,7 +12,7 @@
 - DuckDuckGo on a new install, with Kagi recommended: Kagi's suggestions and bangs, a Session Link kept in the keychain that signs private tabs in, and Summarize and Translate with Kagi in the page menu
 - Configurable WebKit filters for ads, trackers, badware and annoyances. Xenon compiles selected lists on the device
   and checks for updates about once a day.
-- Website Settings for each site (content blockers, dark page, zoom, desktop site), standard/aggressive modes, script blocking, and fingerprint hardening
+- Website Settings for each site (content blockers, dark page, zoom, desktop site, location), standard/aggressive modes, script blocking, and fingerprint hardening
 - Bookmarks with HTML import and export, favorites, a reading list, local history, tab groups, downloads, search-engine choice, share sheet, and find/reload/back/forward basics
 - Private tabs that can lock behind Face ID, Touch ID or the passcode
 - A site's own bars kept below the camera on the outer display

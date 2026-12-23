@@ -299,6 +299,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var siteSettings: (URL?) -> SiteSettings = { _ in SiteSettings() }
     /// Keeps the Dark Page button's choice for a page's site; `nil` follows the Dark Pages setting.
     var rememberDarkPage: (URL?, Bool?) -> Void = { _, _ in }
+    /// Keeps the answer to a site's location question.
+    var rememberLocation: (URL?, Bool) -> Void = { _, _ in }
     /// The Dark Page button's choices in a private tab, by site. They end with the tab.
     private var privateDarkPages: [String: Bool] = [:]
     /// A picture of the page being left. It covers the next dark page until Dark Reader has themed it,
@@ -345,6 +347,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var pendingLoad: PendingLoad?
     private var reconstruction: WKNavigation?
     private var currentNavigation: WKNavigation?
+    /// The page that heard a location answer its site's settings don't hold, until that page is replaced.
+    private var unsavedLocationPage: WKNavigation?
     private let retired = NSHashTable<WKNavigation>.weakObjects()
     private var coverTimeout: Task<Void, Never>?
     private var backgroundSuspensionGrace: Task<Void, Never>?
@@ -1214,16 +1218,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     nonisolated static let cookiePopupsKey = "xenon.privacy.cookiePopups"
     nonisolated static let cookiePopupsDefault = true
 
-    /// Privacy follows the tab. A desktop change belongs only to the page that used the old mode.
+    /// Privacy follows the tab. A desktop or location change belongs only to the page that used the old choice.
     enum SettingsReload {
         case privacy
-        case desktop(navigation: WKNavigation, url: URL?)
+        case page(navigation: WKNavigation, url: URL?)
     }
 
     func applySettingsReload(_ request: SettingsReload) {
         // Changing settings never requests a retry of a failed destination.
         guard failedNavigation == nil else { return }
-        if case let .desktop(navigation, target) = request {
+        if case let .page(navigation, target) = request {
             // A provisional navigation keeps its identity when it commits a new document.
             guard currentNavigation === navigation, url == target else { return }
         }
@@ -1234,9 +1238,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func siteSettingsChanged(from old: SiteSettings, reload: (SettingsReload) -> Void) {
         let new = siteSettings(url)
         if new.popUpBanners != old.popUpBanners { refreshPopUpBanner() }
-        if new.desktop != old.desktop {
-            desktopRequest = nil
-            if let currentNavigation { reload(.desktop(navigation: currentNavigation, url: url)) }
+        let desktopChanged = new.desktop != old.desktop
+        if desktopChanged { desktopRequest = nil }
+        // WebKit holds a page to the answer it was given, so only a new document follows a changed one.
+        // An answer just saved from the page's own question is the one the page has.
+        let heardAnother = old.location != nil || unsavedLocationPage.map { $0 === currentNavigation } == true
+        let locationChanged = !isPrivate && new.location != old.location && heardAnother
+        if desktopChanged || locationChanged, let currentNavigation {
+            reload(.page(navigation: currentNavigation, url: url))
         }
         if new.zoom != old.zoom { applyZoom() }
         if new.darkPage != old.darkPage {
@@ -2038,6 +2047,8 @@ extension BrowserTab: WKNavigationDelegate {
         }
         pendingPopUpRecovery = nil
         committed = true
+        // Until now this page could not ask. Any question came from the page it replaces.
+        if unsavedLocationPage === navigation { unsavedLocationPage = nil }
         hasRenderedDocument = true
         traceNavigation("committed", in: webView)
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(hasDrawn)")
@@ -2533,7 +2544,33 @@ extension BrowserTab: WKUIDelegate {
     @available(iOS 27.0, *)
     func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
                  initiatedBy frame: WKFrameInfo) async -> WKPermissionDecision {
-        permission(in: webView, host: origin.host)
+        await locationPermission(in: webView, host: origin.host)
+    }
+
+    /// WebKit forgets the answer to its own prompt with the page, so Xenon asks for a regular tab and keeps the choice
+    /// in the site's settings. A private tab leaves the question to WebKit, and neither reads nor writes that choice.
+    func locationPermission(in view: WKWebView, host: String) async -> WKPermissionDecision {
+        let decision = permission(in: view, host: host)
+        guard decision == .prompt, !isPrivate else { return decision }
+        unsavedLocationPage = currentNavigation
+        // While another page loads, the one being left can still ask, and WebKit without
+        // https://bugs.webkit.org/show_bug.cgi?id=306286 names the next page's site for it. Never answer that from a saved choice.
+        guard committed else { return .prompt }
+        let site = URL(string: "https://\(host)/")
+        if let allowed = siteSettings(site).location { return allowed ? .grant : .deny }
+        // WebKit can ask over a sheet that is already open. That answer lasts as long as the page.
+        guard presenter(over: view) != nil else { return .prompt }
+        let answer = await withCheckedContinuation { continuation in
+            ask(view, title: "Allow “\(host)” to use your current location?",
+                choices: [("Don’t Allow", .cancel, "deny"), ("Allow", .default, "allow")]) {
+                continuation.resume(returning: $0)
+            }
+        }
+        // Leaving the page or locking it dismisses the question unanswered.
+        guard let answer else { return .deny }
+        unsavedLocationPage = nil
+        rememberLocation(site, answer == "allow")
+        return answer == "allow" && permission(in: view, host: host) == .prompt ? .grant : .deny
     }
 
     func endPageInteraction() {
@@ -2566,24 +2603,33 @@ extension BrowserTab: WKUIDelegate {
 
     private func ask(_ view: WKWebView, frame: WKFrameInfo, message: String, cancel: Bool,
                      input: String? = nil, completion: @escaping (String?) -> Void) {
-        guard loadedWebView === view, isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(),
-              answer == nil, let presenter = view.window?.rootViewController, presenter.presentedViewController == nil
-        else { completion(nil); return }
         let origin = frame.securityOrigin
         let port = origin.port == 0 ? "" : ":\(origin.port)"
         let title = origin.host.isEmpty ? "This page" : "\(origin.protocol)://\(origin.host)\(port)"
+        ask(view, title: title, message: message, choices: (cancel ? [("Cancel", .cancel, nil)] : []) + [("OK", .default, "")],
+            input: input, completion: completion)
+    }
+
+    /// The controller that can show a visible page's question now, unless another one is up.
+    private func presenter(over view: WKWebView) -> UIViewController? {
+        guard loadedWebView === view, isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(), answer == nil,
+              let presenter = view.window?.rootViewController, presenter.presentedViewController == nil else { return nil }
+        return presenter
+    }
+
+    /// Answers with the chosen action's value, or the text typed over it. `nil` when it goes unanswered.
+    private func ask(_ view: WKWebView, title: String, message: String? = nil,
+                     choices: [(title: String, style: UIAlertAction.Style, answer: String?)],
+                     input: String? = nil, completion: @escaping (String?) -> Void) {
+        guard let presenter = presenter(over: view) else { completion(nil); return }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         if let input { alert.addTextField { $0.text = input } }
-        if cancel {
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self, weak alert] _ in
+        for choice in choices {
+            alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { [weak self, weak alert] _ in
                 guard let self, let alert, panel === alert else { return }
-                finishPanel(nil)
+                finishPanel(choice.answer.map { alert.textFields?.first?.text ?? $0 })
             })
         }
-        alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self, weak alert] _ in
-            guard let self, let alert, panel === alert else { return }
-            finishPanel(alert.textFields?.first?.text ?? "")
-        })
         answer = completion
         panel = alert
         presenter.present(alert, animated: true)
