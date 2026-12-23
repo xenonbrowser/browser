@@ -157,7 +157,9 @@ const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAn
 const hostPill = [journey("EdgeToolbar", "testHiddenToolbarsLeaveTheHostPillAboveASitesHeader"),
   session + "/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"];
 const chrome = [...shared, ...quickProfiles, rail, viewport, ...hostPill, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom];
-const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
+const cookies = [session + "/testNoBundledRuleAcceptsOptionalCookies", session + "/testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies",
+  session + "/testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen",
+  session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",

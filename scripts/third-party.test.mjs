@@ -11,16 +11,21 @@ const sources = [ads, extra];
 const adultSites = { id: "oisd-nsfw-small", name: "OISD NSFW Small", address: "https://example.org/adult.txt" };
 
 function check(t, catalog, filters = sources, list = "[Adblock Plus 2.0]\n||example.org^\n",
-               adultList = "# Title: oisd nsfw_small\nexample.xxx\n") {
+               adultList = "# Title: oisd nsfw_small\nexample.xxx\n", rules = '[{"b": {"text": " two  words"}},{"a":{}}]\n') {
   const cwd = mkdtempSync(join(tmpdir(), "xenon-bundle-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   for (const dir of ["scripts", "node_modules/sample", "XenonApp/Resources", "Xenon.app/FilterLists"]) {
     mkdirSync(join(cwd, dir), { recursive: true });
   }
   const write = (path, value) => writeFileSync(join(cwd, path), typeof value === "string" ? value : JSON.stringify(value));
-  write("scripts/third-party.json", { packages: [{ package: "sample", destination: ".", files: ["LICENSE"] }], filters, adultSites });
+  write("scripts/third-party.json", { packages: [{ package: "sample", destination: ".", files: ["LICENSE"], rules: "list.json" }], filters, adultSites });
   write("package.json", { devDependencies: { sample: "1.0.0" } });
   write("node_modules/sample/package.json", { version: "1.0.0" });
+  const host = "https://raw.githubusercontent.com/example/sample/refs/";
+  write("node_modules/sample/list.json", { references: ["b.json", "a.json"].map(file => host + file) });
+  write("node_modules/sample/a.json", { a: {} });
+  write("node_modules/sample/b.json", '{\n    "b": {\n\t"text": " two  words"\n    }\n}\n');
+  write("Xenon.app/Rules.json", rules);
   for (const path of ["LICENSE", "node_modules/sample/LICENSE", "Xenon.app/LICENSE"]) write(path, "sample");
   for (const dir of ["XenonApp/Resources", "Xenon.app"]) {
     write(`${dir}/Acknowledgements.json`, []);
@@ -79,5 +84,14 @@ test("rejects a missing or malformed bundled adult-site list", (t) => {
     const result = check(t, sources, sources, "[Adblock Plus 2.0]\n||example.org^\n", broken);
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stderr, /Invalid bundled OISD NSFW Small/);
+  }
+});
+
+test("rejects bundled rules that differ from the package's own list", (t) => {
+  // Another file, a missing rule and another order, as a later rule replaces an earlier one with the same name.
+  for (const broken of ['{"b":{},"a":{}}\n', '[{"b": {"text": " two  words"}}]\n', '[{"a":{}},{"b": {"text": " two  words"}}]\n']) {
+    const result = check(t, sources, sources, undefined, undefined, broken);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout + result.stderr, /Rules\.json/);
   }
 });

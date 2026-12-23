@@ -61,9 +61,12 @@ the simulator and macOS package tests. Run the same script after changing the br
 
 Run the frozen install before Xcode builds and Swift package tests, including after a dependency change.
 Xcode bundles the Public Suffix List, Dark Reader, Consent-O-Matic, its offline rules and license texts from the
-frozen install. To update the Public Suffix List or Consent-O-Matic, change its Git commit in `package.json` and
-run `pnpm install`. Xenon uses the extension's source modules directly, so `pnpm-workspace.yaml` excludes its
-build tools. The hoisted layout keeps package files at the paths declared to Xcode's script sandbox.
+frozen install. To update the Public Suffix List or Consent-O-Matic, change its Git commit in `package.json`, then
+run `pnpm install` and `pnpm xcodegen generate`. The app gets every rule in the extension's own `rules-list.json`,
+so that list decides which rules ship. Some rules only accept, and `CookieAnswers.swift` refuses to press those
+buttons. `testNoBundledRuleAcceptsOptionalCookies` tries every bundled rule. Xenon uses the extension's source modules
+directly, so `pnpm-workspace.yaml` excludes its build tools. The hoisted layout keeps package files at the paths
+declared to Xcode's script sandbox.
 
 To credit a component in Settings › About › Acknowledgements, add it to `XenonApp/Resources/Acknowledgements.json`
 and list the files to copy from its package in `scripts/third-party.json`. Run `pnpm xcodegen generate` to update
@@ -252,8 +255,9 @@ meanwhile wait, and only the newest of them runs next (XEN-503). The suite route
 compares against the last successful run so changes from skipped runs carry forward. Manual dispatches,
 including the daily full CI run through GitHub Scheduler, and manual reruns have independent concurrency groups.
 When GitHub drops a shard without ever giving it a runner and nothing else failed, the CI runner retry
-workflow reruns the run's failed jobs on the same commit, at most twice. A job that ran and failed is never retried.
-A newer push replaces such a retry while it waits, and a push that main has moved past is not retried.
+workflow reruns only the missing shards on the same commit, up to six attempts in all, even if `main` has moved on
+(XEN-509). A job that ran and failed is never retried. The next push waits for the missing shards before it asks for
+Macs, for up to five hours, so the two never compete.
 The merge queue runs one GetMac job per PR. Simulator builds target arm64
 on Apple silicon. No simulator job gets signing credentials.
 
@@ -400,6 +404,15 @@ banner, because an Icon Composer icon cannot reference another's files. The Xeno
 `Config/Integrations/WidgetArt.xcassets/Field.imageset/Field.svg` is a copy of `AppIcon.icon`'s `Field.svg`
 with `width` and `height` set to 370 to [keep the download small](AGENTS.md#app-size).
 Change all three together.
+
+The widget's X mark, `XenonAction.png` in `Config/Integrations/WidgetArt.xcassets/XenonMark.imageset`, is a 438 px copy
+of the share action's icon in `Config/Integrations/OpenLink.xcassets`. WidgetKit refuses the 1024 px original in the
+small widget on iPad, which leaves every Xenon widget there blank. Change both together:
+
+```sh
+sips -Z 438 Config/Integrations/OpenLink.xcassets/XenonAction.appiconset/XenonAction.png \
+  --out Config/Integrations/WidgetArt.xcassets/XenonMark.imageset/XenonAction.png
+```
 
 In Xenon Dev, turn on **Settings → About → Dev Diagnostics → Preview Xenon Supporter** to test
 subscription features without a purchase. The switch starts off and remembers its setting across

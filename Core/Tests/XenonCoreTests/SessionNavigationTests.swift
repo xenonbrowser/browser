@@ -216,6 +216,40 @@ extension BrowserSessionTests {
             """, reports: saved)
     }
 
+    func testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies() async throws {
+        try await checkComplianz(reports: "[[true,false,false,false]]")
+    }
+
+    func testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen() async throws {
+        try await checkComplianz(extra: #"<label><input type="checkbox" checked>Not strictly necessary</label>"#, reports: "[]")
+    }
+
+    /// Complianz has a rule in the extension's current list only. Its required category is checked and enabled.
+    private func checkComplianz(extra: String = "", reports: String) async throws {
+        try await checkAnswer(to: """
+            <div id="cmplz-cookiebanner-container"><div class="cmplz-cookiebanner">
+              <button class="cmplz-accept">Accept</button>
+              <button class="cmplz-view-preferences">View preferences</button>
+              <section hidden>
+                <span class="cmplz-always-active"><input type="checkbox" id="cmplz-functional-optin" checked></span>
+                <input type="checkbox" id="cmplz-statistics-optin" checked>
+                <input type="checkbox" id="cmplz-preferences-optin">
+                <input type="checkbox" id="cmplz-marketing-optin" checked>\(extra)
+                <button class="cmplz-save-preferences">Save</button>
+              </section>
+            </div></div>
+            <script>
+            const panel = document.querySelector('section'), saves = [];
+            document.querySelector('.cmplz-accept').onclick = () => saves.push('accepted');
+            document.querySelector('.cmplz-view-preferences').onclick = () => { panel.hidden = false; };
+            panel.querySelector('button').onclick = () => {
+              if (!panel.hidden) saves.push(Array.from(panel.querySelectorAll('input'), input => input.checked));
+            };
+            const report = () => JSON.stringify(saves);
+            </script>
+            """, reports: reports)
+    }
+
     func testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm() async throws {
         try await checkTrustArc(refusable: true, reports: #"[["Submit",false,false],"form reachable"]"#)
     }

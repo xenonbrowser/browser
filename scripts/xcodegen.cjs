@@ -22,11 +22,19 @@ if (require.main === module) {
     if (adultSites) {
       outputs.push("$(SRCROOT)/.build/AdultSites", `$(SRCROOT)/.build/AdultSites/${adultSites.id}.txt`, `${bundle}/AdultSites.txt`);
     }
-    for (const { package: name, files, destination } of packages) {
+    for (const { package: name, files, destination, rules } of packages) {
       inputs.add(`node_modules/${name}/package.json`);
       for (const file of files) {
         inputs.add(`node_modules/${name}/${file}`);
         outputs.push(`${bundle}/${join(destination, file.split("/").pop())}`);
+      }
+      if (rules) {
+        inputs.add(`node_modules/${name}/${rules}`);
+        // third-party.sh reads the same paths and stops at a reference to another host.
+        for (const url of require(`${name}/${rules}`).references) {
+          inputs.add(`node_modules/${name}/${new URL(url).pathname.split("/").slice(4).join("/")}`);
+        }
+        outputs.push(`${bundle}/${destination}/Rules.json`);
       }
     }
     writeFileSync(join(root, "node_modules/.cache/third-party.json"), JSON.stringify({
