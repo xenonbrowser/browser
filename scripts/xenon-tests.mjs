@@ -120,6 +120,8 @@ const shared = [...hostedSmoke, ...address, tabs, website];
 const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem");
 const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
 const screenshot = journey("PageTools", "testFullPageScreenshotOpensShareSheet");
+const toolbarScreenshot = journey("PageTools", "testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet");
+const moreMarkup = journey("PageTools", "testMoreToolbarButtonsOpensMarkup");
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
 const toolbarPractice = journey("Settings", "testUpgradeHighlightsOfferIsolatedToolbarPractice");
 const replayHighlights = journey("Settings", "testAboutReplaysThisReleasesHighlights");
@@ -156,7 +158,8 @@ const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAn
 // The page and the controls share the room a host pill at the top takes from a site's header.
 const hostPill = [journey("EdgeToolbar", "testHiddenToolbarsLeaveTheHostPillAboveASitesHeader"),
   session + "/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"];
-const chrome = [...shared, ...quickProfiles, rail, viewport, ...hostPill, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom];
+const chrome = [...shared, ...quickProfiles, rail, viewport, ...hostPill, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom,
+  toolbarScreenshot, moreMarkup];
 const cookies = [session + "/testNoBundledRuleAcceptsOptionalCookies", session + "/testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies",
   session + "/testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen",
   session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
@@ -179,7 +182,7 @@ const reader = ["testReaderChoosesAnInstalledFont", "testReaderExplainsWhenThePa
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
   XenonApp: [...hostedSmoke, ...uiSmoke, returningProfile],
-  "Browser/PageOutput": [screenshot, pageAttachment, panelAttachment,
+  "Browser/PageOutput": [screenshot, toolbarScreenshot, moreMarkup, pageAttachment, panelAttachment,
     journey("PageTools", "testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing"),
     journey("PageTools", "testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel"), ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
     "ScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel", "ScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame",

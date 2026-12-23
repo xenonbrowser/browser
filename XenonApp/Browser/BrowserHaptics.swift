@@ -54,8 +54,9 @@ final class BrowserHaptics {
 
     func toolbarAction(_ button: ToolbarButton, perform: @escaping () -> Void) -> () -> Void {
         let feedback: Feedback = switch button {
-        case .newTab, .newPrivateTab, .closeTab, .addBookmark, .addReadingList, .contentBlockers: .actionOwned
-        case .backForward, .reload, .reader, .translate, .share, .pageMenu: .silent
+        case .newTab, .newPrivateTab, .closeTab, .addBookmark, .addReadingList, .contentBlockers,
+             .fullPageScreenshot: .actionOwned
+        case .backForward, .reload, .reader, .translate, .share, .pageMenu, .printPage, .exportPDF, .markup: .silent
         default: .automatic
         }
         return action(feedback, perform: perform)
