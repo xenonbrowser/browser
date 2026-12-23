@@ -538,6 +538,7 @@ struct BrowserChrome: View {
         let bottom = BrowserLayout.pageBottom(
             pane: size, placement: controls, hasButtons: buttonSlots > 0, safeBottom: safeBottom,
             previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing, hidden: recall.style)
+        let recallTop = BrowserLayout.recallTop(placement: controls, hidden: recall.style)
         // A page behind the address while it is typed in keeps clear of the field.
         let controlsEdge = atTop ? VerticalEdge.top : .bottom
         // Keep the outside edge anchored to the status band or keyboard as lines wrap.
@@ -715,12 +716,14 @@ struct BrowserChrome: View {
         // A page opened from the start page under the keyboard ends the typing.
         .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false; finishCustomizing() } }
         .statusBarHidden(tucked)
-        // The page keeps its own bottom bars clear of what these controls take of its bottom edge. A tab that
+        // The page keeps its own bars clear of what these controls take of its edges. A tab that
         // takes this pane's place is told too, whatever the tab before it was told.
         .onChange(of: pageControls.insets, initial: true) { updateReaderInsets(pageControls.insets) }
         .onChange(of: bottom, initial: true) { tab.pageBottom = bottom }
+        .onChange(of: recallTop, initial: true) { tab.recallTop = recallTop }
         .onChange(of: tab.id) {
             tab.pageBottom = bottom
+            tab.recallTop = recallTop
             updateReaderInsets(pageControls.insets)
         }
         .modifier(PageTranslation(tab: tab, into: translateInto))

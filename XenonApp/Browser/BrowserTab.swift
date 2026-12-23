@@ -151,11 +151,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
     /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
     @Published private(set) var pinsItsTop = false
+    /// How tall that bar last was in the pane. Read only while `pinsItsTop`.
+    @Published private(set) var topBar: CGFloat = 0
     /// Whether the page holds a bar of its own at the bottom of the screen, such as a site's tab bar. Looked
     /// for only where the web view takes no obscured insets, and so keeps such a bar clear by its frame.
     @Published private(set) var pinsItsBottom = false
     /// What the pane's controls take of the page's bottom edge, which the page keeps its own bottom bars clear of.
     @Published var pageBottom = BrowserLayout.PageBottom.none
+    /// How far down the pane a host pill at its top keeps the page's own top bar while the controls are hidden.
+    @Published var recallTop: CGFloat?
     private var edgeColour: UIColor?
     /// The colour at the middle of the page's bottom edge, which goes on under the controls below it.
     @Published private(set) var floorColour: UIColor?
@@ -516,7 +520,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             // The rebuilt page decides whether it pins a bar under the band, and reports its colour, before it shows.
             Task { [weak self] in
                 guard let self else { return }
-                if let pins = await pinnedBars(), heldPage === held { (pinsItsTop, pinsItsBottom) = pins }
+                if let pins = await pinnedBars(), heldPage === held { (pinsItsTop, pinsItsBottom, topBar) = pins }
                 if heldPage === held { releaseHeldPage() }
             }
         }
@@ -1637,6 +1641,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 pinIsStale = false
                 let document = documents
                 if let pins = await pinnedBars(), document == documents, !heldPageKeepsBand {
+                    if pins.top, topBar != pins.topBar { topBar = pins.topBar }
                     for (edge, pinned) in [(\BrowserTab.pinsItsTop, pins.top), (\.pinsItsBottom, pins.bottom)]
                     where self[keyPath: edge] != pinned {
                         // Rubber-banding can briefly move a fixed bar off the hit-test line. Recheck
@@ -1657,39 +1662,46 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// A bottom bar is looked for only where the web view keeps it clear by its frame.
-    private func pinnedBars() async -> (top: Bool, bottom: Bool)? {
+    private func pinnedBars() async -> (top: Bool, bottom: Bool, topBar: CGFloat)? {
         let host = loadedWebView?.superview as? BrowserWebView.PageHost
         let framed = host?.usesObscuredInsets == false
-        guard let pins = await run("(\(Self.pinnedBarsScript))(\(framed), \(host?.bounds.height ?? 0))") as? [Bool],
+        guard let pins = await run("(\(Self.pinnedBarsScript))(\(framed), \(host?.bounds.height ?? 0))") as? [Double],
               pins.count == 2 else { return nil }
-        return (pins[0], pins[1])
+        return (pins[0] >= 0, pins[1] >= 0, pins[0] * (loadedWebView?.bounds.width ?? 0))
     }
 
-    /// Whether a bar is fixed or sticky under the top edge of the page's window, and with `bottom` whether one
-    /// is over its bottom edge. Something pinned that fills the window, such as a backdrop, is no bar: one as
-    /// tall as half the `pane`, whose height does not change as the page is ended above the controls. WebKit
-    /// answers for no point outside what shows, and a page resting below the status band shows none of its
-    /// bottom edge (`innerHeight` leaves the band out), so there the page's elements are measured instead.
+    /// How tall a bar fixed or sticky under the top edge of the page's window is, and with `bottom` one over its
+    /// bottom edge, each as a share of the window's width, which holds at any zoom, or -1 for none. Something
+    /// pinned that fills the window, such as a backdrop, is no bar: one as tall as half the `pane`, whose height
+    /// does not change as the page is ended above the controls. A bar can overflow a pinned wrapper of no height,
+    /// so what shows is measured too. WebKit answers for no point outside what shows, and a page resting below
+    /// the status band shows none of its bottom edge (`innerHeight` leaves the band out), so there the page's
+    /// elements are measured instead.
     // ponytail: the first 3,000 elements are measured, so a bar deeper in a large page goes unseen until the
-    // page scrolls and shows its bottom edge. A script that reports its pinned bars is the upgrade.
+    // page scrolls and shows its bottom edge, and a second bar stacked under the top one is not counted in its
+    // height. A script that reports its pinned bars is the upgrade.
     private static let pinnedBarsScript = """
     (bottom, pane) => {
-      const pins = hits => hits.some(hit => {
-        for (let element = hit; element && element !== document.documentElement; element = element.parentElement) {
-          if (['fixed', 'sticky'].includes(getComputedStyle(element).position)) {
-            return element.getBoundingClientRect().height < (pane || innerHeight) / 2;
+      const tall = element => element.getBoundingClientRect().height;
+      const pinned = hits => {
+        for (const hit of hits) {
+          let element = hit;
+          while (element && element !== document.documentElement
+                 && !['fixed', 'sticky'].includes(getComputedStyle(element).position)) element = element.parentElement;
+          if (element && element !== document.documentElement && tall(element) < (pane || innerHeight) / 2) {
+            return Math.max(tall(element), tall(hit)) / innerWidth;
           }
         }
-        return false;
-      });
+        return -1;
+      };
       const height = document.documentElement.clientHeight, middle = innerWidth / 2;
       const measured = y => Array.from(document.body.getElementsByTagName('*')).slice(0, 3000).filter(element => {
         const box = element.getBoundingClientRect();
         return box.top <= y && box.bottom > y && box.left <= middle && box.right > middle;
       });
-      return [pins(globalThis.__xenonReportBackground?.() ?? document.elementsFromPoint(middle, 1)),
-              bottom && pins(innerHeight < height ? measured(height - 1)
-                                                  : document.elementsFromPoint(middle, height - 1))];
+      return [pinned(globalThis.__xenonReportBackground?.() ?? document.elementsFromPoint(middle, 1)),
+              bottom ? pinned(innerHeight < height ? measured(height - 1)
+                                                   : document.elementsFromPoint(middle, height - 1)) : -1];
     }
     """
 

@@ -320,7 +320,8 @@ public struct BrowserLayout {
     /// Only a page with a fixed or sticky bar of its own (`pinsItsTop`) is held below the band when
     /// `keepsBarsBelowTop` is on. Every other page fills the window and starts inset by `shownTop`, so
     /// `100vh`/`100svh` keeps the full height and scrolls cleanly into the band without jumping when
-    /// the toolbars hide or return.
+    /// the toolbars hide or return. While the controls are hidden, a host pill they leave at the top
+    /// (`recallTop`) holds a page below itself in the same way when the page's bar (`topBar`) would reach it.
     public struct PageTop: Equatable, Sendable {
         public let band: CGFloat
         public let inset: CGFloat
@@ -337,11 +338,21 @@ public struct BrowserLayout {
         }
     }
 
+    /// How far down a pane a host pill at its top keeps a page's own top bar, in the coordinates of `placement`.
+    /// Hidden controls that leave an edge tab, or a pill at the bottom, leave the top to the page.
+    public static func recallTop(placement: Controls, hidden: HiddenToolbars) -> CGFloat? {
+        guard hidden == .addressPill, placement.addressAtTop else { return nil }
+        return placement.recallPillCenter.y + HiddenToolbars.pillReach
+    }
+
+    /// `topBar` is the height of a page's own top bar, or 0 for a page without one.
     public static func pageTop(
         top: CGFloat,
         atWindowTop: Bool = true,
         previousShownTop: CGFloat,
         controls: ControlsVisibility,
+        recallTop: CGFloat? = nil,
+        topBar: CGFloat = 0,
         dragging: Bool = false,
         keepsBarsBelowTop: Bool,
         pinsItsTop: Bool,
@@ -356,16 +367,21 @@ public struct BrowserLayout {
         // before the status bar's safe area comes back. Keep the last non-zero top band while the pane
         // still touches the top edge so `contentInset.top` never dips to 0 and jumps the scroll.
         let shownTop = !atWindowTop ? 0 : (controlsShown && top > 0 ? top : previousShownTop)
-        let clearsTop = keepsBarsBelowTop && pinsItsTop
-        let band = clearsTop && controlsShown ? shownTop : 0
+        // The pill stands below whatever safe area is left. A bar that ends above the pill keeps the top edge, and
+        // any other clears the safe area and the pill with one band.
+        let pillEnds = max(0, top + (recallTop ?? -.infinity))
+        let recalled = controlsShown || topBar <= pillEnds - 2 * HiddenToolbars.pillReach ? 0 : pillEnds
+        let clearsTop = (keepsBarsBelowTop && pinsItsTop) || recalled > 0
+        let band = clearsTop && controlsShown ? shownTop : recalled
         // Hiding the controls explicitly (`.away`, when not mid-drag) drops the top inset so the page
         // glides up to fill the freed status band, and restores it smoothly when controls return.
-        let inset = clearsTop && !usesObscuredInsets ? 0 : (controls == .away && !dragging ? 0 : shownTop)
+        let inset = clearsTop && !usesObscuredInsets ? 0 : max(recalled, controls == .away && !dragging ? 0 : shownTop)
         let atTop = offset <= -previousInset
         let nextOffset: CGFloat
         if !mounted || usesObscuredInsets {
-            // A tab joining a fresh host keeps its scroll; a brand-new tab at its top seats at `-inset`.
-            nextOffset = previousInset != inset && atTop ? -inset : offset
+            // A tab joining a fresh host keeps its scroll; a brand-new tab at its top seats at `-inset`. A page part
+            // way through an inset that shrinks closes the gap that would leave, unless a finger holds it there.
+            nextOffset = previousInset == inset || (dragging && !atTop) ? offset : atTop ? -inset : max(-inset, offset)
         } else if atTop {
             nextOffset = -inset
         } else {
@@ -414,8 +430,7 @@ public struct BrowserLayout {
         } else if controls == .shown {
             obscured = expanded
         } else if hidden == .addressPill && !placement.addressAtTop {
-            // The usual 8pt gap also clears the extra 7pt of the pill's 44pt tap target.
-            obscured = pane.height - placement.recallPillCenter.y + HiddenToolbars.pillHeight / 2 + 8 + safeBottom
+            obscured = pane.height - placement.recallPillCenter.y + HiddenToolbars.pillReach + safeBottom
         } else {
             obscured = 0
         }
@@ -450,12 +465,13 @@ public struct BrowserLayout {
     /// and the band are `shown`, or sliding to or from their places, the band is declared: all of it over a page whose bars keep below the band,
     /// and otherwise as much of it as still shows above the page, which then scrolls up under the status icons.
     /// A page `clipped` below the band by a bar of its own is told of the band as it slides in, and of no less
-    /// than it was told (`previous`) when that bar is first found. Hidden controls leave only the band.
+    /// than it was told (`previous`) when that bar is first found. Hidden controls leave only the band, and a
+    /// page is told of what is left of theirs as it slides out.
     public static func obscuredTop(band: CGFloat, inset: CGFloat, offset: CGFloat, previous: CGFloat, shown: Bool,
                                    clipped: Bool, keepsBarsBelowTop: Bool) -> CGFloat {
         guard shown else { return band }
         if clipped { return max(band, min(previous, inset)) }
-        return keepsBarsBelowTop ? inset : min(max(-offset, 0), inset)
+        return max(band, keepsBarsBelowTop ? inset : min(max(-offset, 0), inset))
     }
 
     public static func recallTarget(for size: CGSize) -> CGSize {
@@ -562,6 +578,9 @@ public enum HiddenToolbars: String, CaseIterable, Sendable {
     public static let widths = 16.0...40.0
     public static let heights = 36.0...120.0
     public static let pillHeight: CGFloat = 30
+    /// How far from the pill's middle a page's own bars stay. The usual 8pt gap also clears the extra 7pt of the
+    /// pill's 44pt tap target.
+    static let pillReach = pillHeight / 2 + 8
     public static let defaultSize = CGSize(width: 22, height: 52)
 
     public init(stored: String?) {
