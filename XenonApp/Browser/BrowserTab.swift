@@ -633,7 +633,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func retireNavigation() {
-        cancelPanel()
+        endDocumentPrompts()
         if let currentNavigation { retired.add(currentNavigation) }
         currentNavigation = nil
         reconstruction = nil
@@ -1984,7 +1984,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
-        cancelPanel()
+        endDocumentPrompts()
         track(navigation, started: true)
         startedNavigation = true
         holdPage(of: webView)
@@ -2147,7 +2147,7 @@ extension BrowserTab: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if loadedWebView === webView {
             cancelScreenshot()
-            cancelPanel()
+            endDocumentPrompts()
         }
         DiagnosticLog.record("tab[\(shortID)] webContentTerminated url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
         guard loadedWebView === webView else { return }
@@ -2540,13 +2540,19 @@ extension BrowserTab: WKUIDelegate {
         if isReader { resetReaderFont() }
         dismissPageOutput()
         if SpokenArticle.shared.tabID == id { SpokenArticle.shared.stop() }
-        cancelPanel()
+        endDocumentPrompts()
         loadedWebView?.setCameraCaptureState(.none, completionHandler: nil)
         loadedWebView?.setMicrophoneCaptureState(.none, completionHandler: nil)
     }
 
-    func cancelPanel() {
+    /// The document is going away or behind a lock, so nothing it asked for stays on offer.
+    private func endDocumentPrompts() {
         clearPopUps()
+        cancelPanel()
+    }
+
+    /// Dismisses the page's modal only. A tab moving to another window keeps its document and blocked pop-ups.
+    func cancelPanel() {
         panel?.dismiss(animated: false)
         finishPanel(nil)
     }

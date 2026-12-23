@@ -719,15 +719,28 @@ extension BrowserSessionTests {
         XCTAssertNil(browser.selectedTab?.url)
     }
 
+    private func pageWithBlockedPopUp() throws -> LocalPageFixture {
+        try LocalPageFixture { path in
+            ("text/html", Data((path == "/" ? "<script>window.open('/receipt')</script>" : "<p>Receipt</p>").utf8))
+        }
+    }
+
     func testMovingBetweenWindowsTransfersTheLiveTabWithoutClosingIt() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let source = await fixture.browser()
         let destination = fixture.launch(sceneID: "second", sharing: source)
         await destination.finishRestoration()
+        await source.prepareContentRules()
+        await destination.prepareContentRules()
+        destination.newGroup(named: "Receiving")
         let target = try XCTUnwrap(destination.selectedTab)
-        let moving = source.newTab(url: URL(string: "https://moving.example/"))
-        let view = moving.displayWebView()
+        let local = try pageWithBlockedPopUp()
+        let page = try local.url()
+        let moving = source.newTab()
+        await completedNavigation(of: moving) { moving.load(page); _ = moving.displayWebView() }
+        let view = try XCTUnwrap(moving.loadedWebView)
+        let offer = try XCTUnwrap(moving.blockedPopUps.noticeID)
         let secret = source.newTab(isPrivate: true, select: false)
         source.haptics.output = { _ in XCTFail("Transferring is not a close") }
         destination.haptics.output = { _ in XCTFail("Receiving is not a new tab") }
@@ -739,7 +752,57 @@ extension BrowserSessionTests {
         XCTAssertTrue(source.recentlyClosed.isEmpty)
         XCTAssertEqual(source.tabCloseEvents, 0)
         XCTAssertFalse(destination.reorder(moving.id, onto: moving.id))
-        XCTAssertEqual(destination.tabs.count, 2)
+        XCTAssertEqual(destination.tabs.count, 3)
+
+        XCTAssertEqual(moving.blockedPopUps.noticeID, offer, "The receiving window still offers the blocked pop-up")
+        let remaining = source.tabs.map(\.id)
+        let committed = expectation(description: "The pop-up loaded in the receiving window")
+        let observer = observeNewWindow(in: destination, finished: committed) { _ = $0.displayWebView() }
+        defer { observer.cancel() }
+        let opened = await moving.openPopUp(offer, fromNotice: true)
+        XCTAssertTrue(opened)
+        guard opened else { return }
+        await fulfillment(of: [committed], timeout: 15)
+        let child = try XCTUnwrap(destination.selectedTab)
+        XCTAssertEqual(child.url, try local.url("/receipt"))
+        XCTAssertNotNil(target.group)
+        XCTAssertEqual(child.group, target.group)
+        XCTAssertEqual(destination.tabs.count, 4)
+        XCTAssertEqual(source.tabs.map(\.id), remaining)
+        XCTAssertEqual(local.count("/receipt"), 1)
+
+        XCTAssertEqual(moving.blockedPopUps.count, 1, "Connection keeps the pop-up while the page is open")
+        destination.haptics.output = { _ in }
+        destination.close(moving)
+        XCTAssertEqual(moving.blockedPopUps.count, 0)
+    }
+
+    func testPrivateLockDropsABlockedPopUpInPlaceAndOnArrival() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let source = await fixture.browser()
+        let destination = fixture.launch(sceneID: "second", sharing: source)
+        await destination.finishRestoration()
+        await source.prepareContentRules()
+        let local = try pageWithBlockedPopUp()
+        let page = try local.url()
+        let staying = source.newTab(isPrivate: true), moving = source.newTab(isPrivate: true)
+        for tab in [staying, moving] {
+            await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+            XCTAssertNotNil(tab.blockedPopUps.noticeID)
+        }
+        await source.setPrivateLock(true)
+        // A new private tab opens without unlocking the rest of its window.
+        let anchor = destination.newTab(isPrivate: true)
+        XCTAssertFalse(destination.isLocked(anchor))
+        XCTAssertTrue(destination.reorder(moving.id, onto: anchor.id))
+        XCTAssertTrue(destination.isLocked(moving))
+        XCTAssertEqual(moving.blockedPopUps.count, 0)
+
+        XCTAssertEqual(staying.blockedPopUps.count, 1)
+        await destination.setPrivateLock(true)
+        XCTAssertTrue(source.isLocked(staying))
+        XCTAssertEqual(staying.blockedPopUps.count, 0)
     }
 
     func testIncomingAddressStaysPublicAndPreservesItsScheme() async throws {
