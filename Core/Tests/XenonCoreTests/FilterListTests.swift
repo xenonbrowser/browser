@@ -24,6 +24,8 @@ struct FilterListTests {
         news.example,~sub.news.example##.mixed
         news.example###sponsor
         ~quiet.example##.promo
+        ###warning ~ *
+        ##.row .warning ~ *
         news.example#@#.ad-slot
         news.example##+js(abort-on-property-read, ads)
         news.example#?#div:-abp-has(.ad)
@@ -65,10 +67,14 @@ struct FilterListTests {
         ])
         #expect(hides == [
             ["trigger": ["url-filter": ".*"], "action": ["type": "css-display-none", "selector": ".ad-slot"]],
-            ["trigger": ["url-filter": ".*", "if-domain": ["*news.example"]],
+            // Frames are documents too, so this rule keeps no load context.
+            ["trigger": ["url-filter": ".*", "if-domain": ["*news.example"], "resource-type": ["document"]],
              "action": ["type": "css-display-none", "selector": "#sponsor"]],
             ["trigger": ["url-filter": ".*", "unless-domain": ["*quiet.example"]],
              "action": ["type": "css-display-none", "selector": ".promo"]],
+            ["trigger": ["url-filter": ".*"],
+             "action": ["type": "css-display-none", "selector": ":is(:has(> #warning) > *):is(#warning ~ *)"]],
+            ["trigger": ["url-filter": ".*"], "action": ["type": "css-display-none", "selector": ".row .warning ~ *"]],
         ])
         #expect(FilterListConverter.version(of: "[Adblock Plus 2.0]\n! Version: 202612100130\n! Title: EasyList") == "202612100130")
     }
