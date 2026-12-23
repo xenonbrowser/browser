@@ -372,23 +372,91 @@ public enum PageTools {
       }
       return found;
     };
+    // One laid out from its end counts back from zero.
+    const backwards = node => node.scrollTop < 0 || getComputedStyle(node).flexDirection === 'column-reverse';
+    // The scroller that can bring a field up, given room at its end.
+    const roomy = field => scrollers(field).find(node => /auto|scroll/.test(getComputedStyle(node).overflowY) && !backwards(node));
     """#
 
-    /// Tells the app, as a field takes focus, whether its page shrinks for the keyboard and scrolls only inside.
-    /// WebKit's scroll of such a page is undone as the page shrinks.
+    /// Moves the page's scrollers over a third of a second. `aim` calls `move` with each scroller and how far it still
+    /// has to go, and is asked again each frame, as the page can lay itself out again on the way.
+    ///
+    /// A smooth scroll of WebKit's stops short on screen when the page changes under it, and the page is not told. Two
+    /// at once would undo each other, so the latest takes over. A page can run its own scroll to the field at the same
+    /// time, and may stop short. It writes before the observer answers, so what it wrote is put back before the frame
+    /// is drawn, and until it has stopped writing. A touch ends the glide. Answers how it ended.
+    private static let glide = #"""
+    // Answers once a frame, before it is drawn, with what every scroller around the node leaves of it.
+    const drawn = node => new Promise(done => new IntersectionObserver(([entry], watch) => {
+      watch.disconnect();
+      done(entry);
+    }).observe(node));
+    const glide = async (field, wanted, aim) => {
+      const mine = globalThis.__xenonGlide = {field}, placed = new Map(), begun = performance.now();
+      const drop = () => { mine.touched = true; };
+      addEventListener('touchstart', drop, {capture: true, once: true, passive: true});
+      let spent = matchMedia('(prefers-reduced-motion: reduce)').matches ? 350 : 0, last = begun;
+      // `left` is how much of the way is still to go.
+      for (let left = 1, calm = 0; calm < 4 && !mine.touched && globalThis.__xenonGlide === mine && wanted()
+           && performance.now() - begun < 1500;) {
+        const now = performance.now();
+        // The page's own layout can hold a frame up. The glide waits for it rather than skip ahead, unless that would
+        // leave it short of its end.
+        spent += now - begun > 1000 ? 350 : Math.min(34, now - last);
+        last = now;
+        const rest = Math.max(0, 1 - spent / 350) ** 3;
+        let moved = false;
+        for (const [node, top] of placed) {
+          if (Math.abs(node.scrollTop - top) <= 1) continue;
+          node.scrollTo({top, behavior: 'instant'});
+          moved = true;
+        }
+        aim((node, way) => {
+          node.scrollBy({top: left > 0 ? way * (1 - rest / left) : way, behavior: 'instant'});
+          placed.set(node, node.scrollTop);
+        });
+        left = rest;
+        calm = rest > 0 || moved ? 0 : calm + 1;
+        await drawn(field);
+      }
+      removeEventListener('touchstart', drop, {capture: true});
+      if (globalThis.__xenonGlide !== mine) return 'replaced';
+      globalThis.__xenonGlide = null;
+      return mine.touched ? 'touched' : 'done';
+    };
+    """#
+
+    /// Tells the app, as a field takes focus, whether its page asks to shrink for the keyboard and scrolls only inside.
+    /// WebKit shrinks such a page at once, which cuts the field off before the keyboard is there, and centres the page
+    /// anew. It is kept at its full height instead, and `revealField` makes the room. The field can keep the page's focus
+    /// while the keyboard is away, so this stands until a field elsewhere takes it.
     public static let reportField = #"""
     addEventListener('focusin', event => {
       \#(scrollers)
-      const root = document.scrollingElement;
-      webkit.messageHandlers.xenonField.postMessage(
-        !!document.querySelector('meta[name="viewport" i]')?.content.includes('resizes-content')
-          && root.scrollHeight <= root.clientHeight
-          && scrollers(event.composedPath()[0]).some(node => /auto|scroll/.test(getComputedStyle(node).overflowY)));
+      const root = document.scrollingElement, shell = globalThis.__xenonShell;
+      const meta = shell?.meta ?? document.querySelector('meta[name="viewport" i][content*="resizes-content"]');
+      const inside = !!meta && root.scrollHeight <= root.clientHeight
+        && !!roomy(event.composedPath()[0]);
+      if (inside && !shell) {
+        meta.content = meta.content.replace('resizes-content', 'resizes-visual');
+        globalThis.__xenonShell = {meta, content: meta.content};
+        // WebKit takes note with the next frame that draws anything, and a field can take focus without.
+        const mark = document.createElement('div');
+        mark.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;will-change:transform';
+        document.documentElement.append(mark);
+        setTimeout(() => mark.remove(), 100);
+      } else if (!inside && shell && !shell.room) {
+        // The page has its own say again, unless it has changed its mind.
+        if (meta.content === shell.content) meta.content = meta.content.replace('resizes-visual', 'resizes-content');
+        globalThis.__xenonShell = null;
+      }
+      webkit.messageHandlers.xenonField.postMessage(inside);
     });
     """#
 
     /// Reveals the field being typed in once the keyboard is up, if the page left it out of sight. With `rising`
-    /// the keyboard is on its way, and the field is brought up with it as soon as the page shrinks.
+    /// the keyboard is on its way to leave `visible` of a page that `reportField` keeps at its full height, and the
+    /// field is brought up with it.
     ///
     /// WebKit reveals a field against the page as it was when the keyboard began to rise. A page that shrinks for
     /// the keyboard after that clips the field out of its own scroller. A page that measures the keyboard while
@@ -396,13 +464,31 @@ public enum PageTools {
     /// it is, and one inside a frame is left to WebKit.
     public static let revealField = #"""
     \#(scrollers)
+    \#(glide)
     const focused = () => {
       let field = document.activeElement;
       while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
       return field;
     };
-    const field = focused();
+    const field = focused(), shell = globalThis.__xenonShell;
+    // As much room as the keyboard covers of the scroller.
+    const fit = () => {
+      const covered = shell.room.parentNode.getBoundingClientRect().bottom - shell.visible;
+      shell.room.style.cssText = `flex:none;height:${Math.max(0, covered)}px`;
+    };
     if (!field || field === document.body || field.localName === 'iframe') return;
+    if (rising) {
+      const node = shell && roomy(field);
+      if (!node) return;
+      shell.visible = visible;
+      shell.room ??= document.createElement('div');
+      if (shell.room.parentNode !== node) node.append(shell.room);
+      fit();
+      // The one on its way takes aim at the new edge.
+      if (shell.rising === field) return;
+      shell.rising = field;
+    }
+    const view = () => shell?.room ? {offsetTop: 0, height: shell.visible} : visualViewport;
     // WebKit is still scrolling as the keyboard arrives, and a page can lay itself out again some time later.
     const settled = async () => {
       for (let last, tries = 0; tries < 8; tries++) {
@@ -412,68 +498,38 @@ public enum PageTools {
         await new Promise(done => setTimeout(done, 150));
       }
     };
-    // The observer knows what every scroller around the field clips. The keyboard is the visual viewport's to know.
+    // The observer knows what every scroller around the field clips, and not what the keyboard covers.
     // Of an editor taller than a line or two, a part in sight is enough. A field kept off to the side is one the
     // page never shows.
-    const hidden = () => new Promise(done => new IntersectionObserver(([entry], watch) => {
-      watch.disconnect();
-      const {boundingClientRect: box, intersectionRect: seen} = entry, {offsetTop: top, height} = visualViewport;
-      done(box.right > 0 && box.left < innerWidth &&
-        Math.min(seen.bottom, top + height) - Math.max(seen.top, top) < Math.min(box.height, 60) - 1);
-    }).observe(field));
-    // The document's own scroll is WebKit's, and moving it would cut the page's measure of the keyboard short again.
-    // A smooth scroll of WebKit's stops short on screen when the page shrinks under it, and the page is not told. This
-    // one takes aim again each frame. `left` is how much of the way is still to go. Two at once would undo each other,
-    // so the latest takes over.
-    //
-    // A page can run its own scroll to the field at the same time, and may stop short. It writes before the observer
-    // answers, so what it wrote is put back before the frame is drawn, and until it has stopped writing.
-    const reveal = async () => {
-      const mine = globalThis.__xenonReveal = {}, placed = new Map(), begun = performance.now();
-      const drop = () => { mine.touched = true; };
-      addEventListener('touchstart', drop, {capture: true, once: true, passive: true});
-      let spent = matchMedia('(prefers-reduced-motion: reduce)').matches ? 350 : 0, last = begun;
-      for (let left = 1, calm = 0; calm < 4 && !mine.touched && globalThis.__xenonReveal === mine
-           && focused() === field && last - begun < 1500;) {
-        const now = performance.now();
-        // The page's own layout can hold a frame up. The glide waits for it rather than skip ahead.
-        spent += Math.min(34, now - last);
-        last = now;
-        const rest = Math.max(0, 1 - spent / 350) ** 3;
-        let moved = false;
-        for (const [node, top] of placed) {
-          if (Math.abs(node.scrollTop - top) <= 1) continue;
-          node.scrollTo({top, behavior: 'instant'});
-          moved = true;
-        }
-        // The nearest scroller with room centres the field. `ahead` is what it still brings, and one around it moves
-        // only for a field that would even then be out of sight.
-        const box = field.getBoundingClientRect(), half = box.height / 2, view = visualViewport;
-        let ahead = 0, centred = false;
-        for (const node of scrollers(field)) {
-          const frame = node.getBoundingClientRect(), end = Math.max(0, node.scrollHeight - node.clientHeight);
-          const top = Math.max(frame.top, view.offsetTop), bottom = Math.min(frame.bottom, view.offsetTop + view.height);
-          const middle = box.top + half - ahead;
-          const aim = centred ? Math.max(top + half, Math.min(bottom - half, middle)) : (top + bottom) / 2;
-          centred ||= end > 0;
-          // A scroller that is itself out of sight holds the field at its near edge until the one around it moves.
-          const place = Math.max(frame.top + half, Math.min(frame.bottom - half, aim));
-          // One laid out from its end counts back from zero.
-          const [low, high] = node.scrollTop < 0 ? [-end, 0] : [0, end];
-          const way = Math.max(low, Math.min(high, node.scrollTop + middle - place)) - node.scrollTop;
-          ahead += way;
-          node.scrollBy({top: left > 0 ? way * (1 - rest / left) : way, behavior: 'instant'});
-          placed.set(node, node.scrollTop);
-        }
-        left = rest;
-        calm = rest > 0 || moved ? 0 : calm + 1;
-        // The observer answers once a frame.
-        await hidden();
-      }
-      removeEventListener('touchstart', drop, {capture: true});
+    const hidden = async () => {
+      const {boundingClientRect: box, intersectionRect: seen} = await drawn(field), {offsetTop: top, height} = view();
+      return box.right > 0 && box.left < innerWidth &&
+        Math.min(seen.bottom, top + height) - Math.max(seen.top, top) < Math.min(box.height, 60) - 1;
     };
+    // The document's own scroll is WebKit's, and moving it would cut the page's measure of the keyboard short again.
+    const reveal = () => glide(field, () => focused() === field, move => {
+      if (shell?.room?.isConnected) fit();
+      // The nearest scroller with room centres the field. `ahead` is what it still brings, and one around it moves
+      // only for a field that would even then be out of sight.
+      const box = field.getBoundingClientRect(), half = box.height / 2, {offsetTop, height} = view();
+      let ahead = 0, centred = false;
+      for (const node of scrollers(field)) {
+        const frame = node.getBoundingClientRect(), end = Math.max(0, node.scrollHeight - node.clientHeight);
+        const top = Math.max(frame.top, offsetTop), bottom = Math.min(frame.bottom, offsetTop + height);
+        const middle = box.top + half - ahead;
+        const aim = centred ? Math.max(top + half, Math.min(bottom - half, middle)) : (top + bottom) / 2;
+        centred ||= end > 0;
+        // A scroller that is itself out of sight holds the field at its near edge until the one around it moves.
+        const place = Math.max(frame.top + half, Math.min(frame.bottom - half, aim));
+        const [low, high] = backwards(node) ? [-end, 0] : [0, end];
+        const way = Math.max(low, Math.min(high, node.scrollTop + middle - place)) - node.scrollTop;
+        ahead += way;
+        move(node, way);
+      }
+    });
     if (rising) {
-      for (let tries = 0; tries < 30 && focused() === field; tries++) if (await hidden()) return reveal();
+      if (await hidden()) await reveal();
+      if (shell.rising === field) shell.rising = null;
       return;
     }
     // The page can measure before WebKit is done, and lay itself out again after the field is revealed.
@@ -481,7 +537,22 @@ public enum PageTools {
       await settled();
       if (focused() !== field || !await hidden()) return;
       visualViewport.dispatchEvent(new Event('resize'));
-      if (await hidden()) await reveal();
+      if (await hidden() && await reveal() !== 'done') return;
     }
+    """#
+
+    /// Brings a page that `revealField` made room in back down as the keyboard leaves, and takes the room away. The page
+    /// stays as far down as it reaches without it.
+    public static let lowerField = #"""
+    \#(glide)
+    const shell = globalThis.__xenonShell, room = shell?.room, node = room?.parentNode;
+    if (!node) return;
+    shell.rising = null;
+    if (await glide(room, () => room.parentNode === node, move => {
+      const end = Math.max(0, node.scrollHeight - node.clientHeight - room.offsetHeight);
+      move(node, Math.min(0, end - node.scrollTop));
+    }) === 'replaced') return;
+    room.remove();
+    shell.room = null;
     """#
 }

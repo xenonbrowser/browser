@@ -75,23 +75,25 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(settles { height.label == viewport }, "Viewport stayed at \(height.label), expected \(viewport)")
     }
 
-    /// The page asks WebKit to shrink it above the keyboard, which clips the field out of its inner scroller. As it
-    /// shrinks it runs a scroll of its own to the field, which stops halfway.
+    /// The page asks WebKit to shrink it above the keyboard, which would clip the field out of its inner scroller. As the
+    /// keyboard rises it runs a scroll of its own to the field, which stops halfway.
     func testFieldInAScrollerThatShrinksForTheKeyboard() throws {
         try checkShellField(viewport: ",interactive-widget=resizes-content", script: """
-            const field = document.querySelector('input'), tall = innerHeight;
+            const field = document.querySelector('input'), view = visualViewport, tall = innerHeight;
+            const fault = text => lead.textContent ||= 'Fault: ' + text;
             let high = 0;
-            addEventListener('scroll', () => lead.textContent = 'Page moved');
-            addEventListener('resize', () => {
-              if (innerHeight === tall || high) return;
+            addEventListener('scroll', () => fault('the page slid away'));
+            addEventListener('resize', () => fault(`the page was cut from ${tall} to ${innerHeight}`));
+            view.addEventListener('resize', () => {
+              if (view.height >= tall || high) return;
               const from = shell.scrollTop, way = (shell.scrollHeight - shell.clientHeight - from) / 2;
               let frame = 0;
               high = field.getBoundingClientRect().top;
               const step = () => {
                 // The keyboard has left, and the field with it.
-                if (innerHeight === tall) return;
+                if (view.height >= tall) return;
                 const top = field.getBoundingClientRect().top;
-                if (top > high + 4) lead.textContent = `Field fell back from ${high} to ${top}`;
+                if (top > high + 4) fault(`the field fell back from ${high} to ${top}`);
                 high = Math.min(high, top);
                 if (++frame < 36) shell.scrollTop = from + way * Math.min(1, frame / 18);
                 if (frame < 90) requestAnimationFrame(step);
@@ -99,9 +101,8 @@ final class ViewportUITests: BrowserUITests {
               requestAnimationFrame(step);
             });
             """)
-        XCTAssertFalse(app.webViews.staticTexts["Page moved"].exists, "The page slid away and snapped back")
-        let fell = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Field fell back'")).firstMatch
-        XCTAssertFalse(fell.exists, fell.exists ? fell.label : "")
+        let fault = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Fault'")).firstMatch
+        XCTAssertFalse(fault.exists, fault.exists ? fault.label : "")
     }
 
     /// The page keeps its document at the top and makes room for the keyboard by its own measure of the viewport.
