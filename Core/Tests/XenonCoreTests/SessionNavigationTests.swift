@@ -308,6 +308,45 @@ extension BrowserSessionTests {
             """, reports: reports)
     }
 
+    func testDataGrailBannerSavesOnlyRequiredCookies() async throws {
+        try await checkDataGrail(layer: #"<button class="dg-button accept_all">Accept All</button>"#
+            + #"<button class="dg-button reject_all">Reject All</button>"#, reports: #"["reject_all"]"#)
+    }
+
+    func testDataGrailOptOutNoticeClosesWithTheSavedChoice() async throws {
+        try await checkDataGrail(layer: Self.dataGrailNotice, saved: "dg-category-essential:1|dg-category-marketing:0",
+                                 reports: #"["closed"]"#)
+    }
+
+    func testDataGrailOptOutNoticeStaysOpenWithoutASavedChoice() async throws {
+        try await checkDataGrail(layer: Self.dataGrailNotice, reports: "[]")
+    }
+
+    private static let dataGrailNotice = """
+        <button class="dg-header-close" aria-label="Close"></button>
+        <div class="dg-browser-signal-notice">Your browser's opt-out signal is being honored.</div>
+        """
+
+    /// DataGrail's banner as traeger.com shows it. Closing it before a choice is stored would turn every category on.
+    private func checkDataGrail(layer: String, saved: String? = nil, reports: String) async throws {
+        let cookie = saved.map { "document.cookie = 'datagrail_consent_preferences=\($0); path=/';" } ?? ""
+        try await checkAnswer(to: """
+            <aside class="dg-consent-banner dg-bottom"></aside>
+            <script>
+            \(cookie)
+            const banner = document.querySelector('aside'), actions = [];
+            const root = banner.attachShadow({mode: 'open'});
+            root.innerHTML = `<div class="dg-app" role="dialog">\(layer)</div>`;
+            for (const button of root.querySelectorAll('button')) button.onclick = () => {
+              const saved = document.cookie.includes('datagrail_consent_preferences=');
+              actions.push(button.matches('.dg-button') ? button.classList[1] : saved ? 'closed' : 'closed, all on');
+              banner.style.display = 'none';
+            };
+            const report = () => JSON.stringify(actions);
+            </script>
+            """, reports: reports)
+    }
+
     /// Loads a banner page and compares what its `report()` returns once the engine has finished with it.
     private func checkAnswer(to body: String, reports: String,
                              file: StaticString = #filePath, line: UInt = #line) async throws {
@@ -335,9 +374,12 @@ extension BrowserSessionTests {
         // The tab replaces every user script when it first installs its own, so add the hook only after it has.
         guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
         // The pinned engine calls window.focus after both success and failure, even on an unfocused view.
+        // On a banner no rule knows it only stops scanning, with its one five-second timer.
         view.configuration.userContentController.addUserScript(WKUserScript(source: """
-            const focusWindow = window.focus.bind(window);
-            window.focus = () => { focusWindow(); document.dispatchEvent(new Event('finished')); };
+            const focusWindow = window.focus.bind(window), later = window.setTimeout.bind(window);
+            const finish = () => document.dispatchEvent(new Event('finished'));
+            window.focus = () => { focusWindow(); finish(); };
+            window.setTimeout = (run, delay) => later(delay === 5000 ? () => { run(); finish(); } : run, delay);
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .world(name: "XenonConsent")))
         let next = page.appendingPathComponent("banner")
         guard await completedNavigation(of: tab, action: { tab.load(next) }) else { return }

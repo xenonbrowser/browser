@@ -114,7 +114,8 @@ extension PageTools {
           };
           const mayPress = action => {
             const name = target(action), control = Tools.find(action.config).target;
-            if (action.config.verified) return true;
+            const {verified} = action.config;
+            if (verified) return verified === true || verified();
             // Opening the choices is a rule of its own on some banners. Pressing again could close them.
             if (step === 'UTILITY') opened.add(control);
             else if (step === 'OPEN_OPTIONS' && opened.has(control)) return false;
@@ -168,6 +169,19 @@ extension PageTools {
               {name: 'SAVE_CONSENT', action: {type: 'ifcss', ...inPanel(choice), trueAction: {type: 'ifcss', ...unrefused,
                 falseAction: {type: 'click', ...inPanel('.trustarc-primary-btn.submit'), noTimeout: true, verified: true}}}});
           }
+          // No pinned rule knows DataGrail. Its banner is a shadow root with a refusal, or a notice that an opt-out
+          // signal such as Global Privacy Control was honored. Closing either one before a choice is stored would
+          // store every category as on, so close only the notice, and only once the choice is there.
+          const inDataGrail = (selector, displayFilter) => ({parent: {selector: '.dg-consent-banner'}, target: {selector, displayFilter}});
+          const choiceStored = () => /(^|; )datagrail_consent_preferences(_s)?=[^:|;]+:[01](\\|[^:|;]+:[01])*(;|$)/.test(
+            document.cookie.replace(/%3A/gi, ':').replace(/%7C/gi, '|'));
+          rules.datagrail = {
+            detectors: [{presentMatcher: {type: 'css', ...inDataGrail('.dg-app', true)}}],
+            methods: [{name: 'DO_CONSENT', action: {type: 'ifcss', ...inDataGrail('.dg-button.reject_all'),
+              trueAction: {type: 'click', ...inDataGrail('.dg-button.reject_all')},
+              falseAction: {type: 'ifcss', ...inDataGrail('.dg-browser-signal-notice'),
+                trueAction: {type: 'click', ...inDataGrail('.dg-header-close'), verified: choiceStored}}}}]
+          };
           ConsentEngine.singleton = new VisibleConsentEngine(rules, declined, () => {});
           // The pinned ChefCookie rule has only an opt-in action. Its Accept button also
           // saves settings, so never let the generic click run without a verified refusal.

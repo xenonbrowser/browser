@@ -169,6 +169,8 @@ const cookies = [session + "/testNoBundledRuleAcceptsOptionalCookies", session +
   session + "/testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen",
   session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm",
+  session + "/testDataGrailBannerSavesOnlyRequiredCookies", session + "/testDataGrailOptOutNoticeClosesWithTheSavedChoice",
+  session + "/testDataGrailOptOutNoticeStaysOpenWithoutASavedChoice",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
   session + "/testPrivateDarkPageReevaluatesLateStylesAndAppearance", privacy + "/testTurningOffDarkPagesRemovesAnOutstandingPreload",
