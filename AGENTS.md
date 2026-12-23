@@ -88,7 +88,7 @@ PRs and prior decisions first. Audits never change labels, code or release statu
 - Never add the default-browser entitlement to a signing profile Apple has not approved; see
   [Default-browser entitlement](Docs/signing.md#default-browser-entitlement).
 - `README.md` is the landing page for people who might use Xenon. Developer reference goes in `Docs/`, one file per
-  topic, listed in the README's [Under the hood](README.md#under-the-hood) table. The `docs/testing.md` the shared
+  topic, listed in the README's [Documentation](README.md#documentation) table. The `docs/testing.md` the shared
   agreement names is [Docs/testing.md](Docs/testing.md) here.
 - CI routes each change to its suites through `.github/ci-suites.json`; `CI Gate` is the required check. Every
   tracked path needs a rule there: `scripts/ci-routing.test.cjs` fails CI for a path no rule names, so a change that
