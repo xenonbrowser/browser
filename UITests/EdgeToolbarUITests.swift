@@ -424,6 +424,12 @@ final class EdgeToolbarUITests: BrowserUITests {
         waitForAddressKeyboard()
         endAddressEditing()
         XCTAssertTrue(settles(ownsRow), "The address came back to \(menu.frame), with the page at \(header.frame)")
+        // With neither the status bar nor the address at the top, the page takes the row.
+        let below = header.frame.minY
+        openPageMenu()
+        chooseMenuItem("Move Aside")
+        XCTAssertTrue(settles { menu.frame.minY > 200 && header.frame.minY <= below - 40 },
+                      "The address moved to \(menu.frame), over a page that starts at \(header.frame)")
     }
 
     func testStartPageCanBeReportedFromTheSideToolbar() {

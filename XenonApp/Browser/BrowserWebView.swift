@@ -6,6 +6,8 @@ struct BrowserWebView: UIViewRepresentable {
     @ObservedObject var tab: BrowserTab
     /// The status band above the page, which the page takes while the controls are hidden.
     let top: CGFloat
+    /// Whether `top` is final even at 0. Otherwise a 0 is a status band that hides for a moment, and the page keeps the last one.
+    var topIsFinal = false
     /// Whether this pane touches the top edge of the window (false for the lower half of a horizontal split).
     let atWindowTop: Bool
     /// Whether the page stays below that band, with its own fixed bars clear of the status icons, or fills
@@ -80,7 +82,7 @@ struct BrowserWebView: UIViewRepresentable {
         let layout = BrowserLayout.pageTop(
             top: top,
             atWindowTop: atWindowTop,
-            previousShownTop: context.coordinator.shownTop,
+            previousShownTop: topIsFinal ? top : context.coordinator.shownTop,
             controls: tab.controls,
             recallTop: tab.recallTop,
             topBar: tab.pinsItsTop ? tab.topBar : 0,

@@ -734,7 +734,8 @@ private struct BrowserPage: View {
                     // Pinching Xenon's own page closed spreads the tabs out, as it does on a website.
                     .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
             } else {
-                BrowserWebView(tab: tab, top: websiteTop, atWindowTop: atWindowTop,
+                BrowserWebView(tab: tab, top: websiteTop, topIsFinal: addressOwnsTopRow && tab.controlsAside,
+                               atWindowTop: atWindowTop,
                                keepsBarsBelowTop: browser.site(for: tab.url).clearCamera
                                    ?? (folded ? clearsCameraFolded : clearsCameraOpen),
                                defaultZoom: defaultZoom, folded: folded, onPinchClosed: showTabs)
