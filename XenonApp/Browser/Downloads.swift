@@ -278,7 +278,7 @@ final class DownloadStore: NSObject, ObservableObject {
     private nonisolated static func requireSignIn(_ response: URLResponse?) throws {
         guard (response as? HTTPURLResponse)?.statusCode == 401 else { return }
         throw URLError(.userAuthenticationRequired, userInfo: [
-            NSLocalizedDescriptionKey: "This file needs a sign-in. Sign in on its site, then retry and keep Xenon open."
+            NSLocalizedDescriptionKey: "This file needs a sign-in. Sign in on its site, then retry."
         ])
     }
 

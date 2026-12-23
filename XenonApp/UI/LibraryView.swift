@@ -621,6 +621,7 @@ extension BrowserSheet {
 
 /// One transfer has the same name, progress and controls over the page and in Downloads.
 struct TransferRow: View {
+    @Environment(\.noticeEdge) private var noticeEdge
     @ObservedObject var downloads: DownloadStore
     let item: DownloadStore.Transfer
 
@@ -641,6 +642,8 @@ struct TransferRow: View {
                     }
                 }
             }
+            // A notice over the page grows with its text but has no margin of its own above and below it.
+            .padding(.vertical, noticeEdge == nil ? 0 : 10)
             if item.failure != nil, item.retryRequest != nil {
                 BrowserControl(title: "Retry \(item.name)", symbol: "arrow.clockwise", feedback: .silent) { downloads.retry(item) }
             }
