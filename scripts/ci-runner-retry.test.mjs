@@ -25,9 +25,12 @@ test("a shard that ran and failed or was cancelled on its runner is never retrie
 
 test("a push waits for the one before it only while that run holds Macs or will ask for its lost ones again", () => {
   const now = Date.parse("2026-12-23T01:00:00Z");
-  const run = { status: "completed", conclusion: "failure", run_attempt: 2, updated_at: "2026-12-23T00:58:00Z" };
+  const run = { id: 7, status: "completed", conclusion: "failure", run_attempt: 2, updated_at: "2026-12-23T00:58:00Z" };
   const lost = [...passed, shard(1, "cancelled", 0), shard(2, "success"), ...consequences];
-  const waits = (change, jobs = lost) => needsMacs({ ...run, ...change }, () => jobs, now);
+  // Run 51271075672 went ahead because the rerun had just restarted the lost jobs, which clears their results.
+  const restarted = lost.map((job) => job.conclusion === "cancelled" ? { ...job, conclusion: null } : job);
+  const waits = (change, jobs = lost) => needsMacs({ ...run, ...change },
+    (path) => ({ jobs: path.startsWith("runs/7/attempts/2/jobs") ? jobs : restarted }), now);
   assert.equal(waits({ status: "in_progress", conclusion: null }), true);
   assert.equal(waits({}), true);
   assert.equal(waits({ run_attempt: 6 }), false, "no attempt left");
