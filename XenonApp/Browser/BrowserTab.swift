@@ -2047,6 +2047,8 @@ extension BrowserTab: WKNavigationDelegate {
         }
         pendingPopUpRecovery = nil
         committed = true
+        // Until now this page could not ask. Any question came from the page it replaces.
+        if unsavedLocationPage === navigation { unsavedLocationPage = nil }
         hasRenderedDocument = true
         traceNavigation("committed", in: webView)
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(hasDrawn)")

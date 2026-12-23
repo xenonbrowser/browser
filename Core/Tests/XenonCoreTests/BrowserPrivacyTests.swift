@@ -281,6 +281,16 @@ final class BrowserPrivacyTests: XCTestCase {
         tab.siteSettings = { _ in SiteSettings(location: false) }
         tab.siteSettingsChanged(from: SiteSettings()) { _ in reloads += 1 }
         XCTAssertEqual(reloads, 1)
+
+        // A question from the page being left says nothing about the one replacing it.
+        tab.siteSettings = { _ in SiteSettings() }
+        let next = try XCTUnwrap(view.loadHTMLString("Next", baseURL: page))
+        tab.webView(view, didStartProvisionalNavigation: next)
+        _ = await tab.locationPermission(in: view, host: "maps.example")
+        tab.webView(view, didCommit: next)
+        tab.siteSettings = { _ in SiteSettings(location: false) }
+        tab.siteSettingsChanged(from: SiteSettings()) { _ in reloads += 1 }
+        XCTAssertEqual(reloads, 1)
     }
 
     /// A question that leaves with its page is not an answer, and a private tab's answer never reaches Xenon.
