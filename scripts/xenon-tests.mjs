@@ -189,7 +189,7 @@ const owners = {
     "ScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel", "ScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame",
     "CancellingAPanelScreenshotReturnsThePageWhileWebKitIsHeld", "ScreenshotOfAPanelThatCannotOpenUpSaysOnlyTheVisibleAreaWasCaptured", "ASmallScrollingBoxDoesNotInterruptAScreenshot",
     "PrivateLockCancelsPendingScreenshotEvenAfterUnlock", "OversizedPageRefusesScreenshotWithoutSharingAPartialImage",
-    "PrivateLockDismissesMarkup", "PrivateLockDismissesExport"].map(name => session + "/test" + name)],
+    "PrivateLockDismissesMarkup", "PrivateLockDismissesExport", "MarkupSavedFromQuickLooksFileQueueOffersTheEditedPDF"].map(name => session + "/test" + name)],
   "UI/ReaderAppearance": reader,
   "Browser/SpokenArticle": [listen, readingVoice, journey("PageTools", "testListenRetryClearsTheUnavailableNoticeOnTheSamePage"),
     session + "/testAbandonedListenRetryDoesNotRestoreThePreviousFailure",

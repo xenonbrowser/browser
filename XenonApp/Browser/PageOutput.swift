@@ -1,4 +1,5 @@
 import ImageIO
+import os
 import QuickLook
 import UIKit
 import UniformTypeIdentifiers
@@ -370,7 +371,8 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     let file: URL
     @MainActor private var retained: PageDocument?
     @MainActor private weak var presenter: UIViewController?
-    @MainActor private var edited = false
+    /// Quick Look reports a saved edit from its file queue, before it dismisses on the main thread.
+    private let edited = OSAllocatedUnfairLock(initialState: false)
     @MainActor private weak var controller: UIViewController?
 
     nonisolated init(data: Data, type: UTType = .pdf) throws {
@@ -433,7 +435,7 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     @MainActor func cancel() {
         // A dismissal callback must never present a second controller over the private lock.
         presenter = nil
-        edited = false
+        edited.withLock { $0 = false }
         controller?.viewIfLoaded?.isHidden = true
         controller?.presentingViewController?.dismiss(animated: false)
         retained = nil
@@ -453,12 +455,12 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     }
     func previewController(_ controller: QLPreviewController,
                            editingModeFor item: any QLPreviewItem) -> QLPreviewItemEditingMode { .updateContents }
-    func previewController(_ controller: QLPreviewController, didUpdateContentsOf item: any QLPreviewItem) {
-        edited = true
+    nonisolated func previewController(_ controller: QLPreviewController, didUpdateContentsOf item: any QLPreviewItem) {
+        edited.withLock { $0 = true }
     }
     func previewControllerDidDismiss(_ controller: QLPreviewController) {
         retained = nil
-        if edited, let presenter { export(from: presenter) }
+        if edited.withLock({ $0 }), let presenter { export(from: presenter) }
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { retained = nil }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { retained = nil }
