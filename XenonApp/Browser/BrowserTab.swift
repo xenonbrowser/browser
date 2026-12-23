@@ -347,6 +347,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var pendingLoad: PendingLoad?
     private var reconstruction: WKNavigation?
     private var currentNavigation: WKNavigation?
+    /// The page that heard a location answer its site's settings don't hold, until that page is replaced.
+    private var unsavedLocationPage: WKNavigation?
     private let retired = NSHashTable<WKNavigation>.weakObjects()
     private var coverTimeout: Task<Void, Never>?
     private var backgroundSuspensionGrace: Task<Void, Never>?
@@ -1239,7 +1241,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let desktopChanged = new.desktop != old.desktop
         if desktopChanged { desktopRequest = nil }
         // WebKit holds a page to the answer it was given, so only a new document follows a changed one.
-        let locationChanged = !isPrivate && old.location != nil && new.location != old.location
+        // An answer just saved from the page's own question is the one the page has.
+        let heardAnother = old.location != nil || unsavedLocationPage.map { $0 === currentNavigation } == true
+        let locationChanged = !isPrivate && new.location != old.location && heardAnother
         if desktopChanged || locationChanged, let currentNavigation {
             reload(.page(navigation: currentNavigation, url: url))
         }
@@ -2546,6 +2550,10 @@ extension BrowserTab: WKUIDelegate {
     func locationPermission(in view: WKWebView, host: String) async -> WKPermissionDecision {
         let decision = permission(in: view, host: host)
         guard decision == .prompt, !isPrivate else { return decision }
+        unsavedLocationPage = currentNavigation
+        // While another page loads, the one being left can still ask, and WebKit without
+        // https://bugs.webkit.org/show_bug.cgi?id=306286 names the next page's site for it. Never answer that from a saved choice.
+        guard committed else { return .prompt }
         let site = URL(string: "https://\(host)/")
         if let allowed = siteSettings(site).location { return allowed ? .grant : .deny }
         // WebKit can ask over a sheet that is already open. That answer lasts as long as the page.
@@ -2558,6 +2566,7 @@ extension BrowserTab: WKUIDelegate {
         }
         // Leaving the page or locking it dismisses the question unanswered.
         guard let answer else { return .deny }
+        unsavedLocationPage = nil
         rememberLocation(site, answer == "allow")
         return answer == "allow" && permission(in: view, host: host) == .prompt ? .grant : .deny
     }

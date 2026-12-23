@@ -106,7 +106,8 @@ const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLa
 const website = journey("Settings", "testWebsiteSettingsPanel");
 const siteLocation = [journey("Xenon", "testAllowedLocationHoldsAfterAReloadAndARelaunch"),
   journey("Xenon", "testDeclinedLocationHoldsUntilWebsiteSettingsAllowsIt"),
-  ...["testLocationChoiceBelongsToOneSiteInVisibleRegularTabs", "testUnansweredAndPrivateLocationQuestionsSaveNothing"]
+  ...["testLocationChoiceBelongsToOneSiteInVisibleRegularTabs", "testUnansweredAndPrivateLocationQuestionsSaveNothing",
+    "testPageBeingLeftCannotUseTheNextSitesLocationChoice", "testChangingLocationReloadsOnlyAPageThatHeardAnotherAnswer"]
     .map(name => hosted + "/BrowserPrivacyTests/" + name)];
 const siteZoom = journey("Viewport", "testSiteZoomFitsAtTheLargestTextSize");
 const toolbarZoom = journey("Viewport", "testToolbarZoomStaysOpenOverThePageAndSavesForTheSite");

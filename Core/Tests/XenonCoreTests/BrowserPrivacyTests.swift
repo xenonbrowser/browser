@@ -221,6 +221,7 @@ final class BrowserPrivacyTests: XCTestCase {
         browser.updateSite(for: allowed) { $0.location = true }
         browser.updateSite(for: declined) { $0.location = false }
         let regular = browser.newTab(url: allowed), view = regular.displayWebView()
+        await completedNavigation(of: regular) { view.loadHTMLString("Maps", baseURL: allowed) }
         var decision = await regular.locationPermission(in: view, host: "www.maps.example")
         XCTAssertEqual(decision, .grant)
         decision = await regular.locationPermission(in: view, host: "ads.maps.example")
@@ -244,6 +245,44 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(decision, .deny, "A backgrounded window")
     }
 
+    /// A page can ask while it is being left, and WebKit can name the next page's site for it.
+    func testPageBeingLeftCannotUseTheNextSitesLocationChoice() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let source = URL(string: "https://source.example/")!, allowed = URL(string: "https://maps.example/")!
+        browser.updateSite(for: allowed) { $0.location = true }
+        let tab = browser.newTab(url: source), view = tab.displayWebView()
+        await completedNavigation(of: tab) { view.loadHTMLString("Source", baseURL: source) }
+        let next = try XCTUnwrap(view.loadHTMLString("Maps", baseURL: allowed))
+        tab.webView(view, didStartProvisionalNavigation: next)
+        var decision = await tab.locationPermission(in: view, host: "maps.example")
+        XCTAssertEqual(decision, .prompt, "Only a question can answer a page that is on its way out")
+        tab.webView(view, didCommit: next)
+        decision = await tab.locationPermission(in: view, host: "maps.example")
+        XCTAssertEqual(decision, .grant)
+    }
+
+    func testChangingLocationReloadsOnlyAPageThatHeardAnotherAnswer() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let page = URL(string: "https://maps.example/")!
+        let tab = browser.newTab(url: page), view = tab.displayWebView()
+        await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
+        var reloads = 0
+        tab.siteSettings = { _ in SiteSettings(location: false) }
+        tab.siteSettingsChanged(from: SiteSettings()) { _ in reloads += 1 }
+        XCTAssertEqual(reloads, 0, "The page never asked")
+        tab.siteSettings = { _ in SiteSettings() }
+        // No window shows this view, so WebKit asks the question and Xenon never learns the answer.
+        let decision = await tab.locationPermission(in: view, host: "maps.example")
+        XCTAssertEqual(decision, .prompt)
+        tab.siteSettings = { _ in SiteSettings(location: false) }
+        tab.siteSettingsChanged(from: SiteSettings()) { _ in reloads += 1 }
+        XCTAssertEqual(reloads, 1)
+    }
+
     /// A question that leaves with its page is not an answer, and a private tab's answer never reaches Xenon.
     func testUnansweredAndPrivateLocationQuestionsSaveNothing() async throws {
         let fixture = try BrowserFixture()
@@ -254,6 +293,7 @@ final class BrowserPrivacyTests: XCTestCase {
             let tab = browser.newTab(isPrivate: isPrivate, url: page), view = tab.displayWebView()
             let window = try showing(view)
             defer { window.isHidden = true }
+            await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
             let root = try XCTUnwrap(window.rootViewController)
             async let decision = tab.locationPermission(in: view, host: "maps.example")
             if isPrivate {
