@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 
 final class XenonUITests: BrowserUITests {
@@ -105,6 +106,79 @@ final class XenonUITests: BrowserUITests {
         }
         XCTAssertTrue(app.webViews.staticTexts["Script window"].appears())
         XCTAssertFalse(back.isEnabled, "A script's window never closes into its opener")
+    }
+
+    func testAllowedLocationHoldsAfterAReloadAndARelaunch() throws {
+        try answerLocation("Allow", then: "Located")
+        // The saved session opens the site in a new web view, as a new tab does.
+        try awaitFixtureResponse(for: "/", relaunches: true) { try relaunchUsingSavedValue(for: "-browser.sites.v1") }
+        assertLocation("Located")
+    }
+
+    func testDeclinedLocationHoldsUntilWebsiteSettingsAllowsIt() throws {
+        configure(["-xenon.pill.buttons": "tabs,newPrivateTab,siteSettings"])
+        try answerLocation("Don’t Allow", then: "Refused")
+        app.buttons["Website Settings"].firstMatch.tap()
+        let location = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Location'")).firstMatch
+        revealSettingsControl(location)
+        location.tap()
+        let allow = app.buttons["Allow"].firstMatch
+        XCTAssertTrue(allow.appears())
+        awaitFixtureResponse(for: "/") { allow.tap() }
+        allowXenonToUseLocation()
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Website Settings"].disappears())
+        assertLocation("Located")
+    }
+
+    /// Answers the site's first location question, then checks that a reload gives the page `result` with no second one.
+    private func answerLocation(_ answer: String, then result: String) throws {
+        guard #available(iOS 27.0, *) else { throw XCTSkip("WebKit keeps the answer itself before iOS 27") }
+        XCUIApplication().resetAuthorizationStatus(for: .location)
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 51.4779, longitude: 0))
+        addTeardownBlock { @MainActor in XCUIDevice.shared.location = nil }
+        let local = try LocalPageFixture(timeout: uiTimeout) { _ in
+            ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width"><title>Map</title>
+                <body style="margin:120px auto;text-align:center"><p id="result">Asking</p>
+                <button onclick="location.reload()">Reload the map</button><script>
+                const result = document.getElementById('result');
+                navigator.geolocation.getCurrentPosition(() => result.textContent = 'Located',
+                    error => result.textContent = error.code == error.PERMISSION_DENIED ? 'Refused' : error.message);
+                </script>
+                """.utf8))
+        }
+        origin = local
+        launchOntoRestoredPage(try local.url(), title: "Map")
+        let site = app.alerts.buttons[answer].firstMatch
+        XCTAssertTrue(site.appears(), "The site's first request needs an answer")
+        site.waitForRest()
+        site.tap()
+        if answer == "Allow" { allowXenonToUseLocation() }
+        assertLocation(result)
+        let reload = app.webViews.buttons["Reload the map"].firstMatch
+        reload.waitForRest()
+        awaitFixtureResponse(for: "/") {
+            reload.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        assertLocation(result)
+    }
+
+    /// iOS asks for Xenon itself once the first site may use the location, unless an earlier test's answer still stands.
+    /// The page has no position to show until iOS has an answer.
+    private func allowXenonToUseLocation() {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"].firstMatch
+        let located = app.webViews.staticTexts["Located"].firstMatch
+        XCTAssertTrue(settles { system.exists || located.exists }, "Neither iOS nor the page answered")
+        if system.exists { system.tap() }
+    }
+
+    private func assertLocation(_ result: String, file: StaticString = #filePath, line: UInt = #line) {
+        let answered = app.webViews.staticTexts[result].firstMatch
+        XCTAssertTrue(settles { answered.exists || app.alerts.firstMatch.exists }, "The page never heard back",
+                      file: file, line: line)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "Xenon asked again for a site that has an answer", file: file, line: line)
+        XCTAssertTrue(answered.exists, file: file, line: line)
     }
 
     func testRevealedPasswordInRegularTab() throws {

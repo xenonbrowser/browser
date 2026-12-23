@@ -2450,6 +2450,7 @@ final class BrowserStore: ObservableObject {
         if let tab, tab.isPrivate {
             settings.reader = tab.usesAutomaticReader ? true : nil
             settings.popUpBanners = tab.popUpBannerOverride
+            settings.location = nil
         }
         return settings != SiteSettings() || shieldExceptions.contains(host)
     }
@@ -2460,7 +2461,7 @@ final class BrowserStore: ObservableObject {
         if tab.isPrivate {
             tab.setPrivateReader(false)
             tab.setPrivatePopUpBanners(nil)
-            updateSite(for: tab.url) { $0 = SiteSettings(reader: $0.reader, popUpBanners: $0.popUpBanners) }
+            updateSite(for: tab.url) { $0 = SiteSettings(reader: $0.reader, popUpBanners: $0.popUpBanners, location: $0.location) }
         } else {
             forgetSite(host)
         }
@@ -2724,6 +2725,7 @@ final class BrowserStore: ObservableObject {
         }
         tab.siteSettings = { [weak self] url in self?.site(for: url) ?? SiteSettings() }
         tab.rememberDarkPage = { [weak self] url, choice in self?.updateSite(for: url) { $0.darkPage = choice } }
+        tab.rememberLocation = { [weak self] url, allowed in self?.updateSite(for: url) { $0.location = allowed } }
         tab.downloads = downloads
         tab.siteIcons = siteIcons
         tab.waitingForToken = { [weak self] in self?.profile.loadToken != nil }
@@ -2981,6 +2983,8 @@ struct SiteSettings: Codable, Equatable, Sendable {
     var desktop: Bool?
     var reader: Bool?
     var popUpBanners: Bool?
+    /// Whether the site may use the device's location in a regular tab; `nil` asks.
+    var location: Bool?
     /// Whether the site's own bars stay below the camera; `nil` follows the Toolbars setting.
     var clearCamera: Bool?
 }

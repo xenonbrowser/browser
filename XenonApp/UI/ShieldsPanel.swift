@@ -115,11 +115,12 @@ struct SiteSettingsPanel: View {
         Binding { site[keyPath: key] } set: { value in browser.updateSite(for: tab.url) { $0[keyPath: key] = value } }
     }
 
-    private func siteChoice(_ title: String, symbol: String, selection: Binding<Bool?>, defaultValue: String) -> some View {
+    private func siteChoice(_ title: String, symbol: String, selection: Binding<Bool?>, unset: Text,
+                            on: String = "On", off: String = "Off") -> some View {
         Picker(selection: selection) {
-            inherited(defaultValue).tag(Bool?.none)
-            Text("On").tag(Bool?.some(true))
-            Text("Off").tag(Bool?.some(false))
+            unset.tag(Bool?.none)
+            Text(on).tag(Bool?.some(true))
+            Text(off).tag(Bool?.some(false))
         } label: {
             Label(title, systemImage: symbol)
         }
@@ -171,12 +172,17 @@ struct SiteSettingsPanel: View {
                     }
                     siteChoice(SettingsPage.popUpBannerTitle, symbol: "rectangle.on.rectangle",
                                selection: Binding { tab.popUpBannerOverride } set: { browser.setPopUpBanners($0, for: tab) },
-                               defaultValue: popUpBanners ? "On" : "Off")
+                               unset: inherited(popUpBanners ? "On" : "Off"))
+                    // Earlier versions of iOS keep a site's answer themselves.
+                    if #available(iOS 27.0, *), !tab.isPrivate {
+                        siteChoice("Location", symbol: "location", selection: binding(\.location), unset: Text("Ask"),
+                                   on: "Allow", off: "Don’t Allow")
+                    }
                     siteChoice("Dark Page", symbol: "moon", selection: binding(\.darkPage),
-                               defaultValue: tab.isPrivate && privateDarkPages ? "On" : darkPages)
+                               unset: inherited(tab.isPrivate && privateDarkPages ? "On" : darkPages))
                     SiteZoomPicker(tab: tab)
                     siteChoice("Move Buttons Clear of Camera", symbol: "camera.metering.none", selection: binding(\.clearCamera),
-                               defaultValue: (compact ? clearsCameraFolded : clearsCameraOpen) ? "On" : "Off")
+                               unset: inherited((compact ? clearsCameraFolded : clearsCameraOpen) ? "On" : "Off"))
                     Toggle(isOn: Binding { site.desktop == true } set: { on in
                         browser.updateSite(for: tab.url) { $0.desktop = on ? true : nil }
                     }) {

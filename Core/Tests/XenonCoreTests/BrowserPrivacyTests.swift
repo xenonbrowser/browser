@@ -213,6 +213,65 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(tab.permission(in: view, host: host), .deny)
     }
 
+    func testLocationChoiceBelongsToOneSiteInVisibleRegularTabs() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let allowed = URL(string: "https://www.maps.example/")!, declined = URL(string: "https://ads.maps.example/")!
+        browser.updateSite(for: allowed) { $0.location = true }
+        browser.updateSite(for: declined) { $0.location = false }
+        let regular = browser.newTab(url: allowed), view = regular.displayWebView()
+        var decision = await regular.locationPermission(in: view, host: "www.maps.example")
+        XCTAssertEqual(decision, .grant)
+        decision = await regular.locationPermission(in: view, host: "ads.maps.example")
+        XCTAssertEqual(decision, .deny)
+        decision = await regular.locationPermission(in: view, host: "video.example")
+        XCTAssertEqual(decision, .prompt)
+
+        let secret = browser.newTab(isPrivate: true, url: allowed), secretView = secret.displayWebView()
+        decision = await regular.locationPermission(in: view, host: "www.maps.example")
+        XCTAssertEqual(decision, .deny, "A hidden tab")
+        for host in ["www.maps.example", "ads.maps.example"] {
+            decision = await secret.locationPermission(in: secretView, host: host)
+            XCTAssertEqual(decision, .prompt, "A private tab must not learn a regular tab's choice")
+        }
+        XCTAssertFalse(browser.siteHasOwnSettings(allowed, in: secret))
+        browser.resetSite(for: secret)
+        XCTAssertEqual(browser.site(for: allowed).location, true, "Resetting a private tab's site keeps the regular choice")
+        browser.select(regular)
+        browser.noteBackgrounding()
+        decision = await regular.locationPermission(in: view, host: "www.maps.example")
+        XCTAssertEqual(decision, .deny, "A backgrounded window")
+    }
+
+    /// A question that leaves with its page is not an answer, and a private tab's answer never reaches Xenon.
+    func testUnansweredAndPrivateLocationQuestionsSaveNothing() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let page = URL(string: "https://maps.example/")!
+        for isPrivate in [false, true] {
+            let tab = browser.newTab(isPrivate: isPrivate, url: page), view = tab.displayWebView()
+            let window = try showing(view)
+            defer { window.isHidden = true }
+            let root = try XCTUnwrap(window.rootViewController)
+            async let decision = tab.locationPermission(in: view, host: "maps.example")
+            if isPrivate {
+                let answer = await decision
+                XCTAssertEqual(answer, .prompt)
+                XCTAssertNil(root.presentedViewController)
+            } else {
+                await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    MainActor.assumeIsolated { root.presentedViewController is UIAlertController }
+                }, object: nil)], timeout: 5)
+                tab.endPageInteraction()
+                let answer = await decision
+                XCTAssertEqual(answer, .deny)
+            }
+            XCTAssertEqual(browser.siteSettings, [:])
+        }
+    }
+
     func testDarkPageDoesNotBorrowADownloadsShieldsException() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
