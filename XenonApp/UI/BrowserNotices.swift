@@ -39,9 +39,10 @@ struct BrowserNotices: View {
                         fixNotice(reports, open: openReportedFix)
                     }
                     downloadNotice
-                    if !tab.isPrivate { UndoCloseButton() }
                 }
             }
+            // Undo expires on its own timer, so a notice that waits for an answer must not take its place.
+            if primary, !tab.isPrivate { UndoCloseButton() }
         }
         .frame(maxWidth: 420)
         .padding(.horizontal, 8)

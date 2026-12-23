@@ -227,4 +227,29 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(article.appears())
         XCTAssertEqual(tabs.value as? String, count)
     }
+
+    func testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice() throws {
+        configure(["-xenon.feedback.activeSession": UUID().uuidString, "-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "closeTab,handle,tabs", "-xenon.notifications.undoClose.seconds": "-1"])
+        launchOntoRestoredPage(try readingFixture(), title: "Closed article", afterBlankTab: true)
+        let article = app.webViews.firstMatch.staticTexts["Long article"]
+        XCTAssertTrue(article.appears(), "The restored article did not draw")
+        let report = app.buttons["Send Report"]
+        XCTAssertTrue(report.appears(), "The interrupted session did not offer a report")
+        let close = app.buttons["Close Tab"].firstMatch
+        close.waitForRest()
+        close.tap()
+        let undo = app.buttons["Undo close tab"]
+        XCTAssertTrue(undo.appears(), "The report offer hid Undo Close")
+        XCTAssertTrue(report.exists, "Closing a tab consumed the report offer")
+        undo.waitForRest()
+        awaitFixtureResponse(for: "/", createsPage: true) { undo.tap() }
+        XCTAssertTrue(article.appears(), "Undo did not restore the closed article")
+        XCTAssertTrue(undo.disappears(), "Undo Close stayed after restoring the tab")
+        let dismiss = app.buttons["Dismiss crash report"]
+        dismiss.waitForRest()
+        dismiss.tap()
+        XCTAssertTrue(report.disappears(), "The report offer could not be dismissed")
+        XCTAssertFalse(app.navigationBars["Send Feedback"].exists, "Undo or Dismiss opened the report")
+    }
 }

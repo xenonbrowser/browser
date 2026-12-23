@@ -1,0 +1,3 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Undo Close now appears when you close a tab while another notice is showing, such as the offer to send a report after Xenon closes unexpectedly."}
+]}
