@@ -61,12 +61,9 @@ final class AddressUITests: BrowserUITests {
         XCTAssertEqual(dismiss.count, 1)
         dismiss.firstMatch.tap()
         XCTAssertTrue(dismiss.firstMatch.disappears())
-        // The notice's controls leave the tree as its exit starts. Tap the lock once the retracting notice has
-        // stopped moving it.
-        let connection = app.buttons["Connection is not secure"].firstMatch
-        connection.waitForRest()
-        connection.tap()
-        XCTAssertTrue(app.navigationBars["Connection"].appears())
+        // The notice is still sliding out of sight over the lock here, and must not take this tap.
+        app.buttons["Connection is not secure"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Connection"].appears(), "The leaving notice took the tap on the lock")
         let blocked = app.buttons["Blocked Pop-ups"].firstMatch
         XCTAssertTrue(blocked.appears())
         XCTAssertEqual(blocked.value as? String, "2")

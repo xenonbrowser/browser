@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Undo Close now appears when you close a tab while another notice is showing, such as the offer to send a report after Xenon closes unexpectedly."},
+  {"category": "Fixed", "summary": "Address bar buttons, such as the lock, now respond right after you dismiss a notice."}
+]}
