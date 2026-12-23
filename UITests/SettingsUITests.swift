@@ -1624,13 +1624,25 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testReportNotificationOpensDetailsFromMyReports() {
-        followSampleWithAlerts()
+        previewFeedback()
+        configure(["-xenon.feedback.notice.started": "NO"])
+        sendFollowedSample()
+        allowReportAlerts()
         app.buttons["My Reports"].firstMatch.tap()
         tapReportUpdate()
     }
 
-    func testReportNotificationOpensDetailsOverSettings() {
-        followSampleWithAlerts()
+    func testReportNotificationOpensDetailsOverSettings() throws {
+        previewFeedback()
+        configure(["-xenon.feedback.notice.started": "NO"])
+        // iOS's permission prompt can send Xenon inactive and back, which refreshes the reports. Answer it before
+        // there is a report, or the banner can come and go before My Reports opens.
+        openSettings()
+        openSettingsPage("Feedback")
+        openSettingsPage("Notifications")
+        allowReportAlerts()
+        try relaunch()
+        sendFollowedSample()
         let done = app.buttons["Done"].firstMatch
         // A tap through Xenon waits for it to go idle, and a quick host has closed the sheet by then. SpringBoard's
         // returns while the sheet still slides away.
@@ -1649,7 +1661,7 @@ final class SettingsUITests: BrowserUITests {
         reports.tap()
         // The banner arrives while Xenon stays active, as it does on a device.
         let banner = springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
-        guard banner.appears() else { return XCTFail("The update should show a banner over Settings") }
+        guard banner.appears(within: alertTimeout) else { return XCTFail("The update should show a banner over Settings") }
         banner.tap()
         let opened = app.navigationBars["Report Details"].appears()
         captureHighlight("Report opened over Settings")
@@ -1657,15 +1669,20 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.navigationBars["Feedback"].exists, "Settings must close for the report")
     }
 
-    /// Sends a followed sample report with Report Notifications on and Work Started off.
-    private func followSampleWithAlerts() {
-        previewFeedback()
-        configure(["-xenon.feedback.notice.started": "NO"])
+    /// iOS ranks a notification before it shows it, and gives up on that after 10 s. On a busy host 3 of 9 alerts
+    /// took 10.3 to 11.5 s, all marked `inferenceTimedOut`, and the rest at most 2.4 s (XEN-516).
+    private let alertTimeout: TimeInterval = 15
+
+    /// Sends a followed sample report from the start page.
+    private func sendFollowedSample() {
         openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
         submitSampleReport()
         let send = app.buttons["Send Report"].firstMatch
         XCTAssertTrue(send.appears())
         send.tap()
+    }
+
+    private func allowReportAlerts() {
         let alerts = app.switches["Report Notifications"].firstMatch
         XCTAssertTrue(alerts.appears())
         if alerts.value as? String != "1" {
@@ -1691,7 +1708,7 @@ final class SettingsUITests: BrowserUITests {
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.85)))
         let update = springboard.buttons.matching(NSPredicate(format: "label CONTAINS %@",
                                                              "A new issue was created from your report.")).firstMatch
-        guard update.appears() else {
+        guard update.appears(within: alertTimeout) else {
             captureHighlight("Notification Center")
             return XCTFail("The verified update should appear in Notification Center")
         }
