@@ -61,6 +61,35 @@ struct PageToolsTests {
         }
     }
 
+    @Test func listeningKeepsBlocksAndLinesApartAndSplitWordsWhole() async throws {
+        let view = await page("""
+        <title>Crossing the pass</title><article><h1>Crossing the pass</h1>\
+        <p>The route turns towards the river, then climbs
+        past the village to the foot of the moun<b>tain</b>.</p><p>Rest at the hut.<button>Save</button></p>\
+        <h2>What to pack</h2><ul><li>Rope</li><li>Lamp</li></ul>\
+        <p>Hut Road<br>North Gate</p><pre>Dawn: leave
+        Noon: rest</pre><table><tr><td>Climb</td><td>Five miles</td></tr></table></article>
+        """)
+        try await installReader(in: view)
+        let expected = """
+        Crossing the pass
+        The route turns towards the river, then climbs past the village to the foot of the mountain.
+        Rest at the hut.
+        What to pack
+        Rope
+        Lamp
+        Hut Road
+        North Gate
+        Dawn: leave
+        Noon: rest
+        Climb
+        Five miles
+        """
+        #expect(try await run(PageTools.articleText, in: view) as? String == expected)
+        #expect(try await run(PageTools.reader, in: view) as? Bool == true)
+        #expect(try await run(PageTools.articleText, in: view) as? String == expected)
+    }
+
     @Test func readerTreatsAnInstalledFamilyAsOneNameAndRestoresThePreset() async throws {
         let view = await page("""
         <article><h1>Crossing the pass</h1>

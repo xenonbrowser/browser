@@ -187,7 +187,20 @@ public enum PageTools {
       // Publishers may supply the same author as metadata and as a leading paragraph.
       const lead = content.querySelector('p');
       if (byline && lead?.textContent.trim() === byline) lead.remove();
-      const text = content.textContent.trim();
+      // A detached copy has no layout for innerText to follow. Mark block and line edges in a second copy,
+      // after folding the source's own wrapping, so words split by inline tags stay whole.
+      const spoken = content.cloneNode(true);
+      const texts = document.createTreeWalker(spoken, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const node = texts.currentNode;
+        if (!node.parentElement.closest('pre')) node.data = node.data.replace(/[ \t\r\n\f]+/g, ' ');
+      }
+      spoken.querySelectorAll('address,article,aside,blockquote,br,caption,dd,details,div,dl,dt,figcaption,figure,' +
+        'footer,h1,h2,h3,h4,h5,h6,header,hr,li,main,ol,p,pre,section,summary,table,td,th,tr,ul').forEach(node => {
+        node.before('\n');
+        node.after('\n');
+      });
+      const text = spoken.textContent.replace(/\s*\n\s*/g, '\n').trim();
       const speech = [title, byline, text].filter(Boolean).join('\n');
       if (speaking) return speech;
 
