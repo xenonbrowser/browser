@@ -427,7 +427,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         assertAddressIsTypedInAcrossTheCover()
         XCTAssertLessThan(app.keyboards.firstMatch.frame.minY - app.textFields.firstMatch.frame.maxY, 40,
                           "A bottom address must be typed in at the bottom")
-        app.buttons["Cancel"].firstMatch.tap()
+        endAddressEditing()
         assertAddressRestsBesideTheClock()
     }
 
