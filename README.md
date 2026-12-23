@@ -61,9 +61,12 @@ the simulator and macOS package tests. Run the same script after changing the br
 
 Run the frozen install before Xcode builds and Swift package tests, including after a dependency change.
 Xcode bundles the Public Suffix List, Dark Reader, Consent-O-Matic, its offline rules and license texts from the
-frozen install. To update the Public Suffix List or Consent-O-Matic, change its Git commit in `package.json` and
-run `pnpm install`. Xenon uses the extension's source modules directly, so `pnpm-workspace.yaml` excludes its
-build tools. The hoisted layout keeps package files at the paths declared to Xcode's script sandbox.
+frozen install. To update the Public Suffix List or Consent-O-Matic, change its Git commit in `package.json`, then
+run `pnpm install` and `pnpm xcodegen generate`. The app gets every rule in the extension's own `rules-list.json`,
+so that list decides which rules ship. Some rules only accept, and `CookieAnswers.swift` refuses to press those
+buttons. `testNoBundledRuleAcceptsOptionalCookies` tries every bundled rule. Xenon uses the extension's source modules
+directly, so `pnpm-workspace.yaml` excludes its build tools. The hoisted layout keeps package files at the paths
+declared to Xcode's script sandbox.
 
 To credit a component in Settings › About › Acknowledgements, add it to `XenonApp/Resources/Acknowledgements.json`
 and list the files to copy from its package in `scripts/third-party.json`. Run `pnpm xcodegen generate` to update
