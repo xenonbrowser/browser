@@ -423,11 +423,29 @@ public enum PageTools {
     }).observe(field));
     // The document's own scroll is WebKit's, and moving it would cut the page's measure of the keyboard short again.
     // A smooth scroll of WebKit's stops short on screen when the page shrinks under it, and the page is not told. This
-    // one takes aim again each frame. `left` is how much of the way is still to go.
+    // one takes aim again each frame. `left` is how much of the way is still to go. Two at once would undo each other,
+    // so the latest takes over.
+    //
+    // A page can run its own scroll to the field at the same time, and may stop short. It writes before the observer
+    // answers, so what it wrote is put back before the frame is drawn, and until it has stopped writing.
     const reveal = async () => {
-      const still = matchMedia('(prefers-reduced-motion: reduce)').matches, begun = performance.now();
-      for (let left = 1; left > 0 && focused() === field;) {
-        const rest = still ? 0 : Math.max(0, 1 - (performance.now() - begun) / 350) ** 3;
+      const mine = globalThis.__xenonReveal = {}, placed = new Map(), begun = performance.now();
+      const drop = () => { mine.touched = true; };
+      addEventListener('touchstart', drop, {capture: true, once: true, passive: true});
+      let spent = matchMedia('(prefers-reduced-motion: reduce)').matches ? 350 : 0, last = begun;
+      for (let left = 1, calm = 0; calm < 4 && !mine.touched && globalThis.__xenonReveal === mine
+           && focused() === field && last - begun < 1500;) {
+        const now = performance.now();
+        // The page's own layout can hold a frame up. The glide waits for it rather than skip ahead.
+        spent += Math.min(34, now - last);
+        last = now;
+        const rest = Math.max(0, 1 - spent / 350) ** 3;
+        let moved = false;
+        for (const [node, top] of placed) {
+          if (Math.abs(node.scrollTop - top) <= 1) continue;
+          node.scrollTo({top, behavior: 'instant'});
+          moved = true;
+        }
         // The nearest scroller with room centres the field. `ahead` is what it still brings, and one around it moves
         // only for a field that would even then be out of sight.
         const box = field.getBoundingClientRect(), half = box.height / 2, view = visualViewport;
@@ -444,12 +462,15 @@ public enum PageTools {
           const [low, high] = node.scrollTop < 0 ? [-end, 0] : [0, end];
           const way = Math.max(low, Math.min(high, node.scrollTop + middle - place)) - node.scrollTop;
           ahead += way;
-          node.scrollBy({top: way * (1 - rest / left), behavior: 'instant'});
+          node.scrollBy({top: left > 0 ? way * (1 - rest / left) : way, behavior: 'instant'});
+          placed.set(node, node.scrollTop);
         }
         left = rest;
+        calm = rest > 0 || moved ? 0 : calm + 1;
         // The observer answers once a frame.
-        if (left > 0) await hidden();
+        await hidden();
       }
+      removeEventListener('touchstart', drop, {capture: true});
     };
     if (rising) {
       for (let tries = 0; tries < 30 && focused() === field; tries++) if (await hidden()) return reveal();
