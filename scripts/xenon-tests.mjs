@@ -213,7 +213,7 @@ const owners = {
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt")],
   "Browser/BrowserWebView": [...shared, viewport, returningProfile],
   "UI/BrowserRootView": chrome,
-  "UI/BrowserChrome": [...chrome, typing, wrappedAddress],
+  "UI/BrowserChrome": [...chrome, typing, wrappedAddress, session + "/testTheRestingAddressStaysInSightInTheStatusBand"],
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [manageProfiles, ...quickProfiles, ...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,

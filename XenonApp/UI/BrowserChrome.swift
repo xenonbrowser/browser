@@ -1509,16 +1509,24 @@ private struct FillingField: View {
     @State private var prefix: String?
 
     var body: some View {
-        // The native editor can keep the narrow display's line count after unfolding.
-        // Let text at the current width size it without replacing the focused field.
-        Text(verbatim: editing && !text.isEmpty ? text : " ")
-            .hidden()
+        let prompt = Text("Search or enter website"), ink = theme.ink.opacity(0.72)
+        // At rest plain text stands in for the field's own, which UIKit moves out of the safe area: in the status
+        // band that left the pill empty. A host too long for the band keeps its end, which names the site.
+        // While editing it only sizes the field to the current width, as the native editor can keep the narrow
+        // display's line count after unfolding.
+        (!text.isEmpty ? Text(verbatim: text) : editing ? Text(verbatim: " ") : prompt)
+            .foregroundStyle(text.isEmpty ? ink : .primary)
+            .minimumScaleFactor(editing ? 1 : 0.75)
+            .truncationMode(text.isEmpty ? .tail : .head)
+            .opacity(editing ? 0 : 1)
+            .accessibilityHidden(true)
             .frame(maxWidth: .infinity)
             .overlay {
                 TextField("Search or enter website", text: $text.submittingAddress(selection: selection, submit),
                           selection: $selection.valid(in: text),
-                          prompt: startPrompt ? Text("Search or enter website").foregroundColor(theme.ink.opacity(0.72)) : nil,
+                          prompt: startPrompt ? prompt.foregroundColor(editing ? ink : .clear) : nil,
                           axis: .vertical)
+                    .foregroundStyle(editing ? Color.primary : .clear)
             }
             .lineLimit(1...(editing ? 4 : 1))
             .onChange(of: text) { _, new in
