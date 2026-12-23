@@ -155,7 +155,9 @@ const profileRouting = [websiteProfile, journey("Settings", "testOpeningAnAssign
 const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
 const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom];
-const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
+const cookies = [session + "/testNoBundledRuleAcceptsOptionalCookies", session + "/testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies",
+  session + "/testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen",
+  session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",

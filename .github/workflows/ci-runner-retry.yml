@@ -1,8 +1,9 @@
 name: CI runner retry
 
 # GitHub can drop a main simulator shard after 15 minutes without a runner while its hosted Macs are short of
-# capacity (XEN-205). This reruns such a CI run's failed jobs on the same commit, at most twice. A job that ran and
-# failed is never retried: scripts/ci-runner-retry.mjs decides.
+# capacity (XEN-205). This reruns such a CI run's failed jobs on the same commit, up to the limit in
+# scripts/ci-runner-retry.mjs, so the shards that passed keep their result. The next push waits for it (XEN-509). A job
+# that ran and failed is never retried.
 on:
   workflow_run:
     workflows: [CI]
@@ -16,7 +17,6 @@ jobs:
     name: Rerun jobs GitHub never started
     if: >-
       github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event != 'pull_request'
-      && github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -32,25 +32,17 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          EVENT: ${{ github.event.workflow_run.event }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           lost="$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --jq '.jobs[]' |
-            jq -s . | node scripts/ci-runner-retry.mjs)"
+            jq -s . | node scripts/ci-runner-retry.mjs lost "$ATTEMPT")"
           if [ -z "$lost" ]; then
-            echo "Every failed job ran, or the failure has another cause: nothing to retry."
+            echo "A failed job ran, the failure has another cause or this was the last attempt: nothing to retry."
             exit 0
           fi
           # The rerun endpoint acts on the run's latest attempt, so retry only while that is the attempt checked here.
           latest="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_attempt)"
           if [ "$latest" != "$ATTEMPT" ]; then
             echo "Attempt $latest has started since attempt $ATTEMPT: nothing to retry."
-            exit 0
-          fi
-          # A newer push cancels the retry of an older one, so don't start a retry main has already moved past.
-          head="$(gh api "repos/$REPO/commits/main" --jq .sha)"
-          if [ "$EVENT" = push ] && [ "$head" != "$SHA" ]; then
-            echo "Main has moved past $SHA, and the newer push's run covers it: nothing to retry."
             exit 0
           fi
           echo "::notice::GitHub never gave these jobs a runner: ${lost//$'\n'/, }. Rerunning attempt $ATTEMPT's failed jobs."
