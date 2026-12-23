@@ -255,6 +255,18 @@ struct PageToolsTests {
         #expect(try await run("document.querySelector('meta').content.split('=').pop()", in: view) as? String == "resizes-content")
     }
 
+    @Test(.timeLimit(.minutes(1))) func aPageThatDrawsFewFramesStillBringsItsFieldAllTheWayUp() async throws {
+        let view = await page("""
+        <!doctype html><style>html,body{margin:0;height:100%;overflow:hidden}#shell{height:100%;overflow-y:auto} input{display:block;height:40px;margin:0;border:0;padding:0}</style>
+        <div id="shell"><div style="height:500px"></div><input></div>
+        """)
+        try await run("document.querySelector('input').focus({preventScroll: true})", in: view)
+        // Half a second passes each time the glide looks at its clock.
+        let slow = "let time = 0; performance.now = () => time += 500; globalThis.__xenonShell = {};"
+        _ = try await view.callAsyncJavaScript(slow + PageTools.revealField, arguments: ["rising": true, "visible": 300], contentWorld: .defaultClient)
+        #expect(try await run("Math.round(document.querySelector('input').getBoundingClientRect().top)", in: view) as? Int == 260)
+    }
+
     @Test func translationCoversAllOfAPageAndWhatItAddsUntilItEnds() async throws {
         let view = await page("<p>first</p>" + String(repeating: "<p>middle</p>", count: 1600) + "<p>last</p>")
         // Stands in for the translator: the text in capitals.

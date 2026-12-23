@@ -101,6 +101,8 @@ final class ViewportUITests: BrowserUITests {
               requestAnimationFrame(step);
             });
             """)
+        // Older WebKit does not shrink the page. It slides it up to the field, as it does an ordinary one.
+        guard #available(iOS 27.3, *) else { return }
         let fault = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Fault'")).firstMatch
         XCTAssertFalse(fault.exists, fault.exists ? fault.label : "")
     }

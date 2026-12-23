@@ -398,10 +398,10 @@ public enum PageTools {
       let spent = matchMedia('(prefers-reduced-motion: reduce)').matches ? 350 : 0, last = begun;
       // `left` is how much of the way is still to go.
       for (let left = 1, calm = 0; calm < 4 && !mine.touched && globalThis.__xenonGlide === mine && wanted()
-           && performance.now() - begun < 1500;) {
+           && (left > 0 || performance.now() - begun < 1500);) {
         const now = performance.now();
-        // The page's own layout can hold a frame up. The glide waits for it rather than skip ahead, unless that would
-        // leave it short of its end.
+        // The page's own layout can hold a frame up. The glide waits for it rather than skip ahead, for a second, and
+        // then takes the rest in one step.
         spent += now - begun > 1000 ? 350 : Math.min(34, now - last);
         last = now;
         const rest = Math.max(0, 1 - spent / 350) ** 3;
