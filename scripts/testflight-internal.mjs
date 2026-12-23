@@ -1,6 +1,6 @@
 // Selects the target commit, next-patch marketing version, and TestFlight notes
 // for the internal-only TestFlight workflow (.github/workflows/testflight-internal.yml).
-// `next-version` prints that marketing version for Xenon Dev archives (README, Xenon Dev).
+// `next-version` prints that marketing version for Xenon Dev archives (Docs/building.md, Xenon Dev).
 import { execFileSync } from "node:child_process";
 import { createPrivateKey, randomBytes, sign as signData } from "node:crypto";
 import { readFileSync } from "node:fs";

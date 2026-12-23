@@ -1,0 +1,54 @@
+# Feedback notifications
+
+Release builds follow reports on TestFlight and the App Store alike. A fix alerts only once the device's own
+channel has a build with it, and names that version. A merged fix that no update carries yet is a My Reports status.
+A report closed without a fix alerts once with its reason. When two or more reports have news in one refresh, a single
+alert counts them and opens My Reports. Muted reports never count.
+Once the installed build has a report's fix and the person has opened that update, the report moves to the Archived
+page, which My Reports opens from a single row.
+It returns to the main list if a later milestone reopens it. Settings counts only the main list.
+`project.yml` sets the Release values; Debug builds and Xenon Dev leave following and push off.
+For a disposable Xenon Dev preview, compile with `XENON_PREVIEW_REPORTS` and `XENON_PREVIEW_FEEDBACK` alongside `XENON_DEV`. Send a sample report and
+follow it. Enable Report Notifications on the confirmation, then open My Reports. The in-process
+publisher authenticates sample history for that report. The preview never registers for remote notifications.
+Send “Sample fix” to follow the session’s first change, then “Sample fix 2” for a second entry when available.
+Send “Sample merged” for a fix no update carries yet, or “Sample closed” for a report closed as not reproducible.
+Send two sample reports before opening My Reports to see them share one alert.
+Open My Reports to refresh. Open the “Sample fix” report, then go back and tap Archived to find it.
+View fix opens the bundled changelog at that change. Opening Release Notes from
+Settings marks all matching changes on the installed page. Public links never include those markers.
+In Settings → Feedback, choose milestones independently of download alerts. Alerts name the milestone
+without showing the report text, address or reference. Forgetting a report clears its pending and delivered alerts.
+
+Regular foreground use, My Reports and opportunistic background refresh read the feed's depth, then only
+the followed receipts' [buckets](https://github.com/MaudeCode/feedback-intake/blob/ce87c2fef8bad214bc9f68e528f6983329af74f1/docs/feedback-feed.md#bucket-prefix),
+revalidating unchanged ones by ETag. The app checks ownership on this device. Feed and relay requests send the
+fixed User-Agent `Xenon` and `Accept-Language: en`, never the build, system version or device languages. iOS can defer or skip background work, especially after a
+force quit. Reopen Xenon to catch up. Delivery is best effort.
+
+`Application Support/XenonFeedback/Reports` holds two files. `history.json` has what a refresh needs and is readable from the
+first unlock after a restart, so a wake can alert on a locked device. `text.json` has each report's message and title,
+which can name a site, and is readable only while the device is unlocked. A locked refresh leaves it untouched, and My
+Reports reads it again after unlock. Before the first unlock neither opens, and the archive counts as unavailable, never
+as empty. The simulator doesn't enforce file protection, so confirm locked delivery on a phone with a signed build.
+
+The App Store profile carries Push Notifications with `aps-environment` `production`. Leave extensions alone.
+Verify the **exported** app’s `aps-environment` and bundle identifier against the profile and the isolated relay
+provider. Keep Background Modes → Background fetch and Remote notifications and the app-specific refresh ID.
+`XenonFeedbackPublishers` pins the publisher's public P-256 key (uncompressed X9.63) under its key ID. Without a
+pin, or with following off, nothing enrolls or registers for push. Keep the relay values then, so an earlier
+registration is still removed. Release builds set these Info.plist values together through build
+settings; leave them empty for unsigned builds and profiles without push.
+
+- `XenonFeedbackRelay` — dedicated HTTPS origin separate from intake, with no path, query or credentials.
+- `XenonFeedbackPushEntitlement` — the verified exported entitlement, `development` or `production`.
+- `XenonFeedbackPushEnvironment` — `sandbox` for development, `production` for distribution.
+
+Background Push turns on with Report Notifications and keeps its own switch. The [relay protocol](https://github.com/MaudeCode/feedback-intake/blob/ce87c2fef8bad214bc9f68e528f6983329af74f1/docs/background-updates.md)
+uses only the bundle ID, environment, APNs token, the followed buckets and a separate device-only capability.
+While Xenon is open, every bucket change goes out at once: a follow with the empty prefix until a feed read
+learns its bucket, then the real one. A change read during a background wake goes out on the next activation;
+the prefix already registered still covers it. With nothing followed, the app unsubscribes. Apple and the relay can observe
+network timing. The wake carries no report information. Renew on activation, retry
+unsubscribe when next active and let the relay expire abandoned registrations after 30 days.
+Validate live delivery separately before rollout.
