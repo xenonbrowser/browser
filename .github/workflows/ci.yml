@@ -21,12 +21,12 @@ permissions:
   contents: read
 
 concurrency:
-  # One main push tests at a time and always finishes. Only the newest waiting push, or automatic retry of
-  # ci-runner-retry.yml, follows it. The router carries forward changes since the last success. Manual runs and manual
-  # reruns keep independent groups.
+  # One main push tests at a time and always finishes. Only the newest waiting push follows it. The router carries
+  # forward changes since the last success. Manual runs and reruns keep independent groups, so a newer push cannot
+  # replace the rerun of ci-runner-retry.yml. The turn job makes that push wait for the rerun instead.
   group: >-
-    ci-${{ github.event_name == 'push' && (github.run_attempt == 1 || github.triggering_actor == 'github-actions[bot]')
-    && github.ref || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+    ci-${{ github.event_name == 'push' && github.run_attempt == 1 && github.ref
+    || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
   cancel-in-progress: false
 
 jobs:
@@ -125,10 +125,25 @@ jobs:
             Config/**
             project.yml
 
+  # Two runs at once would ask for more Macs than GitHub gives this repository, and hold up a TestFlight upload.
+  turn:
+    name: Wait for the Macs of the push before
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-runner-retry.mjs wait "$GITHUB_RUN_ID"
+
   ios:
     name: ios
-    needs: changes
-    if: needs.changes.outputs.ios == 'true'
+    needs: [changes, turn]
+    if: ${{ !cancelled() && needs.changes.outputs.ios == 'true' }}
     permissions: { contents: read, actions: read }
     uses: ./.github/workflows/ios-verify.yml
     with:
