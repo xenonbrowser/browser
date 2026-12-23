@@ -944,6 +944,17 @@ final class FeedbackTests: XCTestCase {
     }
 }
 
+/// The release a test's device has installed, read again by each launch.
+private final class TestInstall: @unchecked Sendable {
+    var release: ReleaseNotes.Installed?
+}
+
+private func installedRelease(_ channel: FeedbackMilestone.Release.Channel, _ version: String, _ build: String,
+                              notes: String = "") throws -> ReleaseNotes.Installed {
+    let html = #"<article class="wrap cl-single" data-installed="\#(channel.rawValue):\#(version):\#(build)">\#(notes)</article>"#
+    return try XCTUnwrap(ReleaseNotes.Installed.verified(Data(html.utf8), version: version, build: build, channel: channel))
+}
+
 private final class TestReceipts: FeedbackReceiptStore, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: Data] = [:]
@@ -966,7 +977,7 @@ extension FeedbackTests {
     private func following(_ responses: [(Data, Int, [String: String])],
                            name: String = UUID().uuidString,
                            publisher: TestPublisher? = nil, alerts: TestAlerts? = nil,
-                           deadline: TestDeadline = TestDeadline(),
+                           deadline: TestDeadline = TestDeadline(), install: TestInstall? = nil,
                            _ exercise: @MainActor (StubTransport, TestReceipts, @MainActor () async -> XenonFeedbackStore) async throws -> Void) async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         let directory = URL.temporaryDirectory.appending(path: name)
@@ -980,6 +991,7 @@ extension FeedbackTests {
         try await exercise(transport, receipts) {
             let reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport.send),
                                           publishers: publisher?.pins ?? [:], directory: directory, receipts: receipts,
+                                          loadNotes: { install?.release },
                                           presentable: { alerts?.notice($0) }, alerts: alerts,
                                           timeout: { try await deadline.wait() })
             await reports.load()
@@ -1443,12 +1455,8 @@ extension FeedbackTests {
                 """.utf8))
             item.observe([event], at: .now)
             func page(_ channel: String, _ build: String, copies: Int = 1) throws -> ReleaseNotes.Installed {
-                let item = #"<li id="\#(anchor)">Restore tabs.</li>"#
-                let html = #"<article class="wrap cl-single" data-installed="\#(channel):2.0:\#(build)">"# +
-                    String(repeating: item, count: copies) + "</article>"
-                let data = Data(html.utf8)
-                return try XCTUnwrap(ReleaseNotes.Installed.verified(data, version: "2.0", build: build,
-                                                                  channel: try XCTUnwrap(.init(rawValue: channel))))
+                try installedRelease(XCTUnwrap(.init(rawValue: channel)), "2.0", build,
+                                     notes: String(repeating: #"<li id="\#(anchor)">Restore tabs.</li>"#, count: copies))
             }
             XCTAssertNil(try page("testflight", "2").fix(for: item))
             XCTAssertNil(try page("store", "3").fix(for: item))
@@ -1743,6 +1751,8 @@ extension FeedbackTests {
 /// Seals feed envelopes with a pinned publisher, as the intake service does.
 private struct TestPublisher {
     let key = P256.KeyAgreement.PrivateKey()
+    static let fix = ["channel": "testflight", "version": "1.10.0", "build": "9",
+                      "note": "note-0123456789abcdef0123456789abcdef"]
     var pins: [String: Data] { ["test": key.publicKey.x963Representation] }
 
     /// One feed page with a snapshot of `stages` for each followed request.
@@ -1759,8 +1769,8 @@ private struct TestPublisher {
             let snapshot = try JSONSerialization.data(withJSONObject: [
                 "expiresAt": Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000),
                 "events": stages.map {
-                    ["stage": $0, "channels": []].merging($0 == "closedWithoutFix" ? ["reason": "no_action"] : [:]) { a, _ in a }
-                        as [String: Any]
+                    ["stage": $0, "channels": $0 == "available" ? [Self.fix] : []]
+                        .merging($0 == "closedWithoutFix" ? ["reason": "no_action"] : [:]) { a, _ in a } as [String: Any]
                 }
             ])
             var message = try JSONSerialization.data(withJSONObject: ["revision": generation, "payload": snapshot.base64EncodedString()])
@@ -2104,6 +2114,50 @@ extension FeedbackTests {
             transport.append([try publisher.page(2, ["ticketCreated", "inProgress"], for: follows(transport))])
             await reports.refresh()
             XCTAssertTrue(reports.items[0].hasUpdate)
+        }
+    }
+
+    @MainActor
+    func testInstalledVersionArchivesAReportOnceItsFixIsOpened() async throws {
+        let publisher = TestPublisher()
+        let install = TestInstall()
+        try await following([negotiate] + registration + [accepted], publisher: publisher, install: install) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Followed" }
+            store.followChoice = .once
+            await store.send()
+            install.release = try installedRelease(.testflight, "1.10.0", "9")
+            var reports = try XCTUnwrap(store.reports)
+            transport.append([try publisher.page(1, ["inProgress", "available"], for: follows(transport))])
+            await reports.refresh()
+            XCTAssertEqual(reports.active.count, 1, "An unopened update stays in the main list")
+            await reports.markViewed(reports.items[0])
+
+            let installs: [(channel: FeedbackMilestone.Release.Channel, version: String, build: String, archived: Bool)] = [
+                (.testflight, "1.10.0", "9", true), (.testflight, "1.10", "9", true), (.testflight, "1.10.0", "10", true),
+                (.testflight, "1.10.0", "8", false), (.testflight, "1.11.0", "1", true), (.testflight, "1.9.0", "99", false),
+                (.store, "2.0.0", "99", false), (.testflight, "2.x", "99", false)
+            ]
+            for (channel, version, build, archived) in installs {
+                install.release = try installedRelease(channel, version, build)
+                let launched = await launch()
+                reports = try XCTUnwrap(launched.reports)
+                XCTAssertEqual(reports.archived.count, archived ? 1 : 0, "\(channel) \(version) (\(build))")
+                XCTAssertEqual(reports.active.count, archived ? 0 : 1, "\(channel) \(version) (\(build))")
+            }
+            install.release = nil
+            let unknown = await launch()
+            XCTAssertEqual(unknown.reports?.active.count, 1, "An unknown channel has no comparable release")
+
+            install.release = try installedRelease(.testflight, "1.10.0", "9")
+            let restored = await launch()
+            reports = try XCTUnwrap(restored.reports)
+            XCTAssertEqual(reports.archived.first?.message, "Followed")
+            transport.append([try publisher.page(2, ["inProgress", "available", "inProgress"], for: follows(transport))])
+            await reports.refresh()
+            await reports.markViewed(reports.items[0])
+            XCTAssertEqual(reports.active.count, 1, "A later milestone reopens the report")
+            XCTAssertTrue(reports.archived.isEmpty)
         }
     }
 

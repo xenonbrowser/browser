@@ -99,6 +99,26 @@ extension ReleaseNotes {
                   uniqueAnchors.contains(release.note) else { return nil }
             return release.note
         }
+
+        /// Whether this version already has the report's fix and the person has opened that update.
+        /// A fix on another channel or a version that can't be compared never counts.
+        func archives(_ item: FollowedReport) -> Bool {
+            guard !item.hasUpdate, let release = item.available(on: channel),
+                  let mine = Self.numbers(version), let fixed = Self.numbers(release.version),
+                  let myBuild = Self.numbers(build), let fixedBuild = Self.numbers(release.build) else { return false }
+            return mine == fixed ? !myBuild.lexicographicallyPrecedes(fixedBuild) : fixed.lexicographicallyPrecedes(mine)
+        }
+
+        /// Trailing zeros are dropped, so 1.10 and 1.10.0 are the same version.
+        private static func numbers(_ version: String) -> [Int]? {
+            var numbers: [Int] = []
+            for part in version.split(separator: ".", omittingEmptySubsequences: false) {
+                guard let number = Int(part) else { return nil }
+                numbers.append(number)
+            }
+            while numbers.last == 0 { numbers.removeLast() }
+            return numbers
+        }
     }
 }
 
@@ -675,6 +695,9 @@ public final class FeedbackReports {
     private let timeout: @Sendable () async throws -> Void
     private var state = ReportArchive.State()
     public var items: [FollowedReport] { state.items }
+    /// Reports whose opened fix this installation already has. Derived, so a reopened report leaves by itself.
+    public var archived: [FollowedReport] { items.filter { installed?.archives($0) == true } }
+    public var active: [FollowedReport] { items.filter { installed?.archives($0) != true } }
     private let enrollmentEnabled: Bool
     public var canEnroll: Bool { enrollmentEnabled && (state.origin == nil || state.origin == archive.client.endpoint.origin) }
     public var visible: Bool { canEnroll || !items.isEmpty }
