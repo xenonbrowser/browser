@@ -16,12 +16,13 @@ public struct BrowserLayout {
     }
 
     /// A tall top safe area holds only a corner status cluster. Return the widest free run of that
-    /// band between `span`'s edges, in window coordinates. The status row sits low in the band.
+    /// band between `span`'s edges. The status row sits low in the band. `exclusions` are measured from the
+    /// top of the window, where the band starts, and the lane from the content below the band.
     public static func topToolbarLane(span: ClosedRange<CGFloat>, width: CGFloat, safeTop: CGFloat,
                                       exclusions: [CGRect], headerPadding: CGFloat = 0) -> CGRect? {
         let safeTop = safeTop + headerPadding
         guard safeTop >= 44 else { return nil }
-        let band = CGRect(x: 0, y: -safeTop, width: width, height: safeTop)
+        let band = CGRect(x: 0, y: 0, width: width, height: safeTop)
         var runs = [(span.lowerBound, span.upperBound)]
         var obstructed = false
         for exclusion in exclusions {

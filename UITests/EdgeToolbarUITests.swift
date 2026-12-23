@@ -411,6 +411,37 @@ final class EdgeToolbarUITests: BrowserUITests {
                           "Keep Close and Send at the bottom of the rail")
     }
 
+    func testTopAddressRestsBesideTheClockOnTheDuoCover() throws {
+        try launchOnTheDuoCover(address: "Top")
+        assertAddressRestsBesideTheClock()
+    }
+
+    func testMoveAsideLiftsTheAddressBesideTheClockOnTheDuoCover() throws {
+        try launchOnTheDuoCover(address: "Bottom")
+        _ = try openReadingFixture()
+        XCTAssertGreaterThan(app.textFields.firstMatch.frame.minY, windowFrame.midY)
+        openPageMenu()
+        chooseMenuItem("Move Aside")
+        assertAddressRestsBesideTheClock()
+    }
+
+    private func launchOnTheDuoCover(address: String) throws {
+        configure(["-xenon.address.folded": address, "-xenon.pill.bottom": "NO"])
+        let size = app.frame.size
+        try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    private func assertAddressRestsBesideTheClock(file: StaticString = #filePath, line: UInt = #line) {
+        // The cover's status band is 82 points tall, and its clock starts right of the middle.
+        let address = app.textFields.firstMatch
+        XCTAssertTrue(settles { address.frame.maxY < 82 && address.frame.maxX < 276 },
+                      "The address rests at \(address.frame), outside the status band", file: file, line: line)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     func testStartPageCanBeReportedFromTheSideToolbar() {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         // A launch with no saved tabs opens on the start page.

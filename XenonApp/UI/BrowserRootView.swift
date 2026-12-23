@@ -52,6 +52,9 @@ struct BrowserRootView: View {
     @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
     @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
 
+    /// The status cluster, the cameras and anything else the system draws over the window, in its coordinates.
+    @State private var occlusions: [CGRect] = []
+
     /// Minutes away after which Xenon comes back on a start page; 0 never does.
     static let startPageAfterKey = "xenon.features.startPageAfter"
 
@@ -462,7 +465,16 @@ struct BrowserRootView: View {
                 }
             }
         }
-        .background(XenonTheme.window.ignoresSafeArea())
+        .background {
+            // From iOS 27.3 a view hears only of the regions that overlap it, so the status band's are asked for by
+            // the view that lies under it.
+            XenonTheme.window
+                .onGeometryChange(for: [CGRect].self) { proxy in
+                    guard #available(iOS 27.1, *) else { return [] }
+                    return proxy.reservedRegions(kind: .occlusion).map(\.frame)
+                } action: { occlusions = $0 }
+                .ignoresSafeArea()
+        }
         .toolbar(.hidden, for: .navigationBar)
     }
 
@@ -604,9 +616,9 @@ struct BrowserRootView: View {
     /// The free status band above a pane that touches the top of the window, in the pane's coordinates.
     private func addressLane(above chrome: CGRect, in proxy: GeometryProxy, headerPadding: CGFloat = 0) -> CGRect? {
         guard #available(iOS 27.1, *), chrome.minY == 0 else { return nil }
-        let exclusions = proxy.reservedRegions(kind: .occlusion)
         return BrowserLayout.topToolbarLane(span: chrome.minX...chrome.maxX, width: proxy.size.width,
-                                            safeTop: proxy.safeAreaInsets.top, exclusions: exclusions.map(\.frame),
+                                            safeTop: proxy.safeAreaInsets.top,
+                                            exclusions: occlusions.map { $0.offsetBy(dx: -proxy.safeAreaInsets.leading, dy: 0) },
                                             headerPadding: headerPadding)?
             .offsetBy(dx: -chrome.minX, dy: 0)
     }

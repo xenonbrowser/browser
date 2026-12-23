@@ -80,7 +80,7 @@ struct BrowserLayoutTests {
     }
 
     @Test func addressLaneIsTheWidestFreeRunOfTheStatusBand() {
-        let status = CGRect(x: 817, y: -82, width: 134, height: 82)
+        let status = CGRect(x: 817, y: 0, width: 134, height: 82)
         func lane(_ span: ClosedRange<CGFloat>, width: CGFloat = 951, _ exclusions: [CGRect]) -> CGRect? {
             BrowserLayout.topToolbarLane(span: span, width: width, safeTop: 82, exclusions: exclusions)
         }
@@ -89,10 +89,18 @@ struct BrowserLayoutTests {
         #expect(lane(0...470, [status]) == CGRect(x: 0, y: -68, width: 470, height: 68))
         #expect(lane(481...951, [status]) == CGRect(x: 481, y: -68, width: 336, height: 68))
         // The cover reports its camera inside the status cluster.
-        let cover = [CGRect(x: 399.7, y: -52.7, width: 37, height: 37), CGRect(x: 276, y: -82, width: 190, height: 82)]
-        #expect(lane(0...466, width: 466, cover) == CGRect(x: 0, y: -68, width: 276, height: 68))
+        let camera = CGRect(x: 399.7, y: 29.3, width: 37, height: 37)
+        #expect(lane(0...466, width: 466, [camera, CGRect(x: 276, y: 0, width: 190, height: 82)])
+                == CGRect(x: 0, y: -68, width: 276, height: 68))
+        // An iPhone Duo on iOS 27.3: the cover, the cover on its side with only the camera in the band, and unfolded.
+        #expect(lane(0...466, width: 466, [camera, CGRect(x: 266, y: 0, width: 200, height: 82)])
+                == CGRect(x: 0, y: -68, width: 266, height: 68))
+        #expect(lane(0...678, width: 678, [CGRect(x: 0, y: 0, width: 84, height: 82)])
+                == CGRect(x: 84, y: -68, width: 594, height: 68))
+        #expect(lane(0...951, [CGRect(x: 807, y: 0, width: 144, height: 82)])
+                == CGRect(x: 0, y: -68, width: 807, height: 68))
         // A centred island, a band with no cluster, and a run too narrow for the pill leave no lane.
-        #expect(lane(0...393, width: 393, [CGRect(x: 133, y: -48, width: 126, height: 37)]) == nil)
+        #expect(lane(0...393, width: 393, [CGRect(x: 133, y: 34, width: 126, height: 37)]) == nil)
         #expect(lane(0...951, []) == nil)
         #expect(lane(700...951, [status]) == nil)
     }
