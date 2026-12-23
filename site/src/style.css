@@ -1560,7 +1560,14 @@ body:has(.xe-radio:not(#xe-0):checked) .show .media::before {
 .prose li { margin-bottom: 0.75rem; max-width: 60ch; }
 .prose strong { color: var(--xn-brand-ice); }
 
-/* Xenon Sync: the account and status icons under the heading, and one row per app or extension. */
+/* Xenon Sync: logo above the heading, account and status icons below, and one row per app or extension. */
+.sync-mark {
+  margin: 0 auto 1.15rem;
+  width: 4.75rem;
+  height: auto;
+  border-radius: 1.06rem;
+  box-shadow: 0 0 0 1px rgb(206 232 255 / 0.22), 0 0.5rem 1.75rem rgb(76 164 255 / 0.34);
+}
 .sync-actions { justify-content: center; margin-top: 1.5rem; }
 .prose .sync-clients { list-style: none; padding: 0; }
 .sync-clients > li {
