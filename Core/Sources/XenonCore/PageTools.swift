@@ -533,9 +533,12 @@ public enum PageTools {
       return;
     }
     // The page can measure before WebKit is done, and lay itself out again after the field is revealed.
+    // A touch meanwhile leaves the page to its reader.
+    let touched = false;
+    addEventListener('touchstart', () => { touched = true; }, {capture: true, once: true, passive: true});
     for (let tries = 0; tries < 5; tries++) {
       await settled();
-      if (focused() !== field || !await hidden()) return;
+      if (touched || focused() !== field || !await hidden()) return;
       visualViewport.dispatchEvent(new Event('resize'));
       if (await hidden() && await reveal() !== 'done') return;
     }
