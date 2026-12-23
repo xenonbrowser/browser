@@ -121,6 +121,8 @@ const shared = [...hostedSmoke, ...address, tabs, website];
 const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem");
 const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
 const screenshot = journey("PageTools", "testFullPageScreenshotOpensShareSheet");
+const toolbarScreenshot = journey("PageTools", "testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet");
+const moreMarkup = journey("PageTools", "testMoreToolbarButtonsOpensMarkup");
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
 const toolbarPractice = journey("Settings", "testUpgradeHighlightsOfferIsolatedToolbarPractice");
 const replayHighlights = journey("Settings", "testAboutReplaysThisReleasesHighlights");
@@ -154,7 +156,8 @@ const profileRouting = [websiteProfile, journey("Settings", "testOpeningAnAssign
   session + "/testFocusLeavesFormAndRedirectInOriginAndHandsOffOnlyTheNewAddress"];
 const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
-const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom];
+const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom,
+  toolbarScreenshot, moreMarkup];
 const cookies = [session + "/testNoBundledRuleAcceptsOptionalCookies", session + "/testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies",
   session + "/testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen",
   session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
@@ -177,7 +180,7 @@ const reader = ["testReaderChoosesAnInstalledFont", "testReaderExplainsWhenThePa
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
   XenonApp: [...hostedSmoke, ...uiSmoke, returningProfile],
-  "Browser/PageOutput": [screenshot, pageAttachment, panelAttachment,
+  "Browser/PageOutput": [screenshot, toolbarScreenshot, moreMarkup, pageAttachment, panelAttachment,
     journey("PageTools", "testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing"),
     journey("PageTools", "testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel"), ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
     "ScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel", "ScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame",

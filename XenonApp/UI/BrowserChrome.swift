@@ -210,6 +210,10 @@ extension ToolbarButton {
         case .downloads: "Downloads"
         case .siteSettings: "Website Settings"
         case .pageZoom: PageMenuItem.zoom.title
+        case .fullPageScreenshot: PageMenuItem.fullPageScreenshot.title
+        case .printPage: PageMenuItem.printPage.title
+        case .exportPDF: PageMenuItem.exportPDF.title
+        case .markup: PageMenuItem.markup.title
         case .feedback: "Send Feedback"
         case .moveAside: PageMenuItem.moveAside.title
         }
@@ -255,6 +259,10 @@ extension ToolbarButton {
         case .downloads: "arrow.down.circle"
         case .siteSettings: "globe"
         case .pageZoom: PageMenuItem.zoom.symbol
+        case .fullPageScreenshot: PageMenuItem.fullPageScreenshot.symbol
+        case .printPage: PageMenuItem.printPage.symbol
+        case .exportPDF: PageMenuItem.exportPDF.symbol
+        case .markup: PageMenuItem.markup.symbol
         case .feedback: "exclamationmark.bubble"
         case .moveAside: PageMenuItem.moveAside.symbol
         }
@@ -980,8 +988,17 @@ struct BrowserChrome: View {
             Button(button == .reload && tab.isLoading ? "Stop loading" : button.title,
                    systemImage: button == .reload && tab.isLoading ? "xmark" : button.symbol,
                    action: toolbarAction(button))
-                .disabled(button.needsPage && tab.url == nil)
+                .disabled(!canPerform(button))
                 .help(button.title)
+        }
+    }
+
+    private func canPerform(_ button: ToolbarButton) -> Bool {
+        switch button {
+        case .fullPageScreenshot: tab.canCaptureScreenshot
+        case .printPage: tab.canOutputPage && UIPrintInteractionController.isPrintingAvailable
+        case .exportPDF, .markup: tab.canOutputPage
+        default: !button.needsPage || tab.url != nil
         }
     }
 
@@ -1037,6 +1054,9 @@ struct BrowserChrome: View {
         case .downloads: showSheet(.downloads, tab)
         case .siteSettings: showSheet(.shields, tab)
         case .moveAside: tab.controlsAside.toggle()
+        case .fullPageScreenshot: Task { await tab.shareScreenshot(haptics: browser.haptics) }
+        case .printPage: tab.printPage()
+        case .exportPDF, .markup: Task { await tab.exportPDF(markup: button == .markup) }
         case .feedback:
             browser.profile.acknowledgeFeedbackTip()
             showSheet(.feedback, tab)
@@ -1150,14 +1170,16 @@ struct BrowserChrome: View {
             SharePageButton(tab: tab)
         case (.printPage, .some):
             if UIPrintInteractionController.isPrintingAvailable {
-                Button(item.title, systemImage: item.symbol, action: tab.printPage)
+                Button(item.title, systemImage: item.symbol, action: toolbarAction(.printPage))
             }
         case (.fullPageScreenshot, .some):
             if offers(item) {
-                Button(item.title, systemImage: item.symbol) { Task { await tab.shareScreenshot(haptics: browser.haptics) } }
+                Button(item.title, systemImage: item.symbol, action: toolbarAction(.fullPageScreenshot))
             }
-        case (.exportPDF, .some), (.markup, .some):
-            Button(item.title, systemImage: item.symbol) { Task { await tab.exportPDF(markup: item == .markup) } }
+        case (.exportPDF, .some):
+            Button(item.title, systemImage: item.symbol, action: toolbarAction(.exportPDF))
+        case (.markup, .some):
+            Button(item.title, systemImage: item.symbol, action: toolbarAction(.markup))
         case (.favorite, let url?):
             toggle(browser.isFavorite(url), add: item.title, remove: "Remove from Favorites", symbol: item.symbol) {
                 browser.toggleFavorite(for: tab)

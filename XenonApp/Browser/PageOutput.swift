@@ -49,9 +49,10 @@ extension BrowserTab {
         activePrintFormatter = nil
     }
 
-    var canCaptureScreenshot: Bool {
-        committed && url != nil && pageError == nil && canKeepPage && !isPrivateLocked()
-    }
+    /// An error page is Xenon's own, so there is no website to print or export.
+    var canOutputPage: Bool { url != nil && pageError == nil && !isPrivateLocked() }
+
+    var canCaptureScreenshot: Bool { canOutputPage && committed && canKeepPage }
 
     func cancelScreenshot() {
         screenshotID = nil
