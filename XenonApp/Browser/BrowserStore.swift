@@ -282,6 +282,7 @@ final class BrowserStore: ObservableObject {
             self.kagiSession = kagiSession
             self.clock = clock
             self.websiteDataStore = websiteDataStore
+            downloads.websiteDataStore = websiteDataStore
             self.siteIcons = siteIcons
             self.support = support
             self.filterLists = filterLists ?? FilterLists(defaults: defaults)
