@@ -366,6 +366,8 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
     native = true;
     // Every surface can draw this artwork, so the smoke tests below still run.
     if (path.startsWith("XenonApp/Resources/Assets.xcassets/")) add([artwork, ...holidays]);
+    // The manifest also bundles other packages, so it keeps the smoke tests too.
+    if (path === "scripts/third-party.json") add(filters);
     const app = /^XenonApp\/(.+)\.swift$/.exec(path)?.[1];
     const model = /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
     const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];

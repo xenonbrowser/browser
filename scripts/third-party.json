@@ -90,7 +90,7 @@
       "id": "ubo-filters",
       "name": "uBlock Origin Filters",
       "group": "Ads",
-      "address": "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+      "address": "https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
       "defaultOn": true
     },
     {
@@ -118,7 +118,7 @@
       "id": "ubo-privacy",
       "name": "uBlock Origin Privacy",
       "group": "Trackers",
-      "address": "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
+      "address": "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
       "defaultOn": true
     },
     {
