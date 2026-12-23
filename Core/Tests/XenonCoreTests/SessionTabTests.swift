@@ -1,5 +1,6 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Foundation
+import QuickLook
 import SwiftUI
 import UIKit
 import WebKit
@@ -397,7 +398,45 @@ extension BrowserSessionTests {
         try await checkLockedOutput(markup: false)
     }
 
+    func testMarkupSavedFromQuickLooksFileQueueOffersTheEditedPDF() async throws {
+        try await withPageOutput(markup: true) { _, _, _, root, output in
+            let preview = try XCTUnwrap(output as? QLPreviewController)
+            nonisolated(unsafe) let delegate = try XCTUnwrap(preview.delegate)
+            nonisolated(unsafe) let item = try XCTUnwrap(preview.currentPreviewItem)
+            // Quick Look rewrites the file through a file coordinator, and reports the save from its queue.
+            await withCheckedContinuation { reported in
+                DispatchQueue.global().async {
+                    delegate.previewController?(preview, didUpdateContentsOf: item)
+                    reported.resume()
+                }
+            }
+            root.dismiss(animated: false)
+            let exporting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                MainActor.assumeIsolated { root.presentedViewController is UIDocumentPickerViewController }
+            }, object: nil)
+            exporting.expectationDescription = "The edited page is offered for saving"
+            await fulfillment(of: [exporting], timeout: 15)
+        }
+    }
+
     private func checkLockedOutput(markup: Bool) async throws {
+        try await withPageOutput(markup: markup) { browser, tab, data, root, output in
+            // Two in-flight PDF generations can finish after the first viewer is already visible.
+            let second = try PageDocument(data: data)
+            tab.present(second, markup: !markup)
+            XCTAssertTrue(root.presentedViewController === output)
+            browser.noteBackgrounding()
+            XCTAssertTrue(browser.isLocked(tab))
+            XCTAssertTrue(output.view.isHidden, "The private document must be hidden as soon as the tab locks")
+            let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                MainActor.assumeIsolated { root.presentedViewController == nil }
+            }, object: nil)
+            await fulfillment(of: [dismissed], timeout: 15)
+        }
+    }
+
+    private func withPageOutput(markup: Bool, check: (BrowserStore, BrowserTab, Data, UIViewController,
+                                                      UIViewController) async throws -> Void) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
@@ -421,18 +460,7 @@ extension BrowserSessionTests {
         XCTAssertNil(tab.pageError)
         tab.present(document, markup: markup)
         await waitForPageOutput(in: root)
-        let output = try XCTUnwrap(root.presentedViewController)
-        // Two in-flight PDF generations can finish after the first viewer is already visible.
-        let second = try PageDocument(data: data)
-        tab.present(second, markup: !markup)
-        XCTAssertTrue(root.presentedViewController === output)
-        browser.noteBackgrounding()
-        XCTAssertTrue(browser.isLocked(tab))
-        XCTAssertTrue(output.view.isHidden, "The private document must be hidden as soon as the tab locks")
-        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { root.presentedViewController == nil }
-        }, object: nil)
-        await fulfillment(of: [dismissed], timeout: 15)
+        try await check(browser, tab, data, root, try XCTUnwrap(root.presentedViewController))
     }
 
     func testPrivateLockNeedsOwnerConfirmationAndRelocksOnBackground() async throws {
