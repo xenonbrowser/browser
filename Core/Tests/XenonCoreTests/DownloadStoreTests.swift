@@ -218,27 +218,27 @@ final class DownloadStoreTests: XCTestCase {
     }
 
     /// WebKit answers a site's challenge from its own memory after the policy decision, so nothing in the request shows
-    /// that the file needs a sign-in. The anonymous transfer has to fail and wait for the person to retry in WebKit.
-    func testRetryAfterASignInChallengeFinishesWithWebKitsCredentials() async throws {
+    /// that the file needs a sign-in. WebKit takes over once the site refuses the anonymous transfer.
+    func testSignInChallengeFinishesWithWebKitsCredentials() async throws {
         let site = try await SignedInSite(self)
-        let item = try await site.refusal { try await site.tapLink() }
-        XCTAssertFalse(site.local.signedInRequests(site.file).contains(true), "The background transfer must stay anonymous")
-        XCTAssertNil(site.downloads.completed)
-        try await site.save(self) { site.downloads.retry(item) }
+        try await site.save(self) { try await site.tapLink() }
+        XCTAssertEqual(site.local.signedInRequests(site.file).first, false, "The background transfer must stay anonymous")
         XCTAssertEqual(site.local.signedInRequests(site.file).last, true)
     }
 
     func testLaterDownloadFromAChallengingSiteStaysWithWebKit() async throws {
         let site = try await SignedInSite(self)
-        site.downloads.cancel(try await site.refusal { try await site.tapLink() })
         try await site.save(self) { try await site.tapLink() }
-        XCTAssertEqual(site.local.signedInRequests(site.file).last, true)
+        let earlier = site.local.signedInRequests(site.file).count
+        try await site.save(self) { try await site.tapLink() }
+        XCTAssertEqual(site.local.signedInRequests(site.file).dropFirst(earlier), [true])
     }
 
     func testChallengedDownloadStillRetriesInWebKitAfterRelaunch() async throws {
-        let site = try await SignedInSite(self)
+        let site = try await SignedInSite(self, signsIn: false)
         _ = try await site.refusal { try await site.tapLink() }
         await site.downloads.dispose()
+        try await site.visit(self, signingIn: true)
         site.relaunchDownloads()
         let item = try XCTUnwrap(site.downloads.transfers.first)
         try await site.save(self) { site.downloads.retry(item) }
@@ -253,6 +253,41 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertNotNil(refused.retryRequest)
         await site.downloads.refresh()
         XCTAssertEqual(site.downloads.files, [])
+    }
+
+    /// The body of a failed response is an error page, not the file.
+    func testSiteThatForbidsTheSignedInRequestSavesNothing() async throws {
+        let site = try await SignedInSite(self, forbidsFile: true)
+        let item = try await site.refusal { try await site.tapLink() }
+        XCTAssertEqual(site.local.signedInRequests(site.file).last, true)
+        XCTAssertNotNil(item.retryRequest)
+        await site.downloads.refresh()
+        XCTAssertEqual(site.downloads.files, [])
+    }
+
+    /// WebKit's downloads end with Xenon, so one that was running has to come back as a failure.
+    func testRetryInterruptedByQuittingIsOfferedUntilItFinishes() async throws {
+        let site = try await SignedInSite(self, signsIn: false)
+        site.downloads.retry(try await site.refusal { try await site.tapLink() })
+        await site.downloads.dispose()
+        try await site.visit(self, signingIn: true)
+        site.relaunchDownloads()
+        let item = try XCTUnwrap(site.downloads.transfers.first)
+        try await site.save(self) { site.downloads.retry(item) }
+        XCTAssertEqual(site.local.signedInRequests(site.file).last, true)
+        await site.downloads.dispose()
+        site.relaunchDownloads()
+        XCTAssertTrue(site.downloads.transfers.isEmpty)
+    }
+
+    /// An older Xenon rewrites the failure without knowing that the earlier one needed WebKit.
+    func testFailureRecordedByAnOlderVersionRetriesWithoutTheSignIn() async throws {
+        let site = try await SignedInSite(self, signsIn: false)
+        let item = try await site.refusal { try await site.tapLink() }
+        await site.downloads.dispose()
+        site.fixture.defaults.set([try XCTUnwrap(item.original).absoluteString: "Offline"], forKey: site.downloads.sessionID)
+        site.relaunchDownloads()
+        XCTAssertEqual(site.downloads.transfers.map(\.needsWebKit), [false])
     }
 
     /// A download WebKit started has only its page to say which session it belongs to, however often it is retried.
@@ -270,7 +305,7 @@ final class DownloadStoreTests: XCTestCase {
     /// A retry can fail before WebKit has a download to hold its request, as it does with no connection.
     func testRetryThatNeverReachesTheSiteCanBeRetriedAgain() async throws {
         let site = try await SignedInSite(self)
-        site.downloads.cancel(try await site.refusal { try await site.tapLink() })
+        try await site.save(self) { try await site.tapLink() }
         site.offline.withLock { $0 = true }
         let item = try await site.refusal { try await site.tapLink() }
         let unreached = try await site.refusal { site.downloads.retry(item) }
@@ -295,12 +330,12 @@ final class DownloadStoreTests: XCTestCase {
         private let window: UIWindow
         private let bytes = Data("signed in file".utf8)
 
-        init(_ test: XCTestCase, signsIn: Bool = true) async throws {
+        init(_ test: XCTestCase, signsIn: Bool = true, forbidsFile: Bool = false) async throws {
             let id = profile
             let fixture = try BrowserFixture()
             self.fixture = fixture
             data = WKWebsiteDataStore(forIdentifier: id)
-            local = try LocalPageFixture(credentials: "reader:synthetic") { [bytes, offline] path in
+            local = try LocalPageFixture(credentials: "reader:synthetic", forbids: forbidsFile ? file : nil) { [bytes, offline] path in
                 offline.withLock { $0 } ? nil : path == "/notes.txt" ? ("application/octet-stream", bytes)
                     : ("text/html", Data("<p>Files</p>".utf8))
             }
@@ -369,6 +404,7 @@ final class DownloadStoreTests: XCTestCase {
         }
 
         func save(_ test: XCTestCase, action: @MainActor () async throws -> Void) async throws {
+            downloads.completed = nil // An earlier file would count as this one.
             try await test.observeDownload(downloads, in: tab, returningTo: page, from: local, path: file, action: action)
             XCTAssertEqual(try Data(contentsOf: XCTUnwrap(downloads.completed)), bytes)
         }

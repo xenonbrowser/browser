@@ -1,1 +1,1 @@
-{"entries": [{"category": "Fixed", "summary": "Downloads from sites that ask for a name and password work again. If Xenon says a file needs a sign-in, tap Retry once you’re signed in to the site."}]}
+{"entries": [{"category": "Fixed", "summary": "Downloads from sites that ask for a name and password work again. If you aren’t signed in, Xenon tells you, and Retry gets the file once you are."}]}

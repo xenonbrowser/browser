@@ -23,8 +23,9 @@ An explicit download link can continue in the background when it requests a publ
 cookies, credentials, a query or a form submission. WebKit keeps other downloads, including private
 downloads and files identified only after receiving a response. Leave Xenon open for those transfers.
 A site can still ask for a sign-in that WebKit holds, such as HTTP authentication, after a background transfer
-starts. That transfer fails and waits for Retry, which downloads through WebKit. Until Xenon quits, later downloads
-from that site start in WebKit. Xenon never gives a website's credentials to the background session.
+starts. WebKit then downloads the file instead. If Xenon is in the background, or WebKit has no sign-in either, the
+transfer fails and waits for Retry. Until Xenon quits, later downloads from that site start in WebKit. Xenon never gives
+a website's credentials to the background session.
 The app posts a completion notice for a background download only when notifications are already authorized.
 
 ## Default-browser entitlement

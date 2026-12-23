@@ -78,11 +78,11 @@ final class DownloadStore: NSObject, ObservableObject {
     func reconnect() {
         guard !connected, !disposed, let journal else { return }
         connected = true
-        let needsWebKit = Set(journal.stringArray(forKey: webKitKey) ?? [])
+        let needsWebKit = journal.dictionary(forKey: webKitKey) as? [String: String] ?? [:]
         for (address, message) in journal.dictionary(forKey: sessionID) as? [String: String] ?? [:] {
             guard let url = URL(string: address), BrowserEntry.web(url) else { continue }
             transfers.append(Transfer(name: url.lastPathComponent, original: url,
-                                      needsWebKit: needsWebKit.contains(address), failure: message))
+                                      needsWebKit: needsWebKit[address] == message, failure: message))
         }
         Task {
             for case let task as URLSessionDownloadTask in await session.allTasks where task.state == .running {
@@ -103,17 +103,24 @@ final class DownloadStore: NSObject, ObservableObject {
         await disk.dispose()
     }
 
+    /// The failures that need WebKit, with their messages. An older version rewrites only `sessionID`'s own entry, so
+    /// one that no longer matches belongs to another attempt.
     private var webKitKey: String { sessionID + ".webkit" }
 
     private func rememberFailures() {
         guard !disposed else { return }
         var failures: [String: String] = [:]
+        var needsWebKit: [String: String] = [:]
         for item in transfers {
-            if let url = item.original, let failure = item.failure { failures[url.absoluteString] = failure }
+            // WebKit's downloads end with Xenon. One that is still running comes back as a failure to retry.
+            guard let address = item.original?.absoluteString,
+                  let failure = item.failure ?? (item.needsWebKit ? "Xenon closed before this file finished." : nil)
+            else { continue }
+            failures[address] = failure
+            needsWebKit[address] = item.needsWebKit ? failure : nil
         }
         journal?.set(failures, forKey: sessionID)
-        journal?.set(transfers.filter { $0.needsWebKit && $0.failure != nil }.compactMap(\.original?.absoluteString),
-                     forKey: webKitKey)
+        journal?.set(needsWebKit, forKey: webKitKey)
     }
 
     /// Decide before WebKit sends the request. A form, authenticated page, or response already
@@ -159,7 +166,8 @@ final class DownloadStore: NSObject, ObservableObject {
         guard !transfers[index].finishing else { return }
         let removed = transfers.remove(at: index)
         retries[removed.id] = nil
-        guard removed.failure == nil else { rememberFailures(); return }
+        rememberFailures()
+        guard removed.failure == nil else { return }
         if let task = removed.background {
             cancelled.insert(task.taskIdentifier)
             task.cancel()
@@ -245,12 +253,17 @@ final class DownloadStore: NSObject, ObservableObject {
                 if let journal, NoticeKind.systemDownload.enabled(in: journal) { await notify() }
             } catch {
                 guard let current = transfers.firstIndex(where: { $0.id == id }) else { return }
-                transfers[current].finishing = false
-                transfers[current].failure = error.localizedDescription
+                var failed = transfers[current]
+                failed.finishing = false
+                failed.failure = error.localizedDescription
                 if (error as? URLError)?.code == .userAuthenticationRequired {
-                    transfers[current].needsWebKit = true
-                    if let host = transfers[current].original?.host?.lowercased() { challenged.insert(host) }
+                    failed.needsWebKit = true
+                    if let host = failed.original?.host?.lowercased() { challenged.insert(host) }
+                    // The refusal sent no file, so asking again as the page would repeats nothing. WebKit needs Xenon
+                    // open. In the background, and when WebKit is refused too, the transfer waits for the person.
+                    if UIApplication.shared.applicationState != .background { return retry(failed) }
                 }
+                transfers[current] = failed
                 rememberFailures()
             }
         }
@@ -274,9 +287,10 @@ final class DownloadStore: NSObject, ObservableObject {
         }
     }
 
-    /// A site's refusal page is not the file, and only the person can sign in and try again.
-    private nonisolated static func requireSignIn(_ response: URLResponse?) throws {
-        guard (response as? HTTPURLResponse)?.statusCode == 401 else { return }
+    /// The page a site sends with a failure is not the file.
+    private nonisolated static func requireFile(_ response: URLResponse?) throws {
+        guard let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) else { return }
+        guard status == 401 else { throw URLError(.badServerResponse) }
         throw URLError(.userAuthenticationRequired, userInfo: [
             NSLocalizedDescriptionKey: "This file needs a sign-in. Sign in on its site, then retry."
         ])
@@ -297,6 +311,7 @@ final class DownloadStore: NSObject, ObservableObject {
                     try await disk.publish(file)
                     guard !disposed else { return }
                     transfers.removeAll { $0.id == item.id }
+                    rememberFailures()
                     completed = file
                     if inventoryRequested { await refresh() }
                 } catch {
@@ -315,9 +330,7 @@ extension DownloadStore: URLSessionDownloadDelegate {
                                 didFinishDownloadingTo location: URL) {
         // The delegate queue owns the temporary file only until this callback returns.
         let result = Result<URL, Error> {
-            try Self.requireSignIn(downloadTask.response)
-            guard let response = downloadTask.response as? HTTPURLResponse,
-                  (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
+            try Self.requireFile(downloadTask.response)
             let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             try FileManager.default.moveItem(at: location, to: file)
             return file
@@ -346,7 +359,7 @@ extension DownloadStore: WKDownloadDelegate {
         guard let index = transfers.firstIndex(where: { $0.download === download }) else { return nil }
         transfers[index].name = URL(filePath: suggestedFilename).lastPathComponent
         do {
-            try Self.requireSignIn(response)
+            try Self.requireFile(response)
             let (destination, temporary) = try await disk.reserve(suggestedFilename, mimeType: response.mimeType)
             // The user may have cancelled while the disk actor was reserving a name.
             guard let current = transfers.firstIndex(where: { $0.download === download && $0.failure == nil }) else {
