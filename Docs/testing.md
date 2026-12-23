@@ -1,0 +1,249 @@
+# Testing and CI
+
+## Native test workflow
+
+Run the tests for what you are changing with **`pnpm test:focus`**, from the repository root. The
+[merge queue](#merge-queue) runs the whole affected selection before a PR lands, so don't repeat it locally. Preview it with `pnpm test --dry-run`.
+The shared agent wrapper leases named simulators through Simlock. Keep one worker and one destination
+at a time per checkout. Independent checkouts can use separate leases concurrently.
+The defaults are iPad Pro 11-inch (M5) and iPhone 18 Pro. Only set `XENON_IPAD` or
+`XENON_IPHONE` to pin a device already leased to this job.
+
+| Need | Command |
+| --- | --- |
+| One package behavior | `xcrun swift test --filter BrowserMenusTests/settingsSearchFinds` |
+| Responsiveness checks and package tests | `pnpm test:fast` |
+| The affected selection the merge queue runs | `pnpm test` (also `pnpm test:affected`) |
+| One hosted method | `pnpm test:focus XenonTests/BrowserSessionTests/testLaunchDoesNotReadTheLibraryOnMain` |
+| One UI feature | `pnpm test:focus XenonUITests/EdgeToolbarUITests` |
+| All hosted tests or all UI tests on iPad | `pnpm test:integration` or `pnpm test:ui` |
+| iPhone responsiveness selection | `pnpm test:phone` |
+| Interrupted iPhone selection | `pnpm test:phone XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService` |
+| Explicit complete local regression | `pnpm test:full` |
+| Inspect outcomes, skips, failures and slowest cases without launching anything | `pnpm test:health path/to/tests.xcresult` |
+| Rebuild and rerun failed methods on the original simulator model and runtime | `pnpm test:failed path/to/tests.xcresult` |
+
+`test:focus` takes one or more Xcode identifiers. Quote Swift Testing signatures containing parentheses.
+For a package failure use `xcrun swift test --filter` with the failed test name. Verify it actually ran.
+Keep the first failure and the focused rerun as separate evidence. If the runner failed before identifying a
+test, diagnose the build, simulator or crash log first. The rerun command refuses an empty selection.
+
+For an interrupted run, read the original selection in `run.json` and the completed cases in
+the result bundle. Pass only the missing selectors to `pnpm test:focus` for iPad or
+`pnpm test:phone` for iPhone. Without selectors the phone command runs the entire phone selection.
+
+The default command compares the merge base with `origin/main` to this checkout, including staged,
+unstaged and untracked work. It uses the CI paths and the feature owners in `scripts/xenon-tests.mjs`.
+All native plans run the responsiveness checks. Local and merge queue Swift package tests run for changes to
+`Core/`, `Package.swift` or `Package.resolved`. The queue also runs them if it cannot compare the base.
+Changes to the responsiveness checker and third-party bundle test run their Node checks without
+adding simulator targets. The merge queue always builds the app and the simulator tests for an iOS PR.
+
+- A change to an XCTest method selects that method. A class helper selects the methods that call it,
+  including through other helpers. Changes to class setup or unsupported declarations keep suite
+  coverage. Swift Testing suites retain their package or app-hosted coverage.
+- A change to a helper in `BrowserUITests.swift` also finds callers in unchanged suites. Up to eight
+  callers run directly. Larger sets sample two distinct classes in file order and keep matching
+  iPhone journeys. Direct test edits always add their own coverage. Name matching can include extra callers.
+- Shared UI launch setup selects critical UI journeys. The app-hosted browser fixture selects hosted
+  checks. Common app code, shared page origins and unmapped native inputs use targeted smoke tests
+  for launch, held storage, privacy, navigation, tabs, typing and Return across the relevant devices.
+  Unmapped paths appear in the preview. The preview keeps the tests selected by other changes.
+
+A UI test is then left out if `main`'s [recording](#hosted-regression) shows that it ran none of the changed code
+(XEN-500). This applies only to tests listed for a changed Swift file in `XenonApp/` or `Core/Sources/`. The preview
+names the tests it left out and the recorded commits. A file keeps its whole list when the recording can't answer:
+
+- The file is new or deleted.
+- No recorded test ran one of the changed lines, or either line around added code. A stored property is one example.
+- A changed line is different in the recorded commit, or that commit can't be fetched.
+
+A test missing from the recording always runs. So do app-hosted tests, tests the PR edits and the smoke tests for
+unmapped inputs. `pnpm test` downloads each shard's newest recording from `main` with `gh` and keeps it in
+`~/Library/Caches/xenon-ui-coverage`. Without GitHub it uses the saved copies, and without those it runs every listed
+test. The merge queue applies the same rule. Releases don't, because nothing tests the app after them.
+
+Aim for ordinary PR validation under ten minutes. Check the preview against the actual change.
+Add a focused reproduction and an owner mapping for any missing behavior. For high-risk changes
+such as privacy boundaries or session restoration, explicitly exercise the affected failure modes
+on the relevant devices. Keep all required device approvals. Main retains full regression.
+
+A checkout serializes native commands and retains one incremental DerivedData tree. Local simulator
+runs build once for a generic arm64 simulator with `build-for-testing`. The build slot is released
+before `test-without-building` requests a lease for each selected destination. Another checkout can
+compile while tests run. Explicit focus, failed-only and full commands always execute.
+
+The local test queue prefers iOS 27.3 when installed for the requested model. Explicit runtime
+requests and retries keep their original runtime. Simulator runners start one at a time and can
+execute concurrently once ready. Use `test-pool timings` to check startup delays, `appStalls` and
+`springboardStalls`.
+
+Two idle timeouts for Xenon or two for SpringBoard in the same local UI test interrupt that run.
+One timeout from each process does not trigger recovery. The queue releases
+the device and Xenon retries just that method once on a fresh matching lease using the same build.
+The original bundle and its adjacent `.springboard.json` file identify the interruption. Record both
+attempts. When other tests were selected, the runner checks the original bundle for failures
+before continuing unrun cases. An unreadable partial batch, another stall or a failed retry
+requires investigation. Hosted CI and release runs use their own retry policy.
+
+Each simulator run prints a fresh directory under `.build/xenon-results/` containing the Xcode result bundle,
+`run.json` (build commit, working tree state, destination and selection) and `results.json` (devices and cases).
+`xctestrun` identifies the build shared by the selected destinations and `checkout` records
+the source state at each invocation. Use a clean, stable checkout for evidence tied to a commit.
+Failed UI tests attach browser state, orientation and whether a local fixture was active. The runner includes
+failure messages from individual Swift Testing argument cases. Use the bundle's activity log to distinguish launch, input, fixture response and rendering failures. A reported
+fixture timeout with zero requests means the server never recorded a complete request. Check the app and
+navigation before changing the fixture. Pass multiple single-device bundles to `test:health` to see
+repeated cases with failures or skips grouped by model and runtime. They may span different commits, so
+check the run metadata before drawing conclusions. Keep result bundles local.
+
+`pnpm test` reuses passing methods from a clean checkout while their result bundles exist.
+An edit to another ordinary XCTest method can keep an unchanged method's result on the same
+destination. Editing app code, a fixture or a helper invalidates the shared evidence. Suite selectors
+require identical inputs. Dirty checkouts, forced remote runs, missing results and toolchain or runtime
+changes require fresh evidence. Failed and skipped methods never count as cached passes. Root docs,
+`Docs/`, release fragments and site changes alone do not invalidate tests. Record the original commit
+printed for reused results. CI must pass on the current commit.
+
+## CI
+
+CI (`.github/workflows/ci.yml`) runs on every pull request, in the merge queue, on every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (a simulator build, the affected tests and Swift package tests for package changes in the [merge queue](#merge-queue), full verification on `main`), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires.
+
+## Merge queue
+
+PR runs check the tooling, the site and the release note. They never build the app. GitHub's merge queue builds the
+app once on GetMac, on the commit that will land, and runs the tests `pnpm test` selects for the PR, on iPad and
+iPhone, in the same job (`ios / build and affected tests`, XEN-501 and XEN-503). It then squashes the PR into `main`.
+Building and testing after every push would spend GetMac minutes on commits that a later push replaces.
+
+To keep the job short, it boots the simulators the selected tests need while the app builds, and it restores the
+compiled ad blocker and icon catalog from caches that `main` writes. The icon and bundle script tests run only when a
+PR touches `XenonApp/Resources/`, `project.yml` or those scripts. `main` always runs them (XEN-508).
+
+A change that selects no simulator test is only built. The job also compares the built app with its
+[recorded size](../AGENTS.md#app-size). Failed tests get the same focused retries as
+[hosted regression](#hosted-regression). Download `xenon-regression-0-*` for the results.
+
+Add a PR to the queue once its own checks pass, with the head commit you checked. GitHub refuses if the PR has moved
+on. `gh pr merge` can't queue it: it asks for auto-merge, which this repository has turned off (XEN-506). Never use
+`--admin`, which skips the queue.
+
+```sh
+gh api graphql -f pr="$(gh pr view <number> --json id -q .id)" -f head=<sha> -f query='
+  mutation($pr: ID!, $head: GitObjectID!) {
+    enqueuePullRequest(input: {pullRequestId: $pr, expectedHeadOid: $head}) { mergeQueueEntry { state position } }
+  }'
+```
+
+A PR whose build or tests fail leaves the queue without merging. Fix it,
+rerun the failed tests locally, push and queue it again. A job that never got a runner can be queued again as it is.
+A change to a workflow file cannot merge while a release runs, even if it was queued first.
+
+## Hosted regression
+
+Ordinary PRs use focused local tests and the [merge queue](#merge-queue). Never dispatch a full branch regression
+as a PR check. Manual dispatch outside main requires an explicit request for that diagnostic
+and `branch_regression=true`. Scheduled and manual runs on main need no extra input.
+
+Every push to `main` runs full simulator regression on five GitHub-hosted Macs, even for notes-only
+commits that might be selected for release. One push run tests at a time and always finishes. Pushes that arrive
+meanwhile wait, and only the newest of them runs next (XEN-503). The suite router
+compares against the last successful run so changes from skipped runs carry forward. Manual dispatches,
+including the daily full CI run through GitHub Scheduler, and manual reruns have independent concurrency groups.
+When GitHub drops a shard without ever giving it a runner and nothing else failed, the CI runner retry
+workflow reruns only the missing shards on the same commit, up to six attempts in all, even if `main` has moved on
+(XEN-509). A job that ran and failed is never retried. The next push waits for the missing shards before it asks for
+Macs, for up to five hours, so the two never compete.
+The merge queue runs one GetMac job per PR. Simulator builds target arm64
+on Apple silicon. No simulator job gets signing credentials.
+
+On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection
+independently. On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies
+each class's current test count by its measured average seconds per test. New classes use the overall
+average. The third Mac also runs the iPhone selection.
+Both plans reserve room for app-hosted iPad tests before the address journeys on the first Mac and
+for Swift package and static checks on the second Mac. An unfamiliar
+class layout sends the entire UI target to the second Mac so a new test cannot disappear from coverage.
+Each job keeps its own build products. See the `xenon-regression-*` artifacts for the selected tests,
+results and result bundles from each attempt.
+
+The five GitHub Macs also build with coverage and record which app code each UI test runs. Every launch in
+`BrowserUITests.swift` keeps its own LLVM profile, and the shard turns them into a small `xenon-coverage-*`
+artifact, kept for 30 days: `ui-coverage.json` lists the commit, device and, for each UI test, the line ranges of
+`XenonApp/` and `Core/Sources/` it ran across all its launches and retries. App-hosted tests share one process, so
+they are not in it, and neither is a test that never passed. A profile that cannot be read leaves a warning and never
+fails the shard. PR CI, releases and local runs build without coverage. `pnpm test` and the merge queue use the map to
+[leave out tests](#native-test-workflow). Download one with
+`gh run download <run> --repo xenonbrowser/browser --pattern 'xenon-coverage-*'`.
+
+A stock iOS simulator's first boot starts about 280 processes, enough to keep a 3-core hosted Mac fully
+busy for a whole shard (XEN-320). Before booting, each shard turns off the services the tests don't use
+with the pinned [simslim](https://github.com/mobai-app/simslim) and `scripts/simslim.json`, then loads
+one loopback page in Safari. A test that needs a service the profile turns off adds it to the profile's
+`except` (a category) or `keep` (a launchd label).
+
+A failed simulator test gets at most two more attempts on the same device and build. Each attempt
+selects only the methods that just failed. A warning identifies the retries and the original failure
+remains in the results. A retried method that now skips its device check ends its retries: the first
+attempt failed before reaching the check. If XCTest crashes or times out while preparing to run tests,
+or the simulator's launch service dies while starting the test runner (`Mach error -308`), and that
+system failure is the sole result (whether or not a crash report includes a symbolicated
+`handleStalledWait:` frame), CI relaunches once on the same simulator. No completed test repeats.
+Missing results, missing selectors, other infrastructure errors and exhausted retries fail the job.
+The phone selection and other Macs still report their own results after an iPad failure.
+
+The release preflight reuses a successful `ios / native regression` check on the exact release commit on `main`
+and then runs no tests. Otherwise the release tests what changed since the newest earlier commit on `main` with
+that check (XEN-502): one GetMac job runs the tests `pnpm test` would list for those changes, without leaving any out,
+and any test that failed for good on `main` since then. `node scripts/release-tests.mjs <sha>` prints that commit and those tests, and
+the preflight's summary names them. The full suite runs in three GetMac jobs only when `main` has no earlier full pass
+or its failures cannot be read. A break the selection does not cover can reach a release, and main's next full run
+reports it. Internal-only TestFlight builds
+keep their separate policy. A rebuild can [skip the regression](releasing.md#releasing) when the owner asks for it.
+
+## Test health and repair
+
+Each simulator shard writes a job summary and a small `xenon-health-*` artifact alongside the full
+results. Its `test-health.json` lists the tested commit, model, runtime, method and ordered outcomes
+and durations for failures and cases exceeding the repository budget. A pass after failure is reported
+as flaky. A skipped retry cannot count as recovery.
+
+The budget measures a UI test's own stages. XCTest's launch of the app (ending the previous instance,
+attaching and waiting for idle) takes about 10 s on a hosted iPad. A warm local launch of the system
+Settings app takes as long as Xenon's (XEN-337). A slow attempt records that time as `launch` and the
+summary shows it beside the duration. Each relaunch adds another launch, so restart only to prove a
+lifecycle transition.
+
+T3 Factory watches failed `ci.yml` runs on `main` and starts a repair session. A separate daily T3
+review checks the compact artifacts from completed runs, including green runs. It searches Kanvil before
+filing a recovered failure or a repeatedly slow test, appends new evidence to existing coverage and skips
+cancelled runs. GitHub runners need no tracker credentials. See [Main CI repair](../AGENTS.md#main-ci-repair).
+
+For copy changes verify screenshots on affected layouts for wrapping, clipping and obscured controls.
+Include the selected tests and evidence in the PR. Required CI still applies to the final head.
+
+## Adding a test
+
+Find the test that would catch the regression and extend it first. Give each additional layer a distinct risk.
+
+- For logic, add a Swift Testing case or argument to the existing suite in `Core/Tests/XenonCoreTests`.
+  See `BrowserMenusTests` for a query matrix.
+- For app state, use `BrowserFixture` with `defer { fixture.remove() }`. The `Session*Tests.swift` extensions
+  share the `BrowserSessionTests` selector. See `SessionLaunchTests` for storage gates and controlled deadlines.
+  For WebKit, use `LocalPageFixture` and register for the event before the action that produces it.
+- For a gesture, real keyboard or accessibility interaction, extend the matching `UITests/*UITests.swift`
+  class. Use `BrowserUITests` actions. Call `configure(["-xenon.tabs.layout": "Tiles"])` or `seedLibrary`
+  before first touching `app`. The first access launches once. Only use `relaunch` or `relaunchUsingSavedValue`
+  when persistence across a restart is the behavior under test. A launch argument hides edits to its value, so
+  edit a saved choice on a launch without it. Give a preference other tests read a launch argument in
+  `BrowserUITests`, and let the test that edits it opt out with `usingSavedValuesFor`, so nothing needs
+  restoring. Open a Settings page whose list route the test does not check through Settings search, and pass
+  `reading: true` to `revealSettingsControl` for a row the test only reads. Wait for the field or rendered element the next
+  action uses. Use `appears()` to check immediately and wait under the shared ceiling only when needed.
+  Wrap an action that loads a fixture page in `awaitFixtureResponse(for:)`, then check the rendered page,
+  so the request and the drawing each get the ceiling and a failure names the stage that stalled.
+  Use the native disappearance wait for transitions away. Avoid sleeps and retries.
+- When adding a file run `pnpm xcodegen generate`. Keep the UI class and filename identical for focused
+  selection. Update the feature mapping in `scripts/xenon-tests.mjs` when a new view has a narrow owner.
+  Check the harness with `node --test scripts/xenon-tests.test.mjs` and
+  `pnpm exec maudecode-ci rules --config .github/test-rules.json`.

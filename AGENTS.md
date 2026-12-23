@@ -25,7 +25,7 @@ Keep the usual release note for every shipped change. A highlight is optional.
 At DevApps delivery, send the verified install link (the receipt's exact `versionUrl`) and include
 any What’s New question in that same message. Never hold the build for an answer.
 
-- **With the label**, build a working [What’s New page](README.md#whats-new-highlights) in the feature PR
+- **With the label**, build a working [What’s New page](Docs/releasing.md#whats-new-highlights) in the feature PR
   by default, even if the change falls outside the examples below. Include it in the Xenon Dev build.
   Verify the page is visible, include the replay path (Settings → About → What’s New)
   and ask **“Should this page stay in What’s New?”** The label requests a preview. Only a yes keeps it.
@@ -69,7 +69,7 @@ PRs and prior decisions first. Audits never change labels, code or release statu
   by default keep the shared sculpted Liquid Glass X (`AppIcon.icon/Assets/Symbol.svg`) over a full-bleed `fill-specializations`
   (Default + Dark) and a non-blank atmospheric `Field.svg` (no Safari-style compass dials or wireframe dev grids), then
   run `pnpm app-icons` to validate, regenerate Light/Dark Settings previews via `ictool`, export the small bitmaps
-  that [Release builds ship for iOS 18](README.md#alternate-app-icons), and update `Xenon.xcodeproj`.
+  that [Release builds ship for iOS 18](Docs/building.md#alternate-app-icons), and update `Xenon.xcodeproj`.
   Preview Default, Dark, Clear, and Tinted renders with `ictool` before committing icon changes, and get approval before
   changing the primary `AppIcon.icon`. Preserve approved alternate silhouettes, including Xe.
 - A change to the shipped app (`XenonApp/`, `Core/Sources/`, `Config/`, `project.yml`) adds its release note,
@@ -85,10 +85,11 @@ PRs and prior decisions first. Audits never change labels, code or release statu
   `site/build.test.mjs` runs the package's shared audit on the built site and offline changelog. See
   [site/README.md](site/README.md#shared-design).
 - The browser engine is WebKit. Read [ENGINE.md](ENGINE.md) before proposing another engine.
-- Never add the default-browser entitlement to a signing profile Apple has not approved; see the README's
-  default-browser section.
-- There is no `docs/testing.md`. The test commands live in the README's [Build](README.md#build) section, and `Docs/`
-  holds design evidence only.
+- Never add the default-browser entitlement to a signing profile Apple has not approved; see
+  [Default-browser entitlement](Docs/signing.md#default-browser-entitlement).
+- `README.md` is the landing page for people who might use Xenon. Developer reference goes in `Docs/`, one file per
+  topic, listed in the README's [Under the hood](README.md#under-the-hood) table. The `docs/testing.md` the shared
+  agreement names is [Docs/testing.md](Docs/testing.md) here.
 - CI routes each change to its suites through `.github/ci-suites.json`; `CI Gate` is the required check. Every
   tracked path needs a rule there: `scripts/ci-routing.test.cjs` fails CI for a path no rule names, so a change that
   adds a file a rule does not cover adds or extends a rule in the same change. The merge queue
@@ -96,13 +97,13 @@ PRs and prior decisions first. Audits never change labels, code or release statu
 - After focused proof and local review, push and open an app PR as a draft immediately. Start any
   required DevApps delivery in parallel with review. Mark it ready after the review round and corrections. Require
   green PR checks, focused local results and any required device approval before merge.
-- Merge by adding the PR to the [merge queue](README.md#merge-queue) with the command there, not `gh pr merge`. The
+- Merge by adding the PR to the [merge queue](Docs/testing.md#merge-queue) with the command there, not `gh pr merge`. The
   queue builds the app, runs the affected tests and merges the PR. The command returns first, so keep watching the PR
   and confirm the merge on `main` before closing the ticket. If the queue drops the PR, read the failed `merge_group`
   run and fix it.
   Never push to a queued PR: that takes it out of the queue.
 
-**Validation.** Read the [native test workflow](README.md#native-test-workflow) before adding or changing tests.
+**Validation.** Read the [native test workflow](Docs/testing.md#native-test-workflow) before adding or changing tests.
 Every agent, including Factory workers, runs `pnpm test:focus` for the behavior it changes. The affected
 selection runs in the merge queue and is the app PR gate. Don't repeat it locally. Preview it with
 `pnpm test --dry-run`. The selector checks responsiveness for native work and runs Swift package tests
@@ -115,7 +116,7 @@ ordinary PR. If a local run is interrupted, keep the completed cases and pass on
 reused local results. Always require CI on the current PR head and in the merge queue.
 Use the changed methods and smoke tests in the preview. Unmapped native inputs get smoke coverage.
 Add focused tests for uncovered risks, especially privacy and session restoration. Never substitute
-a smoke pass for direct proof of the fix. [Hosted regression](README.md#hosted-regression) runs on
+a smoke pass for direct proof of the fix. [Hosted regression](Docs/testing.md#hosted-regression) runs on
 five parallel GitHub-hosted Macs for main and manual CI. Releases reuse a complete pass on the selected
 commit or run the tests selected by the changes since main's last complete pass on one GetMac runner. A rebuild may skip it with `skip-regression` only when the
 owner asks for that build.
@@ -133,7 +134,7 @@ Rerun only failures with `pnpm test:failed <bundle.xcresult>` and report the ori
 Problem must work with storage or WebKit held. Never join a worker from the main actor, wait for a snapshot to
 present controls, rely on a page timer for first paint, or run Keychain, image preparation, file access, library
 decoding or ranking in a view update. Keep defaults notifications on main and preserve private isolation across
-late replies. Use the [responsiveness budgets and release checklist](README.md#responsiveness) on every app PR.
+late replies. Use the [responsiveness budgets and release checklist](Docs/responsiveness.md) on every app PR.
 The affected selection runs the applicable checks above. A change to
 these owners must extend the applicable deterministic checks. A timing sample alone cannot prove independence.
 

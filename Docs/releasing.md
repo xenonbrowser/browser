@@ -1,0 +1,118 @@
+# Releasing
+
+Releases follow the shared tag-last contract ([RELEASES.md](https://github.com/MaudeCode/.github/blob/main/RELEASES.md)
+and [IOS.md](https://github.com/MaudeCode/.github/blob/main/IOS.md)). Dispatch `.github/workflows/release.yml` on
+`main` with a version and, optionally, the full SHA of a commit on `main` since the last release:
+
+```sh
+gh workflow run release.yml --repo xenonbrowser/browser --ref main -f tag=v0.1.0
+```
+
+The workflow reuses [hosted regression](testing.md#hosted-regression) when CI passed it on that commit. Otherwise it tests what changed since main's last full pass. It then archives
+`dev.kil.xenon` at that commit with the release's version and the next App Store Connect build number, uploads it to
+TestFlight from the `testflight` environment and waits for Apple to process it. Only then does it create the `vX.Y.Z`
+tag and the GitHub release. A failed release leaves no tag. Release the same version again after fixing the cause;
+re-running or re-dispatching the same version from the same commit reuses the upload instead of sending a second
+build. While a release runs, the `release-freeze` status holds pull requests that change a workflow file; the last job
+lifts it however the release ended.
+
+A release's notes come from `changelog.d/`. Each change to the shipped app adds a fragment there, one line per change
+in the words of someone using the browser
+([Release notes](https://github.com/MaudeCode/.github/blob/main/RELEASES.md#release-notes)), and CI refuses an app
+change without one. A new version starts after the preceding version’s last processed TestFlight build.
+A rebuild keeps the original tag, so the release and internal preview workflows read the build marker on
+the GitHub release. The changelog includes all changes for the current version, including its rebuilds.
+On a rebuild, “What to Test” covers just the changes since the preceding build of that version.
+Each tagged version starts as a GitHub prerelease. The [distribution workflow](../site/README.md#distribution-rollout)
+checks which build people can install and promotes the existing release when that build reaches the App Store.
+
+To correct the latest stable version while Apple still accepts builds for it, choose **Publish new build** in
+Scheduler or dispatch `release.yml` on `main` with the existing tag, the full current head SHA and `rebuild=true`.
+The commit must be newer than the last published build. The workflow verifies and publishes that commit with the
+next Apple build number. It leaves the version tag at the original commit. Testers get the changes since the
+previous build in TestFlight’s “What to Test”. In Xenon, Release Notes shows all changes for the installed
+version on TestFlight and all changes since the preceding App Store release on the App Store. Each archive
+contains both offline pages and their indexes so the same build can be promoted without re-signing.
+The release job builds these pages from the website source at dispatch, including its stylesheet, assets
+and search script. In the app, Changelog searches the installed version and up to three previous releases.
+Older releases opens the complete history online. Reload stays on the chosen copy.
+The release and website keep showing the public build while its replacement is internal.
+A build-only update keeps the current version's What's New dismissal. Preserve the trailing TestFlight build
+comment and preceding compressed build history on the GitHub release. The last comment identifies the processed commit for the next rebuild and for public distribution.
+If a job fails after upload, rerun the failed jobs before starting another build.
+
+When the owner asks to publish a rebuild without waiting for the full regression, add `skip-regression=true`:
+
+```sh
+gh workflow run release.yml --repo xenonbrowser/browser --ref main \
+  -f tag=v1.2.3 -f sha=<full head SHA> -f rebuild=true -f skip-regression=true
+```
+
+The run warns that the commit has not passed it. Main CI still tests the commit, so check that result before
+sending the build to public testers. A new version ignores the input.
+
+Before signing, a job running only the main workflow revision reserves the receipt, note inputs and tester text as a
+create-only asset on the unpublished `xenon-archive-receipts-<version>` draft. Keep these drafts private.
+Never publish, edit or delete them. The app build has read-only repository access. It receives the receipt as
+a workflow secret and verifies the signed archive against it before upload. Internal and release builds
+use separate assets. A retry restores the original HTML and reads static resources from the original
+workflow commit even if the site or App Store history has changed. If the job stopped before Apple
+received the upload and the store base changed, the workflow keeps the old receipt and advances to a
+fresh build number for the same commit. Receipt tooling comes from the main dispatch revision, so the
+selected app commit can predate the tooling. Missing or conflicting evidence stops the retry.
+For uploads made before receipts existed, use the original run if its inputs can still be verified.
+Never reconstruct a missing receipt from current notes.
+
+A released build reaches internal testers automatically. Sending a shipped version to public testers is a separate
+dispatch: run the TestFlight Public workflow with its tag, or press "Make public" for that version on GitHub Scheduler's
+Releases page. It adds the build to the external `Public` TestFlight group and submits it for Beta App Review; public
+testers get it once Apple approves. Dispatching it again for the same version sends nothing twice.
+
+```sh
+gh workflow run testflight-public.yml --repo xenonbrowser/browser --ref main -f tag=v0.1.0
+```
+
+`Config/Info.plist` declares `ITSAppUsesNonExemptEncryption` as `false`: the app's only encryption is the HTTPS that
+WebKit and the system provide. Review that value before adding any other cryptography.
+
+## What’s New highlights
+
+Follow [What’s New and DevApps](../AGENTS.md#whats-new-and-devapps) to decide when to preview a page and
+ask the owner. Implement it in the feature PR by adding an entry to `ReleaseNotes.highlights` in
+[ReleaseHighlights.swift](../Core/Sources/XenonCore/ReleaseHighlights.swift). Give it a permanent ID, a heading,
+a benefit, a native preview and, optionally, a live control. Array order is page order. Keep earlier entries for
+people who skip releases. Written notes still use `changelog.d/` and open separately in Settings → About → Release Notes.
+
+Set `after` to the last shipped tag without the feature, without the v. Keep that boundary fixed for each batch.
+Check the tag again before merging if a release shipped during review. The first newer version containing the
+catalog entry introduces it. The automatic popup includes missed releases. The installation shares pending IDs across profiles
+until dismissal and remembers acknowledgements across rollbacks. Switching profiles never triggers a presentation.
+
+Settings → About → What’s New replays only the installed version’s batch, even after dismissal. During archiving,
+the reserved release history supplies `XenonPreviousRelease`, the highest stable tag below the marketing version.
+Only entries whose `after` matches that version replay. Rebuilding the same version keeps the same batch.
+A version with no highlights omits the row and search result. Release Notes stays available. The simulator’s
+placeholder version previews the last batch in the catalog. When starting a new batch, check the first page
+in `testAboutReplaysThisReleasesHighlights` against it.
+
+For example, a future improvement to the hidden toolbar choices after 1.6.2 could reuse both views.
+
+```swift
+Highlight(id: "toolbar-size", after: "1.6.2", title: "Resize the edge tab",
+          detail: "Choose a larger size.", preview: .hiddenToolbars, control: .hiddenToolbars)
+```
+
+Preview and control references are Swift enum cases. The compiler checks each reference and the exhaustive
+renderers in [BrowserWalkthrough.swift](../XenonApp/UI/BrowserWalkthrough.swift). Add a preview to `preview(_:active:)`
+or a Settings control to the highlight branch of `lesson`. Draw decorative previews locally with the shared theme,
+without loading sites or reading tabs. Invalid version intervals, empty copy and duplicate IDs are filtered before
+presentation. The first supported entry wins.
+
+Run `xcrun swift test --filter ReleaseNotesTests` for the release matrix. In the Xenon simulator scheme,
+launch with `-xenon.version 0.0.0 -xenon.walkthrough.seen YES` on a disposable install to cross the preview
+boundary, or use Settings → About → What’s New for replay. Exercise the live picker with
+`pnpm test:focus XenonUITests/SettingsUITests/testHighlightEditPersistsInToolbarSettings`.
+Leave the hidden toolbar style out of the launch arguments when testing edits.
+For a dedicated Xenon Dev preview, add `OTHER_SWIFT_FLAGS=$(inherited) -D XENON_PREVIEW_HIGHLIGHTS`
+as an xcconfig setting alongside the Dev configuration and use a version above the highlight boundary.
+The preview shows the eligible pages on each cold launch in a regular tab, even on a new install.

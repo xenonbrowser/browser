@@ -4,7 +4,7 @@
 
 ## Validation
 
-For app changes, include the [responsiveness evidence](https://github.com/xenonbrowser/browser/blob/main/README.md#responsiveness) needed for release.
+For app changes, include the [responsiveness evidence](https://github.com/xenonbrowser/browser/blob/main/Docs/responsiveness.md) needed for release.
 
 - [ ] Record the focused tests you ran, their results and the commit. The merge queue runs the `pnpm test` selection. Include affected devices, runtime and fixture sizes when relevant.
 - [ ] Show progress before releasing blocked work, including privacy and late replies where applicable.

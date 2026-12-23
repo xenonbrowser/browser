@@ -1,0 +1,145 @@
+# Building Xenon
+
+Xenon Browser is a SwiftUI and WebKit browser for iPhone and iPad. Its iOS bundle identifier is `dev.kil.xenon`.
+
+Before changing a native interface, follow the [shared Xenon UI rules](../XenonApp/AGENTS.md).
+
+## Build
+
+Requirements: macOS with Xcode 27.2 (the version `.github/actions/setup-ios` pins for CI), the Node version in
+`.node-version` and pnpm. The project builds in Swift 6 language mode and requires iOS or iPadOS 18.3 or later.
+
+Main and manual tests use GitHub's `xcode-27` image. The merge queue and release fallback use GetMac's
+`getmac-tahoe-rc` image, which requires the organization's `Default` runner group to allow public repositories.
+Only GetMac jobs remove the `registry.npmjs.org` override from `/etc/hosts` and flush DNS before checkout
+because GetMac's cache sends Brotli that pnpm can't decode.
+
+`Xenon.xcodeproj` is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). Its version is
+pinned in `scripts/pinned-releases.cjs`, which downloads and checks that release on first use, so a Homebrew XcodeGen is not
+needed:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm xcodegen generate
+open Xenon.xcodeproj
+```
+
+Build on Apple silicon with [rustup](https://rustup.rs/) on PATH. Before Xcode resolves dependencies,
+`pnpm xcodegen generate` runs `scripts/third-party.sh --build`. Cargo uses `rust-toolchain.toml` and the
+locked dependencies in `Core/AdblockFFI/Cargo.lock` to build `.build/AdblockFFI.xcframework` for iOS,
+the simulator and macOS package tests. Run the same script after changing the bridge or deleting
+`.build` before using Xcode or SwiftPM directly. The local test runner and pre-push hook run it automatically.
+
+Run the frozen install before Xcode builds and Swift package tests, including after a dependency change.
+Xcode bundles the Public Suffix List, Dark Reader, Consent-O-Matic, its offline rules and license texts from the
+frozen install. To update the Public Suffix List or Consent-O-Matic, change its Git commit in `package.json`, then
+run `pnpm install` and `pnpm xcodegen generate`. The app gets every rule in the extension's own `rules-list.json`,
+so that list decides which rules ship. Some rules only accept, and `CookieAnswers.swift` refuses to press those
+buttons. `testNoBundledRuleAcceptsOptionalCookies` tries every bundled rule. Xenon uses the extension's source modules
+directly, so `pnpm-workspace.yaml` excludes its build tools. The hoisted layout keeps package files at the paths
+declared to Xcode's script sandbox.
+
+To credit a component in Settings › About › Acknowledgements, add it to `XenonApp/Resources/Acknowledgements.json`
+and list the files to copy from its package in `scripts/third-party.json`. Run `pnpm xcodegen generate` to update
+the build phase's inputs and outputs. Keep third-party sources and license texts out of Git.
+The same build step downloads the default filters into the app and caches valid copies in `.build/FilterLists/`.
+The first build needs network access. Later builds can use the cache offline. The manifest also supplies the
+catalog for Settings → Privacy & Security → Filter Lists. Optional lists download only when enabled.
+The `Links` list supplies the parameters Clean Tracking Links removes. It refreshes with the others and has no row there.
+To verify a built app, run `scripts/third-party.sh --check /path/to/Xenon.app`.
+
+Commit the regenerated project with every `project.yml` change; CI regenerates it and fails when the two differ.
+
+Choose the `Xenon` scheme and an iPhone or iPad simulator. Set your development team before installing on a physical device.
+
+If command-line tools are selected instead of Xcode:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild -project Xenon.xcodeproj -scheme Xenon \
+  -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+```
+
+Run the platform-independent tests with:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift test
+```
+
+For app development follow the [native test workflow](testing.md#native-test-workflow).
+It routes changes to the package, hosted app tests and UI automation using the Xenon scheme.
+
+Turn on the pre-push hook once per clone, after `pnpm install --frozen-lockfile`:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+For iOS changes the hook checks test rules and responsiveness without compiling Swift. The [merge queue](testing.md#merge-queue) builds the simulator targets and runs Swift package tests when package inputs change. Never push with `--no-verify`; fix what it reports and push again.
+
+## Xenon Dev
+
+Development builds for a phone use the side-by-side Xenon Dev identity in `Config/Dev.xcconfig`: bundle ID
+`dev.kil.xenon.dev`, display name `Xenon Dev` and the DEV-banner icon `XenonApp/Resources/AppIconDev.icon`. Xenon Dev
+keeps its own tabs, history, settings and sign-ins, so it installs beside the App Store or TestFlight app and never
+replaces it. Add the xcconfig to an archive to build it. Without `MARKETING_VERSION` it falls back to
+`project.yml`'s placeholder 0.1.0; `next-version` prints the patch after the newest release tag, as TestFlight Internal
+builds use:
+
+```sh
+version="$(node scripts/testflight-internal.mjs next-version)" &&
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild -project Xenon.xcodeproj -scheme Xenon -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/XenonDev.xcarchive \
+  -xcconfig Config/Dev.xcconfig MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION=<build-number> archive
+```
+
+The Xenon scheme prepares **Settings → About → Release Notes** for every Xenon Dev build. Before archiving,
+it refreshes `origin/main` and the release tags. It combines the surviving notes added on main since the last
+tag with this session’s changes in `changelog.d`, including pending edits and new files. The site renderer
+bundles that page for offline use. Run `node scripts/release-notes.mjs --dev` to inspect the text with the local
+remote-tracking branch. Use a full checkout with the frozen install and Node on the build command’s PATH.
+
+A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release workflow uses that identity.
+`AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
+banner, because an Icon Composer icon cannot reference another's files. The Xenon Library widget's
+`Config/Integrations/WidgetArt.xcassets/Field.imageset/Field.svg` is a copy of `AppIcon.icon`'s `Field.svg`
+with `width` and `height` set to 370 to [keep the download small](../AGENTS.md#app-size).
+Change all three together.
+
+The widget's X mark, `XenonAction.png` in `Config/Integrations/WidgetArt.xcassets/XenonMark.imageset`, is a 438 px copy
+of the share action's icon in `Config/Integrations/OpenLink.xcassets`. WidgetKit refuses the 1024 px original in the
+small widget on iPad, which leaves every Xenon widget there blank. Change both together:
+
+```sh
+sips -Z 438 Config/Integrations/OpenLink.xcassets/XenonAction.appiconset/XenonAction.png \
+  --out Config/Integrations/WidgetArt.xcassets/XenonMark.imageset/XenonAction.png
+```
+
+In Xenon Dev, turn on **Settings → About → Dev Diagnostics → Preview Xenon Supporter** to test
+subscription features without a purchase. The switch starts off and remembers its setting across
+launches and profiles. Turn it off to test the locked gallery. Tip rewards still require a qualifying
+tip. The preview is compiled only with `XENON_DEV` and requires the Xenon Dev bundle ID.
+
+## Alternate app icons
+
+For each `.icon`, `actool` adds three 1024 px bitmaps that only iOS versions before 26 draw, at 180 px or less. They
+would make up about half of the download. Release builds replace them with small ones and keep the icon stack that
+iOS 26 and later draw:
+
+- `pnpm app-icons` exports `<IconId>Small.appiconset` for each alternate, in light, dark and tinted at 120, 152, 167
+  and 180 px, from the full squares `actool` draws. Each set records the hash of its `.icon`, and
+  `pnpm app-icons --check` fails when a set is missing or out of date. Only outdated sets are exported again.
+- `project.yml` points `ASSETCATALOG_EXEC` at `scripts/actool`. It runs the real `actool`, then
+  `scripts/app-icon-bitmaps.m` compiles the small sets twice, with the 120 and 180 px sizes for iPhone and the 152 and
+  167 px sizes for iPad, and puts those bitmaps under the alternates' names. `actool` would give every device all four
+  sizes. The primary icon keeps its 1024 px bitmaps, which the App Store needs.
+- The **Check alternate app icons** build phase stops the build before signing when an alternate has no icon stack,
+  lacks a bitmap for a device or has one that device never shows.
+
+The step edits the catalog with CoreUI, a private framework of macOS. It runs only on the Mac that builds, and nothing
+from it ships. If a new Xcode changes the format, the build fails with an `error: app icons:` message.
+
+Debug builds skip the step. Pass `SHRINK_APP_ICONS=YES` to `xcodebuild` to include it, for example to measure a simulator
+build. To inspect a built app, run `scripts/actool check /path/to/Xenon.app`. Changes to the step are tested by
+`node --test scripts/app-icon-bitmaps.test.mjs`.
