@@ -17,6 +17,8 @@ const all = [hosted, ui];
 const shortRail = ui + "/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
 const webFields = ["Hidden", "Shown"].map(state => ui + "/ViewportUITests/testLowWebFieldBottom" + state);
 const phoneOnly = [shortRail, ...webFields];
+// A UI test skips with this reason off the Duo cover. Affected runs have no Duo, and a method selected alone must execute.
+const duoCover = '"Requires the Duo cover display"';
 const topAddress = ui + "/StartPageUITests/testTopAddressLeavesTheStartPageMarkClear";
 const resizeHighlight = ui + "/SettingsUITests/testResizingKeepsTheSecondHighlightInView";
 const phone = [
@@ -469,10 +471,17 @@ export function changedMethods(name, before, after, files = []) {
   }
   const selected = new Set();
   const representatives = new Map();
+  let leftOut = false;
   function addTests(suite, members, users) {
+    const duoOnly = callers(members, [...members.methods].filter(([, body]) => body.includes(duoCover)).map(([key]) => key));
     for (const [method, body] of members.methods) {
       if (!method.startsWith("test") || !users.has(method)) continue;
       const id = testOwner(suite) + "/" + method;
+      if (duoOnly?.has(method)) {
+        leftOut = true;
+        console.log("Not run on the iPad or iPhone. Run it on a Duo: XENON_IPHONE=<Duo simulator ID> pnpm test:phone " + id);
+        continue;
+      }
       selected.add(id);
       // Prefer an ordinary journey over one that requires a special screen size.
       if (!body.includes("XCTSkip") && !representatives.has(suite)) representatives.set(suite, id);
@@ -499,7 +508,7 @@ export function changedMethods(name, before, after, files = []) {
     for (const id of phone) if (selected.has(id)) sample.add(id);
     if (sample.size) return [...sample];
   }
-  if (selected.size) return [...selected];
+  if (selected.size || leftOut) return [...selected];
 }
 
 // A checkout is compared with its merge base on main, uncommitted work included. CI names the base commit instead.
