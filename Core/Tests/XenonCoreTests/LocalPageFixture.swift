@@ -62,6 +62,8 @@ final class LocalPageFixture: @unchecked Sendable {
     private let resumeHTML: (@Sendable () -> Void)?
     private let truncateFirst: String?
     private let allowsCrossOrigin: Bool
+    private let credentials: String?
+    private var signedIn: [String: [Bool]] = [:]
     private var cookies = Set<String>()
     private var referrers = Set<String>()
     private let listener: NWListener
@@ -77,13 +79,17 @@ final class LocalPageFixture: @unchecked Sendable {
     private var connections = 0
     private var events: [(at: TimeInterval, event: String)] = []
 
+    /// `credentials` is a synthetic `name:password`. Every path then answers 401 to a request without it, as a site
+    /// behind HTTP Basic authentication does.
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
+         credentials: String? = nil,
          contentSecurityPolicies: [String: String] = [:],
          resumeHTML: (@Sendable () -> Void)? = nil,
          respond: @escaping @Sendable (String) -> Response?) throws {
         self.resumeHTML = resumeHTML
         self.truncateFirst = truncateFirst
         self.allowsCrossOrigin = allowsCrossOrigin
+        self.credentials = credentials
         self.contentSecurityPolicies = contentSecurityPolicies
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -129,6 +135,9 @@ final class LocalPageFixture: @unchecked Sendable {
     }
 
     func sentReferrer(_ path: String) -> Bool { lock.withLock { referrers.contains(path) } }
+
+    /// Whether each request for `path`, in order, carried the fixture's credentials.
+    func signedInRequests(_ path: String) -> [Bool] { lock.withLock { signedIn[path, default: []] } }
 
     func count(_ path: String) -> Int { submissions(path).count }
 
@@ -217,7 +226,14 @@ final class LocalPageFixture: @unchecked Sendable {
             }
             let path = String(fields[1])
             note("#\(id) \(fields[0]) \(path)")
+            let admitted = credentials.map { credentials in
+                let expected = "basic " + Data(credentials.utf8).base64EncodedString()
+                return parts[0].components(separatedBy: "\r\n").contains {
+                    $0.lowercased() == "authorization: " + expected.lowercased()
+                }
+            }
             let sent = lock.withLock {
+                if let admitted { signedIn[path, default: []].append(admitted) }
                 for header in parts[0].lowercased().components(separatedBy: "\r\n") {
                     if header.hasPrefix("cookie:") { cookies.insert(path) }
                     if header.hasPrefix("referer:") { referrers.insert(path) }
@@ -231,13 +247,15 @@ final class LocalPageFixture: @unchecked Sendable {
                 self.lock.withLock { self.responses[path, default: 0] += 1 }
                 sent?.fulfill()
             }
-            guard let reply = respond(path) else {
+            let refused = admitted == false
+            guard let reply = refused ? ("text/html", Data("<p>Sign in</p>".utf8)) : respond(path) else {
                 self.close(connection, id: id, "refused \(path)", releaseUnfinished: false)
                 return finish()
             }
             let cors = allowsCrossOrigin ? "Access-Control-Allow-Origin: *\r\n" : ""
             let policy = contentSecurityPolicies[path].map { "Content-Security-Policy: \($0)\r\n" } ?? ""
-            let head = "HTTP/1.1 200 OK\r\n\(cors)\(policy)Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+            let status = refused ? "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Fixture\"" : "200 OK"
+            let head = "HTTP/1.1 \(status)\r\n\(cors)\(policy)Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
             let truncated = path == truncateFirst && count(path) == 1
             let body = truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
             // Send a clean TCP FIN with the response instead of aborting the socket while WebKit still drains it.

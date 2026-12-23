@@ -1,7 +1,9 @@
 #if !SWIFT_PACKAGE && os(iOS)
+import Combine
 import Foundation
 import os
 import PassKit
+import UIKit
 import WebKit
 import XCTest
 @testable import Xenon
@@ -213,6 +215,151 @@ final class DownloadStoreTests: XCTestCase {
         let session = await downloads.begin(request, in: view)
         XCTAssertFalse(session)
         XCTAssertTrue(downloads.transfers.isEmpty)
+    }
+
+    /// WebKit answers a site's challenge from its own memory after the policy decision, so nothing in the request shows
+    /// that the file needs a sign-in. The anonymous transfer has to fail and wait for the person to retry in WebKit.
+    func testRetryAfterASignInChallengeFinishesWithWebKitsCredentials() async throws {
+        let site = try await SignedInSite(self)
+        let item = try await site.refusal { try await site.tapLink() }
+        XCTAssertFalse(site.local.signedInRequests(site.file).contains(true), "The background transfer must stay anonymous")
+        XCTAssertNil(site.downloads.completed)
+        try await site.save(self) { site.downloads.retry(item) }
+        XCTAssertEqual(site.local.signedInRequests(site.file).last, true)
+    }
+
+    func testLaterDownloadFromAChallengingSiteStaysWithWebKit() async throws {
+        let site = try await SignedInSite(self)
+        site.downloads.cancel(try await site.refusal { try await site.tapLink() })
+        try await site.save(self) { try await site.tapLink() }
+        XCTAssertEqual(site.local.signedInRequests(site.file).last, true)
+    }
+
+    func testChallengedDownloadStillRetriesInWebKitAfterRelaunch() async throws {
+        let site = try await SignedInSite(self)
+        _ = try await site.refusal { try await site.tapLink() }
+        await site.downloads.dispose()
+        site.relaunchDownloads()
+        let item = try XCTUnwrap(site.downloads.transfers.first)
+        try await site.save(self) { site.downloads.retry(item) }
+        XCTAssertEqual(site.local.signedInRequests(site.file).last, true)
+    }
+
+    /// Without a sign-in WebKit receives the site's refusal page, which must never be saved under the file's name.
+    func testRetryWithoutASignInReportsTheRefusalAndSavesNothing() async throws {
+        let site = try await SignedInSite(self, signsIn: false)
+        let item = try await site.refusal { try await site.tapLink() }
+        let refused = try await site.refusal { site.downloads.retry(item) }
+        XCTAssertNotNil(refused.retryRequest)
+        await site.downloads.refresh()
+        XCTAssertEqual(site.downloads.files, [])
+    }
+
+    /// A download WebKit started has only its page to say which session it belongs to, however often it is retried.
+    func testSignInAfterARefusedRetryFinishesTheNextRetry() async throws {
+        let site = try await SignedInSite(self, signsIn: false)
+        site.downloads.cancel(try await site.refusal { try await site.tapLink() })
+        let item = try await site.refusal { try await site.tapLink() }
+        XCTAssertNil(item.original, "WebKit owns a later download from this site")
+        let refused = try await site.refusal { site.downloads.retry(item) }
+        try await site.visit(self, signingIn: true)
+        try await site.save(self) { site.downloads.retry(refused) }
+        XCTAssertEqual(site.local.signedInRequests(site.file).last, true)
+    }
+
+    /// A page behind synthetic HTTP authentication, open in a tab whose WebKit store holds the sign-in.
+    @MainActor
+    private final class SignedInSite {
+        let file = "/notes.txt"
+        let fixture: BrowserFixture
+        let local: LocalPageFixture
+        private(set) var downloads: DownloadStore
+        private var browser: BrowserStore
+        private let tab: BrowserTab
+        private let page: URL
+        private let profile = UUID()
+        /// WebKit never uses a sign-in for downloads from a store that only lives in memory.
+        private let data: WKWebsiteDataStore
+        private let window: UIWindow
+        private let bytes = Data("signed in file".utf8)
+
+        init(_ test: XCTestCase, signsIn: Bool = true) async throws {
+            let id = profile
+            let fixture = try BrowserFixture()
+            self.fixture = fixture
+            data = WKWebsiteDataStore(forIdentifier: id)
+            local = try LocalPageFixture(credentials: "reader:synthetic") { [bytes] path in
+                path == "/notes.txt" ? ("application/octet-stream", bytes)
+                    : ("text/html", Data("<p>Files</p>".utf8))
+            }
+            downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"),
+                                      profileID: profile, journal: fixture.defaults)
+            browser = fixture.launch(downloads: downloads, data: data)
+            await browser.finishRestoration()
+            await browser.prepareContentRules()
+            tab = try XCTUnwrap(browser.selectedTab)
+            page = try local.url("/files")
+            let window = try test.showing(tab.displayWebView())
+            self.window = window
+            test.addTeardownBlock { @MainActor in
+                window.isHidden = true
+                window.rootViewController = nil
+                fixture.remove()
+                try? await WKWebsiteDataStore.remove(forIdentifier: id)
+            }
+            try await visit(test, signingIn: signsIn)
+        }
+
+        func visit(_ test: XCTestCase, signingIn: Bool) async throws {
+            var addresses = [page]
+            if signingIn {
+                // Return to the plain address: a link on a page whose own address has the credentials inherits them.
+                var address = try XCTUnwrap(URLComponents(url: page, resolvingAgainstBaseURL: false))
+                (address.user, address.password) = ("reader", "synthetic")
+                addresses.insert(try XCTUnwrap(address.url), at: 0)
+            }
+            for address in addresses {
+                await test.completedNavigation(of: tab) { [tab] in tab.load(address) }
+            }
+            XCTAssertEqual(local.signedInRequests("/files").last, signingIn)
+        }
+
+        /// The refusal page has no link of its own, so the script adds the same one either way.
+        func tapLink() async throws {
+            let view = try XCTUnwrap(tab.loadedWebView)
+            tab.downloads = downloads
+            _ = try await view.evaluateJavaScript(
+                "var link = document.createElement('a'); link.download = ''; link.href = '\(file)';"
+                    + "document.body.append(link); link.click()")
+        }
+
+        func relaunchDownloads() {
+            downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"),
+                                      profileID: profile, journal: fixture.defaults)
+            browser = fixture.launch(downloads: downloads, data: data)
+            downloads.reconnect()
+        }
+
+        /// The transfer the site refuses after `action`.
+        func refusal(_ action: () async throws -> Void) async throws -> DownloadStore.Transfer {
+            let known = Set(downloads.transfers.map(\.id))
+            let failed = XCTestExpectation(description: "The refused transfer reported its failure")
+            let observer = downloads.$transfers
+                .first { $0.contains { $0.failure != nil && !known.contains($0.id) } }
+                .sink { _ in failed.fulfill() }
+            defer { observer.cancel() }
+            try await action()
+            guard await XCTWaiter().fulfillment(of: [failed], timeout: 15) == .completed else {
+                XCTFail("The refusal never surfaced. " + local.trace())
+                throw URLError(.timedOut)
+            }
+            return try XCTUnwrap(downloads.transfers.last)
+        }
+
+        func save(_ test: XCTestCase, action: @MainActor () async throws -> Void) async throws {
+            try await test.observeDownload(downloads, in: tab, returningTo: page, from: local, path: file, action: action)
+            XCTAssertEqual(try Data(contentsOf: XCTUnwrap(downloads.completed)), bytes)
+        }
     }
 
     func testDownloadInventoryWaitsForTheLibraryAndDeletionKeepsTheSibling() async throws {

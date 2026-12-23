@@ -631,7 +631,7 @@ struct TransferRow: View {
                 if let error = item.failure {
                     Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    if item.download != nil {
+                    if item.background == nil {
                         Text("Keep Xenon open to finish").font(.caption).foregroundStyle(.secondary)
                     }
                     if let progress = item.progress {

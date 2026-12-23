@@ -11,9 +11,13 @@ final class DownloadStore: NSObject, ObservableObject {
         let id = UUID()
         var name: String
         var download: WKDownload?
+        /// The page that asked first. A retry's own view is gone by the time that retry fails.
+        weak var page: WKWebView?
         var background: URLSessionDownloadTask?
         var original: URL?
         var fromForm = false
+        /// The site asked for a sign-in, which only WebKit has.
+        var needsWebKit = false
         @MainActor var progress: Progress? { background?.progress ?? download?.progress }
         var destination: URL?
         var failure: String?
@@ -33,6 +37,11 @@ final class DownloadStore: NSObject, ObservableObject {
     static let folder = URL.documentsDirectory.appending(path: "Downloads")
     private let disk: DownloadFiles
     let sessionID: String
+    /// The profile's cookies and sign-ins, for retrying a transfer that needs them.
+    weak var websiteDataStore: WKWebsiteDataStore?
+    /// Hosts that asked an anonymous transfer to sign in. Their later downloads start in WebKit.
+    private var challenged = Set<String>()
+    private var retries: [Transfer.ID: DownloadRetry] = [:]
     private var disposed = false
     private var connected = false
     private let journal: UserDefaults?
@@ -69,9 +78,11 @@ final class DownloadStore: NSObject, ObservableObject {
     func reconnect() {
         guard !connected, !disposed, let journal else { return }
         connected = true
+        let needsWebKit = Set(journal.stringArray(forKey: webKitKey) ?? [])
         for (address, message) in journal.dictionary(forKey: sessionID) as? [String: String] ?? [:] {
             guard let url = URL(string: address), BrowserEntry.web(url) else { continue }
-            transfers.append(Transfer(name: url.lastPathComponent, original: url, failure: message))
+            transfers.append(Transfer(name: url.lastPathComponent, original: url,
+                                      needsWebKit: needsWebKit.contains(address), failure: message))
         }
         Task {
             for case let task as URLSessionDownloadTask in await session.allTasks where task.state == .running {
@@ -84,12 +95,15 @@ final class DownloadStore: NSObject, ObservableObject {
         disposed = true
         let active = transfers.compactMap(\.download)
         transfers.removeAll()
+        retries.removeAll()
         for download in active { _ = await download.cancel() }
         if connected { session.invalidateAndCancel() }
         backgroundCompletion?()
         backgroundCompletion = nil
         await disk.dispose()
     }
+
+    private var webKitKey: String { sessionID + ".webkit" }
 
     private func rememberFailures() {
         guard !disposed else { return }
@@ -98,6 +112,8 @@ final class DownloadStore: NSObject, ObservableObject {
             if let url = item.original, let failure = item.failure { failures[url.absoluteString] = failure }
         }
         journal?.set(failures, forKey: sessionID)
+        journal?.set(transfers.filter { $0.needsWebKit && $0.failure != nil }.compactMap(\.original?.absoluteString),
+                     forKey: webKitKey)
     }
 
     /// Decide before WebKit sends the request. A form, authenticated page, or response already
@@ -108,7 +124,7 @@ final class DownloadStore: NSObject, ObservableObject {
               url.scheme == "https" || url.host == "127.0.0.1",
               request.value(forHTTPHeaderField: "Authorization") == nil,
               request.value(forHTTPHeaderField: "Cookie") == nil,
-              let host = url.host?.lowercased() else { return false }
+              let host = url.host?.lowercased(), !challenged.contains(host) else { return false }
         let cookies = await view.configuration.websiteDataStore.httpCookieStore.allCookies()
         guard !disposed, !cookies.contains(where: { host.isHost(within: $0.domain) }) else { return false }
         start(url)
@@ -142,6 +158,7 @@ final class DownloadStore: NSObject, ObservableObject {
         guard let index = transfers.firstIndex(where: { $0.id == item.id }) else { return }
         guard !transfers[index].finishing else { return }
         let removed = transfers.remove(at: index)
+        retries[removed.id] = nil
         guard removed.failure == nil else { rememberFailures(); return }
         if let task = removed.background {
             cancelled.insert(task.taskIdentifier)
@@ -153,19 +170,33 @@ final class DownloadStore: NSObject, ObservableObject {
     func retry(_ item: Transfer) {
         guard item.failure != nil, let request = item.retryRequest,
               let index = transfers.firstIndex(where: { $0.id == item.id }) else { return }
-        transfers.remove(at: index)
-        if let url = item.original {
+        if let url = item.original, !item.needsWebKit {
+            transfers.remove(at: index)
             rememberFailures()
             start(url)
             return
         }
-        // A closed tab must never turn a private request into a regular navigation.
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let view = item.download?.webView ?? WKWebView(frame: .zero, configuration: config)
-        view.startDownload(using: request) { [weak self, view] download in
-            self?.track(download)
-            withExtendedLifetime(view) {}
+        let next = Transfer(name: item.name, page: item.page ?? item.download?.webView, original: item.original,
+                            needsWebKit: item.needsWebKit)
+        transfers[index] = next
+        rememberFailures()
+        completed = nil
+        // A closed tab must never turn a private request into a regular navigation. Only a regular page's
+        // download has an original address, so that one can use the profile's sign-in.
+        let store = (item.original == nil ? nil : websiteDataStore) ?? .nonPersistent()
+        retries[next.id] = DownloadRetry(request, from: next.page, store: store) { [weak self] result in
+            self?.retries[next.id] = nil
+            let index = self?.transfers.firstIndex { $0.id == next.id }
+            switch result {
+            case .success(let download):
+                guard let self, let index else { return download.cancel { _ in } }
+                transfers[index].download = download
+                download.delegate = self
+            case .failure(let error):
+                guard let self, let index else { return }
+                transfers[index].failure = error.localizedDescription
+                rememberFailures()
+            }
         }
     }
 
@@ -214,6 +245,10 @@ final class DownloadStore: NSObject, ObservableObject {
                 guard let current = transfers.firstIndex(where: { $0.id == id }) else { return }
                 transfers[current].finishing = false
                 transfers[current].failure = error.localizedDescription
+                if (error as? URLError)?.code == .userAuthenticationRequired {
+                    transfers[current].needsWebKit = true
+                    if let host = transfers[current].original?.host?.lowercased() { challenged.insert(host) }
+                }
                 rememberFailures()
             }
         }
@@ -237,12 +272,21 @@ final class DownloadStore: NSObject, ObservableObject {
         }
     }
 
+    /// A site's refusal page is not the file, and only the person can sign in and try again.
+    private nonisolated static func requireSignIn(_ response: URLResponse?) throws {
+        guard (response as? HTTPURLResponse)?.statusCode == 401 else { return }
+        throw URLError(.userAuthenticationRequired, userInfo: [
+            NSLocalizedDescriptionKey: "This file needs a sign-in. Sign in on its site, then retry and keep Xenon open."
+        ])
+    }
+
     private func finish(_ download: WKDownload, error: (any Error)? = nil) {
         guard let index = transfers.firstIndex(where: { $0.download === download && $0.failure == nil }) else { return }
         let item = transfers[index]
         if let error {
             release(item.destination)
             transfers[index].failure = error.localizedDescription
+            rememberFailures()
             completed = nil
         } else if let file = item.destination {
             transfers[index].finishing = true
@@ -269,6 +313,7 @@ extension DownloadStore: URLSessionDownloadDelegate {
                                 didFinishDownloadingTo location: URL) {
         // The delegate queue owns the temporary file only until this callback returns.
         let result = Result<URL, Error> {
+            try Self.requireSignIn(downloadTask.response)
             guard let response = downloadTask.response as? HTTPURLResponse,
                   (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
             let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -299,6 +344,7 @@ extension DownloadStore: WKDownloadDelegate {
         guard let index = transfers.firstIndex(where: { $0.download === download }) else { return nil }
         transfers[index].name = URL(filePath: suggestedFilename).lastPathComponent
         do {
+            try Self.requireSignIn(response)
             let (destination, temporary) = try await disk.reserve(suggestedFilename, mimeType: response.mimeType)
             // The user may have cancelled while the disk actor was reserving a name.
             guard let current = transfers.firstIndex(where: { $0.download === download && $0.failure == nil }) else {
@@ -318,6 +364,45 @@ extension DownloadStore: WKDownloadDelegate {
 
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
         finish(download, error: error)
+    }
+}
+
+/// Asks for a file again as a visit to its address, then keeps the response as a download. WebKit keeps a site's
+/// sign-in for visits, and `startDownload(using:)` asks without it. The view never shows or runs a page.
+private final class DownloadRetry: NSObject, WKNavigationDelegate {
+    private let view: WKWebView
+    private let started: (Result<WKDownload, any Error>) -> Void
+    /// Turning the response into a download also ends the visit with an error.
+    private var responded = false
+
+    /// `store` applies when the page that asked first is gone.
+    init(_ request: URLRequest, from page: WKWebView?, store: WKWebsiteDataStore,
+         started: @escaping (Result<WKDownload, any Error>) -> Void) {
+        let config = page?.configuration ?? WKWebViewConfiguration()
+        if page == nil { config.websiteDataStore = store }
+        view = WKWebView(frame: .zero, configuration: config)
+        view.customUserAgent = page?.customUserAgent
+        self.started = started
+        super.init()
+        view.navigationDelegate = self
+        view.load(request)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        responded = true
+        return .download
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        started(.success(download))
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        if !responded { started(.failure(error)) }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        started(.failure(URLError(.networkConnectionLost)))
     }
 }
 
