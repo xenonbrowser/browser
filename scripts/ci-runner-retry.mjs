@@ -25,12 +25,14 @@ export function lostRunners(jobs, attempt) {
   return lost.length > 0 && explained ? lost.map((job) => job.name) : [];
 }
 
-/** Whether a push must wait for the one before it. `jobs` reads the earlier run's latest jobs. */
-export function needsMacs(run, jobs, now = Date.now()) {
+/** Whether a push must wait for the one before it. `read` gets a path of the Actions API. */
+export function needsMacs(run, read, now = Date.now()) {
   if (run.status !== "completed") return true;
   // ci-runner-retry.yml starts the rerun within a minute or two. If it never does, main moves on.
-  return run.conclusion === "failure" && now - Date.parse(run.updated_at) < 10 * MINUTE &&
-    lostRunners(jobs(), run.run_attempt).length > 0;
+  if (run.conclusion !== "failure" || now - Date.parse(run.updated_at) >= 10 * MINUTE) return false;
+  // Name the attempt: the rerun can start between the two reads, and its jobs have no result yet.
+  const { jobs } = read(`runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+  return lostRunners(jobs, run.run_attempt).length > 0;
 }
 
 async function wait(id) {
@@ -42,7 +44,7 @@ async function wait(id) {
       // A push that a newer one replaced while it waited is cancelled and never had a Mac.
       const before = read("workflows/ci.yml/runs?branch=main&event=push&per_page=50").workflow_runs
         .find((run) => run.id < id && run.conclusion !== "cancelled");
-      if (!before || !needsMacs(before, () => read(`runs/${before.id}/jobs?per_page=100`).jobs)) return;
+      if (!before || !needsMacs(before, read)) return;
       console.log(`Waiting for ${before.html_url} (attempt ${before.run_attempt}, ${before.status})`);
     } catch (error) {
       console.warn("Could not read the earlier run: " + error.message.split("\n")[0]);
