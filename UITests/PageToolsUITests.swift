@@ -100,6 +100,35 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertEqual(message.frame.minY, place.minY, accuracy: 1, "The page must keep its place in the panel")
     }
 
+    func testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
+                   "-xenon.pill.buttons": "tabs,newPrivateTab,fullPageScreenshot,printPage,exportPDF,markup"])
+        let names = ["Full Page Screenshot", "Print", "Export PDF", "Markup"]
+        for name in names {
+            let button = app.buttons[name].firstMatch
+            guard button.appears() else { return XCTFail("The side toolbar must offer \(name)") }
+            XCTAssertFalse(button.isEnabled, "\(name) has no page to act on over the start page")
+        }
+        _ = try openReadingFixture(path: "reader-scroll")
+        let screenshot = app.buttons["Full Page Screenshot"].firstMatch
+        XCTAssertTrue(screenshot.wait(for: \.isEnabled, toEqual: true, timeout: uiTimeout))
+        for name in names { XCTAssertTrue(app.buttons[name].firstMatch.isEnabled, "\(name) must act on the open page") }
+        screenshot.tap()
+        XCTAssertTrue(app.otherElements["ShareSheet.RemoteContainerView"].firstMatch.appears(),
+                      "The toolbar's Full Page Screenshot must open the system share sheet")
+    }
+
+    func testMoreToolbarButtonsOpensMarkup() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "printPage,exportPDF,markup",
+                   "-xenon.pill.buttons": "tabs,handle,newPrivateTab"])
+        _ = try openReadingFixture()
+        let more = app.buttons["More Toolbar Buttons"]
+        guard more.appears() else { return XCTFail("Page output kept in More needs its menu") }
+        more.tap()
+        chooseMenuItem("Markup")
+        XCTAssertTrue(app.navigationBars["Page"].appears(), "Markup must open the page's PDF for editing")
+    }
+
     func testReaderAndListeningShareTheSideToolbar() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share",
