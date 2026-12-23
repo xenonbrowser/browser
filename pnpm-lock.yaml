@@ -200,8 +200,8 @@ importers:
   site:
     dependencies:
       '@xenonbrowser/design':
-        specifier: github:xenonbrowser/design#9f1141715734e11415ed23551c77d0624c65530c
-        version: https://codeload.github.com/xenonbrowser/design/tar.gz/9f1141715734e11415ed23551c77d0624c65530c
+        specifier: github:xenonbrowser/design#646717543b3ad50f181cdaaed39d8c983a8503bc
+        version: https://codeload.github.com/xenonbrowser/design/tar.gz/646717543b3ad50f181cdaaed39d8c983a8503bc
 
 packages:
 
@@ -226,8 +226,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@xenonbrowser/design@https://codeload.github.com/xenonbrowser/design/tar.gz/9f1141715734e11415ed23551c77d0624c65530c':
-    resolution: {gitHosted: true, integrity: sha512-2N6uaZ2ej5bCIIKFDbXOfeczjCmzFrtvzRB4aSa0cLsAYFsEkW5RpPx7jLh811uwy6x2gGRxOauVLyIxallESw==, tarball: https://codeload.github.com/xenonbrowser/design/tar.gz/9f1141715734e11415ed23551c77d0624c65530c}
+  '@xenonbrowser/design@https://codeload.github.com/xenonbrowser/design/tar.gz/646717543b3ad50f181cdaaed39d8c983a8503bc':
+    resolution: {gitHosted: true, integrity: sha512-IW/AAb+9dI8Rpp5oPVbkHMHhXS79xYL+EfLng4dgke1qBIdV86URLRtSmzv48kwrAOuaP0UtVi0ptpgqUiuyVg==, tarball: https://codeload.github.com/xenonbrowser/design/tar.gz/646717543b3ad50f181cdaaed39d8c983a8503bc}
     version: 0.1.0
 
   consent-o-matic@https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d:
@@ -265,7 +265,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.66.0':
     optional: true
 
-  '@xenonbrowser/design@https://codeload.github.com/xenonbrowser/design/tar.gz/9f1141715734e11415ed23551c77d0624c65530c': {}
+  '@xenonbrowser/design@https://codeload.github.com/xenonbrowser/design/tar.gz/646717543b3ad50f181cdaaed39d8c983a8503bc': {}
 
   consent-o-matic@https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d: {}
 
