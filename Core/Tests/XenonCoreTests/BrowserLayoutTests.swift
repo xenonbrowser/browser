@@ -643,10 +643,11 @@ struct BrowserLayoutTests {
 
     @Test func hiddenControlsHoldAPinnedHeaderBelowTheirHostPill() {
         func page(top: CGFloat = 0, atWindowTop: Bool = false, _ controls: ControlsVisibility, recallTop: CGFloat? = 46,
-                  keeps: Bool = true, from: (band: CGFloat, inset: CGFloat, offset: CGFloat),
+                  topBar: CGFloat = 44, keeps: Bool = true, from: (band: CGFloat, inset: CGFloat, offset: CGFloat),
                   obscured: Bool) -> BrowserLayout.PageTop {
             BrowserLayout.pageTop(top: top, atWindowTop: atWindowTop, previousShownTop: atWindowTop ? 24 : 0,
-                                  controls: controls, recallTop: recallTop, keepsBarsBelowTop: keeps, pinsItsTop: true,
+                                  controls: controls, recallTop: recallTop, topBar: topBar,
+                                  keepsBarsBelowTop: keeps, pinsItsTop: true,
                                   previousBand: from.band, previousInset: from.inset, offset: from.offset, mounted: true,
                                   usesObscuredInsets: obscured)
         }
@@ -664,7 +665,11 @@ struct BrowserLayoutTests {
                 #expect(page(top: 24, atWindowTop: true, hidden, keeps: keeps, from: (24, 24, 300), obscured: true)
                         == BrowserLayout.PageTop(band: 70, inset: 70, shownTop: 24, clipsToBounds: true, offset: 300))
             }
-            // An edge tab leaves the header the top edge.
+            // Above a pill that stands below a taller safe area there is room for the usual header, not for a taller one.
+            #expect(page(top: 62, atWindowTop: true, hidden, topBar: 62, from: (24, 24, 300), obscured: true).band == 0)
+            #expect(page(top: 62, atWindowTop: true, hidden, topBar: 63, from: (24, 24, 300), obscured: true).band == 108)
+            // A page with no bar has nothing to hold down, and an edge tab leaves a header the top edge.
+            #expect(page(hidden, topBar: 0, from: (0, 0, 300), obscured: true).band == 0)
             #expect(page(hidden, recallTop: nil, from: (0, 0, 300), obscured: true).band == 0)
         }
         // The controls take the room back with the pill.

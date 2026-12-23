@@ -321,7 +321,7 @@ public struct BrowserLayout {
     /// `keepsBarsBelowTop` is on. Every other page fills the window and starts inset by `shownTop`, so
     /// `100vh`/`100svh` keeps the full height and scrolls cleanly into the band without jumping when
     /// the toolbars hide or return. While the controls are hidden, a host pill they leave at the top
-    /// (`recallTop`) holds a page below itself in the same way.
+    /// (`recallTop`) holds a page below itself in the same way when the page's bar (`topBar`) would reach it.
     public struct PageTop: Equatable, Sendable {
         public let band: CGFloat
         public let inset: CGFloat
@@ -345,13 +345,14 @@ public struct BrowserLayout {
         return placement.recallPillCenter.y + HiddenToolbars.pillReach
     }
 
-    /// `recallTop` is given only for a page with a top bar of its own to keep clear of the pill.
+    /// `topBar` is the height of a page's own top bar, or 0 for a page without one.
     public static func pageTop(
         top: CGFloat,
         atWindowTop: Bool = true,
         previousShownTop: CGFloat,
         controls: ControlsVisibility,
         recallTop: CGFloat? = nil,
+        topBar: CGFloat = 0,
         dragging: Bool = false,
         keepsBarsBelowTop: Bool,
         pinsItsTop: Bool,
@@ -366,8 +367,10 @@ public struct BrowserLayout {
         // before the status bar's safe area comes back. Keep the last non-zero top band while the pane
         // still touches the top edge so `contentInset.top` never dips to 0 and jumps the scroll.
         let shownTop = !atWindowTop ? 0 : (controlsShown && top > 0 ? top : previousShownTop)
-        // The pill stands below whatever safe area is left, so the page clears both with one band.
-        let recalled = controlsShown ? 0 : recallTop.map { max(0, top + $0) } ?? 0
+        // The pill stands below whatever safe area is left. A bar that ends above the pill keeps the top edge, and
+        // any other clears the safe area and the pill with one band.
+        let pillEnds = max(0, top + (recallTop ?? -.infinity))
+        let recalled = controlsShown || topBar <= pillEnds - 2 * HiddenToolbars.pillReach ? 0 : pillEnds
         let clearsTop = (keepsBarsBelowTop && pinsItsTop) || recalled > 0
         let band = clearsTop && controlsShown ? shownTop : recalled
         // Hiding the controls explicitly (`.away`, when not mid-drag) drops the top inset so the page

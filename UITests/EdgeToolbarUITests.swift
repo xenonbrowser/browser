@@ -689,6 +689,8 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     func testHiddenToolbarsLeaveTheHostPillAboveASitesHeader() throws {
+        // Upright, a phone keeps its status band, and the pill stands below a header of this height.
+        if UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .landscapeLeft }
         configure(["-xenon.address.open": "Top", "-xenon.address.folded": "Top",
                    "-xenon.toolbars.hidden": "Address Pill"])
         let page = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
