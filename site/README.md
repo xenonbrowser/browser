@@ -23,7 +23,7 @@ Everything in `src/` that is not a page is served as it is:
   Capture Website Settings fully expanded. Check the sheet meets the device frame along both sides and the bottom.
   Update posters, reduced-motion fallbacks, alt text, video labels and footer attribution with each capture change.
   The repository README's `Docs/Images/` are drawn from these captures and `icon.png` by the program attached to
-  XEN-527. Redraw them, and the README's photo credits, when the captures or the icon change.
+  XEN-527. Redraw them, and update the photo credits in `NOTICE.md`, when the captures or the icon change.
 - `og-image.png` is the 1200×630 Open Graph preview card for link shares.
 
 ## Shared design

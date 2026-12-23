@@ -16,3 +16,5 @@ The GitHub mark beside the source code link in Settings is from [Octicons](https
 Fallback site icons include Git, GitBook and GitKraken glyphs from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0). These marks and the GitLab logo identify their respective sites and belong to their owners.
 
 The app credits the third-party components it ships in Settings › About › Acknowledgements. That list is `XenonApp/Resources/Acknowledgements.json`.
+
+Screenshots in `Docs/Images` show [Visit Utah](https://www.visitutah.com/) (Wasatch Mountains by Scott Markewitz), [Yosemite Mariposa County](https://www.yosemite.com/) and [Atlas Obscura](https://www.atlasobscura.com/places/callanish-stones) (photo by Chris Combe, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)).
