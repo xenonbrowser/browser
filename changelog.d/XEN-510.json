@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Answer Cookie Popups now declines the cookie banners of many more sites, including Stack Overflow."},
+  {"category": "Fixed", "summary": "Answer Cookie Popups no longer accepts optional cookies by mistake on some sites. It leaves a banner open when it finds no way to decline."}
+]}

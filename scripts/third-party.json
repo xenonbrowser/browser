@@ -58,11 +58,10 @@
         "Extension/CMP.js",
         "Extension/Detector.js",
         "Extension/ConsentEngine.js",
-        "Extension/Language.js",
         "Extension/GDPRConfig.js",
-        "Rules.json",
         "LICENSE"
-      ]
+      ],
+      "rules": "rules-list.json"
     }
   ],
   "filters": [

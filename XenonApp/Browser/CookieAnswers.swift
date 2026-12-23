@@ -20,7 +20,8 @@ extension PageTools {
           'use strict';
           if (document.contentType !== 'text/html' || !document.body) return;
           \(modules)
-          const rules = \(rules);
+          // One entry per file, in the order of the extension's own list. A later file replaces an earlier rule.
+          const rules = Object.assign({}, ...\(rules));
           delete rules.$schema;
           const ancestors = location.ancestorOrigins;
           const origin = ancestors?.length ? ancestors.item(ancestors.length - 1) : location.origin;
@@ -42,11 +43,94 @@ extension PageTools {
               });
             }
           }
+          // The engine presses whatever a rule names, and some rules only accept. Never press a button that accepts
+          // everything. Press one that accepts or saves only after a refusal, unless it is a refusal itself.
+          const refuses = /reject|refus|declin|den(y|ied)|disallow|disable|without|do not accept|accept-no-|(?<!un)necessary|(?<!non-)essential|mandatory|['"-]none/i;
+          // "Accept selected" is a way of saving, so it is judged like one.
+          const accepts = /(accept|agree|allow)(?!.{0,3}(selected|partial|some|valgte))|optin\\b|yes\\b|"consent"/i;
+          // The last one is a switch chosen for being off.
+          const optsIn = /(accept|allow|agree)all(?!.?select)|(?<![a-z]|view.)all(?![a-z])|aria-checked\\W*false/i;
+          const optIns = new Set(), opened = new Set(), checkboxes = [], target = action => JSON.stringify(action.config.target);
+          let step, choosing = null, refused = false;
+          const around = (type, name, body) => {
+            const original = type.prototype[name];
+            type.prototype[name] = function(...given) { return body.call(this, () => original.apply(this, given), ...given); };
+          };
+          const choose = async (choice, run) => {
+            const clicks = ConsentEngine.singleton.numClicks, outer = choosing;
+            choosing = choice;
+            try { await run(); } finally { choosing = outer; }
+            return ConsentEngine.singleton.numClicks > clicks;
+          };
+          around(CMP, 'runMethod', function(run, name) {
+            if (!this.isCustomMethod(name)) step = name;
+            return run();
+          });
+          for (const type of [IfAllowAllAction, IfAllowNoneAction]) {
+            around(type, 'execute', async function(run) {
+              if (await choose(this, run) && /^(DO|SAVE)_/.test(step)) refused = true;
+            });
+          }
+          around(Consent, 'setEnabled', async function(run) {
+            const checkbox = this.enabledMatcher instanceof CheckboxMatcher;
+            if (checkbox) checkboxes.push([this, Tools.base]);
+            if (this.trueAction?.config.target) optIns.add(target(this.trueAction));
+            const clicked = await choose(this, run);
+            let off = false;
+            try { off = !this.isEnabled(); } catch {} // The category is not on this page, or never shows its state.
+            // A checkbox reports its new state at once. Other controls may still be redrawing.
+            if (checkbox ? off : clicked || off
+                && this.toggleAction?.config.target && Tools.find(this.toggleAction.config).target) refused = true;
+          });
+          const leftOn = ([category, base]) => {
+            const current = Tools.base;
+            Tools.setBase(base);
+            try { return category.isEnabled() && !Tools.find(category.enabledMatcher.config).target.disabled; }
+            catch { return false; } // It left the page.
+            finally { Tools.setBase(current); }
+          };
+          const mayPress = action => {
+            const name = target(action), control = Tools.find(action.config).target;
+            if (action.config.verified) return true;
+            // Opening the choices is a rule of its own on some banners. Pressing again could close them.
+            if (step === 'UTILITY') opened.add(control);
+            else if (step === 'OPEN_OPTIONS' && opened.has(control)) return false;
+            if (choosing instanceof Consent) {
+              // A rule can read one checkbox and press another, which may be off already.
+              const {enabledMatcher: matcher} = choosing;
+              return !(matcher instanceof CheckboxMatcher && !matcher.config.negated
+                       && control?.type === 'checkbox' && !control.checked);
+            }
+            if (refuses.test(name)) return true;
+            if (optsIn.test(name) || optIns.has(name)) return false;
+            // Some rules save as the last step of answering, with the button their save method names.
+            const saves = step === 'SAVE_CONSENT' || step === 'DO_CONSENT' && JSON.stringify(
+              rules[action.cmp.name].methods.find(method => method.name === 'SAVE_CONSENT') ?? null).includes(name);
+            if (saves && checkboxes.some(leftOn)) return false;
+            if (refused) return true;
+            if (accepts.test(name)) return false;
+            if (choosing ? !/save/i.test(name) : !saves && !/accept|agree|allow/i.test(name)) return true;
+            // Its categories may have names the rule does not know. Saving them all switched off is a refusal too.
+            return JSON.stringify(rules[action.cmp.name]).includes('"consents":')
+              && !control?.getRootNode().querySelector('input[type=checkbox]:checked:enabled, [role=switch][aria-checked=true]');
+          };
+          for (const type of [ClickAction, MultiClickAction]) {
+            around(type, 'execute', async function(run) { if (mayPress(this)) await run(); });
+          }
+          // The pinned OneTrust rule misspells childFilterNegated, so it never matches. Keep it for the open panels that
+          // the rules for OneTrust's current layouts do not know.
+          const oneTrust = rules.onetrust?.detectors[0].presentMatcher[0].target;
+          if (oneTrust) {
+            oneTrust.selector = ':root:has(.category-item):not(:has(.otPcPanel, .otPcCenter, .otPcPopup, .otPcTab)) #onetrust-banner-sdk';
+            delete oneTrust.childFilter;
+          }
           // The pinned TrustArc bar rule only opens the settings, expecting them in a frame of their own.
           // The current panel is a shadow root in the page. Save there only once every choice reads No.
           const trustArc = rules.trustarcbar?.methods;
-          const settings = trustArc?.find(method => method.name === 'OPEN_OPTIONS')?.action;
+          const opener = trustArc?.find(method => method.action);
+          const settings = opener?.action;
           if (settings?.type === 'list') {
+            opener.name = 'OPEN_OPTIONS'; // As a utility it would hand over to a rule that only waits for the panel to close.
             const inPanel = selector => ({parent: {selector: '.trustarc_newcm_container'}, target: {selector}});
             const choice = '.stv-radio-buttons-wrapper', no = '.trustarc-optout-btn';
             const unrefused = inPanel(`${choice}:not(:has(${no}[aria-selected=true])), .trustarc-optin-btn[aria-selected=true]`);
@@ -60,7 +144,7 @@ extension PageTools {
                 {type: 'multiclick', ...inPanel(no)},
                 {...wait, ...unrefused, negated: true, retries: 20}]}},
               {name: 'SAVE_CONSENT', action: {type: 'ifcss', ...inPanel(choice), trueAction: {type: 'ifcss', ...unrefused,
-                falseAction: {type: 'click', ...inPanel('.trustarc-primary-btn.submit'), noTimeout: true}}}});
+                falseAction: {type: 'click', ...inPanel('.trustarc-primary-btn.submit'), noTimeout: true, verified: true}}}});
           }
           ConsentEngine.singleton = new VisibleConsentEngine(rules, declined, () => {});
           // The pinned ChefCookie rule has only an opt-in action. Its Accept button also

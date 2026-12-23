@@ -35,6 +35,27 @@ missing() {
     exit 1
 }
 
+# Joins the rule files a package's list names into one JSON array. The list decides what ships and in which order:
+# when two files define the same rule, the extension's loader keeps the later one. A JSON string never spans lines,
+# so the indentation can go.
+merged_rules() {
+    set --
+    for file in $(/usr/bin/plutil -extract references xml1 -o - "$root/$rules" |
+        sed -n 's|^.*<string>https://raw.githubusercontent.com/[^/]*/[^/]*/[^/]*/\(.*\)</string>$|\1|p'); do
+        [ -s "$root/$file" ] || missing "$root/$file"
+        set -- "$@" "$root/$file"
+    done
+    if [ "$#" = 0 ] || [ "$#" != "$(/usr/bin/plutil -extract references raw "$root/$rules")" ]; then
+        missing "$root/$rules"
+    fi
+    LC_ALL=C awk '
+        { sub(/^[[:space:]]+/, ""); sub(/\r$/, "") }
+        FNR == 1 { printf "%s", (NR == 1 ? "[" : ",") }
+        { printf "%s", $0 }
+        END { print "]" }
+    ' "$@"
+}
+
 index=0
 while package=$(manifest "packages.$index.package" 2>/dev/null); do
     root=node_modules/$package
@@ -59,6 +80,13 @@ while package=$(manifest "packages.$index.package" 2>/dev/null); do
         n=$((n + 1))
     done
     [ "$n" -gt 0 ] || missing "$root files"
+    if rules=$(manifest "packages.$index.rules" 2>/dev/null); then
+        if [ "$1" = --copy ]; then
+            merged_rules >"$destination/Rules.json"
+        else
+            merged_rules | cmp - "$destination/Rules.json"
+        fi
+    fi
     index=$((index + 1))
 done
 [ "$index" -gt 0 ] || missing scripts/third-party.json
