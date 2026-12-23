@@ -429,8 +429,10 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertTrue(retry.appears(), "An interrupted download must offer retry for its file")
         XCTAssertFalse(app.staticTexts["No downloads"].exists)
         // A retry visits the address in a new web view, so its page process starts cold before it can ask (XEN-125).
+        // Xenon takes Retry away as it starts that visit, so its own part keeps the shared ceiling.
         let resent = local.nextResponse(for: file)
         retry.tap()
+        XCTAssertTrue(retry.disappears(), "Xenon did not start the retry")
         wait(for: [resent], timeout: pageStartTimeout)
         let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
         XCTAssertTrue(saved.appears())
