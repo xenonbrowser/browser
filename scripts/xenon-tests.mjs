@@ -88,6 +88,7 @@ const systemCopies = ["testLockRetriesEachFailedWithdrawalOnActivationAndExports
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
 const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledFixMovesItsOpenedReportToArchived", "testInstalledFixNoticeOpensTheChangeWithoutAlerts",
   "testReportNotificationChoicesStayIndependent", "testReportNotificationOpensDetailsFromMyReports",
+  "testReportNotificationOpensDetailsOverSettings",
   "testAlwaysFollowHelpFitsBesideOtherInfoButtons", "testReportHighlightReplaysWhenFollowingIsAvailable", "testFeedbackFollowChoiceIsVoluntary", "testFollowedFeedbackOpensVerifiedHistory",
   "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing",
   "testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"].map(name => journey("Settings", name));

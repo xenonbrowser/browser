@@ -731,7 +731,7 @@ struct FeedbackComposerView: View {
             }
         } actions: {
             Button("Done") {
-                store.dismissConfirmation()
+                // Opening feedback resets the store. Clearing it here would show an empty form in the closing sheet.
                 if let onDone {
                     onDone()
                 } else {

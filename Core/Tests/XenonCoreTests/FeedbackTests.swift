@@ -607,10 +607,12 @@ final class FeedbackTests: XCTestCase {
         store.edit { $0.usesAITriage = true }
         for message in ["First report", "Second report"] {
             store.open(mode: .general, pageContext: nil)
+            XCTAssertNil(store.confirmation, "Reopening after a report must start a new form")
             store.edit { $0.notes = message }
             XCTAssertTrue(store.canSend)
             await store.send()
             XCTAssertNotNil(store.confirmation)
+            XCTAssertTrue(store.draft.notes.isEmpty)
         }
         let reports = try transport.requests.filter { $0.url?.lastPathComponent == "feedback" }.map {
             try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: XCTUnwrap($0.httpBody))
