@@ -194,6 +194,8 @@ final class DownloadStore: NSObject, ObservableObject {
                 download.delegate = self
             case .failure(let error):
                 guard let self, let index else { return }
+                // Nothing replaced the earlier download, which still has the request to retry.
+                transfers[index].download = item.download
                 transfers[index].failure = error.localizedDescription
                 rememberFailures()
             }

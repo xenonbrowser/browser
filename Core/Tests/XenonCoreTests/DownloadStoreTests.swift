@@ -267,10 +267,22 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertEqual(site.local.signedInRequests(site.file).last, true)
     }
 
+    /// A retry can fail before WebKit has a download to hold its request, as it does with no connection.
+    func testRetryThatNeverReachesTheSiteCanBeRetriedAgain() async throws {
+        let site = try await SignedInSite(self)
+        site.downloads.cancel(try await site.refusal { try await site.tapLink() })
+        site.offline.withLock { $0 = true }
+        let item = try await site.refusal { try await site.tapLink() }
+        let unreached = try await site.refusal { site.downloads.retry(item) }
+        site.offline.withLock { $0 = false }
+        try await site.save(self) { site.downloads.retry(unreached) }
+    }
+
     /// A page behind synthetic HTTP authentication, open in a tab whose WebKit store holds the sign-in.
     @MainActor
     private final class SignedInSite {
         let file = "/notes.txt"
+        let offline = OSAllocatedUnfairLock(initialState: false)
         let fixture: BrowserFixture
         let local: LocalPageFixture
         private(set) var downloads: DownloadStore
@@ -288,8 +300,8 @@ final class DownloadStoreTests: XCTestCase {
             let fixture = try BrowserFixture()
             self.fixture = fixture
             data = WKWebsiteDataStore(forIdentifier: id)
-            local = try LocalPageFixture(credentials: "reader:synthetic") { [bytes] path in
-                path == "/notes.txt" ? ("application/octet-stream", bytes)
+            local = try LocalPageFixture(credentials: "reader:synthetic") { [bytes, offline] path in
+                offline.withLock { $0 } ? nil : path == "/notes.txt" ? ("application/octet-stream", bytes)
                     : ("text/html", Data("<p>Files</p>".utf8))
             }
             downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"),
@@ -340,7 +352,7 @@ final class DownloadStoreTests: XCTestCase {
             downloads.reconnect()
         }
 
-        /// The transfer the site refuses after `action`.
+        /// The transfer that fails after `action`.
         func refusal(_ action: () async throws -> Void) async throws -> DownloadStore.Transfer {
             let known = Set(downloads.transfers.map(\.id))
             let failed = XCTestExpectation(description: "The refused transfer reported its failure")
