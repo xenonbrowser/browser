@@ -158,6 +158,40 @@ struct BrowserWebView: UIViewRepresentable {
         /// told of. Until then that top is the whole band, wherever the page before it was scrolled to.
         private var seating = false
         private var keyboard: (screen: UIScreen, bounds: CGRect, frame: CGRect, hiding: Bool)?
+        /// How far the page runs below the pane, out of sight, while a whole page screenshot is taken.
+        private var extraHeight: CGFloat = 0
+        /// What the pane shows, and takes touches with, meanwhile.
+        private var still: UIView?
+        var isPageCovered: Bool { still != nil }
+
+        /// Lays the page out as on a taller screen, behind a picture of how it looks now.
+        func lengthenPage(by height: CGFloat) -> Bool {
+            guard let page = subviews.first as? WKWebView else { return false }
+            if still == nil {
+                guard let picture = page.snapshotView(afterScreenUpdates: false) else { return false }
+                picture.frame = page.frame
+                picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                picture.isUserInteractionEnabled = true
+                picture.accessibilityElementsHidden = true
+                insertSubview(picture, aboveSubview: page)
+                still = picture
+            }
+            extraHeight = height
+            layoutPageIfReady()
+            return true
+        }
+
+        func restorePageHeight() {
+            guard extraHeight != 0 else { return }
+            extraHeight = 0
+            layoutPageIfReady()
+        }
+
+        func uncoverPage() {
+            restorePageHeight()
+            still?.removeFromSuperview()
+            still = nil
+        }
 
         /// Whether the page is held still under the keyboard and brings the field up inside itself. A field can keep
         /// the page's focus while the keyboard is away, so this stands until the next field or page.
@@ -269,7 +303,8 @@ struct BrowserWebView: UIViewRepresentable {
             if #available(iOS 26, *), let page = subviews.first as? WKWebView {
                 // WebKit keeps sticky elements below the cover without moving
                 // the scroll view or taking over an in-flight gesture.
-                if page.frame != bounds { page.frame = bounds }
+                let frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + extraHeight)
+                if page.frame != frame { page.frame = frame }
                 cover.frame = CGRect(x: 0, y: 0, width: bounds.width, height: band)
                 let scroll = page.scrollView
                 let top = BrowserLayout.obscuredTop(
@@ -334,7 +369,10 @@ struct BrowserWebView: UIViewRepresentable {
             let frame = CGRect(x: bounds.minX, y: bounds.minY + band,
                                width: bounds.width, height: bounds.height - band - clear.band)
             cover.frame = CGRect(x: 0, y: frame.maxY, width: bounds.width, height: clear.band)
-            for page in subviews where page !== cover && page.frame != frame {
+            for page in subviews where page !== cover {
+                var frame = frame
+                if page is WKWebView { frame.size.height += extraHeight }
+                guard page.frame != frame else { continue }
                 DiagnosticLog.record("tab[\(tabShortID)] PageHost.layoutSubviews frame=\(NSCoder.string(for: frame)) win=\(window != nil)")
                 page.frame = frame
             }

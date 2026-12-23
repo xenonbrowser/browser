@@ -357,11 +357,12 @@ iOS 26 and later draw:
 - `pnpm app-icons` exports `<IconId>Small.appiconset` for each alternate, in light, dark and tinted at 120, 152, 167
   and 180 px, from the full squares `actool` draws. Each set records the hash of its `.icon`, and
   `pnpm app-icons --check` fails when a set is missing or out of date. Only outdated sets are exported again.
-- `project.yml` points `ASSETCATALOG_EXEC` at `scripts/actool`. It runs the real `actool` with the small sets added,
-  then `scripts/app-icon-bitmaps.m` moves their bitmaps onto the alternates' names and drops the `Small` names from
-  the catalog and `Info.plist`. The primary icon keeps its 1024 px bitmaps, which the App Store needs.
+- `project.yml` points `ASSETCATALOG_EXEC` at `scripts/actool`. It runs the real `actool`, then
+  `scripts/app-icon-bitmaps.m` compiles the small sets twice, with the 120 and 180 px sizes for iPhone and the 152 and
+  167 px sizes for iPad, and puts those bitmaps under the alternates' names. `actool` would give every device all four
+  sizes. The primary icon keeps its 1024 px bitmaps, which the App Store needs.
 - The **Check alternate app icons** build phase stops the build before signing when an alternate has no icon stack,
-  lacks a small bitmap or still has a large one.
+  lacks a bitmap for a device or has one that device never shows.
 
 The step edits the catalog with CoreUI, a private framework of macOS. It runs only on the Mac that builds, and nothing
 from it ships. If a new Xcode changes the format, the build fails with an `error: app icons:` message.
@@ -656,6 +657,9 @@ Release builds follow reports on TestFlight and the App Store alike. A fix alert
 channel has a build with it, and names that version. A merged fix that no update carries yet is a My Reports status.
 A report closed without a fix alerts once with its reason. When two or more reports have news in one refresh, a single
 alert counts them and opens My Reports. Muted reports never count.
+Once the installed build has a report's fix and the person has opened that update, the report moves to the Archived
+page, which My Reports opens from a single row.
+It returns to the main list if a later milestone reopens it. Settings counts only the main list.
 `project.yml` sets the Release values; Debug builds and Xenon Dev leave following and push off.
 For a disposable Xenon Dev preview, compile with `XENON_PREVIEW_REPORTS` and `XENON_PREVIEW_FEEDBACK` alongside `XENON_DEV`. Send a sample report and
 follow it. Enable Report Notifications on the confirmation, then open My Reports. The in-process
@@ -663,7 +667,8 @@ publisher authenticates sample history for that report. The preview never regist
 Send “Sample fix” to follow the session’s first change, then “Sample fix 2” for a second entry when available.
 Send “Sample merged” for a fix no update carries yet, or “Sample closed” for a report closed as not reproducible.
 Send two sample reports before opening My Reports to see them share one alert.
-Open My Reports to refresh. View fix opens the bundled changelog at that change. Opening Release Notes from
+Open My Reports to refresh. Open the “Sample fix” report, then go back and tap Archived to find it.
+View fix opens the bundled changelog at that change. Opening Release Notes from
 Settings marks all matching changes on the installed page. Public links never include those markers.
 In Settings → Feedback, choose milestones independently of download alerts. Alerts name the milestone
 without showing the report text, address or reference. Forgetting a report clears its pending and delivered alerts.

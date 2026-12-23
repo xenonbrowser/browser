@@ -1,6 +1,8 @@
 // Replaces the 1024 px bitmaps actool adds for each alternate app icon with Home Screen sizes.
 //
 // Only iOS before 26 draws those bitmaps, at 180 px at most. iOS 26 and later draw the icon stack, which stays.
+// An iPhone gets the iPhone sizes and an iPad the iPad sizes. actool gives both devices every size, packed into shared
+// sheets, so the small sets are compiled once for each device and then added to the app's catalog.
 // scripts/actool builds and runs this file. CoreUI is private: it runs on the build Mac and nothing from it ships.
 //
 //   app-icon-bitmaps compile <actool arguments>            what Xcode runs in place of actool
@@ -32,7 +34,15 @@
 // CoreUI's rendition attributes.
 enum { kIdiom = 15, kName = 17 };
 
-static NSArray<NSNumber *> *sizes(void) { return @[ @120, @152, @167, @180 ]; }
+// Each device's name in assetutil, its name in actool, its idiom, and the pixel sizes of its Home Screen icons by the
+// point size in an icon set.
+static NSArray<NSArray *> *devices(void) {
+    return @[ @[ @"phone", @"iphone", @1, @{ @"60x60" : @[ @120, @180 ] } ],
+              @[ @"pad", @"ipad", @2, @{ @"76x76" : @[ @152 ], @"83.5x83.5" : @[ @167 ] } ] ];
+}
+static NSArray<NSNumber *> *sizes(NSArray *device) {
+    return [[device[3] allValues] valueForKeyPath:@"@unionOfArrays.self"];
+}
 // File name, the catalog's appearance value and the appearance assetutil reports for bitmaps and icon stacks.
 static NSArray<NSArray<NSString *> *> *appearances(void) {
     return @[ @[ @"light", @"", @"UIAppearanceAny", @"UIAppearanceLight" ],
@@ -77,8 +87,8 @@ static void validate(NSString *car) {
         fail(@"assetutil rejects %@\n%@", car, [[NSString alloc] initWithData:report encoding:NSUTF8StringEncoding]);
 }
 
-// Fails unless `name` has a bitmap for each idiom, appearance and size.
-static void requireBitmaps(NSArray<NSDictionary *> *rows, NSString *name, NSString *icon) {
+// Fails unless `name` has a bitmap for each appearance and size of `device`.
+static void requireBitmaps(NSArray<NSDictionary *> *rows, NSString *name, NSString *icon, NSArray *device) {
     NSMutableSet *found = [NSMutableSet set];
     for (NSDictionary *row in rows) {
         if (![row[@"Name"] isEqual:name] || ![row[@"AssetType"] isEqual:@"Icon Image"]) continue;
@@ -86,10 +96,9 @@ static void requireBitmaps(NSArray<NSDictionary *> *rows, NSString *name, NSStri
                                                     row[@"Idiom"], row[@"PixelWidth"]]];
     }
     for (NSArray *appearance in appearances())
-        for (NSString *idiom in @[ @"phone", @"pad" ])
-            for (NSNumber *size in sizes())
-                if (![found containsObject:[NSString stringWithFormat:@"%@ %@ %@", appearance[2], idiom, size]])
-                    fail(@"%@ has no %@ %@ px %@ bitmap. Run `pnpm app-icons`", icon, appearance[0], size, idiom);
+        for (NSNumber *size in sizes(device))
+            if (![found containsObject:[NSString stringWithFormat:@"%@ %@ %@", appearance[2], device[0], size]])
+                fail(@"%@ has no %@ %@ px %@ bitmap. Run `pnpm app-icons`", icon, appearance[0], size, device[0]);
 }
 
 static void requireStacks(NSArray<NSDictionary *> *rows, NSString *icon) {
@@ -104,21 +113,22 @@ static void requireStacks(NSArray<NSDictionary *> *rows, NSString *icon) {
 static void requireShrunk(NSArray<NSDictionary *> *rows, NSArray<NSString *> *icons) {
     for (NSString *icon in icons) {
         requireStacks(rows, icon);
-        requireBitmaps(rows, icon, icon);
-        for (NSDictionary *row in rows) {
-            if ([row[@"Name"] isEqual:smallName(icon)]) fail(@"%@ is still in the catalog", row[@"Name"]);
-            if ([row[@"Name"] isEqual:icon] && [row[@"PixelWidth"] intValue] > [sizes().lastObject intValue])
-                fail(@"%@ still has a %@ px bitmap", icon, row[@"PixelWidth"]);
+        for (NSArray *device in devices()) {
+            requireBitmaps(rows, icon, icon, device);
+            for (NSDictionary *row in rows)
+                if ([row[@"Name"] isEqual:icon] && [row[@"AssetType"] isEqual:@"Icon Image"] &&
+                    [row[@"Idiom"] isEqual:device[0]] && ![sizes(device) containsObject:row[@"PixelWidth"]])
+                    fail(@"%@ still has a %@ px %@ bitmap", icon, row[@"PixelWidth"], device[0]);
         }
     }
 }
 
-// Everything except the alternates' own renditions, which the shrink must leave as actool wrote them.
-static NSCountedSet *others(NSArray<NSDictionary *> *rows, NSArray<NSString *> *icons) {
-    NSMutableSet *names = [NSMutableSet setWithArray:icons];
-    for (NSString *icon in icons) [names addObject:smallName(icon)];
+// Everything except the alternates' own renditions and the sheets added for them, which the shrink must leave as
+// actool wrote it.
+static NSCountedSet *others(NSArray<NSDictionary *> *rows, NSArray<NSString *> *icons, NSSet *sheets) {
     NSCountedSet *result = [NSCountedSet set];
-    for (NSDictionary *row in rows) if (![names containsObject:row[@"Name"] ?: @""]) [result addObject:row];
+    for (NSDictionary *row in rows)
+        if (![icons containsObject:row[@"Name"] ?: @""] && ![sheets containsObject:row]) [result addObject:row];
     return result;
 }
 
@@ -154,38 +164,84 @@ static NSNumber *identifier(NSArray<NSDictionary *> *rows, NSString *name) {
     fail(@"%@ has no bitmaps. Run `pnpm app-icons`", name);
 }
 
-static void shrink(NSString *car, NSArray<NSString *> *icons) {
+// Compiles the small sets with only the sizes `device` shows. No catalog is written when no set
+// has any.
+static NSString *compileSmall(NSArray *device, NSArray<NSString *> *icons, NSArray<NSString *> *catalogs,
+                              NSArray<NSString *> *options, NSString *work) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSString *sets = [work stringByAppendingFormat:@"/%@.xcassets", device[0]];
+    NSString *output = [work stringByAppendingPathComponent:device[0]];
+    for (NSString *path in @[ sets, output ])
+        if (![files createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil])
+            fail(@"could not create %@", path);
+    NSMutableArray *command = [@[ @"actool", sets, @"--compile", output, @"--target-device", device[1],
+        @"--output-partial-info-plist", [output stringByAppendingString:@".plist"] ] mutableCopy];
+    [command addObjectsFromArray:options];
+    for (NSString *icon in icons) {
+        NSString *name = [smallName(icon) stringByAppendingString:@".appiconset"];
+        for (NSString *catalog in catalogs) {
+            NSString *set = [sets stringByAppendingPathComponent:name];
+            if (![files copyItemAtPath:[catalog stringByAppendingPathComponent:name] toPath:set error:nil]) continue;
+            NSString *path = [set stringByAppendingPathComponent:@"Contents.json"];
+            NSMutableDictionary *contents = [NSJSONSerialization
+                JSONObjectWithData:[NSData dataWithContentsOfFile:path] ?: NSData.data
+                           options:NSJSONReadingMutableContainers error:nil];
+            [contents[@"images"] filterUsingPredicate:[NSPredicate predicateWithFormat:@"%K IN %@", @"size",
+                                                                                         [device[3] allKeys]]];
+            NSData *data = contents ? [NSJSONSerialization dataWithJSONObject:contents options:0 error:nil] : nil;
+            [files removeItemAtPath:path error:nil];
+            if (![data writeToFile:path atomically:YES]) fail(@"could not read %@/%@", catalog, name);
+            [command addObjectsFromArray:@[ @"--alternate-app-icon", smallName(icon) ]];
+        }
+    }
+    NSData *report;
+    if (run(command, &report))
+        fail(@"actool could not compile the small sets\n%@",
+             [[NSString alloc] initWithData:report encoding:NSUTF8StringEncoding]);
+    return [output stringByAppendingPathComponent:@"Assets.car"];
+}
+
+static void shrink(NSString *car, NSArray<NSString *> *icons, NSArray<NSString *> *catalogs,
+                   NSArray<NSString *> *options) {
+    NSString *work = NSProcessInfo.processInfo.environment[@"APP_ICON_WORK"];
+    if (!work) fail(@"run this through scripts/actool");
     NSArray *before = renditions(car);
     NSMutableSet *large = [NSMutableSet set];
-    NSMutableDictionary *targets = [NSMutableDictionary dictionary];
     for (NSString *icon in icons) {
         requireStacks(before, icon);
-        requireBitmaps(before, smallName(icon), icon);
-        NSNumber *target = identifier(before, icon);
-        [large addObject:target];
-        targets[identifier(before, smallName(icon))] = target;
+        [large addObject:identifier(before, icon)];
     }
 
     CUIMutableCommonAssetStorage *storage = openCatalog(car, YES);
-    NSMutableArray *moves = [NSMutableArray array];
+    NSUInteger nameIndex;
+    int name, idiom;
     for (CUIRenditionKey *key in storage.allAssetKeys) {
-        NSUInteger nameIndex;
-        int name, idiom;
-        NSMutableData *stored = storedKey(storage, key, &nameIndex, &name, &idiom);
+        NSData *stored = storedKey(storage, key, &nameIndex, &name, &idiom);
         // Idiom 0 is universal: the icon stack.
-        NSNumber *target = targets[@(name)];
-        if (!idiom || (!target && ![large containsObject:@(name)])) continue;
-        if (target) {
-            NSData *asset = [[storage assetForKey:stored] copy];
-            if (!asset) fail(@"CoreUI could not read a small bitmap in %@", car);
-            NSMutableData *moved = [stored mutableCopy];
-            ((uint16_t *)moved.mutableBytes)[nameIndex] = target.unsignedShortValue;
-            [moves addObject:@[ moved, asset ]];
-        }
-        [storage removeAssetForKey:stored];
+        if (idiom && [large containsObject:@(name)]) [storage removeAssetForKey:stored];
     }
-    for (NSArray *move in moves)
-        if (![storage setAsset:move[1] forKey:move[0]]) fail(@"CoreUI could not move a small bitmap in %@", car);
+    NSMutableSet *sheets = [NSMutableSet set];
+    for (NSArray *device in devices()) {
+        NSString *small = compileSmall(device, icons, catalogs, options, work);
+        NSArray *rows = [NSFileManager.defaultManager fileExistsAtPath:small] ? renditions(small) : @[];
+        NSMutableDictionary *targets = [NSMutableDictionary dictionary];
+        for (NSString *icon in icons) {
+            requireBitmaps(rows, smallName(icon), icon, device);
+            targets[identifier(rows, smallName(icon))] = identifier(before, icon);
+        }
+        for (NSDictionary *row in rows) if ([row[@"AssetType"] isEqual:@"PackedImage"]) [sheets addObject:row];
+        CUIMutableCommonAssetStorage *source = openCatalog(small, NO);
+        for (CUIRenditionKey *key in source.allAssetKeys) {
+            NSData *asset = [source assetForKey:storedKey(source, key, &nameIndex, &name, &idiom)];
+            NSMutableData *stored = storedKey(storage, key, &nameIndex, &name, &idiom);
+            if (idiom != [device[2] intValue]) continue;
+            // The bitmaps point at their sheet by its key, so a sheet keeps its own name.
+            NSNumber *target = targets[@(name)] ?: @(name);
+            ((uint16_t *)stored.mutableBytes)[nameIndex] = target.unsignedShortValue;
+            if (!asset || [storage assetForKey:stored] || ![storage setAsset:asset forKey:stored])
+                fail(@"CoreUI could not add a small bitmap to %@", car);
+        }
+    }
     if (![storage writeToDiskAndCompact:YES]) fail(@"CoreUI could not write %@", car);
     storage = nil;
 
@@ -193,7 +249,8 @@ static void shrink(NSString *car, NSArray<NSString *> *icons) {
     validate(car);
     NSArray *after = renditions(car);
     requireShrunk(after, icons);
-    if (![others(before, icons) isEqual:others(after, icons)]) fail(@"other artwork in %@ changed", car);
+    if (![others(before, icons, sheets) isEqual:others(after, icons, sheets)])
+        fail(@"other artwork in %@ changed", car);
 }
 
 static NSArray<NSString *> *infoKeys(void) { return @[ @"CFBundleIcons", @"CFBundleIcons~ipad" ]; }
@@ -209,8 +266,9 @@ static NSMutableDictionary *readPlist(NSString *path) {
 
 static int compile(NSArray<NSString *> *arguments) {
     NSMutableArray *command = [NSMutableArray arrayWithObject:@"actool"];
-    NSMutableArray<NSString *> *icons = [NSMutableArray array];
-    NSString *output, *plistPath;
+    NSMutableArray<NSString *> *icons = [NSMutableArray array], *catalogs = [NSMutableArray array];
+    NSMutableArray<NSString *> *options = [NSMutableArray array];
+    NSString *output;
     BOOL symbols = NO;
     for (NSUInteger i = 0; i < arguments.count; i++) {
         NSString *argument = arguments[i], *value = i + 1 < arguments.count ? arguments[i + 1] : nil;
@@ -218,12 +276,13 @@ static int compile(NSArray<NSString *> *arguments) {
         if ([argument hasPrefix:@"--filter-for-"]) { i++; continue; }
         if ([argument hasPrefix:@"--generate-"]) symbols = YES;
         if ([argument isEqual:@"--compile"]) output = value;
-        if ([argument isEqual:@"--output-partial-info-plist"]) plistPath = value;
         if ([argument isEqual:@"--alternate-app-icon"] && value) [icons addObject:value];
+        if ([argument hasSuffix:@".xcassets"]) [catalogs addObject:argument];
+        if ([@[ @"--platform", @"--minimum-deployment-target" ] containsObject:argument] && value)
+            [options addObjectsFromArray:@[ argument, value ]];
         [command addObject:argument];
     }
     if (!output || !icons.count) return run(command, nil);
-    for (NSString *icon in icons) [command addObjectsFromArray:@[ @"--alternate-app-icon", smallName(icon) ]];
 
     NSString *car = [output stringByAppendingPathComponent:@"Assets.car"];
     struct stat old = {0}, new = {0};
@@ -236,15 +295,7 @@ static int compile(NSArray<NSString *> *arguments) {
     // Xcode passes the compile arguments again when it only wants Swift names for the assets.
     if (!compiled && symbols) return 0;
     if (!compiled) fail(@"actool did not write %@", car);
-    if (!plistPath) fail(@"actool wrote no Info.plist entries for the alternate icons");
-
-    shrink(car, icons);
-    NSMutableDictionary *plist = readPlist(plistPath);
-    for (NSString *key in infoKeys())
-        for (NSString *icon in icons) [plist[key][@"CFBundleAlternateIcons"] removeObjectForKey:smallName(icon)];
-    NSData *data = [NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListXMLFormat_v1_0
-                                                             options:0 error:nil];
-    if (![data writeToFile:plistPath atomically:YES]) fail(@"could not write %@", plistPath);
+    shrink(car, icons, catalogs, options);
     return 0;
 }
 

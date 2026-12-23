@@ -453,6 +453,12 @@ struct FeedbackComposerView: View {
                         }
                     }
                 }
+                if draft.hasVisibleAreaImage {
+                    Text("This page scrolls inside a panel, so only the visible area was captured.")
+                        .font(.footnote)
+                        .foregroundStyle(theme.ink.opacity(0.7))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let imageError = store.imageError {
                     Text(imageError).font(.footnote).foregroundStyle(.red)
                 }
@@ -527,10 +533,13 @@ struct FeedbackComposerView: View {
     private func attachCurrentPage(wholePage: Bool) {
         // A tab card may predate the page's first paint. Capture only on request,
         // and only if the tab still shows the page this draft was opened for.
-        importImages(.png, sources: [{
+        var visibleAreaOnly = false
+        importImages(.png, visibleAreaOnly: { visibleAreaOnly }, sources: [{
             guard let tab, tab.url == draft.pageContext?.url else { return nil }
-            if wholePage { return await tab.captureWholePageForFeedback() }
-            return await tab.captureFeedbackSnapshot()
+            guard wholePage else { return await tab.captureFeedbackSnapshot() }
+            let capture = await tab.captureWholePageForFeedback()
+            visibleAreaOnly = capture?.visibleAreaOnly == true
+            return capture?.png
         }])
     }
 
@@ -547,9 +556,10 @@ struct FeedbackComposerView: View {
         })
     }
 
-    private func importImages(_ format: FeedbackImageFormat, sources: [@MainActor () async throws -> Data?]) {
+    private func importImages(_ format: FeedbackImageFormat, visibleAreaOnly: @escaping @MainActor () -> Bool = { false },
+                              sources: [@MainActor () async throws -> Data?]) {
         guard transfer == nil else { return }
-        let attach = store.imageImporter(format: format)
+        let attach = store.imageImporter(format: format, visibleAreaOnly: visibleAreaOnly)
         transfer = Task {
             defer {
                 if !Task.isCancelled {
@@ -1190,6 +1200,13 @@ struct MyReportsView: View {
     @State private var savingMute: UUID?
     let reports: FeedbackReports
     var reportID: UUID? = nil
+    /// Lists only the reports whose fix is installed. The main list links here, so it never grows with them.
+    var showsArchive = false
+
+    private var title: String {
+        if reportID != nil { return "Report Details" }
+        return showsArchive ? "Archived Reports" : "My Reports"
+    }
 
     private var current: FollowedReport? {
         reports.items.first { $0.id == reportID }
@@ -1209,12 +1226,12 @@ struct MyReportsView: View {
             }
         }
         .privacySensitive()
-        .animation(phase == .active ? motion : nil, value: reports.items)
-        .settingsPage(reportID == nil ? "My Reports" : "Report Details")
+        .animation(phase == .active ? motion : nil, value: [reports.active, reports.archived])
+        .settingsPage(title)
         .onChange(of: current?.id) { _, id in
             if reportID != nil && id == nil { dismiss() }
         }
-        .task { if reportID == nil { await reports.refresh() } }
+        .task { if reportID == nil, !showsArchive { await reports.refresh() } }
         .task(id: current?.hasUpdate) { if let current { await reports.markViewed(current) } }
         .refreshable { await reports.refresh() }
         .toolbar {
@@ -1247,50 +1264,79 @@ struct MyReportsView: View {
     @ViewBuilder private var list: some View {
         if reports.items.isEmpty {
             if reports.loaded || reports.unavailable {
-                ContentUnavailableView {
-                    EmptyScene(symbol: SettingsPage.feedback.symbol)
-                    Text(reports.unavailable ? "Reports Unavailable" : "No Followed Reports")
-                        .font(.title2.bold()).foregroundStyle(theme.ink)
-                } description: {
-                    Text(reports.unavailable ? "Unlock this device and try again." : "Choose Follow Report when you send feedback.")
-                }
+                empty(reports.unavailable ? "Reports Unavailable" : "No Followed Reports",
+                      reports.unavailable ? "Unlock this device and try again." : "Choose Follow Report when you send feedback.")
             } else {
                 ProgressView("Loading reports")
             }
         } else {
-            Section {
-                ForEach(reports.items) { item in
+            let shown = showsArchive ? reports.archived : reports.active
+            if shown.isEmpty {
+                empty(showsArchive ? "No Archived Reports" : "No Active Reports",
+                      showsArchive ? "Reports move here after you open a fix that this version of Xenon has."
+                          : "This version of Xenon has the fix for every report you follow.")
+            } else {
+                Section {
+                    rows(shown)
+                } footer: {
+                    Text("Only this device can check these reports. If you lose it, you lose access to updates.")
+                }
+            }
+            if !showsArchive, !reports.archived.isEmpty {
+                Section {
                     NavigationLink {
-                        MyReportsView(reports: reports, reportID: item.id)
+                        MyReportsView(reports: reports, showsArchive: true)
                     } label: {
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                identity(item).fixedSize()
-                                Spacer(minLength: 8)
-                                badge(item).fixedSize()
-                            }
-                            VStack(alignment: .leading, spacing: 8) {
-                                identity(item)
-                                badge(item)
-                            }
+                        LabeledContent {
+                            Text(reports.archived.count.formatted()).monospacedDigit()
+                        } label: {
+                            Label("Archived", systemImage: "archivebox")
                         }
-                        .padding(.vertical, 4)
                     }
-                    .listRowBackground(updatedBackground(item))
-                    .accessibilityValue(item.hasUpdate ? "Updated" : "")
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button("Forget Report", systemImage: "trash") { forgetting = item }
-                            .tint(.red)
-                        Button(item.isMuted ? "Unmute" : "Mute",
-                               systemImage: item.isMuted ? "bell" : "bell.slash") {
-                            setMuted(!item.isMuted, for: item)
-                        }
-                        .tint(theme.tint)
-                        .disabled(savingMute != nil)
+                    .accessibilityIdentifier("Archived Reports")
+                }
+            }
+        }
+    }
+
+    private func empty(_ title: String, _ description: String) -> some View {
+        ContentUnavailableView {
+            EmptyScene(symbol: SettingsPage.feedback.symbol)
+            Text(title).font(.title2.bold()).foregroundStyle(theme.ink)
+        } description: {
+            Text(description)
+        }
+    }
+
+    private func rows(_ items: [FollowedReport]) -> some View {
+        ForEach(items) { item in
+            NavigationLink {
+                MyReportsView(reports: reports, reportID: item.id)
+            } label: {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        identity(item).fixedSize()
+                        Spacer(minLength: 8)
+                        badge(item).fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        identity(item)
+                        badge(item)
                     }
                 }
-            } footer: {
-                Text("Only this device can check these reports. If you lose it, you lose access to updates.")
+                .padding(.vertical, 4)
+            }
+            .listRowBackground(updatedBackground(item))
+            .accessibilityValue(item.hasUpdate ? "Updated" : "")
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("Forget Report", systemImage: "trash") { forgetting = item }
+                    .tint(.red)
+                Button(item.isMuted ? "Unmute" : "Mute",
+                       systemImage: item.isMuted ? "bell" : "bell.slash") {
+                    setMuted(!item.isMuted, for: item)
+                }
+                .tint(theme.tint)
+                .disabled(savingMute != nil)
             }
         }
     }

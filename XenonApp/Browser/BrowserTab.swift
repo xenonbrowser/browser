@@ -1104,7 +1104,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // The page hangs below its pane's status band, which shows the page's colour.
         let band = webView.frame.minY
         let pane = webView.bounds.inset(by: UIEdgeInsets(top: -band, left: 0, bottom: 0, right: 0))
-        guard previewsEnabled,
+        // A whole page screenshot holds the page taller than its pane for a moment. Keep the last preview.
+        guard previewsEnabled, (webView.superview as? BrowserWebView.PageHost)?.isPageCovered != true,
               let rawURL = webView.url, Self.publicURL(rawURL) == self.url, webView.window != nil,
               shown != nil || !webView.isLoading, pane.width > 1, pane.height > 1 else {
             shown?(nil)

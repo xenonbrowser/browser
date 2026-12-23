@@ -1494,6 +1494,7 @@
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				EXPORTED_SYMBOLS_FILE = Config/XenonCore.exports;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\".build\"",
@@ -1518,9 +1519,11 @@
 				CODE_SIGN_IDENTITY = "";
 				CURRENT_PROJECT_VERSION = 1;
 				DEFINES_MODULE = YES;
+				DEPLOYMENT_POSTPROCESSING = YES;
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				EXPORTED_SYMBOLS_FILE = Config/XenonCore.exports;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\".build\"",
@@ -1534,6 +1537,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = dev.kil.xenon.core;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
+				STRIP_STYLE = "non-global";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 			};

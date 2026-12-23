@@ -162,9 +162,15 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     public var title: String
     public var notes: String
     public var includeDiagnostics: Bool
-    // Older drafts have neither field. These choices never enter the wire payload.
+    // Older drafts have none of these fields. They never enter the wire payload.
     private var optedOutOfTriage: Bool?
     fileprivate var alreadyReceived: Bool?
+    /// Whole Page screenshots of a page that scrolls inside a panel, where the image stops at the visible area.
+    fileprivate var visibleAreaImages: Set<UUID>?
+    public var hasVisibleAreaImage: Bool { images.contains { visibleAreaImages?.contains($0.id) == true } }
+    fileprivate mutating func noteVisibleArea(in image: PreparedFeedbackImage) {
+        visibleAreaImages = (visibleAreaImages ?? []).union([image.id])
+    }
     public var usesAITriage: Bool {
         get { optedOutOfTriage != true }
         set { optedOutOfTriage = newValue ? nil : true }
@@ -918,8 +924,10 @@ public final class XenonFeedbackStore {
         return true
     }
 
-    /// Bind the whole selection before the picker or page snapshot provider suspends.
-    public func imageImporter(format: FeedbackImageFormat) -> @MainActor (Data?) async -> Void {
+    /// Bind the whole selection before the picker or page snapshot provider suspends. `visibleAreaOnly` is read once
+    /// the image has arrived, and saved with it.
+    public func imageImporter(format: FeedbackImageFormat, visibleAreaOnly: @escaping @MainActor () -> Bool = { false })
+        -> @MainActor (Data?) async -> Void {
         let requestID = draft.requestId
         // Clear an old error once per selection. A later success must not hide a failed sibling.
         imageError = nil
@@ -931,7 +939,7 @@ public final class XenonFeedbackStore {
                     : "Couldn’t load a photo. Try choosing it again."
                 return
             }
-            await self.addImage(data, format: format)
+            await self.addImage(data, format: format, visibleAreaOnly: visibleAreaOnly())
         }
     }
 
@@ -943,7 +951,8 @@ public final class XenonFeedbackStore {
     }
 
     @discardableResult
-    func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg, replacing original: PreparedFeedbackImage? = nil) async -> Bool {
+    func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg, visibleAreaOnly: Bool = false,
+                  replacing original: PreparedFeedbackImage? = nil) async -> Bool {
         guard isEditable else { return false }
         guard original != nil || draft.images.count < XenonFeedbackDraft.maxImages else {
             imageError = "Attach up to \(XenonFeedbackDraft.maxImages) images."
@@ -975,8 +984,11 @@ public final class XenonFeedbackStore {
             if let original {
                 guard let index = draft.images.firstIndex(of: original) else { return }
                 draft.images[index] = image
+                // A marked-up screenshot still stops at the visible area.
+                if draft.visibleAreaImages?.contains(original.id) == true { draft.noteVisibleArea(in: image) }
             } else {
                 draft.images.append(image)
+                if visibleAreaOnly { draft.noteVisibleArea(in: image) }
             }
         }) else {
             if !temporary { image.discard(from: directory) }

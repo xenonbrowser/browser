@@ -80,18 +80,28 @@ extension BrowserTab {
         }
 
         do {
-            let png = try await wholePagePNG(in: view, current: current)
-            let document = try await Task.detached { try PageDocument(data: png, type: .png) }.value
+            let capture = try await captureWholePage(in: view, current: current)
+            let document = try await Task.detached { try PageDocument(data: capture.png, type: .png) }.value
             guard current() else { return }
-            let sheet = shareSheet(for: [document.file], in: view)
             presentedDocument = document
-            sheet.completionWithItemsHandler = { [weak self, weak document] _, _, _, _ in
-                guard let document, self?.presentedDocument === document else { return }
-                self?.presentedDocument = nil
-                document.finishSharing()
+            guard capture.visibleAreaOnly else { return share(document, in: view, from: root, haptics: haptics) }
+            // The document owns the notice too, so a private lock or navigation dismisses both.
+            let notice = UIAlertController(title: "Only the visible area was captured",
+                                           message: "This page scrolls inside a panel, so a full page screenshot can’t include the rest.",
+                                           preferredStyle: .alert)
+            notice.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
+                self?.finishSharing(document)
+            })
+            let share = UIAlertAction(title: "Share", style: .default) { [weak self, weak view, weak root] _ in
+                guard let self, presentedDocument === document else { return }
+                guard let view, let root, outputView === view, root.presentedViewController == nil else {
+                    return finishSharing(document)
+                }
+                self.share(document, in: view, from: root, haptics: haptics)
             }
-            document.show(sheet, from: root)
-            haptics.play(.tap)
+            notice.addAction(share)
+            notice.preferredAction = share
+            document.show(notice, from: root)
         } catch CocoaError.fileReadTooLarge {
             fail("This page is too large for a full page screenshot.")
         } catch {
@@ -99,33 +109,177 @@ extension BrowserTab {
         }
     }
 
+    private func share(_ document: PageDocument, in view: WKWebView, from root: UIViewController, haptics: BrowserHaptics) {
+        let sheet = shareSheet(for: [document.file], in: view)
+        sheet.completionWithItemsHandler = { [weak self, weak document] _, _, _, _ in
+            guard let document else { return }
+            self?.finishSharing(document)
+        }
+        document.show(sheet, from: root)
+        haptics.play(.tap)
+    }
+
+    private func finishSharing(_ document: PageDocument) {
+        guard presentedDocument === document else { return }
+        presentedDocument = nil
+        document.finishSharing()
+    }
+
+    /// `visibleAreaOnly` marks a page whose panel would not open up, so the image stops at the visible area.
+    typealias WholePageCapture = (png: Data, visibleAreaOnly: Bool)
+
     /// Feedback already owns the presented sheet. Deliver the same pixels without
     /// presenting an activity controller or writing an extra file.
-    func captureWholePageForFeedback() async -> Data? {
+    func captureWholePageForFeedback() async -> WholePageCapture? {
         guard !isPrivate, canCaptureScreenshot, screenshotID == nil, presentedDocument == nil,
               let view = outputView else { return nil }
         let request = UUID()
         screenshotID = request
         defer { if screenshotID == request { screenshotID = nil } }
-        return try? await wholePagePNG(in: view) {
+        return try? await captureWholePage(in: view) { [self] in
             screenshotID == request && !Task.isCancelled && !isSceneBackgrounded() &&
                 outputView === view && canCaptureScreenshot
         }
     }
 
-    private func wholePagePNG(in view: WKWebView, current: () -> Bool) async throws -> Data {
-        // WebKit draws in document coordinates. Freeze the loaded extent without scrolling or resizing the page.
+    private func captureWholePage(in view: WKWebView, current: @escaping () -> Bool) async throws -> WholePageCapture {
+        let host = view.superview as? BrowserWebView.PageHost
+        // A capture that was cancelled may still be putting the page back.
+        await Self.poll { host?.isPageCovered != true }
+        guard current(), host?.isPageCovered != true else { throw CancellationError() }
+        let panels = view.scrollingPanels
+        guard !panels.isEmpty, let host else {
+            return (try await drawDocument(in: view, current: current), !panels.isEmpty)
+        }
+        // A page that scrolls inside a panel fits its screen, so give it a screen tall enough for all of the panel.
+        let document = documents
         let scroll = view.scrollView
-        let size = CGSize(width: ceil(scroll.contentSize.width / scroll.zoomScale),
-                          height: ceil(scroll.contentSize.height / scroll.zoomScale))
-        // At most 64 MiB of RGBA pixels, before the PDF and encoder's working space.
-        guard size.width > 0, size.height > 0, size.width <= 14_400, size.height <= 32_768,
-              size.width * size.height <= 16 * 1024 * 1024 else {
+        let (zoom, offset) = (scroll.zoomScale, scroll.contentOffset)
+        let places = panels.map { (frame: view.frame(ofPanel: $0), offset: $0.contentOffset) }
+        // Ends once WebKit has drawn the page, or at once when the capture is cancelled, however long WebKit takes.
+        let lengthened = Task { while current() { try? await Task.sleep(for: .milliseconds(50)) } }
+        let restored = Task {
+            await lengthened.value
+            host.restorePageHeight()
+            // WebKit drops the scroll view of a panel with nothing left to scroll, and makes a new one now.
+            var restored: [UIScrollView?] = []
+            await Self.poll {
+                let found = view.panelsHidingContent
+                restored = places.map { place in
+                    found.first {
+                        let frame = view.frame(ofPanel: $0)
+                        // Within a point, as the zoom may differ.
+                        return frame.insetBy(dx: -1, dy: -1).contains(place.frame) &&
+                            place.frame.insetBy(dx: -1, dy: -1).contains(frame)
+                    }
+                }
+                return documents != document || !restored.contains(nil)
+            }
+            // A new height also undoes a pinch, and a layout still on its way from the page can undo these.
+            // Lists that keep only the rows on screen use the quiet time to draw them again.
+            var quiet = 0
+            await Self.poll {
+                guard documents == document else { return true }
+                quiet += 1
+                if scroll.zoomScale != zoom {
+                    // WebKit drops a zoom set in one step when the page redraws before it hears of it.
+                    scroll.setZoomScale(zoom, animated: true)
+                    quiet = 0
+                }
+                if scroll.contentOffset != offset { (scroll.contentOffset, quiet) = (offset, 0) }
+                for case let (panel?, place) in zip(restored, places) where panel.contentOffset != place.offset {
+                    (panel.contentOffset, quiet) = (place.offset, 0)
+                }
+                return quiet == 8
+            }
+            host.uncoverPage()
+        }
+        func restore() async {
+            lengthened.cancel()
+            await restored.value
+        }
+        return try await withTaskCancellationHandler {
+            do {
+                if try await fit(panels, in: view, host: host, current: current) {
+                    return (try await drawDocument(in: view, current: current, drawn: restore), false)
+                }
+                await restore()
+            } catch {
+                await restore()
+                throw error
+            }
+            guard current() else { throw CancellationError() }
+            return (try await drawDocument(in: view, current: current), true)
+        } onCancel: {
+            lengthened.cancel()
+        }
+    }
+
+    /// Lengthens the page until the panels show what they held when the capture began. A feed may load more
+    /// as it grows, so stop after three rounds. False for a panel whose size ignores the screen's.
+    private func fit(_ panels: [UIScrollView], in view: WKWebView, host: BrowserWebView.PageHost,
+                     current: () -> Bool) async throws -> Bool {
+        let loaded = panels.map(\.contentSize.height)
+        let heights = panels.map(\.bounds.height)
+        let document = view.documentSize
+        // The page lays out for its unzoomed width, whatever it is pinched to now.
+        let scale = view.scrollView.minimumZoomScale
+        var extra = zip(loaded, heights).map { $0 - $1 }.max() ?? 0
+        guard Self.canDraw(CGSize(width: document.width, height: document.height + extra)) else {
             throw CocoaError(.fileReadTooLarge)
         }
+        // A panel with nothing left to scroll loses its scroll view.
+        func isOpen(_ panel: UIScrollView) -> Bool { panel.window == nil || !panel.hidesContent }
+        for _ in 0..<3 {
+            func shape() -> [CGFloat] {
+                [view.scrollView.contentSize.height] +
+                    panels.flatMap { $0.window == nil ? [0] : [$0.bounds.height, $0.contentSize.height] }
+            }
+            let before = shape()
+            guard host.lengthenPage(by: extra * scale) else { return false }
+            var last = before
+            var quiet = 0
+            await Self.poll {
+                let now = shape()
+                quiet = now == last && now != before ? quiet + 1 : 0
+                last = now
+                return quiet == 6 || !current()
+            }
+            guard current() else { throw CancellationError() }
+            guard let short = panels.indices.filter({ !isOpen(panels[$0]) }).max(by: {
+                panels[$0].contentSize.height - panels[$0].bounds.height < panels[$1].contentSize.height - panels[$1].bounds.height
+            }) else { return true }
+            // A panel can take only a share of the screen, so scale by what this round gained.
+            let gained = panels[short].bounds.height - heights[short]
+            guard gained > 1 else { break }
+            extra *= (panels[short].contentSize.height - heights[short]) / gained
+            guard Self.canDraw(CGSize(width: document.width, height: document.height + extra)) else { break }
+        }
+        return zip(panels, loaded).allSatisfy { isOpen($0) || $0.bounds.height + UIScrollView.panelSlack >= $1 }
+    }
+
+    /// Checks every 50 ms, for at most two seconds. WebKit reports a panel's new size from the page's own process.
+    private static func poll(_ done: () -> Bool) async {
+        for _ in 0..<40 {
+            if done() { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// At most 64 MiB of RGBA pixels, before the PDF and encoder's working space.
+    private static func canDraw(_ size: CGSize) -> Bool {
+        size.width > 0 && size.height > 0 && size.width <= 14_400 && size.height <= 32_768 &&
+            size.width * size.height <= 16 * 1024 * 1024
+    }
+
+    private func drawDocument(in view: WKWebView, current: () -> Bool, drawn: () async -> Void = {}) async throws -> Data {
+        // WebKit draws in document coordinates, so the page's scroll position and zoom stay out of it.
+        let size = view.documentSize
+        guard Self.canDraw(size) else { throw CocoaError(.fileReadTooLarge) }
         let config = WKPDFConfiguration()
         config.rect = CGRect(origin: .zero, size: size)
         let pdf = try await view.pdf(configuration: config)
+        await drawn()
         guard current() else { throw CancellationError() }
         let png = try await PageDocument.screenshot(pdf: pdf, size: size)
         guard current() else { throw CancellationError() }
@@ -165,6 +319,48 @@ extension BrowserTab {
             root.present(alert, animated: true)
         }
     }
+}
+
+private extension WKWebView {
+    var documentSize: CGSize {
+        CGSize(width: ceil(scrollView.contentSize.width / scrollView.zoomScale),
+               height: ceil(scrollView.contentSize.height / scrollView.zoomScale))
+    }
+
+    /// The scrolling containers and frames that hold the content of a page only one screen tall, or none when they
+    /// cover less than half of it. WebKit gives each its own scroll view, so frames from other sites count.
+    var scrollingPanels: [UIScrollView] {
+        let document = CGRect(origin: .zero, size: documentSize)
+        guard document.height * scrollView.minimumZoomScale <= bounds.height + 1 else { return [] }
+        let found = panelsHidingContent
+        let covered = found.reduce(0) { area, panel in
+            let visible = frame(ofPanel: panel).intersection(document)
+            return area + visible.width * visible.height
+        }
+        return covered >= document.width * document.height / 2 ? found : []
+    }
+
+    var panelsHidingContent: [UIScrollView] {
+        func panels(in view: UIView) -> [UIScrollView] {
+            view.subviews.filter { !$0.isHidden }.flatMap { child in
+                if let panel = child as? UIScrollView, panel.hidesContent { return [panel] }
+                return panels(in: child)
+            }
+        }
+        return panels(in: scrollView)
+    }
+
+    /// Where the panel is in the document, whatever the page is pinched to.
+    func frame(ofPanel panel: UIScrollView) -> CGRect {
+        let unzoomed = CGAffineTransform(scaleX: 1 / scrollView.zoomScale, y: 1 / scrollView.zoomScale)
+        return panel.convert(panel.bounds, to: scrollView).applying(unzoomed)
+    }
+}
+
+private extension UIScrollView {
+    /// Rounding or a clipped line leaves a few points to scroll in panels that look complete.
+    static let panelSlack: CGFloat = 44
+    var hidesContent: Bool { contentSize.height > bounds.height + Self.panelSlack }
 }
 
 /// Only an explicit save or share survives dismissal.

@@ -418,6 +418,31 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Start Page"].appears())
     }
 
+    func testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        try launchOntoPanelPage(fixed: true)
+        reportCurrentPage()
+        let capture = app.buttons["Attach Current Page Screenshot"]
+        XCTAssertTrue(capture.appears())
+        capture.waitForRest()
+        capture.tap()
+        let whole = app.buttons["Whole Page"].firstMatch
+        XCTAssertTrue(whole.appears())
+        whole.tap()
+        let note = app.staticTexts["This page scrolls inside a panel, so only the visible area was captured."]
+        XCTAssertTrue(app.staticTexts["Screenshots 1/3"].appears(), "The visible area must still reach the draft")
+        guard note.appears() else { return XCTFail("The report never said the image stops at the visible area") }
+        let remove = app.buttons["Remove screenshot"].firstMatch
+        remove.waitForRest()
+        let explained = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        explained.name = "Visible area attached"
+        explained.lifetime = .keepAlways
+        add(explained)
+        remove.tap()
+        XCTAssertTrue(note.disappears(), "The note must leave with its screenshot")
+    }
+
     func testPageReportAttachesAndRemovesTheCurrentScreenshot() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
