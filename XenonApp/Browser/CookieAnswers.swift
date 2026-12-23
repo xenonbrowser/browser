@@ -96,7 +96,12 @@ extension PageTools {
           };
           // A category the rule has no name for would be saved as it stands. Look for one in the part of the page that
           // holds the save button and the known categories.
-          const required = /necessary|required|essential|notwendig|erforderlich|essen[zt]i|n[øöo]dv[eä]nd|necess?[aá]ri|nécessaire|noodzakelijk|välttämät|niezbędn/i;
+          const needed = '(?:necessary|required|essential|notwendig|erforderlich|essen[zt]i|n[øöo]dv[eä]nd|necess?[aá]ri|nécessaire|noodzakelijk|välttämät|niezbędn)';
+          const required = new RegExp(needed, 'i');
+          // “Non-essential”, “not strictly necessary” and “nicht unbedingt erforderlich” name an optional category.
+          const optional = new RegExp('(?:un?|non?|not|in|o)' + needed + '|(?<![a-zà-ž])(?:non?|not|nicht|keine|pas|ikke|inte|icke|niet|ei|nie|não|nao)'
+            + '(?:[^a-zà-ž]+[a-zà-ž]+){0,2}[^a-zà-ž]+' + needed, 'i');
+          const isRequired = name => required.test(name) && !optional.test(name);
           const unknownOn = control => {
             const categories = [...known].filter(category => category.isConnected);
             let panel = control.parentElement;
@@ -104,7 +109,7 @@ extension PageTools {
             const isKnown = input => categories.some(category => category.contains(input) || input.contains(category) || category.control === input);
             return [...(categories.length && panel || control.getRootNode()).querySelectorAll(
               'input[type=checkbox]:checked:enabled, [role=switch][aria-checked=true]:not([aria-disabled=true], :disabled)')]
-              .some(input => !isKnown(input) && !input.closest('[class*=always-active i]') && !required.test([input.id, input.name, input.ariaLabel,
+              .some(input => !isKnown(input) && !input.closest('[class*=always-active i]') && !isRequired([input.id, input.name, input.ariaLabel,
                 ...[...input.labels ?? []].map(label => label.textContent)].join(' ')));
           };
           const mayPress = action => {

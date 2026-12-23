@@ -221,7 +221,7 @@ extension BrowserSessionTests {
     }
 
     func testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen() async throws {
-        try await checkComplianz(extra: #"<input type="checkbox" id="cmplz-social-optin" checked>"#, reports: "[]")
+        try await checkComplianz(extra: #"<label><input type="checkbox" checked>Not strictly necessary</label>"#, reports: "[]")
     }
 
     /// Complianz has a rule in the extension's current list only. Its required category is checked and enabled.
