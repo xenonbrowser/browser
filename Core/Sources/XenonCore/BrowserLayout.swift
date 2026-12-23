@@ -16,12 +16,13 @@ public struct BrowserLayout {
     }
 
     /// A tall top safe area holds only a corner status cluster. Return the widest free run of that
-    /// band between `span`'s edges, in window coordinates. The status row sits low in the band.
+    /// band between `span`'s edges. The status row sits low in the band. `exclusions` are measured from the
+    /// top of the window, where the band starts, and the lane from the content below the band.
     public static func topToolbarLane(span: ClosedRange<CGFloat>, width: CGFloat, safeTop: CGFloat,
                                       exclusions: [CGRect], headerPadding: CGFloat = 0) -> CGRect? {
         let safeTop = safeTop + headerPadding
         guard safeTop >= 44 else { return nil }
-        let band = CGRect(x: 0, y: -safeTop, width: width, height: safeTop)
+        let band = CGRect(x: 0, y: 0, width: width, height: safeTop)
         var runs = [(span.lowerBound, span.upperBound)]
         var obstructed = false
         for exclusion in exclusions {
@@ -157,11 +158,12 @@ public struct BrowserLayout {
     }
 
     /// The address pill in a pane's safe content coordinates. `lane` is the pane's free status band.
-    /// While its text is edited, a pill inside the pane takes the pane's width. At rest at the bottom
-    /// it dips into a home-indicator safe area (`safeBottom`), stopping clear of the indicator.
+    /// While its text is edited, the pill takes the pane's width, inside the pane: the band is too narrow
+    /// to type in. At rest at the bottom it dips into a home-indicator safe area (`safeBottom`), stopping
+    /// clear of the indicator.
     public static func addressFrame(pane: CGSize, lane: CGRect?, atTop: Bool, editing: Bool = false,
                                     safeBottom: CGFloat = 0) -> CGRect {
-        if atTop, let lane {
+        if atTop, !editing, let lane {
             let width = min(360, lane.width - 32)
             let x = min(max((pane.width - width) / 2, lane.minX + 16), lane.maxX - 16 - width)
             return CGRect(x: x, y: lane.midY - addressHeight / 2, width: width, height: addressHeight)

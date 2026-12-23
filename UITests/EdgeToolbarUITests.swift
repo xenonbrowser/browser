@@ -411,6 +411,57 @@ final class EdgeToolbarUITests: BrowserUITests {
                           "Keep Close and Send at the bottom of the rail")
     }
 
+    func testTopAddressRestsBesideTheClockOnTheDuoCover() throws {
+        try launchOnTheDuoCover(address: "Top")
+        assertAddressRestsBesideTheClock()
+        assertAddressIsTypedInAcrossTheCover()
+    }
+
+    func testMoveAsideLiftsTheAddressBesideTheClockOnTheDuoCover() throws {
+        try launchOnTheDuoCover(address: "Bottom")
+        _ = try openReadingFixture()
+        XCTAssertGreaterThan(app.textFields.firstMatch.frame.minY, windowFrame.midY)
+        openPageMenu()
+        chooseMenuItem("Move Aside")
+        assertAddressRestsBesideTheClock()
+        assertAddressIsTypedInAcrossTheCover()
+        XCTAssertLessThan(app.keyboards.firstMatch.frame.minY - app.textFields.firstMatch.frame.maxY, 40,
+                          "A bottom address must be typed in at the bottom")
+        endAddressEditing()
+        assertAddressRestsBesideTheClock()
+    }
+
+    private func launchOnTheDuoCover(address: String) throws {
+        configure(["-xenon.address.folded": address, "-xenon.pill.bottom": "NO"])
+        let size = app.frame.size
+        try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    private func assertAddressRestsBesideTheClock(file: StaticString = #filePath, line: UInt = #line) {
+        // The cover's status band is 82 points tall, and its clock starts right of the middle.
+        let address = app.textFields.firstMatch
+        XCTAssertTrue(settles { address.frame.maxY < 82 && address.frame.maxX < 276 },
+                      "The address rests at \(address.frame), outside the status band", file: file, line: line)
+        attachScreen()
+    }
+
+    /// The band is too narrow to type in, so a tapped address leaves it for the pane's full width.
+    private func assertAddressIsTypedInAcrossTheCover(file: StaticString = #filePath, line: UInt = #line) {
+        let address = app.textFields.firstMatch
+        address.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.appears(), file: file, line: line)
+        XCTAssertTrue(settles { address.frame.minY > 82 && address.frame.width > 250 },
+                      "The address is typed in at \(address.frame), not across the pane", file: file, line: line)
+        attachScreen()
+    }
+
+    private func attachScreen() {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     func testStartPageCanBeReportedFromTheSideToolbar() {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         // A launch with no saved tabs opens on the start page.
