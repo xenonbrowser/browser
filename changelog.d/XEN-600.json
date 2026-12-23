@@ -1,0 +1,3 @@
+{"entries": [
+  {"category": "Changed", "summary": "Reporting a problem with a page in a regular tab now includes its full address, without login details. You can still share only the domain or leave the site out."}
+]}

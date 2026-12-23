@@ -128,16 +128,17 @@ public struct XenonPageContext: Codable, Equatable, Sendable {
     }
 
     public var defaultSharingMode: XenonSiteSharingMode {
-        (!isPrivate && host != nil) ? .domainOnly : .omit
+        (!isPrivate && host != nil) ? .fullURL : .omit
     }
 
+    /// What the form shows and the report sends for `mode`. Login details in the address are never included.
     public func sharedSiteValue(for mode: XenonSiteSharingMode) -> String? {
         guard !isPrivate else { return nil }
         switch mode {
         case .domainOnly:
             return host
         case .fullURL:
-            return url?.absoluteString ?? host
+            return url.map { PageError.sanitizeURL($0).absoluteString } ?? host
         case .omit:
             return nil
         }
@@ -216,6 +217,12 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         return pageContext?.sharedSiteValue(for: siteSharing)
     }
 
+    /// Titles and list labels name only the site, even when the report carries the full address.
+    fileprivate var sharedDomain: String? {
+        guard mode == .pageProblem, siteSharing != .omit else { return nil }
+        return pageContext?.sharedSiteValue(for: .domainOnly)
+    }
+
     private func headerLines(privateURL: URL? = nil) -> [String] {
         var lines: [String] = []
         switch mode {
@@ -282,6 +289,9 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         let headerLines = headerLines()
         let headerOverhead = headerLines.isEmpty ? 0 : headerLines.joined(separator: "\n").utf16.count + 2
         let available = max(0, Self.bodyLimit - headerOverhead)
+        if available == 0, siteSharing == .fullURL {
+            return "This page’s address is too long to send. Choose Domain only or Omit site."
+        }
         if notes.utf16.count > available {
             return "Message must be \(available.formatted()) characters or fewer."
         }
@@ -317,7 +327,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         case .pageProblem:
             let named = problems.filter { $0 != .other }.map(\.label)
             let problemSummary = named.isEmpty ? firstLine : named.joined(separator: ", ")
-            let prefix = pageContext?.isStartPage == true ? "Start Page" : sharedSite ?? "Page problem"
+            let prefix = pageContext?.isStartPage == true ? "Start Page" : sharedDomain ?? "Page problem"
             let combined = problemSummary.isEmpty ? prefix : "\(prefix): \(problemSummary)"
             return combined.utf16Prefix(Self.titleLimit).trimmingCharacters(in: .whitespaces)
         case .general:
@@ -330,10 +340,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     fileprivate var followedTitle: String {
         guard mode == .pageProblem else { return FollowedReport.generalTitle }
         if pageContext?.isStartPage == true { return "Start Page" }
-        guard siteSharing != .omit, let host = pageContext?.sharedSiteValue(for: .domainOnly) else {
-            return FollowedReport.siteTitle
-        }
-        return host.lowercased()
+        return sharedDomain?.lowercased() ?? FollowedReport.siteTitle
     }
 
     fileprivate var followedMessage: String {
@@ -868,7 +875,7 @@ public final class XenonFeedbackStore {
 
     private var fallbackTitle: String {
         draft.reportTitle.isEmpty
-            ? (draft.mode == .pageProblem ? "Problem with \(draft.sharedSite ?? "a page")" : "Xenon Browser feedback")
+            ? (draft.mode == .pageProblem ? "Problem with \(draft.sharedDomain ?? "a page")" : "Xenon Browser feedback")
             : draft.reportTitle
     }
 

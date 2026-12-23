@@ -100,7 +100,7 @@ final class FeedbackTests: XCTestCase {
     func testPageContextRespectsSiteSharingAndPrivateTabPrivacy() {
         let regularURL = URL(string: "https://example.com/article?token=secret#section")!
         let regular = XenonPageContext(url: regularURL, isPrivate: false)
-        XCTAssertEqual(regular.defaultSharingMode, .domainOnly)
+        XCTAssertEqual(regular.defaultSharingMode, .fullURL)
         XCTAssertEqual(regular.sharedSiteValue(for: .domainOnly), "example.com")
         XCTAssertEqual(regular.sharedSiteValue(for: .fullURL), regularURL.absoluteString)
         XCTAssertNil(regular.sharedSiteValue(for: .omit))
@@ -120,7 +120,7 @@ final class FeedbackTests: XCTestCase {
         var draft = XenonFeedbackDraft()
         draft.open(mode: .pageProblem, pageContext: ctx)
 
-        XCTAssertEqual(draft.siteSharing, .domainOnly)
+        XCTAssertEqual(draft.siteSharing, .fullURL)
         XCTAssertFalse(draft.isComplete)
 
         // Picking "Other" alone still requires notes.
@@ -132,8 +132,12 @@ final class FeedbackTests: XCTestCase {
         XCTAssertTrue(draft.isComplete)
         XCTAssertEqual(draft.reportKind, .bug)
         XCTAssertEqual(draft.reportTitle, "news.example.org: Dark Page")
-        XCTAssertTrue(draft.reportBody.contains("Site: news.example.org"))
+        XCTAssertTrue(draft.reportBody.contains("Site: https://news.example.org/story/1\n"))
         XCTAssertTrue(draft.reportBody.contains("Problem: Dark Page, Other"))
+
+        draft.siteSharing = .domainOnly
+        XCTAssertEqual(draft.reportTitle, "news.example.org: Dark Page")
+        XCTAssertTrue(draft.reportBody.contains("Site: news.example.org\n"))
         XCTAssertFalse(draft.reportBody.contains("/story/1"))
 
         // Switching to omit hides the site completely.
@@ -146,6 +150,26 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(draft.reportTitle, "Start Page: Missing favorites")
         XCTAssertEqual(draft.reportBody, "Page: Start Page\n\nMissing favorites")
         XCTAssertNil(draft.sharedSite)
+    }
+
+    func testLongPageAddressKeepsTheProblemInTheTitle() {
+        let address = "https://news.example.org/search?q=" + String(repeating: "a", count: 300)
+        var draft = XenonFeedbackDraft()
+        draft.open(mode: .pageProblem, pageContext: XenonPageContext(url: URL(string: address), isPrivate: false))
+        draft.notes = "The results never load"
+        XCTAssertEqual(draft.reportTitle, "news.example.org: The results never load")
+        XCTAssertEqual(draft.reportBody, "Site: \(address)\n\nThe results never load")
+    }
+
+    func testAddressTooLongToSendAsksForAShorterChoice() {
+        let endless = "https://news.example.org/search?q=" + String(repeating: "a", count: XenonFeedbackDraft.bodyLimit)
+        var draft = XenonFeedbackDraft()
+        draft.open(mode: .pageProblem, pageContext: XenonPageContext(url: URL(string: endless), isPrivate: false))
+        draft.toggle(.wontLoad)
+        XCTAssertEqual(draft.validationError, "This page’s address is too long to send. Choose Domain only or Omit site.")
+        XCTAssertFalse(draft.isComplete)
+        draft.siteSharing = .domainOnly
+        XCTAssertTrue(draft.isComplete)
     }
 
     func testDiagnosticsSnapshotContainsOnlyAllowlistedBrowserState() {
@@ -873,18 +897,20 @@ final class FeedbackTests: XCTestCase {
 
     @MainActor
     func testReviewedPageFieldsMatchTheSubmittedReport() async throws {
-        let page = try XCTUnwrap(URL(string: "https://news.example.org/article?q=1"))
+        let page = try XCTUnwrap(URL(string: "https://reader:hunter2@news.example.org/article?q=1#part"))
+        let shared = "https://news.example.org/article?q=1#part"
         let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))
         let snapshot = XenonDiagnosticsSnapshot(
             appVersion: "1", buildNumber: "42", osVersion: "iOS", deviceModel: "Fixture",
             viewportSummary: "wide", searchEngineName: "Kagi", privacy: PrivacySettings(), layoutSummary: "Top"
         )
-        for (isPrivate, sharing, diagnostics, expected) in [
-            (false, XenonSiteSharingMode.domainOnly, true, "news.example.org"),
-            (false, .fullURL, false, page.absoluteString),
+        let cases: [(isPrivate: Bool, sharing: XenonSiteSharingMode?, diagnostics: Bool, expected: String?)] = [
+            (false, .domainOnly, true, "news.example.org"),
+            (false, nil, false, shared), // The choice is left unchanged.
             (false, .omit, true, nil),
             (true, .omit, false, nil)
-        ] {
+        ]
+        for (isPrivate, sharing, diagnostics, expected) in cases {
             let name = "FeedbackTests.\(UUID())"
             let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
             let directory = FileManager.default.temporaryDirectory.appending(path: name)
@@ -908,7 +934,7 @@ final class FeedbackTests: XCTestCase {
             if isPrivate { store.includePrivateURL = false }
             else { store.open(mode: .pageProblem, pageContext: context) }
             store.edit {
-                $0.siteSharing = sharing
+                if let sharing { $0.siteSharing = sharing }
                 $0.includeDiagnostics = diagnostics
                 $0.toggle(.darkPageWrong)
                 $0.notes = "Keep this note"
@@ -919,7 +945,12 @@ final class FeedbackTests: XCTestCase {
             let bytes = await store.imageData(for: try XCTUnwrap(reviewed.images.first))
             let image = try XCTUnwrap(bytes)
             let preview = store.diagnosticsPreview(snapshot: snapshot)
-            XCTAssertEqual(context.sharedSiteValue(for: sharing), expected)
+            XCTAssertEqual(context.sharedSiteValue(for: reviewed.siteSharing), expected)
+            if !isPrivate {
+                let reopened = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory)
+                reopened.open(mode: .pageProblem, pageContext: context)
+                XCTAssertEqual(reopened.draft.siteSharing, sharing ?? .fullURL)
+            }
             XCTAssertEqual(preview != nil, diagnostics)
             XCTAssertTrue(transport.requests.isEmpty)
             await store.send(snapshot: snapshot)
@@ -938,7 +969,8 @@ final class FeedbackTests: XCTestCase {
             XCTAssertEqual(report.body, reviewed.reportBody)
             XCTAssertTrue(report.body.contains("Keep this note"))
             XCTAssertEqual(report.body.contains("news.example.org"), expected != nil)
-            XCTAssertEqual(report.body.contains("/article?q=1"), sharing == .fullURL)
+            XCTAssertEqual(report.body.contains(shared), expected == shared)
+            XCTAssertFalse(try XCTUnwrap(String(data: body, encoding: .utf8)).contains("hunter2"))
             XCTAssertEqual(report.diagnostics, preview)
             XCTAssertEqual(report.attachments, reviewed.images.map(\.manifest))
             XCTAssertEqual(requests.last?.httpBody, image)
