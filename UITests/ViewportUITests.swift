@@ -88,11 +88,13 @@ final class ViewportUITests: BrowserUITests {
               let frame = 0;
               high = field.getBoundingClientRect().top;
               const step = () => {
+                // The keyboard has left, and the field with it.
+                if (innerHeight === tall) return;
                 const top = field.getBoundingClientRect().top;
                 if (top > high + 4) lead.textContent = `Field fell back from ${high} to ${top}`;
                 high = Math.min(high, top);
                 if (++frame < 36) shell.scrollTop = from + way * Math.min(1, frame / 18);
-                if (frame < 90 && innerHeight !== tall) requestAnimationFrame(step);
+                if (frame < 90) requestAnimationFrame(step);
               };
               requestAnimationFrame(step);
             });
