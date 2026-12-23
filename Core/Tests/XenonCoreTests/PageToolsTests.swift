@@ -197,6 +197,76 @@ struct PageToolsTests {
         #expect(try await run(paint, in: view) as? [String] == original)
     }
 
+    @Test(.timeLimit(.minutes(1))) func aFieldInAScrollerBelowTheFoldOfAnotherIsRevealed() async throws {
+        let view = await page("""
+        <style>body{margin:0;overflow:hidden} div{overflow-y:auto} p{height:900px;margin:0} input{display:block}</style>
+        <div id="outer" style="height:100vh"><p></p>
+        <div id="inner" style="height:300px"><p></p><input><p></p></div><p></p></div>
+        """)
+        try await run("document.querySelector('input').focus({preventScroll: true})", in: view)
+        _ = try await view.callAsyncJavaScript(PageTools.revealField, arguments: ["rising": false], contentWorld: .defaultClient)
+        let shown = """
+        (() => {
+          const box = document.querySelector('input').getBoundingClientRect(), frame = inner.getBoundingClientRect();
+          return box.top >= Math.max(frame.top, 0) && box.bottom <= Math.min(frame.bottom, innerHeight);
+        })()
+        """
+        #expect(try await run(shown, in: view) as? Bool == true)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aFieldItsOwnScrollerCanRevealMovesNothingAroundIt() async throws {
+        let view = await page("""
+        <style>body{margin:0;overflow:hidden} div{overflow-y:auto} p{height:900px;margin:0} input{display:block}</style>
+        <div id="outer" style="height:100vh"><div id="inner" style="height:300px;margin-top:250px"><p></p><input><p></p></div><p></p></div>
+        """)
+        try await run("void outer.addEventListener('scroll', () => outer.title = 'moved')", in: view)
+        try await run("document.querySelector('input').focus({preventScroll: true})", in: view)
+        _ = try await view.callAsyncJavaScript(PageTools.revealField, arguments: ["rising": false], contentWorld: .defaultClient)
+        #expect(try await run("[inner.scrollTop > 0, outer.title]", in: view) as? [AnyHashable] == [true, ""])
+    }
+
+    private final class FocusReports: NSObject, WKScriptMessageHandler {
+        var inside: [Bool] = []
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            inside.append(message.body as? Bool ?? false)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aPageThatShrinksForTheKeyboardIsKeptWholeAndGivenItsOwnSayBack() async throws {
+        let view = await page("""
+        <!doctype html><meta name="viewport" content="width=device-width,interactive-widget=resizes-content">
+        <style>html,body{margin:0;height:100%;overflow:hidden}#shell{height:100%;overflow-y:auto} input{display:block;height:40px;margin:0;border:0;padding:0}</style>
+        <div id="shell"><div style="height:500px"></div><input></div>
+        """)
+        let reports = FocusReports()
+        view.configuration.userContentController.add(reports, contentWorld: .defaultClient, name: "xenonField")
+        try await run(PageTools.reportField, in: view)
+        try await run("document.querySelector('input').focus({preventScroll: true})", in: view)
+        #expect(reports.inside == [true])
+        let state = "[document.querySelector('meta').content.split('=').pop(), shell.childElementCount, Math.round(document.querySelector('input').getBoundingClientRect().top)]"
+        #expect(try await run(state, in: view) as? [AnyHashable] == ["resizes-visual", 2, 500])
+        _ = try await view.callAsyncJavaScript(PageTools.revealField, arguments: ["rising": true, "visible": 300], contentWorld: .defaultClient)
+        #expect(try await run(state, in: view) as? [AnyHashable] == ["resizes-visual", 3, 260])
+        _ = try await view.callAsyncJavaScript(PageTools.lowerField, contentWorld: .defaultClient)
+        #expect(try await run(state, in: view) as? [AnyHashable] == ["resizes-visual", 2, 500])
+        try await run("(shell.insertAdjacentHTML('afterend', '<input id=other style=position:fixed>'), other.focus({preventScroll: true}))", in: view)
+        #expect(reports.inside == [true, false])
+        #expect(try await run("document.querySelector('meta').content.split('=').pop()", in: view) as? String == "resizes-content")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aPageThatDrawsFewFramesStillBringsItsFieldAllTheWayUp() async throws {
+        let view = await page("""
+        <!doctype html><style>html,body{margin:0;height:100%;overflow:hidden}#shell{height:100%;overflow-y:auto} input{display:block;height:40px;margin:0;border:0;padding:0}</style>
+        <div id="shell"><div style="height:500px"></div><input></div>
+        """)
+        try await run("document.querySelector('input').focus({preventScroll: true})", in: view)
+        // Half a second passes each time the glide looks at its clock.
+        let slow = "let time = 0; performance.now = () => time += 500; globalThis.__xenonShell = {};"
+        _ = try await view.callAsyncJavaScript(slow + PageTools.revealField, arguments: ["rising": true, "visible": 300], contentWorld: .defaultClient)
+        #expect(try await run("Math.round(document.querySelector('input').getBoundingClientRect().top)", in: view) as? Int == 260)
+    }
+
     @Test func translationCoversAllOfAPageAndWhatItAddsUntilItEnds() async throws {
         let view = await page("<p>first</p>" + String(repeating: "<p>middle</p>", count: 1600) + "<p>last</p>")
         // Stands in for the translator: the text in capitals.

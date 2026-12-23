@@ -606,7 +606,7 @@
     "ready-address-value": {
       "paths": ["UITests"],
       "multiline": true,
-      "patterns": ["\\b(\\w+)\\.typeText\\([^\\n]*\\)\\s+XCTAssert\\w*\\([^\\n]*\\b\\1\\.value\\b"],
+      "patterns": ["\\.typeText\\([^\\n]*\\)\\s+XCTAssert\\w*\\((?!settles)[^\\n]*\\.value\\b"],
       "message": "test-audit ready: wait for the edited field to publish the typed value before asserting on it"
     },
     "host-dark-page-download": {

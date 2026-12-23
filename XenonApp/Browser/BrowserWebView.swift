@@ -42,6 +42,8 @@ struct BrowserWebView: UIViewRepresentable {
                 NotificationCenter.default.addObserver(host, selector: #selector(PageHost.keyboardChanged),
                                                        name: event, object: nil)
             }
+            NotificationCenter.default.addObserver(host, selector: #selector(PageHost.keyboardShown),
+                                                   name: UIResponder.keyboardDidShowNotification, object: nil)
         }
         return host
     }
@@ -193,6 +195,35 @@ struct BrowserWebView: UIViewRepresentable {
             still = nil
         }
 
+        /// Whether the page is held still under the keyboard and brings the field up inside itself. A field can keep
+        /// the page's focus while the keyboard is away, so this stands until the next field or page.
+        private var revealsInside = false
+        /// What the controls took of the bottom edge as such a page's keyboard rose. They leave while it is typed in,
+        /// behind the keyboard, and the page would lay itself out for that as well as for their return.
+        private var typedBottom: CGFloat?
+
+        /// A field on the page took the focus.
+        func fieldFocused(revealsInside: Bool) {
+            self.revealsInside = revealsInside
+            guard let keyboard, !keyboard.hiding else { return }
+            holdBottom()
+            revealField(rising: true)
+        }
+
+        private func holdBottom() {
+            guard revealsInside, typedBottom == nil, (subviews.first as? WKWebView)?.isTyping == true else { return }
+            typedBottom = shownBottom
+            layoutPageIfReady()
+        }
+
+        private func revealField(rising: Bool) {
+            guard let page = subviews.first as? WKWebView, page.isTyping, revealsInside || !rising else { return }
+            let insets = page.scrollView.contentInset
+            let visible = (bounds.height - insets.top - insets.bottom) / max(page.pageZoom, 0.1)
+            page.callAsyncJavaScript(PageTools.revealField, arguments: ["rising": rising, "visible": visible], in: nil,
+                                     in: .defaultClient, completionHandler: nil)
+        }
+
         @objc func keyboardChanged(_ note: Notification) {
             guard let screen = window?.windowScene?.screen else { return }
             if let source = note.object as? UIScreen, source !== screen { return }
@@ -201,13 +232,25 @@ struct BrowserWebView: UIViewRepresentable {
                frame.intersects(screen.bounds) {
                 keyboard = (screen, screen.bounds, frame, note.name == UIResponder.keyboardWillHideNotification)
             }
+            let up = keyboard?.hiding == false, held = typedBottom != nil
+            if up { holdBottom() }
             // WebKit starts revealing the focused field before the next layout pass.
             layoutPageIfReady()
+            if up {
+                revealField(rising: true)
+            } else if held {
+                (subviews.first as? WKWebView)?.callAsyncJavaScript(PageTools.lowerField, in: nil, in: .defaultClient,
+                                                                   completionHandler: nil)
+            }
         }
+
+        @objc func keyboardShown() { revealField(rising: false) }
 
         /// A new page has taken the web view.
         func seatPage() {
             seating = true
+            revealsInside = false
+            typedBottom = nil
             layoutPageIfReady()
         }
 
@@ -217,6 +260,17 @@ struct BrowserWebView: UIViewRepresentable {
             // dragging as a page arrives does, and that page starts under the band. Asking WebKit for its
             // seat is the upgrade.
             if !scroll.isDecelerating { seating = false }
+            // WebKit slides the page up under a rising keyboard, and the field is already on its way up inside it.
+            // A page it zooms into for small text is its to place, and so is one that has come to scroll.
+            if revealsInside, keyboard?.hiding == false, (subviews.first as? WKWebView)?.isTyping == true,
+               scroll.contentSize.height <= bounds.height - scroll.contentInset.top - (typedBottom ?? 0) + 1,
+               scroll.contentOffset.y != -scroll.contentInset.top, scroll.zoomScale == scroll.minimumZoomScale,
+               !scroll.isTracking, !scroll.isDecelerating, !scroll.isZooming {
+                UIView.performWithoutAnimation { scroll.contentOffset.y = -scroll.contentInset.top }
+                // The slide is an animation, and would play out on screen all the same.
+                scroll.layer.removeAllAnimations()
+                return
+            }
             // WebKit sends a page to the top it was last told of, and a page that scrolls up under the band was
             // told of none while it was scrolled. Sent to its top by a script or the status bar, not a finger,
             // it comes to rest below the band as a new page does.
@@ -284,6 +338,14 @@ struct BrowserWebView: UIViewRepresentable {
                         }
                     } else if frame.maxY >= pane.maxY, frame.minX <= pane.minX, frame.maxX >= pane.maxX {
                         keyboardInset = pane.intersection(frame).height
+                    }
+                }
+                if let typedBottom {
+                    // Until the controls are back, or were put away for good.
+                    if keyboard?.hiding != false, shownBottom >= typedBottom || !controlsShown {
+                        self.typedBottom = nil
+                    } else {
+                        coveredBottom = max(coveredBottom, typedBottom)
                     }
                 }
                 // WebKit picks the offset. With automatic adjustment off, allow it to scroll
@@ -471,4 +533,9 @@ struct BrowserWebView: UIViewRepresentable {
             if tab.controls != next { tab.controls = next }
         }
     }
+}
+
+extension WKWebView {
+    /// WebKit's content view, inside the page's scroll view, holds the keyboard for a field on the page.
+    var isTyping: Bool { scrollView.subviews.contains(where: \.isFirstResponder) }
 }

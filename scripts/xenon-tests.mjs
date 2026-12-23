@@ -15,7 +15,8 @@ const hosted = "XenonTests";
 const ui = "XenonUITests";
 const all = [hosted, ui];
 const shortRail = ui + "/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
-const webFields = ["Hidden", "Shown"].map(state => ui + "/ViewportUITests/testLowWebFieldBottom" + state);
+const webFields = ["LowWebFieldBottomHidden", "LowWebFieldBottomShown", "FieldInAScrollerThatShrinksForTheKeyboard",
+  "FieldInAScrollerThatMeasuresTheKeyboard"].map(name => ui + "/ViewportUITests/test" + name);
 const phoneOnly = [shortRail, ...webFields];
 const topAddress = ui + "/StartPageUITests/testTopAddressLeavesTheStartPageMarkClear";
 const resizeHighlight = ui + "/SettingsUITests/testResizingKeepsTheSecondHighlightInView";
@@ -377,7 +378,7 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
       const affected = (ids, phone) => ids.filter(id => !id.startsWith(ui + "/") || !unaffected(path, id, phone));
       add(affected((app ? owners : core)[feature], false));
       if (phoneOwners.has(feature)) onPhone(affected(phoneSmoke, true));
-      if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout"].includes(feature)) onPhone(affected(webFields, true));
+      if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout", "PageTools"].includes(feature)) onPhone(affected(webFields, true));
     } else if (path.startsWith("UITests/")) {
       const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
       const ids = methods.get(path);
