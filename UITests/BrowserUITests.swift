@@ -14,6 +14,28 @@ let controlTimeout: TimeInterval = 3
 /// `TEST_RUNNER_XENON_HOSTED`, which xcodebuild passes on as `XENON_HOSTED`, to give these WebKit stages a finite
 /// ceiling of their own. Local runs keep the interaction deadline.
 let pageStartTimeout: TimeInterval = ProcessInfo.processInfo.environment["XENON_HOSTED"] == nil ? uiTimeout : 15
+/// A view drawn by a system process that iOS launches when Xenon presents it. UIKit shows nothing until that process
+/// answers: in run 51371798845 Xenon asked for Quick Look 0.1 s after the tap, and the process ran its first code 4.4 s
+/// after it was launched.
+enum SystemView: String {
+    case quickLook = "com.apple.quicklook.UIExtension"
+    case fontPicker = "com.apple.UIKit.FontPickerUIService"
+
+    /// Xenon has the shared ceiling to ask for the view. Only a process that `action` launched gets the cold-launch
+    /// ceiling: one already running says nothing about this request, so the view itself must show under the shared one.
+    func shows(_ element: XCUIElement, after action: () -> Void,
+               file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let process = XCUIApplication(bundleIdentifier: rawValue)
+        func isRunning() -> Bool { ![.unknown, .notRunning].contains(process.state) }
+        let startsCold = !isRunning()
+        action()
+        guard settles({ element.exists || startsCold && isRunning() }) else {
+            XCTFail("Xenon did not ask iOS for \(rawValue)", file: file, line: line)
+            return false
+        }
+        return element.appears(within: pageStartTimeout)
+    }
+}
 
 /// XCTest's existence and predicate waits look again only after a whole second, so a page or switch that settles a
 /// few tenths after the action costs a full second at each step: about 5 s of each walkthrough test in hosted and local

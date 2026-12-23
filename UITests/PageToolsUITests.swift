@@ -15,9 +15,8 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Sepia"].appears(), "Reader Appearance did not open")
         let fonts = app.buttons["Installed Fonts"]
         XCTAssertTrue(fonts.appears(), "Reader must offer fonts beyond its five presets")
-        fonts.tap()
         let family = app.staticTexts["American Typewriter"].firstMatch
-        XCTAssertTrue(family.appears(), "The font picker did not show installed families")
+        XCTAssertTrue(SystemView.fontPicker.shows(family) { fonts.tap() }, "The font picker did not show installed families")
         family.waitForRest()
         let picker = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picker.name = "Installed fonts"
@@ -125,8 +124,8 @@ final class PageToolsUITests: BrowserUITests {
         let more = app.buttons["More Toolbar Buttons"]
         guard more.appears() else { return XCTFail("Page output kept in More needs its menu") }
         more.tap()
-        chooseMenuItem("Markup")
-        XCTAssertTrue(app.navigationBars["Page"].appears(), "Markup must open the page's PDF for editing")
+        XCTAssertTrue(SystemView.quickLook.shows(app.navigationBars["Page"]) { chooseMenuItem("Markup") },
+                      "Markup must open the page's PDF for editing")
     }
 
     func testReaderAndListeningShareTheSideToolbar() throws {
@@ -429,7 +428,12 @@ final class PageToolsUITests: BrowserUITests {
         let retry = app.buttons["Retry \(name)"]
         XCTAssertTrue(retry.appears(), "An interrupted download must offer retry for its file")
         XCTAssertFalse(app.staticTexts["No downloads"].exists)
+        // A retry visits the address in a new web view, so its page process starts cold before it can ask (XEN-125).
+        // Xenon takes Retry away as it starts that visit, so its own part keeps the shared ceiling.
+        let resent = local.nextResponse(for: file)
         retry.tap()
+        XCTAssertTrue(retry.disappears(), "Xenon did not start the retry")
+        wait(for: [resent], timeout: pageStartTimeout)
         let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
         XCTAssertTrue(saved.appears())
         let size = Int64(16384).formatted(.byteCount(style: .file))
