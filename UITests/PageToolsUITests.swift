@@ -17,7 +17,7 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertTrue(fonts.appears(), "Reader must offer fonts beyond its five presets")
         fonts.tap()
         let family = app.staticTexts["American Typewriter"].firstMatch
-        XCTAssertTrue(family.appears(within: systemViewTimeout), "The font picker did not show installed families")
+        XCTAssertTrue(SystemView.fontPicker.shows(family), "The font picker did not show installed families")
         family.waitForRest()
         let picker = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picker.name = "Installed fonts"
@@ -126,7 +126,7 @@ final class PageToolsUITests: BrowserUITests {
         guard more.appears() else { return XCTFail("Page output kept in More needs its menu") }
         more.tap()
         chooseMenuItem("Markup")
-        XCTAssertTrue(app.navigationBars["Page"].appears(within: systemViewTimeout),
+        XCTAssertTrue(SystemView.quickLook.shows(app.navigationBars["Page"]),
                       "Markup must open the page's PDF for editing")
     }
 
