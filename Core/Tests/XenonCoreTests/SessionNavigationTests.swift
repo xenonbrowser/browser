@@ -1037,6 +1037,33 @@ extension BrowserSessionTests {
         XCTAssertEqual(browser.tabs.count, 1)
     }
 
+    func testPopUpOpenDiscardsALateAppReplyAfterAPrivateLock() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.prepareContentRules()
+        let tab = browser.newTab(isPrivate: true)
+        let local = try LocalPageFixture { _ in
+            ("text/html", Data("<script>window.open('https://receipt.test/')</script>".utf8))
+        }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        let pending = try XCTUnwrap(tab.blockedPopUps.noticeID)
+        let tabs = browser.tabs.map(\.id)
+        tab.linkVerdict = { _ in .open(nil) }
+        tab.handLink = { [weak browser] _, _ in
+            browser?.noteBackgrounding()
+            browser?.returnToForeground()
+            await browser?.unlockPrivate()
+            return false
+        }
+        let opened = await tab.openPopUp(pending, fromNotice: true)
+        XCTAssertFalse(browser.isLocked(tab), "The owner is back before the app answers")
+        XCTAssertFalse(opened)
+        XCTAssertEqual(browser.tabs.map(\.id), tabs)
+    }
+
     func testMutedPopUpsKeepTheLatestDestinationsWithoutPublishingANotice() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

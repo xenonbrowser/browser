@@ -2707,6 +2707,8 @@ extension BrowserTab: WKUIDelegate {
         }
         guard documents == document, committed, view === loadedWebView, view.url == source,
               isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(),
+              // A lock that came and went while the app answered took the offer with it.
+              blockedPopUps.recent.contains(where: { $0.id == id }),
               let child = onOpenWindow?(view.configuration, destination, prompt) else { return false }
         // Unlike a live WebKit window, this request was cancelled before a child existed.
         child.load(URLRequest(url: destination))
