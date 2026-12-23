@@ -1193,6 +1193,8 @@ final class BrowserStore: ObservableObject {
             bind(tab)
             tabs = orderedByPin(tabs + [tab])
             select(tab)
+            // The tab it was dropped on can be the only one open in a window whose private side is locked.
+            if isLocked(tab) { tab.endPageInteraction() }
             persistSession()
             return true
         }
