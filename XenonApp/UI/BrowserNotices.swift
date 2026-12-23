@@ -245,8 +245,19 @@ extension EnvironmentValues {
 private extension AnyTransition {
     @MainActor static func notice(from edge: VerticalEdge?) -> AnyTransition {
         guard let edge else { return XenonTheme.rise }
-        return .offset(y: edge == .top ? -32 : 32).combined(with: .opacity)
+        return .offset(y: edge == .top ? -32 : 32).combined(with: .opacity).combined(with: .untouchable)
     }
+
+    /// A leaving notice slides over the address. The page clips its drawing there, but not its touches.
+    @MainActor static var untouchable: AnyTransition {
+        .modifier(active: NoticeTouches(allowed: false), identity: NoticeTouches(allowed: true))
+    }
+}
+
+private struct NoticeTouches: ViewModifier {
+    let allowed: Bool
+
+    func body(content: Content) -> some View { content.allowsHitTesting(allowed) }
 }
 
 /// The same glass, accent, type and transition for every notice, including Undo Close in Tabs.
@@ -315,7 +326,7 @@ private struct NoticePill<Content: View>: View {
         if vanishes { return .identity }
         guard drag != .zero else { return .notice(from: edge) }
         let exit: Edge = drag.height > 0 ? .bottom : drag.width < 0 ? .leading : .trailing
-        return .move(edge: exit).combined(with: .opacity)
+        return .move(edge: exit).combined(with: .opacity).combined(with: .untouchable)
     }
 
     private var badge: some View {
