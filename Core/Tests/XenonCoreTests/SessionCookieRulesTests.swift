@@ -110,6 +110,7 @@ extension BrowserSessionTests {
             kind => category[kind].filter(known => label.endsWith(known)).map(({length}) => ({category, kind, length}))))
             .reduce((best, other) => other.length > best.length ? other : best, {length: 0});
           const exists = label => {
+            if (label.includes('dg-consent-banner')) return false; // Xenon's own rule, on no other banner's page.
             const {category, kind} = control(label, ['on', 'off', 'box', 'toggles', 'enables', 'disables']);
             const isButton = isOne(page.buttons, label);
             run.reached ||= isButton || page.buttons.some(known => label.endsWith(known.split('“')[0]));
