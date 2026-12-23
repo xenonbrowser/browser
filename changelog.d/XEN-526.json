@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Added", "summary": "On iPad, Hide Status Bar in Settings → Toolbars moves a top address bar into the row of the clock and battery, for more room on the page."},
+  {"category": "Fixed", "summary": "In a small iPad window, a top address bar no longer sits against the window's close, minimize and resize buttons."}
+]}

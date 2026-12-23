@@ -49,6 +49,7 @@ struct BrowserRootView: View {
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
     @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
     @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
+    @AppStorage(ToolbarOptions.hideStatusBarKey) private var hidesStatusBar = false
     @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
     @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
 
@@ -623,6 +624,21 @@ struct BrowserRootView: View {
             .offsetBy(dx: -chrome.minX, dy: 0)
     }
 
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// iPadOS keeps every touch in its status row for the menu bar, so an address can only rest there without one.
+    private var addressOwnsTopRow: Bool {
+        isPad && hidesStatusBar && !compactWindow && openAddress == AddressPosition.choices[0]
+    }
+
+    /// How far an iPad window's own buttons reach along the row of an address at the top of a pane.
+    private func windowControls(over chrome: CGRect, in proxy: GeometryProxy) -> CGFloat {
+        guard isPad, chrome.minY == 0 else { return 0 }
+        let insets = proxy.safeAreaInsets
+        return BrowserLayout.windowControlsReach(
+            occlusions.map { $0.offsetBy(dx: -insets.leading - chrome.minX, dy: -insets.top) }, pane: chrome.size)
+    }
+
     /// Where the address stands over a pane: its edge, the free status band above the pane, and the room Xenon's
     /// own pages leave for an address that rests outside that band.
     private func address(over chrome: CGRect, in proxy: GeometryProxy) -> (atTop: Bool, lane: CGRect?, room: CGFloat) {
@@ -653,14 +669,16 @@ struct BrowserRootView: View {
         let showTabs = { if tabsOpen == ToolbarOptions.tabsOpen[1] { sheet = .init(destination: .tabs, tab: tab) } else { showOverview() } }
         return ZStack(alignment: .topLeading) {
             if !controls {
-                BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom, addressInset: room, bleed: bleed,
+                BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom, addressInset: room,
+                            addressOwnsTopRow: addressOwnsTopRow, bleed: bleed,
                             atWindowTop: page.minY == 0, chromeSize: chrome.size,
                             defaultZoom: compactWindow ? foldedZoom : openZoom,
                             folded: compactWindow, showTabs: showOverview)
             } else if !browser.isLocked(tab) {
                 // The controls name the page and can share it, so a locked private tab goes without them.
                 BrowserChrome(tab: tab, size: chrome.size, lane: lane, addressAtTop: atTop,
-                              safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
+                              safeBottom: bleed.bottom, windowControls: windowControls(over: chrome, in: proxy),
+                              ownsTopRow: addressOwnsTopRow, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
                               showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
@@ -683,6 +701,8 @@ private struct BrowserPage: View {
     let addressEdge: VerticalEdge
     /// The room Xenon's own pages leave for an address pill; none when it sits in the status band.
     let addressInset: CGFloat
+    /// Whether the address stands in the status bar's row, where a website starts below it.
+    let addressOwnsTopRow: Bool
     let bleed: EdgeInsets
     let atWindowTop: Bool
     let chromeSize: CGSize
@@ -693,6 +713,11 @@ private struct BrowserPage: View {
     @Environment(\.browserAnimation) private var motion
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
     @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
+
+    private var websiteTop: CGFloat {
+        let showsAddress = addressOwnsTopRow && !tab.controlsAside && tab.controls == .shown
+        return bleed.top + (showsAddress ? addressInset : 0)
+    }
 
     /// An address in the status band comes down over the page to be typed in.
     private var typingInset: CGFloat {
@@ -728,7 +753,8 @@ private struct BrowserPage: View {
                     // Pinching Xenon's own page closed spreads the tabs out, as it does on a website.
                     .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
             } else {
-                BrowserWebView(tab: tab, top: bleed.top, atWindowTop: atWindowTop,
+                BrowserWebView(tab: tab, top: websiteTop, topIsFinal: addressOwnsTopRow && tab.controlsAside,
+                               atWindowTop: atWindowTop,
                                keepsBarsBelowTop: browser.site(for: tab.url).clearCamera
                                    ?? (folded ? clearsCameraFolded : clearsCameraOpen),
                                defaultZoom: defaultZoom, folded: folded, onPinchClosed: showTabs)

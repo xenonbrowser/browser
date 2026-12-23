@@ -1156,6 +1156,7 @@ private struct ToolbarSettings: View {
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
     @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
     @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
+    @AppStorage(ToolbarOptions.hideStatusBarKey) private var hidesStatusBar = false
     /// The layout picked here; until one is, the layout the window uses now.
     @State private var picked: ToolbarLayout?
 
@@ -1210,6 +1211,11 @@ private struct ToolbarSettings: View {
                 }
                 .pickerStyle(.segmented)
                 choice("Address", compact ? $foldedAddress : $openAddress, AddressPosition.choices)
+                if !compact, UIDevice.current.userInterfaceIdiom == .pad {
+                    settingToggle("Hide Status Bar", isOn: $hidesStatusBar,
+                                  "Moves a top address up into the status bar’s row. The time, Wi-Fi and battery stay hidden while the address is at the top.")
+                        .disabled(openAddress != AddressPosition.choices[0])
+                }
                 ToolbarHidingPicker(compact: compact)
                 if canHide {
                     recall.picker

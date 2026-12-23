@@ -411,6 +411,27 @@ final class EdgeToolbarUITests: BrowserUITests {
                           "Keep Close and Send at the bottom of the rail")
     }
 
+    // iPadOS opens its menu bar from any touch in its status row, so the address takes the row only without one.
+    func testTopAddressTakesTheRowOfAHiddenStatusBarOnAnIPad() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires an iPad") }
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.address.open": "Top", "-xenon.address.hideStatusBar": "YES", "-xenon.pill.bottom": "NO"])
+        try launchOntoPanelPage()
+        let menu = app.buttons["Xenon menu"].firstMatch, header = app.webViews.firstMatch.staticTexts["Inbox"]
+        let ownsRow = { menu.frame.minY < 20 && header.frame.minY >= menu.frame.maxY }
+        XCTAssertTrue(settles(ownsRow), "The address rests at \(menu.frame), over a page that starts at \(header.frame)")
+        app.textFields.firstMatch.tap()
+        waitForAddressKeyboard()
+        endAddressEditing()
+        XCTAssertTrue(settles(ownsRow), "The address came back to \(menu.frame), with the page at \(header.frame)")
+        // With neither the status bar nor the address at the top, the page takes the row.
+        let below = header.frame.minY
+        openPageMenu()
+        chooseMenuItem("Move Aside")
+        XCTAssertTrue(settles { menu.frame.minY > 200 && header.frame.minY <= below - 40 },
+                      "The address moved to \(menu.frame), over a page that starts at \(header.frame)")
+    }
+
     func testTopAddressRestsBesideTheClockOnTheDuoCover() throws {
         try launchOnTheDuoCover(address: "Top")
         assertAddressRestsBesideTheClock()

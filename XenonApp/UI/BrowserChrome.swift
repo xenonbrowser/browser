@@ -23,6 +23,8 @@ enum ToolbarOptions {
     static let clearCameraOpenKey = "xenon.toolbars.clearCamera.open"
     static let clearCameraFoldedDefault = true
     static let clearCameraOpenDefault = false
+    /// On an iPad, the status bar gives its row to an address at the top.
+    static let hideStatusBarKey = "xenon.address.hideStatusBar"
     static let tabsOpenKey = "xenon.tabs.opens"
     static let tabsOpen = ["Tab Overview", "Tab List"]
     static let tabLayoutKey = "xenon.tabs.layout"
@@ -425,6 +427,10 @@ struct BrowserChrome: View {
     let addressAtTop: Bool
     /// The home-indicator inset under the pane, which a bottom address dips into.
     var safeBottom: CGFloat = 0
+    /// How far an iPad window's own buttons reach along the row of an address at the top.
+    var windowControls: CGFloat = 0
+    /// Whether the address has the status bar's row to itself, with websites starting below it.
+    var ownsTopRow = false
     let supportsSplit: Bool
     /// A pane beside another keeps its buttons on its outer edge.
     var pinnedRight: Bool?
@@ -482,8 +488,9 @@ struct BrowserChrome: View {
         var layout = ToolbarButton.Layout.empty
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
-                                              atBottom: atBottom, beside: beside, onRight: onRight, fraction: fraction,
-                                              handle: hasHandle, aside: aside) { room, bar in
+                                              windowControls: windowControls, atBottom: atBottom, beside: beside,
+                                              onRight: onRight, fraction: fraction, handle: hasHandle,
+                                              aside: aside) { room, bar in
             layout = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
                                           overflow: order.moreValue, contextual: actions)
             return layout.slots(forward: tab.canGoForward)
@@ -524,7 +531,7 @@ struct BrowserChrome: View {
         let held = isEditing && !atTop ? max(0, (handoffInset ?? 0) - safeBottom) : 0
         let editingSize = CGSize(width: size.width, height: max(editorHeight, size.height - held))
         let address = isEditing ? BrowserLayout.addressFrame(pane: editingSize, lane: lane, atTop: atTop, editing: true,
-                                                             safeBottom: safeBottom) : rest
+                                                             safeBottom: safeBottom, windowControls: windowControls) : rest
         let pill = controls.buttons
         // Frames are in pane coordinates. An address in the status band sits above the pane.
         let band = max(0, -rest.minY)
@@ -714,10 +721,11 @@ struct BrowserChrome: View {
         .onChange(of: tab.url) { tab.controlsAside = false; finishCustomizing() }
         // A page opened from the start page under the keyboard ends the typing.
         .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false; finishCustomizing() } }
-        .statusBarHidden(tucked)
+        .statusBarHidden(tucked || ownsTopRow)
         // The page keeps its own bars clear of what these controls take of its edges. A tab that
         // takes this pane's place is told too, whatever the tab before it was told.
         .onChange(of: pageControls.insets, initial: true) { updateReaderInsets(pageControls.insets) }
+        .onChange(of: ownsTopRow) { updateReaderInsets(pageControls.insets) }
         .onChange(of: bottom, initial: true) { tab.pageBottom = bottom }
         .onChange(of: recallTop, initial: true) { tab.recallTop = recallTop }
         .onChange(of: tab.id) {
@@ -736,7 +744,7 @@ struct BrowserChrome: View {
 
     private func updateReaderInsets(_ insets: EdgeInsets) {
         let rtl = direction == .rightToLeft
-        tab.readerInsets = UIEdgeInsets(top: insets.top, left: rtl ? insets.trailing : insets.leading,
+        tab.readerInsets = UIEdgeInsets(top: ownsTopRow ? 0 : insets.top, left: rtl ? insets.trailing : insets.leading,
                                        bottom: 0, right: rtl ? insets.leading : insets.trailing)
     }
 

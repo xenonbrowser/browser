@@ -229,7 +229,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                                                  "pause", "stop", "reader appearance", "hide reader", "move aside", "put back",
                                                  "translate", "show original"]),
                          ("Toolbar Position", ["toolbar", "left", "right"]),
-                         ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom"]),
+                         ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom", "status bar", "clock", "battery"]),
                          ("Hide Toolbars", ["toolbar", "scrolling"]), ("Hidden Toolbars", ["edge tab", "address pill"]),
                          ("Edge Tab Width", ["toolbar"]), ("Edge Tab Height", ["toolbar"]),
                          ("Move Buttons Clear of Camera", ["toolbar"]),
