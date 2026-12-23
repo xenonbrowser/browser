@@ -405,6 +405,15 @@ banner, because an Icon Composer icon cannot reference another's files. The Xeno
 with `width` and `height` set to 370 to [keep the download small](AGENTS.md#app-size).
 Change all three together.
 
+The widget's X mark, `XenonAction.png` in `Config/Integrations/WidgetArt.xcassets/XenonMark.imageset`, is a 438 px copy
+of the share action's icon in `Config/Integrations/OpenLink.xcassets`. WidgetKit refuses the 1024 px original in the
+small widget on iPad, which leaves every Xenon widget there blank. Change both together:
+
+```sh
+sips -Z 438 Config/Integrations/OpenLink.xcassets/XenonAction.appiconset/XenonAction.png \
+  --out Config/Integrations/WidgetArt.xcassets/XenonMark.imageset/XenonAction.png
+```
+
 In Xenon Dev, turn on **Settings → About → Dev Diagnostics → Preview Xenon Supporter** to test
 subscription features without a purchase. The switch starts off and remembers its setting across
 launches and profiles. Turn it off to test the locked gallery. Tip rewards still require a qualifying
