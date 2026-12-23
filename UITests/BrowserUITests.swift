@@ -229,7 +229,10 @@ class BrowserUITests: XCTestCase {
     }
 
     private func launch(_ application: XCUIApplication) {
-        application.launchArguments = arguments.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }
+        // NSArgumentDomain takes a value that starts with a dash for the next key and drops the setting, so a negative
+        // number goes in as a property list.
+        application.launchArguments = arguments.sorted { $0.key < $1.key }
+            .flatMap { [$0.key, $0.value.hasPrefix("-") ? "<integer>\($0.value)</integer>" : $0.value] }
         // Each launch records the app code it ran under this test's name for the coverage map (XEN-491). The app and
         // XenonCore each keep their own file (%m), or one overwrites the other's counters. Continuous mode (%c) keeps
         // the counters on disk, because XCTest ends the app before it could write them on exit.
