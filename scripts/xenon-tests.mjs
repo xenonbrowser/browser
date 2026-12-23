@@ -18,6 +18,8 @@ const shortRail = ui + "/EdgeToolbarUITests/testShortEditingRailScrollsToTheLast
 const webFields = ["LowWebFieldBottomHidden", "LowWebFieldBottomShown", "FieldInAScrollerThatShrinksForTheKeyboard",
   "FieldInAScrollerThatMeasuresTheKeyboard"].map(name => ui + "/ViewportUITests/test" + name);
 const phoneOnly = [shortRail, ...webFields];
+// A UI test skips with this reason off the Duo cover. Affected runs have no Duo, and a method selected alone must execute.
+const duoCover = '"Requires the Duo cover display"';
 const topAddress = ui + "/StartPageUITests/testTopAddressLeavesTheStartPageMarkClear";
 const resizeHighlight = ui + "/SettingsUITests/testResizingKeepsTheSecondHighlightInView";
 const phone = [
@@ -190,7 +192,7 @@ const owners = {
     "ScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel", "ScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame",
     "CancellingAPanelScreenshotReturnsThePageWhileWebKitIsHeld", "ScreenshotOfAPanelThatCannotOpenUpSaysOnlyTheVisibleAreaWasCaptured", "ASmallScrollingBoxDoesNotInterruptAScreenshot",
     "PrivateLockCancelsPendingScreenshotEvenAfterUnlock", "OversizedPageRefusesScreenshotWithoutSharingAPartialImage",
-    "PrivateLockDismissesMarkup", "PrivateLockDismissesExport"].map(name => session + "/test" + name)],
+    "PrivateLockDismissesMarkup", "PrivateLockDismissesExport", "MarkupSavedFromQuickLooksFileQueueOffersTheEditedPDF"].map(name => session + "/test" + name)],
   "UI/ReaderAppearance": reader,
   "Browser/SpokenArticle": [listen, readingVoice, journey("PageTools", "testListenRetryClearsTheUnavailableNoticeOnTheSamePage"),
     session + "/testAbandonedListenRetryDoesNotRestoreThePreviousFailure",
@@ -221,7 +223,7 @@ const owners = {
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt")],
   "Browser/BrowserWebView": [...shared, viewport, ...hostPill, returningProfile],
   "UI/BrowserRootView": chrome,
-  "UI/BrowserChrome": [...chrome, typing, wrappedAddress],
+  "UI/BrowserChrome": [...chrome, typing, wrappedAddress, session + "/testTheRestingAddressStaysInSightInTheStatusBand"],
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [manageProfiles, ...quickProfiles, ...holidays, notificationsHighlight, replayHighlights, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
@@ -367,6 +369,8 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
     native = true;
     // Every surface can draw this artwork, so the smoke tests below still run.
     if (path.startsWith("XenonApp/Resources/Assets.xcassets/")) add([artwork, ...holidays]);
+    // The manifest also bundles other packages, so it keeps the smoke tests too.
+    if (path === "scripts/third-party.json") add(filters);
     const app = /^XenonApp\/(.+)\.swift$/.exec(path)?.[1];
     const model = /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
     const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
@@ -477,10 +481,17 @@ export function changedMethods(name, before, after, files = []) {
   }
   const selected = new Set();
   const representatives = new Map();
+  let leftOut = false;
   function addTests(suite, members, users) {
+    const duoOnly = callers(members, [...members.methods].filter(([, body]) => body.includes(duoCover)).map(([key]) => key));
     for (const [method, body] of members.methods) {
       if (!method.startsWith("test") || !users.has(method)) continue;
       const id = testOwner(suite) + "/" + method;
+      if (duoOnly?.has(method)) {
+        leftOut = true;
+        console.log("Not run on the iPad or iPhone. Run it on a Duo: XENON_IPHONE=<Duo simulator ID> pnpm test:phone " + id);
+        continue;
+      }
       selected.add(id);
       // Prefer an ordinary journey over one that requires a special screen size.
       if (!body.includes("XCTSkip") && !representatives.has(suite)) representatives.set(suite, id);
@@ -507,7 +518,7 @@ export function changedMethods(name, before, after, files = []) {
     for (const id of phone) if (selected.has(id)) sample.add(id);
     if (sample.size) return [...sample];
   }
-  if (selected.size) return [...selected];
+  if (selected.size || leftOut) return [...selected];
 }
 
 // A checkout is compared with its merge base on main, uncommitted work included. CI names the base commit instead.

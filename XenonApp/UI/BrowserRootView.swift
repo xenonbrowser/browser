@@ -53,6 +53,9 @@ struct BrowserRootView: View {
     @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
     @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
 
+    /// The status cluster, the cameras and anything else the system draws over the window, in its coordinates.
+    @State private var occlusions: [CGRect] = []
+
     /// Minutes away after which Xenon comes back on a start page; 0 never does.
     static let startPageAfterKey = "xenon.features.startPageAfter"
 
@@ -463,7 +466,16 @@ struct BrowserRootView: View {
                 }
             }
         }
-        .background(XenonTheme.window.ignoresSafeArea())
+        .background {
+            // From iOS 27.3 a view hears only of the regions that overlap it, so the status band's are asked for by
+            // the view that lies under it.
+            XenonTheme.window
+                .onGeometryChange(for: [CGRect].self) { proxy in
+                    guard #available(iOS 27.1, *) else { return [] }
+                    return proxy.reservedRegions(kind: .occlusion).map(\.frame)
+                } action: { occlusions = $0 }
+                .ignoresSafeArea()
+        }
         .toolbar(.hidden, for: .navigationBar)
     }
 
@@ -605,9 +617,9 @@ struct BrowserRootView: View {
     /// The free status band above a pane that touches the top of the window, in the pane's coordinates.
     private func addressLane(above chrome: CGRect, in proxy: GeometryProxy, headerPadding: CGFloat = 0) -> CGRect? {
         guard #available(iOS 27.1, *), chrome.minY == 0 else { return nil }
-        let exclusions = proxy.reservedRegions(kind: .occlusion)
         return BrowserLayout.topToolbarLane(span: chrome.minX...chrome.maxX, width: proxy.size.width,
-                                            safeTop: proxy.safeAreaInsets.top, exclusions: exclusions.map(\.frame),
+                                            safeTop: proxy.safeAreaInsets.top,
+                                            exclusions: occlusions.map { $0.offsetBy(dx: -proxy.safeAreaInsets.leading, dy: 0) },
                                             headerPadding: headerPadding)?
             .offsetBy(dx: -chrome.minX, dy: 0)
     }
@@ -621,9 +633,10 @@ struct BrowserRootView: View {
 
     /// How far an iPad window's own buttons reach along the row of an address at the top of a pane.
     private func windowControls(over chrome: CGRect, in proxy: GeometryProxy) -> CGFloat {
-        guard #available(iOS 27.1, *), isPad, chrome.minY == 0 else { return 0 }
+        guard isPad, chrome.minY == 0 else { return 0 }
+        let insets = proxy.safeAreaInsets
         return BrowserLayout.windowControlsReach(
-            proxy.reservedRegions(kind: .occlusion).map { $0.frame.offsetBy(dx: -chrome.minX, dy: 0) }, pane: chrome.size)
+            occlusions.map { $0.offsetBy(dx: -insets.leading - chrome.minX, dy: -insets.top) }, pane: chrome.size)
     }
 
     /// Where the address stands over a pane: its edge, the free status band above the pane, and the room Xenon's
@@ -706,6 +719,11 @@ private struct BrowserPage: View {
         return bleed.top + (showsAddress ? addressInset : 0)
     }
 
+    /// An address in the status band comes down over the page to be typed in.
+    private var typingInset: CGFloat {
+        tab.editingAddress ? max(addressInset, BrowserLayout.addressHeight + 12) : addressInset
+    }
+
     var body: some View {
         Group {
             if browser.isLocked(tab) {
@@ -719,13 +737,14 @@ private struct BrowserPage: View {
         }
         .animation(motion, value: browser.tabOpenEvents)
         .animation(motion, value: browser.tabCloseEvents)
+        .animation(motion, value: typingInset > addressInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var pageContent: some View {
         ZStack {
             if tab.url == nil {
-                NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: addressInset,
+                NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: typingInset,
                            topInset: bleed.top, sideInset: bleed.leading, paneWidth: chromeSize.width)
                     // Floating windows can have a smaller top inset than the system window controls.
                     .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom

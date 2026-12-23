@@ -504,6 +504,30 @@ test("a method-only edit selects its journey but a shared setup edit expands the
   assert.equal(changedMethods("FormsUITests", source, edit.replace("Name", "Address")), undefined);
 });
 
+test("an edited journey that needs the Duo cover is left out of the iPad and iPhone run, helpers included", () => {
+  const source = `class FormsUITests: BrowserUITests {
+    func testOpen() {
+        fill()
+    }
+    func testCover() throws {
+        try launchOnTheCover()
+        fill()
+    }
+    private func launchOnTheCover() throws {
+        try XCTSkipUnless(size == [466, 678], "Requires the Duo cover display")
+    }
+    private func fill() {
+        type()
+    }
+}`;
+  const path = "UITests/FormsUITests.swift";
+  const ids = after => changedMethods("FormsUITests", source, after);
+  assert.deepEqual(ids(source.replace("type()", "paste()")), ["XenonUITests/FormsUITests/testOpen"]);
+  const coverOnly = ids(source.replace("size ==", "bounds =="));
+  assert.deepEqual(coverOnly, []);
+  assert.deepEqual(plan([path], new Map([[path, coverOnly]])).pad.filter(id => id.includes("FormsUITests")), []);
+});
+
 test("a direct caller cannot mask other helper calls inside Swift string interpolation", () => {
   const source = String.raw`class FormsUITests: BrowserUITests {
     private func helper() -> String { "before" }

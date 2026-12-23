@@ -474,9 +474,9 @@ struct BrowserChrome: View {
     private var hasHandle: Bool { toolbarButtons.order.pinned.contains(.handle) }
 
     /// Where the controls stand, and the stored buttons they have room for: fewer on a screen too short, or a
-    /// bar too narrow, for them all.
+    /// bar too narrow, for them all. Controls moved aside stand in their own place while the address is typed in.
     private var placement: (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
-        placement(aside: tab.controlsAside)
+        placement(aside: tab.controlsAside && !isEditing)
     }
 
     /// The same, with the controls moved `aside` or resting in their own place.
@@ -547,9 +547,9 @@ struct BrowserChrome: View {
         let recallTop = BrowserLayout.recallTop(placement: controls, hidden: recall.style)
         // A page behind the address while it is typed in keeps clear of the field.
         let controlsEdge = atTop ? VerticalEdge.top : .bottom
-        // Keep the outside edge anchored to the status band or keyboard as lines wrap.
+        // Keep the outside edge anchored to the top of the pane or the keyboard as lines wrap.
         let growth = isEditing ? max(0, editorHeight - address.height) : 0
-        let controlsHeight = (alone.minY < 0 ? 0 : BrowserLayout.addressHeight + 12) + growth + held
+        let controlsHeight = BrowserLayout.addressHeight + 12 + growth + held
         ZStack {
             // A start page behind the field is left as it is, to be used or to show what is typed.
             let showStartPage = onStartPage || startPageWhenTapped
@@ -1541,16 +1541,24 @@ private struct FillingField: View {
     @State private var prefix: String?
 
     var body: some View {
-        // The native editor can keep the narrow display's line count after unfolding.
-        // Let text at the current width size it without replacing the focused field.
-        Text(verbatim: editing && !text.isEmpty ? text : " ")
-            .hidden()
+        let prompt = Text("Search or enter website"), ink = theme.ink.opacity(0.72)
+        // At rest plain text stands in for the field's own, which UIKit moves out of the safe area: in the status
+        // band that left the pill empty. A host too long for the band keeps its end, which names the site.
+        // While editing it only sizes the field to the current width, as the native editor can keep the narrow
+        // display's line count after unfolding.
+        (!text.isEmpty ? Text(verbatim: text) : editing ? Text(verbatim: " ") : prompt)
+            .foregroundStyle(text.isEmpty ? ink : .primary)
+            .minimumScaleFactor(editing ? 1 : 0.75)
+            .truncationMode(text.isEmpty ? .tail : .head)
+            .opacity(editing ? 0 : 1)
+            .accessibilityHidden(true)
             .frame(maxWidth: .infinity)
             .overlay {
                 TextField("Search or enter website", text: $text.submittingAddress(selection: selection, submit),
                           selection: $selection.valid(in: text),
-                          prompt: startPrompt ? Text("Search or enter website").foregroundColor(theme.ink.opacity(0.72)) : nil,
+                          prompt: startPrompt ? prompt.foregroundColor(editing ? ink : .clear) : nil,
                           axis: .vertical)
+                    .foregroundStyle(editing ? Color.primary : .clear)
             }
             .lineLimit(1...(editing ? 4 : 1))
             .onChange(of: text) { _, new in

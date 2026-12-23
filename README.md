@@ -10,19 +10,18 @@
 </p>
 
 <p align="center">
-  Xenon blocks the ads, turns down the cookie banners and then gets out of the way.<br>
-  It's free, it's open source, and it doesn't track you.
+  A free, open-source browser for iPhone and iPad that blocks ads and trackers.
 </p>
 
 <p align="center">
   <a href="https://xenonbrowser.com">Website</a> ·
   <a href="https://xenonbrowser.com/faq">FAQ</a> ·
   <a href="https://xenonbrowser.com/changelog">Changelog</a> ·
-  <a href="#build-it-yourself">Build it</a> ·
-  <a href="#under-the-hood">Docs</a>
+  <a href="#build">Build</a> ·
+  <a href="#documentation">Documentation</a>
 </p>
 
-## Every pixel for the page
+## Browsing
 
 <p align="center">
   <picture>
@@ -36,85 +35,56 @@
   </picture>
 </p>
 
-Scroll, and the controls shrink to the name of the site. Start typing, and Xenon finds the tab you already had open. Flick a tab away by accident, and Undo Close brings it back.
+The controls shrink to the site's name as you scroll. The address bar searches your open tabs, bookmarks and history. Undo Close reopens a tab you just closed.
 
-Put the address bar at the top or the bottom, put the buttons on either side, and pick which buttons you get.
+The address bar can sit at the top or the bottom, with the buttons on either side. You choose which buttons it shows.
 
-## Two sites, one fold
+## Split view
 
 <p align="center">
   <img src="Docs/Images/split.webp" width="86%" alt="Visit Utah and Yosemite Mariposa County open side by side on an unfolded iPhone Duo, one page on each side of the crease.">
 </p>
 
-Open two live pages at once on an iPad or an unfolded iPhone Duo. On the Duo they line up on either side of the crease, and the folded and unfolded screens each remember their own layout. Pages stay clear of the camera, too.
+Open two pages side by side on an iPad or an unfolded iPhone Duo. On the Duo, the divider lines up with the fold, and the folded and unfolded screens keep separate toolbar layouts.
 
-## Your rules, site by site
+## Blocking and site settings
 
 <p align="center">
   <img src="Docs/Images/control.webp" width="100%" alt="Website Settings for one site, next to the same article with Dark Page off and on. The photo keeps its colors in both.">
 </p>
 
-- **Blocking happens on your device.** Ads, trackers and annoyances go, along with the gaps they leave behind.
-- **Cookie banners get a no.** Xenon declines optional cookies for you on supported sites.
-- **Links lose their trackers.** Clean Tracking Links strips the junk from the end of an address.
-- **Bright sites go dark.** Dark Page darkens the page and leaves the photos alone.
-- **One site acting up?** Change blocking, zoom, dark mode or desktop mode for that site only.
+- Blocks ads, trackers and annoyances on your device.
+- Declines optional cookies on supported sites.
+- Removes tracking parameters from links.
+- Darkens bright pages without changing photos.
+- Lets you change blocking, zoom, dark mode and desktop mode for each site.
 
 <details>
-<summary><b>And the rest of it</b></summary>
+<summary><b>More features</b></summary>
 <br>
 
 | | |
 | --- | --- |
 | **Search** | DuckDuckGo, Kagi, Brave, Google, Bing or Ecosia, with `!bangs`. Kagi members also get Summarize, Translate and sign-in for private tabs. |
-| **Private tabs** | Kept out of history, wiped when you close the last one, and locked behind Face ID if you like. |
-| **Reading** | Reader Mode, and a reading list that saves articles for the flight. |
+| **Private tabs** | Not saved to history, cleared when you close the last one, with an optional Face ID lock. |
+| **Reading** | Reader Mode, and a reading list that saves articles for offline reading. |
 | **Tabs** | Tab groups, tab search, and a separate profile for each window. |
 | **Pages** | Full-page screenshots, PDF export, Markup, printing and find on page. |
 | **Links** | Choose whether a link opens in its app: once, always or never. |
-| **Moving in** | Import bookmarks from any browser that exports HTML, and take them with you if you leave. |
+| **Bookmarks** | Import and export as HTML. |
 | **Home Screen** | Widgets, plus share sheet actions to open or save a link from another app. |
 
-The [full feature list](Docs/features.md) has the details.
+See the [full feature list](Docs/features.md).
 
 </details>
 
-## Pick an icon
+## Privacy
 
-<p align="center">
-  <img src="XenonApp/Resources/Assets.xcassets/AppIconPreview.imageset/AppIconPreview-light.png" width="68" alt="Xenon" title="Xenon">
-  <img src="XenonApp/Resources/Assets.xcassets/NebulaIconPreview.imageset/NebulaIconPreview-light.png" width="68" alt="Cosmic Nebula" title="Cosmic Nebula">
-  <img src="XenonApp/Resources/Assets.xcassets/PrideIconPreview.imageset/PrideIconPreview-light.png" width="68" alt="Pride" title="Pride">
-  <img src="XenonApp/Resources/Assets.xcassets/AuroraIconPreview.imageset/AuroraIconPreview-light.png" width="68" alt="Aurora" title="Aurora">
-  <img src="XenonApp/Resources/Assets.xcassets/EmberIconPreview.imageset/EmberIconPreview-light.png" width="68" alt="Ember" title="Ember">
-  <img src="XenonApp/Resources/Assets.xcassets/EclipseIconPreview.imageset/EclipseIconPreview-light.png" width="68" alt="Eclipse" title="Eclipse">
-  <img src="XenonApp/Resources/Assets.xcassets/AlpineIconPreview.imageset/AlpineIconPreview-light.png" width="68" alt="Alpine" title="Alpine">
-  <img src="XenonApp/Resources/Assets.xcassets/RewindIconPreview.imageset/RewindIconPreview-light.png" width="68" alt="Rewind" title="Rewind">
-  <img src="XenonApp/Resources/Assets.xcassets/SpectrumIconPreview.imageset/SpectrumIconPreview-light.png" width="68" alt="Side B" title="Side B">
-  <img src="XenonApp/Resources/Assets.xcassets/PopIconPreview.imageset/PopIconPreview-light.png" width="68" alt="Pop" title="Pop">
-  <img src="XenonApp/Resources/Assets.xcassets/RippleIconPreview.imageset/RippleIconPreview-light.png" width="68" alt="Ripple" title="Ripple">
-  <img src="XenonApp/Resources/Assets.xcassets/OrbitIconPreview.imageset/OrbitIconPreview-light.png" width="68" alt="Orbit" title="Orbit">
-  <img src="XenonApp/Resources/Assets.xcassets/EchoIconPreview.imageset/EchoIconPreview-light.png" width="68" alt="Echo" title="Echo">
-  <img src="XenonApp/Resources/Assets.xcassets/FlipIconPreview.imageset/FlipIconPreview-light.png" width="68" alt="Flip" title="Flip">
-  <img src="XenonApp/Resources/Assets.xcassets/VoltIconPreview.imageset/VoltIconPreview-light.png" width="68" alt="Volt" title="Volt">
-  <img src="XenonApp/Resources/Assets.xcassets/ArcadeIconPreview.imageset/ArcadeIconPreview-light.png" width="68" alt="Arcade" title="Arcade">
-  <img src="XenonApp/Resources/Assets.xcassets/OpalIconPreview.imageset/OpalIconPreview-light.png" width="68" alt="Opal" title="Opal">
-  <img src="XenonApp/Resources/Assets.xcassets/AlloyIconPreview.imageset/AlloyIconPreview-light.png" width="68" alt="Alloy" title="Alloy">
-  <img src="XenonApp/Resources/Assets.xcassets/GoldIconPreview.imageset/GoldIconPreview-light.png" width="68" alt="Gold" title="Gold">
-  <img src="XenonApp/Resources/Assets.xcassets/DiamondIconPreview.imageset/DiamondIconPreview-light.png" width="68" alt="Diamond" title="Diamond">
-</p>
+Xenon has no analytics or ads of its own, and it doesn't need an account. Pages load directly from the site, and searches go directly to the search engine you choose.
 
-Three are free. The others are a thank-you for [supporting Xenon](https://xenonbrowser.com/support) with a subscription or a tip, which is entirely optional. Every browsing feature is free either way.
+Regular tabs send what you type to your search engine for suggestions. You can turn that off in Settings → Search. Private tabs don't request suggestions. The [privacy policy](https://xenonbrowser.com/privacy) lists everything that leaves your device.
 
-There's one more icon that isn't pictured. You'll have to find it.
-
-## What Xenon knows about you
-
-Xenon has no analytics, shows no ads of its own and works without an account. Pages load straight from the site, and searches go straight to the engine you chose.
-
-Regular tabs do send what you type to your search engine for suggestions, and you can turn that off in Settings → Search. Private tabs never do it. The [privacy policy](https://xenonbrowser.com/privacy) lists everything that leaves your device.
-
-## Build it yourself
+## Build
 
 You need a Mac with Apple silicon, Xcode 27.2 or later, [rustup](https://rustup.rs/), pnpm and the Node version in [`.node-version`](.node-version).
 
@@ -127,38 +97,22 @@ open Xenon.xcodeproj
 
 Pick the `Xenon` scheme, choose a simulator and press Run. The first build downloads the filter lists and compiles the ad blocker, so it needs a network connection.
 
-## Under the hood
+## Documentation
 
-Xenon is SwiftUI around Apple's WebKit, with Brave's [adblock-rust](https://github.com/brave/adblock-rust) turning filter lists into WebKit rules.
+Xenon is built with SwiftUI and WebKit. It uses Brave's [adblock-rust](https://github.com/brave/adblock-rust) to turn filter lists into WebKit rules.
 
-| Read this | When you want to |
+| Guide | Covers |
 | --- | --- |
-| [Features and privacy](Docs/features.md) | See everything Xenon does, and what its blocking can't do |
-| [Building](Docs/building.md) | Set up the project, install Xenon Dev beside the real app or add an app icon |
-| [Testing and CI](Docs/testing.md) | Run the right tests, write a new one or use the merge queue |
-| [Responsiveness](Docs/responsiveness.md) | Check a change against the speed budgets every app PR has to meet |
-| [Releasing](Docs/releasing.md) | Ship a version or write a What's New page |
-| [Signing](Docs/signing.md) | Set up the extensions, profiles and default-browser entitlement |
-| [Tool updates](Docs/tool-updates.md) | Update a pinned package, tool or filter source |
-| [Feedback notifications](Docs/feedback-notifications.md) | See how report alerts work without identifying anyone |
-| [In-app purchases](Docs/purchases.md) | Find the products and what each one unlocks |
-| [Engine](ENGINE.md) | Find out why it's WebKit, and what Blink would take |
-| [Website](site/README.md) | Work on xenonbrowser.com |
+| [Features and privacy](Docs/features.md) | What Xenon does and the limits of its blocking |
+| [Building](Docs/building.md) | Project setup, Xenon Dev and app icons |
+| [Testing and CI](Docs/testing.md) | Running and writing tests, and the merge queue |
+| [Responsiveness](Docs/responsiveness.md) | Speed budgets for app changes |
+| [Releasing](Docs/releasing.md) | Shipping a version and writing What's New pages |
+| [Signing](Docs/signing.md) | Extensions, profiles and the default-browser entitlement |
+| [Tool updates](Docs/tool-updates.md) | Updating pinned packages, tools and filter sources |
+| [Feedback notifications](Docs/feedback-notifications.md) | How report alerts work |
+| [In-app purchases](Docs/purchases.md) | Products and what they unlock |
+| [Engine](ENGINE.md) | Why Xenon uses WebKit |
+| [Website](site/README.md) | Working on xenonbrowser.com |
 
-Sending a change? Start with [AGENTS.md](AGENTS.md). It's written for coding agents, and the rules are the same for people.
-
-Found a broken site or a bug? Use **More Page Tools → Report a Problem with This Page** in Xenon, or the [support page](https://xenonbrowser.com/support).
-
-## Credits
-
-Xenon is a fork of [the unofficial Helium port for iOS](https://github.com/exlon360/helium-ios), licensed under [GPL-3.0](LICENSE). The [notices](NOTICE.md) credit the filter lists and libraries it relies on.
-
-Screenshots show [Visit Utah](https://www.visitutah.com/) (Wasatch Mountains by Scott Markewitz), [Yosemite Mariposa County](https://www.yosemite.com/) and [Atlas Obscura](https://www.atlasobscura.com/places/callanish-stones) (photo by Chris Combe, CC BY 2.0).
-
-<br>
-
-<p align="center">
-  <sub><b>54 · Xe · 131.293</b><br>
-  Xenon hid in liquid air until 1898, so its discoverers named it after the Greek word for stranger.<br>
-  It glows electric blue and it powers spacecraft. We thought that was a good name for a browser.</sub>
-</p>
+To report a broken site or a bug, use **More Page Tools → Report a Problem with This Page** in Xenon or the [support page](https://xenonbrowser.com/support).

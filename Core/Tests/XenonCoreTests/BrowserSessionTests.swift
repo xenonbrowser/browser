@@ -798,6 +798,49 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertGreaterThan(rgb.red - rgb.blue, 150, "Expected the red row above the bottom fade, got RGB \(rgb)")
     }
 
+    func testTheRestingAddressStaysInSightInTheStatusBand() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        // Too long for the pill beside a Duo's clock.
+        tab.url = try XCTUnwrap(URL(string: "https://getbootstrap.example.com/docs"))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .light
+        let host = UIHostingController(rootView:
+            AddressField(tab: tab, isEditing: .constant(false), typed: .constant(""), refill: .constant(nil),
+                         handoffInset: .constant(nil), safeBottom: 0, profileSettings: {}, showPageZoom: {}) {}
+                .frame(width: 244, height: 46)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea()
+                .environmentObject(browser))
+        host.additionalSafeAreaInsets.top = 82
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+        // Only the host's letters stand between the page menu's place and the lock.
+        let text = CGRect(x: window.bounds.midX - 122 + 50, y: 8, width: 100, height: 30)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(bounds: text, format: format).image { _ in
+            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+        }
+        let picture = XCTAttachment(image: image)
+        picture.lifetime = .keepAlways
+        add(picture)
+        var greys = [UInt8](repeating: 0, count: 3000)
+        let context = try XCTUnwrap(CGContext(data: &greys, width: 100, height: 30, bitsPerComponent: 8, bytesPerRow: 100,
+                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+        context.draw(try XCTUnwrap(image.cgImage), in: CGRect(x: 0, y: 0, width: 100, height: 30))
+        let contrast = Int(try XCTUnwrap(greys.max())) - Int(try XCTUnwrap(greys.min()))
+        XCTAssertGreaterThan(contrast, 100, "The pill shows no address")
+    }
+
     private func pixel(at point: CGPoint, in view: UIView) throws -> (red: Int, green: Int, blue: Int) {
         let pixel = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                             space: CGColorSpaceCreateDeviceRGB(),
