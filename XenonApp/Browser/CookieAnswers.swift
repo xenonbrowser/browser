@@ -50,7 +50,7 @@ extension PageTools {
           const accepts = /(accept|agree|allow)(?!.{0,3}(selected|partial|some|valgte))|optin\\b|yes\\b|"consent"/i;
           // The last one is a switch chosen for being off.
           const optsIn = /(accept|allow|agree)all(?!.?select)|(?<![a-z]|view.)all(?![a-z])|aria-checked\\W*false/i;
-          const optIns = new Set(), opened = new Set(), checkboxes = [], target = action => JSON.stringify(action.config.target);
+          const optIns = new Set(), opened = new Set(), known = new Set(), checkboxes = [], target = action => JSON.stringify(action.config.target);
           let step, choosing = null, refused = false;
           const around = (type, name, body) => {
             const original = type.prototype[name];
@@ -75,6 +75,11 @@ extension PageTools {
             const checkbox = this.enabledMatcher instanceof CheckboxMatcher;
             if (checkbox) checkboxes.push([this, Tools.base]);
             if (this.trueAction?.config.target) optIns.add(target(this.trueAction));
+            const {matcher, toggleAction, falseAction} = this.config;
+            for (const part of [matcher, matcher?.onMatcher, matcher?.offMatcher, toggleAction, falseAction]) {
+              const control = part?.target && Tools.find(part).target;
+              if (control) known.add(control);
+            }
             const clicked = await choose(this, run);
             let off = false;
             try { off = !this.isEnabled(); } catch {} // The category is not on this page, or never shows its state.
@@ -88,6 +93,19 @@ extension PageTools {
             try { return category.isEnabled() && !Tools.find(category.enabledMatcher.config).target.disabled; }
             catch { return false; } // It left the page.
             finally { Tools.setBase(current); }
+          };
+          // A category the rule has no name for would be saved as it stands. Look for one in the part of the page that
+          // holds the save button and the known categories.
+          const required = /necessary|required|essential|notwendig|erforderlich|essen[zt]i|n[øöo]dv[eä]nd|necess?[aá]ri|nécessaire|noodzakelijk|välttämät|niezbędn/i;
+          const unknownOn = control => {
+            const categories = [...known].filter(category => category.isConnected);
+            let panel = control.parentElement;
+            while (panel && !categories.every(category => panel.contains(category))) panel = panel.parentElement;
+            const isKnown = input => categories.some(category => category.contains(input) || input.contains(category) || category.control === input);
+            return [...(categories.length && panel || control.getRootNode()).querySelectorAll(
+              'input[type=checkbox]:checked:enabled, [role=switch][aria-checked=true]:not([aria-disabled=true], :disabled)')]
+              .some(input => !isKnown(input) && !input.closest('[class*=always-active i]') && !required.test([input.id, input.name, input.ariaLabel,
+                ...[...input.labels ?? []].map(label => label.textContent)].join(' ')));
           };
           const mayPress = action => {
             const name = target(action), control = Tools.find(action.config).target;
@@ -106,13 +124,12 @@ extension PageTools {
             // Some rules save as the last step of answering, with the button their save method names.
             const saves = step === 'SAVE_CONSENT' || step === 'DO_CONSENT' && JSON.stringify(
               rules[action.cmp.name].methods.find(method => method.name === 'SAVE_CONSENT') ?? null).includes(name);
-            if (saves && checkboxes.some(leftOn)) return false;
+            if (saves && (checkboxes.some(leftOn) || known.size && control && unknownOn(control))) return false;
             if (refused) return true;
             if (accepts.test(name)) return false;
             if (choosing ? !/save/i.test(name) : !saves && !/accept|agree|allow/i.test(name)) return true;
-            // Its categories may have names the rule does not know. Saving them all switched off is a refusal too.
-            return JSON.stringify(rules[action.cmp.name]).includes('"consents":')
-              && !control?.getRootNode().querySelector('input[type=checkbox]:checked:enabled, [role=switch][aria-checked=true]');
+            // Saving is a refusal too when everything is off, even if the rule has no name for any of it.
+            return !known.size && JSON.stringify(rules[action.cmp.name]).includes('"consents":') && !!control && !unknownOn(control);
           };
           for (const type of [ClickAction, MultiClickAction]) {
             around(type, 'execute', async function(run) { if (mayPress(this)) await run(); });

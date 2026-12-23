@@ -155,6 +155,7 @@ const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAn
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
 const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom];
 const cookies = [session + "/testNoBundledRuleAcceptsOptionalCookies", session + "/testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies",
+  session + "/testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen",
   session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];

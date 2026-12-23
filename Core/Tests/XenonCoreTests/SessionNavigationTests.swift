@@ -216,17 +216,25 @@ extension BrowserSessionTests {
             """, reports: saved)
     }
 
-    /// Complianz has a rule in the extension's current list only.
     func testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies() async throws {
+        try await checkComplianz(reports: "[[true,false,false,false]]")
+    }
+
+    func testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen() async throws {
+        try await checkComplianz(extra: #"<input type="checkbox" id="cmplz-social-optin" checked>"#, reports: "[]")
+    }
+
+    /// Complianz has a rule in the extension's current list only. Its required category is checked and enabled.
+    private func checkComplianz(extra: String = "", reports: String) async throws {
         try await checkAnswer(to: """
             <div id="cmplz-cookiebanner-container"><div class="cmplz-cookiebanner">
               <button class="cmplz-accept">Accept</button>
               <button class="cmplz-view-preferences">View preferences</button>
               <section hidden>
-                <input type="checkbox" id="cmplz-functional-optin" checked disabled>
+                <span class="cmplz-always-active"><input type="checkbox" id="cmplz-functional-optin" checked></span>
                 <input type="checkbox" id="cmplz-statistics-optin" checked>
                 <input type="checkbox" id="cmplz-preferences-optin">
-                <input type="checkbox" id="cmplz-marketing-optin" checked>
+                <input type="checkbox" id="cmplz-marketing-optin" checked>\(extra)
                 <button class="cmplz-save-preferences">Save</button>
               </section>
             </div></div>
@@ -239,7 +247,7 @@ extension BrowserSessionTests {
             };
             const report = () => JSON.stringify(saves);
             </script>
-            """, reports: "[[true,false,false,false]]")
+            """, reports: reports)
     }
 
     func testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm() async throws {

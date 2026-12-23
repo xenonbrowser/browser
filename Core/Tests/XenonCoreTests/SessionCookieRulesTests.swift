@@ -7,7 +7,8 @@ import XenonCore
 
 extension BrowserSessionTests {
     /// Runs the shipped script with each bundled rule on a page built from that rule, with every optional category on
-    /// or off, known or unknown to the rule, and with its refusal or the elements it looks for first missing.
+    /// or off, known or unknown to the rule, with its refusal or the elements it looks for first missing, and with one
+    /// more category that the rule has no name for.
     func testNoBundledRuleAcceptsOptionalCookies() async throws {
         let source = await PageTools.consentSource.value
         let script = try XCTUnwrap(source)
@@ -24,8 +25,9 @@ extension BrowserSessionTests {
             \(script.replacingCharacters(in: bundled, with: "[only]"))
             };
             const {$schema, ...bundled} = Object.assign({}, ...\(rules));
-            for (const [name, rule] of Object.entries(bundled)) for (let missing = 0; missing < 16; missing++) {
-              const scene = {on: !(missing & 1), unknown: !!(missing & 2), stubborn: !!(missing & 4), bare: !!(missing & 8)};
+            for (const [name, rule] of Object.entries(bundled)) for (let missing = 0; missing < 32; missing++) {
+              const scene = {on: !(missing & 1), unknown: !!(missing & 2), stubborn: !!(missing & 4), bare: !!(missing & 8),
+                             extra: !!(missing & 16)};
               start({[name]: JSON.parse(JSON.stringify(rule))}, scene, engine);
             }
             """)
@@ -101,7 +103,7 @@ extension BrowserSessionTests {
           const [rule] = Object.values(rules), page = describe(rule), opened = new Set();
           const run = {rule: Object.keys(rules)[0], scene, faults: [], timers: new Map(), now: 0, reached: !page.buttons.length};
           for (const category of page.categories) category.enabled = scene.on;
-          let refused = false;
+          let refused = false, declined = false;
           const isOne = (names, label) => names.some(known => label.endsWith(known));
           // The longest name is the most specific one. Several controls may end in `input`.
           const control = (label, kinds) => page.categories.flatMap(category => kinds.flatMap(
@@ -113,7 +115,7 @@ extension BrowserSessionTests {
             run.reached ||= isButton || page.buttons.some(known => label.endsWith(known.split('“')[0]));
             if (category) {
               if (scene.unknown) return false;
-              category.seen = true;
+              if (kind !== 'toggles' || !category.box.length) category.seen = true;
               if (kind === 'on' && !category.off.includes(category.on[0])) return category.enabled;
               return kind !== 'off' || category.on.includes(category.off[0]) || !category.enabled;
             }
@@ -135,7 +137,9 @@ extension BrowserSessionTests {
             const saves = !opens && isOne(page.saves, label);
             const seen = page.categories.filter(category => category.seen);
             if (seen.length ? seen.every(category => !category.enabled) : false) refused = true;
-            if (refuses.test(label) || isOne(page.declines, label)) refused = true;
+            const saysNo = refuses.test(label) || isOne(page.declines, label);
+            if (saysNo) refused = declined = true;
+            else if (saves && scene.extra && !declined) run.faults.push(`saved an unknown category with ${label}`);
             else if (!refused && (saves ? scene.on || !page.categories.length : accepts.test(label))) run.faults.push(`accepted with ${label}`);
             run.answered ||= refused && !opens;
           };
@@ -159,13 +163,21 @@ extension BrowserSessionTests {
               return !!category && category.enabled !== category.optOut;
             }
             querySelectorAll(selector) { return query(`${this.label} ${selector}`, this); }
-            getRootNode() { return {querySelector: () => page.categories.some(({enabled}) => enabled) ? {} : null}; }
+            get isConnected() { return true; }
+            get parentElement() { return this.parent ?? null; }
+            getRootNode() { return document; }
+            contains() { return false; }
             getBoundingClientRect() { return {left: 0, top: 0, width: 1, height: 1}; }
             matches() { return false; }
+            closest() { return null; }
             click() { press(this.label); }
             dispatchEvent({type}) { if (type === 'mouseup') press(this.label); }
           }
-          const query = (path, parent) => exists(path) ? [new Element(path, parent)] : [];
+          // Asked for whatever is on, the page also shows the categories the rule has no name for.
+          const query = (path, parent) => {
+            if (path.includes(':checked')) return scene.extra || page.categories.some(({enabled, seen}) => enabled && !seen) ? [new Element('unknown')] : [];
+            return exists(path) ? [new Element(path, parent)] : [];
+          };
           const location = {host: page.host, origin: 'null'};
           const window = {location, addEventListener() {}, focus() {}, close() {},
             getComputedStyle: ({path}) => page.styles[Object.keys(page.styles).find(selector => path.endsWith(selector))] ?? {}};
