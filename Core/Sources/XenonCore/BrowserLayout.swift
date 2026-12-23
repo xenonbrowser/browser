@@ -37,6 +37,13 @@ public struct BrowserLayout {
         return CGRect(x: lane.0, y: 14 - safeTop, width: lane.1 - lane.0, height: safeTop - 14)
     }
 
+    /// How far into a pane its window's close, minimize and resize buttons reach along the row of an address at the
+    /// top. `regions` are what the system draws over the window, in the pane's coordinates.
+    public static func windowControlsReach(_ regions: [CGRect], pane: CGSize) -> CGFloat {
+        let row = CGRect(x: 0, y: 8, width: pane.width, height: addressHeight)
+        return regions.filter { $0.intersects(row) && $0.maxX < pane.width / 2 }.map(\.maxX).max() ?? 0
+    }
+
     /// How many cards stand side by side in a grid that holds `columns` at the default text size. Accessibility
     /// text sizes take a column away, so long titles wrap within their card instead of being cut short.
     public static func cardColumns(_ columns: Int, accessibilityText: Bool) -> Int {
@@ -158,18 +165,20 @@ public struct BrowserLayout {
 
     /// The address pill in a pane's safe content coordinates. `lane` is the pane's free status band.
     /// While its text is edited, a pill inside the pane takes the pane's width. At rest at the bottom
-    /// it dips into a home-indicator safe area (`safeBottom`), stopping clear of the indicator.
+    /// it dips into a home-indicator safe area (`safeBottom`), stopping clear of the indicator. At the top
+    /// inside the pane it starts past the window's own buttons (`windowControls`).
     public static func addressFrame(pane: CGSize, lane: CGRect?, atTop: Bool, editing: Bool = false,
-                                    safeBottom: CGFloat = 0) -> CGRect {
+                                    safeBottom: CGFloat = 0, windowControls: CGFloat = 0) -> CGRect {
         if atTop, let lane {
             let width = min(360, lane.width - 32)
             let x = min(max((pane.width - width) / 2, lane.minX + 16), lane.maxX - 16 - width)
             return CGRect(x: x, y: lane.midY - addressHeight / 2, width: width, height: addressHeight)
         }
-        let width = editing ? pane.width - 32 : min(360, pane.width * 0.72)
+        let start = atTop && windowControls > 0 ? windowControls + 8 : 0
+        let width = min(editing ? pane.width - 32 : min(360, pane.width * 0.72), pane.width - 16 - start)
         // A larger bottom inset is the keyboard, which the pill stays above.
         let dip = editing || !(24...40).contains(safeBottom) ? 0 : min(10, safeBottom - 24)
-        return CGRect(x: (pane.width - width) / 2, y: atTop ? 8 : pane.height - addressHeight - 2 + dip,
+        return CGRect(x: max(start, (pane.width - width) / 2), y: atTop ? 8 : pane.height - addressHeight - 2 + dip,
                       width: width, height: addressHeight)
     }
 
@@ -275,9 +284,11 @@ public struct BrowserLayout {
     /// side, or a bar as a pill between the two addresses. The stored places are left as they are, for the
     /// controls to return to.
     public static func controls(pane: CGSize, lane: CGRect?, addressAtTop storedTop: Bool, safeBottom: CGFloat = 0,
-                                atBottom: Bool, beside: Bool, onRight storedRight: Bool, fraction: CGFloat,
-                                handle: Bool, aside: Bool = false, slots: (_ room: Int, _ bar: Bool) -> Int) -> Controls {
-        let resting = addressFrame(pane: pane, lane: lane, atTop: storedTop, safeBottom: safeBottom)
+                                windowControls: CGFloat = 0, atBottom: Bool, beside: Bool,
+                                onRight storedRight: Bool, fraction: CGFloat, handle: Bool, aside: Bool = false,
+                                slots: (_ room: Int, _ bar: Bool) -> Int) -> Controls {
+        let resting = addressFrame(pane: pane, lane: lane, atTop: storedTop, safeBottom: safeBottom,
+                                   windowControls: windowControls)
         let bar = atBottom ? bottomBar(pane: pane, slots: slots(barRoom(pane: pane), true), address: resting,
                                        beside: beside, safeBottom: safeBottom) : nil
         guard aside else {
@@ -292,7 +303,8 @@ public struct BrowserLayout {
                             addressAtTop: storedTop, onRight: storedRight)
         }
         let atTop = addressAtTop(storedTop, aside: true)
-        var alone = addressFrame(pane: pane, lane: lane, atTop: atTop, safeBottom: safeBottom)
+        var alone = addressFrame(pane: pane, lane: lane, atTop: atTop, safeBottom: safeBottom,
+                                 windowControls: windowControls)
         if let bar {
             // A bar keeps the bottom edge it rests on, so the address moved down stops above it.
             if alone.intersects(bar.bar) { alone = alone.offsetBy(dx: 0, dy: bar.bar.minY - 8 - alone.maxY) }

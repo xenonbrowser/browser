@@ -97,6 +97,22 @@ struct BrowserLayoutTests {
         #expect(lane(700...951, [status]) == nil)
     }
 
+    @Test func aTopAddressStartsPastTheButtonsOfASmallWindow() {
+        // An iPad window 413pt wide on iPadOS 27.3, 10pt of it above the pane, and one tiled to 600pt.
+        let floating = CGSize(width: 413, height: 466), tiled = CGSize(width: 600, height: 669)
+        func address(_ pane: CGSize, _ buttons: CGRect, editing: Bool = false) -> CGRect {
+            let reach = BrowserLayout.windowControlsReach([buttons], pane: pane)
+            return BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: true, editing: editing, windowControls: reach)
+        }
+        let small = CGRect(x: 21.5, y: 11.5, width: 41, height: 22), large = CGRect(x: 21, y: 11, width: 41, height: 22)
+        #expect(address(floating, small).minX == small.maxX + 8)
+        #expect(address(floating, small, editing: true) == CGRect(x: 70.5, y: 8, width: 326.5, height: 46))
+        #expect(address(tiled, large) == CGRect(x: 120, y: 8, width: 360, height: 46))
+        // The status row covers the width of a pane, and is not a window button.
+        #expect(BrowserLayout.windowControlsReach([CGRect(x: 0, y: -32, width: 834, height: 32)],
+                                                  pane: CGSize(width: 834, height: 1158)) == 0)
+    }
+
     @Test func addressPillSitsInTheLaneOrFloatsInsideThePane() {
         let cover = CGSize(width: 466, height: 562)
         let lane = CGRect(x: 0, y: -68, width: 276, height: 68)

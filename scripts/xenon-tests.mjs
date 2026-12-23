@@ -159,7 +159,8 @@ const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAn
 // The page and the controls share the room a host pill at the top takes from a site's header.
 const hostPill = [journey("EdgeToolbar", "testHiddenToolbarsLeaveTheHostPillAboveASitesHeader"),
   session + "/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"];
-const chrome = [...shared, ...quickProfiles, rail, viewport, ...hostPill, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom,
+const statusRow = journey("EdgeToolbar", "testTopAddressTakesTheRowOfAHiddenStatusBarOnAnIPad");
+const chrome = [...shared, statusRow, ...quickProfiles, rail, viewport, ...hostPill, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom,
   toolbarScreenshot, moreMarkup];
 const cookies = [session + "/testNoBundledRuleAcceptsOptionalCookies", session + "/testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies",
   session + "/testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen",
