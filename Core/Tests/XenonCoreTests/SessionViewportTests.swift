@@ -77,12 +77,13 @@ extension BrowserSessionTests {
         while CACurrentMediaTime() < end {}
     }
 
-    /// Shows a tab's page as its pane does, filling the window and inset below an 82pt status band.
-    private func showingPane(of tab: BrowserTab, keepsBarsBelowTop: Bool = true) throws -> UIWindow {
+    /// Shows a tab's page as its pane does, filling the window and inset below an 82pt status band, or as the `lower`
+    /// pane of a horizontal split, which has no band.
+    private func showingPane(of tab: BrowserTab, keepsBarsBelowTop: Bool = true, lower: Bool = false) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView:
-            BrowserWebView(tab: tab, top: 82, atWindowTop: true, keepsBarsBelowTop: keepsBarsBelowTop,
+            BrowserWebView(tab: tab, top: lower ? 0 : 82, atWindowTop: !lower, keepsBarsBelowTop: keepsBarsBelowTop,
                            defaultZoom: 1, folded: true, onPinchClosed: {})
                 .ignoresSafeArea())
         window.isHidden = false
@@ -354,6 +355,59 @@ extension BrowserSessionTests {
         defer { pane.window.isHidden = true; pane.window.rootViewController = nil }
         XCTAssertEqual(pane.view.frame, pane.host.bounds, "The page runs behind the controls")
         XCTAssertEqual(pane.view.scrollView.contentInset.bottom, 76, "Its end scrolls up clear of them")
+    }
+
+    /// Hides the controls over a lower split pane scrolled down a page with a fixed header, and brings them back. The
+    /// header's green button is measured on screen, as WebKit holds the header down from iOS 26 and the web view's
+    /// frame does before.
+    private func assertAHostPillHoldsAFixedHeaderBelowIt(_ hidden: ControlsVisibility) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>body{margin:0;height:300vh}nav{position:fixed;top:0;left:0;right:0;height:44px;background:navy}
+            button{position:absolute;left:25%;width:50%;height:44px;border:0;border-radius:0;background:lime}</style>
+            <nav><button></button></nav><main>Cameras</main>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showingPane(of: tab, lower: true)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        try await view.evaluateJavaScript("scrollTo(0, 300)", contentWorld: .page)
+        tab.recallTop = 46
+        let green = [0, 255, 0]
+        // How far the document has gone up the screen, whether its scroll or the web view's own frame took it there.
+        func scrolled() -> CGFloat { view.scrollView.contentOffset.y - view.frame.minY }
+        func headerStarts(at top: CGFloat) async {
+            let found = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                MainActor.assumeIsolated {
+                    let points = [max(0, top - 2), top + 2, top + 42, top + 46].map { CGPoint(x: window.bounds.midX, y: $0) }
+                    let shown = try? self.shownColours(in: window, at: points)
+                    return shown?.map { self.matches($0, green) } == [top == 0, true, true, false]
+                        && abs(scrolled() - 300) <= 1
+                }
+            }, object: nil)
+            found.expectationDescription = "The header starts \(top)pt down the pane and the document stays where it was"
+            await fulfillment(of: [found], timeout: 15)
+        }
+        await headerStarts(at: 0)
+        tab.controls = hidden
+        await headerStarts(at: 46)
+        tab.controls = .shown
+        await headerStarts(at: 0)
+    }
+
+    func testAHostPillHoldsAFixedHeaderBelowItInALowerPaneAfterScrolling() async throws {
+        try await assertAHostPillHoldsAFixedHeaderBelowIt(.tucked)
+    }
+
+    func testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped() async throws {
+        try await assertAHostPillHoldsAFixedHeaderBelowIt(.away)
     }
 
     func testSlowPullReturnsThePinnedHeaderWithoutAFullBandJump() async throws {

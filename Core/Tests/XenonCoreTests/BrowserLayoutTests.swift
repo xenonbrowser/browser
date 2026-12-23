@@ -461,6 +461,8 @@ struct BrowserLayoutTests {
         #expect(top(offset: -20, keeps: false) == 20)
         #expect(top(offset: 400, keeps: false) == 0)
         #expect(top(offset: -90, keeps: false) == 59)
+        // A header held below the host pill rides back up under them with what is left of the pill's room.
+        #expect(top(band: 20, offset: 400, keeps: false) == 20)
         // Hidden controls take the band with them.
         #expect(top(offset: -59, shown: false, keeps: true) == 0)
         // A page held below the band by its own bar is told of the band as it slides back in with the controls.
@@ -617,5 +619,61 @@ struct BrowserLayoutTests {
             previousBand: 0, previousInset: 0, offset: 0, mounted: false
         )
         #expect(clearOff == BrowserLayout.PageTop(band: 0, inset: 82, shownTop: 82, clipsToBounds: false, offset: -82))
+    }
+
+    @Test func onlyAHostPillAtTheTopKeepsAPagesHeaderBelowIt() {
+        let pane = CGSize(width: 669, height: 420)
+        func recallTop(addressAtTop: Bool = true, lane: CGRect? = nil, aside: Bool = false,
+                       hidden: HiddenToolbars = .addressPill) -> CGFloat? {
+            let placement = BrowserLayout.controls(pane: pane, lane: lane, addressAtTop: addressAtTop, atBottom: false,
+                                                   beside: true, onRight: true, fraction: 1, handle: true,
+                                                   aside: aside) { room, _ in min(room, 4) }
+            return BrowserLayout.recallTop(placement: placement, hidden: hidden)
+        }
+        // The pill's 44pt target runs from 1 to 45pt down the pane.
+        #expect(recallTop() == 46)
+        // Move Aside takes the pill to the other end, and the room for it along.
+        #expect(recallTop(aside: true) == nil)
+        #expect(recallTop(addressAtTop: false) == nil)
+        #expect(recallTop(addressAtTop: false, aside: true) == 46)
+        #expect(recallTop(hidden: .edgeTab) == nil)
+        // A pill in the 82pt status band ends inside it, 19pt above the pane.
+        #expect(recallTop(lane: CGRect(x: 0, y: -68, width: 500, height: 68)) == -19)
+    }
+
+    @Test func hiddenControlsHoldAPinnedHeaderBelowTheirHostPill() {
+        func page(top: CGFloat = 0, atWindowTop: Bool = false, _ controls: ControlsVisibility, recallTop: CGFloat? = 46,
+                  keeps: Bool = true, from: (band: CGFloat, inset: CGFloat, offset: CGFloat),
+                  obscured: Bool) -> BrowserLayout.PageTop {
+            BrowserLayout.pageTop(top: top, atWindowTop: atWindowTop, previousShownTop: atWindowTop ? 24 : 0,
+                                  controls: controls, recallTop: recallTop, keepsBarsBelowTop: keeps, pinsItsTop: true,
+                                  previousBand: from.band, previousInset: from.inset, offset: from.offset, mounted: true,
+                                  usesObscuredInsets: obscured)
+        }
+        for hidden in [ControlsVisibility.tucked, .away] {
+            // WebKit is told of the pill, so a scrolled document stays put and one at its top starts below it.
+            #expect(page(hidden, from: (0, 0, 300), obscured: true)
+                    == BrowserLayout.PageTop(band: 46, inset: 46, shownTop: 0, clipsToBounds: true, offset: 300))
+            #expect(page(hidden, from: (0, 0, 0), obscured: true).offset == -46)
+            // Before iOS 26 the web view itself moves below the pill, and its scroll takes the move back.
+            #expect(page(hidden, from: (0, 0, 300), obscured: false)
+                    == BrowserLayout.PageTop(band: 46, inset: 0, shownTop: 0, clipsToBounds: true, offset: 346))
+            // At the window's top the pill stands below what is left of the safe area. Both are cleared once, also
+            // where the site may run its header up under the status icons.
+            for keeps in [true, false] {
+                #expect(page(top: 24, atWindowTop: true, hidden, keeps: keeps, from: (24, 24, 300), obscured: true)
+                        == BrowserLayout.PageTop(band: 70, inset: 70, shownTop: 24, clipsToBounds: true, offset: 300))
+            }
+            // An edge tab leaves the header the top edge.
+            #expect(page(hidden, recallTop: nil, from: (0, 0, 300), obscured: true).band == 0)
+        }
+        // The controls take the room back with the pill.
+        #expect(page(.shown, from: (46, 46, 300), obscured: true)
+                == BrowserLayout.PageTop(band: 0, inset: 0, shownTop: 0, clipsToBounds: true, offset: 300))
+        #expect(page(.shown, from: (46, 46, -46), obscured: true).offset == 0)
+        // Part way up its clearance the page meets the top edge again, without a gap.
+        #expect(page(.shown, from: (46, 46, -20), obscured: true).offset == 0)
+        #expect(page(.shown, from: (46, 0, 346), obscured: false)
+                == BrowserLayout.PageTop(band: 0, inset: 0, shownTop: 0, clipsToBounds: true, offset: 300))
     }
 }

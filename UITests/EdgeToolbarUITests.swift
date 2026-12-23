@@ -688,6 +688,19 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Tabs"].firstMatch.appears(), "A tap on the pill brings no toolbars back")
     }
 
+    func testHiddenToolbarsLeaveTheHostPillAboveASitesHeader() throws {
+        configure(["-xenon.address.open": "Top", "-xenon.address.folded": "Top",
+                   "-xenon.toolbars.hidden": "Address Pill"])
+        let page = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
+        let pill = try hideToolbarsWithTheHandle { $0.width > 62 && abs($0.height - 44) <= 1 }
+        let menu = page.buttons["Menu"]
+        menu.waitForFrame { $0.minY >= pill.frame.maxY }
+        menu.tap()
+        XCTAssertTrue(page.staticTexts["Chose Menu"].appears(), "The button in the site's header takes no tap")
+        pill.tap()
+        XCTAssertTrue(app.buttons["Tabs"].firstMatch.appears(), "A tap on the pill brings no toolbars back")
+    }
+
     func testHiddenToolbarsLeaveAnEdgeTabSizedInSettings() throws {
         // The page menu can clip its Settings row on a landscape phone.
         if UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .portrait }

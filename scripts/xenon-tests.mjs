@@ -153,7 +153,10 @@ const profileRouting = [websiteProfile, journey("Settings", "testOpeningAnAssign
   session + "/testFocusLeavesFormAndRedirectInOriginAndHandsOffOnlyTheNewAddress"];
 const profilePages = [session + "/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
   session + "/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"];
-const chrome = [...shared, ...quickProfiles, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom];
+// The page and the controls share the room a host pill at the top takes from a site's header.
+const hostPill = [journey("EdgeToolbar", "testHiddenToolbarsLeaveTheHostPillAboveASitesHeader"),
+  session + "/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"];
+const chrome = [...shared, ...quickProfiles, rail, viewport, ...hostPill, listen, overflow, contextual, readerToolbar, editingInReader, toolbarZoom];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
@@ -209,7 +212,7 @@ const owners = {
   "Browser/BrowserTab": [...shared, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt")],
-  "Browser/BrowserWebView": [...shared, viewport, returningProfile],
+  "Browser/BrowserWebView": [...shared, viewport, ...hostPill, returningProfile],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": [...chrome, typing, wrappedAddress],
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),

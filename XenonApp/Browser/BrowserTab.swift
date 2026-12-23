@@ -156,6 +156,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var pinsItsBottom = false
     /// What the pane's controls take of the page's bottom edge, which the page keeps its own bottom bars clear of.
     @Published var pageBottom = BrowserLayout.PageBottom.none
+    /// How far down the pane a host pill at its top keeps the page's own top bar while the controls are hidden.
+    @Published var recallTop: CGFloat?
     private var edgeColour: UIColor?
     /// The colour at the middle of the page's bottom edge, which goes on under the controls below it.
     @Published private(set) var floorColour: UIColor?

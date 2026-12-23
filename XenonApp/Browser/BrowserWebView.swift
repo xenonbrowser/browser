@@ -80,6 +80,7 @@ struct BrowserWebView: UIViewRepresentable {
             atWindowTop: atWindowTop,
             previousShownTop: context.coordinator.shownTop,
             controls: tab.controls,
+            recallTop: tab.pinsItsTop ? tab.recallTop : nil,
             dragging: scroll.isDragging,
             keepsBarsBelowTop: keepsBarsBelowTop || framed,
             pinsItsTop: tab.pinsItsTop || framed,
