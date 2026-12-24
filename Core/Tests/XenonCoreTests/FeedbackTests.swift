@@ -1063,12 +1063,17 @@ extension FeedbackTests {
             let report = try XCTUnwrap(store.reports?.items.first)
             let sent = transport.requests.count
 
+            store.edit { $0.usesAITriage = false }
             store.open(stillHappening: report)
+            XCTAssertFalse(store.draft.usesAITriage, "Keep a choice made before there was anything to send")
             XCTAssertEqual(store.draft.notes, "The menu is hidden.")
             XCTAssertEqual(store.draft.mode, .pageProblem)
             XCTAssertEqual(store.draft.pageContext?.sharedSiteValue(for: store.draft.siteSharing), "news.example.org")
             XCTAssertNotEqual(store.draft.requestId, original)
-            store.edit { $0.includeDiagnostics = false }
+            store.edit {
+                $0.includeDiagnostics = false
+                $0.usesAITriage = true
+            }
 
             store = await launch()
             XCTAssertEqual(transport.requests.count, sent, "Opening and closing the sheet sends nothing")

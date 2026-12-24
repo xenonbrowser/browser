@@ -1676,7 +1676,7 @@ final class SettingsUITests: BrowserUITests {
         done.tap()
         XCTAssertTrue(done.disappears())
         openSettings()
-        openSettingsPage("Feedback")
+        openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
         availableReportRow().tap()
         let again = app.buttons["Still Happening"].firstMatch
         XCTAssertTrue(again.appears())

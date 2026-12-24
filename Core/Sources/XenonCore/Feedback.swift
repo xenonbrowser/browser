@@ -216,12 +216,13 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
 
     /// A new report that a fix didn’t work, filled with what the followed one said. It shares no
     /// identifier, receipt or attachment with that one, and nothing in it says they are related.
-    init(stillHappening report: FollowedReport, includeDiagnostics: Bool) {
+    init(stillHappening report: FollowedReport, choicesFrom draft: XenonFeedbackDraft) {
         // Only the site's host was saved, so that is all this shares.
         let page = report.page
         self.init(mode: report.isAboutPage ? .pageProblem : .general, notes: report.message ?? "",
-                  includeDiagnostics: includeDiagnostics, pageContext: page,
+                  includeDiagnostics: draft.includeDiagnostics, pageContext: page,
                   siteSharing: page?.host == nil ? .omit : .domainOnly)
+        usesAITriage = draft.usesAITriage
         stillHappening = true
     }
 
@@ -876,7 +877,7 @@ public final class XenonFeedbackStore {
     /// as it is and is shown first.
     public func open(stillHappening report: FollowedReport) {
         guard beginEditing(), !draft.hasContent, draft.areas.isEmpty else { return }
-        edit { $0 = XenonFeedbackDraft(stillHappening: report, includeDiagnostics: $0.includeDiagnostics) }
+        edit { $0 = XenonFeedbackDraft(stillHappening: report, choicesFrom: $0) }
     }
 
     public func open(mode: XenonFeedbackMode, pageContext: XenonPageContext?) {

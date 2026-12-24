@@ -171,6 +171,10 @@ struct FeedbackComposerView: View {
     private var reviewedSnapshot: XenonDiagnosticsSnapshot? {
         review != nil && prepared?.review == review ? prepared?.snapshot : nil
     }
+    /// The version is the same either way, so its row holds still while the Diagnostics switch prepares a new snapshot.
+    private var version: String {
+        store.versionPreview(snapshot: prepared?.review.requestID == draft.requestId ? prepared?.snapshot : nil) ?? ""
+    }
     @State private var thumbnails: [UUID: UIImage] = [:]
     @State private var preview: PreparedFeedbackImage?
 
@@ -246,8 +250,7 @@ struct FeedbackComposerView: View {
         }
         .task(id: review) {
             guard !store.isLocked else { return }
-            prepared = nil
-            guard let review else { return }
+            guard let review else { return prepared = nil }
             await store.prepareDiagnostics()
             guard !Task.isCancelled, review == self.review else { return }
             prepared = (review, snapshotProvider())
@@ -633,7 +636,7 @@ struct FeedbackComposerView: View {
     private var diagnosticsSection: some View {
         Section {
             if draft.isStillHappening, draft.usesAITriage, store.isAvailable {
-                LabeledContent("Xenon Version", value: store.versionPreview(snapshot: reviewedSnapshot) ?? "")
+                LabeledContent("Xenon Version", value: version)
                     .accessibilityIdentifier("feedback.version")
             }
             Toggle("Include Browser Diagnostics", isOn: Binding(

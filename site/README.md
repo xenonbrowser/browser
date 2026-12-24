@@ -91,8 +91,9 @@ This read-only command checks the remote main SHA and prints one JSON snapshot f
 and GitHub releases. It needs no Apple credentials. Discard a failed read and refresh before publishing.
 
 - `main` identifies the snapshot. Each row in `changes` identifies one source fragment by its first-parent
-  `commit`, public `pr` and `anchors`. Only `state: "present"` supports a fix on main. Match the exact
-  associated PR and commit. A skip, edit without original provenance, removal or explicit Git revert
+  `commit`, `fragment` file name, public `pr` and `anchors`. `state: "present"` supports a fix on main, and so does
+  `"skipped"`: that change shipped without a note, so it has no anchors to link. Match the exact
+  associated PR and commit. An edit without original provenance, removal or explicit Git revert
   cannot confirm a fix. A later addition gets a new identity even if the prose is identical.
 - Each change's `builds` lists the exact `sha`, `version`, build `number`, `channel` and matching `anchors`.
   `publishedAt` preserves a past milestone. Only `available: true` confirms a fix people can install as of
