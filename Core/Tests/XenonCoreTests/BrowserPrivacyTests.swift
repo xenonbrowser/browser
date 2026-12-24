@@ -389,6 +389,24 @@ final class BrowserPrivacyTests: XCTestCase {
         }
     }
 
+    /// A server can refuse with nothing to read and no type, as httpbin.org does. That is its page, not a file to save.
+    func testCancelledServerSignInWithoutAPageIsNotADownload() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let server = try LocalPageFixture(credentials: "reader:synthetic", refusal: ("application/octet-stream", Data())) { _ in nil }
+        let page = try server.url("/settings")
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = browser.newTab(isPrivate: true, url: page)
+        let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
+        tab.downloads = downloads
+        let window = try showing(tab.displayWebView())
+        defer { window.isHidden = true }
+        await completedNavigation(of: tab, action: { tab.load(page) }, during: { await cancelServerSignIn(of: tab, in: window) })
+        XCTAssertEqual(downloads.transfers.map(\.name), [])
+        XCTAssertEqual(tab.loadedWebView?.url, page)
+    }
+
     /// UIKit lets go of a dismissed alert a moment after the call.
     private func promptLeaves(_ root: UIViewController) async {
         await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in

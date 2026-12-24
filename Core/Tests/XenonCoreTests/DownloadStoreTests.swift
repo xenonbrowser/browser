@@ -366,7 +366,9 @@ final class DownloadStoreTests: XCTestCase {
                 addresses.insert(try XCTUnwrap(address.url), at: 0)
             }
             for address in addresses {
-                await test.completedNavigation(of: tab) { [tab] in tab.load(address) }
+                await test.completedNavigation(of: tab, action: { [tab] in tab.load(address) }, during: {
+                    if !signingIn { await test.cancelServerSignIn(of: tab, in: window) }
+                })
             }
             XCTAssertEqual(local.signedInRequests("/files").last, signingIn)
         }

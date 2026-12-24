@@ -2495,7 +2495,8 @@ extension BrowserTab {
         }
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
             .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
-        if !navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment") {
+        // What a server sends while it still wants a sign-in is its page, even an empty or unlabeled one, never the file.
+        if httpStatus != 401, !navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment") {
             if navigationResponse.isForMainFrame { restoreDisplayedPage(in: webView) }
             return .download
         }

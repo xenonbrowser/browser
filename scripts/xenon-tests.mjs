@@ -113,7 +113,10 @@ const serverSignIn = [...["AsksAgainAfterAWrongPassword", "AppearsWhenABookmarkC
   .map(name => journey("Xenon", "testServerSignIn" + name)),
   journey("Xenon", "testPrivateServerSignInStaysInItsTab"), journey("Xenon", "testCancellingARefusedServerSignInShowsTheServersPage"),
   journey("PageTools", "testPromptShowsTheRequestingOriginAndReturnsTheEditedText"),
-  ...["AsksOnlyForTheVisiblePagesOwnServer", "LeavesWithItsPage"].map(name => privacy + "/testServerSignIn" + name)];
+  ...["ServerSignInAsksOnlyForTheVisiblePagesOwnServer", "ServerSignInLeavesWithItsPage",
+    "CancelledServerSignInWithoutAPageIsNotADownload"].map(name => privacy + "/test" + name),
+  // A download that needs a sign-in opens its page first, where the same question appears.
+  hosted + "/DownloadStoreTests/testRetryWithoutASignInReportsTheRefusalAndSavesNothing"];
 const siteZoom = journey("Viewport", "testSiteZoomFitsAtTheLargestTextSize");
 const toolbarZoom = journey("Viewport", "testToolbarZoomStaysOpenOverThePageAndSavesForTheSite");
 const connectionZoom = journey("Viewport", "testConnectionZoomReplacesTheTabsOwnZoom");

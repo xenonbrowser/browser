@@ -63,6 +63,7 @@ final class LocalPageFixture: @unchecked Sendable {
     private let truncateFirst: String?
     private let allowsCrossOrigin: Bool
     private let credentials: String?
+    private let refusal: Response
     private let forbids: String?
     private var signedIn: [String: [Bool]] = [:]
     private var cookies = Set<String>()
@@ -81,9 +82,9 @@ final class LocalPageFixture: @unchecked Sendable {
     private var events: [(at: TimeInterval, event: String)] = []
 
     /// `credentials` is a synthetic `name:password`. Every path then answers 401 to a request without it, as a site
-    /// behind HTTP Basic authentication does. `forbids` is a path that answers 403 even with them.
+    /// behind HTTP Basic authentication does, with `refusal` as the body. `forbids` is a path that answers 403 even with them.
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
-         credentials: String? = nil, forbids: String? = nil,
+         credentials: String? = nil, refusal: Response = ("text/html", Data("<p>Sign in</p>".utf8)), forbids: String? = nil,
          contentSecurityPolicies: [String: String] = [:],
          resumeHTML: (@Sendable () -> Void)? = nil,
          respond: @escaping @Sendable (String) -> Response?) throws {
@@ -91,6 +92,7 @@ final class LocalPageFixture: @unchecked Sendable {
         self.truncateFirst = truncateFirst
         self.allowsCrossOrigin = allowsCrossOrigin
         self.credentials = credentials
+        self.refusal = refusal
         self.forbids = forbids
         self.contentSecurityPolicies = contentSecurityPolicies
         let parameters = NWParameters.tcp
@@ -250,7 +252,7 @@ final class LocalPageFixture: @unchecked Sendable {
                 sent?.fulfill()
             }
             let refused = admitted == false
-            guard let reply = refused ? ("text/html", Data("<p>Sign in</p>".utf8)) : respond(path) else {
+            guard let reply = refused ? refusal : respond(path) else {
                 self.close(connection, id: id, "refused \(path)", releaseUnfinished: false)
                 return finish()
             }
