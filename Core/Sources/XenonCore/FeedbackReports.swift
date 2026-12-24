@@ -591,9 +591,11 @@ private actor ReportArchive {
         return try save(state)
     }
 
-    func markViewed(_ id: UUID) throws -> State {
+    /// An update saved after the one that was opened stays unread.
+    func markViewed(_ id: UUID, revision: UInt32) throws -> State {
         var state = try load()
-        guard let index = state.items.firstIndex(where: { $0.id == id }), state.items[index].hasUpdate else { return state }
+        guard let index = state.items.firstIndex(where: { $0.id == id && $0.revision == revision }),
+              state.items[index].hasUpdate else { return state }
         state.items[index].unviewed = nil
         return try save(state)
     }
@@ -1056,7 +1058,7 @@ public final class FeedbackReports {
     /// Opening a report's details clears its Updated mark.
     public func markViewed(_ item: FollowedReport) async {
         guard item.hasUpdate else { return }
-        do { apply(try await archive.markViewed(item.id)) } catch { archiveUnavailable = true }
+        do { apply(try await archive.markViewed(item.id, revision: item.revision)) } catch { archiveUnavailable = true }
     }
 
     public func forget(_ item: FollowedReport) async -> Bool {

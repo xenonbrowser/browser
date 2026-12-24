@@ -1251,7 +1251,7 @@ struct MyReportsView: View {
             if reportID != nil && id == nil { dismiss() }
         }
         .task { if reportID == nil, !showsArchive { await reports.refresh() } }
-        .task(id: current?.hasUpdate) { if let current { await reports.markViewed(current) } }
+        .task(id: current) { if let current { await reports.markViewed(current) } }
         .refreshable { await reports.refresh() }
         .toolbar {
             if let current {
