@@ -111,7 +111,7 @@ const siteLocation = [journey("Xenon", "testAllowedLocationHoldsAfterAReloadAndA
     .map(name => hosted + "/BrowserPrivacyTests/" + name)];
 const serverSignIn = [...["AsksAgainAfterAWrongPassword", "AppearsWhenABookmarkClosesTheLibrary"]
   .map(name => journey("Xenon", "testServerSignIn" + name)),
-  journey("Xenon", "testPrivateServerSignInStaysInItsTabAndCancelShowsTheServersPage"),
+  journey("Xenon", "testPrivateServerSignInStaysInItsTab"), journey("Xenon", "testCancellingARefusedServerSignInShowsTheServersPage"),
   journey("PageTools", "testPromptShowsTheRequestingOriginAndReturnsTheEditedText"),
   ...["AsksOnlyForTheVisiblePagesOwnServer", "LeavesWithItsPage"].map(name => privacy + "/testServerSignIn" + name)];
 const siteZoom = journey("Viewport", "testSiteZoomFitsAtTheLargestTextSize");

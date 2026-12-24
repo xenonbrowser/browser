@@ -201,7 +201,7 @@ final class XenonUITests: BrowserUITests {
         XCTAssertFalse(prompt.exists)
     }
 
-    func testPrivateServerSignInStaysInItsTabAndCancelShowsTheServersPage() throws {
+    func testPrivateServerSignInStaysInItsTab() throws {
         let page = try protectedPage()
         openPrivateTab()
         openAddress(page.absoluteString, asks: true)
@@ -215,14 +215,20 @@ final class XenonUITests: BrowserUITests {
 
         openTab(named: "New Tab")
         openAddress(page.absoluteString, asks: true)
-        let regular = try serverSignIn(for: page)
-        // Cancel must end the questions even once the server has refused an answer.
-        regular.textFields["User Name"].typeText("reader")
-        regular.buttons["Sign In"].tap()
-        XCTAssertTrue(refusal(in: regular).appears())
-        regular.buttons["Cancel"].tap()
+        _ = try serverSignIn(for: page)
+    }
+
+    /// Cancel must end the questions even once the server has refused an answer.
+    func testCancellingARefusedServerSignInShowsTheServersPage() throws {
+        let page = try protectedPage()
+        launchOntoRestoredPage(page, title: "Router", commits: false)
+        let prompt = try serverSignIn(for: page)
+        prompt.textFields["User Name"].typeText("reader")
+        prompt.buttons["Sign In"].tap()
+        XCTAssertTrue(refusal(in: prompt).appears())
+        prompt.buttons["Cancel"].tap()
         XCTAssertTrue(app.webViews.staticTexts["Sign in"].appears(), "Cancel leaves the server's own 401 page")
-        XCTAssertFalse(regular.exists)
+        XCTAssertFalse(prompt.exists)
     }
 
     /// A server on the same network answers before the Library sheet has finished closing.
