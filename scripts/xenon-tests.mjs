@@ -187,6 +187,8 @@ const filters = [privacy + "/testFreshInstallCompilesBundledFiltersOffline",
 const library = journey("Library", "testHistoryFromEmptyOverviewSettingsShowsTheChosenPage");
 const typing = journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix");
 const wrappedAddress = journey("Address", "testReturnOpensTheAddressEditedOnAWrappedLine");
+const addressNavigation = [journey("Address", "testPageRedirectPreservesTheAddressEditAndSelectedCompletion"),
+  journey("StartPage", "testOpeningAFavoriteEndsAddressEditing")];
 const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRequest";
 const incomingLink = hosted + "/LinkConsentTests/testALinkFromAnotherAppGoesToItsSitesApp";
 
@@ -226,14 +228,13 @@ const owners = {
     hosted + "/BrowserRetentionTests/testProfilesKeepSameOriginSignInsAndStorageAcrossReconnection"],
   "Browser/SystemLibrary": [session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity", ...systemCopies],
   // A History row with no tab open creates the web view, so WebKit launches its page process at the load.
-  "Browser/BrowserTab": [...shared, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
+  "Browser/BrowserTab": [...shared, ...addressNavigation, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt"),
     ...siteLocation],
   "Browser/BrowserWebView": [...shared, viewport, ...hostPill, returningProfile],
   "UI/BrowserRootView": chrome,
-  "UI/BrowserChrome": [...chrome, typing, wrappedAddress, journey("Address", "testPageRedirectPreservesTheAddressEditAndSelectedCompletion"),
-    journey("StartPage", "testOpeningAFavoriteEndsAddressEditing"), session + "/testTheRestingAddressStaysInSightInTheStatusBand"],
+  "UI/BrowserChrome": [...chrome, typing, wrappedAddress, ...addressNavigation, session + "/testTheRestingAddressStaysInSightInTheStatusBand"],
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail"),
     journey("TabOverview", "testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice")],

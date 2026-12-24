@@ -187,16 +187,21 @@ final class StartPageUITests: BrowserUITests {
 
     func testOpeningAFavoriteEndsAddressEditing() throws {
         let page = try readingFixture()
+        configure(["-xenon.address.startPage": "YES"])
         try openScrollableStartPage(favoriteCount: 1, firstURL: page)
         let address = app.textFields["Address"].firstMatch
-        address.tap()
-        waitForAddressKeyboard()
-        let favorite = app.buttons["Tile 1"].firstMatch
-        favorite.waitForRest()
-        awaitFixtureResponse(for: "/", createsPage: true) { favorite.tap() }
-        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
-        waitForKeyboardDismissal(resting: address)
-        waitForAddress(address, toEqual: "127.0.0.1")
+        // Open from the blank tab, then from the start page over the site, even at the same URL.
+        for createsPage in [true, false] {
+            address.waitForRest()
+            address.tap()
+            waitForAddressKeyboard()
+            let favorite = app.buttons["Tile 1"].firstMatch
+            favorite.waitForRest()
+            awaitFixtureResponse(for: "/", createsPage: createsPage) { favorite.tap() }
+            XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
+            waitForKeyboardDismissal(resting: address)
+            waitForAddress(address, toEqual: "127.0.0.1")
+        }
     }
 
     @MainActor func testSwitchingCollectionsEndsFavoriteReordering() throws {
