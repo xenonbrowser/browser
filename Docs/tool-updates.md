@@ -8,7 +8,7 @@ Use `pnpm tool-updates --verify` for the offline consistency and asset checks in
 An unavailable source does not hide other results. A dash means the source has no machine-selected candidate.
 
 **Check dependencies** (`.github/workflows/tool-updates.yml`) runs this check on manual dispatch on main.
-It writes a read-only job summary and fails on errors. The owner can register that dispatch in GitHub Scheduler.
+It writes a read-only job summary and fails on errors. The owner can register that dispatch in Pipeline.
 There is no repository cron, bot installation or write token.
 
 ## Propose one candidate

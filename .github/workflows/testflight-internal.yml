@@ -2,7 +2,7 @@ name: TestFlight Internal
 run-name: TestFlight Internal${{ inputs.sha && format(' ({0})', inputs.sha) || '' }}
 
 # Uploads an internal-only TestFlight build from main without running tests.
-# Designed for both manual dispatch and scheduled runs via MaudeCode/github-scheduler:
+# Designed for both manual dispatch and scheduled runs via MaudeCode/pipeline:
 # skips the macOS runner when no shipped app files changed since the latest release tag
 # or when the selected commit was already uploaded under the `internal` variant.
 on:

@@ -149,7 +149,7 @@ Every push to `main` runs full simulator regression on five GitHub-hosted Macs, 
 commits that might be selected for release. One push run tests at a time and always finishes. Pushes that arrive
 meanwhile wait, and only the newest of them runs next (XEN-503). The suite router
 compares against the last successful run so changes from skipped runs carry forward. Manual dispatches,
-including the daily full CI run through GitHub Scheduler, and manual reruns have independent concurrency groups.
+including the daily full CI run through Pipeline, and manual reruns have independent concurrency groups.
 When GitHub drops a shard without ever giving it a runner and nothing else failed, the CI runner retry
 workflow reruns only the missing shards on the same commit, up to six attempts in all, even if `main` has moved on
 (XEN-509). A job that ran and failed is never retried. The next push waits for the missing shards before it asks for
@@ -214,7 +214,7 @@ Settings app takes as long as Xenon's (XEN-337). A slow attempt records that tim
 summary shows it beside the duration. Each relaunch adds another launch, so restart only to prove a
 lifecycle transition.
 
-T3 Factory watches failed `ci.yml` runs on `main` and starts a repair session. A separate daily T3
+Forge watches failed `ci.yml` runs on `main` and starts a repair session. A separate daily T3
 review checks the compact artifacts from completed runs, including green runs. It searches Kanvil before
 filing a recovered failure or a repeatedly slow test, appends new evidence to existing coverage and skips
 cancelled runs. GitHub runners need no tracker credentials. See [Main CI repair](../AGENTS.md#main-ci-repair).

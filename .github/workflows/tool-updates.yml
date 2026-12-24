@@ -1,7 +1,7 @@
 name: Check dependencies
 on: workflow_dispatch
 
-# GitHub Scheduler dispatches this workflow on main. A maintainer selects one
+# Pipeline dispatches this workflow on main. A maintainer selects one
 # candidate from its report for pnpm tool-updates --pr in a clean checkout.
 permissions:
   contents: read

@@ -134,7 +134,7 @@ The web receiver has no Apple or release-writing credentials.
    for Xenon at `https://xenonbrowser.com/api/apple` for `BUILD_BETA_DETAIL_EXTERNAL_BUILD_STATE_UPDATED`
    and `APP_STORE_VERSION_APP_VERSION_STATE_UPDATED`. Verify a signed delivery triggers the workflow on main.
    Check invalid signatures and unrelated notifications trigger no run.
-4. In GitHub Scheduler schedule `distribution.yml` on main daily with `dry_run=false` and no backfill.
+4. In Pipeline schedule `distribution.yml` on main daily with `dry_run=false` and no backfill.
    Confirm a repeat run writes nothing and skips the hook. A stale served manifest retries deployment even
    when the GitHub update already succeeded. Verify the served JSON, the archive, individual pages and
    Latest against Apple. Check the Public link only appears for an available beta.
