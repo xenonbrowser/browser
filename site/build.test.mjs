@@ -224,6 +224,20 @@ test("the site and the app's offline changelog pass the shared design audit", ()
   }
 });
 
+// Mail apps drop the sender logo without a word when it leaves SVG Tiny PS, so a design update must not bring in
+// percentages, filters or other elements the profile refuses.
+test("the sender logo for mail apps stays within SVG Tiny PS", () => {
+  assert.ok(existsSync(join(output, "bimi.svg")), "The site serves /bimi.svg");
+  const logo = read("bimi.svg");
+  assert.match(logo, /^<svg xmlns="[^"]+" version="1\.2" baseProfile="tiny-ps" width="512" height="512" viewBox="0 0 800 800">\s*<title>Xenon Browser<\/title>\s*<rect width="800" height="800" fill="#[\da-f]{6}"\/>/u);
+  assert.doesNotMatch(logo, /%"|\s(?:filter|style|clip-path|mask|(?:xlink:)?href)=/u);
+  const tags = (pattern) => Array.from(logo.matchAll(pattern), ([, name]) => name);
+  const allowed = ["svg", "title", "rect", "defs", "linearGradient", "stop", "g", "path"];
+  assert.deepEqual(tags(/<(\w+)/gu).filter((name) => !allowed.includes(name)), []);
+  assert.deepEqual(tags(/<(\w+)\b[^>]*(?<!\/)>/gu).sort(), tags(/<\/(\w+)>/gu).sort(), "Every element is closed");
+  assert.ok(Buffer.byteLength(logo) <= 32 * 1024, "BIMI limits the logo to 32 KB");
+});
+
 // WCAG 1.4.4 / 1.4.10: every page reflows at 200% root font size across @xenonbrowser/design's VIEWPORT_MATRIX and
 // the iPhone Duo Safari 27.1 viewports without horizontal scrolling.
 const DUO_SAFARI_VIEWPORTS = [

@@ -34,6 +34,23 @@ function copyDesign(output) {
   }
 }
 
+/**
+ * The logo mail apps show beside messages from xenonbrowser.com, which the domain's `default._bimi` DNS record names:
+ * the package's X on an opaque square, as SVG Tiny PS. That profile takes a title and decimals, never percentages.
+ */
+function bimiLogo() {
+  const design = (file) => readFileSync(join(designRoot(), "src", file), "utf8");
+  const [, navy] = design("styles/tokens.css").match(/--xn-brand-indigo-900: (#[\da-f]{6});/u);
+  // The 1024-unit artwork is drawn on an 800-unit square, so the X fills more of a small avatar and clears a round crop.
+  return design("assets/symbol.svg")
+    .replace(/^<svg [^>]*>/u, `<svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" width="512" height="512" viewBox="0 0 800 800">
+  <title>Xenon Browser</title>
+  <rect width="800" height="800" fill="${navy}"/>`)
+    .replace("</defs>", '</defs>\n  <g transform="translate(-112 -112)">')
+    .replace("</svg>", "</g>\n</svg>\n")
+    .replace(/"(\d+)%"/gu, (_, percent) => `"${percent / 100}"`);
+}
+
 const template = (file) => readFileSync(source(file), "utf8").replaceAll("{{repository}}", REPO);
 
 const pages = {
@@ -763,6 +780,7 @@ export function build(output, options = {}) {
     filter: (path) => !path.endsWith(".html") && !/\/(?:releases|sync-clients)\.json$/u.test(path),
   });
   copyDesign(output);
+  writeFileSync(join(output, "bimi.svg"), bimiLogo());
 
   const env = options.env ?? process.env;
   const launched = syncLaunched(env);
