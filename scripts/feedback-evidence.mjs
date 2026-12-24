@@ -5,26 +5,20 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fixEvidence } from "./distribution.mjs";
-import { buildSources, sourceGit } from "./release-notes.mjs";
+import { sourceGit } from "./release-notes.mjs";
 import { fetchReleases } from "../site/build.mjs";
 import { REPO } from "../site/repository.mjs";
 
-const fragment = /^changelog\.d\/(XEN-[1-9]\d*)\.json$/u;
-
-// `changes` and `sources` come from the same main, index for index. `ids` maps
-// a ticket key to its Kanvil UUID. A key with more than one present fragment
-// is ambiguous and gets no link.
-export function evidenceLinks(changes, sources, ids) {
-  if (changes.length !== sources.length || changes.some((c, i) => c.commit !== sources[i].commit)) {
-    throw new Error("Release sources do not match the fix evidence");
-  }
+// `ids` maps a ticket key to its Kanvil UUID. A fragment that skipped its note
+// links without an anchor. A key with more than one live fragment is ambiguous
+// and gets no link.
+export function evidenceLinks(changes, ids) {
   const byKey = new Map();
-  changes.forEach((change, i) => {
-    const key = sources[i].path.match(fragment)?.[1];
-    const anchor = sources[i].entries[0]?.anchor;
-    if (!key || change.state !== "present" || !change.pr || !anchor || !change.anchors.includes(anchor)) return;
-    byKey.set(key, byKey.has(key) ? null : { pr: change.pr, commit: change.commit, anchor });
-  });
+  for (const { commit, pr, fragment, state, anchors } of changes) {
+    const key = fragment.match(/^(XEN-[1-9]\d*)\.json$/u)?.[1];
+    if (!key || !pr || !["present", "skipped"].includes(state)) continue;
+    byKey.set(key, byKey.has(key) ? null : { pr, commit, fragment, anchor: anchors[0] ?? null });
+  }
   return [...byKey].flatMap(([key, link]) => (link && ids.has(key) ? [{ targetId: ids.get(key), ...link }] : []));
 }
 
@@ -49,7 +43,7 @@ export async function snapshot({ KANVIL_URL, KANVIL_TOKEN, FEEDBACK_APP = "xenon
   const evidence = fixEvidence(await fetchReleases());
   const remote = sourceGit(["ls-remote", "https://github.com/" + REPO + ".git", "refs/heads/main"]);
   if (remote.split("\t")[0] !== evidence.main) throw new Error("origin/main moved while building evidence");
-  const links = evidenceLinks(evidence.changes, buildSources(evidence.main), await ticketIds(KANVIL_URL, KANVIL_TOKEN));
+  const links = evidenceLinks(evidence.changes, await ticketIds(KANVIL_URL, KANVIL_TOKEN));
   return { appSlug: FEEDBACK_APP, observedAt, ...evidence, links };
 }
 

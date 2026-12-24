@@ -32,8 +32,11 @@ public enum ReportNotice: String, CaseIterable, Sendable {
         defaults.object(forKey: key) as? Bool ?? defaultEnabled
     }
 
+    /// Asks about a fix the device already has. Its report's page has the answer, Still Happening.
+    public static let installedBody = "Your version of Xenon should already have the fix for an issue you reported. Still happening?"
+
     /// Only fixed milestone wording and a validated version can reach the Lock Screen.
-    public func body(for event: FeedbackMilestone, channel: FeedbackMilestone.Release.Channel) -> String {
+    public func body(for event: FeedbackMilestone, on running: ReleaseNotes.Build) -> String {
         switch self {
         case .issue: return "A new issue was created from your report."
         case .matched: return "Your report matches an existing issue."
@@ -45,8 +48,9 @@ public enum ReportNotice: String, CaseIterable, Sendable {
             case .noAction, nil: return "An issue you reported was closed without a change."
             }
         case .available:
-            let version = event.channels.first { $0.channel == channel }?.version ?? ""
-            return "A fix for an issue you reported is in Xenon \(version). Update to get it."
+            let release = event.channels.first { $0.channel == running.channel }
+            if let release, running.includes(release) { return Self.installedBody }
+            return "A fix for an issue you reported is in Xenon \(release?.version ?? ""). Update to get it."
         }
     }
 
@@ -63,7 +67,7 @@ private extension FeedbackMilestone {
         case .inProgress: .started
         case .closedWithoutFix: .closed
         case .available: .available
-        case .accepted, .fixReady: nil
+        case .accepted, .fixReady, .resolved: nil
         }
     }
 
@@ -74,45 +78,29 @@ private extension FeedbackMilestone {
 }
 
 extension ReleaseNotes {
-    /// Index the actual bundled page off the main actor. A missing channel,
-    /// mismatched build or duplicate anchor cannot identify a reported fix.
-    public struct Installed: Sendable {
+    /// The build this device runs. Known without the bundled notes, so a background refresh can use it.
+    public struct Build: Sendable {
         public let version: String
-        public let build: String
+        public let number: String
         public let channel: FeedbackMilestone.Release.Channel
-        /// In page order.
-        private let uniqueAnchors: [String]
 
-        public static func verified(_ data: Data, version: String, build: String,
-                                    channel: FeedbackMilestone.Release.Channel) -> Self? {
-            guard let html = String(data: data, encoding: .utf8),
-                  html.contains(#"<article class="wrap cl-single" data-installed="\#(channel.rawValue):\#(version):\#(build)">"#)
-            else { return nil }
-            let anchors = html.matches(of: /<li id="(note-[0-9a-f]{32})">/).map { String($0.1) }
-            let copies = Dictionary(grouping: anchors, by: { $0 }).mapValues(\.count)
-            return Self(version: version, build: build, channel: channel,
-                        uniqueAnchors: anchors.filter { copies[$0] == 1 })
+        public init(version: String, number: String, channel: FeedbackMilestone.Release.Channel) {
+            self.version = version
+            self.number = number
+            self.channel = channel
         }
 
-        public func fix(for item: FollowedReport) -> String? {
-            guard let release = item.available(on: channel),
-                  release.version == version, release.build == build,
-                  uniqueAnchors.contains(release.note) else { return nil }
-            return release.note
+        /// Whether this build already has the report's fix.
+        func hasFix(for item: FollowedReport) -> Bool {
+            item.available(on: channel).map(includes) == true
         }
 
-        /// The changes these reports asked for, in page order.
-        func fixes(for items: [FollowedReport]) -> [String] {
-            let reported = Set(items.compactMap { fix(for: $0) })
-            return uniqueAnchors.filter(reported.contains)
-        }
-
-        /// Whether this version already has the report's fix and the person has opened that update.
-        /// A fix on another channel or a version that can't be compared never counts.
-        func archives(_ item: FollowedReport) -> Bool {
-            guard !item.hasUpdate, let release = item.available(on: channel),
+        /// Whether this build is the release or a later one.
+        /// Another channel or a version that can't be compared never counts.
+        func includes(_ release: FeedbackMilestone.Release) -> Bool {
+            guard release.channel == channel,
                   let mine = Self.numbers(version), let fixed = Self.numbers(release.version),
-                  let myBuild = Self.numbers(build), let fixedBuild = Self.numbers(release.build) else { return false }
+                  let myBuild = Self.numbers(number), let fixedBuild = Self.numbers(release.build) else { return false }
             return mine == fixed ? !myBuild.lexicographicallyPrecedes(fixedBuild) : fixed.lexicographicallyPrecedes(mine)
         }
 
@@ -127,6 +115,37 @@ extension ReleaseNotes {
             return numbers
         }
     }
+
+    /// Index the actual bundled page off the main actor. A missing channel,
+    /// mismatched build or duplicate anchor cannot identify a reported fix.
+    public struct Installed: Sendable {
+        public let build: Build
+        /// In page order.
+        private let uniqueAnchors: [String]
+
+        public static func verified(_ data: Data, build: Build) -> Self? {
+            guard let html = String(data: data, encoding: .utf8),
+                  html.contains(#"<article class="wrap cl-single" data-installed="\#(build.channel.rawValue):\#(build.version):\#(build.number)">"#)
+            else { return nil }
+            let anchors = html.matches(of: /<li id="(note-[0-9a-f]{32})">/).map { String($0.1) }
+            let copies = Dictionary(grouping: anchors, by: { $0 }).mapValues(\.count)
+            return Self(build: build, uniqueAnchors: anchors.filter { copies[$0] == 1 })
+        }
+
+        /// The report's own entry on this page. A fix that shipped without a note has none.
+        public func fix(for item: FollowedReport) -> String? {
+            guard let release = item.available(on: build.channel),
+                  release.version == build.version, release.build == build.number,
+                  let note = release.note, uniqueAnchors.contains(note) else { return nil }
+            return note
+        }
+
+        /// The changes these reports asked for, in page order.
+        func fixes(for items: [FollowedReport]) -> [String] {
+            let reported = Set(items.compactMap { fix(for: $0) })
+            return uniqueAnchors.filter(reported.contains)
+        }
+    }
 }
 
 /// Protected local history, never the wire payload. Older rows have only a reference.
@@ -136,12 +155,14 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
     public let date: Date
     static let generalTitle = "General Report"
     static let siteTitle = "Site Report"
+    static let startPageTitle = "Start Page"
+    private static let unknownTitle = "Saved Report"
     public fileprivate(set) var title: String?
 
     /// Previous previews stored category labels without a site. Never infer
     /// a missing domain or a report type from the private description.
     public var displayTitle: String {
-        guard let title, !title.isEmpty else { return "Saved Report" }
+        guard let title, !title.isEmpty else { return Self.unknownTitle }
         if ["Bug Report", "Feature Request", "General Feedback"].contains(where: {
             title == $0 || title.hasSuffix(" · " + $0)
         }) { return Self.generalTitle }
@@ -150,6 +171,23 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         }
         return title
     }
+
+    /// The page this report named: a site's host, or nil in the context for the start page.
+    /// Nothing else about the page was saved.
+    var page: XenonPageContext? {
+        switch displayTitle {
+        case Self.generalTitle, Self.siteTitle, Self.unknownTitle: return nil
+        case Self.startPageTitle: return XenonPageContext(url: nil, isPrivate: false)
+        case let host:
+            var address = URLComponents()
+            address.scheme = "https"
+            address.host = host
+            return address.url.map { XenonPageContext(url: $0, isPrivate: false) }
+        }
+    }
+
+    /// Whether the report was about a page, even one it left unnamed.
+    var isAboutPage: Bool { page != nil || displayTitle == Self.siteTitle }
 
     public fileprivate(set) var message: String?
 
@@ -214,7 +252,8 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
 
     /// The alert the system may show now: its choice and fixed wording.
     public func alert(in defaults: UserDefaults,
-                      channel: FeedbackMilestone.Release.Channel) -> (notice: ReportNotice, body: String)? {
+                      on running: ReleaseNotes.Build) -> (notice: ReportNotice, body: String)? {
+        let channel = running.channel
         guard defaults.bool(forKey: NoticeKind.reportAlertsKey), !isMuted, let pendingNotices else { return nil }
         for event in history.reversed() {
             guard let notice = event.notice, notice.enabled(in: defaults) else { continue }
@@ -223,7 +262,7 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
             if notice == .closed, history.last?.stage != .closedWithoutFix { continue }
             let key = notice == .available ? notice.rawValue + "." + channel.rawValue : notice.choice.rawValue
             if pendingNotices.contains(key), event.noticeKeys.contains(key) {
-                return (notice, notice.body(for: event, channel: channel))
+                return (notice, notice.body(for: event, on: running))
             }
         }
         return nil
@@ -526,7 +565,7 @@ private actor ReportArchive {
         state.items.removeAll { $0.id == id }
         state.buckets?[id] = nil
         // Retain only decisions still supported by another local history.
-        state.shownFixes?.formIntersection(state.items.flatMap { $0.history.flatMap { $0.channels.map(\.note) } })
+        state.shownFixes?.formIntersection(state.items.flatMap { $0.history.flatMap { $0.channels.compactMap(\.note) } })
         state.revoking.insert(id)
         // Commit exclusion before any network operation. A crash here resumes cleanup.
         let saved = try save(state)
@@ -659,8 +698,13 @@ public protocol ReportAlertCenter {
 @MainActor @Observable
 public final class FeedbackReports {
     private let archive: ReportArchive
-    private let loadNotes: @Sendable () async -> ReleaseNotes.Installed?
+    private let loadBuild: @Sendable () async -> ReleaseNotes.Build?
+    private let loadNotes: @Sendable (ReleaseNotes.Build) async -> ReleaseNotes.Installed?
+    private var running: ReleaseNotes.Build?
     public private(set) var installed: ReleaseNotes.Installed?
+
+    /// Whether the fix is on this device already, with or without a note about it.
+    public func hasFix(for item: FollowedReport) -> Bool { running?.hasFix(for: item) == true }
 
     public func fix(for id: UUID) -> String? {
         guard canEnroll, !archiveUnavailable, let item = items.first(where: { $0.id == id }) else { return nil }
@@ -711,8 +755,9 @@ public final class FeedbackReports {
     private var state = ReportArchive.State()
     public var items: [FollowedReport] { state.items }
     /// Reports whose opened fix this installation already has. Derived, so a reopened report leaves by itself.
-    public var archived: [FollowedReport] { items.filter { installed?.archives($0) == true } }
-    public var active: [FollowedReport] { items.filter { installed?.archives($0) != true } }
+    public var archived: [FollowedReport] { items.filter(isArchived) }
+    public var active: [FollowedReport] { items.filter { !isArchived($0) } }
+    private func isArchived(_ item: FollowedReport) -> Bool { !item.hasUpdate && hasFix(for: item) }
     private let enrollmentEnabled: Bool
     public var canEnroll: Bool { enrollmentEnabled && (state.origin == nil || state.origin == archive.client.endpoint.origin) }
     public var visible: Bool { canEnroll || !items.isEmpty }
@@ -740,11 +785,13 @@ public final class FeedbackReports {
 
     public init(client: FeedbackClient, publishers: [String: Data], directory: URL,
                 enrollmentEnabled: Bool = true, receipts: (any FeedbackReceiptStore)? = nil,
-                loadNotes: @escaping @Sendable () async -> ReleaseNotes.Installed? = { nil },
+                loadBuild: @escaping @Sendable () async -> ReleaseNotes.Build? = { nil },
+                loadNotes: @escaping @Sendable (ReleaseNotes.Build) async -> ReleaseNotes.Installed? = { _ in nil },
                 presentable: @escaping Presentable = { _ in nil }, alerts: (any ReportAlertCenter)? = nil,
                 timeout: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(20)) }) {
         archive = ReportArchive(client: FeedbackClient(endpoint: client.endpoint, transport: FeedbackClient.anonymous(client.transport)),
                                 publishers: publishers, directory: directory, receipts: receipts ?? DeviceReceipts())
+        self.loadBuild = loadBuild
         self.loadNotes = loadNotes
         self.enrollmentEnabled = enrollmentEnabled
         self.presentable = presentable
@@ -770,7 +817,9 @@ public final class FeedbackReports {
     public func load() async {
         do {
             apply(try await archive.load())
-            if installed == nil, canEnroll, !items.isEmpty { installed = await loadNotes() }
+            guard canEnroll, !items.isEmpty else { return }
+            if running == nil { running = await loadBuild() }
+            if installed == nil, let running { installed = await loadNotes(running) }
         } catch { archiveUnavailable = true }
     }
 

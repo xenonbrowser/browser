@@ -1636,6 +1636,59 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(details.buttons["Forget Report"].exists, "An archived report can be forgotten")
     }
 
+    func testStillHappeningSendsANewReportAboutAFixWithoutANote() {
+        previewFeedback()
+        configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityM"])
+        let sample = "Sample fix without a note"
+        sendFollowedSample(sample)
+        availableReportRow().tap()
+        XCTAssertTrue(app.staticTexts["Your version of Xenon should already have this fix."].appears())
+        XCTAssertFalse(app.buttons["View fix"].exists, "A fix without a note has no entry to open")
+        captureHighlight("Report with a fix that has no note")
+        let again = app.buttons["Still Happening"].firstMatch
+        revealSettingsControl(again)
+        again.tap()
+
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        XCTAssertTrue(message.appears(), "Still Happening must open the feedback form")
+        XCTAssertEqual(message.value as? String, sample)
+        captureHighlight("Still Happening report")
+        let diagnostics = app.switches["Include Browser Diagnostics"].firstMatch
+        revealSettingsControl(diagnostics)
+        diagnostics.setSwitch(on: false)
+        let version = app.descendants(matching: .any).matching(identifier: "feedback.version").firstMatch
+        revealSettingsControl(version, reading: true)
+        let shown = version.label + (version.value as? String ?? "")
+        XCTAssertTrue(shown.contains(/Xenon Version.*\d+\.\d+.* \(\d+\)/), "Show the version that will be sent, not \(shown)")
+        captureHighlight("Still Happening version")
+        app.buttons["feedback.sendButton"].firstMatch.tap()
+        let send = app.buttons["Send Report"].firstMatch
+        XCTAssertTrue(send.appears())
+        send.tap()
+        XCTAssertTrue(app.staticTexts["Feedback Sent"].appears())
+    }
+
+    func testStillHappeningReplacesSettingsWithTheFilledReport() {
+        previewFeedback()
+        sendFollowedSample("Sample fix")
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.appears())
+        done.tap()
+        XCTAssertTrue(done.disappears())
+        openSettings()
+        openSettingsPage("Feedback")
+        availableReportRow().tap()
+        let again = app.buttons["Still Happening"].firstMatch
+        XCTAssertTrue(again.appears())
+        XCTAssertTrue(app.buttons["View fix"].firstMatch.exists)
+        captureHighlight("Report with an installed fix")
+        again.tap()
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        XCTAssertTrue(message.appears(), "The report must open once Settings has closed")
+        XCTAssertEqual(message.value as? String, "Sample fix")
+        XCTAssertFalse(app.navigationBars["Report Details"].exists)
+    }
+
     func testReportNotificationOpensDetailsFromMyReports() {
         previewFeedback()
         configure(["-xenon.feedback.notice.started": "NO"])

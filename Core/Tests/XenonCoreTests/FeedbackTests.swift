@@ -962,6 +962,7 @@ final class FeedbackTests: XCTestCase {
             XCTAssertNil(wire["installId"])
             if diagnostics {
                 XCTAssertEqual(report.client.deviceModel, snapshot.deviceModel)
+                XCTAssertEqual(report.client.appVersion, "1 (42)", "The build tells rebuilds of one version apart")
             } else {
                 XCTAssertEqual(wire["client"] as? [String: String], ["platform": "ios"])
             }
@@ -980,13 +981,20 @@ final class FeedbackTests: XCTestCase {
 
 /// The release a test's device has installed, read again by each launch.
 private final class TestInstall: @unchecked Sendable {
-    var release: ReleaseNotes.Installed?
+    var release: ReleaseNotes.Installed? { didSet { build = release?.build } }
+    /// Set alone for a build whose bundled notes can't be read.
+    var build: ReleaseNotes.Build?
+}
+
+/// A build from before every fix here.
+private func older(_ channel: FeedbackMilestone.Release.Channel) -> ReleaseNotes.Build {
+    ReleaseNotes.Build(version: "1.0", number: "1", channel: channel)
 }
 
 private func installedRelease(_ channel: FeedbackMilestone.Release.Channel, _ version: String, _ build: String,
                               notes: String = "") throws -> ReleaseNotes.Installed {
     let html = #"<article class="wrap cl-single" data-installed="\#(channel.rawValue):\#(version):\#(build)">\#(notes)</article>"#
-    return try XCTUnwrap(ReleaseNotes.Installed.verified(Data(html.utf8), version: version, build: build, channel: channel))
+    return try XCTUnwrap(ReleaseNotes.Installed.verified(Data(html.utf8), build: .init(version: version, number: build, channel: channel)))
 }
 
 private final class TestReceipts: FeedbackReceiptStore, @unchecked Sendable {
@@ -1025,12 +1033,89 @@ extension FeedbackTests {
         try await exercise(transport, receipts) {
             let reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport.send),
                                           publishers: publisher?.pins ?? [:], directory: directory, receipts: receipts,
-                                          loadNotes: { install?.release },
+                                          loadBuild: { install?.build }, loadNotes: { _ in install?.release },
                                           presentable: { alerts?.notice($0) }, alerts: alerts,
                                           timeout: { try await deadline.wait() })
             await reports.load()
             return XenonFeedbackStore(endpoint: endpoint, transport: transport.send, device: StubDeviceAttestation(),
                                       defaults: defaults, directory: directory, reports: reports)
+        }
+    }
+
+    @MainActor
+    func testStillHappeningSendsOnlyTheVersionItShowedAndNeverReplacesAReport() async throws {
+        let failure = (Data(), 500, [String: String]())
+        let snapshot = XenonDiagnosticsSnapshot(
+            appVersion: "1.8.0", buildNumber: "3", osVersion: "iOS", deviceModel: "Fixture",
+            viewportSummary: "wide", searchEngineName: "Kagi", privacy: PrivacySettings(), layoutSummary: "Top"
+        )
+        try await following([negotiate] + registration + [accepted, failure, failure]) { transport, _, launch in
+            var store = await launch()
+            store.open(mode: .pageProblem, pageContext: XenonPageContext(url: URL(string: "https://news.example.org/a?b=1"), isPrivate: false))
+            store.edit {
+                $0.notes = "The menu is hidden."
+                $0.siteSharing = .domainOnly
+                $0.includeDiagnostics = false
+            }
+            let original = store.draft.requestId
+            store.followChoice = .once
+            await store.send()
+            let report = try XCTUnwrap(store.reports?.items.first)
+            let sent = transport.requests.count
+
+            store.open(stillHappening: report)
+            XCTAssertEqual(store.draft.notes, "The menu is hidden.")
+            XCTAssertEqual(store.draft.mode, .pageProblem)
+            XCTAssertEqual(store.draft.pageContext?.sharedSiteValue(for: store.draft.siteSharing), "news.example.org")
+            XCTAssertNotEqual(store.draft.requestId, original)
+            store.edit { $0.includeDiagnostics = false }
+
+            store = await launch()
+            XCTAssertEqual(transport.requests.count, sent, "Opening and closing the sheet sends nothing")
+            XCTAssertEqual(store.versionPreview(snapshot: snapshot), "1.8.0 (3)")
+            let payload = store.buildPayload(snapshot: snapshot)
+            XCTAssertEqual(payload.client, FeedbackClientMetadata(platform: "ios", appVersion: "1.8.0 (3)"))
+            XCTAssertNil(payload.diagnostics)
+
+            store.edit { $0.notes = "The menu is still hidden." }
+            let unfinished = store.draft
+            store.open(stillHappening: report)
+            XCTAssertEqual(store.draft, unfinished, "An unfinished report comes first")
+
+            await store.send(snapshot: snapshot)
+            let unconfirmed = try XCTUnwrap(store.pendingBody)
+            XCTAssertFalse(String(decoding: unconfirmed, as: UTF8.self).contains(original.uuidString.lowercased()))
+            store.open(stillHappening: report)
+            XCTAssertEqual(store.pendingBody, unconfirmed, "An unconfirmed report comes first")
+            XCTAssertEqual(store.versionPreview(snapshot: nil), "1.8.0 (3)")
+        }
+    }
+
+    @MainActor
+    func testStillHappeningNamesOnlyWhatTheReportSaved() async throws {
+        let name = UUID().uuidString
+        let titles: [(title: String?, mode: XenonFeedbackMode, page: XenonPageContext?)] = [
+            ("General Report", .general, nil), (nil, .general, nil), ("Site Report", .pageProblem, nil),
+            ("Start Page", .pageProblem, XenonPageContext(url: nil, isPrivate: false)),
+            ("news.example.org", .pageProblem, XenonPageContext(url: URL(string: "https://news.example.org"), isPrivate: false))
+        ]
+        try await following([], name: name) { _, _, launch in
+            _ = try ReportFiles(name).writeEarlier(titles.enumerated().map { index, row in
+                """
+                {"id": "00000000-0000-0000-0000-00000000000\(index)", "reference": "report\(index)", "date": \(800000000 - index),
+                 \(row.title.map { #""title": "\#($0)", "# } ?? "") "history": [], "revision": 0}
+                """
+            }.joined(separator: ","))
+            let store = await launch()
+            for (index, row) in titles.enumerated() {
+                let report = try XCTUnwrap(store.reports?.items.first { $0.reference == "report\(index)" })
+                store.open(stillHappening: report)
+                XCTAssertEqual(store.draft.mode, row.mode, row.title ?? "Untitled")
+                XCTAssertEqual(store.draft.pageContext, row.page, row.title ?? "Untitled")
+                XCTAssertEqual(store.draft.notes, "", "A report saved without its message opens empty")
+            }
+            store.open(mode: .pageProblem, pageContext: store.draft.pageContext)
+            XCTAssertFalse(store.draft.isStillHappening, "An emptied report is an ordinary one")
         }
     }
 
@@ -1521,34 +1606,65 @@ extension FeedbackTests {
             let name = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
             defer { defaults.removePersistentDomain(forName: name) }
-            XCTAssertNil(item.alert(in: defaults, channel: .store))
+            XCTAssertNil(item.alert(in: defaults, on: older(.store)))
             defaults.set(true, forKey: NoticeKind.reportAlertsKey)
-            XCTAssertEqual(item.alert(in: defaults, channel: .store)?.notice.key, ReportNotice.issue.key)
-            XCTAssertEqual(item.alert(in: defaults, channel: .store)?.body, "Your report matches an existing issue.")
-            XCTAssertEqual(item.alert(in: defaults, channel: .testflight)?.body,
+            XCTAssertEqual(item.alert(in: defaults, on: older(.store))?.notice.key, ReportNotice.issue.key)
+            XCTAssertEqual(item.alert(in: defaults, on: older(.store))?.body, "Your report matches an existing issue.")
+            XCTAssertEqual(item.alert(in: defaults, on: older(.testflight))?.body,
                            "A fix for an issue you reported is in Xenon 2.0. Update to get it.")
             defaults.set(true, forKey: ReportNotice.started.key)
-            XCTAssertEqual(item.alert(in: defaults, channel: .store)?.notice, .started)
+            XCTAssertEqual(item.alert(in: defaults, on: older(.store))?.notice, .started)
             // A saved choice for the retired Fix Ready alert never revives it.
             defaults.set(true, forKey: "xenon.feedback.notice.ready")
-            XCTAssertEqual(item.alert(in: defaults, channel: .store)?.notice, .started)
+            XCTAssertEqual(item.alert(in: defaults, on: older(.store))?.notice, .started)
             var storeOnly = item
             storeOnly.observe([try JSONDecoder().decode(FeedbackMilestone.self, from: Data("""
                 {"stage":"available","channels":[
                   {"channel":"store","version":"1.9.0","build":"7","note":"note-0123456789abcdef0123456789abcdef"}]}
                 """.utf8))], at: .now)
-            XCTAssertNil(storeOnly.alert(in: defaults, channel: .testflight), "TestFlight never alerts for an App Store build")
-            XCTAssertEqual(storeOnly.alert(in: defaults, channel: .store)?.body,
+            XCTAssertNil(storeOnly.alert(in: defaults, on: older(.testflight)), "TestFlight never alerts for an App Store build")
+            XCTAssertEqual(storeOnly.alert(in: defaults, on: older(.store))?.body,
                            "A fix for an issue you reported is in Xenon 1.9.0. Update to get it.")
             var corrected = item
             corrected.observe([events[3], try JSONDecoder().decode(FeedbackMilestone.self, from: Data(
                 #"{"stage":"accepted","channels":[]}"#.utf8))], at: .now)
-            XCTAssertNil(corrected.alert(in: defaults, channel: .testflight),
+            XCTAssertNil(corrected.alert(in: defaults, on: older(.testflight)),
                            "A withdrawn build must not generate an available alert")
             var restored = try JSONDecoder().decode(FollowedReport.self, from: JSONEncoder().encode(item))
             restored.observe([], at: .now)
             restored.observe(events, at: .now)
-            XCTAssertNil(restored.alert(in: defaults, channel: .testflight), "A correction cannot re-alert across launches")
+            XCTAssertNil(restored.alert(in: defaults, on: older(.testflight)), "A correction cannot re-alert across launches")
+        }
+    }
+
+    /// The notes never take part, so a background refresh words the alert before they load.
+    @MainActor
+    func testFixAlertAsksWhetherItStillHappensOnceTheDeviceHasTheFix() async throws {
+        try await following([negotiate] + registration + [accepted]) { _, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Private details" }
+            store.followChoice = .once
+            await store.send()
+            let name = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            defaults.set(true, forKey: NoticeKind.reportAlertsKey)
+            let update = "A fix for an issue you reported is in Xenon 2.0. Update to get it."
+            let question = "Your version of Xenon should already have the fix for an issue you reported. Still happening?"
+            for note in [#", "note": "note-0123456789abcdef0123456789abcdef""#, ""] {
+                var item = try XCTUnwrap(store.reports?.items.first)
+                item.observe([try JSONDecoder().decode(FeedbackMilestone.self, from: Data("""
+                    {"stage": "available", "channels": [{"channel": "testflight", "version": "2.0", "build": "3"\(note)}]}
+                    """.utf8))], at: .now)
+                for (version, number, body) in [("1.9", "9", update), ("2.0", "2", update), ("2.0", "3", question), ("2.1", "1", question)] {
+                    let running = ReleaseNotes.Build(version: version, number: number, channel: .testflight)
+                    XCTAssertEqual(item.alert(in: defaults, on: running)?.body, body, "\(version) (\(number))\(note)")
+                }
+            }
+            var resolved = try XCTUnwrap(store.reports?.items.first)
+            resolved.observe([try JSONDecoder().decode(FeedbackMilestone.self, from: Data(
+                #"{"stage": "resolved", "channels": []}"#.utf8))], at: .now)
+            XCTAssertNil(resolved.alert(in: defaults, on: older(.testflight)), "Nothing changed in the app")
         }
     }
 
@@ -1575,24 +1691,24 @@ extension FeedbackTests {
                                    ("no_action", "An issue you reported was closed without a change.")] {
                 var report = item
                 report.observe([try closed(reason)], at: .now)
-                XCTAssertEqual(report.alert(in: defaults, channel: .store)?.notice, .closed)
-                XCTAssertEqual(report.alert(in: defaults, channel: .store)?.body, body)
+                XCTAssertEqual(report.alert(in: defaults, on: older(.store))?.notice, .closed)
+                XCTAssertEqual(report.alert(in: defaults, on: older(.store))?.body, body)
             }
             var superseded = item
             superseded.observe([try closed("no_action"), try stage(#"{"stage":"inProgress","channels":[]}"#)], at: .now)
-            XCTAssertNil(superseded.alert(in: defaults, channel: .store), "A reopened report never alerts as closed")
+            XCTAssertNil(superseded.alert(in: defaults, on: older(.store)), "A reopened report never alerts as closed")
             defaults.set(true, forKey: ReportNotice.started.key)
             var report = item
             report.observe([try stage(#"{"stage":"fixReady","channels":[]}"#)], at: .now)
-            XCTAssertNil(report.alert(in: defaults, channel: .store), "A merged fix is a status, not an alert")
+            XCTAssertNil(report.alert(in: defaults, on: older(.store)), "A merged fix is a status, not an alert")
             report.observe([try closed("no_action")], at: .now)
-            XCTAssertEqual(report.alert(in: defaults, channel: .store)?.notice, .closed)
+            XCTAssertEqual(report.alert(in: defaults, on: older(.store))?.notice, .closed)
             report.observe([try stage(#"{"stage":"inProgress","channels":[]}"#)], at: .now)
-            XCTAssertEqual(report.alert(in: defaults, channel: .store)?.notice, .started)
+            XCTAssertEqual(report.alert(in: defaults, on: older(.store))?.notice, .started)
             report.observe([try closed("out_of_scope")], at: .now)
-            XCTAssertNil(report.alert(in: defaults, channel: .store), "A reclosed report never alerts again")
+            XCTAssertNil(report.alert(in: defaults, on: older(.store)), "A reclosed report never alerts again")
             report.observe([try stage(#"{"stage":"inProgress","channels":[]}"#)], at: .now)
-            XCTAssertNil(report.alert(in: defaults, channel: .store), "A reopened report never alerts again")
+            XCTAssertNil(report.alert(in: defaults, on: older(.store)), "A reopened report never alerts again")
         }
     }
 
@@ -2165,6 +2281,9 @@ extension FeedbackTests {
             transport.append([try publisher.page(1, ["inProgress", "available"], for: follows(transport))])
             await reports.refresh()
             XCTAssertEqual(reports.active.count, 1, "An unopened update stays in the main list")
+            install.build = older(.testflight)
+            let beforeUpdating = await launch()
+            XCTAssertEqual(beforeUpdating.reports?.hasFix(for: reports.items[0]), false, "Ask only once the update is installed")
             await reports.markViewed(reports.items[0])
 
             let installs: [(channel: FeedbackMilestone.Release.Channel, version: String, build: String, archived: Bool)] = [
@@ -2178,6 +2297,7 @@ extension FeedbackTests {
                 reports = try XCTUnwrap(launched.reports)
                 XCTAssertEqual(reports.archived.count, archived ? 1 : 0, "\(channel) \(version) (\(build))")
                 XCTAssertEqual(reports.active.count, archived ? 0 : 1, "\(channel) \(version) (\(build))")
+                XCTAssertEqual(reports.hasFix(for: reports.items[0]), archived, "\(channel) \(version) (\(build))")
             }
             install.release = nil
             let unknown = await launch()
@@ -2191,6 +2311,7 @@ extension FeedbackTests {
             await reports.refresh()
             await reports.markViewed(reports.items[0])
             XCTAssertEqual(reports.active.count, 1, "A later milestone reopens the report")
+            XCTAssertFalse(reports.hasFix(for: reports.items[0]), "A reopened report has no fix to ask about")
             XCTAssertTrue(reports.archived.isEmpty)
         }
     }
@@ -2667,10 +2788,11 @@ extension FeedbackTests {
         let version = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         let build = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
         let bundle = try XCTUnwrap(FeedbackConfiguration.changelog(preview: true))
-        let page = try XCTUnwrap(ReleaseNotes.Installed.read(in: bundle, version: version, build: build, channel: .testflight))
+        let page = try XCTUnwrap(ReleaseNotes.Installed.read(in: bundle, build: .init(version: version, number: build, channel: .testflight)))
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        for messages in [["Sample fix", "Sample fix again"], ["Sample fix too"], ["Different report"], ["Sample fix 2", "Sample fix"]] {
+        for messages in [["Sample fix", "Sample fix again"], ["Sample fix too"], ["Different report"], ["Sample fix 2", "Sample fix"],
+                         ["Sample fix without a note"]] {
             let name = UUID().uuidString
             let folder = root.appending(path: name)
             let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -2679,7 +2801,7 @@ extension FeedbackTests {
             func archive() -> FeedbackReports {
                 FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
                                 publishers: ["preview": publisher.pin], directory: folder.appending(path: "Reports"),
-                                receipts: receipts, loadNotes: { page })
+                                receipts: receipts, loadBuild: { page.build }, loadNotes: { _ in page })
             }
             let reports = archive()
             await reports.load()
@@ -2699,6 +2821,16 @@ extension FeedbackTests {
             if messages == ["Different report"] {
                 XCTAssertEqual(offline.items.first?.history.last?.stage, .inProgress)
                 XCTAssertNil(offline.nextFix)
+                continue
+            }
+            if messages == ["Sample fix without a note"] {
+                let item = try XCTUnwrap(offline.items.first)
+                XCTAssertEqual(item.history.last?.stage, .available)
+                XCTAssertNil(offline.fix(for: item.id), "There is no entry to open")
+                XCTAssertNil(offline.nextFix)
+                XCTAssertTrue(offline.reportedNotes.isEmpty)
+                await offline.markViewed(item)
+                XCTAssertEqual(offline.archived.count, 1, "The installed version has the fix all the same")
                 continue
             }
             if messages.contains("Sample fix 2") {

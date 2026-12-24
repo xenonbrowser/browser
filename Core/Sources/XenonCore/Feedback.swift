@@ -172,6 +172,12 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     fileprivate mutating func noteVisibleArea(in image: PreparedFeedbackImage) {
         visibleAreaImages = (visibleAreaImages ?? []).union([image.id])
     }
+    // A fix this device already has didn’t work. Older drafts have no marker.
+    private var stillHappening: Bool?
+    /// Set for a report opened with Still Happening, whose version tells a returned issue from an old build.
+    public var isStillHappening: Bool { stillHappening == true }
+    /// Every other report names its version only with diagnostics.
+    public var sendsVersion: Bool { includeDiagnostics || isStillHappening }
     public var usesAITriage: Bool {
         get { optedOutOfTriage != true }
         set { optedOutOfTriage = newValue ? nil : true }
@@ -207,6 +213,20 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         self.areas = areas
         self.images = images
     }
+
+    /// A new report that a fix didn’t work, filled with what the followed one said. It shares no
+    /// identifier, receipt or attachment with that one, and nothing in it says they are related.
+    init(stillHappening report: FollowedReport, includeDiagnostics: Bool) {
+        // Only the site's host was saved, so that is all this shares.
+        let page = report.page
+        self.init(mode: report.isAboutPage ? .pageProblem : .general, notes: report.message ?? "",
+                  includeDiagnostics: includeDiagnostics, pageContext: page,
+                  siteSharing: page?.host == nil ? .omit : .domainOnly)
+        stillHappening = true
+    }
+
+    /// Whether the person has written, attached or chosen something here.
+    var hasContent: Bool { !notes.isEmpty || !images.isEmpty || !problems.isEmpty }
 
     private var trimmedNotes: String {
         notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -265,8 +285,10 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
 
     public mutating func open(mode: XenonFeedbackMode, pageContext: XenonPageContext?) {
         let normalizedContext = mode == .pageProblem ? pageContext : nil
-        if self.mode != mode || self.pageContext != normalizedContext {
+        // An emptied Still Happening report is an ordinary one from here on.
+        if self.mode != mode || self.pageContext != normalizedContext || (isStillHappening && !hasContent) {
             requestId = UUID()
+            stillHappening = nil
             usesAITriage = true
             self.mode = mode
             self.pageContext = normalizedContext
@@ -339,7 +361,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     /// The intake title and message never supply a list label.
     fileprivate var followedTitle: String {
         guard mode == .pageProblem else { return FollowedReport.generalTitle }
-        if pageContext?.isStartPage == true { return "Start Page" }
+        if pageContext?.isStartPage == true { return FollowedReport.startPageTitle }
         return sharedDomain?.lowercased() ?? FollowedReport.siteTitle
     }
 
@@ -421,6 +443,9 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
         self.devDiagnosticLogTail = devDiagnosticLogTail
     }
 
+    /// The version with its build, which tells rebuilds of one version apart.
+    public var versionText: String { "\(appVersion) (\(buildNumber))" }
+
     public var formattedText: String {
         var shieldFlags: [String] = []
         if privacy.blockAds { shieldFlags.append("ads") }
@@ -434,7 +459,7 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
         let shieldDetail = shieldFlags.isEmpty ? "none" : shieldFlags.joined(separator: ", ")
 
         var lines = [
-            "\(appName) \(appVersion) (\(buildNumber))",
+            "\(appName) \(versionText)",
             "System: \(osVersion)",
             "Device: \(deviceModel)",
             "Viewport: \(viewportSummary)",
@@ -656,8 +681,7 @@ public final class XenonFeedbackStore {
         // Older versions saved a redacted private draft in the ordinary slot. Preserve it
         // before opening another topic can replace it. Locked requests keep their exact retry path.
         if let old = stored, old.pendingBody == nil, old.draft.pageContext?.isPrivate == true {
-            if !old.draft.notes.isEmpty || !old.draft.images.isEmpty || !old.draft.problems.isEmpty,
-               let recovered = try? JSONEncoder().encode(old) {
+            if old.draft.hasContent, let recovered = try? JSONEncoder().encode(old) {
                 var copies = Self.recoveries(in: defaults)
                 if !copies.contains(where: { StoredState.restore($0)?.draft.requestId == old.draft.requestId }) {
                     copies.append(recovered)
@@ -728,8 +752,7 @@ public final class XenonFeedbackStore {
     }
 
     public var canResumePrivateReport: Bool {
-        savedPrivateReport != nil && !resumed && isEditable && draft.notes.isEmpty
-            && draft.images.isEmpty && draft.problems.isEmpty
+        savedPrivateReport != nil && !resumed && isEditable && !draft.hasContent
     }
 
     public func resumePrivateReport() {
@@ -820,7 +843,8 @@ public final class XenonFeedbackStore {
         return false
     }
 
-    public func open(mode: XenonFeedbackMode, pageContext: XenonPageContext?) {
+    /// Starts a presentation on the latest saved draft. False when a report that may have arrived must be shown first.
+    private func beginEditing() -> Bool {
         confirmation = nil
         selection = nil
         requestedFollow = false
@@ -843,9 +867,20 @@ public final class XenonFeedbackStore {
             // topic as on a fresh open, with locked and legacy copies still protected.
         }
         imageError = nil
-        guard isEditable else { return }
+        guard isEditable else { return false }
         diagnosticReports = []
-        guard !reviewingLegacyReport else { return }
+        return !reviewingLegacyReport
+    }
+
+    /// Fills a new report from one whose fix didn’t work. An unfinished or unconfirmed report stays
+    /// as it is and is shown first.
+    public func open(stillHappening report: FollowedReport) {
+        guard beginEditing(), !draft.hasContent, draft.areas.isEmpty else { return }
+        edit { $0 = XenonFeedbackDraft(stillHappening: report, includeDiagnostics: $0.includeDiagnostics) }
+    }
+
+    public func open(mode: XenonFeedbackMode, pageContext: XenonPageContext?) {
+        guard beginEditing() else { return }
         let normalizedContext = mode == .pageProblem ? pageContext : nil
         let contextChanged = draft.mode != mode || draft.pageContext != normalizedContext
         let previousImages = draft.images
@@ -1014,15 +1049,23 @@ public final class XenonFeedbackStore {
         if temporary { privateImages?[id] = nil } else { removed.discard(from: directory) }
     }
 
+    private var pendingPayload: FeedbackSubmissionPayload? {
+        pendingBody.flatMap { try? JSONDecoder().decode(FeedbackSubmissionPayload.self, from: $0) }
+    }
+
+    /// The version text the report will send, or nil when it sends none.
+    public func versionPreview(snapshot: XenonDiagnosticsSnapshot?) -> String? {
+        if isLocked { return pendingPayload?.client.appVersion }
+        return draft.sendsVersion ? snapshot?.versionText : nil
+    }
+
     public func diagnosticsPreview(snapshot: XenonDiagnosticsSnapshot?) -> String? {
-        if let bytes = pendingBody {
-            return (try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["diagnostics"] as? String
-        }
+        if isLocked { return pendingPayload?.diagnostics }
         guard draft.includeDiagnostics else { return nil }
         if isCrashReport, let snapshot {
             // Never include navigation traces or free-form errors, even in a Dev build.
             return """
-            Xenon Browser \(snapshot.appVersion) (\(snapshot.buildNumber))
+            Xenon Browser \(snapshot.versionText)
             System: \(snapshot.osVersion)
             Device: \(snapshot.deviceModel)
             Unexpected close while active
@@ -1045,7 +1088,7 @@ public final class XenonFeedbackStore {
             body: submissionBody,
             client: FeedbackClientMetadata(
                 platform: "ios",
-                appVersion: effectiveSnapshot?.appVersion,
+                appVersion: versionPreview(snapshot: snapshot),
                 osVersion: effectiveSnapshot?.osVersion,
                 deviceModel: effectiveSnapshot?.deviceModel,
                 diagnosticReports: diagReports.isEmpty ? nil : diagReports

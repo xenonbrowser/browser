@@ -87,6 +87,7 @@ const systemCopies = ["testLockRetriesEachFailedWithdrawalOnActivationAndExports
   "testALatePublishCannotRestoreWithdrawnCopies"].map(method => session + "/" + method);
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
 const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledFixMovesItsOpenedReportToArchived", "testInstalledFixNoticeOpensTheChangeWithoutAlerts",
+  "testStillHappeningSendsANewReportAboutAFixWithoutANote", "testStillHappeningReplacesSettingsWithTheFilledReport",
   "testReportNotificationChoicesStayIndependent", "testReportNotificationOpensDetailsFromMyReports",
   "testReportNotificationOpensDetailsOverSettings",
   "testAlwaysFollowHelpFitsBesideOtherInfoButtons", "testReportHighlightReplaysWhenFollowingIsAvailable", "testFeedbackFollowChoiceIsVoluntary", "testFollowedFeedbackOpensVerifiedHistory",

@@ -100,8 +100,8 @@ function uploadFixture(t) {
   const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
   git("init", "-q");
   mkdirSync("changelog.d");
-  function commit(id, summary) {
-    writeFileSync("changelog.d/XEN-" + id + ".json", JSON.stringify({ entries: [{ category: "Added", summary }] }));
+  function commit(id, summary, note = { entries: [{ category: "Added", summary }] }) {
+    writeFileSync("changelog.d/XEN-" + id + ".json", JSON.stringify(note));
     git("add", ".");
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false",
       "commit", "-qm", summary + " (#" + id + ")");
@@ -382,6 +382,7 @@ async function observe(builds, state) {
 
 test("a fix stays available as its first public build until the live build lacks it", async t => {
   const { commit, base, sha: fix, git } = uploadFixture(t);
+  const quiet = commit(6, "Refresh caches.", { skip: "Nobody can see it." });
   const pins = commit(3, "Pin tabs.");
   const mutes = commit(4, "Mute tabs.");
   const groups = commit(5, "Group tabs.");
@@ -396,27 +397,39 @@ test("a fix stays available as its first public build until the live build lacks
     releases.unshift({ id: releases.length + 1, tag_name: tag, ...publication(records) });
     await observeAll(releases, { beta: "IN_BETA_TESTING", betaNumber: records.at(-1).number }, date);
   };
-  const available = commit => fixEvidence(releases).changes.find(c => c.commit === commit).builds
-    .filter(b => b.available).map(b => [b.channel, b.version, b.number, b.publishedAt, b.anchors.length, b.hostedAnchors.length]);
+  const change = commit => fixEvidence(releases).changes.find(c => c.commit === commit);
+  const available = commit => change(commit).builds.filter(b => b.available)
+    .map(b => [b.channel, b.version, b.number, b.publishedAt, b.anchors.length, b.hostedAnchors.length]);
 
   // This version predates note anchors, so its text does not match a marked range.
   await ship("1.5.0", "2026-01-01T00:00:00Z", [["1", base, "Save your tabs."]]);
+  assert.deepEqual(available(quiet), [], "no public build has the change yet");
   // One reviewed import can date several versions alike. The older one still shipped first.
   await ship("1.6.0", "2026-01-01T00:00:00Z", [["2", fix, "Restore windows."],
     ["3", pins, "Restore windows.", "Pin tabs."], ["4", mutes, "Restore windows.", "Pin tabs.", "Mute tabs."]]);
   const legacy = [["testflight", "1.5.0", "1", "2026-01-01T00:00:00Z", 0, 0]];
   const shipped = [["testflight", "1.6.0", "4", "2026-01-01T00:00:00Z", 1, 1]];
+  const unnoted = [["testflight", "1.6.0", "4", "2026-01-01T00:00:00Z", 0, 0]];
   assert.deepEqual(available(fix), shipped);
+  assert.deepEqual(available(quiet), unnoted, "a change that skipped its note ships like any other");
+  assert.deepEqual([change(fix), change(quiet)].map(c => [c.fragment, c.state]),
+    [["XEN-2.json", "present"], ["XEN-6.json", "skipped"]]);
   assert.deepEqual(available(groups), []);
 
   await ship("1.7.0", "2026-01-03T00:00:00Z", [["5", groups, "Group tabs."]]);
   assert.deepEqual(available(fix), shipped, "a newer version keeps the build that first shipped the fix");
+  assert.deepEqual(available(quiet), unnoted);
   assert.deepEqual(available(groups), [["testflight", "1.7.0", "5", "2026-01-03T00:00:00Z", 1, 1]]);
   assert.deepEqual(available(base), legacy);
 
   await ship("1.8.0", "2026-01-04T00:00:00Z", [["6", base, "Save your tabs."]]);
   assert.deepEqual(available(fix), [], "the live build was rolled back past the fix");
+  assert.deepEqual(available(quiet), []);
   assert.deepEqual(available(base), legacy);
+
+  git("rm", "-q", "changelog.d/XEN-6.json");
+  git("update-ref", "refs/remotes/origin/main", commit(7, "Hide tabs."));
+  assert.equal(change(quiet).state, "removed", "a withdrawn change proves nothing, noted or not");
 });
 
 test("a rebuilt archive binds the same fix to each verified channel and withdraws reverted evidence", async t => {

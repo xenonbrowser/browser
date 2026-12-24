@@ -290,10 +290,10 @@ export function fixEvidence(releases) {
       if (!reverted.has(match[1])) reverted.set(match[1], i);
     }
   }
-  const changes = sources.map(({ commit, pr, entries, edited, invalid, until }) => {
+  const changes = sources.map(({ commit, path, pr, entries, edited, invalid, until }) => {
     const end = Math.min(commits.get(until) ?? Infinity, reverted.get(commit) ?? Infinity);
-    const state = edited || invalid ? "ambiguous" : !entries.length ? "skipped" : end < Infinity ? "removed" : !pr ? "ambiguous" : "present";
-    return { commit, pr, state, anchors: entries.map(e => e.anchor), builds: [], at: commits.get(commit), end };
+    const state = edited || invalid ? "ambiguous" : end < Infinity ? "removed" : !entries.length ? "skipped" : !pr ? "ambiguous" : "present";
+    return { commit, pr, fragment: path.slice("changelog.d/".length), state, anchors: entries.map(e => e.anchor), builds: [], at: commits.get(commit), end };
   });
   const records = releases.filter(r => !r.draft && git.parseVersion(r.tag_name))
     .map(release => ({ release, builds: history(release) }));
@@ -321,7 +321,7 @@ export function fixEvidence(releases) {
   }
   for (const change of changes) {
     for (const builds of Object.values(channels)) {
-      const first = change.state === "present" && firstAvailable(builds, change);
+      const first = ["present", "skipped"].includes(change.state) && firstAvailable(builds, change);
       for (const build of builds) {
         const anchors = contains(build, change) ? change.anchors.filter(anchor => build.notes.has(anchor)) : [];
         if (!anchors.length && build !== first) continue;

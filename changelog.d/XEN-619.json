@@ -1,0 +1,5 @@
+{"entries": [
+  {"category": "Fixed", "summary": "A report you follow now shows Fix available when its fix shipped without a release note."},
+  {"category": "Fixed", "summary": "If your version of Xenon should already have a fix you were waiting for, the alert asks whether the issue still happens instead of telling you to update."},
+  {"category": "Added", "summary": "My Reports has a Still Happening button for a fix that didn’t work. It fills in a new report with your original message."}
+]}

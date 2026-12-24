@@ -1745,6 +1745,8 @@ final class BrowserStore: ObservableObject {
 
     @Published var handoffTab: UUID?
     @Published var requestedReportFix: UUID?
+    /// A followed report whose fix didn’t work, waiting for the window to open a new one like it.
+    @Published var stillHappeningReport: FollowedReport?
     /// An address waiting for the window to open it.
     struct Entry: Equatable {
         let url: URL
