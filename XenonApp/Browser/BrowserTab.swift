@@ -102,6 +102,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Set while the address field is focused for this tab.
     @Published var editingAddress = false
     @Published var wantsAddressFocus = false
+    /// An explicit request to open a destination, before any wait for WebKit or blocking rules.
+    let willOpenPage = PassthroughSubject<Void, Never>()
     @Published private(set) var isReader = false {
         didSet {
             guard oldValue != isReader else { return }
@@ -929,6 +931,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil, searchQuery: String? = nil,
               routed: Bool = false) {
         if !routed, requestProfile?(url, false) == true { return }
+        willOpenPage.send()
         attemptedProcessRecovery = false
         attemptedBackgroundRecovery = false
         clearBackgroundSuspension()

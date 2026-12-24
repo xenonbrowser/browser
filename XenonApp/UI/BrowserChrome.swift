@@ -731,8 +731,9 @@ struct BrowserChrome: View {
         .animation(motion, value: tab.controlsAside)
         // Moved aside for a page, the controls return to their places with the next one.
         .onChange(of: tab.url) { tab.controlsAside = false; finishCustomizing() }
-        // A page opened from the start page under the keyboard ends the typing.
-        .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false; finishCustomizing() } }
+        // Choosing a link on either start page ends typing. A reload or redirect behind it leaves the edit alone.
+        .onReceive(tab.willOpenPage) { isEditing = false }
+        .onChange(of: tab.isLoading) { _, loading in if loading { finishCustomizing() } }
         .statusBarHidden(tucked || ownsTopRow)
         // The page keeps its own bars clear of what these controls take of its edges. A tab that
         // takes this pane's place is told too, whatever the tab before it was told.

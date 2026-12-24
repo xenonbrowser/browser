@@ -5,11 +5,12 @@ final class StartPageUITests: BrowserUITests {
     /// what the scroll needs: at most 8 tiles share a row of the 700-point column, rows stand 94.5 points apart from
     /// 228 points down, and 15 rows run about 250 points past the bottom of a 13-inch iPad in portrait, the tallest
     /// window, leaving two full drags. 180 favorites cost every query about 0.4 s on a hosted iPad (XEN-334).
-    @MainActor private func openScrollableStartPage(favoriteCount: Int = 120, secondTitle: String = "Tile 2") throws {
+    @MainActor private func openScrollableStartPage(favoriteCount: Int = 120, secondTitle: String = "Tile 2",
+                                                   firstURL: URL? = nil) throws {
         XCUIDevice.shared.orientation = .portrait
         let favorites = (1...favoriteCount).map { index in
             ["id": UUID().uuidString, "title": index == 2 ? secondTitle : "Tile \(index)",
-             "address": "https://example.test/\(index)",
+             "address": (index == 1 ? firstURL?.absoluteString : nil) ?? "https://example.test/\(index)",
              "icon": ["mark": ["_0": "X", "colour": 0]]] as [String: Any]
         }
         let data = try JSONSerialization.data(withJSONObject: favorites)
@@ -182,6 +183,25 @@ final class StartPageUITests: BrowserUITests {
         openPrivateTab()
         app.buttons["Add favorite"].firstMatch.tap()
         XCTAssertTrue(app.textFields["URL"].appears())
+    }
+
+    func testOpeningAFavoriteEndsAddressEditing() throws {
+        let page = try readingFixture()
+        configure(["-xenon.address.startPage": "YES"])
+        try openScrollableStartPage(favoriteCount: 1, firstURL: page)
+        let address = app.textFields["Address"].firstMatch
+        // Open from the blank tab, then from the start page over the site, even at the same URL.
+        for createsPage in [true, false] {
+            address.waitForRest()
+            address.tap()
+            waitForAddressKeyboard()
+            let favorite = app.buttons["Tile 1"].firstMatch
+            favorite.waitForRest()
+            awaitFixtureResponse(for: "/", createsPage: createsPage) { favorite.tap() }
+            XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
+            waitForKeyboardDismissal(resting: address)
+            waitForAddress(address, toEqual: "127.0.0.1")
+        }
     }
 
     @MainActor func testSwitchingCollectionsEndsFavoriteReordering() throws {
