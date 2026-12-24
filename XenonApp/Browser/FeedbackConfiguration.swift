@@ -6,12 +6,11 @@ import UserNotifications
 import XenonCore
 
 extension ReleaseNotes.Installed {
-    nonisolated static func read(in folder: URL, version: String, build: String,
-                                 channel: FeedbackMilestone.Release.Channel) -> Self? {
-        guard let url = ReleaseNotes.bundledURL(for: ReleaseNotes.page(version), in: folder),
-              let resource = ReleaseNotes.bundledResource(for: url, in: folder, isTestFlight: channel == .testflight)
+    nonisolated static func read(in folder: URL, build: ReleaseNotes.Build) -> Self? {
+        guard let url = ReleaseNotes.bundledURL(for: ReleaseNotes.page(build.version), in: folder),
+              let resource = ReleaseNotes.bundledResource(for: url, in: folder, isTestFlight: build.channel == .testflight)
         else { return nil }
-        return verified(resource.data, version: version, build: build, channel: channel)
+        return verified(resource.data, build: build)
     }
 }
 
@@ -84,7 +83,8 @@ struct FeedbackConfiguration {
             reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
                                       publishers: pins, directory: directory.appending(path: "Reports"),
                                       enrollmentEnabled: enabled && !pins.isEmpty, receipts: receipts,
-                                      loadNotes: { [preview] in await Self.installedNotes(preview: preview) },
+                                      loadBuild: { await Self.runningBuild() },
+                                      loadNotes: { [preview] in await Self.installedNotes(preview: preview, build: $0) },
                                       presentable: Self.presentable, alerts: SystemReportAlerts())
         } else {
             reports = nil
@@ -101,14 +101,17 @@ struct FeedbackConfiguration {
         return root
     }
 
-    private nonisolated static func installedNotes(preview: Bool) async -> ReleaseNotes.Installed? {
-        guard let channel = await BrowserApplication.releaseChannel() else { return nil }
-        return await Task.detached { () -> ReleaseNotes.Installed? in
-            let bundle = Bundle.main
-            guard let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                  let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
-                  let folder = changelog(preview: preview) else { return nil }
-            return ReleaseNotes.Installed.read(in: folder, version: version, build: build, channel: channel)
+    private nonisolated static func runningBuild() async -> ReleaseNotes.Build? {
+        let bundle = Bundle.main
+        guard let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              let number = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              let channel = await BrowserApplication.releaseChannel() else { return nil }
+        return ReleaseNotes.Build(version: version, number: number, channel: channel)
+    }
+
+    private nonisolated static func installedNotes(preview: Bool, build: ReleaseNotes.Build) async -> ReleaseNotes.Installed? {
+        await Task.detached {
+            changelog(preview: preview).flatMap { ReleaseNotes.Installed.read(in: $0, build: build) }
         }.value
     }
 
@@ -187,8 +190,8 @@ struct FeedbackConfiguration {
 
     private static func presentable(_ item: FollowedReport) async -> String? {
         guard UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey), await permission(),
-              let channel = await BrowserApplication.releaseChannel() else { return nil }
-        return item.alert(in: .standard, channel: channel)?.body
+              let running = await runningBuild() else { return nil }
+        return item.alert(in: .standard, on: running)?.body
     }
 
     func composer() -> XenonFeedbackStore {
@@ -288,12 +291,14 @@ actor FeedbackPreview: DeviceAttestation {
         if message.contains("Sample closed") {
             events.append(["stage": "closedWithoutFix", "reason": "cannot_reproduce", "channels": []])
         }
+        if message.contains("Sample resolved") { events.append(["stage": "resolved", "channels": []]) }
         if message.contains("Sample fix"), let folder = FeedbackConfiguration.changelog(preview: true),
            let sample = try? String(contentsOf: folder.appending(path: "sample.txt"), encoding: .utf8),
            let note = sample.split(separator: "\n").dropFirst(message.contains("Sample fix 2") ? 1 : 0).first {
-            let release = ["channel": "testflight", "note": String(note),
+            var release = ["channel": "testflight", "note": String(note),
                            "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                            "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""]
+            if message.contains("without a note") { release["note"] = nil }
             events.append(["stage": "available", "channels": [release]])
         }
         let snapshot = try JSONSerialization.data(withJSONObject: [

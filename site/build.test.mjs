@@ -114,7 +114,7 @@ test("before the Xenon Sync launch the site keeps its shipping disclosures and l
     assert.doesNotMatch(read(page), /href="\/sync|account\.xenonbrowser\.com|status\.xenonbrowser\.com|github\.com\/xenonbrowser\/sync/u, page);
   }
   const privacy = read("privacy.html");
-  assert.match(privacy, /<time datetime="2026-12-22">Updated 22 December 2026<\/time>/u);
+  assert.match(privacy, /<time datetime="2026-12-24">Updated 24 December 2026<\/time>/u);
   assert.match(privacy, /Xenon Browser has no account/u);
   assert.doesNotMatch(privacy, /id="sync"/u);
 });
@@ -135,7 +135,7 @@ test("the Xenon Sync launch adds /sync to the navigation and explains accounts, 
   // Both variants include the latest feedback disclosures.
   const inventory = /A Xenon Account syncs ([^.]+)\./u;
   assert.equal(main(sync).match(inventory)?.[1], main(privacy).match(inventory)?.[1]);
-  assert.match(privacy, /<time datetime="2026-12-22">Updated 22 December 2026<\/time>/u);
+  assert.match(privacy, /<time datetime="2026-12-24">Updated 24 December 2026<\/time>/u);
   assert.doesNotMatch(privacy, /Xenon Browser has no account|Nothing leaves your device/u);
   for (const disclosure of [/keyed fingerprint/u, /passkey/u, /Encryption hides content, not activity/u, /Convex/u,
     /Resend/u, /PostHog, rounded down to tens/u, /expire after 7 days/u, /random IDs for 35 days/u, /delivery logs in the US for 30 days/u, /US for 12 months/u, /Feedback reports, optional diagnostics, App Store purchases and website tips are separate/u,

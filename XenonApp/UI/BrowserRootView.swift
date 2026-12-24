@@ -21,7 +21,7 @@ struct BrowserRootView: View {
     @State private var hasOpened = false
     @State private var sheet: BrowserSheet.Presentation?
     /// A report alert's tap: one report's details, or My Reports for a bundled alert.
-    private enum ReportRequest: Equatable { case list, item(UUID) }
+    private enum ReportRequest: Equatable { case list, item(UUID), details(UUID) }
     @State private var pendingReport: ReportRequest?
     @State private var openedDownload: URL?
     @Environment(\.browserTheme) private var regularTheme
@@ -34,6 +34,12 @@ struct BrowserRootView: View {
     private var showsSettings: Bool { settings.isPresented }
     @State private var opensFeedbackAfterShields = false
     @State private var feedbackPresentation: XenonFeedbackMode?
+    private struct StillHappening: Identifiable {
+        let id = UUID()
+        let report: FollowedReport
+    }
+    /// The followed report that the general feedback sheet starts from.
+    @State private var stillHappening: StillHappening?
     @State private var pageFeedbackTab: BrowserTab?
     @State private var feedbackStore = FeedbackConfiguration.shared.composer()
     @State private var viewportSize = CGSize.zero
@@ -104,7 +110,8 @@ struct BrowserRootView: View {
             let url = entry.url
             browser.pendingEntry = nil
             if url.host == "report", url.scheme == BrowserEntry.scheme {
-                pendingReport = UUID(uuidString: url.lastPathComponent).map(ReportRequest.item) ?? .list
+                let request = url.pathComponents.contains("details") ? ReportRequest.details : ReportRequest.item
+                pendingReport = UUID(uuidString: url.lastPathComponent).map(request) ?? .list
             } else {
                 pendingReport = nil
                 open(entry)
@@ -144,15 +151,18 @@ struct BrowserRootView: View {
             guard !Task.isCancelled, pendingReport == request, refreshReports else { return }
             pendingReport = nil
             guard let tab = browser.selectedTab, !browser.isLocked(tab) else { return }
-            guard case .item(let id) = request else {
+            let id: UUID
+            switch request {
+            case .list:
                 if !reports.items.isEmpty {
                     revealPage()
                     sheet = .init(destination: .report, tab: tab)
                 }
                 return
+            case .item(let report), .details(let report): id = report
             }
             guard reports.items.contains(where: { $0.id == id && !$0.isMuted }) else { return }
-            if reports.fix(for: id) != nil {
+            if case .item = request, reports.fix(for: id) != nil {
                 browser.requestedReportFix = id
             } else {
                 revealPage()
@@ -167,6 +177,16 @@ struct BrowserRootView: View {
             feedbackPresentation = nil
             revealPage()
             browser.showReleaseNotes(focusing: note)
+        }
+        .onChange(of: browser.stillHappeningReport) { _, report in
+            guard let report else { return }
+            browser.stillHappeningReport = nil
+            guard refreshReports else { return }
+            // Settings is also reachable from an empty tab overview, which stays.
+            settings.isPresented = false
+            sheet = nil
+            stillHappening = StillHappening(report: report)
+            feedbackPresentation = .general
         }
         .onChange(of: refreshReports ? feedbackStore.reports?.reportedNotes : nil) { _, _ in
             for tab in browser.tabs where tab.url == ReleaseNotes.page(BrowserStore.version) {
@@ -445,11 +465,14 @@ struct BrowserRootView: View {
                 set: { if !$0 { feedbackPresentation = nil } }
             ), onDismiss: {
                 pageFeedbackTab = nil
+                stillHappening = nil
             }) {
                 let mode = feedbackPresentation ?? .general
                 let tab = mode == .pageProblem ? pageFeedbackTab : nil
-                feedbackSheet(for: tab, mode: mode)
-                    .browserPalette((tab?.isPrivate ?? settings.fromPrivate) ? privateTheme : regularTheme)
+                feedbackSheet(for: tab, mode: mode, stillHappening: stillHappening?.report)
+                    // My Reports can also open from this sheet’s confirmation. Start over with the new report.
+                    .id(stillHappening?.id)
+                    .browserPalette((tab?.isPrivate ?? (stillHappening == nil && settings.fromPrivate)) ? privateTheme : regularTheme)
             }
             .environment(\.showSheet) { destination, tab in
                 sheet = .init(destination: destination, tab: tab)
@@ -582,9 +605,11 @@ struct BrowserRootView: View {
         )
     }
 
-    private func feedbackSheet(for tab: BrowserTab?, mode: XenonFeedbackMode? = nil, crashReport: Bool = false) -> some View {
+    private func feedbackSheet(for tab: BrowserTab?, mode: XenonFeedbackMode? = nil, crashReport: Bool = false,
+                               stillHappening: FollowedReport? = nil) -> some View {
         FeedbackModalView(store: feedbackStore, tab: tab, initialMode: crashReport ? .general : mode,
-                          crashReport: crashReport, fromPrivate: tab?.isPrivate ?? settings.fromPrivate, snapshotProvider: diagnosticsSnapshot)
+                          crashReport: crashReport, fromPrivate: tab?.isPrivate ?? settings.fromPrivate,
+                          stillHappening: stillHappening, snapshotProvider: diagnosticsSnapshot)
     }
 
     private func presentPageFeedback(for tab: BrowserTab) {

@@ -2122,7 +2122,7 @@
 			repositoryURL = "https://github.com/MaudeCode/feedback-intake.git";
 			requirement = {
 				kind = revision;
-				revision = ce87c2fef8bad214bc9f68e528f6983329af74f1;
+				revision = c6663ab87fec911d77d0e75885fff6dfcbc7286c;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

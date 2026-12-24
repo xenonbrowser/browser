@@ -21,6 +21,7 @@ struct FeedbackModalView: View {
     let initialMode: XenonFeedbackMode?
     var crashReport = false
     var fromPrivate = false
+    var stillHappening: FollowedReport?
     let snapshotProvider: (BrowserTab?) -> XenonDiagnosticsSnapshot
     @State private var mode: XenonFeedbackMode?
     @State private var expanding = false
@@ -103,6 +104,12 @@ struct FeedbackModalView: View {
     }
 
     private func open(_ choice: XenonFeedbackMode) {
+        if let stillHappening {
+            store.open(stillHappening: stillHappening)
+            // An earlier report may have to be finished first.
+            mode = store.draft.mode
+            return
+        }
         let page = choice == .pageProblem ? tab : nil
         if let page, browser.isLocked(page) || !browser.tabs.contains(where: { $0 === page }) {
             dismiss()
@@ -154,9 +161,19 @@ struct FeedbackComposerView: View {
     @State private var confirmDiscard = false
     @State private var askingToFollow = false
     @State private var proposal = FeedbackFollowChoice.once
-    @State private var prepared: (requestID: UUID, snapshot: XenonDiagnosticsSnapshot)?
+    private struct Review: Equatable { let requestID: UUID, diagnostics: Bool }
+    @State private var prepared: (review: Review, snapshot: XenonDiagnosticsSnapshot)?
+    /// What this device adds to the report. Sending waits until it can be shown.
+    private var review: Review? {
+        guard !store.isLocked, draft.sendsVersion else { return nil }
+        return Review(requestID: draft.requestId, diagnostics: draft.includeDiagnostics)
+    }
     private var reviewedSnapshot: XenonDiagnosticsSnapshot? {
-        prepared?.requestID == draft.requestId ? prepared?.snapshot : nil
+        review != nil && prepared?.review == review ? prepared?.snapshot : nil
+    }
+    /// The version is the same either way, so its row holds still while the Diagnostics switch prepares a new snapshot.
+    private var version: String {
+        store.versionPreview(snapshot: prepared?.review.requestID == draft.requestId ? prepared?.snapshot : nil) ?? ""
     }
     @State private var thumbnails: [UUID: UIImage] = [:]
     @State private var preview: PreparedFeedbackImage?
@@ -204,7 +221,7 @@ struct FeedbackComposerView: View {
                             send()
                         }
                     }
-                    .disabled(transfer != nil || !store.canSend || (!store.isLocked && draft.includeDiagnostics && reviewedSnapshot == nil))
+                    .disabled(transfer != nil || !store.canSend || (review != nil && reviewedSnapshot == nil))
                     .accessibilityIdentifier("feedback.sendButton")
                 }
                 .sheetRail()
@@ -231,14 +248,12 @@ struct FeedbackComposerView: View {
                 { try await item.loadTransferable(type: Data.self) }
             })
         }
-        .task(id: draft.includeDiagnostics && !store.isLocked ? draft.requestId : nil) {
+        .task(id: review) {
             guard !store.isLocked else { return }
-            prepared = nil
-            guard draft.includeDiagnostics else { return }
-            let requestID = draft.requestId
+            guard let review else { return prepared = nil }
             await store.prepareDiagnostics()
-            guard !Task.isCancelled, requestID == draft.requestId else { return }
-            prepared = (requestID, snapshotProvider())
+            guard !Task.isCancelled, review == self.review else { return }
+            prepared = (review, snapshotProvider())
         }
         .task(id: store.offersFollow) {
             if store.offersFollow, store.reports?.loaded == false { await store.reports?.load() }
@@ -620,6 +635,10 @@ struct FeedbackComposerView: View {
 
     private var diagnosticsSection: some View {
         Section {
+            if draft.isStillHappening, draft.usesAITriage, store.isAvailable {
+                LabeledContent("Xenon Version", value: version)
+                    .accessibilityIdentifier("feedback.version")
+            }
             Toggle("Include Browser Diagnostics", isOn: Binding(
                 get: { draft.includeDiagnostics },
                 set: { on in store.edit { $0.includeDiagnostics = on } }
@@ -1373,6 +1392,7 @@ struct MyReportsView: View {
     private func badge(_ item: FollowedReport) -> some View {
         let status = item.history.last
         let short: String? = switch status?.stage {
+        case .resolved: "Resolved"
         case .closedWithoutFix: "Closed"
         case .fixReady: "Fixed"
         default: status?.descriptionForReport
@@ -1392,12 +1412,21 @@ struct MyReportsView: View {
                 Text("Reference \(item.reference)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
+            if reports.hasFix(for: item) { Text("Your version of Xenon should already have this fix.") }
             if reports.fix(for: item.id) != nil {
                 Button {
                     browser.requestedReportFix = item.id
                     browser.haptics.play(.tap)
                 } label: {
                     ReportStatusPanel.viewFix
+                }
+            }
+            if reports.hasFix(for: item) {
+                Button {
+                    browser.stillHappeningReport = item
+                    browser.haptics.play(.tap)
+                } label: {
+                    Label("Still Happening", systemImage: "arrow.counterclockwise")
                 }
             }
             settingToggle("Mute Notifications", isOn: Binding(
@@ -1519,7 +1548,7 @@ struct ReportStatusPanel: View {
 }
 
 private extension FeedbackMilestone.Stage {
-    static let displayOrder: [Self] = [.accepted, .ticketCreated, .confirmedExisting, .inProgress, .fixReady, .available, .closedWithoutFix]
+    static let displayOrder: [Self] = [.accepted, .ticketCreated, .confirmedExisting, .inProgress, .fixReady, .available, .resolved, .closedWithoutFix]
 
     var symbol: String {
         switch self {
@@ -1529,6 +1558,7 @@ private extension FeedbackMilestone.Stage {
         case .inProgress: "clock"
         case .fixReady: "hammer"
         case .available: "checkmark.seal.fill"
+        case .resolved: "checkmark.circle"
         case .closedWithoutFix: "xmark.circle"
         }
     }
@@ -1541,6 +1571,7 @@ private extension FeedbackMilestone.Stage {
         case .inProgress: "In progress"
         case .fixReady: "Fixed, coming in a future update"
         case .available: "Fix available"
+        case .resolved: "Resolved, no app update needed"
         case .closedWithoutFix: "Closed without a fix"
         }
     }

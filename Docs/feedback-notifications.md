@@ -2,7 +2,11 @@
 
 Release builds follow reports on TestFlight and the App Store alike. A fix alerts only once the device's own
 channel has a build with it, and names the first public version that had it, even after newer ones replace it.
-A merged fix that no update carries yet is a My Reports status.
+A device that already has the fix is asked “Still happening?” instead of told to update. The installed version and
+build decide that, so a background refresh can word the alert before the bundled notes load.
+A merged fix that no update carries yet is a My Reports status. So is an issue resolved without an app update.
+A fix that shipped without a release note alerts and archives like any other. It has no View fix, no marker on the
+release notes page and no in-app notice.
 A report closed without a fix alerts once with its reason. When two or more reports have news in one refresh, a single
 alert counts them and opens My Reports. Muted reports never count.
 Once the installed build has a report's fix and the person has opened that update, the report moves to the Archived
@@ -10,12 +14,22 @@ page, which My Reports opens from a single row.
 It returns to the main list if a later milestone reopens it. Settings counts only the main list.
 The first time Xenon opens with that build, one in-app notice covers every fix known then. View fix opens the first
 reported change on the release notes page. Showing the notice or opening any of the fixes settles them all.
+
+While the installed build has a report's fix, its page in My Reports offers **Still Happening**, also in Archived. The
+“Still happening?” alert opens that page. The button fills Send Feedback with the original message and site as a new
+report, with its own request ID and nothing that names the earlier one. A report still being written, or one that may
+already have arrived, is shown first and left as it is. Nothing is sent until Send.
+Reports with diagnostics name the version with its build, such as `1.8.0 (3)`. A Still Happening report does so with
+diagnostics off too, and the form shows that text as Xenon Version. It adds no other device details.
+
 `project.yml` sets the Release values; Debug builds and Xenon Dev leave following and push off.
 For a disposable Xenon Dev preview, compile with `XENON_PREVIEW_REPORTS` and `XENON_PREVIEW_FEEDBACK` alongside `XENON_DEV`. Send a sample report and
 follow it. Enable Report Notifications on the confirmation, then open My Reports. The in-process
 publisher authenticates sample history for that report. The preview never registers for remote notifications.
 Send “Sample fix” to follow the session’s first change, then “Sample fix 2” for a second entry when available.
 Send both before opening My Reports to see one notice cover them.
+Send “Sample fix without a note” for a fix that shipped without a release note.
+Send “Sample resolved” for an issue that needed no app update.
 Send “Sample merged” for a fix no update carries yet, or “Sample closed” for a report closed as not reproducible.
 Send two sample reports before opening My Reports to see them share one alert.
 Open My Reports to refresh. Open the “Sample fix” report, then go back and tap Archived to find it.
@@ -25,7 +39,7 @@ In Settings → Feedback, choose milestones independently of download alerts. Al
 without showing the report text, address or reference. Forgetting a report clears its pending and delivered alerts.
 
 Regular foreground use, My Reports and opportunistic background refresh read the feed's depth, then only
-the followed receipts' [buckets](https://github.com/MaudeCode/feedback-intake/blob/ce87c2fef8bad214bc9f68e528f6983329af74f1/docs/feedback-feed.md#bucket-prefix),
+the followed receipts' [buckets](https://github.com/MaudeCode/feedback-intake/blob/c6663ab87fec911d77d0e75885fff6dfcbc7286c/docs/feedback-feed.md#bucket-prefix),
 revalidating unchanged ones by ETag. The app checks ownership on this device. Feed and relay requests send the
 fixed User-Agent `Xenon` and `Accept-Language: en`, never the build, system version or device languages. iOS can defer or skip background work, especially after a
 force quit. Reopen Xenon to catch up. Delivery is best effort.
@@ -48,7 +62,7 @@ settings; leave them empty for unsigned builds and profiles without push.
 - `XenonFeedbackPushEntitlement` — the verified exported entitlement, `development` or `production`.
 - `XenonFeedbackPushEnvironment` — `sandbox` for development, `production` for distribution.
 
-Background Push turns on with Report Notifications and keeps its own switch. The [relay protocol](https://github.com/MaudeCode/feedback-intake/blob/ce87c2fef8bad214bc9f68e528f6983329af74f1/docs/background-updates.md)
+Background Push turns on with Report Notifications and keeps its own switch. The [relay protocol](https://github.com/MaudeCode/feedback-intake/blob/c6663ab87fec911d77d0e75885fff6dfcbc7286c/docs/background-updates.md)
 uses only the bundle ID, environment, APNs token, the followed buckets and a separate device-only capability.
 While Xenon is open, every bucket change goes out at once: a follow with the empty prefix until a feed read
 learns its bucket, then the real one. A change read during a background wake goes out on the next activation;

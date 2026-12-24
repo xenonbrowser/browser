@@ -131,6 +131,8 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         let request = response.notification.request
         let report = Self.reportID(request)
         let bundle = Self.isBundle(request)
+        // The report's page has the answer. The release notes, where another fix's alert leads, do not.
+        let asks = request.content.body == ReportNotice.installedBody
         let session = request.content.userInfo["downloadSession"] as? String
         // UIKit restores the scene snapshot from the completion itself. The
         // async delegate bridge can call that completion off the main thread.
@@ -138,7 +140,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
             defer { completion() }
             guard open else { return }
             if let report {
-                Self.route(BrowserEntry.link("report/\(report)"), target: Self.profiles.identity(nil))
+                Self.route(BrowserEntry.link("report/\(asks ? "details/" : "")\(report)"), target: Self.profiles.identity(nil))
             } else if bundle {
                 Self.route(BrowserEntry.link("report"), target: Self.profiles.identity(nil))
             } else if let session,

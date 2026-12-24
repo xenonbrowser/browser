@@ -1019,7 +1019,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard !isPrivate, let view = loadedWebView, let raw = view.url,
               raw.scheme == ReleaseNotes.bundledScheme,
               Self.publicURL(raw) == ReleaseNotes.page(BrowserStore.version),
-              let reports = FeedbackConfiguration.shared.reports, let page = reports.installed else { return }
+              let reports = FeedbackConfiguration.shared.reports, let build = reports.installed?.build else { return }
         let notes = canShowReports() && !isSceneBackgrounded() ? reports.reportedNotes : []
         guard hasReportMarkers || !notes.isEmpty else { return }
         hasReportMarkers = true
@@ -1044,7 +1044,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             if (target) target.scrollIntoView({block: 'center', behavior: 'instant'});
             window.addEventListener('pagehide', clear, {once: true});
             """, arguments: ["expected": raw.absoluteString, "notes": Array(notes), "focus": focus,
-                             "build": "\(page.channel.rawValue):\(page.version):\(page.build)"],
+                             "build": "\(build.channel.rawValue):\(build.version):\(build.number)"],
              in: nil, in: .defaultClient, completionHandler: nil)
     }
 
@@ -2893,7 +2893,7 @@ private final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler 
             // The distributor lookup can stall. Never hold a local page waiting for it.
             let feedback = FeedbackConfiguration.shared
             let preview = feedback.preview
-            let isTestFlight = feedback.reports?.installed.map { $0.channel == .testflight } ?? BrowserApplication.profile.isTestFlight
+            let isTestFlight = feedback.reports?.installed.map { $0.build.channel == .testflight } ?? BrowserApplication.profile.isTestFlight
             let resource = await Task.detached { () -> ReleaseNotes.BundledResource? in
                 guard let url, let directory = FeedbackConfiguration.changelog(preview: preview) else { return nil }
                 return ReleaseNotes.bundledResource(for: url, in: directory, isTestFlight: isTestFlight)
