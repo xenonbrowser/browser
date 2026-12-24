@@ -360,6 +360,7 @@ extension BrowserSessionTests {
     /// the bar stays. Its first keyboard does so at random, so this announces that frame itself.
     func testAKeyboardFrameWithoutTheDoneBarLeavesTheFieldAboveTheBar() async throws {
         guard #available(iOS 27.3, *) else { throw XCTSkip("Older WebKit does not shrink the page for the keyboard") }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "The iPad keyboard has no Done bar over its keys")
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
