@@ -137,7 +137,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let items = app.descendants(matching: .any)
         let handle = items["Move buttons"].firstMatch
         handle.waitForRest()
-        handle.press(forDuration: 0.7)
+        handle.press(forDuration: toolbarHold)
         XCTAssertTrue(items["toolbar.slot.handle"].firstMatch.appears())
         XCTAssertTrue(items["toolbar.slot.reader"].firstMatch.exists, "Editing must restore the saved Reader shortcut")
         XCTAssertTrue(items["toolbar.slot.newTab"].firstMatch.exists, "Editing must restore the seventh saved button")
@@ -157,11 +157,12 @@ final class EdgeToolbarUITests: BrowserUITests {
         // A launch override would hide this test's own edit, so the More choice an earlier run saved on this
         // simulator (a retry's included) is cleared in the editor below.
         configure(["-xenon.pill.bottom": "NO",
-                   "-xenon.pill.buttons": "backForward,handle,share,tabs,reload,find,newTab,history"])
+                   "-xenon.pill.buttons": "backForward,handle,share,tabs,reload,find,newTab,history"],
+                  usingSavedValuesFor: ["-xenon.pill.overflow"])
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.waitForRest()
-        handle.press(forDuration: 0.7)
+        handle.press(forDuration: toolbarHold)
         let more = app.segmentedControls.buttons["More"]
         XCTAssertTrue(more.appears(), "Holding the handle should let me edit More")
         more.tap()
@@ -214,7 +215,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let handle = items["Move buttons"].firstMatch
         XCTAssertFalse(app.buttons["History"].firstMatch.exists)
         handle.waitForRest()
-        handle.press(forDuration: 0.7)
+        handle.press(forDuration: toolbarHold)
         XCTAssertTrue(items["toolbar.slot.handle"].firstMatch.appears())
         XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists, "Editing must not bring the eighth button back")
         let editMore = items["toolbar.slot.more"].firstMatch
@@ -239,7 +240,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let grip = items["Move buttons"].firstMatch
         XCTAssertTrue(grip.appears())
         grip.waitForRest()
-        grip.press(forDuration: 0.7)
+        grip.press(forDuration: toolbarHold)
         let middle = items["toolbar.slot.bookmarks"].firstMatch
         XCTAssertTrue(middle.appears())
         XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
@@ -268,7 +269,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(handle.appears())
         // Move before lifting. If opening waits for release this moves the whole pill instead.
         let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -60)))
+        start.press(forDuration: toolbarHold, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -60)))
         let items = app.descendants(matching: .any)
         let tile = items["toolbar.tray.history"].firstMatch
         XCTAssertTrue(tile.appears())
@@ -289,7 +290,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let handle = items["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.waitForRest()
-        handle.press(forDuration: 0.7)
+        handle.press(forDuration: toolbarHold)
 
         let tile = items["toolbar.tray.search"].firstMatch
         let slot = items["toolbar.slot.search"].firstMatch
@@ -322,7 +323,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.waitForRest()
-        handle.press(forDuration: 0.65)
+        handle.press(forDuration: toolbarHold)
         let settings = app.buttons["Toolbar Settings"]
         XCTAssertTrue(settings.appears(), "Holding the handle should open Customize Toolbar")
         // XCTest reports a modal view as an alert and checks it before each action outside it. VoiceOver keeps to it.
@@ -332,14 +333,31 @@ final class EdgeToolbarUITests: BrowserUITests {
         let items = app.descendants(matching: .any)
         let share = items["toolbar.slot.share"].firstMatch
         let grip = items["toolbar.slot.handle"].firstMatch
+        let search = items["toolbar.slot.search"].firstMatch
+        let unpinnedShare = items["toolbar.tray.share"].firstMatch
+        // A launch override would hide this test's own edits, so put back what an interrupted run saved: Search in the
+        // tray and Share below the handle.
+        if search.exists {
+            search.tap()
+            XCTAssertTrue(search.disappears())
+        }
+        if share.exists, share.frame.midY < grip.frame.midY {
+            share.tap()
+            XCTAssertTrue(share.disappears())
+        }
+        if !share.exists {
+            unpinnedShare.waitForRest()
+            unpinnedShare.tap()
+            share.waitForFrame { $0.midY > grip.frame.midY }
+            share.waitForRest()
+        }
         share.press(forDuration: 0.15, thenDragTo: grip)
         share.waitForFrame { $0.midY < grip.frame.midY }
 
-        let search = items["toolbar.slot.search"].firstMatch
         items["toolbar.tray.search"].firstMatch.press(forDuration: 0.15, thenDragTo: share)
         search.waitForFrame { $0.midY < share.frame.midY }
         share.press(forDuration: 0.15, thenDragTo: items["toolbar.tray.bookmarks"].firstMatch)
-        XCTAssertTrue(items["toolbar.tray.share"].firstMatch.appears())
+        XCTAssertTrue(unpinnedShare.appears())
         XCTAssertFalse(share.exists)
 
         settings.tap()
