@@ -10,6 +10,7 @@ import { decodeReceipt, encodeReceipt, packageNotes, prepareNotes, previousRelea
 import { deployIfChanged, fixEvidence, reconcile, storeBase, publish } from "./distribution.mjs";
 import { history, publication } from "../site/distribution.mjs";
 import { build } from "../site/build.mjs";
+import { buildNotes } from "./release-notes.mjs";
 
 const first = { tag: "v1.5.0", version: "1.5.0", sha: "a".repeat(40), number: "1",
   notes: "### New\n- Save tabs.\n- Restore windows.", delta: "### New\n- Restore windows." };
@@ -56,8 +57,8 @@ test("highlight replay uses the preceding stable release even on a same-version 
   assert.equal(previous("1.9.0"), "");
 });
 
-function appleFixture(version = "1.5.0") {
-  const buildId = number => number === "1" ? "one" : "two";
+function appleFixture(version = "1.5.0", versions = [version]) {
+  const buildId = number => "build-" + number;
   const state = { storeNumber: "1", betaNumber: "1", beta: "WAITING_FOR_BETA_REVIEW", store: false, expired: false, group: true };
   const row = (id, attributes) => ({ id, attributes });
   const api = async (method, path) => {
@@ -74,11 +75,11 @@ function appleFixture(version = "1.5.0") {
       case "/v1/builds":
         assert.equal(searchParams.get("filter[app]"), "42");
         assert.equal(searchParams.get("filter[preReleaseVersion.platform]"), "IOS");
-        assert.equal(searchParams.get("filter[preReleaseVersion.version]"), version);
-        return { data: [row("one", { version: "1", processingState: "VALID", expired: state.expired }),
-          row("two", { version: "2", processingState: "VALID", expired: false })] };
-      case "/v1/builds/two/buildBetaDetail":
-      case "/v1/builds/one/buildBetaDetail": return { data: row("d", { externalBuildState: state.beta }) };
+        assert.ok(versions.includes(searchParams.get("filter[preReleaseVersion.version]")));
+        return { data: ["1", "2", "3", "4", "5", "6"].map(number => row(buildId(number),
+          { version: number, processingState: "VALID", expired: number === "1" && state.expired })) };
+      case `/v1/builds/${buildId(state.betaNumber)}/buildBetaDetail`:
+        return { data: row("d", { externalBuildState: state.beta }) };
       case "/v1/apps/42/appStoreVersions": return { data: state.store ? [row("s", {
         platform: "IOS", versionString: version, appVersionState: "READY_FOR_DISTRIBUTION",
       })] : [] };
@@ -364,16 +365,59 @@ test("backfill previews verified legacy uploads, flags ambiguous ones and applie
   assert.equal(writes.length, 1);
 });
 
-async function observe(builds, state) {
-  const { tag, version } = builds[0];
-  const apple = appleFixture(version);
+async function observeAll(releases, state, now = "2026-01-01T00:00:00Z") {
+  const versions = releases.map(r => r.tag_name.slice(1));
+  const apple = appleFixture(versions[0], versions);
   Object.assign(apple.state, state);
-  const release = { id: 17, tag_name: tag, ...publication(builds) };
   const github = async (method, path, data) => ({ status: 200, data });
-  const result = await reconcile({ ...apple, github, releases: [release], now: "2026-01-01T00:00:00Z" });
+  const result = await reconcile({ ...apple, github, releases, now });
   assert.deepEqual(result.uncertain, []);
+}
+
+async function observe(builds, state) {
+  const release = { id: 17, tag_name: builds[0].tag, ...publication(builds) };
+  await observeAll([release], state);
   return release;
 }
+
+test("a fix stays available as its first public build until the live build lacks it", async t => {
+  const { commit, base, sha: fix, git } = uploadFixture(t);
+  const pins = commit(3, "Pin tabs.");
+  const mutes = commit(4, "Mute tabs.");
+  const groups = commit(5, "Group tabs.");
+  git("update-ref", "refs/remotes/origin/main", groups);
+  // Newest first, as GitHub lists them.
+  const releases = [];
+  const ship = async (version, date, builds) => {
+    const tag = "v" + version;
+    git("tag", tag, builds[0][1]);
+    const records = builds.map(([number, sha, ...lines]) => ({ tag, version, number, sha, store: null,
+      ...buildNotes({ sha, tag, store: null, delta: "### New\n\n- " + lines.join("\n- "), releases }) }));
+    releases.unshift({ id: releases.length + 1, tag_name: tag, ...publication(records) });
+    await observeAll(releases, { beta: "IN_BETA_TESTING", betaNumber: records.at(-1).number }, date);
+  };
+  const available = commit => fixEvidence(releases).changes.find(c => c.commit === commit).builds
+    .filter(b => b.available).map(b => [b.channel, b.version, b.number, b.publishedAt, b.anchors.length, b.hostedAnchors.length]);
+
+  // This version predates note anchors, so its text does not match a marked range.
+  await ship("1.5.0", "2026-01-01T00:00:00Z", [["1", base, "Save your tabs."]]);
+  // One reviewed import can date several versions alike. The older one still shipped first.
+  await ship("1.6.0", "2026-01-01T00:00:00Z", [["2", fix, "Restore windows."],
+    ["3", pins, "Restore windows.", "Pin tabs."], ["4", mutes, "Restore windows.", "Pin tabs.", "Mute tabs."]]);
+  const legacy = [["testflight", "1.5.0", "1", "2026-01-01T00:00:00Z", 0, 0]];
+  const shipped = [["testflight", "1.6.0", "4", "2026-01-01T00:00:00Z", 1, 1]];
+  assert.deepEqual(available(fix), shipped);
+  assert.deepEqual(available(groups), []);
+
+  await ship("1.7.0", "2026-01-03T00:00:00Z", [["5", groups, "Group tabs."]]);
+  assert.deepEqual(available(fix), shipped, "a newer version keeps the build that first shipped the fix");
+  assert.deepEqual(available(groups), [["testflight", "1.7.0", "5", "2026-01-03T00:00:00Z", 1, 1]]);
+  assert.deepEqual(available(base), legacy);
+
+  await ship("1.8.0", "2026-01-04T00:00:00Z", [["6", base, "Save your tabs."]]);
+  assert.deepEqual(available(fix), [], "the live build was rolled back past the fix");
+  assert.deepEqual(available(base), legacy);
+});
 
 test("a rebuilt archive binds the same fix to each verified channel and withdraws reverted evidence", async t => {
   const { prepare, commit, base, sha, git } = uploadFixture(t);
@@ -395,9 +439,12 @@ test("a rebuilt archive binds the same fix to each verified channel and withdraw
   assert.deepEqual(pending.anchors, [anchor]);
   assert.equal(pending.builds.some(b => b.available), false);
   const beta = evidence([active, rebuild.current]);
-  assert.deepEqual(fixEvidence([release([active])]).changes.find(c => c.commit === base).builds.map(b => b.channel), ["store"]);
+  assert.deepEqual(fixEvidence([release([active])]).changes.find(c => c.commit === base).builds
+    .map(b => [b.channel, b.available, b.anchors.length]), [["testflight", true, 0], ["store", false, 1]],
+  "a build holds an earlier change its own notes leave out");
   assert.deepEqual(evidence([{ ...active, sha: base }]).builds, [], "a copied note cannot precede its fix");
-  assert.ok(!evidence([{ ...active, delta }]).builds.some(b => b.available), "unmarked history is ambiguous");
+  assert.deepEqual(evidence([{ ...active, delta }]).builds.filter(b => b.available).map(b => b.anchors), [[]],
+    "unmarked notes prove no anchor");
   assert.deepEqual(beta.builds.filter(b => b.available), [
     { channel: "testflight", version: "1.6.0", number: "1", sha, publishedAt: active.publicAt,
       available: true, anchors: pending.anchors, hostedAnchors: pending.anchors },

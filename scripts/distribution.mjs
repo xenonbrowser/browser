@@ -150,6 +150,8 @@ async function backfill(api, github, release, app, version, evidence, releases) 
   return builds;
 }
 
+const byVersion = (a, b) => ios.compareNumbers(a.version, b.version) || ios.compareNumbers(a.number, b.number);
+
 // GitHub applies one release at a time. Bind the live flags to the entire
 // observed distribution, independent of API order and unshipped rebuilds.
 function observation(builds) {
@@ -226,8 +228,7 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
   // A still-valid older build can remain in the group after the invitation
   // has moved on. Its public milestone survives, its install link does not.
   const distributed = candidates.flatMap(c => c.builds).filter(b => b.publicAt || b.storeAt);
-  const newest = distributed.sort((a, b) => ios.compareNumbers(b.version, a.version) ||
-    ios.compareNumbers(b.number, a.number))[0];
+  const newest = distributed.sort(byVersion).at(-1);
   for (const build of distributed) {
     if (build.active && build !== newest) build.active = false;
   }
@@ -264,6 +265,17 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
   };
 }
 
+// A build holds a change merged by its commit and not yet removed there.
+const contains = (build, change) => change.at <= build.at && build.at < change.end;
+
+// People can install a change once the channel's live build holds it. Name the
+// first public build that did, so later versions never move the answer.
+function firstAvailable(builds, change) {
+  const held = builds.filter(b => b.publishedAt && contains(b, change));
+  if (!held.some(b => b.live)) return undefined;
+  return held.sort((a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt) || byVersion(a, b))[0];
+}
+
 // A publisher reads public data only. Never infer availability from a tag,
 // a receipt, the rebuild cursor, or the release selected for display.
 export function fixEvidence(releases) {
@@ -281,9 +293,8 @@ export function fixEvidence(releases) {
   const changes = sources.map(({ commit, pr, entries, edited, invalid, until }) => {
     const end = Math.min(commits.get(until) ?? Infinity, reverted.get(commit) ?? Infinity);
     const state = edited || invalid ? "ambiguous" : !entries.length ? "skipped" : end < Infinity ? "removed" : !pr ? "ambiguous" : "present";
-    return { commit, pr, state, anchors: entries.map(e => e.anchor), builds: [], end };
+    return { commit, pr, state, anchors: entries.map(e => e.anchor), builds: [], at: commits.get(commit), end };
   });
-  const byAnchor = new Map(changes.flatMap(c => c.anchors.map(anchor => [anchor, c])));
   const records = releases.filter(r => !r.draft && git.parseVersion(r.tag_name))
     .map(release => ({ release, builds: history(release) }));
   const all = records.flatMap(r => r.builds);
@@ -291,36 +302,36 @@ export function fixEvidence(releases) {
   const live = all.filter(b => b.active || b.storeActive);
   const consistent = live.every(b => b.observation === snapshot) &&
     live.filter(b => b.active).length <= 1 && live.filter(b => b.storeActive).length <= 1;
+  const noted = markdown => new Set(parseReleaseBody(markdown).sections
+    .flatMap(section => section.items.map(item => item.anchor)));
+  const channels = { testflight: [], store: [] };
   for (const { release, builds } of records) {
-    const hosted = new Set(parseReleaseBody(distribution(builds).body).sections
-      .flatMap(section => section.items.map(item => item.anchor)));
+    const hosted = noted(distribution(builds).body);
     for (const build of builds) {
       const { sha, version, number, tag } = build;
       if (tag !== release.tag_name || version !== tag.slice(1).split("-")[0] || !commits.has(sha)) continue;
-      for (const channel of ["testflight", "store"]) {
-        const beta = channel === "testflight";
-        const date = beta ? build.publicAt : build.storeAt;
-        const active = beta ? build.active : build.storeActive;
+      const add = (channel, date, active, notes) => {
         const publishedAt = Date.parse(date) <= Date.now() ? date : null;
-        const parsed = parseReleaseBody(beta ? build.delta : build.notes);
-        const matches = new Map();
-        for (const { items } of parsed.sections) {
-          for (const { anchor } of items) {
-            const change = byAnchor.get(anchor);
-            if (!change || commits.get(change.commit) > commits.get(sha) || commits.get(sha) >= change.end) continue;
-            if (!matches.has(change)) matches.set(change, []);
-            matches.get(change).push(anchor);
-          }
-        }
-        for (const [change, anchors] of matches) {
-          const available = consistent && active === true && publishedAt !== null && change.state === "present";
-          const hostedAnchors = anchors.filter(anchor => hosted.has(anchor));
-          change.builds.push({ channel, version, number, sha, publishedAt, available, anchors, hostedAnchors });
-        }
+        channels[channel].push({ channel, version, number, sha, publishedAt, at: commits.get(sha),
+          live: consistent && active === true && publishedAt !== null, notes: noted(notes), hosted });
+      };
+      add("testflight", build.publicAt, build.active, build.delta);
+      add("store", build.storeAt, build.storeActive, build.notes);
+    }
+  }
+  for (const change of changes) {
+    for (const builds of Object.values(channels)) {
+      const first = change.state === "present" && firstAvailable(builds, change);
+      for (const build of builds) {
+        const anchors = contains(build, change) ? change.anchors.filter(anchor => build.notes.has(anchor)) : [];
+        if (!anchors.length && build !== first) continue;
+        const { channel, version, number, sha, publishedAt, hosted } = build;
+        change.builds.push({ channel, version, number, sha, publishedAt, available: build === first,
+          anchors, hostedAnchors: anchors.filter(anchor => hosted.has(anchor)) });
       }
     }
   }
-  return { main, consistent, changes: changes.map(({ end, ...change }) => change) };
+  return { main, consistent, changes: changes.map(({ at, end, ...change }) => change) };
 }
 
 async function json(url) {
