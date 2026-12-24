@@ -1,6 +1,49 @@
 import XCTest
 
 final class AddressUITests: BrowserUITests {
+    func testPageRedirectPreservesTheAddressEditAndSelectedCompletion() throws {
+        let redirect = DispatchSemaphore(value: 0)
+        defer { redirect.signal() }
+        let local = try LocalPageFixture(timeout: uiTimeout) { path in
+            switch path {
+            case "/":
+                let html = """
+                <p>First page</p><script>
+                onload = () => fetch('/go').then(() => location.replace('/next'))
+                </script>
+                """
+                return ("text/html", Data(html.utf8))
+            case "/go":
+                redirect.wait()
+                return ("text/plain", Data())
+            case "/next": return ("text/html", Data("<p>Next page</p>".utf8))
+            default: return nil
+            }
+        }
+        origin = local
+        launchOntoRestoredPage(try local.url(), title: "First page")
+        XCTAssertTrue(app.webViews.staticTexts["First page"].appears())
+        let address = app.textFields["Address"].firstMatch
+        address.waitForRest()
+        address.tap()
+        waitForAddressKeyboard()
+        address.typeText("wikip")
+        waitForAddress(address, toEqual: "wikipedia.org")
+
+        awaitFixtureResponse(for: "/next") { redirect.signal() }
+        XCTAssertTrue(app.webViews.staticTexts["Next page"].appears())
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "Address after the page redirects"
+        picture.lifetime = .keepAlways
+        add(picture)
+        XCTAssertEqual(address.value as? String, "wikipedia.org")
+        XCTAssertTrue(app.keyboards.firstMatch.isHittable)
+        address.typeText("x")
+        waitForAddress(address, toEqual: "wikipx")
+        endAddressEditing()
+        waitForAddress(address, toEqual: "127.0.0.1")
+    }
+
     func testReturnOpensTheAddressEditedOnAWrappedLine() throws {
         let page = try readingFixture()
         launchOntoRestoredPage(page.appendingPathComponent("primary"), title: "Primary fixture")
