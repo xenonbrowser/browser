@@ -145,7 +145,7 @@ fn loses_site(rule: &CbRule, source: &str) -> bool {
     let listed = if rule.action.typ == CbType::CssDisplayNone {
         source.split('#').next().unwrap_or_default().split(',')
     } else {
-        let options = source.split_once('$').map_or("", |parts| parts.1);
+        let options = source.rsplit_once('$').map_or("", |parts| parts.1);
         let sites = options.split_once("domain=").map_or("", |parts| parts.1);
         sites.split(',').next().unwrap_or_default().split('|')
     };
