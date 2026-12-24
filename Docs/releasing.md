@@ -75,6 +75,25 @@ gh workflow run testflight-public.yml --repo xenonbrowser/browser --ref main -f 
 `Config/Info.plist` declares `ITSAppUsesNonExemptEncryption` as `false`: the app's only encryption is the HTTPS that
 WebKit and the system provide. Review that value before adding any other cryptography.
 
+## The paid Mac
+
+Releases and rebuilds archive on `xcode-27-xlarge`, GitHub's paid larger Mac, so they do not wait behind main's CI
+for a free one. No other job uses a paid GitHub runner. TestFlight Internal builds stay on the free `xcode-27`.
+
+- The `xenonbrowser` organization needs the GitHub Team plan and a payment method on file.
+- GitHub bills [$0.102 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing), each job
+  rounded up to a whole minute, even though the repository is public. Waiting for the Mac is not billed.
+- The organization's Actions budget stops usage at its limit. Once it runs out, GitHub blocks the Publish to
+  TestFlight job until the owner raises the budget or the next billing month starts. Then rerun the failed jobs.
+  A job blocked before it starts uploads nothing, and the release creates no tag.
+
+Read the budget and whether it stops usage (`[60, true]` is $60 a month with a hard stop):
+
+```sh
+gh api orgs/xenonbrowser/settings/billing/budgets \
+  --jq '.budgets[] | select(.budget_product_sku == "actions") | [.budget_amount, .prevent_further_usage]'
+```
+
 ## What’s New highlights
 
 Follow [What’s New and DevApps](../AGENTS.md#whats-new-and-devapps) to decide when to preview a page and

@@ -25,7 +25,8 @@ permissions:
 jobs:
   archive:
     name: Publish to TestFlight
-    runs-on: xcode-27
+    # Releases pay for a larger Mac, so they don't wait behind main's CI for a free one.
+    runs-on: ${{ inputs.internal-only && 'xcode-27' || 'xcode-27-xlarge' }}
     timeout-minutes: 90
     environment: testflight
     env:
