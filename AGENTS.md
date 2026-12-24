@@ -104,7 +104,7 @@ PRs and prior decisions first. Audits never change labels, code or release statu
   Never push to a queued PR: that takes it out of the queue.
 
 **Validation.** Read the [native test workflow](Docs/testing.md#native-test-workflow) before adding or changing tests.
-Every agent, including Factory workers, runs `pnpm test:focus` for the behavior it changes. The affected
+Every agent, including Forge workers, runs `pnpm test:focus` for the behavior it changes. The affected
 selection runs in the merge queue and is the app PR gate. Don't repeat it locally. Preview it with
 `pnpm test --dry-run`. The selector checks responsiveness for native work and runs Swift package tests
 for changes to package inputs. It selects hosted tests, UI journeys and devices from the diff.
@@ -178,7 +178,7 @@ When the check fails:
 Keep main and manual regression on five GitHub-hosted Macs. Never switch these jobs to GetMac or
 suggest doing so, even for a retry or rollback. GetMac is reserved for the merge queue and release fallback.
 
-When Factory assigns a failed `ci.yml` run, verify the repository, main branch, event and commit before
+When Forge assigns a failed `ci.yml` run, verify the repository, main branch, event and commit before
 acting. Ignore cancelled runs and PR checks. Read the failed job logs and `xenon-health-*` artifacts first.
 Use the matching `xenon-regression-*` bundles for navigation, startup and rendering evidence. Distinguish
 runner failures from failed tests. Treat a green retry as evidence of intermittency and investigate the cause.
@@ -187,7 +187,7 @@ Merge verified fixes through the normal PR process. For every failure left on ma
 existing Kanvil ticket or open one if none covers it. If a fix needs an owner decision, record the
 blocker and next action on the ticket and finish the repair job without prompting the owner.
 Never widen timeouts to get a pass or bypass a check. Account for every failed job in the completed
-Factory report. Link downstream gate failures to their underlying cause and include the IDs of
+Forge report. Link downstream gate failures to their underlying cause and include the IDs of
 all tickets covering unrepaired jobs in `createdTaskIds`.
 
 Search Kanvil by test identifier and shared fixture before opening a ticket. Attach run and job links,

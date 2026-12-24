@@ -27,7 +27,7 @@ Each tagged version starts as a GitHub prerelease. The [distribution workflow](.
 checks which build people can install and promotes the existing release when that build reaches the App Store.
 
 To correct the latest stable version while Apple still accepts builds for it, choose **Publish new build** in
-Scheduler or dispatch `release.yml` on `main` with the existing tag, the full current head SHA and `rebuild=true`.
+Pipeline or dispatch `release.yml` on `main` with the existing tag, the full current head SHA and `rebuild=true`.
 The commit must be newer than the last published build. The workflow verifies and publishes that commit with the
 next Apple build number. It leaves the version tag at the original commit. Testers get the changes since the
 previous build in TestFlight’s “What to Test”. In Xenon, Release Notes shows all changes for the installed
@@ -64,7 +64,7 @@ For uploads made before receipts existed, use the original run if its inputs can
 Never reconstruct a missing receipt from current notes.
 
 A released build reaches internal testers automatically. Sending a shipped version to public testers is a separate
-dispatch: run the TestFlight Public workflow with its tag, or press "Make public" for that version on GitHub Scheduler's
+dispatch: run the TestFlight Public workflow with its tag, or press "Make public" for that version on Pipeline's
 Releases page. It adds the build to the external `Public` TestFlight group and submits it for Beta App Review; public
 testers get it once Apple approves. Dispatching it again for the same version sends nothing twice.
 
