@@ -232,7 +232,8 @@ struct BrowserWebView: UIViewRepresentable {
             keyboard = nil
             if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
                frame.intersects(screen.bounds) {
-                keyboard = (screen, screen.bounds, frame, note.name == UIResponder.keyboardWillHideNotification)
+                let hiding = note.name == UIResponder.keyboardWillHideNotification
+                keyboard = (screen, screen.bounds, hiding ? frame : withBar(frame, on: screen), hiding)
             }
             let up = keyboard?.hiding == false, held = typedBottom != nil
             if up { holdBottom() }
@@ -244,6 +245,15 @@ struct BrowserWebView: UIViewRepresentable {
                 (subviews.first as? WKWebView)?.callAsyncJavaScript(PageTools.lowerField, in: nil, in: .defaultClient,
                                                                    completionHandler: nil)
             }
+        }
+
+        /// The keyboard's frame with the Done bar over its keys. iOS counts the bar in, but can announce another frame
+        /// without it right after its first keyboard is up, while the bar stays on screen.
+        private func withBar(_ frame: CGRect, on screen: UIScreen) -> CGRect {
+            guard let bar = (subviews.first as? WKWebView)?.typingView?.inputAccessoryView, let window = bar.window,
+                  window.windowScene?.screen === screen else { return frame }
+            let shown = window.convert(bar.convert(bar.bounds, to: window), to: screen.coordinateSpace)
+            return shown.minY < frame.minY && shown.maxY >= frame.minY ? frame.union(shown) : frame
         }
 
         @objc func keyboardShown() { revealField(rising: false) }
@@ -539,5 +549,6 @@ struct BrowserWebView: UIViewRepresentable {
 
 extension WKWebView {
     /// WebKit's content view, inside the page's scroll view, holds the keyboard for a field on the page.
-    var isTyping: Bool { scrollView.subviews.contains(where: \.isFirstResponder) }
+    var typingView: UIView? { scrollView.subviews.first(where: \.isFirstResponder) }
+    var isTyping: Bool { typingView != nil }
 }
