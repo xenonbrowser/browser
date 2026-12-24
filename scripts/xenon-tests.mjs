@@ -109,6 +109,15 @@ const siteLocation = [journey("Xenon", "testAllowedLocationHoldsAfterAReloadAndA
   ...["testLocationChoiceBelongsToOneSiteInVisibleRegularTabs", "testUnansweredAndPrivateLocationQuestionsSaveNothing",
     "testPageBeingLeftCannotUseTheNextSitesLocationChoice", "testChangingLocationReloadsOnlyAPageThatHeardAnotherAnswer"]
     .map(name => hosted + "/BrowserPrivacyTests/" + name)];
+const serverSignIn = [...["AsksAgainAfterAWrongPassword", "AppearsWhenABookmarkClosesTheLibrary"]
+  .map(name => journey("Xenon", "testServerSignIn" + name)),
+  journey("Xenon", "testPrivateServerSignInStaysInItsTab"), journey("Xenon", "testCancellingARefusedServerSignInShowsTheServersPage"),
+  journey("PageTools", "testPromptShowsTheRequestingOriginAndReturnsTheEditedText"),
+  ...["ServerSignInAsksOnlyForTheVisiblePagesOwnServer", "ServerSignInLeavesWithItsPage",
+    "ServerSignInStaysWhileItsPageMovesToTheOtherPane",
+    "CancelledServerSignInWithoutAPageIsNotADownload"].map(name => privacy + "/test" + name),
+  // A download that needs a sign-in opens its page first, where the same question appears.
+  hosted + "/DownloadStoreTests/testRetryWithoutASignInReportsTheRefusalAndSavesNothing"];
 const siteZoom = journey("Viewport", "testSiteZoomFitsAtTheLargestTextSize");
 const toolbarZoom = journey("Viewport", "testToolbarZoomStaysOpenOverThePageAndSavesForTheSite");
 const connectionZoom = journey("Viewport", "testConnectionZoomReplacesTheTabsOwnZoom");
@@ -232,7 +241,7 @@ const owners = {
   "Browser/BrowserTab": [...shared, ...addressNavigation, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt"),
-    ...siteLocation],
+    ...siteLocation, ...serverSignIn],
   "Browser/BrowserWebView": [...shared, viewport, ...hostPill, returningProfile],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": [...chrome, typing, wrappedAddress, ...addressNavigation, session + "/testTheRestingAddressStaysInSightInTheStatusBand"],

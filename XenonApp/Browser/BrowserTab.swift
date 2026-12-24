@@ -208,7 +208,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     weak var presentedDocument: PageDocument?
     weak var activePrintFormatter: UIPrintFormatter?
     private weak var panel: UIAlertController?
-    private var answer: ((String?) -> Void)?
+    private var answer: (([String]?) -> Void)?
 
     var requestProfile: ((URL, Bool) -> Bool)?
     var onBackgroundLink: ((URL) -> Void)?
@@ -2498,7 +2498,8 @@ extension BrowserTab {
         }
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
             .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
-        if !navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment") {
+        // What a server sends while it still wants a sign-in is its page, even an empty or unlabeled one, never the file.
+        if httpStatus != 401, !navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment") {
             if navigationResponse.isForMainFrame { restoreDisplayedPage(in: webView) }
             return .download
         }
@@ -2562,11 +2563,11 @@ extension BrowserTab: WKUIDelegate {
         let site = URL(string: "https://\(host)/")
         if let allowed = siteSettings(site).location { return allowed ? .grant : .deny }
         // WebKit can ask over a sheet that is already open. That answer lasts as long as the page.
-        guard presenter(over: view) != nil else { return .prompt }
+        guard answer == nil, presenter(over: view) != nil else { return .prompt }
         let answer = await withCheckedContinuation { continuation in
             ask(view, title: "Allow “\(host)” to use your current location?",
                 choices: [("Don’t Allow", .cancel, "deny"), ("Allow", .default, "allow")]) {
-                continuation.resume(returning: $0)
+                continuation.resume(returning: $0?.first)
             }
         }
         // Leaving the page or locking it dismisses the question unanswered.
@@ -2597,45 +2598,131 @@ extension BrowserTab: WKUIDelegate {
         finishPanel(nil)
     }
 
-    private func finishPanel(_ value: String?) {
+    /// Dismisses the page's modal once its tab has left both panes. Panes swap tabs one at a time, so this looks after both.
+    func cancelHiddenPanel() {
+        guard panel != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !isDisplayedInWindow() else { return }
+            cancelPanel()
+        }
+    }
+
+    private func finishPanel(_ values: [String]?) {
         let completion = answer
         answer = nil
         panel = nil
-        completion?(value)
+        completion?(values)
+    }
+
+    /// An origin as a panel names it, without the port its scheme implies.
+    private static func originTitle(_ scheme: String, _ host: String, _ port: Int) -> String {
+        let implied = port == 0 || port == defaultPort(scheme)
+        let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(scheme)://\(name)\(implied ? "" : ":\(port)")"
+    }
+
+    private static func defaultPort(_ scheme: String?) -> Int { scheme == "https" ? 443 : 80 }
+
+    private static let passwordMethods = [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest,
+                                          NSURLAuthenticationMethodNTLM]
+
+    /// Asks for the name and password a server wants before it sends the page. Only the page's own server may ask, so a
+    /// picture or frame from another one cannot borrow the prompt. WebKit keeps the answer in memory with the tab's store.
+    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                 completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let space = challenge.protectionSpace
+        guard Self.passwordMethods.contains(space.authenticationMethod), !space.isProxy(),
+              let page = webView.url, page.scheme == space.protocol, page.host?.lowercased() == space.host.lowercased(),
+              (page.port ?? Self.defaultPort(page.scheme)) == space.port else {
+            return completionHandler(.performDefaultHandling, nil)
+        }
+        let refused = challenge.previousFailureCount > 0
+        let scheme = page.scheme ?? "http"
+        let message = [refused ? "The user name or password is incorrect." : nil,
+                       scheme == "https" ? nil : "Your password will be sent without encryption."].compactMap(\.self)
+        ask(webView, title: Self.originTitle(scheme, space.host, space.port),
+            message: message.isEmpty ? nil : message.joined(separator: " "),
+            choices: [("Cancel", .cancel, nil), ("Sign In", .default, "")],
+            fields: [
+                {
+                    $0.placeholder = "User Name"
+                    $0.accessibilityLabel = "User Name"
+                    $0.text = refused ? challenge.proposedCredential?.user : nil
+                    $0.textContentType = .username
+                    $0.autocapitalizationType = .none
+                    $0.autocorrectionType = .no
+                },
+                {
+                    $0.placeholder = "Password"
+                    $0.accessibilityLabel = "Password"
+                    $0.textContentType = .password
+                    $0.isSecureTextEntry = true
+                }
+            ]) { typed in
+            if let typed {
+                completionHandler(.useCredential, URLCredential(user: typed[0], password: typed[1], persistence: .forSession))
+            } else {
+                // The server's own page appears. Default handling would send a refused password again, without end.
+                completionHandler(refused ? .useCredential : .performDefaultHandling, nil)
+            }
+        }
     }
 
     private func ask(_ view: WKWebView, frame: WKFrameInfo, message: String, cancel: Bool,
                      input: String? = nil, completion: @escaping (String?) -> Void) {
         let origin = frame.securityOrigin
-        let port = origin.port == 0 ? "" : ":\(origin.port)"
-        let title = origin.host.isEmpty ? "This page" : "\(origin.protocol)://\(origin.host)\(port)"
+        let title = origin.host.isEmpty ? "This page" : Self.originTitle(origin.protocol, origin.host, origin.port)
         ask(view, title: title, message: message, choices: (cancel ? [("Cancel", .cancel, nil)] : []) + [("OK", .default, "")],
-            input: input, completion: completion)
+            fields: input.map { text in [{ $0.text = text }] } ?? []) { completion($0?.first) }
     }
 
-    /// The controller that can show a visible page's question now, unless another one is up.
+    /// The controller that can show a visible page's question now.
     private func presenter(over view: WKWebView) -> UIViewController? {
-        guard loadedWebView === view, isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(), answer == nil,
+        guard loadedWebView === view, isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(),
               let presenter = view.window?.rootViewController, presenter.presentedViewController == nil else { return nil }
         return presenter
     }
 
-    /// Answers with the chosen action's value, or the text typed over it. `nil` when it goes unanswered.
+    /// A sheet on its way out, such as the Library after it opened this page.
+    private func closingSheet(over view: WKWebView) -> (any UIViewControllerTransitionCoordinator)? {
+        guard let sheet = view.window?.rootViewController?.presentedViewController, sheet.isBeingDismissed else { return nil }
+        return sheet.transitionCoordinator
+    }
+
+    /// Shows the panel now, or once a closing sheet has gone, unless the page's question ended meanwhile.
+    private func show(_ alert: UIAlertController, over view: WKWebView) {
+        if let presenter = presenter(over: view) {
+            presenter.present(alert, animated: true)
+        } else if let sheet = closingSheet(over: view) {
+            sheet.animate(alongsideTransition: nil) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, self.panel === alert else { return }
+                    self.show(alert, over: view)
+                }
+            }
+        } else {
+            finishPanel(nil)
+        }
+    }
+
+    /// Answers with the chosen action's value, or the text typed in each field. `nil` when it goes unanswered.
     private func ask(_ view: WKWebView, title: String, message: String? = nil,
                      choices: [(title: String, style: UIAlertAction.Style, answer: String?)],
-                     input: String? = nil, completion: @escaping (String?) -> Void) {
-        guard let presenter = presenter(over: view) else { completion(nil); return }
+                     fields: [(UITextField) -> Void] = [], completion: @escaping ([String]?) -> Void) {
+        guard answer == nil else { completion(nil); return }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        if let input { alert.addTextField { $0.text = input } }
+        for field in fields { alert.addTextField(configurationHandler: field) }
         for choice in choices {
             alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { [weak self, weak alert] _ in
                 guard let self, let alert, panel === alert else { return }
-                finishPanel(choice.answer.map { alert.textFields?.first?.text ?? $0 })
+                finishPanel(choice.answer.map { value in
+                    fields.isEmpty ? [value] : (alert.textFields ?? []).map { $0.text ?? "" }
+                })
             })
         }
         answer = completion
         panel = alert
-        presenter.present(alert, animated: true)
+        show(alert, over: view)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,

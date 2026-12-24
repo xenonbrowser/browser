@@ -115,6 +115,14 @@ extension XCTestCase {
         return window
     }
 
+    /// Waits for a server's question about the page being opened, then presses Cancel.
+    @MainActor func cancelServerSignIn(of tab: BrowserTab, in window: UIWindow) async {
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { window.rootViewController?.presentedViewController is UIAlertController }
+        }, object: nil)], timeout: 15)
+        tab.cancelPanel()
+    }
+
     /// Observe the response and publication before acting. WebKit can restore the original address last.
     @MainActor func observeDownload(_ downloads: DownloadStore, in tab: BrowserTab, returningTo page: URL,
                                     from server: LocalPageFixture, path: String,

@@ -223,13 +223,14 @@ class BrowserUITests: XCTestCase {
 
     /// Launches onto `url` as the tab a saved session left in front, and waits for its response. Pass `afterBlankTab`
     /// to restore an empty tab before it, so a tab journey starts with two tabs instead of making one through the
-    /// page menu and the address. Configure the rest of the scenario first.
-    func launchOntoRestoredPage(_ url: URL, title: String, afterBlankTab: Bool = false) {
+    /// page menu and the address. Pass `commits: false` for a page that waits for an answer before it can commit.
+    /// Configure the rest of the scenario first.
+    func launchOntoRestoredPage(_ url: URL, title: String, afterBlankTab: Bool = false, commits: Bool = true) {
         let blank = afterBlankTab ? #"{"title":"New Tab"},"# : ""
         seedLibrary("-browser.session.v1", Data("""
             [\(blank){"title":"\(title)","url":"\(url.absoluteString)","selected":true}]
             """.utf8))
-        awaitFixtureResponse(for: url.path.isEmpty ? "/" : url.path, relaunches: true) { _ = app }
+        awaitFixtureResponse(for: url.path.isEmpty ? "/" : url.path, relaunches: true, commits: commits) { _ = app }
     }
 
     /// Launches onto a page laid out like a mail client: one screen tall, with its messages in a scrolling panel.
@@ -560,8 +561,9 @@ class BrowserUITests: XCTestCase {
     }
 
     /// Pass `commits: false` for an address whose page fails instead of committing, or whose script holds its renderer
-    /// once it commits: XCTest cannot read that page's web view.
-    func openAddress(_ address: String, commits: Bool = true) {
+    /// once it commits: XCTest cannot read that page's web view. Pass `asks: true` for a page whose server asks for a
+    /// sign-in first: it cannot commit yet, and the prompt keeps the keyboard up.
+    func openAddress(_ address: String, commits: Bool = true, asks: Bool = false) {
         ready(app.textFields.firstMatch).typeText(address)
         // Use the resolved row for fixture setup. The completion test submits Return itself.
         let open = app.buttons[address + ", Open Address"]
@@ -572,7 +574,9 @@ class BrowserUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready")[address + ", Open Address"].appears(),
                       "The tab's page process, page scripts or blocking rules were not ready")
         guard let path = URL(string: address)?.path else { return XCTFail("Missing path") }
-        awaitFixtureResponse(for: path.isEmpty ? "/" : path, submitsAddress: true, commits: commits) { open.tap() }
+        awaitFixtureResponse(for: path.isEmpty ? "/" : path, submitsAddress: true,
+                             commits: commits && !asks) { open.tap() }
+        guard !asks else { return }
         // The page can answer while the address field and the controls are still moving.
         waitForKeyboardDismissal()
     }

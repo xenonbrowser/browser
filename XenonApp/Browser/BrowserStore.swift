@@ -18,7 +18,9 @@ final class BrowserStore: ObservableObject {
         didSet {
             if selectedTabID == nil { splitTabID = nil }
             if let oldValue, oldValue != selectedTabID {
-                tabs.first { $0.id == oldValue }?.discardUnusedWebView()
+                let left = tabs.first { $0.id == oldValue }
+                left?.discardUnusedWebView()
+                left?.cancelHiddenPanel()
             }
             if selectedTabID != oldValue, !isBackgrounded, let tab = selectedTab, !isLocked(tab) {
                 tab.resumeAfterForeground()
@@ -27,6 +29,7 @@ final class BrowserStore: ObservableObject {
     }
     @Published var splitTabID: UUID? {
         didSet {
+            if let oldValue, oldValue != splitTabID { tabs.first { $0.id == oldValue }?.cancelHiddenPanel() }
             if splitTabID != oldValue, !isBackgrounded, let tab = splitTab, !isLocked(tab) {
                 tab.resumeAfterForeground()
             }
