@@ -122,6 +122,7 @@ const suggestions = [held, session + "/testSuggestionsReuseOneRankingUntilTheEdi
 const privateTabs = hosted + "/BrowserRetentionTests/testPrivateTabsDiscardBrowsingStateAndHandBackToARegularTab";
 const signals = privacy + "/testPageSeesOnlyTheSelectedPrivacySignalsAtDocumentStart";
 const navigation = privacy + "/testGoogleCookieIsAvailableToTheNextRegularSearchTab";
+const savedException = privacy + "/testSavedExceptionTurnsOffBuiltInRulesOnlyOnItsSiteAfterLaunch";
 const hostedSmoke = [launch, held, privateTabs, navigation];
 const uiSmoke = [...address, tabs, settings];
 const phoneSmoke = [held, ...address, shortRail];
@@ -305,7 +306,7 @@ const owners = {
 const core = {
   Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], FeedbackRelay: reportJourneys, FeedbackReports: reportJourneys, Feedback: [...reportJourneys, ...feedbackImages, crashReview],
   NavigationFailure: [], PageColour: [], PageTools: reader, ReleaseNotes: [], WellKnownSites: [],
-  AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
+  AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, savedException, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail, replayHighlights], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], AdultSiteList: [session + "/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint"],
   LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],

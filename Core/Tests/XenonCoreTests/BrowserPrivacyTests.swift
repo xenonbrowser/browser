@@ -146,6 +146,39 @@ final class BrowserPrivacyTests: XCTestCase {
         await check(PrivacySettings(upgradeConnections: true), .keepAsRequested)
     }
 
+    /// Records the requests WebKit applied a content rule to. WebKit blocks third-party cookies by itself too, so
+    /// the request alone cannot show whether Xenon's rule ran.
+    private final class AppliedRules: NSObject, WKNavigationDelegate {
+        var urls: [URL] = []
+        let finished = XCTestExpectation(description: "The page finished loading")
+
+        @objc(_webView:contentRuleListWithIdentifier:performedAction:forURL:)
+        func applied(_ webView: WKWebView, list: String, action: NSObject, url: URL) { urls.append(url) }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished.fulfill() }
+    }
+
+    func testSavedExceptionTurnsOffBuiltInRulesOnlyOnItsSiteAfterLaunch() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let excepted = try XCTUnwrap(URL(string: "http://bücher.example/"))
+        let other = try XCTUnwrap(URL(string: "http://other.example/"))
+        try fixture.write([try XCTUnwrap(BrowserStore.siteHost(excepted.host))], key: "browser.shieldExceptions.v1")
+        let local = try LocalPageFixture { _ in ("text/javascript", Data()) }
+        let thirdParty = try local.url("/widget.js")
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let view = browser.newTab().displayWebView()
+        for (site, applied) in [(excepted, []), (other, [thirdParty])] {
+            let page = AppliedRules()
+            view.navigationDelegate = page
+            view.loadHTMLString("<script src='\(thirdParty)'></script>", baseURL: site)
+            guard await pageProcessAnswers(view) else { return }
+            await fulfillment(of: [page.finished], timeout: 15)
+            XCTAssertEqual(page.urls, applied, "\(site)")
+        }
+    }
+
     func testLocalPageFixtureRejectsTLSUpgradeProbeImmediately() async throws {
         let local = try LocalPageFixture { _ in ("text/html", Data("<p>ok</p>".utf8)) }
         let url = try local.url("/")

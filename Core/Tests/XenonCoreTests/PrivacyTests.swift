@@ -168,14 +168,17 @@ struct PrivacyTests {
     @Test func exceptionsAreNormalizedDeduplicatedAndPlacedLast() throws {
         let rules = try decodedRules(
             settings: PrivacySettings(),
-            exceptions: ["Example.com", "https://www.example.com/a", " bad value ", ""]
+            exceptions: ["münchen.de", "Example.com", "https://www.example.com/a", "xn--mnchen-3ya.de", "localhost",
+                         " bad value ", ""]
         )
         let last = try #require(rules.last)
         let action = try #require(last["action"] as? [String: Any])
         let trigger = try #require(last["trigger"] as? [String: Any])
 
         #expect(action["type"] as? String == "ignore-previous-rules")
-        #expect(trigger["if-domain"] as? [String] == ["example.com", "*.example.com"])
+        #expect(trigger["if-domain"] as? [String] == [
+            "example.com", "*.example.com", "localhost", "*.localhost", "xn--mnchen-3ya.de", "*.xn--mnchen-3ya.de"
+        ])
     }
 
     @Test func factoryAndGeneratorAgree() throws {
@@ -190,7 +193,7 @@ struct PrivacyTests {
     @Test @MainActor func generatedRulesCompileInWebKit() async throws {
         let lists = [try ContentBlockerRuleGenerator.makeJSON(
             settings: PrivacySettings(shieldLevel: .aggressive, blockScripts: true),
-            exceptions: ["example.com"]
+            exceptions: ["example.com", "münchen.de"]
         )]
         let store = try #require(WKContentRuleListStore.default())
         for (index, json) in lists.enumerated() {

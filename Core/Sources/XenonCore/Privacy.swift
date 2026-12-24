@@ -275,7 +275,8 @@ public enum ContentBlockerRuleGenerator {
             let candidate = rawDomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             guard !candidate.isEmpty else { return nil }
             let withScheme = candidate.contains("://") ? candidate : "https://\(candidate)"
-            guard let host = URLComponents(string: withScheme)?.host,
+            // WebKit rejects a whole rule list for one domain that is not in punycode, which `host` decodes.
+            guard let host = URLComponents(string: withScheme)?.encodedHost,
                   host.contains("." ) || host == "localhost" else { return nil }
             let domain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
             guard seen.insert(domain).inserted else { return nil }
