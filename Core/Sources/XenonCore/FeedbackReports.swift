@@ -80,7 +80,8 @@ extension ReleaseNotes {
         public let version: String
         public let build: String
         public let channel: FeedbackMilestone.Release.Channel
-        private let uniqueAnchors: Set<String>
+        /// In page order.
+        private let uniqueAnchors: [String]
 
         public static func verified(_ data: Data, version: String, build: String,
                                     channel: FeedbackMilestone.Release.Channel) -> Self? {
@@ -88,9 +89,9 @@ extension ReleaseNotes {
                   html.contains(#"<article class="wrap cl-single" data-installed="\#(channel.rawValue):\#(version):\#(build)">"#)
             else { return nil }
             let anchors = html.matches(of: /<li id="(note-[0-9a-f]{32})">/).map { String($0.1) }
-            let groups = Dictionary(grouping: anchors, by: { $0 })
+            let copies = Dictionary(grouping: anchors, by: { $0 }).mapValues(\.count)
             return Self(version: version, build: build, channel: channel,
-                        uniqueAnchors: Set(groups.compactMap { $0.value.count == 1 ? $0.key : nil }))
+                        uniqueAnchors: anchors.filter { copies[$0] == 1 })
         }
 
         public func fix(for item: FollowedReport) -> String? {
@@ -98,6 +99,12 @@ extension ReleaseNotes {
                   release.version == version, release.build == build,
                   uniqueAnchors.contains(release.note) else { return nil }
             return release.note
+        }
+
+        /// The changes these reports asked for, in page order.
+        func fixes(for items: [FollowedReport]) -> [String] {
+            let reported = Set(items.compactMap { fix(for: $0) })
+            return uniqueAnchors.filter(reported.contains)
         }
 
         /// Whether this version already has the report's fix and the person has opened that update.
@@ -548,10 +555,11 @@ private actor ReportArchive {
         _ = try save(state)
     }
 
-    func acknowledgeFix(_ note: String, in page: ReleaseNotes.Installed) throws -> State? {
+    func acknowledge(_ fixes: Set<String>, in page: ReleaseNotes.Installed) throws -> State? {
         var state = try load()
-        guard state.items.contains(where: { page.fix(for: $0) == note }) else { return nil }
-        state.shownFixes = (state.shownFixes ?? []).union([note])
+        let kept = fixes.intersection(page.fixes(for: state.items))
+        guard !kept.isEmpty else { return nil }
+        state.shownFixes = (state.shownFixes ?? []).union(kept)
         return try save(state)
     }
 
@@ -659,10 +667,12 @@ public final class FeedbackReports {
         return installed?.fix(for: item)
     }
 
-    public var reportedNotes: Set<String> {
+    private var fixes: [String] {
         guard canEnroll, !archiveUnavailable, let installed else { return [] }
-        return Set(items.compactMap { installed.fix(for: $0) })
+        return installed.fixes(for: items)
     }
+
+    public var reportedNotes: Set<String> { Set(fixes) }
 
     public func report(forFix note: String) -> FollowedReport? {
         guard canEnroll, !archiveUnavailable, let installed else { return nil }
@@ -671,20 +681,25 @@ public final class FeedbackReports {
 
     private var acknowledging = Set<String>()
 
-    public var nextFix: String? {
-        guard canEnroll, !archiveUnavailable, let installed else { return nil }
+    private var unshownFixes: [String] {
         let shown = acknowledging.union(state.shownFixes ?? [])
-        return items.lazy.compactMap { installed.fix(for: $0) }.first { !shown.contains($0) }
+        return fixes.filter { !shown.contains($0) }
     }
 
-    /// Called synchronously as the pill appears. Reserve it across scenes before
-    /// yielding, then finish the save even if the pane goes away during the write.
-    public func acknowledgeFix(_ note: String) -> Task<Void, Never>? {
-        guard let installed, nextFix == note else { return nil }
-        acknowledging.insert(note)
+    /// Where the one notice for every fix not shown yet leads: the first of them on the page.
+    public var nextFix: String? { unshownFixes.first }
+
+    /// Settles every fix known now, because the page marks them all. Called synchronously as the
+    /// pill appears or a fix opens. Reserve them across scenes before yielding, then finish the
+    /// save even if the pane goes away during the write.
+    @discardableResult
+    public func acknowledgeFixes() -> Task<Void, Never>? {
+        let notes = Set(unshownFixes)
+        guard let installed, !notes.isEmpty else { return nil }
+        acknowledging.formUnion(notes)
         return Task {
-            defer { acknowledging.remove(note) }
-            if let snapshot = try? await archive.acknowledgeFix(note, in: installed) { apply(snapshot) }
+            defer { acknowledging.subtract(notes) }
+            if let snapshot = try? await archive.acknowledge(notes, in: installed) { apply(snapshot) }
         }
     }
 

@@ -2196,6 +2196,45 @@ extension FeedbackTests {
     }
 
     @MainActor
+    func testOneNoticeSettlesEveryFixInTheInstalledUpdate() async throws {
+        let name = UUID().uuidString
+        let install = TestInstall()
+        let notes = "1234".map { "note-" + String(repeating: $0, count: 32) }
+        func row(_ index: Int, _ version: String, _ build: String) -> String {
+            """
+            {"id": "00000000-0000-0000-0000-00000000000\(index)", "reference": "report\(index)", "date": 800000000, "revision": 1,
+             "history": [{"stage": "available", "channels": [{"channel": "testflight", "version": "\(version)", "build": "\(build)",
+                                                              "note": "\(notes[index])"}]}]}
+            """
+        }
+        func page(_ version: String, _ build: String, _ indices: [Int]) throws -> ReleaseNotes.Installed {
+            try installedRelease(.testflight, version, build, notes: indices.map { #"<li id="\#(notes[$0])">A change.</li>"# }.joined())
+        }
+        try await following([], name: name, install: install) { _, _, launch in
+            _ = try ReportFiles(name).writeEarlier([row(2, "1.8.0", "2"), row(3, "1.9.0", "3"), row(0, "1.8.0", "2"),
+                                                    row(1, "1.8.0", "2")].joined(separator: ","))
+            install.release = try page("1.8.0", "2", [0, 1, 2])
+            var store = await launch()
+            var reports = try XCTUnwrap(store.reports)
+            XCTAssertEqual(reports.nextFix, notes[0], "The notice opens the first reported change on the page")
+            let save = try XCTUnwrap(reports.acknowledgeFixes())
+            XCTAssertNil(reports.nextFix, "Another window must not offer the same fixes during the save")
+            await save.value
+            XCTAssertNil(reports.nextFix)
+            XCTAssertEqual(reports.reportedNotes, Set(notes.prefix(3)), "Every reported change keeps its marker")
+
+            store = await launch()
+            reports = try XCTUnwrap(store.reports)
+            XCTAssertNil(reports.nextFix, "A relaunch must not offer them again")
+
+            install.release = try page("1.9.0", "3", [3])
+            store = await launch()
+            reports = try XCTUnwrap(store.reports)
+            XCTAssertEqual(reports.nextFix, notes[3], "A later update has its own notice")
+        }
+    }
+
+    @MainActor
     func testAttemptWhoseWordingChangedWhileAddingRemovesItself() async throws {
         let publisher = TestPublisher()
         let alerts = TestAlerts()
@@ -2672,8 +2711,8 @@ extension FeedbackTests {
             XCTAssertEqual(note, "note-0123456789abcdef0123456789abcdef")
             XCTAssertEqual(offline.items.compactMap { offline.fix(for: $0.id) }.count, messages.count)
             XCTAssertNotNil(offline.report(forFix: note))
-            let save = try XCTUnwrap(offline.acknowledgeFix(note))
-            XCTAssertNil(offline.acknowledgeFix(note), "Another scene cannot offer the same fix during the save")
+            let save = try XCTUnwrap(offline.acknowledgeFixes())
+            XCTAssertNil(offline.acknowledgeFixes(), "Another scene cannot offer the same fix during the save")
             await save.value
             let late = XenonFeedbackStore(endpoint: endpoint, transport: transport, device: publisher,
                                           defaults: defaults, directory: folder, reports: offline)

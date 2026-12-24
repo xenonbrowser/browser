@@ -77,7 +77,9 @@ struct BrowserNotices: View {
                 BrowserControl(dismissing: "Dismiss fix", action: dismiss)
             }
             .onAppear {
-                if reports.acknowledgeFix(note) != nil { reportedFix = note }
+                guard reports.nextFix == note else { return }
+                reports.acknowledgeFixes()
+                reportedFix = note
             }
             .noticeLifetime(nil, id: note)
         }

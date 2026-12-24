@@ -7,11 +7,14 @@ alert counts them and opens My Reports. Muted reports never count.
 Once the installed build has a report's fix and the person has opened that update, the report moves to the Archived
 page, which My Reports opens from a single row.
 It returns to the main list if a later milestone reopens it. Settings counts only the main list.
+The first time Xenon opens with that build, one in-app notice covers every fix known then. View fix opens the first
+reported change on the release notes page. Showing the notice or opening any of the fixes settles them all.
 `project.yml` sets the Release values; Debug builds and Xenon Dev leave following and push off.
 For a disposable Xenon Dev preview, compile with `XENON_PREVIEW_REPORTS` and `XENON_PREVIEW_FEEDBACK` alongside `XENON_DEV`. Send a sample report and
 follow it. Enable Report Notifications on the confirmation, then open My Reports. The in-process
 publisher authenticates sample history for that report. The preview never registers for remote notifications.
 Send “Sample fix” to follow the session’s first change, then “Sample fix 2” for a second entry when available.
+Send both before opening My Reports to see one notice cover them.
 Send “Sample merged” for a fix no update carries yet, or “Sample closed” for a report closed as not reproducible.
 Send two sample reports before opening My Reports to see them share one alert.
 Open My Reports to refresh. Open the “Sample fix” report, then go back and tap Archived to find it.

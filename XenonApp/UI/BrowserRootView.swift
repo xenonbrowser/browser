@@ -163,7 +163,7 @@ struct BrowserRootView: View {
             guard let id else { return }
             browser.requestedReportFix = nil
             guard refreshReports, let reports = feedbackStore.reports, let note = reports.fix(for: id) else { return }
-            _ = reports.acknowledgeFix(note)
+            reports.acknowledgeFixes()
             feedbackPresentation = nil
             revealPage()
             browser.showReleaseNotes(focusing: note)

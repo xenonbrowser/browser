@@ -1541,11 +1541,11 @@ final class SettingsUITests: BrowserUITests {
 
     private func openAvailableReportList() -> XCUIElement {
         previewFeedback()
-        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
-        submitSampleReport("Sample fix")
-        let send = app.buttons["Send Report"].firstMatch
-        XCTAssertTrue(send.appears())
-        send.tap()
+        sendFollowedSample("Sample fix")
+        return availableReportRow()
+    }
+
+    private func availableReportRow() -> XCUIElement {
         let reports = app.buttons["My Reports"].firstMatch
         XCTAssertTrue(reports.appears())
         reports.tap()
@@ -1572,15 +1572,27 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testInstalledFixNoticeOpensTheChangeWithoutAlerts() {
+        previewFeedback()
         configure(["-xenon.appearance.theme": "Dark", "-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryXL",
                    "-xenon.feedback.reportAlerts": "NO", "-xenon.feedback.backgroundPush": "NO"])
-        _ = openAvailableReportList()
+        // Reports refresh only in My Reports here, so both fixes are known before the notice. The one sent first is
+        // the first on the page, which saved order would put second.
+        sendFollowedSample("Sample fix 2")
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.appears())
+        done.tap()
+        XCTAssertTrue(done.disappears())
+        sendFollowedSample("Sample fix")
+        _ = availableReportRow()
         app.navigationBars["My Reports"].buttons.firstMatch.tap()
-        app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["You helped make Xenon better"].appears())
+        done.tap()
+        let notice = app.staticTexts["You helped make Xenon better"]
+        XCTAssertTrue(notice.appears())
         captureHighlight("Installed fix notice")
         guard let page = openReportedFix(app.buttons["View fix"].firstMatch) else { return }
         XCTAssertTrue(page.staticTexts["You reported this"].firstMatch.appears())
+        XCTAssertEqual(page.staticTexts.matching(identifier: "You reported this").count, 2)
+        XCTAssertFalse(notice.exists, "One notice covers every reported fix in this update")
         captureHighlight("Release notes from notice")
     }
 
@@ -1674,9 +1686,9 @@ final class SettingsUITests: BrowserUITests {
     private let alertTimeout: TimeInterval = 15
 
     /// Sends a followed sample report from the start page.
-    private func sendFollowedSample() {
+    private func sendFollowedSample(_ text: String = "A sample report") {
         openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
-        submitSampleReport()
+        submitSampleReport(text)
         let send = app.buttons["Send Report"].firstMatch
         XCTAssertTrue(send.appears())
         send.tap()
