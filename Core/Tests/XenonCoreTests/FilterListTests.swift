@@ -90,6 +90,23 @@ struct FilterListTests {
         #expect(blocks.compactMap { $0["trigger"]?["load-type"] as? [String] } == [["third-party"], ["third-party"]])
     }
 
+    /// WebKit cannot express `shop.*` or a regex as a site. Losing only that part would leave a rule for every other site.
+    @Test func aFilterForSitesWebKitCannotNameNeverReachesOtherSites() throws {
+        let made = FilterListConverter.ruleLists(from: #"""
+        ~shop.example,shop.*##.position-absolute
+        shop.*,~shop.example###panel
+        ~shop.*,~quiet.example##.menu
+        ||cdn.example^$script,domain=/shop\.[a-z]+/|~shop.example
+        shop.example,shop.*##.promo
+        """#)
+
+        #expect(try made.lists.flatMap(rules) == [
+            ["trigger": ["url-filter": ".*", "if-domain": ["*shop.example"], "resource-type": ["document"]],
+             "action": ["type": "css-display-none", "selector": ".promo"]]
+        ])
+        #expect(made.skipped == 4)
+    }
+
     @Test func overlappingListsSpendOneRulePerSharedFilter() throws {
         let ads = "||ads.example^\n##.sponsor\n||only-ads.example^"
         let mobile = "  ||ads.example^  \n##.sponsor\n||only-mobile.example^"
