@@ -602,7 +602,8 @@ final class SettingsUITests: BrowserUITests {
     func testToolbarHighlightKeepsChosenActionInMore() {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.highlights.pending": "(\"toolbar-overflow\")", "-xenon.highlights.seen": "()",
-                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share"])
+                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share"],
+                  usingSavedValuesFor: ["-xenon.pill.overflow"])
         let search = app.switches["Search"].firstMatch
         XCTAssertTrue(search.appears(), "The More highlight should offer shortcuts for the side toolbar")
         search.setSwitch(on: true)
@@ -697,7 +698,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(title.appears(), "An upgrade should offer practice even with a bottom toolbar")
         let handle = app.otherElements["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
-        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(forDuration: 0.7)
+        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(forDuration: toolbarHold)
         let items = app.descendants(matching: .any)
         let grip = items["toolbar.slot.handle"].firstMatch
         XCTAssertTrue(grip.appears())

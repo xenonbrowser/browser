@@ -14,6 +14,10 @@ let controlTimeout: TimeInterval = 3
 /// `TEST_RUNNER_XENON_HOSTED`, which xcodebuild passes on as `XENON_HOSTED`, to give these WebKit stages a finite
 /// ceiling of their own. Local runs keep the interaction deadline.
 let pageStartTimeout: TimeInterval = ProcessInfo.processInfo.environment["XENON_HOSTED"] == nil ? uiTimeout : 15
+/// A hold on the toolbar handle opens its editor after 0.5 s, and a shorter touch hides the toolbars. The app times the
+/// hold from when it handles the touch, so a busy app sees a shorter one: handling the touch 200 ms late turned a 0.65 s
+/// hold into a tap, as in run 51507097290. Hold a whole second past the threshold.
+let toolbarHold: TimeInterval = 1.5
 /// A view drawn by a system process that iOS launches when Xenon presents it. UIKit shows nothing until that process
 /// answers: in run 51371798845 Xenon asked for Quick Look 0.1 s after the tap, and the process ran its first code 4.4 s
 /// after it was launched.
@@ -150,6 +154,8 @@ class BrowserUITests: XCTestCase {
         "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",
         // Every contextual button shows. The test that edits the choice opts out and leaves its edit behind.
         "-xenon.toolbars.hiddenContextualButtons": "",
+        // More is empty. The tests that keep a button in it opt out and leave their edit behind.
+        "-xenon.pill.overflow": "",
         "-xenon.address.fillIn": "YES",
         "-xenon.filters.checked": String(Date.distantFuture.timeIntervalSince1970),
         // The test bundle shares the app's marketing version. Ordinary launches have

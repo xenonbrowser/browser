@@ -495,6 +495,11 @@
       ],
       "message": "test-audit ready: establish room for the saved New Tab button before checking its editing slot. Compact rails may put it in More."
     },
+    "clock-threshold-hold": {
+      "paths": ["UITests"],
+      "patterns": ["\\.press\\(forDuration:\\s*0\\.[4-9]"],
+      "message": "test-audit clock: hold well past the app's own threshold. The app times a hold from when it handles the touch, so a busy app sees a shorter one and takes it for a tap. Hold the toolbar handle for toolbarHold."
+    },
     "ready-animated-frame": {
       "paths": ["UITests"],
       "multiline": true,
