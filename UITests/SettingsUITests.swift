@@ -1636,6 +1636,24 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(details.buttons["Forget Report"].exists, "An archived report can be forgotten")
     }
 
+    /// The preview runs as TestFlight, which can't install an App Store build.
+    func testFixForTheOtherChannelReadsAsComing() {
+        previewFeedback()
+        sendFollowedSample("Sample fix for the App Store")
+        let reports = app.buttons["My Reports"].firstMatch
+        XCTAssertTrue(reports.appears())
+        reports.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fixed")).firstMatch
+        XCTAssertTrue(row.appears(), "A build this channel can't install is not an available fix")
+        captureHighlight("Fix on the other channel in the list")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Fixed, coming in a future update"].appears())
+        XCTAssertFalse(app.staticTexts["Fix available"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "App Store")).firstMatch.exists,
+                       "Never name a version this channel can't install")
+        captureHighlight("Fix on the other channel")
+    }
+
     func testStillHappeningSendsANewReportAboutAFixWithoutANote() {
         previewFeedback()
         configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityM"])

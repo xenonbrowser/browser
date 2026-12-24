@@ -304,7 +304,7 @@ struct SettingsView: View {
                         NavigationLink {
                             MyReportsView(reports: reports)
                         } label: {
-                            ReportStatusPanel(content: .summary(reports.active.map { $0.history.last?.stage ?? .accepted }))
+                            ReportStatusPanel(content: .summary(reports.active.map { reports.status(of: $0)?.stage ?? .accepted }))
                                 .padding(.vertical, 5)
                         }
                         .accessibilityIdentifier("My Reports")

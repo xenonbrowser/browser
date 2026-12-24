@@ -5,10 +5,17 @@ import Security
 
 /// Subscriptions are device choices. They never become fields on a request.
 public enum ReportNotice: String, CaseIterable, Sendable {
-    case issue, matched, started, closed, available
+    case issue, matched, started, closed, available, resolved
 
-    // A new issue and a match share one subscription and one delivery slot.
-    fileprivate var choice: Self { self == .matched ? .issue : self }
+    // A new issue and a match share one subscription and one delivery slot. So do a fix and an issue
+    // that needed no update, but a fix keeps its own slot per channel.
+    fileprivate var choice: Self {
+        switch self {
+        case .matched: .issue
+        case .resolved: .available
+        default: self
+        }
+    }
 
     public static let pushKey = "xenon.feedback.backgroundPush"
     public var key: String { "xenon.feedback.notice." + choice.rawValue }
@@ -17,7 +24,7 @@ public enum ReportNotice: String, CaseIterable, Sendable {
         case .issue, .matched: "Issue Created or Matched"
         case .started: "Work Started"
         case .closed: "Closed Without a Fix"
-        case .available: "Fix Available"
+        case .available, .resolved: "Fix Available"
         }
     }
 
@@ -51,6 +58,7 @@ public enum ReportNotice: String, CaseIterable, Sendable {
             let release = event.channels.first { $0.channel == running.channel }
             if let release, running.includes(release) { return Self.installedBody }
             return "A fix for an issue you reported is in Xenon \(release?.version ?? ""). Update to get it."
+        case .resolved: return "An issue you reported is resolved. No app update is needed."
         }
     }
 
@@ -67,7 +75,8 @@ private extension FeedbackMilestone {
         case .inProgress: .started
         case .closedWithoutFix: .closed
         case .available: .available
-        case .accepted, .fixReady, .resolved: nil
+        case .resolved: .resolved
+        case .accepted, .fixReady: nil
         }
     }
 
@@ -240,14 +249,30 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         return UUID(uuidString: String(parts[1]))
     }
 
-    // Bounded by the four choices and two channels, even when a publisher
+    // Bounded by the choices and two channels, even when a publisher
     // corrects a snapshot or an event leaves and re-enters the feed window.
     fileprivate var seenNotices: Set<String>?
     fileprivate var pendingNotices: Set<String>?
 
     fileprivate func available(on channel: FeedbackMilestone.Release.Channel) -> FeedbackMilestone.Release? {
-        guard let latest = history.last, latest.stage == .available else { return nil }
-        return latest.channels.first { $0.channel == channel }
+        history.last.flatMap { ReportStatus($0, on: channel).release }
+    }
+
+    /// Whether the newest milestone reads differently on this channel than `earlier` did. A fix that only
+    /// reaches the other channel is not news. While the channel is unknown, every change counts.
+    fileprivate func hasNews(since earlier: [FeedbackMilestone], on channel: FeedbackMilestone.Release.Channel?) -> Bool {
+        guard let latest = history.last, latest != earlier.last else { return false }
+        guard let channel else { return true }
+        return ReportStatus(latest, on: channel) != earlier.last.map { ReportStatus($0, on: channel) }
+    }
+
+    /// The service drops a receipt 90 days after its report's last final status and never before.
+    /// A history from before dates were kept counts from when the report was sent.
+    func expired(at now: Date) -> Bool {
+        guard let stage = history.last?.stage, [.available, .closedWithoutFix, .resolved].contains(stage) else { return false }
+        let reached = (history.lastIndex { $0.stage != stage } ?? -1) + 1
+        let observed = observedDates.flatMap { $0.indices.contains(reached) ? $0[reached] : nil }
+        return (observed ?? date) <= now.addingTimeInterval(-90 * 86_400)
     }
 
     /// The alert the system may show now: its choice and fixed wording.
@@ -258,8 +283,8 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         for event in history.reversed() {
             guard let notice = event.notice, notice.enabled(in: defaults) else { continue }
             if notice == .available, available(on: channel) == nil { continue }
-            // A later milestone reopened the report. Its status no longer says closed.
-            if notice == .closed, history.last?.stage != .closedWithoutFix { continue }
+            // A later milestone reopened the report. Its status no longer says closed or resolved.
+            if notice == .closed || notice == .resolved, history.last?.notice != notice { continue }
             let key = notice == .available ? notice.rawValue + "." + channel.rawValue : notice.choice.rawValue
             if pendingNotices.contains(key), event.noticeKeys.contains(key) {
                 return (notice, notice.body(for: event, on: running))
@@ -270,7 +295,8 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
 
     /// The feed supplies an ordered window without timestamps. Preserve the
     /// device's observations across replays, corrections and a sliding window.
-    mutating func observe(_ events: [FeedbackMilestone], at now: Date) {
+    mutating func observe(_ events: [FeedbackMilestone], at now: Date,
+                          on channel: FeedbackMilestone.Release.Channel? = nil) {
         let dates = observedDates ?? Array(repeating: nil, count: history.count)
         var next: [Date?] = Array(repeating: now, count: events.count)
         let common = min(history.count, events.count)
@@ -290,9 +316,24 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         let fresh = current.subtracting(seen).union(current.intersection(pendingNotices ?? []))
         pendingNotices = fresh.isEmpty || isMuted ? nil : fresh
         seenNotices = seen.union(current)
-        if let latest = events.last, latest != history.last, latest.stage != .accepted { unviewed = true }
+        let earlier = history
         history = events
+        if events.last?.stage != .accepted, hasNews(since: earlier, on: channel) { unviewed = true }
         observedDates = next
+    }
+}
+
+/// A milestone as someone on one channel sees it. They can't install a build from the other channel,
+/// so a fix that is only there reads as merged. So does any fix while the channel is unknown.
+public struct ReportStatus: Equatable, Sendable {
+    public let stage: FeedbackMilestone.Stage
+    public let reason: FeedbackMilestone.Reason?
+    public let release: FeedbackMilestone.Release?
+
+    init(_ event: FeedbackMilestone, on channel: FeedbackMilestone.Release.Channel?) {
+        release = event.channels.first { $0.channel == channel }
+        stage = event.stage == .available && release == nil ? .fixReady : event.stage
+        reason = event.reason
     }
 }
 
@@ -550,9 +591,11 @@ private actor ReportArchive {
         return try save(state)
     }
 
-    func markViewed(_ id: UUID) throws -> State {
+    /// An update saved after the one that was opened stays unread.
+    func markViewed(_ id: UUID, revision: UInt32) throws -> State {
         var state = try load()
-        guard let index = state.items.firstIndex(where: { $0.id == id }), state.items[index].hasUpdate else { return state }
+        guard let index = state.items.firstIndex(where: { $0.id == id && $0.revision == revision }),
+              state.items[index].hasUpdate else { return state }
         state.items[index].unviewed = nil
         return try save(state)
     }
@@ -620,7 +663,7 @@ private actor ReportArchive {
 
     /// `partial` reports a reader that could not be opened. Matches for the
     /// other reports are still committed and their notices stay deliverable.
-    func refresh(readFeed: Bool, answered: @MainActor @Sendable () -> Void) async throws -> (state: State, partial: Bool) {
+    func refresh(readFeed: Bool, channel: FeedbackMilestone.Release.Channel?, answered: @MainActor @Sendable () -> Void) async throws -> (state: State, partial: Bool) {
         removedDuringRefresh.removeAll()
         defer { removedDuringRefresh.removeAll() }
         let initial = try load()
@@ -656,7 +699,7 @@ private actor ReportArchive {
             guard !removedDuringRefresh.contains(item.id) else { continue }
             buckets[item.id] = reader.bucketPrefix(depth: feed.depth)
             if let events = reader.match(feed, publishers: publishers) {
-                item.observe(events, at: .now)
+                item.observe(events, at: .now, on: channel)
                 item.revision = reader.revision
                 matched[item.id] = item
             }
@@ -675,7 +718,7 @@ private actor ReportArchive {
                     state.items[index].revision = update.revision
                     state.items[index].seenNotices = update.seenNotices
                     // Only news in this pass marks the row. A report opened meanwhile stays cleared.
-                    if update.hasUpdate, update.history.last != current.history.last { state.items[index].unviewed = true }
+                    if update.hasUpdate, update.hasNews(since: current.history, on: channel) { state.items[index].unviewed = true }
                     state.items[index].pendingNotices = current.isMuted ? nil : update.pendingNotices
                 }
             }
@@ -705,6 +748,24 @@ public final class FeedbackReports {
 
     /// Whether the fix is on this device already, with or without a note about it.
     public func hasFix(for item: FollowedReport) -> Bool { running?.hasFix(for: item) == true }
+
+    /// The report's newest status for this installation, or nil before its first milestone.
+    public func status(of item: FollowedReport) -> ReportStatus? {
+        item.history.last.map { ReportStatus($0, on: running?.channel) }
+    }
+
+    /// Every status this installation went through, each with the date it first applied.
+    /// A milestone that changed only the other channel adds nothing.
+    public func timeline(of item: FollowedReport) -> [(status: ReportStatus, date: Date?)] {
+        var timeline: [(status: ReportStatus, date: Date?)] = []
+        for (index, event) in item.history.enumerated() {
+            let status = ReportStatus(event, on: running?.channel)
+            guard status != timeline.last?.status else { continue }
+            let dates = item.observedDates
+            timeline.append((status, dates?.indices.contains(index) == true ? dates?[index] : nil))
+        }
+        return timeline
+    }
 
     public func fix(for id: UUID) -> String? {
         guard canEnroll, !archiveUnavailable, let item = items.first(where: { $0.id == id }) else { return nil }
@@ -754,10 +815,13 @@ public final class FeedbackReports {
     private let timeout: @Sendable () async throws -> Void
     private var state = ReportArchive.State()
     public var items: [FollowedReport] { state.items }
-    /// Reports whose opened fix this installation already has. Derived, so a reopened report leaves by itself.
+    /// Opened reports with nothing left to wait for: this installation has the fix, or none was needed.
+    /// Derived, so a reopened report leaves by itself.
     public var archived: [FollowedReport] { items.filter(isArchived) }
     public var active: [FollowedReport] { items.filter { !isArchived($0) } }
-    private func isArchived(_ item: FollowedReport) -> Bool { !item.hasUpdate && hasFix(for: item) }
+    private func isArchived(_ item: FollowedReport) -> Bool {
+        !item.hasUpdate && (hasFix(for: item) || item.history.last?.stage == .resolved)
+    }
     private let enrollmentEnabled: Bool
     public var canEnroll: Bool { enrollmentEnabled && (state.origin == nil || state.origin == archive.client.endpoint.origin) }
     public var visible: Bool { canEnroll || !items.isEmpty }
@@ -765,12 +829,12 @@ public final class FeedbackReports {
     /// load can show that nothing is followed.
     public var wantsBackgroundRefresh: Bool { canEnroll && (!loaded || !items.isEmpty) }
     public var always: Bool { canEnroll && state.always }
-    /// The buckets the wake relay should follow, or nil before the archive loads. Receipts expire
-    /// 90 days after sending, so their buckets lapse with them. Muted reports stay in, so muting
+    /// The buckets the wake relay should follow, or nil before the archive loads. A bucket
+    /// lapses with its receipt. Muted reports stay in, so muting
     /// never shows up at the relay. Until a feed read learns a report's bucket, the empty prefix covers it.
     public func buckets(now: Date = .now) -> Set<String>? {
         guard loaded, !archiveUnavailable else { return nil }
-        let live = items.filter { $0.date > now.addingTimeInterval(-90 * 86_400) }
+        let live = items.filter { !$0.expired(at: now) }
         return Set(live.map { state.buckets?[$0.id] ?? "" })
     }
     var preferenceRevision: Int { state.preferenceRevision }
@@ -817,9 +881,10 @@ public final class FeedbackReports {
     public func load() async {
         do {
             apply(try await archive.load())
-            guard canEnroll, !items.isEmpty else { return }
+            guard !items.isEmpty else { return }
+            // Saved reports show this channel's status even when following is off.
             if running == nil { running = await loadBuild() }
-            if installed == nil, let running { installed = await loadNotes(running) }
+            if canEnroll, installed == nil, let running { installed = await loadNotes(running) }
         } catch { archiveUnavailable = true }
     }
 
@@ -909,7 +974,7 @@ public final class FeedbackReports {
         pass.feedPending = true
         do {
             try Task.checkCancellation()
-            result = try await archive.refresh(readFeed: canEnroll) { pass.feedPending = false }
+            result = try await archive.refresh(readFeed: canEnroll, channel: running?.channel) { pass.feedPending = false }
         } catch {
             pass.feedPending = false
             guard !Task.isCancelled else { return false }
@@ -993,7 +1058,7 @@ public final class FeedbackReports {
     /// Opening a report's details clears its Updated mark.
     public func markViewed(_ item: FollowedReport) async {
         guard item.hasUpdate else { return }
-        do { apply(try await archive.markViewed(item.id)) } catch { archiveUnavailable = true }
+        do { apply(try await archive.markViewed(item.id, revision: item.revision)) } catch { archiveUnavailable = true }
     }
 
     public func forget(_ item: FollowedReport) async -> Bool {

@@ -1666,10 +1666,6 @@ extension FeedbackTests {
                     XCTAssertEqual(item.alert(in: defaults, on: running)?.body, body, "\(version) (\(number))\(note)")
                 }
             }
-            var resolved = try XCTUnwrap(store.reports?.items.first)
-            resolved.observe([try JSONDecoder().decode(FeedbackMilestone.self, from: Data(
-                #"{"stage": "resolved", "channels": []}"#.utf8))], at: .now)
-            XCTAssertNil(resolved.alert(in: defaults, on: older(.testflight)), "Nothing changed in the app")
         }
     }
 
@@ -1718,7 +1714,40 @@ extension FeedbackTests {
     }
 
     @MainActor
-    func testRefreshReadsOnlyFollowedBucketsAndTheirSetFollowsForgetAndExpiry() async throws {
+    func testResolvedReportsAlertOnceUnderTheFixAvailableChoice() async throws {
+        try await following([negotiate] + registration + [accepted]) { _, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Private details" }
+            store.followChoice = .once
+            await store.send()
+            let item = try XCTUnwrap(store.reports?.items.first)
+            let name = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            defaults.set(true, forKey: NoticeKind.reportAlertsKey)
+            func observe(_ stages: String..., in report: inout FollowedReport) throws {
+                report.observe(try stages.map { try JSONDecoder().decode(FeedbackMilestone.self, from: Data(
+                    #"{"stage":"\#($0)","channels":[]}"#.utf8)) }, at: .now)
+            }
+            var report = item
+            try observe("resolved", in: &report)
+            for channel in [FeedbackMilestone.Release.Channel.testflight, .store] {
+                XCTAssertEqual(report.alert(in: defaults, on: older(channel))?.body,
+                               "An issue you reported is resolved. No app update is needed.")
+            }
+            defaults.set(false, forKey: ReportNotice.available.key)
+            XCTAssertNil(report.alert(in: defaults, on: older(.store)), "Fix Available covers a report that needed no update")
+            defaults.set(true, forKey: ReportNotice.available.key)
+            try observe("resolved", "inProgress", in: &report)
+            XCTAssertNil(report.alert(in: defaults, on: older(.store)), "A reopened report never alerts as resolved")
+            try observe("inProgress", in: &report)
+            try observe("resolved", in: &report)
+            XCTAssertNil(report.alert(in: defaults, on: older(.store)), "A report resolved again never alerts again")
+        }
+    }
+
+    @MainActor
+    func testRefreshReadsOnlyFollowedBucketsAndTheirSetFollowsForget() async throws {
         try await following([negotiate] + registration + [accepted, negotiate, accepted, negotiate, accepted]) {
             transport, _, launch in
             let store = await launch()
@@ -1752,7 +1781,6 @@ extension FeedbackTests {
             XCTAssertEqual(reports.buckets(), Set(buckets.prefix(2)), "Forget drops the report's bucket")
             let reopened = await launch()
             XCTAssertEqual(reopened.reports?.buckets(), Set(buckets.prefix(2)))
-            XCTAssertEqual(reports.buckets(now: .now.addingTimeInterval(91 * 86_400)), [], "Expired receipts lapse")
         }
     }
 
@@ -1908,9 +1936,10 @@ private struct TestPublisher {
     let key = P256.KeyAgreement.PrivateKey()
     static let fix = ["channel": "testflight", "version": "1.10.0", "build": "9",
                       "note": "note-0123456789abcdef0123456789abcdef"]
+    static let storeFix = fix.merging(["channel": "store", "build": "12"]) { $1 }
     var pins: [String: Data] { ["test": key.publicKey.x963Representation] }
 
-    /// One feed page with a snapshot of `stages` for each followed request.
+    /// One feed page with a snapshot of `stages` for each followed request. `available+store` adds the App Store build.
     func page(_ generation: UInt32, _ stages: [String], for requests: [URLRequest]) throws -> (Data, Int, [String: String]) {
         let envelopes = try requests.compactMap { request -> [String: Any]? in
             guard let body = request.httpBody,
@@ -1924,7 +1953,8 @@ private struct TestPublisher {
             let snapshot = try JSONSerialization.data(withJSONObject: [
                 "expiresAt": Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000),
                 "events": stages.map {
-                    ["stage": $0, "channels": $0 == "available" ? [Self.fix] : []]
+                    ["stage": $0 == "available+store" ? "available" : $0,
+                     "channels": $0 == "available" ? [Self.fix] : $0 == "available+store" ? [Self.fix, Self.storeFix] : []]
                         .merging($0 == "closedWithoutFix" ? ["reason": "no_action"] : [:]) { a, _ in a } as [String: Any]
                 }
             ])
@@ -2269,6 +2299,113 @@ extension FeedbackTests {
             transport.append([try publisher.page(2, ["ticketCreated", "inProgress"], for: follows(transport))])
             await reports.refresh()
             XCTAssertTrue(reports.items[0].hasUpdate)
+        }
+    }
+
+    /// The publisher keeps a receipt until 90 days after its report's last final status, however old the report is.
+    @MainActor
+    func testBucketsStayRegisteredUntilNinetyDaysAfterAReportIsResolved() async throws {
+        let publisher = TestPublisher()
+        try await following([negotiate] + registration + [accepted], publisher: publisher) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Followed" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            for (generation, stages, registered) in [(1, ["inProgress"], true), (2, ["inProgress", "resolved"], false)] {
+                transport.append([try publisher.page(UInt32(generation), stages, for: follows(transport))])
+                await reports.refresh()
+                XCTAssertEqual(reports.items[0].history.count, stages.count)
+                XCTAssertEqual(reports.buckets(now: .now.addingTimeInterval(89 * 86_400)), [""], "\(stages)")
+                XCTAssertEqual(reports.buckets(now: .now.addingTimeInterval(91 * 86_400)), registered ? [""] : [], "\(stages)")
+            }
+            let sent = reports.items[0].date
+            func day(_ days: Double) -> Date { sent.addingTimeInterval(days * 86_400) }
+            for final in ["available", "closedWithoutFix", "resolved"] {
+                let reason = final == "closedWithoutFix" ? #","reason":"no_action""# : ""
+                func events(_ stages: String...) throws -> [FeedbackMilestone] {
+                    try JSONDecoder().decode([FeedbackMilestone].self, from: Data(
+                        "[\(stages.map { #"{"stage":"\#($0)","channels":[]\#($0 == final ? reason : "")}"# }.joined(separator: ","))]".utf8))
+                }
+                var item = reports.items[0]
+                item.observe(try events("inProgress"), at: day(1))
+                XCTAssertFalse(item.expired(at: day(400)), "An open report never expires")
+                item.observe(try events("inProgress", final), at: day(200))
+                item.observe(try events("inProgress", final, final), at: day(250))
+                XCTAssertFalse(item.expired(at: day(289)), final)
+                XCTAssertTrue(item.expired(at: day(291)), "\(final): the same status does not start over")
+                item.observe(try events("inProgress", final, final, "inProgress"), at: day(280))
+                XCTAssertFalse(item.expired(at: day(400)), "A reopened report stops expiring")
+            }
+        }
+    }
+
+    @MainActor
+    func testResolvedReportArchivesOnceOpenedAndReturnsWhenReopened() async throws {
+        let publisher = TestPublisher()
+        try await following([negotiate] + registration + [accepted], publisher: publisher) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Followed" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
+            await reports.refresh()
+            let opened = reports.items[0]
+            transport.append([try publisher.page(2, ["ticketCreated", "resolved"], for: follows(transport))])
+            await reports.refresh()
+            await reports.markViewed(opened)
+            XCTAssertEqual(reports.active.map(\.hasUpdate), [true], "Opening an earlier update leaves the newer one unread")
+            await reports.markViewed(reports.items[0])
+            XCTAssertEqual(reports.archived.count, 1)
+            XCTAssertFalse(reports.hasFix(for: reports.items[0]), "No version to ask about")
+            let restarted = await launch()
+            XCTAssertEqual(restarted.reports?.archived.count, 1)
+            transport.append([try publisher.page(3, ["ticketCreated", "resolved", "inProgress"], for: follows(transport))])
+            await reports.refresh()
+            await reports.markViewed(reports.items[0])
+            XCTAssertEqual(reports.active.count, 1, "A later milestone reopens the report")
+        }
+    }
+
+    /// Nobody can install a build from the other channel, so its fix reads as merged here.
+    @MainActor
+    func testStatusFollowsOnlyTheInstalledChannel() async throws {
+        let publisher = TestPublisher()
+        let install = TestInstall()
+        install.release = try installedRelease(.store, "2.0.0", "99")
+        try await following([negotiate] + registration + [accepted], publisher: publisher, install: install) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Followed" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            @MainActor func stages(_ reports: FeedbackReports) -> [FeedbackMilestone.Stage] {
+                reports.timeline(of: reports.items[0]).map(\.status.stage)
+            }
+            transport.append([try publisher.page(1, ["inProgress", "fixReady"], for: follows(transport))])
+            await reports.refresh()
+            await reports.markViewed(reports.items[0])
+            transport.append([try publisher.page(2, ["inProgress", "fixReady", "available"], for: follows(transport))])
+            await reports.refresh()
+            XCTAssertEqual(reports.status(of: reports.items[0])?.stage, .fixReady)
+            XCTAssertNil(reports.status(of: reports.items[0])?.release)
+            XCTAssertEqual(stages(reports), [.inProgress, .fixReady], "The same status is listed once")
+            XCTAssertFalse(reports.items[0].hasUpdate, "Nothing changed for this channel")
+            XCTAssertTrue(reports.archived.isEmpty)
+
+            transport.append([try publisher.page(3, ["inProgress", "fixReady", "available", "available+store"], for: follows(transport))])
+            await reports.refresh()
+            XCTAssertEqual(reports.status(of: reports.items[0])?.release?.build, "12")
+            XCTAssertEqual(stages(reports), [.inProgress, .fixReady, .available])
+            XCTAssertTrue(reports.items[0].hasUpdate)
+            await reports.markViewed(reports.items[0])
+            XCTAssertEqual(reports.archived.count, 1)
+
+            install.release = try installedRelease(.testflight, "1.10.0", "9")
+            let beta = await launch()
+            XCTAssertEqual(beta.reports.map(stages), [.inProgress, .fixReady, .available], "The App Store build adds no second line")
+            XCTAssertEqual(beta.reports.flatMap { $0.status(of: $0.items[0]) }?.release?.build, "9")
         }
     }
 
