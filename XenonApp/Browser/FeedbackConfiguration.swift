@@ -299,6 +299,7 @@ actor FeedbackPreview: DeviceAttestation {
                            "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                            "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""]
             if message.contains("without a note") { release["note"] = nil }
+            if message.contains("for the App Store") { release["channel"] = "store" }
             events.append(["stage": "available", "channels": [release]])
         }
         let snapshot = try JSONSerialization.data(withJSONObject: [

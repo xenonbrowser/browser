@@ -1,10 +1,15 @@
 # Feedback notifications
 
-Release builds follow reports on TestFlight and the App Store alike. A fix alerts only once the device's own
-channel has a build with it, and names the first public version that had it, even after newer ones replace it.
+Release builds follow reports on TestFlight and the App Store alike. Every status, alert and version line covers only
+the device's own channel. A fix that has only reached the other channel reads “Fixed, coming in a future update”, as it
+does while the channel is unknown. Once the device's channel has a build with the fix, the report alerts and names
+the first public version that had it, even after newer ones replace it.
 A device that already has the fix is asked “Still happening?” instead of told to update. The installed version and
 build decide that, so a background refresh can word the alert before the bundled notes load.
-A merged fix that no update carries yet is a My Reports status. So is an issue resolved without an app update.
+A merged fix that no update carries yet is a My Reports status.
+An issue resolved without an app update alerts once under the Fix Available choice, and its report moves to Archived
+once opened. It has no Still Happening, because there is no version to compare. The evidence snapshot lists those
+tickets in `finished`: done, without the `app` scope, and with no changelog fragment ever.
 A fix that shipped without a release note alerts and archives like any other. It has no View fix, no marker on the
 release notes page and no in-app notice.
 A report closed without a fix alerts once with its reason. When two or more reports have news in one refresh, a single
@@ -29,6 +34,7 @@ publisher authenticates sample history for that report. The preview never regist
 Send “Sample fix” to follow the session’s first change, then “Sample fix 2” for a second entry when available.
 Send both before opening My Reports to see one notice cover them.
 Send “Sample fix without a note” for a fix that shipped without a release note.
+Send “Sample fix for the App Store” for a fix that only the other channel has.
 Send “Sample resolved” for an issue that needed no app update.
 Send “Sample merged” for a fix no update carries yet, or “Sample closed” for a report closed as not reproducible.
 Send two sample reports before opening My Reports to see them share one alert.
@@ -67,6 +73,7 @@ uses only the bundle ID, environment, APNs token, the followed buckets and a sep
 While Xenon is open, every bucket change goes out at once: a follow with the empty prefix until a feed read
 learns its bucket, then the real one. A change read during a background wake goes out on the next activation;
 the prefix already registered still covers it. With nothing followed, the app unsubscribes. Apple and the relay can observe
-network timing. The wake carries no report information. Renew on activation, retry
-unsubscribe when next active and let the relay expire abandoned registrations after 30 days.
+network timing. A followed report's bucket stays registered while the report is unresolved and for 90 days after its
+last final status, as long as the service keeps its receipt. The wake carries no report information. Renew on
+activation, retry unsubscribe when next active and let the relay expire abandoned registrations after 30 days.
 Validate live delivery separately before rollout.

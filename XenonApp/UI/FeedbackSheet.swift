@@ -287,7 +287,7 @@ struct FeedbackComposerView: View {
                     settingToggle("Follow Report", isOn: Binding(
                         get: { proposal != .never },
                         set: { proposal = $0 ? .once : .never }
-                    ), "Get updates on this report for up to 90 days. Updates are private, even from us.")
+                    ), "Get updates on this report until it’s resolved. Updates are private, even from us.")
                     if proposal != .never {
                         settingToggle("Always Follow", isOn: Binding(
                             get: { proposal == .always },
@@ -1219,7 +1219,7 @@ struct MyReportsView: View {
     @State private var savingMute: UUID?
     let reports: FeedbackReports
     var reportID: UUID? = nil
-    /// Lists only the reports whose fix is installed. The main list links here, so it never grows with them.
+    /// Lists only the opened reports that are done here. The main list links here, so it never grows with them.
     var showsArchive = false
 
     private var title: String {
@@ -1293,7 +1293,8 @@ struct MyReportsView: View {
             if shown.isEmpty {
                 empty(showsArchive ? "No Archived Reports" : "No Active Reports",
                       showsArchive ? "Reports move here after you open a fix that this version of Xenon has."
-                          : "This version of Xenon has the fix for every report you follow.")
+                          : reports.archived.allSatisfy(reports.hasFix)
+                              ? "This version of Xenon has the fix for every report you follow." : nil)
             } else {
                 Section {
                     rows(shown)
@@ -1318,12 +1319,12 @@ struct MyReportsView: View {
         }
     }
 
-    private func empty(_ title: String, _ description: String) -> some View {
+    private func empty(_ title: String, _ description: String?) -> some View {
         ContentUnavailableView {
             EmptyScene(symbol: SettingsPage.feedback.symbol)
             Text(title).font(.title2.bold()).foregroundStyle(theme.ink)
         } description: {
-            Text(description)
+            if let description { Text(description) }
         }
     }
 
@@ -1390,12 +1391,12 @@ struct MyReportsView: View {
     }
 
     private func badge(_ item: FollowedReport) -> some View {
-        let status = item.history.last
+        let status = reports.status(of: item)
         let short: String? = switch status?.stage {
         case .resolved: "Resolved"
         case .closedWithoutFix: "Closed"
         case .fixReady: "Fixed"
-        default: status?.descriptionForReport
+        default: status?.description
         }
         return Text(short ?? "Received")
             .statusBadge(tint: status?.stage == .available ? .green : theme.tint)
@@ -1436,7 +1437,7 @@ struct MyReportsView: View {
             .disabled(savingMute != nil)
         }
         Section {
-            ReportStatusPanel(content: .history(item))
+            ReportStatusPanel(content: .history(sent: item.date, reports.timeline(of: item)))
                 .padding(.vertical, 6)
         }
     }
@@ -1457,7 +1458,7 @@ struct ReportStatusPanel: View {
     enum Content {
         case preview
         case summary([FeedbackMilestone.Stage])
-        case history(FollowedReport)
+        case history(sent: Date, [(status: ReportStatus, date: Date?)])
     }
 
     let content: Content
@@ -1491,19 +1492,16 @@ struct ReportStatusPanel: View {
                         }
                     }
                 }
-            case .history(let item):
+            case .history(let sent, let timeline):
                 Label("Status History", systemImage: "clock.arrow.circlepath")
                     .font(.headline).foregroundStyle(theme.tint)
                 Divider()
                 VStack(alignment: .leading, spacing: 0) {
-                    let start = item.history.first?.stage == .accepted ? 1 : 0
-                    milestone(.accepted, date: item.date, received: true, connected: start < item.history.count)
-                    ForEach(start..<item.history.count, id: \.self) { index in
-                        let event = item.history[index]
-                        let dates = item.observedDates
-                        milestone(event.stage, event: event,
-                                  date: dates?.indices.contains(index) == true ? dates?[index] : nil,
-                                  connected: index + 1 < item.history.count)
+                    let start = timeline.first?.status.stage == .accepted ? 1 : 0
+                    milestone(.accepted, date: sent, received: true, connected: start < timeline.count)
+                    ForEach(start..<timeline.count, id: \.self) { index in
+                        let (status, date) = timeline[index]
+                        milestone(status.stage, status: status, date: date, connected: index + 1 < timeline.count)
                     }
                 }
             }
@@ -1517,20 +1515,20 @@ struct ReportStatusPanel: View {
             .font(.headline).foregroundStyle(theme.tint)
     }
 
-    private func milestone(_ stage: FeedbackMilestone.Stage, event: FeedbackMilestone? = nil,
+    private func milestone(_ stage: FeedbackMilestone.Stage, status: ReportStatus? = nil,
                            date: Date? = nil, received: Bool = false, connected: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: stage.symbol)
                 .frame(width: 22, height: 22)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(event?.descriptionForReport ?? stage.title)
+                Text(status?.description ?? stage.title)
                 if let date {
                     let time = date.formatted(date: .abbreviated, time: .shortened)
                     Text(received ? time : "First seen · \(time)")
                         .font(.subheadline).foregroundStyle(theme.ink.opacity(0.72))
                 }
-                ForEach(event?.channels ?? [], id: \.channel) { release in
+                if let release = status?.release {
                     Text("\(release.channel == .testflight ? "TestFlight" : "App Store") \(release.version) (\(release.build))")
                         .font(.subheadline).foregroundStyle(theme.ink.opacity(0.72))
                 }
@@ -1577,8 +1575,8 @@ private extension FeedbackMilestone.Stage {
     }
 }
 
-private extension FeedbackMilestone {
-    var descriptionForReport: String {
+private extension ReportStatus {
+    var description: String {
         switch reason {
         case .cannotReproduce: "Closed · Couldn’t reproduce"
         case .outOfScope: "Closed · Outside scope"

@@ -1,0 +1,5 @@
+{"entries": [
+  {"category": "Fixed", "summary": "A report you follow shows Fix available only when you can install the fix. Until then it says the fix is coming in a future update."},
+  {"category": "Fixed", "summary": "A report whose issue needed no app update now says it’s resolved, sends one alert and moves to Archived after you open it."},
+  {"category": "Changed", "summary": "Updates on a report you follow continue until it’s resolved instead of stopping after 90 days."}
+]}
