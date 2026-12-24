@@ -109,6 +109,11 @@ const siteLocation = [journey("Xenon", "testAllowedLocationHoldsAfterAReloadAndA
   ...["testLocationChoiceBelongsToOneSiteInVisibleRegularTabs", "testUnansweredAndPrivateLocationQuestionsSaveNothing",
     "testPageBeingLeftCannotUseTheNextSitesLocationChoice", "testChangingLocationReloadsOnlyAPageThatHeardAnotherAnswer"]
     .map(name => hosted + "/BrowserPrivacyTests/" + name)];
+const serverSignIn = [...["AsksAgainAfterAWrongPassword", "AppearsWhenABookmarkClosesTheLibrary"]
+  .map(name => journey("Xenon", "testServerSignIn" + name)),
+  journey("Xenon", "testPrivateServerSignInStaysInItsTabAndCancelShowsTheServersPage"),
+  journey("PageTools", "testPromptShowsTheRequestingOriginAndReturnsTheEditedText"),
+  ...["AsksOnlyForTheVisiblePagesOwnServer", "LeavesWithItsPage"].map(name => privacy + "/testServerSignIn" + name)];
 const siteZoom = journey("Viewport", "testSiteZoomFitsAtTheLargestTextSize");
 const toolbarZoom = journey("Viewport", "testToolbarZoomStaysOpenOverThePageAndSavesForTheSite");
 const connectionZoom = journey("Viewport", "testConnectionZoomReplacesTheTabsOwnZoom");
@@ -229,7 +234,7 @@ const owners = {
   "Browser/BrowserTab": [...shared, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt"),
-    ...siteLocation],
+    ...siteLocation, ...serverSignIn],
   "Browser/BrowserWebView": [...shared, viewport, ...hostPill, returningProfile],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": [...chrome, typing, wrappedAddress, session + "/testTheRestingAddressStaysInSightInTheStatusBand"],

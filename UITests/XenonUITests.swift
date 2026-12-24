@@ -181,6 +181,91 @@ final class XenonUITests: BrowserUITests {
         XCTAssertTrue(answered.exists, file: file, line: line)
     }
 
+    func testServerSignInAsksAgainAfterAWrongPassword() throws {
+        let page = try protectedPage()
+        launchOntoRestoredPage(page, title: "Router", commits: false)
+        let prompt = try serverSignIn(for: page)
+        XCTAssertTrue(prompt.staticTexts["Your password will be sent without encryption."].exists)
+        prompt.textFields["User Name"].typeText("reader")
+        let password = prompt.secureTextFields["Password"]
+        password.tap()
+        password.typeText("wrong")
+        prompt.buttons["Sign In"].tap()
+
+        XCTAssertTrue(refusal(in: prompt).appears(), "A refused password needs another question")
+        XCTAssertEqual(prompt.textFields["User Name"].value as? String, "reader")
+        password.tap()
+        password.typeText("synthetic")
+        prompt.buttons["Sign In"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Router settings"].appears())
+        XCTAssertFalse(prompt.exists)
+    }
+
+    func testPrivateServerSignInStaysInItsTabAndCancelShowsTheServersPage() throws {
+        let page = try protectedPage()
+        openPrivateTab()
+        openAddress(page.absoluteString, asks: true)
+        let prompt = try serverSignIn(for: page)
+        prompt.textFields["User Name"].typeText("reader")
+        let password = prompt.secureTextFields["Password"]
+        password.tap()
+        password.typeText("synthetic")
+        prompt.buttons["Sign In"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Router settings"].appears())
+
+        openTab(named: "New Tab")
+        openAddress(page.absoluteString, asks: true)
+        let regular = try serverSignIn(for: page)
+        // Cancel must end the questions even once the server has refused an answer.
+        regular.textFields["User Name"].typeText("reader")
+        regular.buttons["Sign In"].tap()
+        XCTAssertTrue(refusal(in: regular).appears())
+        regular.buttons["Cancel"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Sign in"].appears(), "Cancel leaves the server's own 401 page")
+        XCTAssertFalse(regular.exists)
+    }
+
+    /// A server on the same network answers before the Library sheet has finished closing.
+    func testServerSignInAppearsWhenABookmarkClosesTheLibrary() throws {
+        let page = try protectedPage(), router = origin
+        seedLibrary("-browser.bookmarks.v1", Data("""
+            [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Router","url":"\(page.absoluteString)","createdAt":720014400}]
+            """.utf8))
+        // The tab already has a page, so its process is running and the server's question comes back at once.
+        _ = try launchOntoReadingFixture()
+        let reading = origin
+        defer { withExtendedLifetime(reading) {} }
+        origin = router
+        openPageMenu()
+        chooseMenuItem("Library", "Bookmarks")
+        let bookmark = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Router, '")).firstMatch
+        XCTAssertTrue(bookmark.appears())
+        bookmark.waitForRest()
+        awaitFixtureResponse(for: page.path, commits: false) { bookmark.tap() }
+        let prompt = try serverSignIn(for: page)
+        XCTAssertTrue(prompt.buttons["Sign In"].exists)
+    }
+
+    /// A page behind HTTP Basic sign-in, as a router's settings are.
+    private func protectedPage() throws -> URL {
+        let local = try LocalPageFixture(timeout: uiTimeout, credentials: "reader:synthetic") { _ in
+            ("text/html", Data("<meta name=viewport content='width=device-width'><title>Router</title><p>Router settings</p>".utf8))
+        }
+        origin = local
+        return try local.url("/settings")
+    }
+
+    private func serverSignIn(for page: URL) throws -> XCUIElement {
+        let prompt = app.alerts["http://127.0.0.1:\(try XCTUnwrap(page.port))"]
+        XCTAssertTrue(prompt.appears(), "The server's sign-in must name its origin")
+        return prompt
+    }
+
+    private func refusal(in prompt: XCUIElement) -> XCUIElement {
+        prompt.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'The user name or password is incorrect.'"))
+            .firstMatch
+    }
+
     func testRevealedPasswordInRegularTab() throws {
         try signIn(reveal: true, privateTab: false, darkPages: "Off", shields: "standard")
     }

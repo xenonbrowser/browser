@@ -322,6 +322,101 @@ final class BrowserPrivacyTests: XCTestCase {
         }
     }
 
+    func testServerSignInAsksOnlyForTheVisiblePagesOwnServer() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let page = URL(string: "http://router.example:8080/")!
+        let tab = browser.newTab(url: page), view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true }
+        await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
+        let root = try XCTUnwrap(window.rootViewController)
+        let basic = NSURLAuthenticationMethodHTTPBasic
+        let unasked: [(String, URLProtectionSpace)] = [
+            ("another host", signInSpace("ads.example", method: basic)),
+            ("another port", signInSpace(port: 80, method: basic)),
+            ("a proxy", URLProtectionSpace(proxyHost: "router.example", port: 8080, type: NSURLProtectionSpaceHTTPProxy,
+                                           realm: nil, authenticationMethod: basic)),
+            ("a certificate", signInSpace(method: NSURLAuthenticationMethodServerTrust)),
+            ("a client certificate", signInSpace(method: NSURLAuthenticationMethodClientCertificate))
+        ]
+        for (name, space) in unasked {
+            let answers = challenge(tab, in: view, space)
+            XCTAssertEqual(answers.dispositions, [.performDefaultHandling], name)
+            XCTAssertNil(root.presentedViewController, name)
+        }
+        for method in [basic, NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM] {
+            let answers = challenge(tab, in: view, signInSpace(method: method))
+            XCTAssertTrue(root.presentedViewController is UIAlertController, method)
+            XCTAssertEqual(answers.dispositions, [], method)
+            tab.cancelPanel()
+            XCTAssertEqual(answers.dispositions, [.performDefaultHandling], method)
+            await promptLeaves(root)
+        }
+        browser.newTab()
+        XCTAssertEqual(challenge(tab, in: view, signInSpace(method: basic)).dispositions, [.performDefaultHandling])
+        XCTAssertNil(root.presentedViewController, "A hidden tab")
+    }
+
+    /// Leaving the page takes its sign-in away, and WebKit hears one answer.
+    func testServerSignInLeavesWithItsPage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let page = URL(string: "http://router.example:8080/")!
+        let leaving: [(String, @MainActor (BrowserTab, WKWebView) -> Void)] = [
+            ("navigated", { tab, view in tab.webView(view, didStartProvisionalNavigation: view.loadHTMLString("Next", baseURL: nil)) }),
+            ("closed", { tab, _ in browser.close(tab) }),
+            ("locked", { _, _ in
+                fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
+                browser.noteBackgrounding()
+            })
+        ]
+        for (name, leave) in leaving {
+            let tab = browser.newTab(isPrivate: true, url: page), view = tab.displayWebView()
+            let window = try showing(view)
+            defer { window.isHidden = true }
+            await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
+            let root = try XCTUnwrap(window.rootViewController)
+            let answers = challenge(tab, in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
+            XCTAssertTrue(root.presentedViewController is UIAlertController, name)
+            leave(tab, view)
+            XCTAssertEqual(answers.dispositions, [.performDefaultHandling], name)
+            await promptLeaves(root)
+            tab.cancelPanel()
+            XCTAssertEqual(answers.dispositions.count, 1, name)
+        }
+    }
+
+    /// UIKit lets go of a dismissed alert a moment after the call.
+    private func promptLeaves(_ root: UIViewController) async {
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { root.presentedViewController == nil }
+        }, object: nil)], timeout: 15)
+    }
+
+    private func signInSpace(_ host: String = "router.example", port: Int = 8080, method: String) -> URLProtectionSpace {
+        URLProtectionSpace(host: host, port: port, protocol: "http", realm: "Fixture", authenticationMethod: method)
+    }
+
+    private final class SignInAnswers: NSObject, URLAuthenticationChallengeSender {
+        var dispositions: [URLSession.AuthChallengeDisposition] = []
+        func use(_ credential: URLCredential, for challenge: URLAuthenticationChallenge) {}
+        func continueWithoutCredential(for challenge: URLAuthenticationChallenge) {}
+        func cancel(_ challenge: URLAuthenticationChallenge) {}
+    }
+
+    /// Sends the tab a server's question as WebKit does, and records every answer it gives.
+    private func challenge(_ tab: BrowserTab, in view: WKWebView, _ space: URLProtectionSpace) -> SignInAnswers {
+        let answers = SignInAnswers()
+        (tab as WKNavigationDelegate).webView?(view, didReceive: URLAuthenticationChallenge(
+            protectionSpace: space, proposedCredential: nil, previousFailureCount: 0, failureResponse: nil,
+            error: nil, sender: answers
+        )) { disposition, _ in answers.dispositions.append(disposition) }
+        return answers
+    }
+
     func testDarkPageDoesNotBorrowADownloadsShieldsException() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
