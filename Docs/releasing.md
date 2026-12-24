@@ -84,13 +84,14 @@ for a free one. No other job uses a paid GitHub runner. TestFlight Internal buil
 - GitHub bills [$0.102 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing), each job
   rounded up to a whole minute, even though the repository is public. Waiting for the Mac is not billed.
 - The organization's Actions budget stops usage at its limit. Once it runs out, GitHub blocks the Publish to
-  TestFlight job until the owner raises the budget or the next billing month starts. Then rerun the failed jobs.
-  A job blocked before it starts uploads nothing, and the release creates no tag.
+  TestFlight job until the owner raises the budget or the next billing month starts. A job blocked before it
+  starts uploads nothing, and the release creates no tag. Dispatch the release again instead of rerunning its failed
+  jobs: the first run has already lifted the `release-freeze` status, and only a new run sets it again.
 
 Read the budget and whether it stops usage (`[60, true]` is $60 a month with a hard stop):
 
 ```sh
-gh api orgs/xenonbrowser/settings/billing/budgets \
+gh api organizations/xenonbrowser/settings/billing/budgets \
   --jq '.budgets[] | select(.budget_product_sku == "actions") | [.budget_amount, .prevent_further_usage]'
 ```
 
