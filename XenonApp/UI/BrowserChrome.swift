@@ -464,6 +464,8 @@ struct BrowserChrome: View {
     @State private var isEditing = false
     @State private var editorHeight = BrowserLayout.addressHeight
     @State private var handoffInset: CGFloat?
+    /// Whether the address was on screen when a page's field took the keyboard.
+    @State private var holdsAddress = false
     /// What has been typed into the address since it took the keyboard.
     @State private var typed = ""
     /// A suggestion to put in the address field, to be typed on to.
@@ -612,7 +614,12 @@ struct BrowserChrome: View {
                 .help("Show toolbars. Drag to move the buttons.")
                 .position(x: nub.midX, y: nub.midY + band)
                 .transition(.offset(x: -inward * BrowserLayout.recallTarget(for: nub.size).width).combined(with: .opacity))
-            } else {
+            }
+            // An address on screen stays in the window, unseen, while a page's field has the keyboard. UIKit forgets
+            // which field an AutoFill suggestion belongs to when another text field leaves the window, and then
+            // fills nothing.
+            if !tucked || (typingOnPage && holdsAddress) {
+                let anchor = atTop ? UnitPoint.top : .bottom
                 addressPill
                     .frame(width: address.width, height: isEditing ? nil : address.height)
                     .fixedSize(horizontal: false, vertical: true)
@@ -620,7 +627,11 @@ struct BrowserChrome: View {
                     // Travel as one unit so buttons fading in or out stay inside the pill.
                     .geometryGroup()
                     .position(x: address.midX, y: address.midY + band + (atTop ? growth : -growth) / 2)
-                    .transition(.scale(scale: 0.4, anchor: atTop ? .top : .bottom).combined(with: .opacity))
+                    .scaleEffect(typingOnPage ? 0.4 : 1, anchor: anchor)
+                    .opacity(typingOnPage ? 0 : 1)
+                    .allowsHitTesting(!typingOnPage)
+                    .accessibilityHidden(typingOnPage)
+                    .transition(.scale(scale: 0.4, anchor: anchor).combined(with: .opacity))
             }
             if !hidden && !isEditing && controls.bar && buttonSlots > 0 {
                 buttonBar(buttons.shown)
@@ -694,6 +705,7 @@ struct BrowserChrome: View {
         }
         .offset(y: -band)
         .onChange(of: typingOnPage) { _, typing in
+            holdsAddress = typing && !tucked
             // Dismissing the keyboard brings back auto-hidden controls just like scrolling up.
             // A deliberate hide or Until tapped still needs the edge tab.
             if !typing, !BrowserLayout.hasKeyboard(safeBottom: safeBottom) {

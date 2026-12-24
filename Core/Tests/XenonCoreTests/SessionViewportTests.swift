@@ -313,6 +313,71 @@ extension BrowserSessionTests {
         return (tab, view, host, window)
     }
 
+    /// Tapping a suggested code sends it to the field UIKit last matched, and UIKit forgets that field when the
+    /// address leaves the window. Only the keyboard's own process can tap, so this hands UIKit what a tap does.
+    func testASuggestedCodeFillsThePagesFieldOnceTheToolbarsTuckAway() async throws {
+        guard #available(iOS 26, *) else { throw XCTSkip("The toolbars stay before iOS 26") }
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width"><title>Code</title>
+            <input inputmode="numeric" autocomplete="one-time-code">
+            <script>var heard = new Promise(done => document.querySelector('input').addEventListener('input',
+              event => { if (event.target.value === '123456') done(); }));</script>
+            """.utf8)) }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        for isPrivate in [false, true] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+            let browser = await fixture.browser()
+            await browser.prepareContentRules()
+            if isPrivate { browser.newTab(isPrivate: true) }
+            let tab = try XCTUnwrap(browser.selectedTab)
+            XCTAssertEqual(tab.isPrivate, isPrivate)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView:
+                BrowserRootView(windowScene: scene).environmentObject(browser).defaultAppStorage(fixture.defaults))
+            defer { window.endEditing(true); window.isHidden = true; window.rootViewController = nil }
+            window.makeKeyAndVisible()
+            let page = try local.url()
+            await completedNavigation(of: tab) { tab.load(page) }
+            let view = try XCTUnwrap(tab.loadedWebView)
+            await fulfillment(of: [address(in: window, isShown: true)], timeout: 10)
+
+            view.becomeFirstResponder()
+            _ = try await view.evaluateJavaScript("document.querySelector('input').focus()", contentWorld: .page)
+            await fulfillment(of: [address(in: window, isShown: false)], timeout: 10)
+            try offerCode("123456")
+
+            let heard = XCTestExpectation(description: "The page heard the code, private \(isPrivate)")
+            view.callAsyncJavaScript("await heard", in: nil, in: .page) { result in
+                if case .success = result { heard.fulfill() }
+            }
+            await fulfillment(of: [heard], timeout: 5)
+        }
+    }
+
+    private func address(in window: UIWindow, isShown shown: Bool) -> XCTNSPredicateExpectation {
+        func shows(_ view: UIView) -> Bool {
+            guard !view.isHidden, view.layer.opacity > 0.01 else { return false }
+            return view is UITextView || view.subviews.contains(where: shows)
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { shows(window) == shown }
+        }, object: nil)
+        expectation.expectationDescription = "The address is \(shown ? "shown" : "tucked away")"
+        return expectation
+    }
+
+    /// What the keyboard's process sends UIKit for a tapped code. UIKit has no public way to do it.
+    private func offerCode(_ code: String) throws {
+        let type = try XCTUnwrap(NSClassFromString("UIKeyboardImpl") as? NSObject.Type)
+        let keyboard = try XCTUnwrap(type.perform(NSSelectorFromString("activeInstance"))?.takeUnretainedValue() as? NSObject)
+        let state = try XCTUnwrap(keyboard.perform(NSSelectorFromString("keyboardStateManager"))?.takeUnretainedValue() as? NSObject)
+        let output = NSSelectorFromString("performKeyboardOutputInfo:")
+        XCTAssertTrue(state.responds(to: output))
+        state.perform(output, with: ["AutofillOneTimeCode": code])
+    }
+
     func testUnpinnedPageKeepsTheWholePanesViewportBehindControls() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
