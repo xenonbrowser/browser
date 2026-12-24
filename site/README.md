@@ -26,6 +26,11 @@ Everything in `src/` that is not a page is served as it is:
   XEN-527. Redraw them, and update the photo credits in `NOTICE.md`, when the captures or the icon change.
 - `og-image.png` is the 1200×630 Open Graph preview card for link shares.
 
+`build.mjs` also writes `/bimi.svg`, the logo mail apps can show beside messages from xenonbrowser.com, from the design
+package's X. The domain's `default._bimi` DNS record names that address, so never move or rename it. Mail apps accept
+only SVG Tiny PS and ignore the file otherwise. After a design update that changes the X, check the built file with the
+[BIMI Group's schema](https://bimigroup.org/resources/SVG_PS-latest.rnc.txt) (`jing -c <schema> bimi.svg`).
+
 ## Shared design
 
 The brand tokens, the Unbounded heading face (with its SIL Open Font License) and the X, stars and warp artwork come
