@@ -1,7 +1,8 @@
 # Feedback notifications
 
 Release builds follow reports on TestFlight and the App Store alike. A fix alerts only once the device's own
-channel has a build with it, and names that version. A merged fix that no update carries yet is a My Reports status.
+channel has a build with it, and names the first public version that had it, even after newer ones replace it.
+A merged fix that no update carries yet is a My Reports status.
 A report closed without a fix alerts once with its reason. When two or more reports have news in one refresh, a single
 alert counts them and opens My Reports. Muted reports never count.
 Once the installed build has a report's fix and the person has opened that update, the report moves to the Archived
