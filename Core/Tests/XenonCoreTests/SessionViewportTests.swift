@@ -356,6 +356,60 @@ extension BrowserSessionTests {
         }
     }
 
+    /// iOS can announce a second frame for a keyboard that is already up, without the Done bar over its keys, while
+    /// the bar stays. Its first keyboard does so at random, so this announces that frame itself.
+    func testAKeyboardFrameWithoutTheDoneBarLeavesTheFieldAboveTheBar() async throws {
+        guard #available(iOS 27.3, *) else { throw XCTSkip("Older WebKit does not shrink the page for the keyboard") }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "The iPad keyboard has no Done bar over its keys")
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width,interactive-widget=resizes-content">
+            <style>html,body{margin:0;height:100%;overflow:hidden}#shell{height:100%;overflow-y:auto}
+            input{display:block;height:44px;font-size:18px}</style>
+            <div id="shell"><div style="height:calc(100vh - 160px)"></div><input></div>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showingPane(of: tab)
+        defer { window.endEditing(true); window.isHidden = true; window.rootViewController = nil }
+        window.makeKeyAndVisible()
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+
+        var announced: CGRect?
+        let shown = expectation(forNotification: UIResponder.keyboardDidShowNotification, object: nil) { note in
+            announced = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+            return true
+        }
+        view.becomeFirstResponder()
+        _ = try await view.evaluateJavaScript("document.querySelector('input').focus()", contentWorld: .page)
+        await fulfillment(of: [shown], timeout: 15)
+        let field = try XCTUnwrap(view.scrollView.subviews.first(where: \.isFirstResponder))
+        let bar = try XCTUnwrap(field.inputAccessoryView)
+        let edge = view.convert(bar.bounds, from: bar).minY
+        // Where the field ends in the web view, once the page has stopped bringing it up.
+        let fieldEnd: @MainActor @Sendable () async throws -> CGFloat? = {
+            try await view.callAsyncJavaScript("""
+                while (globalThis.__xenonShell?.rising || globalThis.__xenonGlide) await new Promise(requestAnimationFrame);
+                return document.querySelector('input').getBoundingClientRect().bottom;
+                """, contentWorld: .defaultClient) as? CGFloat
+        }
+        let revealed = try await underHostCeiling("the page never finished bringing its field up", fieldEnd)
+        let top = view.scrollView.contentInset.top
+        XCTAssertLessThanOrEqual(try XCTUnwrap(revealed ?? nil) + top, edge, "The keyboard's first frame")
+
+        var keys = try XCTUnwrap(announced)
+        keys.size.height -= bar.bounds.height
+        keys.origin.y += bar.bounds.height
+        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: window.screen,
+                                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: keys])
+        let left = try await underHostCeiling("the page never answered the second frame", fieldEnd)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(left ?? nil) + top, edge, "The field stops behind the Done bar")
+    }
+
     private func address(in window: UIWindow, isShown shown: Bool) -> XCTNSPredicateExpectation {
         func shows(_ view: UIView) -> Bool {
             guard !view.isHidden, view.layer.opacity > 0.01 else { return false }
