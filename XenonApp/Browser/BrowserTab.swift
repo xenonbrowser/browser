@@ -2595,6 +2595,15 @@ extension BrowserTab: WKUIDelegate {
         finishPanel(nil)
     }
 
+    /// Dismisses the page's modal once its tab has left both panes. Panes swap tabs one at a time, so this looks after both.
+    func cancelHiddenPanel() {
+        guard panel != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !isDisplayedInWindow() else { return }
+            cancelPanel()
+        }
+    }
+
     private func finishPanel(_ values: [String]?) {
         let completion = answer
         answer = nil
@@ -2620,12 +2629,12 @@ extension BrowserTab: WKUIDelegate {
                  completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let space = challenge.protectionSpace
         guard Self.passwordMethods.contains(space.authenticationMethod), !space.isProxy(),
-              let page = webView.url, page.host?.lowercased() == space.host.lowercased(),
+              let page = webView.url, page.scheme == space.protocol, page.host?.lowercased() == space.host.lowercased(),
               (page.port ?? Self.defaultPort(page.scheme)) == space.port else {
             return completionHandler(.performDefaultHandling, nil)
         }
         let refused = challenge.previousFailureCount > 0
-        let scheme = space.protocol ?? page.scheme ?? "http"
+        let scheme = page.scheme ?? "http"
         let message = [refused ? "The user name or password is incorrect." : nil,
                        scheme == "https" ? nil : "Your password will be sent without encryption."].compactMap(\.self)
         ask(webView, title: Self.originTitle(scheme, space.host, space.port),

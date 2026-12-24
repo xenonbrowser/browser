@@ -114,6 +114,7 @@ const serverSignIn = [...["AsksAgainAfterAWrongPassword", "AppearsWhenABookmarkC
   journey("Xenon", "testPrivateServerSignInStaysInItsTab"), journey("Xenon", "testCancellingARefusedServerSignInShowsTheServersPage"),
   journey("PageTools", "testPromptShowsTheRequestingOriginAndReturnsTheEditedText"),
   ...["ServerSignInAsksOnlyForTheVisiblePagesOwnServer", "ServerSignInLeavesWithItsPage",
+    "ServerSignInStaysWhileItsPageMovesToTheOtherPane",
     "CancelledServerSignInWithoutAPageIsNotADownload"].map(name => privacy + "/test" + name),
   // A download that needs a sign-in opens its page first, where the same question appears.
   hosted + "/DownloadStoreTests/testRetryWithoutASignInReportsTheRefusalAndSavesNothing"];

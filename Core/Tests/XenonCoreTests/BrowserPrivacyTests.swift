@@ -336,6 +336,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let unasked: [(String, URLProtectionSpace)] = [
             ("another host", signInSpace("ads.example", method: basic)),
             ("another port", signInSpace(port: 80, method: basic)),
+            ("another scheme", signInSpace(protocol: "https", method: basic)),
             ("a proxy", URLProtectionSpace(proxyHost: "router.example", port: 8080, type: NSURLProtectionSpaceHTTPProxy,
                                            realm: nil, authenticationMethod: basic)),
             ("a certificate", signInSpace(method: NSURLAuthenticationMethodServerTrust)),
@@ -367,6 +368,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let page = URL(string: "http://router.example:8080/")!
         let leaving: [(String, @MainActor (BrowserTab, WKWebView) -> Void)] = [
             ("navigated", { tab, view in tab.webView(view, didStartProvisionalNavigation: view.loadHTMLString("Next", baseURL: nil)) }),
+            ("left for another tab", { _, _ in browser.newTab(isPrivate: true) }),
             ("closed", { tab, _ in browser.close(tab) }),
             ("locked", { _, _ in
                 fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
@@ -382,11 +384,31 @@ final class BrowserPrivacyTests: XCTestCase {
             let answers = challenge(tab, in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
             XCTAssertTrue(root.presentedViewController is UIAlertController, name)
             leave(tab, view)
-            XCTAssertEqual(answers.dispositions, [.performDefaultHandling], name)
             await promptLeaves(root)
+            XCTAssertEqual(answers.dispositions, [.performDefaultHandling], name)
             tab.cancelPanel()
             XCTAssertEqual(answers.dispositions.count, 1, name)
         }
+    }
+
+    /// Choosing the other pane's tab changes both panes one after the other, and the page stays in sight throughout.
+    func testServerSignInStaysWhileItsPageMovesToTheOtherPane() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let page = URL(string: "http://router.example:8080/")!
+        let tab = browser.newTab(url: page), view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true }
+        await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
+        browser.newTab()
+        browser.openInSplitView(tab)
+        let answers = challenge(tab, in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
+        XCTAssertTrue(window.rootViewController?.presentedViewController is UIAlertController)
+        browser.select(tab)
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        XCTAssertEqual(answers.dispositions, [])
+        tab.cancelPanel()
     }
 
     /// A server can refuse with nothing to read and no type, as httpbin.org does. That is its page, not a file to save.
@@ -414,8 +436,9 @@ final class BrowserPrivacyTests: XCTestCase {
         }, object: nil)], timeout: 15)
     }
 
-    private func signInSpace(_ host: String = "router.example", port: Int = 8080, method: String) -> URLProtectionSpace {
-        URLProtectionSpace(host: host, port: port, protocol: "http", realm: "Fixture", authenticationMethod: method)
+    private func signInSpace(_ host: String = "router.example", port: Int = 8080, protocol scheme: String = "http",
+                             method: String) -> URLProtectionSpace {
+        URLProtectionSpace(host: host, port: port, protocol: scheme, realm: "Fixture", authenticationMethod: method)
     }
 
     private final class SignInAnswers: NSObject, URLAuthenticationChallengeSender {
