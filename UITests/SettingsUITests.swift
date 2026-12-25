@@ -1636,6 +1636,28 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(details.buttons["Forget Report"].exists, "An archived report can be forgotten")
     }
 
+    func testMarkAllAsReadClearsEveryUpdatedReport() {
+        previewFeedback()
+        sendFollowedSample()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.appears())
+        done.tap()
+        XCTAssertTrue(done.disappears())
+        sendFollowedSample("Sample fix")
+        let fixed = availableReportRow()
+        let open = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
+        XCTAssertTrue(settles { fixed.value as? String == "Updated" && open.value as? String == "Updated" })
+        captureHighlight("Updated reports before Mark All as Read")
+        let list = app.navigationBars["My Reports"]
+        let markAll = list.buttons["Mark All as Read"].firstMatch
+        guard markAll.exists else { return XCTFail("My Reports must offer Mark All as Read while reports have news") }
+        markAll.tap()
+        XCTAssertTrue(app.buttons["Archived Reports"].firstMatch.appears(), "An installed fix moves to Archived once read")
+        XCTAssertTrue(settles { !fixed.exists && open.exists && open.value as? String != "Updated" })
+        XCTAssertTrue(markAll.disappears(), "Nothing is left to mark")
+        captureHighlight("Reports after Mark All as Read")
+    }
+
     /// The preview runs as TestFlight, which can't install an App Store build.
     func testFixForTheOtherChannelReadsAsComing() {
         previewFeedback()

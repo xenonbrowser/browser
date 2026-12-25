@@ -1260,6 +1260,16 @@ struct MyReportsView: View {
                         .foregroundStyle(.red)
                 }
             }
+            if reportID == nil, !showsArchive, browser.canShowReports, reports.items.contains(where: \.hasUpdate) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    BrowserControl(title: "Mark All as Read", symbol: "checkmark.circle", feedback: .actionOwned) {
+                        let shown = reports.items
+                        Task {
+                            if await reports.markViewed(shown) { browser.haptics.play(.tap) }
+                        }
+                    }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 BrowserControl(title: "Refresh Reports", symbol: "arrow.clockwise", feedback: .silent) {
                     Task { await reports.refresh() }
@@ -1346,7 +1356,7 @@ struct MyReportsView: View {
                 }
                 .padding(.vertical, 4)
             }
-            .listRowBackground(updatedBackground(item))
+            .listRowBackground(UpdatedRowBackground(reports: reports, id: item.id))
             .accessibilityValue(item.hasUpdate ? "Updated" : "")
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("Forget Report", systemImage: "trash") { forgetting = item }
@@ -1357,20 +1367,6 @@ struct MyReportsView: View {
                 }
                 .tint(theme.tint)
                 .disabled(savingMute != nil)
-            }
-        }
-    }
-
-    /// A report with news since it was last opened: an accent edge over a faint wash.
-    private func updatedBackground(_ item: FollowedReport) -> some View {
-        theme.panel.overlay(alignment: .leading) {
-            if item.hasUpdate {
-                LinearGradient(colors: [theme.tint.opacity(0.1), .clear], startPoint: .leading, endPoint: .trailing)
-                    .overlay(alignment: .leading) {
-                        // Inset clear of the section's rounded corners.
-                        Capsule().fill(theme.tint).frame(width: 4).padding(.vertical, 12).padding(.leading, 6)
-                    }
-                    .transition(.opacity)
             }
         }
     }
@@ -1449,6 +1445,30 @@ struct MyReportsView: View {
             defer { savingMute = nil }
             if await reports.setMuted(muted, for: item) { browser.haptics.play(.tap) }
         }
+    }
+}
+
+/// A report with news since it was last opened: an accent edge over a faint wash. It reads the report itself,
+/// because a list holds a row's new background until rows leaving in the same update have gone.
+private struct UpdatedRowBackground: View {
+    @Environment(\.browserAnimation) private var motion
+    @Environment(\.browserTheme) private var theme
+    let reports: FeedbackReports
+    let id: UUID
+
+    var body: some View {
+        let updated = reports.items.contains { $0.id == id && $0.hasUpdate }
+        theme.panel.overlay(alignment: .leading) {
+            if updated {
+                LinearGradient(colors: [theme.tint.opacity(0.1), .clear], startPoint: .leading, endPoint: .trailing)
+                    .overlay(alignment: .leading) {
+                        // Inset clear of the section's rounded corners.
+                        Capsule().fill(theme.tint).frame(width: 4).padding(.vertical, 12).padding(.leading, 6)
+                    }
+                    .transition(.opacity)
+            }
+        }
+        .animation(motion, value: updated)
     }
 }
 

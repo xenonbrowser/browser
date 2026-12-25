@@ -591,12 +591,12 @@ private actor ReportArchive {
         return try save(state)
     }
 
-    /// An update saved after the one that was opened stays unread.
-    func markViewed(_ id: UUID, revision: UInt32) throws -> State {
+    /// An update saved after the one that was shown stays unread. Nil when there was nothing to clear.
+    func markViewed(_ shown: [UUID: UInt32]) throws -> State? {
         var state = try load()
-        guard let index = state.items.firstIndex(where: { $0.id == id && $0.revision == revision }),
-              state.items[index].hasUpdate else { return state }
-        state.items[index].unviewed = nil
+        let read = state.items.indices.filter { state.items[$0].hasUpdate && shown[state.items[$0].id] == state.items[$0].revision }
+        guard !read.isEmpty else { return nil }
+        for index in read { state.items[index].unviewed = nil }
         return try save(state)
     }
 
@@ -1056,9 +1056,22 @@ public final class FeedbackReports {
     }
 
     /// Opening a report's details clears its Updated mark.
-    public func markViewed(_ item: FollowedReport) async {
-        guard item.hasUpdate else { return }
-        do { apply(try await archive.markViewed(item.id, revision: item.revision)) } catch { archiveUnavailable = true }
+    public func markViewed(_ item: FollowedReport) async { await markViewed([item]) }
+
+    /// Clears the Updated marks these reports were shown with, in one save. False when it cleared none.
+    @discardableResult
+    public func markViewed(_ shown: [FollowedReport]) async -> Bool {
+        let updated = shown.filter(\.hasUpdate)
+        guard !updated.isEmpty else { return false }
+        do {
+            guard let saved = try await archive.markViewed(Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0.revision) }))
+            else { return false }
+            apply(saved)
+            return true
+        } catch {
+            archiveUnavailable = true
+            return false
+        }
     }
 
     public func forget(_ item: FollowedReport) async -> Bool {

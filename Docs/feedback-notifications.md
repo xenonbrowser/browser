@@ -16,6 +16,7 @@ A report closed without a fix alerts once with its reason. When two or more repo
 alert counts them and opens My Reports. Muted reports never count.
 Once the installed build has a report's fix and the person has opened that update, the report moves to the Archived
 page, which My Reports opens from a single row.
+Mark All as Read in My Reports counts as opening every update on the list. One that arrives later is marked again.
 It returns to the main list if a later milestone reopens it. Settings counts only the main list.
 The first time Xenon opens with that build, one in-app notice covers every fix known then. View fix opens the first
 reported change on the release notes page. Showing the notice or opening any of the fixes settles them all.
