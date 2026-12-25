@@ -109,10 +109,12 @@ struct BrowserNotices: View {
             .noticeLifetime(.popUps, id: id, says: message, action: action, dismiss: dismiss)
         } else if let id = tab.loadCutShort {
             let dismiss: @MainActor () -> Void = { if tab.loadCutShort == id { tab.loadCutShort = nil } }
-            let message = "This page didn’t finish loading.", action = "Reload"
+            let message = "This page didn’t finish loading.", action = tab.holdsCallback ? nil : "Reload"
             NoticePill(symbol: "wifi.exclamationmark", dismiss: dismiss) {
                 Text(message)
-                BrowserControl(title: action, symbol: "arrow.clockwise", feedback: .silent) { tab.reload() }
+                if let action {
+                    BrowserControl(title: action, symbol: "arrow.clockwise", feedback: .silent) { tab.reload() }
+                }
                 BrowserControl(dismissing: "Dismiss loading notice", action: dismiss)
             }
             .noticeLifetime(.loadCutShort, id: id, says: message, action: action, dismiss: dismiss)

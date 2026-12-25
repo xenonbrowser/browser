@@ -24,6 +24,7 @@ struct BrowserRootView: View {
     private enum ReportRequest: Equatable { case list, item(UUID), details(UUID) }
     @State private var pendingReport: ReportRequest?
     @State private var openedDownload: URL?
+    @State private var showsDownload = false
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
     var settings = SettingsView.Presentation()
@@ -334,7 +335,7 @@ struct BrowserRootView: View {
     }
 
     private var presentsOverPages: Bool {
-        showsSettings || sheet != nil || feedbackPresentation != nil || browser.showsWalkthrough
+        showsSettings || showsDownload || sheet != nil || feedbackPresentation != nil || browser.showsWalkthrough
     }
 
     private var openReportedFix: ((UUID) -> Void)? {
@@ -492,7 +493,7 @@ struct BrowserRootView: View {
             }
             .environment(\.openReportedFix, openReportedFix)
             .environment(\.openDownload) { openedDownload = $0 }
-            .opensDownload($openedDownload)
+            .opensDownload($openedDownload, covers: $showsDownload)
             .onChange(of: browser.tabs.map(\.id)) { _, ids in
                 if let sheet, sheet.destination != .tabs, let tab = sheet.tab, !ids.contains(tab.id) { self.sheet = nil }
                 if let tab = pageFeedbackTab, !ids.contains(tab.id) {
@@ -869,7 +870,7 @@ enum BrowserSheet: String, Identifiable {
 extension EnvironmentValues {
     /// Only uncovered, live panes get the binding. A pending task can still read it after Tabs opens.
     @Entry var tabOverviewPresented: Binding<Bool>?
-    /// Whether Tabs, Settings, a sheet or the walkthrough is over the live panes.
+    /// Whether Tabs, Settings, a sheet, a download or the walkthrough is over the live panes.
     @Entry var pagesCovered = false
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
     @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }

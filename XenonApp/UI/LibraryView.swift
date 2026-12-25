@@ -832,7 +832,10 @@ extension View {
     }
 
     /// Opens a saved download the same way from the Downloads list and the finished-download notice.
-    func opensDownload(_ file: Binding<URL?>) -> some View { modifier(DownloadOpener(file: file)) }
+    /// `covers` says while a preview or Wallet's sheet is up over the view.
+    func opensDownload(_ file: Binding<URL?>, covers: Binding<Bool> = .constant(false)) -> some View {
+        modifier(DownloadOpener(file: file, covers: covers))
+    }
 }
 
 private struct DownloadOpener: ViewModifier {
@@ -842,6 +845,7 @@ private struct DownloadOpener: ViewModifier {
     }
 
     @Binding var file: URL?
+    @Binding var covers: Bool
     @State private var previewed: URL?
     @State private var wallet: Wallet?
     @State private var problem: String?
@@ -855,6 +859,7 @@ private struct DownloadOpener: ViewModifier {
             } message: {
                 Text(problem ?? "")
             }
+            .onChange(of: previewed != nil || wallet != nil) { _, up in covers = up }
             .onChange(of: file) { _, opened in
                 guard let opened else { return }
                 file = nil

@@ -424,8 +424,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var finished = false
     private var hasRenderedDocument = false
     private var loadedFromForm = false
-    /// Whether a form sent the page on screen, which a load that never replaces it leaves alone.
-    private var displayedForm = false
+    /// Whether the reload under way is one Xenon offered, which must never send a form again.
+    private var reloadsByAddress = false
+    /// Shows the error when the page cannot say whether it has anything to read.
+    private var readableDeadline: Task<Void, Never>?
     private var navigationSuspendedInBackground = false
     /// The page was in the background or on a folding iPhone Duo within the last three seconds, so losing its
     /// process is the system's doing and it may load again by itself.
@@ -532,10 +534,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Leave authorization results available to the page, but never keep a copy of the callback.
     /// The initial session save precedes WebKit's load, and URL observation can lag a redirect.
     var canKeepPage: Bool {
-        guard !hasReportMarkers else { return false }
-        guard openerID != nil else { return true }
-        return !isCallbackDocument && !PrivacySettings.hasAuthorizationResult(url)
-            && !PrivacySettings.hasAuthorizationResult(loadedWebView?.url)
+        !hasReportMarkers && !holdsCallback
+    }
+
+    /// The page is an authorization result. Its address must not be asked for again on Xenon's own suggestion.
+    var holdsCallback: Bool {
+        openerID != nil && (isCallbackDocument || PrivacySettings.hasAuthorizationResult(url)
+            || PrivacySettings.hasAuthorizationResult(loadedWebView?.url))
     }
 
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
@@ -668,6 +673,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func retireNavigation() {
         endDocumentPrompts()
         if loadCutShort != nil { loadCutShort = nil }
+        reloadsByAddress = false
+        readableDeadline?.cancel()
+        readableDeadline = nil
         if let currentNavigation { retired.add(currentNavigation) }
         currentNavigation = nil
         reconstruction = nil
@@ -1261,6 +1269,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return
         }
         let navigation: WKNavigation?
+        let cutShort = loadCutShort != nil
         if webView.url != nil {
             navigation = webView.reload()
         } else if let url {
@@ -1269,6 +1278,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return
         }
         track(navigation, restoring: !countsAsVisit, picked: displayedPage)
+        reloadsByAddress = cutShort
     }
 
     func reloadOrStop() {
@@ -1827,9 +1837,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         url = previousPage
         restoreTitle()
         guard hasRenderedDocument else {
-            // WebKit reloads the entry it is on, which would send a form again. Ask for that page's address instead.
-            if displayedForm { return queueLoad(previousPage, prefersBundled: true, countsAsVisit: false) }
-            return track(webView.reload(), restoring: true, picked: previousPage)
+            guard !holdsCallback else { return showEndedProcess(of: previousPage) }
+            track(webView.reload(), restoring: true, picked: previousPage)
+            reloadsByAddress = true
+            return
         }
         // The page is whole again for everything that asks what the tab shows.
         committed = true
@@ -2165,7 +2176,6 @@ extension BrowserTab: WKNavigationDelegate {
         // Until now this page could not ask. Any question came from the page it replaces.
         if unsavedLocationPage === navigation { unsavedLocationPage = nil }
         hasRenderedDocument = true
-        displayedForm = loadedFromForm
         traceNavigation("committed", in: webView)
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(hasDrawn)")
         clearPagePreview()
@@ -2326,6 +2336,10 @@ extension BrowserTab: WKNavigationDelegate {
             }
             return
         }
+        showEndedProcess(of: destination)
+    }
+
+    private func showEndedProcess(of destination: URL) {
         recovering = true
         let error = NSError(domain: WKError.errorDomain, code: WKError.webContentProcessTerminated.rawValue,
                             userInfo: [NSLocalizedDescriptionKey: "The page stopped responding."])
@@ -2447,10 +2461,23 @@ extension BrowserTab: WKNavigationDelegate {
         }
         // The page took this load's place already. Only an error may cover it when it has nothing to show.
         let document = documents
+        // A page that has stopped running never answers. Native time still brings up the error.
+        readableDeadline?.cancel()
+        readableDeadline = Task { [weak self, clock] in
+            do { try await clock.sleep(for: .seconds(3)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.showNavigationFailure(nsErr, destination: failedURL, provisional: false)
+        }
+        // Text can have arrived before its first paint, but text in a hidden body is nothing to read.
         webView.evaluateJavaScript("""
-            performance.getEntriesByName("first-contentful-paint").length > 0 || !!document.body?.innerText.trim()
+            performance.getEntriesByName("first-contentful-paint").length > 0
+                || !!document.body?.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+                && !!document.body.innerText.trim()
             """, in: nil, in: .defaultClient) { [weak self, weak webView] answer in
-            guard let self, let webView, documents == document, accepts(webView, navigation) else { return }
+            guard let self, let webView, readableDeadline != nil, documents == document,
+                  accepts(webView, navigation) else { return }
+            readableDeadline?.cancel()
+            readableDeadline = nil
             guard case .success(let shows) = answer, shows as? Bool == true else {
                 return showNavigationFailure(nsErr, destination: failedURL, provisional: false)
             }
@@ -2487,6 +2514,20 @@ extension BrowserTab: WKNavigationDelegate {
         }
         guard let url = navigationAction.request.url else {
             return (.cancel, preferences)
+        }
+        if reloadsByAddress, navigationAction.targetFrame?.isMainFrame == true {
+            reloadsByAddress = false
+            loadedFromForm = false
+            // WebKit reloads its entry as it was first sent. A form's answer is asked for by address instead, or
+            // not at all once its process ended: that would leave the sent form one step behind it in history.
+            if navigationAction.request.httpMethod != "GET" {
+                if hasRenderedDocument {
+                    queueLoad(url, prefersBundled: true, countsAsVisit: true)
+                } else {
+                    showEndedProcess(of: Self.publicURL(url))
+                }
+                return (.cancel, preferences)
+            }
         }
         // Xenon's own loads have no source frame. One loaded again below is still going where the person asked.
         let picked = (navigationAction.sourceFrame as WKFrameInfo?) == nil ? pickedAddress : nil

@@ -412,7 +412,10 @@
       "XenonTests/BrowserSessionTests/testAFailedPageIsNamedAfterItsOwnAddress",
       "XenonTests/BrowserSessionTests/testARestoredPageThatCannotLoadKeepsItsSavedTitle",
       "XenonTests/BrowserSessionTests/testAConnectionThatDropsKeepsAPageWithSomethingToRead",
-      "XenonTests/BrowserSessionTests/testAConnectionThatDropsBeforeAnythingShowsIsAnError"
+      "XenonTests/BrowserSessionTests/testAConnectionThatDropsBeforeAnythingShowsIsAnError",
+      "XenonTests/BrowserSessionTests/testReloadingAFormsAnswerThatWasCutShortNeverSendsTheFormAgain",
+      "XenonTests/BrowserSessionTests/testBackNeverAsksForASignInResultAgain",
+      "XenonTests/BrowserSessionTests/testAPageThatStoppedRunningStillShowsThatItsConnectionDropped"
     ],
     "Browser/BrowserWebView": [
       "@shared",
@@ -528,7 +531,8 @@
     "UI/LibraryView": [
       "@library",
       "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery",
-      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
+      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops",
+      "XenonTests/BrowserSessionTests/testAnOpenedDownloadCoversThePage"
     ],
     "UI/ToolbarEditor": [
       "@quickProfiles",

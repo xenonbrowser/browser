@@ -658,6 +658,17 @@ extension BrowserSessionTests {
         await fulfillment(of: [failed], timeout: 15)
     }
 
+    /// Ends the page's real process. Its replacement holds no document.
+    @MainActor private func endProcess(of view: WKWebView) async throws {
+        let kill = NSSelectorFromString("_killWebContentProcess")
+        try XCTUnwrap(view.responds(to: kill) ? true : nil, "WebKit no longer lets a test end the page's process")
+        let ended = expectation(description: "WebKit dropped the page")
+        let observer = view.publisher(for: \.title).filter { $0?.isEmpty != false }.first().sink { _ in ended.fulfill() }
+        defer { observer.cancel() }
+        view.perform(kill)
+        await fulfillment(of: [ended], timeout: 15)
+    }
+
     /// Pages titled with their own path. The server drops `/broken`, so a link there fails.
     private func pagesWithABrokenLink() throws -> LocalPageFixture {
         try LocalPageFixture { $0 == "/broken" ? nil : ("text/html", Data("<title>\($0)</title><p>\($0)</p>".utf8)) }
@@ -727,15 +738,7 @@ extension BrowserSessionTests {
         await completedNavigation(of: tab) { tab.load(first) }
         await completedNavigation(of: tab) { tab.load(second) }
         try await failing(tab) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
-        // End the real process: its replacement holds no document.
-        let kill = NSSelectorFromString("_killWebContentProcess")
-        guard view.responds(to: kill) else { return XCTFail("WebKit no longer lets a test end the page's process") }
-        let gone = view.publisher(for: \.title).filter { $0?.isEmpty != false }.first()
-        let ended = expectation(description: "WebKit dropped the page")
-        let observer = gone.sink { _ in ended.fulfill() }
-        defer { observer.cancel() }
-        view.perform(kill)
-        await fulfillment(of: [ended], timeout: 15)
+        try await endProcess(of: view)
         XCTAssertNotNil(tab.pageError, "The error stays up")
         guard await completedNavigation(of: tab, action: { browser.goBack(from: tab) }) else { return }
         XCTAssertNil(tab.pageError)
@@ -753,17 +756,74 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         await browser.prepareContentRules()
-        let local = try LocalPageFixture { path in
-            path == "/broken" ? nil : ("text/html", Data("<form method='post' action='/sent'><input name='a' value='b'></form>".utf8))
+        // The second round reaches the form's answer through history, where WebKit no longer calls it a form.
+        for returns in [false, true] {
+            let local = try LocalPageFixture { path in
+                path == "/broken" ? nil : ("text/html", Data("""
+                    <title>\(path)</title><form method='post' action='/sent'><input name='a' value='b'></form>
+                    """.utf8))
+            }
+            func sent() -> Int { local.submissions("/sent").filter { $0.hasPrefix("POST") }.count }
+            let tab = browser.newTab(), view = tab.displayWebView(), form = try local.url("/form")
+            await completedNavigation(of: tab) { tab.load(form) }
+            await completedNavigation(of: tab) { view.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil) }
+            if returns {
+                await completedNavigation(of: tab) { view.evaluateJavaScript("location.href = '/next'", completionHandler: nil) }
+                await completedNavigation(of: tab) { tab.goBack() }
+            }
+            XCTAssertEqual(sent(), 1)
+            try await failing(tab) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
+            try await endProcess(of: view)
+            await failing(tab) { tab.goBack() }
+            XCTAssertEqual(tab.pageError?.kind, .crashed)
+            XCTAssertEqual(tab.url?.path, "/sent")
+            XCTAssertEqual(sent(), 1, "Back must not send the form again")
+            guard await completedNavigation(of: tab, action: { tab.goBack() }) else { return }
+            XCTAssertEqual(tab.url, form)
+            XCTAssertEqual(sent(), 1, "Nor may the step after it")
+            withExtendedLifetime(local) {}
         }
-        let tab = try XCTUnwrap(browser.selectedTab), view = tab.displayWebView(), form = try local.url("/form")
+    }
+
+    func testReloadingAFormsAnswerThatWasCutShortNeverSendsTheFormAgain() async throws {
+        let tab = BrowserTab(websiteDataStore: .nonPersistent())
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true }
+        let answer = "<form method='post' action='/sent'></form>" + String(repeating: "<p>Readable text</p>", count: 2000)
+        let local = try LocalPageFixture(truncateFirst: "/sent") { _ in ("text/html", Data(answer.utf8)) }
+        let form = try local.url("/form")
         await completedNavigation(of: tab) { tab.load(form) }
-        await completedNavigation(of: tab) { view.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil) }
-        try await failing(tab) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
-        tab.webViewWebContentProcessDidTerminate(view)
-        await completedNavigation(of: tab) { tab.goBack() }
-        XCTAssertEqual(tab.url?.path, "/sent")
+        let offered = expectation(description: "The page offers to load again")
+        let notice = tab.$loadCutShort.first { $0 != nil }.sink { _ in offered.fulfill() }
+        defer { notice.cancel() }
+        _ = try await view.evaluateJavaScript("document.forms[0].submit(); 0")
+        await fulfillment(of: [offered], timeout: 15)
+        guard await completedNavigation(of: tab, action: { tab.reload() }) else { return }
         XCTAssertEqual(local.submissions("/sent").map { $0.prefix(4) }, ["POST", "GET "])
+        guard await completedNavigation(of: tab, action: { tab.goBack() }) else { return }
+        XCTAssertEqual(tab.url, form)
+        XCTAssertEqual(local.count("/sent"), 2, "Going on back must not send it either")
+        withExtendedLifetime(local) {}
+    }
+
+    func testBackNeverAsksForASignInResultAgain() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try pagesWithABrokenLink(), callback = try local.url("/return?code=fixture-result")
+        let source = try XCTUnwrap(browser.selectedTab)
+        let view = try XCTUnwrap(source.onOpenWindow?(source.displayWebView().configuration, callback, nil))
+        let child = try XCTUnwrap(browser.selectedTab)
+        await completedNavigation(of: child) { child.load(callback) }
+        try await failing(child) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
+        try await endProcess(of: view)
+        child.goBack()
+        XCTAssertEqual(child.pageError?.kind, .crashed)
+        XCTAssertFalse(child.canRetryFailedNavigation)
+        XCTAssertFalse(view.isLoading)
         withExtendedLifetime(local) {}
     }
 
@@ -834,19 +894,73 @@ extension BrowserSessionTests {
     }
 
     func testAConnectionThatDropsBeforeAnythingShowsIsAnError() async throws {
-        let tab = BrowserTab(websiteDataStore: .nonPersistent())
+        // Enough of a document for WebKit to commit it: with nothing in it to draw, then with a body its page still hides.
+        for body in ["<!--" + String(repeating: "x", count: 40_000) + "-->",
+                     "<body style='display:none'>" + String(repeating: "<p>Hidden text</p>", count: 2000)] {
+            let tab = BrowserTab(websiteDataStore: .nonPersistent())
+            tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+            let window = try showing(tab.displayWebView())
+            defer { window.isHidden = true }
+            let page = try LocalPageFixture(truncateFirst: "/") { _ in ("text/html", Data("<!doctype html><title>Empty</title>\(body)".utf8)) }
+            let committed = expectation(description: "WebKit committed the empty document")
+            let observer = tab.$committed.first { $0 }.sink { _ in committed.fulfill() }
+            defer { observer.cancel() }
+            try await failing(tab) { tab.load(try page.url()) }
+            await fulfillment(of: [committed], timeout: 0)
+            withExtendedLifetime(page) {}
+        }
+    }
+
+    func testAPageThatStoppedRunningStillShowsThatItsConnectionDropped() async throws {
+        let clock = CoverClock(expected: nil), release = DispatchSemaphore(value: 0)
+        let tab = BrowserTab(clock: clock, websiteDataStore: .nonPersistent())
         tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
-        let window = try showing(tab.displayWebView())
+        let view = tab.displayWebView()
+        let window = try showing(view)
         defer { window.isHidden = true }
-        // Enough of a document for WebKit to commit it, with nothing in it to draw.
-        let empty = "<!doctype html><title>Empty</title><!--" + String(repeating: "x", count: 40_000) + "-->"
-        let page = try LocalPageFixture(truncateFirst: "/") { _ in ("text/html", Data(empty.utf8)) }
-        let committed = expectation(description: "WebKit committed the empty document")
-        let observer = tab.$committed.first { $0 }.sink { _ in committed.fulfill() }
+        // The last byte never comes, so the load is still the tab's own when its page stops running.
+        let local = try LocalPageFixture(resumeHTML: { _ = release.wait(timeout: .now() + 30) }) { _ in
+            ("text/html", Data(String(repeating: "<p>Readable text</p>", count: 2000).utf8))
+        }
+        defer { release.signal() }
+        let drawn = expectation(description: "The page is on screen")
+        let observer = tab.$hasDrawn.first { $0 }.sink { _ in drawn.fulfill() }
         defer { observer.cancel() }
-        try await failing(tab) { tab.load(try page.url()) }
-        await fulfillment(of: [committed], timeout: 0)
-        withExtendedLifetime(page) {}
+        tab.load(try local.url())
+        await fulfillment(of: [drawn], timeout: 15)
+        let navigation = try XCTUnwrap(Mirror(reflecting: tab).descendant("currentNavigation") as? WKNavigation)
+        view.evaluateJavaScript("for (const end = Date.now() + 8000; Date.now() < end;);", completionHandler: nil)
+        await failing(tab) {
+            tab.webView(view, didFail: navigation, withError: URLError(.networkConnectionLost))
+            clock.advance()
+        }
+        XCTAssertEqual(clock.deadlines.last, .seconds(3))
+        XCTAssertNil(tab.loadCutShort)
+        withExtendedLifetime(local) {}
+    }
+
+    func testAnOpenedDownloadCoversThePage() async throws {
+        final class Shown: ObservableObject { @Published var file: URL?; @Published var covers = false }
+        struct Page: View {
+            @ObservedObject var shown: Shown
+            var body: some View { Color.clear.opensDownload($shown.file, covers: $shown.covers) }
+        }
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".txt")
+        try Data("Saved".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), shown = Shown()
+        window.rootViewController = UIHostingController(rootView: Page(shown: shown))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        for covers in [true, false] {
+            let changed = expectation(description: "The preview \(covers ? "came up" : "left")")
+            let observer = shown.$covers.dropFirst().first { $0 == covers }.sink { _ in changed.fulfill() }
+            defer { observer.cancel() }
+            if covers { shown.file = file } else { window.rootViewController?.dismiss(animated: false) }
+            await fulfillment(of: [changed], timeout: 15)
+        }
     }
 
     func testTheErrorPageStopsDrawingWhileSettingsCoverIt() async throws {
