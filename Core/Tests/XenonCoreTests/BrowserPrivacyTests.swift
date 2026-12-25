@@ -1385,6 +1385,62 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(local.count("/tracker.png?slot=/disabled"), 0)
     }
 
+    func testExceptionInOneListUndoesBlocksOfAnotherUntilItsListIsOff() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            if path.contains(".png") { return ("image/png", LocalPageFixture.pixel) }
+            let html = "<img src='/needed.png?slot=\(path)'><img src='/ad.png?slot=\(path)'><p class=needed>Menu</p><p class=ad>Ad</p>"
+            return ("text/html", Data(html.utf8))
+        }
+        let blocks = fixture.directory.appending(path: "blocks.txt")
+        try edition("1", rule: "/needed.png$image\n/ad.png$image\n##.needed\n##.ad").write(to: blocks)
+        // A list of nothing but exceptions has no part of its own.
+        let exceptions = fixture.directory.appending(path: "exceptions.txt")
+        try edition("1", rule: "@@/needed.png$image\n127.0.0.1#@#.needed").write(to: exceptions)
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                bundled: ["easylist": blocks, "ubo-filters": exceptions], store: fixture.ruleStore)
+        let browser = await fixture.browser(filterLists: lists)
+        await browser.prepareContentRules()
+        XCTAssertEqual(lists.compiledVersions(), ["easylist": "1", "ubo-filters": "1"])
+        let tab = browser.newTab()
+
+        func load(_ path: String) async throws -> [String] {
+            let url = try local.url(path)
+            await completedNavigation(of: tab) { tab.load(url); _ = tab.displayWebView() }
+            let hidden = try await tab.displayWebView().evaluateJavaScript(
+                "[...document.querySelectorAll('p')].filter(p => getComputedStyle(p).display === 'none').map(p => p.className)")
+            let blocked = ["needed", "ad"].filter { local.count("/\($0).png?slot=" + path) == 0 }
+            return blocked.map { $0 + ".png" } + (hidden as? [String] ?? [])
+        }
+        let together = try await load("/together")
+        XCTAssertEqual(together, ["ad.png", "ad"])
+        await browser.setFilter(try XCTUnwrap(lists.sources.first { $0.id == "ubo-filters" }), enabled: false)
+        let alone = try await load("/alone")
+        XCTAssertEqual(alone, ["needed.png", "ad.png", "needed", "ad"])
+    }
+
+    func testRejectedExceptionRollsBackItsOwnListAndKeepsTheOthers() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let blocks = fixture.directory.appending(path: "blocks.txt")
+        try edition("1", rule: "/ad.png$image").write(to: blocks)
+        let exceptions = fixture.directory.appending(path: "exceptions.txt")
+        try edition("1", rule: "@@/needed.png$image").write(to: exceptions)
+        let update = edition("2", rule: "@@/rejected.png$image")
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                bundled: ["easylist": blocks, "ubo-filters": exceptions], store: fixture.ruleStore,
+                                fetch: { _ in update }, compiler: { store, id, json in
+            if json.contains("rejected") { throw CocoaError(.fileWriteUnknown) }
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        _ = await lists.load()
+        _ = await lists.rebuild(.init(), downloading: ["ubo-filters"]).value
+        XCTAssertEqual(lists.compiledVersions(), ["easylist": "1", "ubo-filters": "1"])
+        XCTAssertTrue(lists.failed.contains("ubo-filters"))
+        XCTAssertFalse(lists.failed.contains("easylist"))
+    }
+
     func testUnsupportedDownloadKeepsSharedEditionWhileSiblingAdvances() async throws {
         try await checkMixedRefresh(badRule: "example.org##+js(noop)")
     }
@@ -1404,7 +1460,8 @@ final class BrowserPrivacyTests: XCTestCase {
         try previous.write(to: directory.appending(path: "easyprivacy.txt"))
         var instant = Date(timeIntervalSince1970: 1_700_000_000)
         let bad = edition("2", rule: badRule)
-        let good = edition("3", rule: "/shared.png$image\n/new.png$image")
+        // Its exception ends up in the parts of the bad list too.
+        let good = edition("3", rule: "/shared.png$image\n/new.png$image\n@@/needed.png$image")
         let lists = FilterLists(defaults: fixture.defaults, directory: directory, bundled: [:],
                                 store: fixture.ruleStore, now: { instant }, fetch: { url in
             switch url.lastPathComponent {

@@ -37,27 +37,28 @@ struct FilterListTests {
         ad
         """#)
 
-        #expect(made.skipped == 8)
+        #expect(made.skipped == 7)
         #expect(made.lists.count == 2)
         let blocks = try rules(made.lists[0]), hides = try rules(made.lists[1])
         let everything: [String] = ["image", "style-sheet", "script", "font", "media", "svg-document", "ping", "fetch",
                                     "websocket", "other"]
         #expect(blocks == [
+            // Blocks that name no host come first.
+            ["trigger": ["url-filter": #"/banner/.*/img\."#, "resource-type": everything.filter { $0 != "script" },
+                         "unless-domain": ["*own.example"]],
+             "action": ["type": "block"]],
+            ["trigger": ["url-filter": #"^https://exact\.example/ad\.js$"#, "resource-type": everything],
+             "action": ["type": "block"]],
+            ["trigger": ["url-filter": "/banner[^a-zA-Z0-9_.%-]slot", "resource-type": ["script"]],
+             "action": ["type": "block"]],
             ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?ads\.example[^a-zA-Z0-9_.%-]"#, "resource-type": everything],
              "action": ["type": "block"]],
             ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?track\.example/pixel([^a-zA-Z0-9_.%-].*)?$"#,
                          "resource-type": ["image"], "load-type": ["third-party"],
                          "if-domain": ["*news.example", "*shop.example"]],
              "action": ["type": "block"]],
-            ["trigger": ["url-filter": #"/banner/.*/img\."#, "resource-type": everything.filter { $0 != "script" },
-                         "unless-domain": ["*own.example"]],
-             "action": ["type": "block"]],
-            ["trigger": ["url-filter": #"^https://exact\.example/ad\.js$"#, "resource-type": everything],
-             "action": ["type": "block"]],
             ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?frames\.example[^a-zA-Z0-9_.%-]"#,
                          "resource-type": ["document"], "load-context": ["child-frame"]],
-             "action": ["type": "block"]],
-            ["trigger": ["url-filter": "/banner[^a-zA-Z0-9_.%-]slot", "resource-type": ["script"]],
              "action": ["type": "block"]],
             ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?cdn\.example/a\$domain=b"#, "resource-type": ["script"]],
              "action": ["type": "block"]],
@@ -74,7 +75,8 @@ struct FilterListTests {
              "action": ["type": "ignore-previous-rules"]],
         ])
         #expect(hides == [
-            ["trigger": ["url-filter": ".*"], "action": ["type": "css-display-none", "selector": ".ad-slot"]],
+            ["trigger": ["url-filter": ".*", "unless-domain": ["*news.example"]],
+             "action": ["type": "css-display-none", "selector": ".ad-slot"]],
             // Frames are documents too, so this rule keeps no load context.
             ["trigger": ["url-filter": ".*", "if-domain": ["*news.example"], "resource-type": ["document"]],
              "action": ["type": "css-display-none", "selector": "#sponsor"]],
@@ -126,25 +128,90 @@ struct FilterListTests {
         #expect(patterns.filter { $0.contains("only-") }.count == 2)
     }
 
-    @Test func eachSourceKeepsItsOwnExceptionForSharedFilters() throws {
-        let allowed = "@@||cdn.example/allowed.js$script"
-        let first = "||cdn.example/first.js$script\n\(allowed)"
-        let second = "||cdn.example^\n\(allowed)\n\(allowed)"
-        let converted = FilterListConverter.ruleLists(from: [first, second])
-        let actions = try converted.map { source in
-            try source.lists.flatMap { try rules($0) }.compactMap { $0["action"]?["type"] as? String }
+    /// What the part of the first source does once every source is enabled, one line per rule.
+    private func firstPart(_ sources: String...) throws -> [String] {
+        let made = FilterListConverter.ruleLists(from: sources)
+        return try made.filter { $0.owners == [0] }.flatMap(\.lists).flatMap(rules).map { rule in
+            let trigger = try #require(rule["trigger"]), action = try #require(rule["action"])
+            let sites = ["if-domain", "unless-domain"].compactMap { key in
+                (trigger[key] as? [String]).map { "\(key) \($0.joined(separator: ","))" }
+            }
+            return ([action["selector"] ?? action["type"]!] + sites).map { "\($0)" }.joined(separator: " ")
         }
-        #expect(actions == [["block", "ignore-previous-rules"], ["block", "ignore-previous-rules"]])
     }
 
-    @Test func aLongListIsSplitUnderWebKitsLimitWithTheExceptionsInEveryPart() throws {
-        let filters = (1...5).map { "||ads\($0).example^" } + ["@@||ads1.example/ok^", "##.one", "##.two", "##.three"]
-        let made = FilterListConverter.ruleLists(from: filters.joined(separator: "\n"), limit: 3)
+    @Test func anExceptionUndoesTheBlocksOfEveryEnabledList() throws {
+        let blocks = "||cdn.example^$script\n##.sponsor"
+        let shared = "||shared.example^"
+        let exceptions = "@@||cdn.example/player.js$script\nnews.example#@#.sponsor\n@@||shared.example/ok^"
 
-        let actions = try made.lists.map { try rules($0).map { $0["action"]?["type"] } }
-        #expect(actions == [
-            ["block", "block", "ignore-previous-rules"], ["block", "block", "ignore-previous-rules"],
-            ["block", "ignore-previous-rules"], Array(repeating: "css-display-none", count: 3),
+        #expect(try firstPart(blocks, exceptions) == ["block", "ignore-previous-rules", ".sponsor unless-domain *news.example"])
+        #expect(try firstPart(blocks) == ["block", ".sponsor"])
+        // An important block outranks exceptions, so it follows them.
+        #expect(try firstPart("||cdn.example/ad.js$script,important\n" + blocks, exceptions).prefix(3)
+            == ["block", "ignore-previous-rules", "block"])
+
+        // One source's exception is enough for a block that others share.
+        let made = FilterListConverter.ruleLists(from: [shared, shared + "\n" + exceptions, shared])
+        #expect(made.map(\.owners) == [[0, 1, 2]])
+        #expect(try made.flatMap(\.lists).flatMap(rules).compactMap { $0["action"]?["type"] } == ["block", "ignore-previous-rules"])
+    }
+
+    /// An exception costs a rule in every part that holds it. Leaving out one that could apply breaks a site.
+    @Test(arguments: [
+        ("||cdn.example^", "@@||cdn.example/ok.js", true),
+        ("||cdn.example/ads/", "@@||a.cdn.example/ads/ok.js", true),
+        ("||a.cdn.example^", "@@||cdn.example^$script", true),
+        ("||cdn.example/a*z", "@@||cdn.example/abc", true),
+        ("||cdn.example/Ads/", "@@||cdn.example/ads/ok.js", true),
+        ("||ads.", "@@||cdn.example/ok.js", true),
+        ("/banner/ad.", "@@||cdn.example/ok.js", true),
+        ("||cdn.example^", "@@/banner/ad.", true),
+        ("||cdn.example^$domain=a.news.example", "@@||cdn.example^$domain=news.example|b.example", true),
+        ("||cdn.example^$subdocument", "@@||cdn.example^", true),
+        ("||cdn.example^", "@@||notcdn.example^", false),
+        ("||cdn.example^$important", "@@||cdn.example/ok.js", false),
+        ("||cdn.example/ads/", "@@||cdn.example/player/", false),
+        ("||cdn.example^$image", "@@||cdn.example^$script", false),
+        ("||cdn.example^$third-party", "@@||cdn.example^$~third-party", false),
+        ("/banner/ad.$domain=news.example", "@@/banner/ad.$domain=shop.example", false),
+    ])
+    func aPartHoldsOnlyExceptionsThatCanMatchItsBlocks(block: String, exception: String, applies: Bool) throws {
+        let actions = try firstPart(block, exception).map { String($0.prefix { $0 != " " }) }
+        #expect(actions == (applies ? ["block", "ignore-previous-rules"] : ["block"]))
+    }
+
+    @Test(arguments: [
+        ("news.example,shop.example##.ad", "shop.example#@#.ad", [".ad if-domain *news.example"]),
+        ("a.news.example##.ad", "news.example#@#.ad", []),
+        ("~quiet.example##.ad", "news.example,sub.quiet.example#@#.ad", [".ad unless-domain *quiet.example,*news.example"]),
+        ("##.ad", "#@#.ad", []),
+        ("##.ad", "news.example#@#.other", [".ad"]),
+        // WebKit can neither hide on a site without its subdomain, nor name shop.* at all.
+        ("news.example,b.example##.ad", "sub.news.example#@#.ad", [".ad if-domain *b.example"]),
+        ("##.ad", "shop.*#@#.ad", []),
+        ("shop.example,news.example##.ad", "shop.*#@#.ad", [".ad if-domain *news.example"]),
+    ])
+    func aHidingExceptionLeavesItsSitesAlone(hide: String, exception: String, expected: [String]) throws {
+        #expect(try firstPart(hide, exception) == expected)
+    }
+
+    @Test func aLongListIsSplitUnderWebKitsLimitWithEachPartsExceptions() throws {
+        let filters = (1...5).map { "||ads\($0).example^" }
+            + ["@@||ads1.example/ok^", "@@||ads5.example/ok^", "@@||ads5.example/fine^", "##.one", "##.two", "##.three"]
+        func actions(limit: Int) throws -> [[AnyHashable?]] {
+            let made = FilterListConverter.ruleLists(from: filters.joined(separator: "\n"), limit: limit)
+            return try made.lists.map { try rules($0).map { $0["action"]?["type"] } }
+        }
+
+        let hides = Array(repeating: "css-display-none", count: 3)
+        #expect(try actions(limit: 3) == [
+            ["block", "block", "ignore-previous-rules"], ["block", "block"],
+            ["block", "ignore-previous-rules", "ignore-previous-rules"], hides,
+        ])
+        // A block that does not fit with its exceptions is left out.
+        #expect(try actions(limit: 2) == [
+            ["block", "ignore-previous-rules"], ["block", "block"], ["block"], Array(hides.prefix(2)), ["css-display-none"],
         ])
     }
 }

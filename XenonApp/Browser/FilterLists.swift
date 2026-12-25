@@ -55,7 +55,7 @@ final class FilterLists: ObservableObject {
     private static let checkedKey = "xenon.filters.checked"
     private static let shieldsKey = "xenon.filters.shields"
     // Raise this when the converter's output changes, or cached editions keep the rules they had.
-    private nonisolated static let identifierPrefix = "dev.kil.xenon.filters.v6."
+    private nonisolated static let identifierPrefix = "dev.kil.xenon.filters.v7."
     private static let snapshotKey = "xenon.filters.snapshot"
     private let defaults: UserDefaults
     private let directory: URL
@@ -284,9 +284,11 @@ final class FilterLists: ObservableObject {
                     if old.identifier != next.identifier { await remove(next, from: store) }
                     guard !Task.isCancelled else { return nil }
                     let owners = Set(next.owners[lists.count])
-                    // Roll back new downloads before displacing a previously working co-owner.
-                    let changed = owners.intersection(prepared.accepted.keys)
-                    invalid = changed.isEmpty ? owners : changed
+                    // Roll back new downloads before displacing a previously working co-owner. When no owner
+                    // has one, the rejected rule can be an exception that another source's download added.
+                    let changed = [owners, Set(prepared.exceptionSources[lists.count])]
+                        .map { $0.intersection(prepared.accepted.keys) }
+                    invalid = changed.first { !$0.isEmpty } ?? owners
                 }
             }
             if !invalid.isEmpty {
@@ -348,6 +350,8 @@ final class FilterLists: ObservableObject {
         var unsupported = Set<String>()
         var accepted: [String: Data] = [:]
         var rules: [String] = []
+        /// The sources whose exceptions each part applies.
+        var exceptionSources: [[String]] = []
     }
 
     @concurrent private static func prepare(
@@ -395,8 +399,12 @@ final class FilterLists: ObservableObject {
             let ids = converted.owners.map { owners[$0].id }
             result.rules.append(contentsOf: converted.lists)
             result.snapshot.owners.append(contentsOf: repeatElement(ids, count: converted.lists.count))
+            let exceptionSources = converted.exceptionSources.map { owners[$0].id }
+            result.exceptionSources.append(contentsOf: repeatElement(exceptionSources, count: converted.lists.count))
         }
-        result.unsupported = Set(owners.map(\.id)).subtracting(result.snapshot.owners.joined())
+        // A source can consist of exceptions for the others.
+        let working = result.snapshot.owners.joined(), exempting = result.exceptionSources.joined()
+        result.unsupported = Set(owners.map(\.id)).subtracting(working).subtracting(exempting)
         return result
     }
 

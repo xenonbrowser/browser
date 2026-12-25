@@ -5,10 +5,12 @@ use adblock::lists::{ParsedLine, parse_filter};
 use adblock::request::Request;
 use adblock::{Engine, FilterSet};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{CString, c_char, c_void};
+use std::ops::BitOr;
 use std::panic::{self, AssertUnwindSafe};
-use std::{mem, ptr, slice, str};
+use std::{iter, ptr, slice, str};
 
 /// Borrowed UTF-8.
 #[repr(C)]
@@ -34,6 +36,8 @@ pub struct XenonRuleLists {
     owner_count: usize,
     lists: *const XenonText,
     list_count: usize,
+    exception_sources: *const usize,
+    exception_source_count: usize,
     skipped: usize,
 }
 
@@ -244,156 +248,403 @@ fn loses_site(rule: &CbRule, source: &str) -> bool {
     listed.filter(|site| !site.is_empty()).count() != trigger.unless_domain.iter().flatten().count()
 }
 
-/// JSON arrays of at most `room` rules each, which all end with the rules in `ending`.
-#[derive(Default)]
-struct Lists {
-    room: usize,
-    ending: Vec<u8>,
-    rules: usize,
-    lists: Vec<Vec<u8>>,
-}
-
-impl Lists {
-    fn add(&mut self, rule: &Rule) {
-        // Rules of the maintained lists take about 200 bytes each, so a full list hardly ever moves.
-        // Groups reuse a buffer of the same size, which keeps the peak lower than a closer fit.
-        const RULE_BYTES: usize = 256;
-        self.rules += 1;
-        if self.room == 0 {
-            return;
-        }
-        if (self.rules - 1).is_multiple_of(self.room) {
-            self.close();
-            let capacity = self.room.min(50_000) * RULE_BYTES + self.ending.len();
-            self.lists.push(Vec::with_capacity(capacity));
-        }
-        let list = self.lists.last_mut().expect("a list was just opened");
-        list.push(if list.is_empty() { b'[' } else { b',' });
-        write_rule(list, rule);
+/// WebKit's rules for the filter on `line`, which has no space around it. None when it has none.
+fn rules(line: &str, cancelled: &HashSet<u64>) -> Option<Vec<Rule>> {
+    // Do not turn procedural syntax into CSS.
+    if line.len() < 3 || !line.is_ascii() || line.contains("#?#") {
+        return None;
+    }
+    let filter = parse_filter(line, true, Default::default()).ok()?;
+    if let ParsedLine::Network(filter) = &filter
+        && (filter.is_badfilter() || !cancelled.is_empty() && cancelled.contains(&filter.get_id()))
+    {
+        return None;
+    }
+    let mut rules: Vec<CbRule> = CbRuleEquivalent::try_from(filter)
+        .ok()?
+        .into_iter()
+        .collect();
+    // WebKit has no empty resource type or entity-domain wildcard.
+    if rules.iter().any(|r| {
+        let t = &r.trigger;
+        loses_site(r, line)
+            || t.resource_type
+                .as_ref()
+                .is_some_and(|types| types.is_empty())
+            || t.if_domain
+                .iter()
+                .chain(&t.unless_domain)
+                .flatten()
+                .any(|name| name.ends_with(".*"))
+    }) {
+        return None;
     }
 
-    fn close(&mut self) {
-        if let Some(list) = self.lists.last_mut() {
-            list.extend_from_slice(&self.ending);
-            list.push(b']');
-        }
+    let excluded = excluded_resources(line);
+    if !excluded.is_empty() {
+        // A negative-only list covers subresources. Discard the additional
+        // document trigger Brave uses to approximate frame handling.
+        rules.truncate(1);
     }
-}
-
-/// The rules of filters that the same sources declare.
-#[derive(Default)]
-struct Group {
-    blocks: Lists,
-    hides: Lists,
-    /// Each after a comma, ready to end a list of blocks.
-    exceptions: Vec<u8>,
-    exception_count: usize,
-    cancelled: HashSet<u64>,
-}
-
-impl Group {
-    /// Whether WebKit has rules for the filter on `line`, which has no space around it.
-    fn add(&mut self, line: &str) -> bool {
-        // Do not turn unhide rules into extra hides or procedural syntax into CSS.
-        if line.len() < 3 || !line.is_ascii() || line.contains("#@#") || line.contains("#?#") {
-            return false;
-        }
-        let Ok(filter) = parse_filter(line, true, Default::default()) else {
-            return false;
-        };
-        if let ParsedLine::Network(filter) = &filter
-            && (filter.is_badfilter()
-                || !self.cancelled.is_empty() && self.cancelled.contains(&filter.get_id()))
+    let mut made = Vec::with_capacity(rules.len());
+    for mut rule in rules {
+        // A party-specific mixed rule needs separate frame scoping.
+        if let Some(types) = &mut rule.trigger.resource_type
+            && types.len() > 1
+            && types.remove(&CbResourceType::Document)
+            && excluded.is_empty()
         {
-            return false;
+            let mut frame = rule.clone();
+            frame.trigger.resource_type = Some([CbResourceType::Document].into());
+            made.push(webkit_rule(frame, line, &[]));
         }
-        let Ok(rules) = CbRuleEquivalent::try_from(filter) else {
-            return false;
-        };
-        let mut rules: Vec<CbRule> = rules.into_iter().collect();
-        // WebKit has no empty resource type or entity-domain wildcard.
-        if rules.iter().any(|r| {
-            let t = &r.trigger;
-            loses_site(r, line)
-                || t.resource_type
-                    .as_ref()
-                    .is_some_and(|types| types.is_empty())
-                || t.if_domain
-                    .iter()
-                    .chain(&t.unless_domain)
-                    .flatten()
-                    .any(|name| name.ends_with(".*"))
-        }) {
-            return false;
-        }
-
-        let excluded = excluded_resources(line);
-        if !excluded.is_empty() {
-            // A negative-only list covers subresources. Discard the additional
-            // document trigger Brave uses to approximate frame handling.
-            rules.truncate(1);
-        }
-        for mut rule in rules {
-            // A party-specific mixed rule needs separate frame scoping.
-            if let Some(types) = &mut rule.trigger.resource_type
-                && types.len() > 1
-                && types.remove(&CbResourceType::Document)
-                && excluded.is_empty()
-            {
-                let mut frame = rule.clone();
-                frame.trigger.resource_type = Some([CbResourceType::Document].into());
-                self.write(webkit_rule(frame, line, &[]));
-            }
-            self.write(webkit_rule(rule, line, &excluded));
-        }
-        true
+        made.push(webkit_rule(rule, line, &excluded));
     }
-
-    fn write(&mut self, rule: Rule) {
-        match rule.action.typ {
-            CbType::IgnorePreviousRules => {
-                self.exceptions.push(b',');
-                write_rule(&mut self.exceptions, &rule);
-                self.exception_count += 1;
-            }
-            CbType::CssDisplayNone => self.hides.add(&rule),
-            _ => self.blocks.add(&rule),
-        }
-    }
+    Some(made)
 }
 
-/// The lists of blocks, then of hides, and the number of filters and rules left out.
-fn convert(filters: &[&str], exceptions: &[&str], limit: usize) -> (Vec<Vec<u8>>, usize) {
-    let mut skipped = filters.len() + exceptions.len();
-    if limit == 0 {
-        return (Vec::new(), skipped);
-    }
-    let mut group = Group::default();
-    group.hides.room = limit;
-    // badfilter cancels another line, before or after its own.
-    group.cancelled = filters
-        .iter()
-        .chain(exceptions)
+/// The filters that a `badfilter` among `lines` cancels, before or after its own line.
+fn cancelled<'a>(lines: impl Iterator<Item = &'a str>) -> HashSet<u64> {
+    lines
         .filter(|line| line.contains("badfilter"))
         .filter_map(|line| match parse_filter(line, true, Default::default()) {
             Ok(ParsedLine::Network(filter)) if filter.is_badfilter() => Some(filter.get_id()),
             _ => None,
         })
-        .collect();
-    skipped -= exceptions.iter().filter(|line| group.add(line)).count();
-    // Only a filter that starts with @@ makes an exception, so every list can end with all of them.
-    group.blocks.room = limit.saturating_sub(group.exception_count);
-    group.blocks.ending = mem::take(&mut group.exceptions);
-    skipped -= filters.iter().filter(|line| group.add(line)).count();
-    if group.blocks.room == 0 {
-        // Never apply a block without all its exceptions or exceed WebKit's limit.
-        skipped += group.blocks.rules + group.exception_count;
+        .collect()
+}
+
+/// Whether `site` is `parent` or one of its subdomains. WebKit's names may start with a `*`.
+fn within(site: &str, parent: &str) -> bool {
+    let [site, parent] = [site, parent].map(|name| name.trim_start_matches('*'));
+    let rest = site.strip_suffix(parent);
+    rest.is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+}
+
+fn related(a: &str, b: &str) -> bool {
+    within(a, b) || within(b, a)
+}
+
+/// The addresses, loads and pages a network rule can match.
+struct Reach<'a> {
+    /// The host of a `||` pattern that names it whole, and the fixed text right after it.
+    address: Option<(&'a str, &'a str)>,
+    kinds: u16,
+    parties: u8,
+    /// The only sites it works on. Empty for every site.
+    sites: Cow<'a, [String]>,
+}
+
+impl<'a> Reach<'a> {
+    fn new(line: &'a str, trigger: &Trigger, sites: Cow<'a, [String]>) -> Self {
+        let kind = |name: &&str| {
+            let index = SUBRESOURCES.iter().position(|kind| kind == name);
+            1 << index.unwrap_or(SUBRESOURCES.len())
+        };
+        let kinds = trigger.resource_type.as_ref();
+        let party = |load: &CbLoadType| match load {
+            CbLoadType::FirstParty => 1,
+            CbLoadType::ThirdParty => 2,
+        };
+        Self {
+            address: Self::address(line),
+            kinds: kinds.map_or(u16::MAX, |names| {
+                names.iter().map(kind).fold(0, BitOr::bitor)
+            }),
+            parties: match &trigger.load_type[..] {
+                [] => u8::MAX,
+                loads => loads.iter().map(party).fold(0, BitOr::bitor),
+            },
+            sites,
+        }
     }
-    group.blocks.close();
-    group.hides.close();
-    let mut lists = group.blocks.lists;
-    lists.append(&mut group.hides.lists);
-    (lists, skipped)
+
+    fn address(line: &'a str) -> Option<(&'a str, &'a str)> {
+        let pattern = split_options(line).0.trim_start_matches("@@");
+        let pattern = pattern.strip_prefix("||")?;
+        let in_host = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-._".contains(c);
+        // Any other character leaves the end of the host open, or needs folding.
+        let (host, rest) = pattern.split_at(pattern.find(|c| !in_host(c))?);
+        let fixed = rest.split(['*', '^', '|']).next()?;
+        (!host.is_empty() && rest.starts_with(['/', '^', ':'])).then_some((host, fixed))
+    }
+
+    /// False only when no request can match both.
+    fn meets(&self, other: &Reach) -> bool {
+        let addresses = match (self.address, other.address) {
+            (Some((host, path)), Some((other_host, other_path))) => {
+                let shared = path.len().min(other_path.len());
+                path.as_bytes()[..shared].eq_ignore_ascii_case(&other_path.as_bytes()[..shared])
+                    && related(host, other_host)
+            }
+            _ => true,
+        };
+        self.kinds & other.kinds != 0
+            && self.parties & other.parties != 0
+            && addresses
+            && (self.sites.is_empty()
+                || other.sites.is_empty()
+                || self
+                    .sites
+                    .iter()
+                    .any(|a| other.sites.iter().any(|b| related(a, b))))
+    }
+}
+
+struct Exception<'a> {
+    /// Its JSON after a comma, ready to end a list of blocks.
+    rule: Vec<u8>,
+    reach: Reach<'a>,
+    sources: &'a [usize],
+}
+
+/// The exceptions of every source, which undo the blocks and hides of all of them.
+#[derive(Default)]
+struct Exceptions<'a> {
+    rules: Vec<Exception<'a>>,
+    /// Those that name a host, by that host and by each of its parents.
+    at: HashMap<&'a str, Vec<usize>>,
+    under: HashMap<&'a str, Vec<usize>>,
+    /// The rest.
+    anywhere: Vec<usize>,
+    /// The sites on which not to hide a selector, and the sources that say so.
+    hides: HashMap<&'a str, Vec<(&'a str, &'a [usize])>>,
+}
+
+fn parents(host: &str) -> impl Iterator<Item = &str> {
+    iter::successors(Some(host), |host| Some(host.split_once('.')?.1)).skip(1)
+}
+
+impl<'a> Exceptions<'a> {
+    fn new(filters: &[&'a str], owners: &'a HashMap<&'a str, Vec<usize>>) -> Self {
+        let mut exceptions = Self::default();
+        let cancelled = cancelled(filters.iter().copied());
+        for &line in filters {
+            let sources = &owners[line][..];
+            if !line.starts_with("@@") {
+                if let Some((sites, selector)) = line.split_once("#@#") {
+                    let hides = exceptions.hides.entry(selector.trim()).or_default();
+                    hides.push((sites, sources));
+                }
+                continue;
+            }
+            // A malformed downloaded list must never unwind through Swift.
+            let made = panic::catch_unwind(|| rules(line, &cancelled));
+            for mut rule in made.ok().flatten().unwrap_or_default() {
+                let mut json = vec![b','];
+                write_rule(&mut json, &rule);
+                let sites = rule.trigger.if_domain.take().unwrap_or_default();
+                let reach = Reach::new(line, &rule.trigger, sites.into());
+                let index = exceptions.rules.len();
+                if let Some((host, _)) = reach.address {
+                    exceptions.at.entry(host).or_default().push(index);
+                    for parent in parents(host) {
+                        exceptions.under.entry(parent).or_default().push(index);
+                    }
+                } else {
+                    exceptions.anywhere.push(index);
+                }
+                exceptions.rules.push(Exception {
+                    rule: json,
+                    reach,
+                    sources,
+                });
+            }
+        }
+        exceptions
+    }
+
+    /// The exceptions that can match a request that `block` matches, without those already in `held`.
+    fn meeting(&self, block: &Reach, held: &[bool]) -> Vec<usize> {
+        let meets = |index: &usize| !held[*index] && self.rules[*index].reach.meets(block);
+        let Some((host, _)) = block.address else {
+            return (0..self.rules.len()).filter(meets).collect();
+        };
+        let at = iter::once(host).chain(parents(host));
+        let near = at
+            .filter_map(|host| self.at.get(host))
+            .chain(self.under.get(host));
+        let near = near.chain([&self.anywhere]).flatten();
+        near.copied().filter(meets).collect()
+    }
+
+    /// Keeps the hide on `line` off the sites that need it gone. False when WebKit cannot, or no
+    /// site is left. Adds the sources of the exceptions it applies to `used`.
+    fn spare(&self, rule: &mut Rule, line: &str, used: &mut BTreeSet<usize>) -> bool {
+        let selector = line.split_once("##").map_or("", |parts| parts.1.trim());
+        for (sites, sources) in self.hides.get(selector).into_iter().flatten() {
+            // Without its ~ sites an exception reaches further than it asked, never less far.
+            let sites = sites.split(',').map(str::trim);
+            let mut sites = sites
+                .filter(|site| !site.is_empty() && !site.starts_with('~'))
+                .peekable();
+            if sites.peek().is_none() {
+                used.extend(*sources);
+                return false;
+            }
+            for site in sites {
+                let entity = site.strip_suffix(".*");
+                let nameable = entity.is_none() && site.is_ascii() && !site.starts_with('/');
+                if let Some(names) = &mut rule.trigger.if_domain {
+                    let count = names.len();
+                    // WebKit has no way to hide on a site but not on one of its subdomains.
+                    names.retain(|name| !match entity {
+                        Some(entity) => name.replacen('*', ".", 1).contains(&format!(".{entity}.")),
+                        None => !nameable || related(name, site),
+                    });
+                    if names.len() < count {
+                        used.extend(*sources);
+                    }
+                    if names.is_empty() {
+                        return false;
+                    }
+                } else {
+                    used.extend(*sources);
+                    if !nameable {
+                        return false;
+                    }
+                    let name = format!("*{}", site.to_ascii_lowercase());
+                    let names = rule.trigger.unless_domain.get_or_insert_default();
+                    if !names.iter().any(|known| within(&name, known)) {
+                        names.push(name);
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
+/// JSON arrays of at most `limit` rules each. A list ends with every exception that can undo one of
+/// its blocks, because WebKit applies an exception only to the rules before it in the same list.
+/// Important blocks follow, so no exception undoes them.
+#[derive(Default)]
+struct Lists {
+    limit: usize,
+    /// The rules in the open list, without its exceptions.
+    rules: usize,
+    ending: Vec<usize>,
+    /// The JSON of the open list's important blocks, each after a comma.
+    important: Vec<u8>,
+    /// For every exception, whether the open list ends with it.
+    held: Vec<bool>,
+    lists: Vec<Vec<u8>>,
+    /// The sources of every exception the lists apply.
+    exception_sources: BTreeSet<usize>,
+}
+
+impl Lists {
+    /// Without a `reach`, no exception applies to the rule. False when a list has no room for the
+    /// rule with its exceptions.
+    fn add(&mut self, rule: &Rule, reach: Option<Reach>, exceptions: &Exceptions) -> bool {
+        // Rules of the maintained lists take about 200 bytes each, so a full list hardly ever moves.
+        // Groups reuse a buffer of the same size, which keeps the peak lower than a closer fit.
+        const RULE_BYTES: usize = 256;
+        let find = |held: &[bool]| {
+            let block = reach.as_ref();
+            block.map_or_else(Vec::new, |block| exceptions.meeting(block, held))
+        };
+        self.held.resize(exceptions.rules.len(), false);
+        let mut met = find(&self.held);
+        if self.rules + self.ending.len() + met.len() + 1 > self.limit {
+            met = find(&vec![false; self.held.len()]);
+            if met.len() + 1 > self.limit {
+                return false;
+            }
+            self.close(exceptions);
+        }
+        if self.rules == 0 {
+            self.lists
+                .push(Vec::with_capacity(self.limit.min(50_000) * RULE_BYTES));
+        }
+        self.rules += 1;
+        met.iter().for_each(|index| self.held[*index] = true);
+        self.ending.append(&mut met);
+        if reach.is_none() && rule.action.typ == CbType::Block {
+            self.important.push(b',');
+            write_rule(&mut self.important, rule);
+            return true;
+        }
+        let list = self.lists.last_mut().expect("a list is open");
+        list.push(if list.is_empty() { b'[' } else { b',' });
+        write_rule(list, rule);
+        true
+    }
+
+    fn close(&mut self, exceptions: &Exceptions) {
+        if self.rules == 0 {
+            return;
+        }
+        let list = self.lists.last_mut().expect("a list is open");
+        self.ending.sort_unstable();
+        for index in self.ending.drain(..) {
+            let exception = &exceptions.rules[index];
+            list.extend_from_slice(&exception.rule);
+            self.exception_sources.extend(exception.sources);
+            self.held[index] = false;
+        }
+        if list.is_empty() {
+            self.important[0] = b'[';
+        }
+        list.append(&mut self.important);
+        list.push(b']');
+        self.rules = 0;
+    }
+}
+
+/// The rules of the filters that the same sources declare.
+struct Converted {
+    /// The lists of blocks, then of hides.
+    lists: Vec<Vec<u8>>,
+    exception_sources: Vec<usize>,
+    /// The number of filters left out.
+    skipped: usize,
+}
+
+fn convert(filters: &[&str], exceptions: &Exceptions, limit: usize) -> Converted {
+    let [mut blocks, mut hides] = [(); 2].map(|_| Lists {
+        limit,
+        ..Default::default()
+    });
+    let cancelled = cancelled(filters.iter().copied());
+    let mut add = |line: &str| {
+        let Some(made) = rules(line, &cancelled) else {
+            return false;
+        };
+        let mut added = true;
+        for mut rule in made {
+            added &= if rule.action.typ == CbType::CssDisplayNone {
+                exceptions.spare(&mut rule, line, &mut hides.exception_sources)
+                    && hides.add(&rule, None, exceptions)
+            } else {
+                let sites = rule.trigger.if_domain.as_deref().unwrap_or_default();
+                let important = split_options(line).1.split(',').any(|o| o == "important");
+                let reach = (!important).then(|| Reach::new(line, &rule.trigger, sites.into()));
+                blocks.add(&rule, reach, exceptions)
+            };
+        }
+        added
+    };
+    // A block that names no host needs almost every exception. Keep those blocks in as few lists
+    // as possible.
+    let (hosts, others): (Vec<&str>, Vec<&str>) = filters
+        .iter()
+        .partition(|line| Reach::address(line).is_some());
+    let skipped = others
+        .iter()
+        .chain(&hosts)
+        .filter(|line| !add(line))
+        .count();
+    blocks.close(exceptions);
+    hides.close(exceptions);
+    let mut lists = blocks.lists;
+    lists.append(&mut hides.lists);
+    let sources = blocks.exception_sources.union(&hides.exception_sources);
+    Converted {
+        lists,
+        exception_sources: sources.copied().collect(),
+        skipped,
+    }
 }
 
 /// Filters by the sources that declare them, each filter once and in the order of its first source.
@@ -402,8 +653,7 @@ struct Shared<'a> {
     groups: BTreeMap<Vec<usize>, Vec<&'a str>>,
     /// The sources of each filter.
     owners: HashMap<&'a str, Vec<usize>>,
-    /// The filters of each source that start with @@.
-    exceptions: Vec<Vec<&'a str>>,
+    exceptions: Vec<&'a str>,
 }
 
 impl<'a> Shared<'a> {
@@ -415,7 +665,6 @@ impl<'a> Shared<'a> {
         let mut shared = Self::default();
         let mut filters = Vec::new();
         for (index, source) in sources.iter().enumerate() {
-            let mut exceptions = Vec::new();
             for filter in source.split(LINE_ENDS).map(str::trim) {
                 if filter.is_empty() || filter.starts_with(['!', '[']) {
                     continue;
@@ -424,14 +673,15 @@ impl<'a> Shared<'a> {
                 if owners.last() == Some(&index) {
                     continue;
                 }
-                if filter.starts_with("@@") {
-                    exceptions.push(filter);
-                } else if owners.is_empty() {
-                    filters.push(filter);
+                if owners.is_empty() {
+                    if filter.starts_with("@@") || filter.contains("#@#") {
+                        shared.exceptions.push(filter);
+                    } else {
+                        filters.push(filter);
+                    }
                 }
                 owners.push(index);
             }
-            shared.exceptions.push(exceptions);
         }
         for filter in filters {
             let owners = &shared.owners[filter];
@@ -441,16 +691,6 @@ impl<'a> Shared<'a> {
             }
         }
         shared
-    }
-
-    /// Every group needs its own exceptions. A shared block is exempt only when all owners allow it.
-    fn exceptions(&self, group: &[usize]) -> Vec<&'a str> {
-        let allowed = |filter: &&str| {
-            let owners = &self.owners[filter];
-            group.iter().all(|index| owners.contains(index))
-        };
-        let first = self.exceptions[group[0]].iter().copied();
-        first.filter(allowed).collect()
     }
 }
 
@@ -472,12 +712,17 @@ pub unsafe extern "C" fn xenon_convert_filters(
     let sources: Option<Vec<_>> = sources.iter().map(|text| unsafe { text.read() }).collect();
     let Some(sources) = sources else { return };
     let shared = Shared::new(&sources);
+    let exceptions = Exceptions::new(&shared.exceptions, &shared.owners);
     for (owners, filters) in &shared.groups {
-        let exceptions = shared.exceptions(owners);
         // A malformed downloaded list must never unwind through Swift.
-        let (lists, skipped) = panic::catch_unwind(|| convert(filters, &exceptions, limit))
-            .unwrap_or_else(|_| (Vec::new(), filters.len() + exceptions.len()));
-        let lists: Vec<_> = lists
+        let made = AssertUnwindSafe(|| convert(filters, &exceptions, limit));
+        let made = panic::catch_unwind(made).unwrap_or_else(|_| Converted {
+            lists: Vec::new(),
+            exception_sources: Vec::new(),
+            skipped: filters.len(),
+        });
+        let lists: Vec<_> = made
+            .lists
             .iter()
             .map(|list| XenonText {
                 bytes: list.as_ptr(),
@@ -491,7 +736,9 @@ pub unsafe extern "C" fn xenon_convert_filters(
                 owner_count: owners.len(),
                 lists: lists.as_ptr(),
                 list_count: lists.len(),
-                skipped,
+                exception_sources: made.exception_sources.as_ptr(),
+                exception_source_count: made.exception_sources.len(),
+                skipped: made.skipped,
             },
         );
     }
@@ -790,7 +1037,7 @@ mod tests {
             "^[a-z-]+://([^/]+\\.)?kept\\.example[^a-zA-Z0-9_.%-]",
         ];
         let blocks = blocks.map(|pattern| ("block".to_owned(), pattern.to_owned()));
-        assert_eq!(rules(list), (blocks.to_vec(), 4));
+        assert_eq!(rules(list), (blocks.to_vec(), 3));
 
         let list = "$removeparam=clid,nosuchoption\n@@removeparam\n$removeparam=ref";
         with_link_rules(list, |rules| {
@@ -814,7 +1061,7 @@ mod tests {
             ("||ads.example^$badfilter\nKEPT\n||ads.example^", 2),
             (
                 "@@||ads.example/ok^\nKEPT\n@@||ads.example/ok^$badfilter",
-                2,
+                0,
             ),
             ("KEPT\n||absent.example^$badfilter", 1),
         ] {
