@@ -242,6 +242,33 @@ test("the sender logo for mail apps stays within SVG Tiny PS", () => {
   assert.ok(Buffer.byteLength(logo) <= 32 * 1024, "BIMI limits the logo to 32 KB");
 });
 
+let sharedBrowser;
+before(async () => {
+  sharedBrowser = await launchPinnedBrowser();
+});
+after(async () => {
+  await sharedBrowser?.close();
+});
+
+// Opens a built page as Vercel serves it, with clean URLs and the deployed content security policy. Requests to
+// another site go to `external`, and fail without one.
+async function openPage(t, root, path, { external, ...options } = {}) {
+  const context = await sharedBrowser.browser.newContext(options);
+  t.after(() => context.close());
+  const [{ headers }] = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8")).headers;
+  const served = Object.fromEntries(headers.map(({ key, value }) => [key, value]));
+  await context.route("**/*", (route) => {
+    const { origin, pathname } = new URL(route.request().url());
+    if (origin !== "https://site.test") return external ? external(route) : route.abort();
+    const file = [pathname, `${pathname}.html`].map((name) => join(root, name))
+      .find((name) => existsSync(name) && statSync(name).isFile());
+    return file ? route.fulfill({ path: file, headers: served }) : route.fulfill({ status: 404 });
+  });
+  const page = await context.newPage();
+  await page.goto(`https://site.test${path}`);
+  return page;
+}
+
 // WCAG 1.4.4 / 1.4.10: every page reflows at 200% root font size across @xenonbrowser/design's VIEWPORT_MATRIX and
 // the iPhone Duo Safari 27.1 viewports without horizontal scrolling.
 const DUO_SAFARI_VIEWPORTS = [
@@ -254,14 +281,6 @@ const DUO_SAFARI_VIEWPORTS = [
 const REFLOW_VIEWPORTS = [...VIEWPORT_MATRIX, ...DUO_SAFARI_VIEWPORTS];
 
 describe("built pages reflow at 200% text without horizontal overflow", () => {
-  let sharedBrowser;
-  before(async () => {
-    sharedBrowser = await launchPinnedBrowser();
-  });
-  after(async () => {
-    await sharedBrowser?.close();
-  });
-
   async function assertLargeTextReflow(label, rootDir, entryPath) {
     const { findings } = await runBrowserAudit(defineDesignCheckConfig({
       consumer: "xenonbrowser/browser",
@@ -617,6 +636,24 @@ test("release notes preserve word boundaries and punctuation in search and on th
   assert.match(archive, /class="cl-highlight">You can leave a <strong>one-time tip<\/strong>\./u);
   assert.match(page, /Support Xenon<\/span> You can leave a <strong>one-time tip<\/strong>\./u);
   assert.match(page, /Settings &gt; About shows the licence, keeping <code>a\\&gt;b<\/code>\./u);
+});
+
+test("the changelog keeps a highlight's formatting on load and brings it back when the search is cleared", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-highlight-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { releases: [{ tag_name: "v9.9.9", body: "### New\n- Leave a **one-time tip** with `xe`.\n- Restore tabs." }] });
+  const page = await openPage(t, dir, "/changelog");
+  const highlight = page.locator(".cl-highlight");
+  const formatted = "Leave a <strong>one-time tip</strong> with <code>xe</code>.";
+  assert.equal(await page.locator(".cl-total").textContent(), "1 release", "The filter has run");
+  assert.equal(await highlight.innerHTML(), formatted);
+
+  await page.getByRole("button", { name: "Filter releases" }).click();
+  await page.getByLabel("Search releases").fill("restore");
+  assert.equal(await highlight.innerHTML(), "Restore tabs.");
+  await page.getByLabel("Search releases").press("Enter");
+  await page.getByRole("button", { name: "Clear filter" }).click();
+  assert.equal(await highlight.innerHTML(), formatted);
 });
 
 test("parseReleaseBody orders new features first, then changed, then fixed", () => {

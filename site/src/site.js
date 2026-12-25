@@ -46,7 +46,7 @@
       text: link.textContent.toLowerCase(),
       notes: link.dataset.notes.split("\n"),
       highlight: link.querySelector(".cl-highlight"),
-      original: link.querySelector(".cl-highlight").textContent,
+      original: [...link.querySelector(".cl-highlight").childNodes],
     }));
     function filterReleases() {
       const value = input.value.trim();
@@ -64,7 +64,7 @@
         entry.link.hidden = !included || (!note && !entry.text.includes(match));
         if (entry.link.hidden) continue;
         count++;
-        entry.highlight.textContent = note || entry.original;
+        entry.highlight.replaceChildren(...(note ? [note] : entry.original));
         const target = new URL(entry.link.href);
         target.search = url.search;
         entry.link.href = target.href;
