@@ -410,6 +410,49 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts[try XCTUnwrap(XCTUnwrap(origin).url().host)].appears())
     }
 
+    func testCustomSearchEngineIsAddedEditedAndRemoved() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsPage("Search")
+        let add = app.buttons["Add search engine"]
+        XCTAssertTrue(add.appears(), "Search must offer to add an engine")
+        add.tap()
+        let name = app.textFields["Name"], address = app.textFields["Search Address"]
+        XCTAssertTrue(name.appears())
+        name.tap()
+        name.typeText("Find")
+        address.tap()
+        address.typeText("https://find.example/s")
+        let save = app.buttons["Save search engine"]
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Enter a full web address with %s where the search goes."].appears())
+        captureHighlight("Search engine problem")
+        address.typeText("?q=%s")
+        save.tap()
+
+        // The new engine is the one in use.
+        let find = app.buttons["Find"], standard = app.buttons["DuckDuckGo"]
+        XCTAssertTrue(find.appears())
+        XCTAssertTrue(find.isSelected)
+        XCTAssertFalse(standard.isSelected)
+        captureHighlight("Custom search engine")
+
+        app.buttons["Edit Find"].tap()
+        XCTAssertTrue(name.appears())
+        XCTAssertEqual(address.value as? String, "https://find.example/s?q=%s")
+        name.tap()
+        name.typeText("er")
+        save.tap()
+        let finder = app.buttons["Finder"]
+        XCTAssertTrue(finder.appears())
+        XCTAssertTrue(finder.isSelected)
+
+        finder.dragLeft()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(finder.disappears())
+        XCTAssertTrue(standard.isSelected)
+    }
+
     func testUnrecordedSitesLockHidesTheEditor() throws {
         configure(["-xenon.unrecordedSites.lock": "YES"])
         seedLibrary("-browser.unrecordedSites.v1", try JSONEncoder().encode(["example.org"]))

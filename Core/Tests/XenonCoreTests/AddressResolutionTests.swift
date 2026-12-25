@@ -265,7 +265,7 @@ struct AddressResolutionTests {
 
     @Test func allSearchProvidersRoundTripQueryAsOneItem() throws {
         let query = "C++ & x=5% + %2B"
-        for engine in SearchEngine.allCases {
+        for engine in SearchEngine.builtIn {
             for url in [try #require(engine.searchURL(for: query)), try #require(engine.suggestionsURL(for: query))] {
                 #expect(url.scheme == "https")
                 let encoded = try #require(url.query(percentEncoded: true))
@@ -419,6 +419,72 @@ struct AddressResolutionTests {
         #expect(translation.host == "translate.kagi.com")
         #expect(translation.path.dropFirst() == Substring(page.absoluteString))
         #expect(Kagi.summary(of: try #require(URL(string: "about:blank"))) == nil)
+    }
+
+    /// Reads saved preferences as the app does, which starts over with new ones when it cannot.
+    private func saved(_ json: String) -> BrowserPreferences {
+        (try? JSONDecoder().decode(BrowserPreferences.self, from: Data(json.utf8))) ?? BrowserPreferences()
+    }
+
+    @Test(arguments: [
+        ("kagi", "kagi.com"), ("google", "www.google.com"), ("duckDuckGo", "duckduckgo.com"),
+        ("brave", "search.brave.com"), ("bing", "www.bing.com"), ("ecosia", "www.ecosia.org"),
+        ("qwant", "www.qwant.com"), ("startpage", "www.startpage.com"), ("retired", "duckduckgo.com")
+    ])
+    func savedEngineChoiceKeepsItsSearchAndPrivacySettings(_ engine: String, _ host: String) {
+        let preferences = saved(#"{"searchEngine": "\#(engine)", "privacy": {"blockAds": false}}"#)
+        #expect(AddressResolver.resolve("tree planting", preferences: preferences)?.host == host)
+        #expect(!preferences.privacy.blockAds)
+    }
+
+    @Test(arguments: ["%s", "{query}"])
+    func savedCustomEngineReceivesTheWholeSearchAsOneValue(_ placeholder: String) throws {
+        let preferences = saved("""
+        {"searchEngine": "B5A1", "customSearchEngines": [{"id": "B5A1", "displayName": "Find",
+         "searchTemplate": "https://find.example/s?q=\(placeholder)&lang=en"}]}
+        """)
+        let query = "C++ & x=5% #1 &lang=de %s {query}"
+        let url = try #require(AddressResolver.resolve(query, preferences: preferences))
+        #expect(url.host == "find.example")
+        #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            == [URLQueryItem(name: "q", value: query), URLQueryItem(name: "lang", value: "en")])
+        // Only Kagi answers bangs itself.
+        #expect(AddressResolver.resolve("!w swift", preferences: preferences)?.host == "en.wikipedia.org")
+    }
+
+    @Test(arguments: [
+        "", "find.example/s?q=%s", "ftp://find.example/s?q=%s", "javascript:alert(%s)", "https:///s?q=%s",
+        "https://find.example/s", "https://find.example/s?q=%S",
+        // The search must never choose the server.
+        "https://%s/", "https://%s.example/", "https://find.example:%s/", "https://%s@find.example/", "%s://find.example/"
+    ])
+    func addressesThatCannotCarryASearchAreRefused(_ template: String) {
+        #expect(SearchEngine(name: "Find", searchTemplate: template) == nil)
+        // An engine works without suggestions, so a blank address is none rather than a mistake.
+        let engine = SearchEngine(name: "Find", searchTemplate: "https://find.example/%s", suggestionsTemplate: template)
+        #expect(engine?.suggestionsTemplate == nil)
+        #expect((engine != nil) == template.isEmpty)
+        // iOS blocks plain HTTP outside a page, so such a service would never answer.
+        #expect(!SearchEngine.accepts("http://find.example/?q=%s", for: .suggestions))
+    }
+
+    @Test func removingTheChosenCustomEngineReturnsToTheStandardOne() throws {
+        #expect(SearchEngine(name: " ", searchTemplate: "https://find.example/?q=%s") == nil)
+        let engine = try #require(SearchEngine(name: " Find ", searchTemplate: " http://find.example:8080/?q={query}\n"))
+        #expect(engine.displayName == "Find")
+        var preferences = BrowserPreferences()
+        preferences.customSearchEngines = [engine]
+        preferences.searchEngine = engine
+        preferences = try JSONDecoder().decode(BrowserPreferences.self, from: JSONEncoder().encode(preferences))
+        #expect(preferences.searchEngine == engine)
+        // Without a suggestion address nothing typed leaves the device.
+        #expect(AddressSuggestions.ProviderResults.request(for: "cats", engine: engine, enabled: true, isPrivate: false) == nil)
+
+        let renamed = try #require(SearchEngine(id: engine.id, name: "Seek", searchTemplate: engine.searchTemplate))
+        preferences.customSearchEngines = [renamed]
+        #expect(preferences.searchEngine == renamed)
+        preferences.customSearchEngines = []
+        #expect(preferences.searchEngine == .duckDuckGo)
     }
 
     @Test func preferencesSelectSearchEngine() {

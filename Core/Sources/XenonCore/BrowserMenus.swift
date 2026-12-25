@@ -197,7 +197,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     /// The controls the page holds, by the names they show, and words people search for them by.
     public var controls: [(title: String, terms: [String])] {
         switch self {
-        case .search: [("Search Engine", ["kagi", "google", "duckduckgo"]), ("Search Suggestions", []),
+        case .search: [("Search Engine", SearchEngine.builtIn.map(\.displayName) + ["custom", "add"]), ("Search Suggestions", []),
                        ("Past Searches", ["address"]), ("Open Tabs", ["address"]),
                        ("Fill In Addresses", ["autocomplete"]), ("Show Start Page When Tapped", []),
                        ("Standard Keyboard", [])]

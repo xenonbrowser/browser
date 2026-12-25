@@ -600,7 +600,8 @@ struct BrowserRootView: View {
             osVersion: osVersion,
             deviceModel: Self.hardwareIdentifier(),
             viewportSummary: viewport,
-            searchEngineName: browser.preferences.searchEngine.displayName,
+            // A name the user typed stays out of the report.
+            searchEngineName: browser.preferences.searchEngine.isBuiltIn ? browser.preferences.searchEngine.displayName : "Custom",
             privacy: browser.preferences.privacy,
             filterListVersions: browser.filterLists.compiledVersions(),
             privacyError: browser.privacyError,

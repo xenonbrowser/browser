@@ -619,10 +619,10 @@ func choice(_ title: String, _ selection: Binding<String>, _ options: [String]) 
     }
 }
 
-func enginePicker(_ selection: Binding<SearchEngine>) -> some View {
-    Picker("Search Engine", selection: selection) {
+func enginePicker(_ preferences: Binding<BrowserPreferences>) -> some View {
+    Picker("Search Engine", selection: preferences.searchEngine) {
         // A badge keeps each row the button it is for VoiceOver.
-        ForEach(SearchEngine.allCases) { engine in
+        ForEach(preferences.wrappedValue.searchEngines) { engine in
             Text(engine.displayName).badge(engine == .recommended ? Text("Recommended") : nil).tag(engine)
         }
     }
@@ -638,17 +638,21 @@ private struct SearchSettings: View {
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
     @State private var sessionLink = ""
     @State private var linkRejected = false
+    @State private var editing: SearchEngineEditor.Subject?
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
     /// Opens one of Kagi's own pages in a new tab and closes settings.
     let open: (URL) -> Void
 
     var body: some View {
         Form {
-            enginePicker($browser.preferences.searchEngine)
-                .pickerStyle(.inline)
+            engines
             if browser.preferences.searchEngine == .kagi { kagi }
             Section {
-                settingToggle("Search Suggestions", isOn: $suggestions,
-                    "Sends what you type to \(browser.preferences.searchEngine.displayName) for suggestions before you press Go. Private tabs never send it.")
+                let engine = browser.preferences.searchEngine
+                settingToggle("Search Suggestions", isOn: $suggestions, engine.suggestionsTemplate == nil
+                    ? "\(engine.displayName) has no suggestion address, so Xenon sends it nothing until you press Go."
+                    : "Sends what you type to \(engine.displayName) for suggestions before you press Go. Private tabs never send it.")
             }
             Section("Address Field") {
                 settingToggle("Past Searches", isOn: $pastSearches,
@@ -660,10 +664,52 @@ private struct SearchSettings: View {
                     "Uses the regular keyboard in the address field. Web shortcuts such as the period key may move.")
             }
         }
+        .animation(motion, value: browser.preferences.customSearchEngines)
+        .sheet(item: $editing) { SearchEngineEditor(subject: $0).browserPalette(theme) }
     }
 }
 
 private extension SearchSettings {
+    /// Rows rather than an inline picker, whose options cannot hold an edit button or be swiped away.
+    var engines: some View {
+        Section {
+            ForEach(SearchEngine.builtIn, content: row)
+            ForEach(browser.preferences.customSearchEngines) { engine in
+                HStack(spacing: 8) {
+                    row(engine)
+                    BrowserControl(title: "Edit " + engine.displayName, symbol: "pencil") {
+                        editing = .init(engine: engine)
+                    }
+                }
+            }
+            .onDelete { browser.preferences.customSearchEngines.remove(atOffsets: $0) }
+        } header: {
+            HStack {
+                Text("Search Engine")
+                Spacer()
+                BrowserControl(title: "Add search engine", symbol: "plus") { editing = .init() }
+                    .foregroundStyle(theme.tint)
+            }
+        }
+    }
+
+    func row(_ engine: SearchEngine) -> some View {
+        let selected = engine == browser.preferences.searchEngine
+        return Button { browser.preferences.searchEngine = engine } label: {
+            HStack {
+                Text(engine.displayName).foregroundStyle(theme.ink)
+                Spacer(minLength: 8)
+                if engine == .recommended { Text("Recommended").foregroundStyle(.secondary) }
+                if selected { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(theme.tint) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(engine.displayName)
+        .accessibilityValue(engine == .recommended ? "Recommended" : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     /// Kagi's account pages and the Session Link that signs private tabs in.
     @ViewBuilder var kagi: some View {
         Section {
@@ -704,6 +750,96 @@ private extension SearchSettings {
     func save(_ pasted: String) {
         Task { linkRejected = await !browser.setKagiSession(pasted) }
         sessionLink = ""
+    }
+}
+
+/// Adds a search engine by its address, or changes one the user added.
+private struct SearchEngineEditor: View {
+    struct Subject: Identifiable {
+        let id = UUID()
+        var engine: SearchEngine?
+    }
+
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.browserAnimation) private var motion
+    private let original: SearchEngine?
+    @State private var name: String
+    @State private var search: String
+    @State private var suggestions: String
+    /// Problems show once saving has found them, not while an address is still being typed.
+    @State private var checked = false
+
+    init(subject: Subject) {
+        original = subject.engine
+        _name = State(initialValue: subject.engine?.displayName ?? "")
+        _search = State(initialValue: subject.engine?.searchTemplate ?? "")
+        _suggestions = State(initialValue: subject.engine?.suggestionsTemplate ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") {
+                    TextField("Name", text: $name).submitLabel(.done).onSubmit(save)
+                    if checked, isBlank(name) { problem("Enter a name.") }
+                }
+                Section {
+                    address("Search Address", prompt: "https://example.com/search?q=%s", $search)
+                    if checked, !SearchEngine.accepts(search) { problem("Enter a full web address with %s where the search goes.") }
+                } header: {
+                    SettingHelpLabel(title: "Search Address",
+                                     explanation: "Search for a word on the site, copy the address and put %s in place of the word.")
+                }
+                Section {
+                    address("Suggestion Address", prompt: "Optional", $suggestions)
+                    if checked, !isBlank(suggestions), !SearchEngine.accepts(suggestions, for: .suggestions) {
+                        problem("Enter a full https:// address with %s where the text goes.")
+                    }
+                } header: {
+                    SettingHelpLabel(title: "Suggestion Address",
+                                     explanation: "Receives what you type in regular tabs and answers with OpenSearch suggestions. Put %s where the text goes. Leave this empty to send nothing until you press Go.")
+                }
+            }
+            .animation(motion, value: checked)
+            .settingsPage(original == nil ? "New Search Engine" : "Edit Search Engine")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    BrowserControl(dismissing: "Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    BrowserControl(title: "Save search engine", symbol: "checkmark", feedback: .actionOwned, action: save)
+                }
+            }
+        }
+    }
+
+    private func isBlank(_ text: String) -> Bool { text.allSatisfy(\.isWhitespace) }
+
+    private func problem(_ text: String) -> some View { Text(text).foregroundStyle(.red) }
+
+    private func address(_ title: String, prompt: String, _ text: Binding<String>) -> some View {
+        TextField(title, text: text, prompt: Text(verbatim: prompt), axis: .vertical)
+            // VoiceOver would otherwise name the field by its prompt.
+            .accessibilityLabel(title)
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+    }
+
+    private func save() {
+        guard let engine = SearchEngine(id: original?.id, name: name, searchTemplate: search, suggestionsTemplate: suggestions) else {
+            checked = true
+            return
+        }
+        if let place = browser.preferences.customSearchEngines.firstIndex(where: { $0.id == engine.id }) {
+            browser.preferences.customSearchEngines[place] = engine
+        } else {
+            browser.preferences.customSearchEngines.append(engine)
+            browser.preferences.searchEngine = engine
+        }
+        browser.haptics.play(.tap)
+        dismiss()
     }
 }
 

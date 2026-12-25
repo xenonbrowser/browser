@@ -130,25 +130,36 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
 }
 
 public struct BrowserPreferences: Codable, Equatable, Sendable {
-    public var searchEngine: SearchEngine
+    /// The engine searches go to. Removing a chosen engine of the user's own goes back to the standard one.
+    public var searchEngine: SearchEngine {
+        get { searchEngines.first { $0.id == searchEngineID } ?? .standard }
+        set { searchEngineID = newValue.id }
+    }
+    /// The engines the user added by their address.
+    public var customSearchEngines: [SearchEngine] = []
     public var privacy: PrivacySettings
+    private var searchEngineID: String
+
+    public var searchEngines: [SearchEngine] { SearchEngine.builtIn + customSearchEngines }
 
     public init(
         searchEngine: SearchEngine = .standard,
         privacy: PrivacySettings = PrivacySettings()
     ) {
-        self.searchEngine = searchEngine
+        searchEngineID = searchEngine.id
         self.privacy = privacy
     }
 
     private enum CodingKeys: String, CodingKey {
-        case searchEngine
+        case searchEngineID = "searchEngine"
+        case customSearchEngines
         case privacy
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        searchEngine = try values.decodeIfPresent(SearchEngine.self, forKey: .searchEngine) ?? .standard
+        searchEngineID = try values.decodeIfPresent(String.self, forKey: .searchEngineID) ?? SearchEngine.standard.id
+        customSearchEngines = try values.decodeIfPresent([SearchEngine].self, forKey: .customSearchEngines) ?? []
         privacy = try values.decodeIfPresent(PrivacySettings.self, forKey: .privacy) ?? PrivacySettings()
     }
 }

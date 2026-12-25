@@ -601,12 +601,14 @@ struct BrowserWalkthrough: View {
                 EmptyView()
             case .search:
                 VStack(spacing: 12) {
-                    pickerRow("Search Engine", enginePicker($browser.preferences.searchEngine))
+                    pickerRow("Search Engine", enginePicker($browser.preferences))
                     Divider()
                     Toggle("Search Suggestions", isOn: $suggestions)
                 }
                 .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
-                Text("Suggestions send what you type to \(browser.preferences.searchEngine.displayName). They’re always off in private tabs.")
+                let engine = browser.preferences.searchEngine
+                Text(engine.suggestionsTemplate == nil ? "\(engine.displayName) has no suggestion address, so nothing is sent as you type."
+                     : "Suggestions send what you type to \(engine.displayName). They’re always off in private tabs.")
                     .font(.footnote)
                 if browser.preferences.searchEngine == .kagi {
                     Text("Kagi requires a paid account. Sign in from Settings → Search.").font(.footnote)
