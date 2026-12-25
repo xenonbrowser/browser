@@ -108,6 +108,15 @@
     "licenseFile": "ConsentOMatic/LICENSE"
   },
   {
+    "id": "kagi-bangs",
+    "name": "Kagi Bangs",
+    "use": "Bangs in the address bar",
+    "copyright": "Copyright (c) 2024 Kagi Search",
+    "url": "https://github.com/kagisearch/bangs",
+    "license": "MIT License",
+    "licenseFile": "KagiBangs/LICENSE"
+  },
+  {
     "id": "octicons",
     "name": "Octicons",
     "use": "The GitHub mark beside the source code link",

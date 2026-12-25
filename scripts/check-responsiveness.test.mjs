@@ -4,6 +4,7 @@ import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { check } from "./check-responsiveness.mjs";
 
 const root = join(import.meta.dirname, "..");
 
@@ -41,16 +42,27 @@ for (const [name, layout, violation, message] of [
   ["Profile", { indent: "  " }, "func late() { queue.sync { } }", "Never join storage from a scene or clear action."],
   ["SiteIcons", { indent: "\t" }, "func warm(late: Int) { fetch(late) }", "Warm icons from the device alone."],
   ["ImportExportSettings", { indent: "  " }, "func late() { Data(contentsOf: file) }", "Use asynchronous, on-demand bookmark transfers."],
+  ["ImportExportSettings", { indent: "  " }, "let late = BangResolver(shortcuts: [])",
+    "Share the one bang table. Building or reading another costs thousands of entries."],
 ]) {
-  test(`${name} moved to its own file ${layout.owner ? "in an extension" : "at the top level"} passes, and a violation in it fails`, t => {
-    const check = moved(t, name, layout);
-    assert.deepEqual(check(...literals), { status: 0, stderr: "" });
-    assert.deepEqual(check(...literals, violation),
+  test(`${name} moved to its own file ${layout.owner ? "in an extension" : "at the top level"} passes, and ${violation} in it fails`, t => {
+    const run = moved(t, name, layout);
+    assert.deepEqual(run(...literals), { status: 0, stderr: "" });
+    assert.deepEqual(run(...literals, violation),
       { status: 1, stderr: `XenonApp/Moved.swift:${literals.length + (layout.owner ? 3 : 2)} ${message}\n` });
   });
 }
 
+test("a loop over the bang table fails", () => {
+  const file = "Core/Sources/XenonCore/BangTable.swift";
+  const source = readFileSync(join(root, file), "utf8");
+  const findings = late => check({ [file]: source.replace(/^\}\n*$/m, `    func late() { ${late} }\n}\n`) })
+    .filter(finding => finding.startsWith(file)).map(finding => finding.replace(/^\S+ /, ""));
+  assert.deepEqual(findings("_ = entries[key]"), []);
+  assert.deepEqual(findings("for bang in entries.values { }"), ["Look a bang up by its key, never by going through the table."]);
+});
+
 test("a type the rules name that is gone asks for a review of them", t => {
-  const check = moved(t, "Profile", { rename: "Renamed", indent: "    " });
-  assert.deepEqual(check(), { status: 1, stderr: "Review the responsiveness rules for Profile\n" });
+  const run = moved(t, "Profile", { rename: "Renamed", indent: "    " });
+  assert.deepEqual(run(), { status: 1, stderr: "Review the responsiveness rules for Profile\n" });
 });

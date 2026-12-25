@@ -251,11 +251,6 @@ struct AddressResolutionTests {
         )
     }
 
-    @Test func unknownBangFallsBackToSearchUnchanged() {
-        let result = BrowserAddressResolver(searchEngine: .brave).resolveDetailed("!unknown query")
-        #expect(result?.kind == .search(query: "!unknown query", engine: .brave))
-    }
-
     @Test func bangQueryCannotInjectAnotherParameter() throws {
         let result = try #require(BrowserAddressResolver().resolve("!g cats&safe=off"))
         let components = URLComponents(url: result, resolvingAgainstBaseURL: false)
@@ -374,11 +369,18 @@ struct AddressResolutionTests {
         }
     }
 
-    @Test func kagiReceivesBangsItself() throws {
-        // "!w" is in Xenon's own table; with Kagi it goes to Kagi, where the user's own bangs live.
-        let result = try #require(BrowserAddressResolver(searchEngine: .kagi).resolveDetailed("!w swift"))
-        #expect(result.kind == .search(query: "!w swift", engine: .kagi))
-        #expect(result.url.host == "kagi.com")
+    // The built-in bangs answer alike before and after the bundled list is read.
+    @Test(arguments: SearchEngine.allCases)
+    func aKnownBangOpensItsSiteWithEveryEngine(_ engine: SearchEngine) {
+        let resolver = BrowserAddressResolver(searchEngine: engine)
+        for typed in ["!gh xenon", "xenon !gh", " xenon  !GH "] {
+            #expect(resolver.resolve(typed)?.absoluteString == "https://github.com/search?q=xenon", "\(typed)")
+        }
+        #expect(resolver.resolve("!gh one two !w")?.absoluteString == "https://github.com/search?q=one%20two%20%21w")
+        // Kagi's own bangs and the user's reach Kagi. So does any other that Xenon does not know.
+        for typed in ["!i cats", "cats !unknown", "rust !gh lifetimes", "hello!gh", "!", "cats !"] {
+            #expect(resolver.resolveDetailed(typed)?.kind == .search(query: typed, engine: engine), "\(typed)")
+        }
     }
 
     @Test func aSessionLinkSignsInKagiAndStaysOutOfWhatIsShown() throws {
@@ -427,5 +429,107 @@ struct AddressResolutionTests {
             AddressResolver.resolve("tree planting", preferences: preferences)?.host
                 == "www.ecosia.org"
         )
+    }
+}
+
+extension AddressResolutionTests {
+    /// Serialized: these are the only tests that build a table, and one counts how many are built.
+    @Suite("Bangs", .serialized)
+    struct Bangs {
+        // The shape scripts/third-party-bangs.js writes.
+        private static let list = #"""
+        [{"k":"plus","a":["p"],"n":"Plus","u":"https://example.com/?q={query}","h":"https://example.com/home","c":"Tech",
+          "f":["url_encode_placeholder","url_encode_space_to_plus"]},
+         {"k":"raw","n":"Raw","u":"https://example.com/{query}","h":"https://example.com/","f":[]},
+         {"k":"p","n":"Later","u":"https://later.example/{query}","h":"https://later.example/"}]
+        """#
+
+        @Test func aBangWritesItsQueryTheWayItsSiteReadsIt() throws {
+            let table = try JSONDecoder().decode(BangTable.self, from: Data(Self.list.utf8))
+            let resolver = BangResolver(table: table)
+            #expect(resolver.resolve("!p a b&c")?.url.absoluteString == "https://example.com/?q=a+b%26c")
+            #expect(resolver.resolve("!raw one/two")?.url.absoluteString == "https://example.com/one/two")
+            #expect(resolver.resolve("!plus")?.url.absoluteString == "https://example.com/home")
+        }
+
+        @Test func builtInBangsServeUntilTheListIsRead() async throws {
+            let file = FileManager.default.temporaryDirectory.appending(path: "Bangs-\(UUID().uuidString).json")
+            try Data(Self.list.utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let gate = AsyncStream<URL>.makeStream()
+            let source = BangTable.Source()
+            let loading = source.load {
+                var iterator = gate.stream.makeAsyncIterator()
+                return await iterator.next()
+            }
+            func resolve(_ typed: String) -> URL? {
+                BrowserAddressResolver(bangResolver: BangResolver(table: source.current)).resolve(typed)
+            }
+            #expect(BangShortcut.defaults.count == 8)
+            for bang in BangShortcut.defaults { #expect(resolve("!" + bang.key) == bang.homepage) }
+            #expect(resolve("example.com")?.host == "example.com")
+            #expect(resolve("!raw one")?.host == "duckduckgo.com")
+            gate.continuation.yield(file)
+            await loading.value
+            #expect(resolve("!raw one")?.absoluteString == "https://example.com/one")
+        }
+
+        @Test func everyResolverSharesOneTable() async throws {
+            let builtIn = BangTable.builtIn
+            await BangTable.loading.value
+            let table = BangTable.bundled.current
+            let builds = BangTable.builds.withLock { $0 }
+            BangTable.preload()
+            for _ in 0..<1_000 { #expect(BrowserAddressResolver().bangResolver.table === table) }
+            #expect(BrowserAddressResolver(savedLink: true).bangResolver.table === builtIn)
+            let favorites = (0..<500).map { QuickLink(title: "Site \($0)", address: "site\($0).example") }
+            let ranked = await AddressSuggestions.LocalResults.rank("site1", visited: [], bookmarks: [], favorites: favorites).value
+            #expect(!ranked.sites.isEmpty)
+            #expect(BangTable.builds.withLock { $0 } == builds)
+        }
+
+        @Test func aLongListCostsAtMostTwoLookups() throws {
+            let home = try #require(URL(string: "https://example.com/"))
+            let table = BangTable((0..<100_000).map {
+                BangShortcut(key: "key\($0)", name: "", destinationTemplate: "https://example.com/{query}", homepage: home)
+            })
+            for (typed, expected, found) in [
+                ("!key99999 x", 1, true), ("x !key99999", 1, true), ("!no x !key7", 2, true), ("!no x !nope", 2, false),
+                ("rust !key1 lifetimes", 0, false), ("hello!key1", 0, false), ("plain words", 0, false),
+            ] {
+                var lookups = 0
+                let result = BangResolver.resolve(typed) { lookups += 1; return table[$0] }
+                #expect(lookups == expected && (result != nil) == found, "\(typed)")
+            }
+        }
+
+        #if !SWIFT_PACKAGE
+        // Only a built app holds the list the build wrote.
+        @Test func theBundledListOpensSitesWithoutASearchEngine() async throws {
+            let file = try #require(Bundle.main.url(forResource: "Bangs", withExtension: "json", subdirectory: "KagiBangs"))
+            let bangs = try JSONDecoder().decode([BangShortcut].self, from: Data(contentsOf: file))
+            #expect(bangs.count > 10_000)
+            #expect(bangs.filter { $0.destination(for: "xenon") == nil }.map(\.key) == [])
+
+            await BangTable.loading.value
+            for engine in SearchEngine.allCases {
+                let resolver = BrowserAddressResolver(searchEngine: engine)
+                for (typed, address) in [
+                    ("!gh xenon", "https://github.com/search?q=xenon"), ("xenon !gh", "https://github.com/search?q=xenon"),
+                    ("!w xenon", "https://wikipedia.org/w/index.php?search=xenon"),
+                    ("xenon !yt", "https://www.youtube.com/results?search_query=xenon"),
+                    ("xenon !g", "https://www.google.com/search?q=xenon"),
+                    ("!hn", "https://news.ycombinator.com"), ("!caniuse", "https://caniuse.com/"),
+                    ("!bunpro a b", "https://bunpro.jp/search?query=a+b"),
+                ] {
+                    #expect(resolver.resolve(typed)?.absoluteString == address, "\(typed)")
+                }
+                // Kagi's image search, and a search of one site that only Kagi can run.
+                for typed in ["!i cats", "!4chan cats"] {
+                    #expect(resolver.resolveDetailed(typed)?.kind == .search(query: typed, engine: engine), "\(typed)")
+                }
+            }
+        }
+        #endif
     }
 }

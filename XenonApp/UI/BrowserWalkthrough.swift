@@ -117,8 +117,8 @@ struct BrowserWalkthrough: View {
             atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in Settings → Toolbars."
                 : "Drag the handle to move the buttons. Hold it to customize the toolbar. Move Aside in the page menu tucks the address away."
         case .bangs:
-            "Type a bang, a shortcut like !w, before a search to send it straight to another site."
-                + (browser.preferences.searchEngine.resolvesBangs ? " Kagi’s own bangs work too." : "")
+            "Type a bang, a shortcut like !w, before or after a search to send it straight to another site."
+                + (browser.preferences.searchEngine == .kagi ? " Kagi’s own bangs work too." : "")
         case .groups:
             "Tab groups keep sets of tabs on separate pages in the tab overview. In the Tabs menu, Search Tabs finds a tab by title or address."
         case .tabLayout:
@@ -633,7 +633,7 @@ struct BrowserWalkthrough: View {
                 .floatingBrowserControl(in: Circle())
             case .bangs:
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(BangShortcut.defaults.filter { ["g", "ddg", "b", "w"].contains($0.key) }) { bang in
+                    ForEach(BangShortcut.defaults.filter { ["g", "ddg", "w", "gh"].contains($0.key) }) { bang in
                         Text(verbatim: "!\(bang.key) \(bang.name)")
                     }
                 }

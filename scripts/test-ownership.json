@@ -626,6 +626,9 @@
     "AddressResolution": [
       "@suggestions"
     ],
+    "BangTable": [
+      "@suggestions"
+    ],
     "PublicSuffixList": [
       "@signals",
       "@navigation"

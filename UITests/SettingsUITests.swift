@@ -1025,7 +1025,7 @@ final class SettingsUITests: BrowserUITests {
             XCTAssertTrue(app.staticTexts[destination].appears(), "Expected \(destination)")
         }
         swipe(from: "Move the buttons", to: "Bangs")
-        for example in ["!g Google", "!ddg DuckDuckGo", "!b Brave Search", "!w Wikipedia"] {
+        for example in ["!g Google", "!ddg DuckDuckGo", "!w Wikipedia", "!gh GitHub"] {
             XCTAssertTrue(app.staticTexts[example].appears(), example)
         }
         swipe(from: "Bangs", to: "Tab groups and Search Tabs")

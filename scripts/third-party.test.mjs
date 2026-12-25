@@ -87,6 +87,45 @@ test("a rule file that is not JSON stops the build and keeps the rules already i
   assert.deepEqual(result.left, []);
 });
 
+// Copies as a build does, with the list in a package's data folder and Kagi's own bangs beside it.
+function copyBangs(t, bangs, kagi) {
+  const { cwd, write, run } = checkout(t, { filters: [] });
+  write("scripts/third-party.json", { packages: [{ package: "sample", destination: "Sample", files: ["LICENSE"], bangs: "data" }], filters: [] });
+  write("node_modules/sample/data/bangs.json", bangs);
+  write("node_modules/sample/data/kagi_bangs.json", kagi);
+  const { status, stderr } = run("--copy", { TEMP_DIR: cwd });
+  return { status, stderr, read: () => JSON.parse(readFileSync(join(cwd, "Xenon.app/Sample/Bangs.json"), "utf8")) };
+}
+
+test("a build writes the bang list in the app's shape", t => {
+  const site = { s: "Ü Site", d: "search.example.org", t: "site", u: "https://search.example.org/find?q={{{s}}}&again={{{s}}}" };
+  const result = copyBangs(t, [
+    { ...site, ts: ["ü"], c: "Tech", sc: "Blogs" },
+    { ...site, t: "base", fmt: ["open_base_path", "url_encode_placeholder"], d: "example.org" },
+    { ...site, t: "snap", fmt: ["open_snap_domain", "url_encode_space_to_plus"], ad: "example.org/start" },
+    { ...site, t: "user", d: "{{{s}}}.example.org", u: "https://{{{s}}}.example.org/" },
+    // A search on Kagi, and a query split by a pattern, stay with the search engine.
+    { ...site, t: "relative", d: "kagi.com", u: "/search?q={{{s}}}+site:example.org" },
+    { ...site, t: "pattern", u: "https://example.org/$1/$2", x: "(\\w+)\\s+(.*)" },
+  ], [{ t: "i", ts: ["images"] }]);
+  assert.equal(result.status, 0, result.stderr);
+  const u = "https://search.example.org/find?q={query}&again={query}", n = "Ü Site";
+  assert.deepEqual(result.read(), [
+    { k: "site", a: ["ü"], n, c: "Tech", u, h: "https://search.example.org" },
+    { k: "base", n, u, h: "https://search.example.org/", f: ["url_encode_placeholder"] },
+    { k: "snap", n, u, h: "https://example.org/start", f: ["url_encode_space_to_plus"] },
+    { k: "user", n, u: "https://{query}.example.org/", h: "https://example.org" },
+  ]);
+});
+
+test("a listed bang that Kagi keeps for itself stops the build", t => {
+  const result = copyBangs(t, [{ s: "Site", d: "example.org", t: "site", ts: ["images"], u: "https://example.org/{{{s}}}" }],
+    [{ t: "i", ts: ["images"] }]);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /!images/);
+  assert.throws(result.read, { code: "ENOENT" });
+});
+
 test("only a development build may ship a saved list when the download fails", t => {
   const debug = copy(t, { online: false, cached: true });
   assert.equal(debug.status, 0, debug.stderr);

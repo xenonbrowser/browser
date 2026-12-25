@@ -22,9 +22,6 @@ public enum SearchEngine: String, Codable, CaseIterable, Identifiable, Sendable 
     /// The engine Xenon suggests in settings. It is paid, so it is never chosen for the user.
     public static let recommended = SearchEngine.kagi
 
-    /// Kagi resolves bangs itself, the user's own among them, so Xenon's table stays out of its way.
-    public var resolvesBangs: Bool { self == .kagi }
-
     public var displayName: String {
         switch self {
         case .kagi: "Kagi"
@@ -387,29 +384,50 @@ public enum AddressSuggestions {
 
 /// A shortcut resolved entirely on-device. `key` is stored without the leading `!`.
 public struct BangShortcut: Codable, Hashable, Identifiable, Sendable {
+    /// How the query is written into the address.
+    public enum Format: String, Codable, Sendable {
+        case percentEncoded = "url_encode_placeholder"
+        case plusForSpace = "url_encode_space_to_plus"
+    }
+
     public let key: String
+    /// Other keys for the same bang.
+    public let aliases: [String]?
     public let name: String
     public let destinationTemplate: String
+    /// What the bang opens without a query.
     public let homepage: URL
+    /// `nil` percent-encodes the query. A list names everything the site wants, so an empty one leaves the query as typed.
+    public let format: [Format]?
+    public let category: String?
 
     public var id: String { key }
 
-    public init(key: String, name: String, destinationTemplate: String, homepage: URL) {
+    /// Short names keep thousands of bangs small on disk. `scripts/third-party-bangs.js` writes them.
+    private enum CodingKeys: String, CodingKey {
+        case key = "k", aliases = "a", name = "n", destinationTemplate = "u", homepage = "h", format = "f", category = "c"
+    }
+
+    public init(key: String, aliases: [String]? = nil, name: String, destinationTemplate: String, homepage: URL,
+                format: [Format]? = nil, category: String? = nil) {
         self.key = key
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
             .trimmingCharacters(in: CharacterSet(charactersIn: "!"))
+        self.aliases = aliases
         self.name = name
         self.destinationTemplate = destinationTemplate
         self.homepage = homepage
+        self.format = format
+        self.category = category
     }
 
     public func destination(for query: String) -> URL? {
         guard !query.isEmpty else { return homepage }
-        return URL(string: destinationTemplate.replacingOccurrences(
-            of: "{query}",
-            with: formValue(query)
-        ))
+        let format = format ?? [.percentEncoded]
+        let words = format.contains(.plusForSpace) ? query.components(separatedBy: " ") : [query]
+        let value = words.map { format.contains(.percentEncoded) ? formValue($0) : $0 }.joined(separator: "+")
+        return URL(string: destinationTemplate.replacingOccurrences(of: "{query}", with: value))
     }
 
     public static let defaults: [BangShortcut] = [
@@ -470,38 +488,31 @@ public struct BangResolution: Equatable, Sendable {
     public let url: URL
 }
 
-/// Matches a fixed local shortcut table. Unknown bangs deliberately return nil
+/// Finds a bang in the first word, then in the last. Unknown bangs deliberately return nil
 /// so they can be sent to the selected search engine unchanged.
 public struct BangResolver: Sendable {
-    public let shortcuts: [BangShortcut]
-    private let shortcutsByKey: [String: BangShortcut]
+    let table: BangTable
 
-    public init(shortcuts: [BangShortcut] = BangShortcut.defaults) {
-        self.shortcuts = shortcuts
-        self.shortcutsByKey = Dictionary(
-            shortcuts.map { ($0.key.lowercased(), $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-    }
+    init(table: BangTable) { self.table = table }
 
-    public func resolve(_ input: String) -> BangResolution? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.first == "!" else { return nil }
+    init(shortcuts: [BangShortcut]) { self.init(table: BangTable(shortcuts)) }
 
-        let parts = trimmed.split(
-            maxSplits: 1,
-            omittingEmptySubsequences: true,
-            whereSeparator: { $0.isWhitespace }
-        )
-        guard let rawKey = parts.first, rawKey.count > 1 else { return nil }
-        let key = rawKey.dropFirst().lowercased()
-        guard let shortcut = shortcutsByKey[key] else { return nil }
+    public func resolve(_ input: String) -> BangResolution? { Self.resolve(input) { table[$0] } }
 
-        let query = parts.count == 2
-            ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
-            : ""
-        guard let url = shortcut.destination(for: query) else { return nil }
-        return BangResolution(shortcut: shortcut, query: query, url: url)
+    static func resolve(_ input: String, lookup: (String) -> BangShortcut?) -> BangResolution? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let first = text.prefix { !$0.isWhitespace }
+        var words = [(word: first, rest: text[first.endIndex...])]
+        if let space = text.lastIndex(where: \.isWhitespace) {
+            words.append((text[text.index(after: space)...], text[..<space]))
+        }
+        for (word, rest) in words where word.first == "!" && word.count > 1 {
+            let query = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let shortcut = lookup(word.dropFirst().lowercased()), let url = shortcut.destination(for: query) {
+                return BangResolution(shortcut: shortcut, query: query, url: url)
+            }
+        }
+        return nil
     }
 }
 
@@ -524,17 +535,14 @@ public struct BrowserAddressResolver: Sendable {
     var suffixes = PublicSuffixList.bundled
     private var savedLink = false
 
-    public init(
-        searchEngine: SearchEngine = .standard,
-        shortcuts: [BangShortcut] = BangShortcut.defaults,
-        savedLink: Bool = false
-    ) {
-        self.searchEngine = searchEngine
-        self.bangResolver = BangResolver(shortcuts: shortcuts)
+    /// A saved link keeps to the built-in bangs, so it opens the same page before and after the list is read.
+    public init(searchEngine: SearchEngine = .standard, savedLink: Bool = false) {
+        self.init(searchEngine: searchEngine,
+                  bangResolver: BangResolver(table: savedLink ? .builtIn : BangTable.bundled.current))
         self.savedLink = savedLink
     }
 
-    public init(searchEngine: SearchEngine = .standard, bangResolver: BangResolver) {
+    init(searchEngine: SearchEngine = .standard, bangResolver: BangResolver) {
         self.searchEngine = searchEngine
         self.bangResolver = bangResolver
     }
@@ -555,7 +563,7 @@ public struct BrowserAddressResolver: Sendable {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        if !searchEngine.resolvesBangs, let bang = bangResolver.resolve(trimmed) {
+        if let bang = bangResolver.resolve(trimmed) {
             return ResolvedAddress(
                 url: bang.url,
                 kind: .bang(key: bang.shortcut.key, query: bang.query)

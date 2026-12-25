@@ -12,7 +12,7 @@ if (require.main === module) {
     const root = join(__dirname, "..");
     execFileSync("scripts/third-party.sh", ["--build"], { stdio: "inherit", cwd: root });
     // Xcode's script sandbox grants individual files. Derive those paths from the copy manifest.
-    const inputs = new Set(["scripts/third-party.sh", "scripts/third-party.json", "package.json"]);
+    const inputs = new Set(["scripts/third-party.sh", "scripts/third-party-bangs.js", "scripts/third-party.json", "package.json"]);
     const { packages, filters, adultSites } = require("./third-party.json");
     const bundle = "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)";
     const outputs = ["$(SRCROOT)/.build/FilterLists", `${bundle}/FilterLists/catalog.json`];
@@ -22,7 +22,7 @@ if (require.main === module) {
     if (adultSites) {
       outputs.push("$(SRCROOT)/.build/AdultSites", `$(SRCROOT)/.build/AdultSites/${adultSites.id}.txt`, `${bundle}/AdultSites.txt`);
     }
-    for (const { package: name, files, destination, rules } of packages) {
+    for (const { package: name, files, destination, rules, bangs } of packages) {
       inputs.add(`node_modules/${name}/package.json`);
       for (const file of files) {
         inputs.add(`node_modules/${name}/${file}`);
@@ -35,6 +35,10 @@ if (require.main === module) {
           inputs.add(`node_modules/${name}/${new URL(url).pathname.split("/").slice(4).join("/")}`);
         }
         outputs.push(`${bundle}/${destination}/Rules.json`);
+      }
+      if (bangs) {
+        for (const list of ["bangs.json", "kagi_bangs.json"]) inputs.add(`node_modules/${name}/${bangs}/${list}`);
+        outputs.push(`${bundle}/${destination}/Bangs.json`);
       }
     }
     writeFileSync(join(root, "node_modules/.cache/third-party.json"), JSON.stringify({

@@ -47,6 +47,9 @@ the build phase's inputs and outputs. Keep third-party sources and license texts
 A fix a package needs before its next release is a small `pnpm patch` in `patches/`, which the install applies.
 `patches/darkreader.patch` lets components that share a stylesheet share its dark copy. Delete a patch, and its line in
 `pnpm-workspace.yaml`, once a release has the fix.
+Bangs come from Kagi's open list, pinned as `kagi-bangs`. `scripts/third-party-bangs.js` rewrites it into
+`KagiBangs/Bangs.json` during the build and stops when a bang Kagi keeps for itself appears in it. To update the list,
+change the pinned commit in `package.json`, then run `pnpm install` and `pnpm xcodegen generate`.
 The same build step downloads the default filters into the app and caches valid copies in `.build/FilterLists/`.
 The first build needs network access. Later development builds can use the cache offline. A Release build stops when a
 list cannot be downloaded, because nothing says how old the cached copy is. The manifest also supplies the catalog for

@@ -124,7 +124,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Privacy | Ad and tracker blocking, site exceptions in the page menu and Answer Cookie Popups (on unless turned off in the walkthrough or Settings) |
 | You’re set | Eligibility for Default Browser and the system settings shortcut, Finish and optional Explore power features |
 | Move the buttons | Drag the local practice handle to either edge or hold it to customize Toolbar and More without changing saved buttons, Move Aside and the bottom bar alternative |
-| Bangs | Search shortcuts and names from BangShortcut defaults, Kagi’s own bangs |
+| Bangs | Search shortcuts and names from BangShortcut defaults that mean the same in the bundled list, a bang before or after the search, Kagi’s own bangs |
 | Tab groups and Search Tabs | Group pages, finding tabs by title or address in the Tabs menu |
 | Tab layout | Settings → Toolbars → Tab Layout, Stack and Tiles |
 | Website Settings | Per-site page menu controls, the pop-up banner setting, Page Zoom and blocked pop-ups in Connection and Privacy & Security protections |

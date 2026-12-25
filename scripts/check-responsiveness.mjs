@@ -126,6 +126,15 @@ const policy = [
     [/\.navigationDestination\s*\(\s*isPresented:/, "Push a page with a NavigationLink or a stack value, never a presentation flag."],
     [/(?<!\bAppStore)\.sync\s*[{(]|\.wait\s*\(/, "Never join storage from a scene or clear action."],
   ] },
+  // Strings are read too, since a resource is known by its name.
+  { root: all, except: ["BangTable", "BangResolver.init()"], strings: true, rules: [
+    [/\bBangResolver\s*\(\s*shortcuts:|\bBangTable\s*\(|forResource:\s*"Bangs"|"Bangs\.json"/,
+      "Share the one bang table. Building or reading another costs thousands of entries."],
+  ] },
+  { root: core, in: ["BangTable"], except: ["BangTable.init()"], rules: [
+    [outsideDetachedTask("Data(contentsOf:"), "Read the bundled bang list off the main actor."],
+    [/\bentries\b(?!\s*[:[])/, "Look a bang up by its key, never by going through the table."],
+  ] },
   { root: app, rules: [
     [/(?<!\bTask\.detached\s*\{\s*try\s+\w+\s*)\.\s*isDefault\s*\(/,
       "Run the synchronous default-browser status query directly in a detached task."],
@@ -217,17 +226,17 @@ const policy = [
 
 /** The policy's findings in `sources`, each file's Swift by its path. A named declaration that is gone needs review. */
 export function check(sources) {
-  const files = Object.entries(sources).map(([file, source]) => ({ file, ...declarations(source, file) }));
+  const files = Object.entries(sources).map(([file, source]) => ({ file, source, ...declarations(source, file) }));
   const findings = new Set();
-  for (const { root, in: owners, except = [], rules } of policy) {
+  for (const { root, in: owners, except = [], strings, rules } of policy) {
     const missing = new Set([...owners ?? [], ...except]);
-    for (const { file, code, found } of files.filter(({ file }) => file.startsWith(root))) {
+    for (const { file, source, code, found } of files.filter(({ file }) => file.startsWith(root))) {
       const named = names => names.flatMap(name => found.filter(declaration => {
         const matches = ("." + declaration.name).endsWith("." + name);
         if (matches) missing.delete(name);
         return matches;
       }));
-      let text = code;
+      let text = strings ? source : code;
       for (const { start, end } of named(except)) text = text.slice(0, start) + blank(text.slice(start, end)) + text.slice(end);
       for (const { start, end } of owners ? named(owners) : [{ start: 0, end: text.length }]) {
         const region = text.slice(start, end);
