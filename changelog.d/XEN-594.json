@@ -1,4 +1,5 @@
 {"entries": [
   {"category": "Fixed", "summary": "VoiceOver no longer reads the page hidden behind address suggestions."},
-  {"category": "Fixed", "summary": "VoiceOver reads out notices such as Undo Close and Bookmark Saved. With VoiceOver or Switch Control on, a notice with a button stays until you use or dismiss it."}
+  {"category": "Fixed", "summary": "VoiceOver reads out notices such as Undo Close and Bookmark Saved. With VoiceOver or Switch Control on, a notice with a button stays until you use or dismiss it."},
+  {"category": "Fixed", "summary": "VoiceOver calls the toolbar handle by its name and offers Hide Toolbar as an action."}
 ]}

@@ -374,7 +374,7 @@ final class ViewportUITests: BrowserUITests {
     }
 
     func testDraggingTheButtonPillMovesItToTheOtherEdge() {
-        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        let handle = app.descendants(matching: .any)["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears())
         // The pill keeps its place between launches, so the test moves it from whichever edge it is on.
         let startedOnRight = handle.frame.midX > app.frame.midX
@@ -390,7 +390,7 @@ final class ViewportUITests: BrowserUITests {
 
     func testTappingTheButtonPillsHandleHidesTheToolbars() throws {
         _ = try openReadingFixture()
-        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        let handle = app.descendants(matching: .any)["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.tap()
         XCTAssertTrue(app.buttons["Show toolbars"].appears())
@@ -406,7 +406,7 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(page.staticTexts["Nothing tapped"].appears())
         let putBack = app.buttons["Put Back"]
         let controls = [app.textFields.firstMatch, app.buttons["Tabs"].firstMatch, app.buttons["Share"].firstMatch,
-                        app.buttons["Back"].firstMatch, app.otherElements["Move buttons"].firstMatch, putBack]
+                        app.buttons["Back"].firstMatch, app.otherElements["Toolbar handle"].firstMatch, putBack]
         // Read where the controls stand once per arrangement, not once per target: each read of a control queries the
         // app's tree, about 50 reads and 4 s of a hosted run (XEN-336).
         func controlFrames() -> [CGRect] { controls.compactMap { $0.exists ? $0.frame : nil } }

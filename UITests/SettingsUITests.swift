@@ -740,7 +740,7 @@ final class SettingsUITests: BrowserUITests {
                    "-xenon.pill.bottom": "YES", "-xenon.pill.buttons": "tabs,share"])
         let title = app.staticTexts["Make the toolbar yours"]
         XCTAssertTrue(title.appears(), "An upgrade should offer practice even with a bottom toolbar")
-        let handle = app.otherElements["Move buttons"].firstMatch
+        let handle = app.otherElements["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(forDuration: toolbarHold)
         let items = app.descendants(matching: .any)
@@ -1055,7 +1055,7 @@ final class SettingsUITests: BrowserUITests {
         explore.tap()
         let center = windowFrame.midX
         move.waitForFrame { abs($0.midX - center) <= 1 }
-        let handle = app.otherElements["Move buttons"]
+        let handle = app.otherElements["Toolbar handle"]
         XCTAssertTrue(handle.appears())
         let origin = handle.frame
         let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))

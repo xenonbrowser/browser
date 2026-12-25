@@ -105,7 +105,7 @@ final class EdgeToolbarUITests: BrowserUITests {
                    "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs"])
         try requireDuoCover()
         let hinge = try XCTUnwrap(simulatorHinge())
-        let handle = app.buttons["Move buttons"].firstMatch
+        let handle = app.buttons["Toolbar handle"].firstMatch
         let tabs = app.buttons["Tabs"].firstMatch
         let address = app.textFields["Address"].firstMatch
         /// Classic Browser's tab button shares the address's row. Xenon's stands in the rail, under its handle.
@@ -156,7 +156,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let appearance = app.buttons["Reader Appearance"]
         XCTAssertTrue(appearance.appears())
         let items = app.descendants(matching: .any)
-        let handle = items["Move buttons"].firstMatch
+        let handle = items["Toolbar handle"].firstMatch
         handle.waitForRest()
         handle.press(forDuration: toolbarHold)
         XCTAssertTrue(items["toolbar.slot.handle"].firstMatch.appears())
@@ -177,7 +177,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         configure(["-xenon.pill.bottom": "NO",
                    "-xenon.pill.buttons": "backForward,handle,share,tabs,reload,find,newTab,history"],
                   usingSavedValuesFor: ["-xenon.pill.overflow"])
-        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        let handle = app.descendants(matching: .any)["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.waitForRest()
         handle.press(forDuration: toolbarHold)
@@ -227,7 +227,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let more = app.buttons["More Toolbar Buttons"]
         XCTAssertTrue(more.appears(), "Saved overflow actions need a menu even on a tall toolbar")
         let items = app.descendants(matching: .any)
-        let handle = items["Move buttons"].firstMatch
+        let handle = items["Toolbar handle"].firstMatch
         XCTAssertFalse(app.buttons["History"].firstMatch.exists)
         handle.waitForRest()
         handle.press(forDuration: toolbarHold)
@@ -252,7 +252,7 @@ final class EdgeToolbarUITests: BrowserUITests {
                    "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])
         try XCTSkipUnless(app.frame.height < 504, "Requires a pane shorter than nine editing slots")
         let items = app.descendants(matching: .any)
-        let grip = items["Move buttons"].firstMatch
+        let grip = items["Toolbar handle"].firstMatch
         XCTAssertTrue(grip.appears())
         grip.waitForRest()
         grip.press(forDuration: toolbarHold)
@@ -280,7 +280,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     func testToolbarTrayScrollsFromAButtonWithoutAddingIt() {
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
                    "-xenon.pill.buttons": "backForward,handle,share,tabs"])
-        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        let handle = app.descendants(matching: .any)["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears())
         // Move before lifting. If opening waits for release this moves the whole pill instead.
         let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -301,7 +301,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         // Leave the saved button order writable for both taps.
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": ""])
         let items = app.descendants(matching: .any)
-        let handle = items["Move buttons"].firstMatch
+        let handle = items["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.waitForRest()
         handle.press(forDuration: toolbarHold)
@@ -331,7 +331,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     func testCustomizeToolbarFromTheHandle() {
         configure(["-xenon.pill.bottom": "NO"])
         // The launch's start page already shows every standard button at rest.
-        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        let handle = app.descendants(matching: .any)["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.waitForRest()
         handle.press(forDuration: toolbarHold)
@@ -868,7 +868,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         // Put down, the controls go back to their own place, where the address takes other room than it did
         // moved aside.
         _ = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
-        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        let handle = app.descendants(matching: .any)["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears())
         let rested = handle.frame
         openPageMenu()
@@ -913,7 +913,7 @@ final class EdgeToolbarUITests: BrowserUITests {
                                                     file: StaticString = #filePath, line: UInt = #line) throws {
         configure(["-xenon.pill.bottom": "NO"])
         let page = try openTabBarFixture(layout)
-        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        let handle = app.descendants(matching: .any)["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears(), file: file, line: line)
         if aside {
             let rested = handle.frame
@@ -955,7 +955,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     private func hideToolbarsWithTheHandle(
         matching frame: @escaping (CGRect) -> Bool = { abs($0.width - 44) <= 1 && abs($0.height - 60) <= 1 }
     ) throws -> XCUIElement {
-        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        let handle = app.descendants(matching: .any)["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.tap()
         let nub = app.buttons["Show toolbars"]

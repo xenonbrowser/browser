@@ -947,8 +947,8 @@ struct BrowserChrome: View {
             .modifier(ToolbarHandleAccessibility(onRight: placement.controls.onRight, fraction: fraction,
                                                  aside: tab.controlsAside, move: { fraction = $0 },
                                                  switchEdge: switchEdge))
-            .accessibilityHint("Hides the toolbars. Swipe up or down to move the buttons along the edge.")
             .accessibilityAction { tab.controls = .away }
+            .accessibilityAction(named: ToolbarButton.hideToolbars.title) { tab.controls = .away }
             .accessibilityAction(named: asideTitle) {
                 tab.controlsAside.toggle()
             }

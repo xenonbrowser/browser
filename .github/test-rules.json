@@ -514,7 +514,7 @@
       "paths": ["UITests"],
       "multiline": true,
       "patterns": [
-        "app\\.buttons\\[\"Cancel\"\\](?:\\.firstMatch)?\\.tap\\(\\)\\s+(?:waitForKeyboardDismissal\\(\\)\\s+)?let (\\w+) = [^\\n]*\\[\"Move buttons\"\\][^\\n]*\\n(?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.press\\(forDuration:",
+        "app\\.buttons\\[\"Cancel\"\\](?:\\.firstMatch)?\\.tap\\(\\)\\s+(?:waitForKeyboardDismissal\\(\\)\\s+)?let (\\w+) = [^\\n]*\\[\"Toolbar handle\"\\][^\\n]*\\n(?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.press\\(forDuration:",
         "\\bapp\\.activate\\(\\)\\s+(?:XCTAssertTrue\\([^\\n]*\\.appears\\(\\)\\)\\s+)?XCTAssert\\w*\\([^\\n]*\\.frame\\b",
         "XCTAssertTrue\\(nub\\.appears\\(\\)\\)\\s+return nub",
         "XCTAssertTrue\\(notice\\.appears\\(\\)\\)\\s+let frame = notice\\.frame"

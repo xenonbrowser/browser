@@ -423,7 +423,8 @@
       "@filledSearch",
       "@wrappedAddress",
       "@addressNavigation",
-      "XenonTests/BrowserSessionTests/testTheRestingAddressStaysInSightInTheStatusBand"
+      "XenonTests/BrowserSessionTests/testTheRestingAddressStaysInSightInTheStatusBand",
+      "XenonTests/BrowserSessionTests/testTheToolbarHandleIsNamedForWhatItDoes"
     ],
     "UI/BrowserNotices": [
       "XenonTests/BrowserSessionTests/testEachNoticeIsReadOutOnceWithItsAction",

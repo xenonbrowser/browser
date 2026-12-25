@@ -1381,6 +1381,52 @@ extension BrowserSessionTests {
         XCTAssertEqual(spoken.texts, ["Reader isn’t available for this page."])
         XCTAssertEqual(spoken.whileLocked, 0, "A locked private tab was read out")
     }
+
+    func testTheToolbarHandleIsNamedForWhatItDoes() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+        fixture.defaults.set("handle,tabs", forKey: ToolbarButton.key)
+        fixture.defaults.set(0.5, forKey: "xenon.pill.fraction")
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let stopPublishing = try publishAccessibility()
+        defer { stopPublishing() }
+        let window = try showingInFront(BrowserRootView(windowScene: scene), of: browser, fixture)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.accessible("Tabs", in: window) != nil
+        }, object: nil)], timeout: 10)
+        let handle = try XCTUnwrap(accessible("Toolbar handle", in: window), "Nothing is called Toolbar handle")
+        XCTAssertEqual(handle.accessibilityHint, "Swipe up or down to move the buttons.")
+        handle.accessibilityDecrement()
+        XCTAssertEqual(fixture.defaults.double(forKey: "xenon.pill.fraction"), 0.6, accuracy: 0.001)
+        handle.accessibilityIncrement()
+        XCTAssertEqual(fixture.defaults.double(forKey: "xenon.pill.fraction"), 0.5, accuracy: 0.001)
+        let hide = try XCTUnwrap(handle.accessibilityCustomActions?.first { $0.name == "Hide Toolbar" })
+        XCTAssertEqual(hide.actionHandler?(hide), true)
+        XCTAssertEqual(tab.controls, .away)
+    }
+
+    /// SwiftUI builds its accessibility tree only while an assistive technology or automation runs.
+    /// The simulator keeps the setting, so call the result to put it back.
+    private func publishAccessibility() throws -> () -> Void {
+        let library = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+        let enabled = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSAutomationEnabled")), to: (@convention(c) () -> Int32).self)
+        let enable = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled")),
+                                   to: (@convention(c) (Int32) -> Void).self)
+        let before = enabled()
+        enable(1)
+        return { enable(before) }
+    }
+
+    /// The first element VoiceOver would call `label`.
+    private func accessible(_ label: String, in root: NSObject) -> NSObject? {
+        if root.accessibilityLabel == label { return root }
+        let elements = (root.accessibilityElements ?? []) + ((root as? UIView)?.subviews ?? [])
+        return elements.lazy.compactMap { ($0 as? NSObject).flatMap { self.accessible(label, in: $0) } }.first
+    }
 }
 
 /// Stands in for VoiceOver, and hears what the notices would have it say.
