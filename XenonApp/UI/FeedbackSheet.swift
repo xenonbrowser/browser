@@ -1260,6 +1260,15 @@ struct MyReportsView: View {
                         .foregroundStyle(.red)
                 }
             }
+            if reportID == nil, !showsArchive, browser.canShowReports, reports.items.contains(where: \.hasUpdate) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    BrowserControl(title: "Mark All as Read", symbol: "checkmark.circle", feedback: .actionOwned) {
+                        Task {
+                            if await reports.markViewed(reports.items) { browser.haptics.play(.tap) }
+                        }
+                    }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 BrowserControl(title: "Refresh Reports", symbol: "arrow.clockwise", feedback: .silent) {
                     Task { await reports.refresh() }

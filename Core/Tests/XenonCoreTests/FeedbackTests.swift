@@ -2302,6 +2302,72 @@ extension FeedbackTests {
         }
     }
 
+    @MainActor
+    func testMarkingSeveralReportsReadKeepsAnUpdateThatArrivedSince() async throws {
+        let publisher = TestPublisher()
+        let install = TestInstall()
+        install.release = try installedRelease(.testflight, "1.10.0", "9")
+        try await following([negotiate] + registration + [accepted, negotiate, accepted, negotiate, accepted],
+                            publisher: publisher, install: install) { transport, _, launch in
+            let store = await launch()
+            for notes in ["Fixed", "Resolved", "Open"] {
+                store.edit { $0.notes = notes }
+                store.followChoice = .once
+                await store.send()
+            }
+            let reports = try XCTUnwrap(store.reports)
+            let muted = await reports.setMuted(true, for: reports.items[0])
+            XCTAssertTrue(muted)
+            // Reports are listed newest first and requests are sent oldest first.
+            let sent = follows(transport)
+            XCTAssertEqual(sent.count, 3)
+            for (request, stages) in zip(sent, [["available"], ["resolved"], ["ticketCreated"]]) {
+                transport.append([try publisher.page(1, stages, for: [request])])
+                await reports.refresh()
+            }
+            let shown = reports.items
+            XCTAssertEqual(shown.map(\.hasUpdate), [true, true, true])
+            transport.append([try publisher.page(2, ["ticketCreated", "inProgress"], for: [sent[2]])])
+            await reports.refresh()
+            let latest = reports.items
+
+            let marked = await reports.markViewed(shown)
+            XCTAssertTrue(marked)
+            XCTAssertEqual(reports.active.map(\.message), ["Open"], "An installed fix and a resolved issue need nothing more")
+            XCTAssertEqual(reports.active.map(\.hasUpdate), [true], "The list being marked did not show this update")
+
+            await reports.markViewed(reports.items)
+            let relaunched = await launch()
+            let saved = try XCTUnwrap(relaunched.reports)
+            XCTAssertEqual(saved.items.map(\.hasUpdate), [false, false, false])
+            XCTAssertEqual(saved.archived.map(\.message), ["Resolved", "Fixed"])
+            XCTAssertEqual(saved.items.map(\.message), latest.map(\.message))
+            XCTAssertEqual(saved.items.map(\.history), latest.map(\.history))
+            XCTAssertEqual(saved.items.map(\.isMuted), [true, false, false])
+        }
+    }
+
+    @MainActor
+    func testReportsStayMarkedWhenReadingThemCannotBeSaved() async throws {
+        let name = UUID().uuidString
+        let disk = ReportFiles(name)
+        try await following([], name: name) { _, _, launch in
+            let second = ReportFiles.muted.replacing(#""revision": 1"#, with: #""revision": 1, "unviewed": true"#)
+            _ = try disk.writeEarlier([ReportFiles.alerting, second].joined(separator: ","))
+            let store = await launch()
+            let reports = try XCTUnwrap(store.reports)
+            XCTAssertEqual(reports.items.map(\.hasUpdate), [true, true])
+            XCTAssertFalse(reports.unavailable)
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: disk.directory.path)
+            let marked = await reports.markViewed(reports.items)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: disk.directory.path)
+            XCTAssertFalse(marked)
+            XCTAssertEqual(reports.items.map(\.hasUpdate), [true, true])
+            XCTAssertTrue(reports.unavailable)
+        }
+    }
+
     /// The publisher keeps a receipt until 90 days after its report's last final status, however old the report is.
     @MainActor
     func testBucketsStayRegisteredUntilNinetyDaysAfterAReportIsResolved() async throws {
