@@ -19,6 +19,7 @@ struct FilterListTests {
         ||frames.example^$subdocument
         /banner^slot$script
         ||cdn.example/a$domain=b$script
+        ||cdn.example/q$x^$~script
         @@||ads.example/allowed^$script
         @@/banner^slot^ok^$script
         ##.ad-slot
@@ -59,6 +60,10 @@ struct FilterListTests {
             ["trigger": ["url-filter": "/banner[^a-zA-Z0-9_.%-]slot", "resource-type": ["script"]],
              "action": ["type": "block"]],
             ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?cdn\.example/a\$domain=b"#, "resource-type": ["script"]],
+             "action": ["type": "block"]],
+            // Only the last $ starts the options.
+            ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?cdn\.example/q\$x([^a-zA-Z0-9_.%-].*)?$"#,
+                         "resource-type": everything.filter { $0 != "script" }],
              "action": ["type": "block"]],
             // Each exception comes after every block it undoes.
             ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?ads\.example/allowed([^a-zA-Z0-9_.%-].*)?$"#,

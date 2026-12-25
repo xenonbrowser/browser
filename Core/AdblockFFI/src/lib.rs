@@ -131,8 +131,7 @@ fn webkit_rule(mut rule: CbRule, source: &str, excluded: &[&str]) -> Rule {
         // Brave escapes internal separators as literal carets and drops the
         // final one. A path can also end where the last separator would match.
         const SEPARATOR: &str = "[^a-zA-Z0-9_.%-]";
-        let pattern = source.trim_start_matches("@@");
-        let pattern = pattern.split_once('$').map_or(pattern, |parts| parts.0);
+        let pattern = split_options(source).0.trim_start_matches("@@");
         let url = &mut trigger.url_filter;
         *url = url.replacen(r"^[^:]+:(//)?", "^[a-z-]+://", 1);
         if url.contains(r"\^") {
@@ -200,24 +199,27 @@ fn write_rule(buffer: &mut Vec<u8>, rule: &Rule) {
     serde_json::to_writer(buffer, rule).expect("a rule is always valid JSON");
 }
 
+/// A network filter's address and its options. An address can hold a `$` of its own.
+fn split_options(source: &str) -> (&str, &str) {
+    source.rsplit_once('$').unwrap_or((source, ""))
+}
+
 // Only expand a pure exclusion. With an explicit positive type, Brave's
 // selection is authoritative (e.g. image,~script must stay image-only).
 fn excluded_resources(source: &str) -> Vec<&str> {
     let mut excluded = Vec::new();
-    if let Some((_, options)) = source.split_once('$') {
-        for option in options.split(',') {
-            if option.contains('=')
-                || matches!(
-                    option.trim_start_matches('~'),
-                    "1p" | "3p" | "first-party" | "third-party" | "match-case" | "important"
-                )
-            {
-                continue;
-            }
-            match option.strip_prefix('~') {
-                Some(kind) if SUBRESOURCES.contains(&kind) => excluded.push(kind),
-                _ => return Vec::new(),
-            }
+    for option in split_options(source).1.split(',') {
+        if option.contains('=')
+            || matches!(
+                option.trim_start_matches('~'),
+                "1p" | "3p" | "first-party" | "third-party" | "match-case" | "important"
+            )
+        {
+            continue;
+        }
+        match option.strip_prefix('~') {
+            Some(kind) if SUBRESOURCES.contains(&kind) => excluded.push(kind),
+            _ => return Vec::new(),
         }
     }
     excluded
@@ -233,8 +235,10 @@ fn loses_site(rule: &CbRule, source: &str) -> bool {
     let listed = if rule.action.typ == CbType::CssDisplayNone {
         source.split('#').next().unwrap_or_default().split(',')
     } else {
-        let options = source.rsplit_once('$').map_or("", |parts| parts.1);
-        let sites = options.split_once("domain=").map_or("", |parts| parts.1);
+        let sites = split_options(source)
+            .1
+            .split_once("domain=")
+            .map_or("", |parts| parts.1);
         sites.split(',').next().unwrap_or_default().split('|')
     };
     listed.filter(|site| !site.is_empty()).count() != trigger.unless_domain.iter().flatten().count()
