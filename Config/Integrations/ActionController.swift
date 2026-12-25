@@ -1,7 +1,13 @@
 import UIKit
 import UniformTypeIdentifiers
 
-final class ActionController: UIViewController {
+class ActionController: UIViewController {
+    /// Each extension's Info.plist names the one thing it does with a link.
+    var action: BrowserEntry.Action? {
+        (Bundle.main.infoDictionary?["XenonAction"] as? String).flatMap(BrowserEntry.Action.init)
+    }
+    /// Where a receipt waits for Xenon.
+    var incoming: @Sendable () throws -> URL { BrowserEntry.directory }
     private var started = false
     private var pending: URL?
     private var dismissed = false
@@ -40,9 +46,7 @@ final class ActionController: UIViewController {
             $0.hasItemConformingToTypeIdentifier(UTType.url.identifier)
                 && !$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
         }
-        guard let name = Bundle.main.infoDictionary?["XenonAction"] as? String,
-              let action = BrowserEntry.Action(rawValue: name),
-              let provider = links.first ?? attachments.first, links.count <= 1 else {
+        guard let action, let provider = links.first ?? attachments.first, links.count <= 1 else {
             context.cancelRequest(withError: URLError(.badURL))
             return
         }
@@ -66,7 +70,9 @@ final class ActionController: UIViewController {
             guard let url else {
                 throw URLError(.badURL, userInfo: [NSLocalizedDescriptionKey: "There’s no web link in what you shared."])
             }
-            let file = try await Task.detached { try BrowserEntry.submit(url, action: action) }.value
+            let file = try await Task.detached { [incoming] in
+                try BrowserEntry.submit(url, action: action, in: incoming())
+            }.value
             guard !dismissed, !isBeingDismissed else {
                 discard(file)
                 return

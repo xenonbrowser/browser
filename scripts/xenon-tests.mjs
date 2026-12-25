@@ -321,6 +321,13 @@ const owners = {
     journey("Settings", "testFeedbackPageLeadsWithSendFeedbackWithoutFollowing"), journey("Settings", "testGeneralFeedbackLetsYouOptOutOfTriage")],
   SupportStore: [hosted + "/SupportStoreTests", journey("Settings", "testLockedBrowserThemeOpensSupportWithoutSelectingIt")],
 };
+// The extensions share BrowserEntry with the app, so the smoke tests below still run.
+const integrations = {
+  ActionController: ["testShareActionsSaveTheSharedLinkInAReceipt", "testShareActionsRefuseAnythingButOneWebLink",
+    "testAShareWithNoLinkSaysSoBeforeItCloses", "testClosingTheShareSheetDiscardsAReceiptXenonNeverOpened"]
+    .map(name => session + "/" + name),
+  Controls: [session + "/testControlCenterButtonsOpenTheirDestinationAndNoOther"],
+};
 const core = {
   Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], FeedbackRelay: reportJourneys, FeedbackReports: reportJourneys, Feedback: [...reportJourneys, ...feedbackImages, crashReview],
   NavigationFailure: [], PageColour: [], PageTools: reader, ReleaseNotes: [], WellKnownSites: [],
@@ -401,6 +408,7 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
     // The manifest also bundles other packages, so it keeps the smoke tests too.
     if (path === "scripts/third-party.json") add(filters);
     if (path === "patches/darkreader.patch") add(darkPages);
+    add(integrations[/^Config\/Integrations\/(\w+)\.swift$/.exec(path)?.[1]] ?? []);
     const app = /^XenonApp\/(.+)\.swift$/.exec(path)?.[1];
     const model = /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
     const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
