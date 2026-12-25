@@ -209,6 +209,22 @@ final class LinkConsentTests: XCTestCase {
         XCTAssertNil(reopened.linkRules.sites["late.example"])
     }
 
+    /// Only a web link has a site to turn off. A scheme that merely starts like one follows its own rule.
+    func testOnlyAWebLinkAnAppTookListsItsSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        browser.linkRules.otherSites = .allow
+        browser.linkRules.otherSchemes = .allow
+        for (address, listed) in [("httpd://daemon.example/", false), ("http2://second.example/", false),
+                                  ("HTTPS://mixed.example/", true)] {
+            let url = try XCTUnwrap(URL(string: address))
+            tab.onAppFound?(url)
+            XCTAssertEqual(browser.linkRules.sites[try XCTUnwrap(url.host)] != nil, listed, address)
+        }
+    }
+
     func testOnlySuccessfulRememberedChoicesSurviveRelaunch() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -405,6 +421,29 @@ final class LinkConsentTests: XCTestCase {
         XCTAssertEqual(tab.linkPrompt?.failed, true)
         XCTAssertEqual(tab.linkPrompt?.apps.map(\.name), ["Apple Maps"])
         XCTAssertEqual(tab.url, url)
+    }
+
+    func testALinkWhoseSchemeOnlyStartsLikeHTTPSaysNoAppTookIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser(handLink: { _, _ in false })
+        browser.linkRules.otherSchemes = .allow
+        let (tab, view, _) = try await openedPage(browser)
+        for address in ["httpd://example.com/", "http2://example.com/"] {
+            tab.linkPrompt = nil
+            _ = try await view.callAsyncJavaScript("""
+                const link = document.createElement('a');
+                link.href = address;
+                document.body.append(link);
+                link.click();
+                """, arguments: ["address": address], contentWorld: .page)
+            let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                MainActor.assumeIsolated { tab.linkPrompt != nil }
+            }, object: nil)
+            _ = await XCTWaiter().fulfillment(of: [shown], timeout: 5)
+            XCTAssertEqual(tab.linkPrompt?.url.absoluteString, address)
+            XCTAssertEqual(tab.linkPrompt?.failed, true, address)
+        }
     }
 
     /// X sends an iPhone or iPad browser whose user agent lacks a Safari token on to Safari, as an app's web view.

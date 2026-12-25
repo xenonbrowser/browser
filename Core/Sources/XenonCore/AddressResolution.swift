@@ -140,7 +140,7 @@ public enum Kagi {
     }
 
     private static func tool(_ base: String, page: URL) -> URL? {
-        guard ["http", "https"].contains(page.scheme?.lowercased() ?? "") else { return nil }
+        guard page.isHTTPOrHTTPS else { return nil }
         return URL(string: base + formValue(page.absoluteString))
     }
 
@@ -310,7 +310,7 @@ public enum AddressSuggestions {
                             now: Date) -> (weights: [String: Double], fronts: [String: URL]) {
         var weights: [String: Double] = [:], fronts: [String: URL] = [:]
         func count(_ url: URL, _ weight: Double) {
-            guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+            guard url.isWebAddress, let scheme = url.scheme?.lowercased(),
                   let host = url.host, let site = site(of: url)
             else { return }
             weights[site, default: 0] += weight
@@ -586,12 +586,8 @@ public struct BrowserAddressResolver: Sendable {
         let prefix = input.prefix { !"/?#".contains($0) }
         if prefix.last == ":", input.dropFirst(prefix.count).hasPrefix("//"),
            let components = URLComponents(string: input) {
-            guard let scheme = components.scheme?.lowercased(),
-                  ["http", "https"].contains(scheme),
-                  components.host != nil else {
-                return nil
-            }
-            return components.url
+            guard let url = components.url, url.isHTTPOrHTTPS, components.host != nil else { return nil }
+            return url
         }
 
         // An @ in schemeless input is much more likely an email/search than a URL

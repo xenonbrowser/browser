@@ -6,6 +6,7 @@ enum BrowserEntry {
     static var group: String { "group.dev.kil." + scheme }
     static func link(_ path: String) -> URL { URL(string: "\(scheme)://\(path)")! }
 
+    /// The extensions build without XenonCore, so this repeats `URL.isWebAddress` and refuses a sign-in in the address.
     static func web(_ url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "") &&
             url.host?.isEmpty == false && url.user == nil && url.password == nil

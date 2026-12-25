@@ -88,7 +88,7 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
     /// `rules` adds a maintained list, whose exceptions also undo the names known here.
     public func cleanedLink(_ url: URL, rules: LinkCleaningRules? = nil) -> URL {
         guard stripTrackingParameters, shieldLevel != .off,
-              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
+              url.isWebAddress,
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let query = parts.percentEncodedQuery, !query.isEmpty else { return url }
         let fields = query.split(separator: "&", omittingEmptySubsequences: false)

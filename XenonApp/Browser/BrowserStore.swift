@@ -2736,7 +2736,7 @@ final class BrowserStore: ObservableObject {
             // With other links allowed, a site whose app took a link is listed so it can be turned off.
             // UIKit may answer after another window changed the rule or this tab closed.
             guard let self, let tab, !isPrivate, tabs.contains(where: { $0 === tab }),
-                  url.scheme?.hasPrefix("http") == true, let host = normalizedHost(url.host),
+                  url.isHTTPOrHTTPS, let host = normalizedHost(url.host),
                   linkRules.sites[host] == nil, tab.linkVerdict(url) == .open(nil)
             else { return }
             linkRules.sites[host] = LinkRule(opens: true)
@@ -2769,7 +2769,7 @@ final class BrowserStore: ObservableObject {
         guard !retired, !tab.isPrivate, tabs.contains(where: { $0.id == tab.id }) else { return }
         persistSession()
         let url = Kagi.withoutToken(url)
-        guard tab.canKeepPage, countsAsVisit, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        guard tab.canKeepPage, countsAsVisit, url.isHTTPOrHTTPS else { return }
 
         if profile.support.unlockAppearance(for: url) {
             tab.offeredTheme = .t3
@@ -3026,7 +3026,7 @@ fileprivate actor OfflineArticles {
     func dispose() { disposed = true }
 
     func fetch(_ url: URL) async throws -> String {
-        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { throw URLError(.unsupportedURL) }
+        guard url.isHTTPOrHTTPS else { throw URLError(.unsupportedURL) }
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(from: url)

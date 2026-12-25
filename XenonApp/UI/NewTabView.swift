@@ -545,7 +545,7 @@ struct FavoriteEditor: View {
 
     private var destination: URL? {
         guard let resolved = BrowserAddressResolver(savedLink: true).resolveDetailed(favorite.address), resolved.kind == .direct,
-              ["http", "https"].contains(resolved.url.scheme?.lowercased() ?? ""),
+              resolved.url.isHTTPOrHTTPS,
               !browser.bookmarks.contains(where: { $0.id != bookmark?.id && $0.url == resolved.url }) else { return nil }
         return resolved.url
     }

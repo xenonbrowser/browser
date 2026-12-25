@@ -226,8 +226,7 @@ public enum BookmarkFile {
                 pending = unescape(String(name)).trimmingCharacters(in: .whitespacesAndNewlines)
             } else if let quoted = match.2, let text = match.3 {
                 let href = quoted.dropFirst().dropLast()
-                guard let url = URL(string: unescape(String(href))), url.host != nil,
-                      ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { continue }
+                guard let url = URL(string: unescape(String(href))), url.isWebAddress else { continue }
                 let title = unescape(String(text)).trimmingCharacters(in: .whitespacesAndNewlines)
                 var page = Bookmark(title: title.isEmpty ? url.host ?? url.absoluteString : title, url: url)
                 page.path = path
