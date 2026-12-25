@@ -1061,8 +1061,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// The host as the address pill shows it.
     var displayHost: String? {
-        guard let host = url?.host(percentEncoded: false) else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        DomainName.normalize(url?.host(percentEncoded: false))
     }
 
     var editableAddress: String {

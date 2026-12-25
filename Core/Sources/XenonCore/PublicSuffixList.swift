@@ -20,15 +20,13 @@ public final class PublicSuffixList: Sendable {
     /// URLComponents.host supplies Unicode labels, like the list itself.
     func suffix(of host: String) -> Substring? {
         // Bound the work even when a long dotted passage is pasted into the field.
-        guard host.count <= 253 else { return nil }
-        var candidate = host[...]
-        while let dot = candidate.firstIndex(of: ".") {
-            let parent = candidate[candidate.index(after: dot)...]
+        guard host.count <= DomainName.maxLength else { return nil }
+        let candidates = DomainName.suffixes(of: host)
+        for (candidate, parent) in zip(candidates, candidates.dropFirst()) {
             if rules.contains("!" + candidate) { return parent }
             if rules.contains(String(candidate)) || rules.contains("*." + parent) { return candidate }
-            candidate = parent
         }
-        return rules.contains(String(candidate)) ? candidate : nil
+        return candidates.last.flatMap { rules.contains(String($0)) ? $0 : nil }
     }
 
     /// The shared task starts once at launch. A resolver created during the read

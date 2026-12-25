@@ -27,10 +27,7 @@ public final class AdultSiteList: Sendable {
     }
 
     public static func normalize(_ host: String?) -> String? {
-        guard var host = host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
-              !host.isEmpty, host.count <= 253 else { return nil }
-        if host.hasPrefix("www.") { host.removeFirst(4) }
-        return host.isEmpty ? nil : host
+        DomainName.normalize(host, maxLength: DomainName.maxLength)
     }
 
     public static func hasAdultTLD(_ host: String?) -> Bool {
@@ -41,15 +38,7 @@ public final class AdultSiteList: Sendable {
 
     public func contains(_ host: String?) -> Bool {
         guard let normalized = Self.normalize(host) else { return false }
-        if Self.hasAdultTLD(normalized) { return true }
-        guard !domains.isEmpty else { return false }
-        var domain = normalized[...]
-        while !domain.isEmpty {
-            if domains.contains(String(domain)) { return true }
-            guard let dot = domain.firstIndex(of: ".") else { break }
-            domain = domain[domain.index(after: dot)...]
-        }
-        return false
+        return Self.hasAdultTLD(normalized) || DomainName.matches(normalized, in: domains)
     }
 
     /// Starts once at launch off the main actor. Lookups never block on file I/O.

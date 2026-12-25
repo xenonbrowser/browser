@@ -169,7 +169,7 @@ struct PrivacyTests {
         let rules = try decodedRules(
             settings: PrivacySettings(),
             exceptions: ["münchen.de", "Example.com", "https://www.example.com/a", "xn--mnchen-3ya.de", "localhost",
-                         " bad value ", ""]
+                         " bad value ", "", "WWW.Example.com.."]
         )
         let last = try #require(rules.last)
         let action = try #require(last["action"] as? [String: Any])

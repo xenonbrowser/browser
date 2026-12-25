@@ -2892,10 +2892,7 @@ final class BrowserStore: ObservableObject {
 
     /// The name a site's settings are kept under.
     nonisolated static func siteHost(_ host: String?) -> String? {
-        guard var host = host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
-              !host.isEmpty else { return nil }
-        if host.hasPrefix("www.") { host.removeFirst(4) }
-        return host
+        DomainName.normalize(host)
     }
 
     private func isExcepted(_ host: String) -> Bool {
@@ -2904,14 +2901,7 @@ final class BrowserStore: ObservableObject {
 
     nonisolated private static func matches(_ host: String?, in sites: Set<String>) -> Bool {
         guard !sites.isEmpty, let host = siteHost(host) else { return false }
-        // Look up only this host and its parents, even for a large list.
-        var domain = host[...]
-        while !domain.isEmpty {
-            if sites.contains(String(domain)) { return true }
-            guard let dot = domain.firstIndex(of: ".") else { break }
-            domain = domain[domain.index(after: dot)...]
-        }
-        return false
+        return DomainName.matches(host, in: sites)
     }
 
     private func persist<T: Encodable & Sendable>(_ value: T, key: String) {

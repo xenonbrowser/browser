@@ -70,6 +70,13 @@ struct AppLinksTests {
         #expect(rules.verdict(for: URL(string: "unknown://x")!, catalog: catalog, installed: []) == .stay)
     }
 
+    @Test func aSavedSiteCoversItsHostInAnyCaseAndWithClosingDots() {
+        for (site, host, covered) in [("Reddit.com", "www.reddit.com", true), ("reddit.com", "REDDIT.com..", true),
+                                      ("www.reddit.com", "reddit.com", false), ("reddit.com", "notreddit.com", false)] {
+            #expect(LinkRules.covers(site, URL(string: "https://\(host)/r")!) == covered, "\(site) \(host)")
+        }
+    }
+
     @Test func aSavedSiteCanAskWithOtherSitesDenied() throws {
         var rules = LinkRules()
         rules.otherSites = .deny

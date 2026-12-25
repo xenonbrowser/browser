@@ -198,10 +198,10 @@ public struct LinkRules: Codable, Equatable, Sendable {
 
     static func covers(_ site: String, _ url: URL) -> Bool {
         let parts = site.split(separator: "/", maxSplits: 1)
-        // A closing dot only marks the name as complete.
-        guard let name = url.host?.lowercased(), case let host = name.hasSuffix(".") ? String(name.dropLast()) : name,
-              let claimed = parts.first,
-              host == claimed || host.hasSuffix(".\(claimed)") else { return false }
+        // "www." stays, so a rule for "www.example.com" leaves the rest of "example.com" alone.
+        guard let host = DomainName.normalize(url.host, stripWWW: false),
+              let claimed = DomainName.normalize(parts.first.map(String.init), stripWWW: false),
+              DomainName.matches(host, in: [claimed]) else { return false }
         guard parts.count > 1 else { return true }
         let path = "/\(parts[1])"
         return url.path == path || url.path.hasPrefix(path + "/")

@@ -291,8 +291,7 @@ public enum AddressSuggestions {
     }
 
     static func bare(_ host: String) -> String {
-        let host = host.lowercased()
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        DomainName.normalize(host) ?? host
     }
 
     /// What tells one site from another: the bare host, and its port where the address names one, since
@@ -376,7 +375,7 @@ public enum AddressSuggestions {
         guard start.count >= 2, !start.contains(where: { $0.isWhitespace || $0 == "/" }) else { return nil }
         for host in hosts {
             let host = host.lowercased()
-            for candidate in [host, host.hasPrefix("www.") ? String(host.dropFirst(4)) : host]
+            for candidate in [host, bare(host)]
             where candidate.hasPrefix(start) && candidate.count > start.count {
                 return typed + candidate.dropFirst(start.count)
             }
