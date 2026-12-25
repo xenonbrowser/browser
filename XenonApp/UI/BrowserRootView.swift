@@ -704,6 +704,7 @@ struct BrowserRootView: View {
                             addressOwnsTopRow: addressOwnsTopRow, bleed: bleed,
                             atWindowTop: page.minY == 0, chromeSize: chrome.size,
                             layout: windowLayout, showTabs: showOverview)
+                    .accessibilityHidden(pageControls[tab.id]?.coversPage == true)
             } else if !browser.isLocked(tab) {
                 // The controls name the page and can share it, so a locked private tab goes without them.
                 BrowserChrome(tab: tab, size: chrome.size, lane: lane, addressAtTop: atTop, style: style,

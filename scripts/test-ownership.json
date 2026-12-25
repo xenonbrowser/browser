@@ -226,6 +226,10 @@
     "typing": "XenonUITests/AddressUITests/testTypingReplacesOnlyTheCompletedAddressSuffix",
     "filledSearch": "XenonUITests/AddressUITests/testFillingInASearchContinuesTypingAtItsEnd",
     "wrappedAddress": "XenonUITests/AddressUITests/testReturnOpensTheAddressEditedOnAWrappedLine",
+    "coveredPage": [
+      "XenonUITests/AddressUITests/testSuggestionsTakeTheCoveredPagesPlaceForVoiceOver",
+      "XenonUITests/AddressUITests/testSuggestionsLeaveTheOtherSplitPageReadable"
+    ],
     "addressNavigation": [
       "XenonUITests/AddressUITests/testPageRedirectPreservesTheAddressEditAndSelectedCompletion",
       "XenonUITests/StartPageUITests/testOpeningAFavoriteEndsAddressEditing"
@@ -408,11 +412,13 @@
     "UI/BrowserRootView": [
       "@chrome",
       "@browserLayout",
+      "@coveredPage",
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs"
     ],
     "UI/BrowserChrome": [
       "@chrome",
       "@browserLayout",
+      "@coveredPage",
       "@typing",
       "@filledSearch",
       "@wrappedAddress",
