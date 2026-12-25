@@ -84,7 +84,9 @@ final class SiteIconLifecycleTests: XCTestCase {
         let warming = Task { await icons.warm(Self.sites) }
         let held = DispatchSemaphore(value: 0)
         let announced = icons.objectWillChange.first().sink { _ in
-            SiteIcons.files.async { held.wait() }
+            SiteIcons.files.async {
+                if !Self.signalled(held) { XCTFail("The second read of the icons was never released") }
+            }
             Task { @MainActor in
                 act(warming)
                 held.signal()
