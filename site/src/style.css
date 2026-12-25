@@ -800,9 +800,7 @@ main p { color: var(--xn-brand-haze); }
   background: radial-gradient(closest-side, rgb(142 104 255 / 0.28), rgb(76 188 255 / 0.12) 55%, transparent);
 }
 
-.show.wide { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 .show.flip { grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); }
-.show.wide.flip { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 .show.flip .media { order: -1; justify-items: start; }
 .show.flip .copy { justify-self: end; }
 
@@ -2560,9 +2558,7 @@ body:has(.cl-hero) .field::before {
 
 @container (max-width: 52rem) {
   .show,
-  .show.wide,
-  .show.flip,
-  .show.wide.flip {
+  .show.flip {
     grid-template-columns: minmax(0, 1fr);
     gap: 2rem;
   }

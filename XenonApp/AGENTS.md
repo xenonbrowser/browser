@@ -5,8 +5,7 @@ Read the [repository instructions](../AGENTS.md) first.
 Apply these rules to **every** new screen, feature, control and edit, even when the ticket says nothing about design.
 Start by finding its closest existing surface and reading the shared components below. Extend the existing component
 when the same interaction appears twice. A feature is unfinished until its normal, empty, loading, error and
-restricted states that can occur in use all fit the design. Treat the old Helium captures in `design-qa.md` and
-`Docs/References` as historical evidence. The current Xenon app is the visual reference.
+restricted states that can occur in use all fit the design. The current Xenon app is the visual reference.
 
 ### Use the shared components
 
