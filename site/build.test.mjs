@@ -251,16 +251,19 @@ after(async () => {
 });
 
 // Opens a built page as Vercel serves it, with clean URLs and the deployed content security policy. Requests to
-// another site go to `external`, and fail without one.
-async function openPage(t, root, path, { external, ...options } = {}) {
+// another site go to `external`, and fail without one. `requests` collects the paths asked of this site, and `init`
+// runs before the page's own scripts.
+async function openPage(t, root, path, { external, init, requests = [], ...options } = {}) {
   const context = await sharedBrowser.browser.newContext(options);
   t.after(() => context.close());
+  if (init) await context.addInitScript(init);
   const [{ headers }] = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8")).headers;
   const served = Object.fromEntries(headers.map(({ key, value }) => [key, value]));
   await context.route("**/*", (route) => {
     const { origin, pathname } = new URL(route.request().url());
     if (origin !== "https://site.test") return external ? external(route) : route.abort();
-    const file = [pathname, `${pathname}.html`].map((name) => join(root, name))
+    requests.push(pathname);
+    const file = [pathname, `${pathname}.html`, `${pathname}index.html`].map((name) => join(root, name))
       .find((name) => existsSync(name) && statSync(name).isFile());
     return file ? route.fulfill({ path: file, headers: served }) : route.fulfill({ status: 404 });
   });
@@ -300,7 +303,7 @@ describe("built pages reflow at 200% text without horizontal overflow", () => {
       .filter((finding) => finding.rule === "layout-overflow")
       .map((finding) => `${finding.target} @ ${finding.viewport}: ${finding.message}`);
     assert.deepEqual(overflows, []);
-    // Navigating between viewports can abort an in-flight <video preload="auto"> range request on index.html;
+    // Navigating between viewports can abort a demo video that index.html started as it came near;
     // the per-page asset check above already verifies every /shots/ file exists in the build.
     const unexpected = findings.filter(
       (finding) => !(finding.rule === "broken-runtime-asset" && /\.mp4: net::ERR_ABORTED$/u.test(finding.message)),
@@ -441,6 +444,49 @@ test("custom 404 and 500 error pages are emitted at the site root with noindex a
   assert.doesNotMatch(read("404.html"), /data-reload/u);
   assert.match(read("500.html"), /<button\b[^>]*data-reload[^>]*aria-label="Reload page"[^>]*title="Reload page"/u);
   assert.doesNotMatch(read("500.html"), /::vercel:/u);
+});
+
+// Observers report in the order they were made, so the page's own have heard of the last scroll once this resolves.
+const observersReport = (page, selector) => page.evaluate((target) => new Promise((resolve) =>
+  new IntersectionObserver(() => resolve()).observe(document.querySelector(target))), selector);
+async function scrollInto(page, selector) {
+  await page.locator(selector).scrollIntoViewIfNeeded();
+  await observersReport(page, selector);
+}
+
+const demoClips = (requests) => [...new Set(requests.filter((path) => path.endsWith(".mp4")))];
+
+test("a home page demo fetches only the active theme's video, once it comes near", async (t) => {
+  const requests = [];
+  const page = await openPage(t, output, "/", { requests, colorScheme: "light" });
+  assert.deepEqual(demoClips(requests), []);
+  const demos = page.locator(".video-demo");
+  await demos.nth(0).scrollIntoViewIfNeeded();
+  await demos.nth(0).locator("video").waitFor();
+  await demos.nth(1).scrollIntoViewIfNeeded();
+  await demos.nth(1).locator("video").waitFor();
+  assert.deepEqual(demoClips(requests), ["/shots/reading-light.mp4", "/shots/tabs-light.mp4"]);
+
+  const dark = page.waitForRequest("**/shots/tabs-dark.mp4");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await dark;
+  assert.ok(!requests.includes("/shots/reading-dark.mp4"), "The demo out of view waits");
+});
+
+test("home page demos stay still images under Reduce Motion", async (t) => {
+  const requests = [];
+  const page = await openPage(t, output, "/", { requests, colorScheme: "light", reducedMotion: "reduce" });
+  const demo = page.locator(".video-demo").first();
+  await demo.scrollIntoViewIfNeeded();
+  await demo.locator("img").evaluate((image) => image.decode());
+  assert.ok(await demo.locator("img").isVisible());
+  assert.deepEqual(demoClips(requests), []);
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await demo.locator("video").waitFor();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await demo.locator("img").waitFor();
+  assert.ok(await demo.locator("video").evaluate((video) => video.paused));
 });
 
 test("before launch no tag is advertised as the latest App Store release", () => {

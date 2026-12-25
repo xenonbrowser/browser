@@ -342,14 +342,10 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
   background: linear-gradient(180deg, rgb(206 232 255 / 0.55), rgb(118 148 210 / 0.38));
 }
 
-/* Real looping video captures (adaptive light/dark, reduced-motion static fallback). */
-.video-demo .demo-video { display: block; width: 100%; height: auto; }
-.video-demo .demo-dark,
-.video-demo .demo-still { display: none; }
-@media (prefers-color-scheme: dark) {
-  .video-demo .demo-light { display: none; }
-  .video-demo .demo-dark { display: block; }
-}
+/* Real looping video captures. The still picture is the poster, and stays without scripts or under Reduce Motion. */
+.video-demo .demo-video { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; }
+.video-demo.is-playing .demo-video { visibility: visible; }
+.video-demo.is-playing .demo-still { visibility: hidden; }
 
 /* Native Xenon LinkPromptCard visual (mirrors XenonApp/UI/OpenLinksInApps.swift). */
 .link-prompt {
@@ -2475,8 +2471,6 @@ body:has(.cl-hero) .field::before {
   .pledge-emblem-wrap:has(.xe-radio:not(#xe-0):checked) .xe-fact-inner { transition: none; filter: none; translate: 0 0; scale: 1; }
   .warp-a { opacity: 0.85; transform: scale(1); }
   .warp-b, .warp-c { display: none; }
-  .video-demo .demo-video { display: none; }
-  .video-demo .demo-still { display: block; }
   .seg-thumb,
   .dp-img-on { transition: none; }
   .field.is-warping header .brand img,
