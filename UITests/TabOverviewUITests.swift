@@ -219,8 +219,10 @@ final class TabOverviewUITests: BrowserUITests {
     func testALargePageTitleStandsBelowTheClockOnTheDuoCover() throws {
         configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
         try requireDuoCover()
-        _ = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
+        let page = app.segmentedControls.buttons["Private"]
+        XCTAssertTrue(page.appears())
+        page.tap()
         let heading = app.staticTexts["Private"].firstMatch
         XCTAssertTrue(heading.appears())
         heading.waitForRest()
