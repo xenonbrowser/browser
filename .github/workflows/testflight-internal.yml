@@ -39,7 +39,7 @@ jobs:
       sha: ${{ steps.select.outputs.sha }}
       version: ${{ steps.select.outputs.version }}
       tag: ${{ steps.select.outputs.tag }}
-      notes-markdown: ${{ steps.resolve-notes.outputs.markdown }}
+      notes-markdown: ${{ steps.notes.outputs.markdown }}
       whats-new: ${{ fromJSON(steps.whats-new.outputs.whats-new || '""') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,31 +106,10 @@ jobs:
           fi
       - id: notes
         if: steps.decision.outputs.should-upload == 'true'
-        uses: MaudeCode/.github/actions/release-notes@3edf72f036124f2172650edcebd6af23ef03c138
+        uses: ./.github/actions/resolve-release-notes
         with:
-          mode: render
-          testflight: true
           tag: ${{ steps.select.outputs.tag }}
           sha: ${{ steps.select.outputs.sha }}
-      - id: resolve-notes
-        if: steps.decision.outputs.should-upload == 'true'
-        env:
-          PREVIOUS: ${{ steps.notes.outputs.previous }}
-          TAG: ${{ steps.select.outputs.tag }}
-          SHA: ${{ steps.select.outputs.sha }}
-          NOTES_MD: ${{ steps.notes.outputs.markdown }}
-        run: |
-          if [[ -n "$NOTES_MD" ]]; then
-            markdown="$NOTES_MD"
-          else
-            markdown="$(node scripts/release-notes.mjs --tag "$TAG" --sha "$SHA" --prev "$PREVIOUS")"
-          fi
-          md_delim="EOF_$(openssl rand -hex 12)"
-          {
-            echo "markdown<<$md_delim"
-            printf '%s\n' "$markdown"
-            echo "$md_delim"
-          } >> "$GITHUB_OUTPUT"
       - id: whats-new
         if: steps.decision.outputs.should-upload == 'true'
         env:

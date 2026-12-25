@@ -50,7 +50,7 @@ jobs:
       tests: ${{ steps.tests.outputs.tests }}
       previous-build: ${{ steps.check.outputs.previous-build }}
       notes-text: ${{ steps.notes.outputs.text }}
-      notes-markdown: ${{ steps.resolve-notes.outputs.markdown }}
+      notes-markdown: ${{ steps.notes.outputs.markdown }}
     steps:
       - id: check
         uses: MaudeCode/.github/actions/release-preflight@3edf72f036124f2172650edcebd6af23ef03c138
@@ -63,10 +63,9 @@ jobs:
             ci.yml: ios / native regression
       - if: inputs.rebuild && inputs.skip-regression && steps.check.outputs.verified != 'true'
         run: echo "::warning::This rebuild publishes a commit that has not passed the full simulator regression."
-      # Start after the preceding version's last processed build, including any rebuilds.
+      # This workflow's own commit, whose tools match it. The steps below read the released commit from the history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.check.outputs.sha }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
@@ -82,35 +81,13 @@ jobs:
           jq -r --arg sha "$SHA" 'if .base == "" then "Running every simulator test: main has no usable full pass before \($sha)."
             else "Running the tests selected by the changes from \(.base), main'"'"'s last full pass, to \($sha), and \(.failed | length) that failed on main since then." end' \
             <<< "$tests" >> "$GITHUB_STEP_SUMMARY"
+      # Resolved once here so the bundled offline changelog and the GitHub release share it.
       - id: notes
-        uses: MaudeCode/.github/actions/release-notes@3edf72f036124f2172650edcebd6af23ef03c138
+        uses: ./.github/actions/resolve-release-notes
         with:
           base: ${{ steps.check.outputs.previous-build }}
-          mode: render
-          testflight: true
           tag: ${{ steps.check.outputs.tag }}
           sha: ${{ steps.check.outputs.sha }}
-      - id: resolve-notes
-        # App releases publish written changelog.d notes (or app-only git notes as fallback)
-        # without --generate-notes so site/ and tooling PRs never appear in app changelogs.
-        # Resolved once here so both the bundled offline changelog and the GitHub release share it.
-        env:
-          PREVIOUS: ${{ steps.notes.outputs.previous }}
-          TAG: ${{ steps.check.outputs.tag }}
-          SHA: ${{ steps.check.outputs.sha }}
-          NOTES: ${{ steps.notes.outputs.markdown }}
-        run: |
-          if [[ -n "$NOTES" ]]; then
-            content="$NOTES"
-          else
-            content="$(node scripts/release-notes.mjs --tag "$TAG" --sha "$SHA" --prev "$PREVIOUS")"
-          fi
-          delimiter="EOF_$(openssl rand -hex 12)"
-          {
-            echo "markdown<<$delimiter"
-            printf '%s\n' "$content"
-            echo "$delimiter"
-          } >> "$GITHUB_OUTPUT"
 
   # Fails the release-freeze status on open pull requests that change a workflow file, so none merges mid-release:
   # GitHub refuses this workflow's token when it tags a commit whose workflow files differ from main's. publish needs
