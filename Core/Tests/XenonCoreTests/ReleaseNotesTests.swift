@@ -41,6 +41,14 @@ struct ReleaseNotesTests {
     }
     #endif
 
+    @Test(arguments: [
+        ("1.10.2", [1, 10, 2]), ("1.10.0", [1, 10]), ("1.10", [1, 10]), ("202612250113", [202_612_250_113]), ("0.0", []),
+        ("", nil), ("1..2", nil), ("1.x", nil), ("1.-2", nil), ("1.+2", nil), ("1.02", nil), ("1.2 ", nil),
+    ] as [(String, [Int]?)])
+    func aVersionIsReadAsItsNumbersWithoutTrailingZeros(_ version: String, _ numbers: [Int]?) {
+        #expect(ReleaseNotes.versionNumbers(version) == numbers)
+    }
+
     @Test func curatedUpdatesFollowTheVersionsActuallyCrossed() {
         let catalog = [
             ReleaseNotes.Highlight(id: "size", after: "1.0.0", title: "Size", detail: "Resize", preview: .hiddenToolbars, control: .hiddenToolbars),

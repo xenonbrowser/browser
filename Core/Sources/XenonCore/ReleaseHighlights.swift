@@ -52,7 +52,7 @@ extension ReleaseNotes {
         var previous = Bundle.main.object(forInfoDictionaryKey: "XenonPreviousRelease") as? String ?? ""
         #if XENON_DEV
         // Side-by-side builds use next-version, the patch after the latest tag.
-        if previous.isEmpty, var components = Highlight.version(running), components[2] > 0 {
+        if previous.isEmpty, var components = versionNumbers(running), components.count == 3 {
             components[2] -= 1
             previous = components.map(String.init).joined(separator: ".")
         }
@@ -76,21 +76,12 @@ extension ReleaseNotes {
         public let preview: Preview
         public var control: Control? = nil
 
-        fileprivate static func version(_ text: String) -> [Int]? {
-            let parts = text.split(separator: ".", omittingEmptySubsequences: false)
-            guard parts.count == 3 else { return nil }
-            let values = parts.compactMap { Int($0) }
-            guard values.count == 3, values.allSatisfy({ $0 >= 0 }),
-                  values.map(String.init).joined(separator: ".") == text else { return nil }
-            return values
-        }
-
         public static func validated(_ entries: [Self], running: String, replayAfter: String? = nil) -> [Self] {
-            guard let current = version(running) else { return [] }
+            guard let current = versionNumbers(running) else { return [] }
             let preview = ReleaseNotes.isPreview(running)
             var ids = Set<String>()
             return entries.filter { entry in
-                guard let boundary = version(entry.after), preview || boundary.lexicographicallyPrecedes(current),
+                guard let boundary = versionNumbers(entry.after), preview || boundary.lexicographicallyPrecedes(current),
                       [entry.id, entry.title, entry.detail].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
                 else { return false }
                 guard ids.insert(entry.id).inserted else { return false }
@@ -113,10 +104,10 @@ extension ReleaseNotes {
 
         public mutating func update(_ catalog: [Highlight], running: String, last: String?, usedBefore: Bool) -> [Highlight] {
             let available = Highlight.validated(catalog, running: running)
-            let previous = last.flatMap(Highlight.version)
+            let previous = last.flatMap(versionNumbers)
             let changed = ReleaseNotes.owed(running: running, last: last, usedBefore: usedBefore)
             for item in available where !seen.contains(item.id) && !pending.contains(item.id) {
-                if changed, let boundary = Highlight.version(item.after),
+                if changed, let boundary = versionNumbers(item.after),
                    previous.map({ !boundary.lexicographicallyPrecedes($0) }) ?? (last == nil && usedBefore) {
                     pending.insert(item.id)
                 } else {

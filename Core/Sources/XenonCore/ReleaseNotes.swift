@@ -22,6 +22,16 @@ public enum ReleaseNotes {
         URL(string: "https://xenonbrowser.com/changelog")!.appending(path: version)
     }
 
+    /// The numbers of a dotted version, to compare with `lexicographicallyPrecedes`. Trailing zeros are dropped,
+    /// so 1.10 and 1.10.0 are the same version. Nil when a part is anything but a plain number.
+    static func versionNumbers(_ version: String) -> [Int]? {
+        var numbers = version.split(separator: ".", omittingEmptySubsequences: false).compactMap { Int($0) }
+        guard !numbers.isEmpty, numbers.allSatisfy({ $0 >= 0 }),
+              numbers.map(String.init).joined(separator: ".") == version else { return nil }
+        while numbers.last == 0 { numbers.removeLast() }
+        return numbers
+    }
+
     /// Whether the notes of the `running` version are owed to whoever opens Xenon: after an update, and not on
     /// a first launch. `last` is the version that ran before, which a Xenon older than this question never
     /// wrote down, so `usedBefore` tells its update from a first launch.
