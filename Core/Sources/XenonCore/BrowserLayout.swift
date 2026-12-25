@@ -733,7 +733,8 @@ public enum ContextualButton: String, StoredOrder, Identifiable, Sendable {
         case .hideReader: .reader
         case .putBack: .moveAside
         case .showOriginal: .translate
-        case .readerAppearance, .pauseResume, .stopListening: nil
+        case .pauseResume: .listen
+        case .readerAppearance, .stopListening: nil
         }
     }
 }
@@ -743,7 +744,7 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     case backForward, handle, share, tabs, search, bookmarks, newTab, reload, history, reader, find,
          addBookmark, addReadingList, newPrivateTab, closeTab, copyLink, translate, darkPage, desktopSite,
          contentBlockers, hideToolbars, settings, pageMenu, favorites, downloads, siteSettings, moveAside, profiles, feedback,
-         pageZoom, fullPageScreenshot, printPage, exportPDF, markup
+         pageZoom, fullPageScreenshot, printPage, exportPDF, markup, listen
 
     public static let key = "xenon.pill.buttons"
     public static let standard = "backForward,handle,share,tabs"
