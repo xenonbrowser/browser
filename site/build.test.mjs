@@ -518,6 +518,43 @@ test("screen readers get the Element 54 facts as one named choice and only the f
   }
 });
 
+// Large text narrows the layout, which container queries measure, but not the viewport that media queries measure.
+const largeText = (page) => page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+
+test("the FAQ topics fold and open with the page's layout, not the window's width", async (t) => {
+  const page = await openPage(t, output, "/faq", { viewport: { width: 1200, height: 800 } });
+  const topics = page.locator(".faq .topics");
+  const settled = (open) => page.waitForFunction((expected) => document.querySelector(".topics").open === expected, open);
+  await settled(true);
+  await topics.locator("summary").click();
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await observersReport(page, ".faq");
+  assert.equal(await topics.evaluate((details) => details.open), false, "A resize within one layout keeps the reader's choice");
+  await page.setViewportSize({ width: 700, height: 800 });
+  await settled(false);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await settled(true);
+  await largeText(page);
+  await settled(false);
+  await topics.locator("summary").click();
+  await topics.getByRole("link", { name: "Saved pages" }).click();
+  await settled(false);
+});
+
+test("the contribution page draws its rays once, behind the logo when it shows and beside the heading when it does not", async (t) => {
+  const page = await openPage(t, output, "/contribute", { viewport: { width: 1200, height: 800 } });
+  const rays = () => page.evaluate(() => [...document.querySelectorAll("*")].flatMap((element) => ["", "::before", "::after"]
+    .map((pseudo) => [element, getComputedStyle(element, pseudo)])
+    .filter(([, style]) => style.backgroundImage.includes("warp.svg") && style.display !== "none" && style.content !== "none")
+    .filter(([box]) => box.checkVisibility()).map(([box]) => box.classList.contains("tip-emblem") ? "logo" : "heading")));
+  assert.deepEqual(await rays(), ["logo"]);
+  await largeText(page);
+  assert.deepEqual(await rays(), ["heading"]);
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await page.setViewportSize({ width: 1200, height: 400 });
+  assert.deepEqual(await rays(), ["heading"]);
+});
+
 test("hovering moves nothing under Reduce Motion", async (t) => {
   const placement = (element) => [element, ...element.querySelectorAll("*")].map((node) => {
     getComputedStyle(node).transform;

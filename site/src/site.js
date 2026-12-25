@@ -6,12 +6,17 @@
   const faq = document.querySelector(".faq");
   if (faq) {
     const topics = faq.querySelector(".topics");
-    const compact = matchMedia("(max-width: 52rem)");
-    const fitTopics = () => { topics.open = !compact.matches; };
+    // The stylesheet's container query decides the layout: the topics stay beside the answers only when there is room.
+    let compact;
+    const fitTopics = () => {
+      const was = compact;
+      compact = getComputedStyle(topics.parentElement).position !== "sticky";
+      if (compact !== was) topics.open = !compact;
+    };
     fitTopics();
-    compact.addEventListener("change", fitTopics);
+    new ResizeObserver(fitTopics).observe(faq);
     topics.addEventListener("click", (event) => {
-      if (compact.matches && event.target.closest("a")) topics.open = false;
+      if (compact && event.target.closest("a")) topics.open = false;
     });
 
     const revealAnswer = () => {

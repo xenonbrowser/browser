@@ -1203,6 +1203,7 @@ main p { color: var(--xn-brand-haze); }
   pointer-events: none;
 }
 .emblem-warp,
+.tip-hero::before,
 .tip-emblem::before {
   position: absolute;
   background: url("/vendor/xenon-design/assets/warp.svg") center / contain no-repeat;
@@ -1634,12 +1635,23 @@ main:has(.error-routes) { padding-top: 0; }
   width: 9.25rem;
   pointer-events: none;
 }
-/* When the logo is visible, center the rays on its square instead of the viewport. */
+/* When the logo is visible, center the rays on its square instead of the viewport. One container query decides both,
+   so this page draws its rays here and not in the body's background, which no container query reaches. */
+body:has(.tip-emblem) { --subpage-burst: none; isolation: isolate; }
+.field:has(.tip-hero) { position: relative; }
+.tip-hero::before {
+  content: "";
+  z-index: -1;
+  top: calc(10rem - var(--xn-marketing-burst-reach) / 2);
+  right: calc(var(--xn-marketing-burst-focus) - var(--xn-marketing-burst-reach) / 2);
+  width: var(--xn-marketing-burst-reach);
+  aspect-ratio: 1;
+  /* Fades in below the header as the top cap does over the other pages' rays. */
+  mask-image: linear-gradient(transparent calc(50% - 8rem), rgb(0 0 0 / 0.52) calc(50% - 1.5rem), black calc(50% + 6rem));
+}
 @media (height > 28rem) {
-  @media (width > 56rem) {
-    body:has(.tip-emblem) { --subpage-burst: none; isolation: isolate; }
-  }
   @container (width > 56rem) {
+    .tip-hero::before { content: none; }
     .tip-emblem { display: grid; isolation: auto; }
     .tip-emblem::before {
       content: "";
