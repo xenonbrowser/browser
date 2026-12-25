@@ -47,6 +47,11 @@ struct TabOverview: View {
 
     private var showsPrivate: Bool { page?.isPrivate == true }
 
+    /// The band, where the title fits in it.
+    private var titleBand: CGRect? {
+        BrowserLayout.headingBand(band, accessibilityText: typeSize.isAccessibilitySize)
+    }
+
     /// The tabs on a page, and none of the private page while it is locked.
     private func tabs(on set: TabSet?) -> [BrowserTab] {
         guard let set else { return [] }
@@ -213,6 +218,7 @@ struct TabOverview: View {
         // A long group name wraps at large text sizes instead of running off the screen.
         let heading = title.map {
             Text($0).font(.largeTitle.bold()).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                .minimumScaleFactor(titleBand == nil ? 1 : 0.72)
                 .accessibilityAddTraits(.isHeader)
         }
         return Group {
@@ -221,7 +227,7 @@ struct TabOverview: View {
                 Color.clear
             } else if stacked {
                 VStack(alignment: .leading, spacing: 8) {
-                    if band == nil { heading.padding(.horizontal, 34) }
+                    if titleBand == nil { heading.padding(.horizontal, 34) }
                     let canClose = set == page && tools.selection == nil && !tools.sorting
                         && tools.search == nil && !tools.closable(tabs).isEmpty
                     TabStack(tabs: tabs, shape: shape, selected: browser.selectedTabID,
@@ -249,29 +255,25 @@ struct TabOverview: View {
                 } else if tabs.isEmpty && set == page && !tools.query.isEmpty {
                     ContentUnavailableView.search(text: tools.query)
                 } else if tabs.isEmpty {
-                    // A page with no tabs says so; the private one says what it is for.
-                    ContentUnavailableView {
-                        EmptyScene(symbol: set.isPrivate ? "hand.raised.fill" : nil)
-                        Text(set.isPrivate ? "Private Browsing" : "No Tabs").font(.title2.bold())
-                    } description: {
-                        if set.isPrivate {
-                            Text("Private tabs stay out of your history, and their cookies go when you close them.")
-                        }
-                    } actions: {
-                        if !set.isPrivate && set == page {
-                            undoButton(shape, includeRecent: true)
-                                .padding(.top, 12)
+                    // Large text fills the page, so it keeps between the title and the controls.
+                    let large = typeSize.isAccessibilitySize
+                    VStack(spacing: 0) {
+                        if large { heading.padding(.horizontal, 34).hidden() }
+                        EmptyTabs(isPrivate: set.isPrivate) {
+                            if !set.isPrivate && set == page { undoButton(shape, includeRecent: true) }
                         }
                     }
+                    .padding(.top, large ? 16 : 0)
+                    .padding(.bottom, large ? 106 : 0)
                     .transition(motion == nil ? .opacity : XenonTheme.rise)
                 }
             }
             .animation(motion, value: tabs.isEmpty)
         }
         .overlay(alignment: .topLeading) {
-            if let band {
-                heading.frame(width: band.width - 40, height: band.height, alignment: .leading)
-                    .offset(x: band.minX + 20, y: band.minY)
+            if let titleBand {
+                heading.frame(width: max(0, titleBand.width - 40), height: titleBand.height, alignment: .leading)
+                    .offset(x: titleBand.minX + 20, y: titleBand.minY)
             }
         }
     }
@@ -288,7 +290,7 @@ struct TabOverview: View {
         } else if tabs.count > 2 && shape.screen.width < 500 {
             // Leave both captions above the controls on a portrait phone.
             let available = shape.screen.height - shape.insets.top - shape.insets.bottom - 230
-            let width = max(108, available / 2 * shape.screen.width / shape.screen.height)
+            let width = max(108, available / 2 * shape.aspect)
             columns = Array(repeating: GridItem(.fixed(width * (large ? 2 : 1)), spacing: 24),
                             count: BrowserLayout.cardColumns(2, accessibilityText: large))
         } else {
@@ -297,7 +299,7 @@ struct TabOverview: View {
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if band == nil { heading }
+                    if titleBand == nil { heading }
                     LazyVGrid(columns: columns, spacing: 22) {
                         ForEach(tabs) { card($0, shape) }
                     }
@@ -470,7 +472,7 @@ private struct TabStack<Card: View>: View {
         let ids = tabs.map(\.id)
         GeometryReader { proxy in
             let available = max(80, proxy.size.height - caption)
-            let width = max(1, min(proxy.size.width * 0.70, available * shape.screen.width / shape.screen.height))
+            let width = max(1, min(proxy.size.width * 0.70, available * shape.aspect))
             let step = width * 0.78
             let sign: CGFloat = direction == .rightToLeft ? -1 : 1
             let index = focus(in: ids)?.index ?? 0
@@ -497,6 +499,11 @@ private struct TabStack<Card: View>: View {
                         // Keep a departing card in front of the one it uncovers until it exits.
                         .zIndex(Double(slot == leaving ? ids.count + 1 : slot + 1))
                         .accessibilityHidden(slot != front)
+                        // Named actions leave VoiceOver's sideways scroll to the pager of tab groups.
+                        .accessibilityActions {
+                            if slot > 0 { Button("Previous Tab") { center(slot - 1, in: ids) } }
+                            if slot + 1 < ids.count { Button("Next Tab") { center(slot + 1, in: ids) } }
+                        }
                         .transition(motion == nil ? .opacity :
                             .asymmetric(insertion: .identity, removal: .offset(y: -shape.screen.height)))
                 }
@@ -527,24 +534,27 @@ private struct TabStack<Card: View>: View {
                     return
                 }
                 stretchImpact = .resting
-                withAnimation(snap) {
-                    centered = (ids[movement.target], movement.target)
-                    drag = 0
-                }
+                center(movement.target, in: ids)
                 if movement.pull >= 1 { closeAll?() }
             })
-            .accessibilityScrollAction { edge in
-                guard edge == .leading || edge == .trailing else { return }
-                let next = index + (edge == .leading ? -1 : 1)
-                guard ids.indices.contains(next) else { return }
-                withAnimation(snap) { centered = (ids[next], next) }
-            }
         }
         .onChange(of: ids, initial: true) {
             drag = 0
             stretchImpact = .resting
             centered = focus(in: ids)
             if let departing, !ids.contains(departing) { self.departing = nil }
+        }
+        .onChange(of: centered?.id) { previous, id in
+            // The first card is where the stack opens, not a move.
+            guard previous != nil, let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+            AccessibilityNotification.PageScrolled("\(tabs[index].spokenTitle), \(index + 1) of \(tabs.count)").post()
+        }
+    }
+
+    private func center(_ index: Int, in ids: [UUID]) {
+        withAnimation(snap) {
+            centered = (ids[index], index)
+            drag = 0
         }
     }
 
@@ -633,6 +643,7 @@ private struct PageShape {
     let addressRoom: CGFloat
     let theme: XenonTheme
     let radius: CGFloat = 20
+    var aspect: CGFloat { BrowserLayout.pageAspect(screen.size) }
 }
 
 /// Where each card's page is, kept out of view state so that a scrolling grid redraws nothing.
@@ -661,10 +672,7 @@ private struct Flight: GeometryEffect {
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        let scale = card.width / screen.width * (1 - zoom) + zoom
-        let move = CGAffineTransform(translationX: card.midX + (screen.midX - card.midX) * zoom - screen.width * scale / 2,
-                                     y: card.midY + (screen.midY - card.midY) * zoom - screen.height * scale / 2)
-        return ProjectionTransform(move.scaledBy(x: scale, y: scale))
+        ProjectionTransform(BrowserLayout.flight(of: screen, onto: card, zoom: zoom))
     }
 }
 
@@ -689,6 +697,8 @@ struct PagePicture: View {
 }
 
 private extension BrowserTab {
+    var spokenTitle: String { isPrivate ? "Private tab, " + title : title }
+
     /// Opening the overview or list must never request a site icon or reveal a private site's identity.
     @ViewBuilder func previewIcon(size: CGFloat, theme: XenonTheme) -> some View {
         Group {
@@ -768,23 +778,17 @@ private struct TabTools {
 
 private struct TabSearch: View {
     @Binding var tools: TabTools
-    @FocusState private var focused: Bool
 
     var body: some View {
         if tools.search != nil {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search tabs", text: Binding { tools.search ?? "" } set: { tools.search = $0 })
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .focused($focused)
+            HStack(spacing: 4) {
+                SheetSearchField(prompt: "Search tabs", query: Binding { tools.search ?? "" } set: { tools.search = $0 })
                 BrowserControl(dismissing: "End tab search") { tools.search = nil }
             }
-            .padding(.leading, 16)
+            .padding(4)
             .floatingBrowserControl()
             .frame(maxWidth: 500)
             .padding(.horizontal)
-            .onAppear { focused = true }
         }
     }
 }
@@ -930,9 +934,10 @@ private struct TabOptions: View {
                 }
             }
         } else {
-            browserMenu("Tab options", isPrivate: page.isPrivate) {
-                if let selection = tools.selection {
-                    let selected = selection.intersection(tabs.map(\.id))
+            let selected = tools.selection?.intersection(tabs.map(\.id))
+            browserMenu(selected.map { "Selected tab actions, \($0.count) selected" } ?? "Tab options",
+                        isPrivate: page.isPrivate) {
+                if let selected {
                     let eligible = tools.closable(tabs).intersection(selected)
                     Section(selected.count == 1 ? "1 Tab Selected" : "\(selected.count) Tabs Selected") {
                         Button(eligible.count == 1 ? "Close 1 Tab" : "Close \(eligible.count) Tabs",
@@ -1222,7 +1227,7 @@ private struct TabRows: View {
                     .contentShape(Rectangle())
                 }
                 .foregroundStyle(theme.ink)
-                .accessibilityLabel(tab.isPrivate ? "Private tab, " + tab.title : tab.title)
+                .accessibilityLabel(tab.spokenTitle)
                 .accessibilityValue(tab.displayHost ?? "")
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .listRowInsets(compact ? EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14) : nil)
@@ -1255,12 +1260,43 @@ private struct TabRows: View {
     }
 }
 
+/// A page with no tabs says so; the private one says what it is for.
+private struct EmptyTabs<Undo: View>: View {
+    @Environment(\.browserAnimation) private var motion
+    let isPrivate: Bool
+    @ViewBuilder let undo: Undo
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            message
+            ScrollView { message }
+        }
+        .transition(motion == nil ? .opacity : XenonTheme.rise)
+    }
+
+    private var message: some View {
+        ContentUnavailableView {
+            EmptyScene(symbol: isPrivate ? "hand.raised.fill" : nil)
+            Text(isPrivate ? "Private Browsing" : "No Tabs").font(.title2.bold())
+        } description: {
+            if isPrivate {
+                // The scene draws behind the text, where a secondary color is hard to read.
+                Text("Private tabs stay out of your history, and their cookies go when you close them.")
+                    .foregroundStyle(Color.primary)
+            }
+        } actions: {
+            undo.padding(.top, 12)
+        }
+    }
+}
+
 /// The open tabs as a plain list, for a Tabs button set to open one.
 struct TabList: View {
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
     private var theme: XenonTheme { showsPrivate ? privateTheme : regularTheme }
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
     @State var page: TabSet
     @State private var tools = TabTools()
     let close: () -> Void
@@ -1268,8 +1304,17 @@ struct TabList: View {
     private var showsPrivate: Bool { page.isPrivate }
     private func switchGroup(_ id: UUID?) { page = TabSet(isPrivate: false, group: id) }
     private var tabs: [BrowserTab] { browser.listedTabs(in: page, matching: tools.query) }
+    private var locked: Bool { showsPrivate && browser.privateIsLocked }
+
+    private func undoButton(includeRecent: Bool = false) -> some View {
+        UndoCloseButton(includeRecent: includeRecent) { restore in
+            restore()
+            close()
+        }
+    }
 
     var body: some View {
+        let empty = tabs.isEmpty && tools.query.isEmpty && !locked
         NavigationStack {
             TabRows(tabs: tabs, tools: $tools, close: close)
             .safeAreaInset(edge: .top) { TabSearch(tools: $tools) }
@@ -1277,15 +1322,18 @@ struct TabList: View {
                 theme.tabBackdrop(isPrivate: showsPrivate)
             }
             .overlay {
-                if showsPrivate, browser.privateIsLocked { PrivateLock() }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if !showsPrivate {
-                    UndoCloseButton { restore in
-                        restore()
-                        close()
+                ZStack {
+                    if empty {
+                        EmptyTabs(isPrivate: showsPrivate) {
+                            if !showsPrivate { undoButton(includeRecent: true) }
+                        }
                     }
                 }
+                .animation(motion, value: empty)
+            }
+            .overlay { if locked { PrivateLock() } }
+            .safeAreaInset(edge: .bottom) {
+                if !showsPrivate && !empty { undoButton() }
             }
             .modifier(TabDialogs(tools: $tools, page: page, tabs: tabs, finish: close, show: switchGroup))
             .navigationTitle(showsPrivate ? "Private Tabs" : browser.groups.first { $0.id == page.group }?.name ?? "Tabs")
@@ -1312,6 +1360,12 @@ struct TabList: View {
         .sheetSurface(theme)
         .presentationDetents([.medium, .large])
     }
+}
+
+/// Where a card's page stands in the card, whose title grows with the text.
+private struct PageBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
 private struct TabCard: View {
@@ -1350,13 +1404,13 @@ private struct TabCard: View {
         grip = UnitPoint(x: start.x / size.width, y: start.y / size.height)
         guard ended else { return swipe = offset }
         guard offset < -travel * 0.4 || speed < -600 else { return withAnimation(motion) { swipe = 0 } }
-        guard stacked, motion != nil else { return browser.close(tab, swiped: true) }
+        guard let motion else { return browser.close(tab, swiped: true) }
 
         // Closing can clear the preview and change the start page's toolbar gutter. Keep the
         // page intact until it clears the display, continuing at the finger's release speed.
         swipe = offset
-        withAnimation(motion?.speed(1.2)) { departing = tab.id }
-        let distance = max(1, shape.screen.height + offset)
+        withAnimation(motion.speed(1.2)) { departing = tab.id }
+        let distance = max(1, (stacked ? shape.screen.height : shape.screen.width) + offset)
         let duration = min(0.25, distance / max(1, -speed))
         let slope = max(0, -speed) * duration / distance
         withAnimation(.timingCurve(1.0 / 3, slope / 3, 2.0 / 3, 2.0 / 3, duration: duration)) {
@@ -1378,7 +1432,7 @@ private struct TabCard: View {
                 }
                 // Cards keep the shape of the whole display, like the pages they show.
                 Color.clear
-                    .aspectRatio(shape.screen.width / shape.screen.height, contentMode: .fit)
+                    .aspectRatio(shape.aspect, contentMode: .fit)
                     .overlay(alignment: .topLeading) {
                         GeometryReader { card in
                             TabPreview(tab: tab, shape: shape)
@@ -1395,28 +1449,29 @@ private struct TabCard: View {
                             radius: stacked ? 16 : 8, y: 6)
                     .opacity(flying ? 0 : 1)
                     .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(TabOverview.space)) }, action: place)
+                    .anchorPreference(key: PageBounds.self, value: .bounds) { $0 }
                 if !stacked { caption }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(tab.isPrivate ? "Private tab, " + title : title)
+        .accessibilityLabel(tab.spokenTitle)
         .accessibilityValue(tab.isPinned ? "Pinned" : "")
         .accessibilityAddTraits(marked ?? (tab.id == browser.selectedTabID) ? .isSelected : [])
         .help(title)
         .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
         .gesture(TabPan(axis: stacked ? .vertical : .horizontal, enabled: marked == nil && !sorting, action: swiped))
-        .overlay(alignment: stacked ? .topLeading : .topTrailing) {
-            if let marked {
-                Image(systemName: marked ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(marked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
-                    .offset(y: stacked ? 48 : 0)
-            } else if !sorting && focused {
-                closeButton
-                    .offset(x: stacked ? 4 : 14, y: stacked ? 48 : -14)
+        // Kept out of the button's label, which would take the control's taps and its accessible name.
+        .overlayPreferenceValue(PageBounds.self) { page in
+            GeometryReader { card in
+                if let page {
+                    corner
+                        .padding(6)
+                        .frame(width: card[page].width, height: card[page].height, alignment: stacked ? .topLeading : .topTrailing)
+                        // The page is centered in its card, on a right-to-left display too.
+                        .frame(maxWidth: .infinity)
+                        .offset(y: card[page].minY)
+                }
             }
         }
         .modifier(TabActions(tab: tab, sorting: sorting, supportsSplit: supportsSplit, finish: finish))
@@ -1424,21 +1479,36 @@ private struct TabCard: View {
         .rotationEffect(.degrees(stacked ? 0 : 15 * swipe / travel * (1 - 2 * grip.y)), anchor: grip)
         .offset(x: stacked ? 0 : swipe, y: stacked ? swipe : 0)
         .opacity(stacked ? 1 : 1 + Double(swipe / travel))
-        .offset(y: exitOffset)
+        .offset(x: stacked ? 0 : exitOffset, y: stacked ? exitOffset : 0)
+        // A card on its way out takes no second swipe or tap.
+        .allowsHitTesting(exitOffset == 0)
     }
 
     private var caption: some View {
         // The symbols take the title's size, so large text grows them beside it instead of over it.
         HStack(spacing: 8) {
             if focused && tab.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
-            favicon.frame(width: iconSize, height: iconSize).accessibilityHidden(true)
+            tab.previewIcon(size: iconSize, theme: theme).frame(width: iconSize, height: iconSize)
             Text(title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).opacity(focused ? 1 : 0)
         }
         .font(stacked ? .headline : .footnote.weight(.medium))
         .foregroundStyle(theme.ink)
     }
 
-    /// A solid circle on the card's corner.
+    /// Whether the tab is picked, or the button that closes it, in the corner of its page.
+    @ViewBuilder private var corner: some View {
+        if let marked {
+            Image(systemName: marked ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(marked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .frame(width: 44, height: 44)
+                .accessibilityHidden(true)
+        } else if !sorting && focused {
+            closeButton
+        }
+    }
+
+    /// A solid circle that stands out from the page under it.
     private var closeButton: some View {
         let closeTitle = (tab.isPrivate ? "Close private tab, " : "Close ") + title
         return Button {
@@ -1455,14 +1525,6 @@ private struct TabCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel(closeTitle)
         .help(closeTitle)
-    }
-
-    @ViewBuilder private var favicon: some View {
-        if tab.isPrivate {
-            Image(systemName: "hand.raised").foregroundStyle(.secondary)
-        } else {
-            tab.previewIcon(size: iconSize, theme: theme)
-        }
     }
 }
 

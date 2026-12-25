@@ -146,6 +146,20 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Tab options"].disappears())
     }
 
+    @MainActor func testClearingATabSearchKeepsItOpen() {
+        app.buttons["Tabs"].firstMatch.tap()
+        chooseTabOption("Search Tabs")
+        waitForAddressKeyboard()
+        app.textFields["Search tabs"].firstMatch.typeText("nowhere")
+        let match = app.buttons["Start Page"].firstMatch
+        XCTAssertTrue(match.disappears())
+        let clear = app.buttons["Clear search"]
+        XCTAssertTrue(clear.appears())
+        clear.tap()
+        XCTAssertTrue(match.appears(), "Clearing the search must list every tab again")
+        XCTAssertTrue(app.buttons["End tab search"].isHittable)
+    }
+
     @MainActor func testTabActionsCanSelectAndCloseAStackCard() {
         let card = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
@@ -153,7 +167,9 @@ final class TabOverviewUITests: BrowserUITests {
         chooseMenuItem("Select Tabs")
         XCTAssertTrue(card.appears())
         card.tap()
-        app.buttons["Tab options"].tap()
+        let actions = app.buttons["Selected tab actions, 1 selected"]
+        XCTAssertTrue(actions.appears())
+        actions.tap()
         chooseMenuItem("Close 1 Tab")
         XCTAssertTrue(card.disappears())
         XCTAssertTrue(app.buttons["New private tab"].isHittable)
@@ -168,6 +184,93 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(card.disappears())
         // The swipe took the card and did not turn the page: the private tabs are still up, now empty.
         XCTAssertTrue(app.buttons["New private tab"].exists)
+    }
+
+    /// Opens the overview on a page whose card shows its picture, and returns the resting frames of the card, that
+    /// picture and the button that closes the card.
+    private func cardFrames(titled title: String) throws -> (card: CGRect, picture: CGRect, close: CGRect) {
+        launchOntoRestoredPage(try readingFixture(title: title), title: title)
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
+        app.buttons["Tabs"].firstMatch.tap()
+        let card = app.buttons[title].firstMatch
+        let picture = card.images["browser.pagePreview"]
+        XCTAssertTrue(picture.appears())
+        let close = app.buttons["Close " + title].firstMatch
+        close.waitForRest()
+        attachScreenshot()
+        return (card.frame, picture.frame, close.frame)
+    }
+
+    func testCloseStaysOffAWrappedStackTitleAtTheLargestTextSize() throws {
+        configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
+        let frames = try cardFrames(titled: "A reading fixture whose title wraps onto another line")
+        XCTAssertGreaterThanOrEqual(frames.close.minY, frames.picture.minY - 1, "Close covers the title above the page")
+        XCTAssertGreaterThanOrEqual(frames.close.minX, frames.picture.minX - 1)
+    }
+
+    func testCloseStaysInsideItsTile() throws {
+        configure(["-xenon.tabs.layout": "Tiles"])
+        let frames = try cardFrames(titled: "Reading fixture")
+        XCTAssertTrue(frames.card.insetBy(dx: -1, dy: -1).contains(frames.close),
+                      "Close at \(frames.close) leaves its tile at \(frames.card)")
+    }
+
+    /// The Duo's status band is 82 points tall and holds one line of ordinary text.
+    func testALargePageTitleStandsBelowTheClockOnTheDuoCover() throws {
+        configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
+        try requireDuoCover()
+        app.buttons["Tabs"].firstMatch.tap()
+        let page = app.segmentedControls.buttons["Private"]
+        XCTAssertTrue(page.appears())
+        page.tap()
+        let heading = app.staticTexts["Private"].firstMatch
+        XCTAssertTrue(heading.appears())
+        heading.waitForRest()
+        attachScreenshot()
+        XCTAssertGreaterThanOrEqual(heading.frame.minY, 82, "The title runs into the status band")
+        // The picture over an empty page's words is 90 points tall, and VoiceOver skips it.
+        let picture = app.staticTexts["Private Browsing"].frame.minY - 90
+        XCTAssertGreaterThanOrEqual(picture, heading.frame.maxY, "The empty page covers the title")
+        // A held drag moves the page with the finger. A loaded simulator can drop most of a quick swipe.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        let purpose = app.staticTexts["Private tabs stay out of your history, and their cookies go when you close them."]
+        XCTAssertTrue(settles { purpose.frame.maxY <= page.frame.minY },
+                      "The controls at \(page.frame) cover the end of the explanation at \(purpose.frame)")
+    }
+
+    func testAnEmptyTabListSaysWhatPrivateTabsAreFor() {
+        configure(["-xenon.tabs.opens": "Tab List"])
+        app.buttons["Tabs"].firstMatch.tap()
+        let side = app.buttons["Show private tabs"]
+        XCTAssertTrue(side.appears())
+        side.tap()
+        let purpose = "Private tabs stay out of your history, and their cookies go when you close them."
+        XCTAssertTrue(app.staticTexts[purpose].appears())
+        attachScreenshot()
+    }
+
+    func testClosingTheLastTabInTheListOffersItBack() throws {
+        configure(["-xenon.tabs.opens": "Tab List", "-xenon.notifications.undoClose.seconds": "3"])
+        launchOntoRestoredPage(try readingFixture(title: "Closed article"), title: "Closed article")
+        app.buttons["Tabs"].firstMatch.tap()
+        let row = app.cells.buttons["Closed article"].firstMatch
+        XCTAssertTrue(row.appears())
+        row.waitForRest()
+        row.swipeLeft()
+        // A full swipe can already close a narrow row.
+        let delete = app.buttons["Delete"].firstMatch
+        if delete.exists { delete.tap() }
+        XCTAssertTrue(row.disappears())
+        let empty = app.staticTexts["No Tabs"].firstMatch
+        XCTAssertTrue(settles { empty.exists && empty.isHittable }, "The emptied list is blank")
+        // With no tab left the overview behind the list offers the tab too. A tap can only reach the list's button.
+        let reopen = app.buttons["Reopen last closed tab"].firstMatch
+        XCTAssertTrue(settles { reopen.exists && reopen.isHittable }, "The list stopped offering the tab with its notice")
+        attachScreenshot()
+        reopen.tap()
+        XCTAssertTrue(empty.disappears())
     }
 
     func testALongPressOnNewTabOffersToCloseThePagesTabs() {

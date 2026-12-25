@@ -38,11 +38,33 @@ public struct BrowserLayout {
         return CGRect(x: lane.0, y: 14 - safeTop, width: lane.1 - lane.0, height: safeTop - 14)
     }
 
+    /// The status `band` when a page's title fits in it. The band holds one line of ordinary text, so an
+    /// accessibility text size stands in the page below it.
+    public static func headingBand(_ band: CGRect?, accessibilityText: Bool) -> CGRect? {
+        guard let band, band.height >= 44, !accessibilityText else { return nil }
+        return band
+    }
+
     /// How far into a pane its window's close, minimize and resize buttons reach along the row of an address at the
     /// top. `regions` are what the system draws over the window, in the pane's coordinates.
     public static func windowControlsReach(_ regions: [CGRect], pane: CGSize) -> CGFloat {
         let row = CGRect(x: 0, y: 8, width: pane.width, height: addressHeight)
         return regions.filter { $0.intersects(row) && $0.maxX < pane.width / 2 }.map(\.maxX).max() ?? 0
+    }
+
+    /// The width of a page the size of `screen` over its height, for the card that shows it. A window has no size
+    /// before its first layout, and a card is square until it has one.
+    public static func pageAspect(_ screen: CGSize) -> CGFloat {
+        screen.width > 0 && screen.height > 0 ? screen.width / screen.height : 1
+    }
+
+    /// Moves a page the size of `screen` onto `card` at zoom 0, on its way to filling the screen at 1.
+    public static func flight(of screen: CGRect, onto card: CGRect, zoom: CGFloat) -> CGAffineTransform {
+        guard screen.width > 0, screen.height > 0 else { return .identity }
+        let scale = card.width / screen.width * (1 - zoom) + zoom
+        return CGAffineTransform(translationX: card.midX + (screen.midX - card.midX) * zoom - screen.width * scale / 2,
+                                 y: card.midY + (screen.midY - card.midY) * zoom - screen.height * scale / 2)
+            .scaledBy(x: scale, y: scale)
     }
 
     /// How many cards stand side by side in a grid that holds `columns` at the default text size. Accessibility

@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {"category": "Fixed", "summary": "Close stays on the corner of a tab’s preview, clear of long titles at large text sizes."},
+    {"category": "Fixed", "summary": "On iPhone Duo, a tab group’s name no longer gets cut off beside the clock at large text sizes."},
+    {"category": "Fixed", "summary": "Swiping a tab away in the Tiles layout slides it off the screen."},
+    {"category": "Fixed", "summary": "The tab list says when it has no tabs. With no regular tabs open, it offers to bring back the last one you closed. Tab search has a button to clear what you typed."},
+    {"category": "Fixed", "summary": "VoiceOver can move to the previous or next tab in the stack and says which tab is in front. While you select tabs, the options button says how many you chose."}
+  ]
+}

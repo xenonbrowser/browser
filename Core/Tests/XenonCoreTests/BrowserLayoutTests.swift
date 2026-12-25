@@ -29,6 +29,23 @@ struct BrowserLayoutTests {
         #expect(BrowserLayout.previewFavorites(width: 660, below: 1_028 + 400, tile: 68, row: 80) >= 8 * 15)
     }
 
+    /// A window has no size before its first layout and can lose one side while it is resized.
+    @Test(arguments: [CGSize.zero, CGSize(width: 390, height: 0), CGSize(width: 0, height: 844)])
+    func aPageWithNoSizeYetStaysFiniteInItsCard(screen: CGSize) {
+        let aspect = BrowserLayout.pageAspect(screen)
+        #expect(aspect.isFinite && aspect > 0)
+        let card = CGRect(x: 40, y: 90, width: 200, height: 400)
+        #expect(BrowserLayout.flight(of: CGRect(origin: .zero, size: screen), onto: card, zoom: 0) == .identity)
+    }
+
+    @Test func aPageFliesBetweenItsCardAndTheScreen() {
+        let screen = CGRect(x: 0, y: -60, width: 400, height: 800)
+        let card = CGRect(x: 40, y: 90, width: 200, height: 400)
+        let page = CGRect(origin: .zero, size: screen.size)
+        #expect(page.applying(BrowserLayout.flight(of: screen, onto: card, zoom: 0)) == card)
+        #expect(page.applying(BrowserLayout.flight(of: screen, onto: card, zoom: 1)) == screen)
+    }
+
     @Test func tabPullBuildsFeedbackBeforeTheSnapWithoutBuzzingOnReversal() {
         var peak = BrowserLayout.PullStage.resting
         let stages = [0.05, 0.2, 0.5, 0.85, 0.85, 0.25, 1, 0.96].map { pull in
