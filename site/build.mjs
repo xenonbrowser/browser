@@ -778,9 +778,10 @@ function renderErrorPage({ status, title, description, heading, leadHtml, second
     </section>`,
     content: `    <section class="wrap error-arcade" data-error-game="${status}">
       <div class="error-hud">
-        <div class="error-stats" aria-live="polite">
+        <div class="error-stats">
 ${stats}
         </div>
+        <p class="error-status" role="status"></p>
         <button type="button" class="icon-link error-reset" data-game-reset aria-label="Reset game" title="Reset game">${RESET_GAME_ICON}</button>
       </div>
       <canvas class="error-canvas" tabindex="0" role="application" aria-label="${esc(canvasLabel)}"></canvas>

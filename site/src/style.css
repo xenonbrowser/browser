@@ -143,14 +143,16 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
 }
 .cta-pill:hover {
   color: #040b1d;
-  transform: translateY(-1px);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.95),
     0 0.65rem 2.3rem rgb(116 206 255 / 0.46),
     0 0.2rem 0.6rem rgb(4 10 28 / 0.5);
 }
-.cta-pill:hover .arrow { transform: translate(2px, -2px); }
-.cta-pill:hover .back-arrow { transform: translateX(-2px); }
+@media (prefers-reduced-motion: no-preference) {
+  .cta-pill:hover { transform: translateY(-1px); }
+  .cta-pill:hover .arrow { transform: translate(2px, -2px); }
+  .cta-pill:hover .back-arrow { transform: translateX(-2px); }
+}
 .cta-pill .arrow,
 .cta-pill .back-arrow { transition: transform 160ms ease; }
 
@@ -227,13 +229,15 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
 }
 @media (hover: hover) {
   .show .device:hover {
-    transform: translateY(-4px);
     box-shadow:
       0 0 0 1px rgb(5 8 22 / 0.9),
       inset 0 1px 0 rgb(255 255 255 / 0.2),
       0 2.3rem 5.25rem rgb(2 4 16 / 0.85),
       0 0.6rem 1.5rem rgb(56 144 255 / 0.16);
   }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .show .device:hover { transform: translateY(-4px); }
 }
 .device .screen {
   position: relative;
@@ -342,14 +346,10 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
   background: linear-gradient(180deg, rgb(206 232 255 / 0.55), rgb(118 148 210 / 0.38));
 }
 
-/* Real looping video captures (adaptive light/dark, reduced-motion static fallback). */
-.video-demo .demo-video { display: block; width: 100%; height: auto; }
-.video-demo .demo-dark,
-.video-demo .demo-still { display: none; }
-@media (prefers-color-scheme: dark) {
-  .video-demo .demo-light { display: none; }
-  .video-demo .demo-dark { display: block; }
-}
+/* Real looping video captures. The still picture is the poster, and stays without scripts or under Reduce Motion. */
+.video-demo .demo-video { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; }
+.video-demo.is-playing .demo-video { visibility: visible; }
+.video-demo.is-playing .demo-still { visibility: hidden; }
 
 /* Native Xenon LinkPromptCard visual (mirrors XenonApp/UI/OpenLinksInApps.swift). */
 .link-prompt {
@@ -490,7 +490,7 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
   .lp-btn.lp-primary { background: #007aff; color: #ffffff; }
   .lp-btn.lp-primary:hover { background: #006be0; }
 }
-@media (hover: hover) {
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .link-prompt:hover { transform: translateY(-4px); }
 }
 
@@ -1106,7 +1106,8 @@ main p { color: var(--xn-brand-haze); }
   justify-self: center;
   max-width: 100%;
 }
-.xe-radio {
+.xe-radio,
+.error-status {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1168,10 +1169,10 @@ main p { color: var(--xn-brand-haze); }
     filter 380ms ease;
 }
 @media (hover: hover) {
-  .pledge-emblem:hover img {
-    scale: 1.06;
-    filter: drop-shadow(0 0.75rem 2.8rem rgb(118 220 255 / 0.58));
-  }
+  .pledge-emblem:hover img { filter: drop-shadow(0 0.75rem 2.8rem rgb(118 220 255 / 0.58)); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .pledge-emblem:hover img { scale: 1.06; }
 }
 .pledge-emblem:has(.xe-hit:active) img {
   scale: 0.91;
@@ -1350,16 +1351,18 @@ main p { color: var(--xn-brand-haze); }
 .pledge-emblem-wrap:has(.xe-radio:not(#xe-0):checked) .pledge-emblem:has(.xe-hit:active) img {
   scale: 0.49;
 }
-#xe-1:checked ~ .pledge-emblem img { rotate: 720deg; }
-#xe-2:checked ~ .pledge-emblem img { rotate: 1080deg; }
-#xe-3:checked ~ .pledge-emblem img { rotate: 1440deg; }
-#xe-4:checked ~ .pledge-emblem img { rotate: 1800deg; }
-#xe-5:checked ~ .pledge-emblem img { rotate: 2160deg; }
-#xe-6:checked ~ .pledge-emblem img { rotate: 2520deg; }
-#xe-7:checked ~ .pledge-emblem img { rotate: 2880deg; }
-#xe-8:checked ~ .pledge-emblem img { rotate: 3240deg; }
-#xe-9:checked ~ .pledge-emblem img { rotate: 3600deg; }
-#xe-10:checked ~ .pledge-emblem img { rotate: 3960deg; }
+@media (prefers-reduced-motion: no-preference) {
+  #xe-1:checked ~ .pledge-emblem img { rotate: 720deg; }
+  #xe-2:checked ~ .pledge-emblem img { rotate: 1080deg; }
+  #xe-3:checked ~ .pledge-emblem img { rotate: 1440deg; }
+  #xe-4:checked ~ .pledge-emblem img { rotate: 1800deg; }
+  #xe-5:checked ~ .pledge-emblem img { rotate: 2160deg; }
+  #xe-6:checked ~ .pledge-emblem img { rotate: 2520deg; }
+  #xe-7:checked ~ .pledge-emblem img { rotate: 2880deg; }
+  #xe-8:checked ~ .pledge-emblem img { rotate: 3240deg; }
+  #xe-9:checked ~ .pledge-emblem img { rotate: 3600deg; }
+  #xe-10:checked ~ .pledge-emblem img { rotate: 3960deg; }
+}
 
 .pledge-emblem-wrap:has(.xe-radio:not(#xe-0):checked) .xe-tile {
   opacity: 1;
@@ -1776,7 +1779,10 @@ main:has(.error-routes) { padding-top: 0; }
 }
 .error-route:hover .error-route-name { color: var(--xn-brand-glint-bright); }
 .error-route:hover .error-route-desc { color: var(--xn-brand-ice); }
-.error-route:hover .error-route-arrow { color: #ffffff; transform: translateX(3px); }
+.error-route:hover .error-route-arrow { color: #ffffff; }
+@media (prefers-reduced-motion: no-preference) {
+  .error-route:hover .error-route-arrow { transform: translateX(3px); }
+}
 .error-route:focus-visible { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: 3px; border-radius: 4px; }
 
 .tips { padding-bottom: clamp(3.5rem, 8vw, 6rem); }
@@ -1850,11 +1856,13 @@ main:has(.error-routes) { padding-top: 0; }
   color: #ffffff;
   background-color: rgb(36 62 132 / 0.88);
   border-color: rgb(180 226 255 / 0.62);
-  transform: translateY(-2px);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.32),
     0 0.65rem 1.9rem rgb(84 184 255 / 0.28),
     0 0.2rem 0.55rem rgb(4 8 28 / 0.5);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tip-pill:hover { transform: translateY(-2px); }
 }
 .tip-pill:active {
   background-color: rgb(28 50 112 / 0.9);
@@ -2411,7 +2419,9 @@ body:has(.cl-hero) .field::before {
   background: rgb(156 204 255 / 0.16);
   border-color: rgb(176 220 255 / 0.36);
 }
-.icon-link:hover { transform: translateY(-1px); }
+@media (prefers-reduced-motion: no-preference) {
+  .icon-link:hover { transform: translateY(-1px); }
+}
 .foot-cols {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
@@ -2461,22 +2471,15 @@ body:has(.cl-hero) .field::before {
   .emblem-warp,
   .pledge-emblem-wrap:has(.xe-radio:not(#xe-0):checked) .emblem-shockwave,
   .pledge-emblem-wrap:has(.xe-radio:not(#xe-0):checked) .emblem-warp { animation: none; }
-  .tips .cta-pill,
-  .tips .cta-pill .arrow,
-  .cta-pill .back-arrow,
-  .error-route-arrow { transition: none; transform: none; }
-  .tips .cta-pill:hover .arrow,
-  .cta-pill:hover .back-arrow,
-  .error-route:hover .error-route-arrow { transform: none; }
-  .pledge-emblem-wrap:has(.xe-radio:not(#xe-0):checked) .pledge-emblem img { translate: 0 -1.25rem; rotate: 0deg; scale: 0.54; }
+  .tips .cta-pill { transition: none; transform: none; }
+  .pledge-emblem img { transition: filter 380ms ease; }
+  .xe-tile { transition: opacity 360ms ease; }
   .xe-fact,
   .xe-fact-inner,
   .xe-fact-item,
   .pledge-emblem-wrap:has(.xe-radio:not(#xe-0):checked) .xe-fact-inner { transition: none; filter: none; translate: 0 0; scale: 1; }
   .warp-a { opacity: 0.85; transform: scale(1); }
   .warp-b, .warp-c { display: none; }
-  .video-demo .demo-video { display: none; }
-  .video-demo .demo-still { display: block; }
   .seg-thumb,
   .dp-img-on { transition: none; }
   .field.is-warping header .brand img,

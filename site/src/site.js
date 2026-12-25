@@ -1,5 +1,7 @@
 // Small self-hosted site interactions and Easter eggs for xenonbrowser.com.
 (() => {
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
   // A shared FAQ URL should open the answer even when the visitor starts on another page.
   const faq = document.querySelector(".faq");
   if (faq) {
@@ -146,13 +148,45 @@
       const atHome = location.pathname === "/" || location.pathname === "/index.html";
       if (!atHome) return;
       e.preventDefault();
-      if (window.scrollY > 24) window.scrollTo({ top: 0, behavior: "smooth" });
+      if (window.scrollY > 24) window.scrollTo({ top: 0, behavior: reducedMotion.matches ? "auto" : "smooth" });
       field.classList.remove("is-warping");
       void field.offsetWidth;
       field.classList.add("is-warping");
       clearTimeout(warpTimer);
       warpTimer = window.setTimeout(() => field.classList.remove("is-warping"), 2200);
     });
+  }
+
+  // A demo's still picture holds its place until its clip plays. The clip for the current theme loads only near the
+  // screen, and only while motion is allowed.
+  const demos = document.querySelectorAll(".video-demo");
+  if (demos.length) {
+    const near = new Set();
+    const wrongTheme = new Set();
+    const update = (demo) => {
+      const video = demo.querySelector("video");
+      if (reducedMotion.matches) demo.classList.remove("is-playing");
+      if (!near.has(demo) || reducedMotion.matches) return video.pause();
+      // load() picks the source again, and fetches it whatever preload says.
+      if (wrongTheme.delete(demo)) video.load();
+      // Low Power Mode refuses to play, which leaves the still picture.
+      video.play().catch(() => {});
+    };
+    const observer = new IntersectionObserver((entries) => entries.forEach(({ target, isIntersecting }) => {
+      if (isIntersecting) near.add(target);
+      else near.delete(target);
+      update(target);
+    }), { rootMargin: "200px 0px" });
+    demos.forEach((demo) => {
+      demo.querySelector("video").addEventListener("playing", () => demo.classList.add("is-playing"));
+      observer.observe(demo);
+    });
+    reducedMotion.addEventListener("change", () => demos.forEach(update));
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => demos.forEach((demo) => {
+      demo.classList.remove("is-playing");
+      wrongTheme.add(demo);
+      update(demo);
+    }));
   }
 
   // Interactive app-link prompt.

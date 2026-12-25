@@ -251,16 +251,19 @@ after(async () => {
 });
 
 // Opens a built page as Vercel serves it, with clean URLs and the deployed content security policy. Requests to
-// another site go to `external`, and fail without one.
-async function openPage(t, root, path, { external, ...options } = {}) {
+// another site go to `external`, and fail without one. `requests` collects the paths asked of this site, and `init`
+// runs before the page's own scripts.
+async function openPage(t, root, path, { external, init, requests = [], ...options } = {}) {
   const context = await sharedBrowser.browser.newContext(options);
   t.after(() => context.close());
+  if (init) await context.addInitScript(init);
   const [{ headers }] = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8")).headers;
   const served = Object.fromEntries(headers.map(({ key, value }) => [key, value]));
   await context.route("**/*", (route) => {
     const { origin, pathname } = new URL(route.request().url());
     if (origin !== "https://site.test") return external ? external(route) : route.abort();
-    const file = [pathname, `${pathname}.html`].map((name) => join(root, name))
+    requests.push(pathname);
+    const file = [pathname, `${pathname}.html`, `${pathname}index.html`].map((name) => join(root, name))
       .find((name) => existsSync(name) && statSync(name).isFile());
     return file ? route.fulfill({ path: file, headers: served }) : route.fulfill({ status: 404 });
   });
@@ -300,7 +303,7 @@ describe("built pages reflow at 200% text without horizontal overflow", () => {
       .filter((finding) => finding.rule === "layout-overflow")
       .map((finding) => `${finding.target} @ ${finding.viewport}: ${finding.message}`);
     assert.deepEqual(overflows, []);
-    // Navigating between viewports can abort an in-flight <video preload="auto"> range request on index.html;
+    // Navigating between viewports can abort a demo video that index.html started as it came near;
     // the per-page asset check above already verifies every /shots/ file exists in the build.
     const unexpected = findings.filter(
       (finding) => !(finding.rule === "broken-runtime-asset" && /\.mp4: net::ERR_ABORTED$/u.test(finding.message)),
@@ -441,6 +444,314 @@ test("custom 404 and 500 error pages are emitted at the site root with noindex a
   assert.doesNotMatch(read("404.html"), /data-reload/u);
   assert.match(read("500.html"), /<button\b[^>]*data-reload[^>]*aria-label="Reload page"[^>]*title="Reload page"/u);
   assert.doesNotMatch(read("500.html"), /::vercel:/u);
+});
+
+// Observers report in the order they were made, so the page's own have heard of the last scroll once this resolves.
+const observersReport = (page, selector) => page.evaluate((target) => new Promise((resolve) =>
+  new IntersectionObserver(() => resolve()).observe(document.querySelector(target))), selector);
+async function scrollInto(page, selector) {
+  await page.locator(selector).scrollIntoViewIfNeeded();
+  await observersReport(page, selector);
+}
+
+const demoClips = (requests) => [...new Set(requests.filter((path) => path.endsWith(".mp4")))];
+
+test("a home page demo fetches only the active theme's video, once it comes near", async (t) => {
+  const requests = [];
+  const page = await openPage(t, output, "/", { requests, colorScheme: "light" });
+  assert.deepEqual(demoClips(requests), []);
+  const demos = page.locator(".video-demo");
+  await demos.nth(0).scrollIntoViewIfNeeded();
+  await demos.nth(0).locator("video").waitFor();
+  await demos.nth(1).scrollIntoViewIfNeeded();
+  await demos.nth(1).locator("video").waitFor();
+  assert.deepEqual(demoClips(requests), ["/shots/reading-light.mp4", "/shots/tabs-light.mp4"]);
+
+  const dark = page.waitForRequest("**/shots/tabs-dark.mp4");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await dark;
+  assert.ok(!requests.includes("/shots/reading-dark.mp4"), "The demo out of view waits");
+});
+
+test("home page demos stay still images under Reduce Motion", async (t) => {
+  const requests = [];
+  const page = await openPage(t, output, "/", { requests, colorScheme: "light", reducedMotion: "reduce" });
+  const demo = page.locator(".video-demo").first();
+  await demo.scrollIntoViewIfNeeded();
+  await demo.locator("img").evaluate((image) => image.decode());
+  assert.ok(await demo.locator("img").isVisible());
+  assert.deepEqual(demoClips(requests), []);
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await demo.locator("video").waitFor();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await demo.locator("img").waitFor();
+  assert.ok(await demo.locator("video").evaluate((video) => video.paused));
+});
+
+test("the Element 54 emblem changes without spinning or sliding under Reduce Motion", async (t) => {
+  const page = await openPage(t, output, "/", { reducedMotion: "reduce" });
+  const changes = await page.evaluate(() => Array.from({ length: 10 }, (_, index) => {
+    const emblem = document.querySelector(".pledge-emblem");
+    document.getElementById(`xe-${index + 1}`).checked = true;
+    // Reading the style starts any transition, which is listed until it ends.
+    const { rotate } = getComputedStyle(emblem.querySelector("img"));
+    return [rotate, ...emblem.getAnimations({ subtree: true }).map((animation) => animation.transitionProperty)
+      .filter((property) => /^(?:transform|translate|rotate|scale)$/u.test(property))];
+  }));
+  assert.deepEqual(changes, Array(10).fill(["0deg"]));
+});
+
+test("hovering moves nothing under Reduce Motion", async (t) => {
+  const placement = (element) => [element, ...element.querySelectorAll("*")].map((node) => {
+    getComputedStyle(node).transform;
+    node.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
+    const { transform, translate, rotate, scale } = getComputedStyle(node);
+    return [node.getAttribute("class"), transform, translate, rotate, scale].join(" ");
+  });
+  for (const [path, targets] of [
+    ["/", [".hero .cta-pill", ".video-demo", ".link-prompt", ".pledge-emblem", ".site-footer .icon-link"]],
+    ["/contribute", [".tip-pill"]],
+    ["/404", [".cta-pill", ".error-route"]],
+  ]) {
+    const page = await openPage(t, output, path, { reducedMotion: "reduce" });
+    for (const target of targets) {
+      const element = page.locator(target).first();
+      await element.scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      const resting = await element.evaluate(placement);
+      await element.hover();
+      assert.ok(await element.evaluate((node) => node.matches(":hover")));
+      assert.deepEqual(await element.evaluate(placement), resting, `${path} ${target}`);
+    }
+  }
+});
+
+test("the header brand returns to the top without scrolling through the page under Reduce Motion", async (t) => {
+  const page = await openPage(t, output, "/", { reducedMotion: "reduce" });
+  assert.equal(await page.evaluate(() => {
+    scrollTo(0, 2000);
+    document.querySelector("header .brand").click();
+    return scrollY;
+  }), 0);
+});
+
+// A resize makes the viewer draw. This callback runs after the viewer's in the same frame, while its pixels are readable.
+const duoPicture = (page) => page.evaluate(() => new Promise((resolve) => {
+  dispatchEvent(new Event("resize"));
+  requestAnimationFrame(() => resolve(document.querySelector(".duo3d-canvas").toDataURL()));
+}));
+// Load events reach requests for one image in order, so the viewer has its screens once these have loaded.
+const duoScreensLoaded = (page, theme) => page.evaluate((suffix) => Promise.all(["split", "page"].map((name) =>
+  new Promise((resolve, reject) => Object.assign(new Image(), {
+    onload: resolve, onerror: reject, src: `/shots/duo-${name}-${suffix}.webp`,
+  })))), theme);
+async function openDuo(t) {
+  const page = await openPage(t, output, "/", { colorScheme: "light", reducedMotion: "reduce" });
+  await scrollInto(page, ".duo-stage");
+  await duoScreensLoaded(page, "light");
+  return page;
+}
+
+for (const [stage, source] of [
+  ["compile", "broken"],
+  // The vertex shader hands over a vec3 under this name.
+  ["link", "precision mediump float; varying vec2 vNorm; void main() { gl_FragColor = vec4(vNorm, 0.0, 1.0); }"],
+]) {
+  test(`the iPhone Duo picture stays when the 3D viewer's shaders fail to ${stage}`, async (t) => {
+    const page = await openPage(t, output, "/", {
+      init: `{
+        const { shaderSource } = WebGLRenderingContext.prototype;
+        WebGLRenderingContext.prototype.shaderSource = function (shader, source) {
+          shaderSource.call(this, shader, source.includes("gl_FragColor") ? ${JSON.stringify(source)} : source);
+        };
+      }`,
+    });
+    assert.ok(await page.locator(".duo3d-fallback").isVisible());
+    assert.ok(await page.locator(".duo3d-canvas").isHidden());
+  });
+}
+
+test("the iPhone Duo viewer gives way to its picture when WebGL is lost and draws again when it returns", async (t) => {
+  const page = await openDuo(t);
+  const drawn = await duoPicture(page);
+  const fallback = page.locator(".duo3d-fallback");
+  assert.ok(await fallback.isHidden());
+  await page.evaluate(() => {
+    window.contextLoss = document.querySelector(".duo3d-canvas").getContext("webgl").getExtension("WEBGL_lose_context");
+    window.contextLoss.loseContext();
+  });
+  await fallback.waitFor();
+  await page.evaluate(() => window.contextLoss.restoreContext());
+  await fallback.waitFor({ state: "hidden" });
+  await duoScreensLoaded(page, "light");
+  assert.ok(await duoPicture(page) === drawn, "The viewer draws the same phone again");
+});
+
+test("a late screen from the previous theme does not replace the iPhone Duo viewer's current one", async (t) => {
+  const page = await openDuo(t);
+  const light = await duoPicture(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(/\/duo-(?:split|page)-dark/u, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const dark = Promise.all(["split", "page"].map((name) => page.waitForRequest(`**/shots/duo-${name}-dark.webp`)));
+  await page.emulateMedia({ colorScheme: "dark" });
+  await dark;
+  // The page hears of a theme change after emulateMedia() returns. This listener runs after the viewer's.
+  await page.evaluate(() => {
+    window.lightAgain = new Promise((resolve) => {
+      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", resolve, { once: true });
+    }).then(() => true);
+  });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.evaluate(() => window.lightAgain);
+  await duoScreensLoaded(page, "light");
+  const late = duoScreensLoaded(page, "dark");
+  release();
+  await late;
+  assert.ok(await duoPicture(page) === light, "The light screens stay");
+});
+
+test("the iPhone Duo viewer fetches its screens only as it comes near", async (t) => {
+  const requests = [];
+  const page = await openPage(t, output, "/", { requests, colorScheme: "light" });
+  // The hero shows the cover screen too, so only the inner one tells the viewer's requests apart.
+  assert.deepEqual(requests.filter((path) => path.startsWith("/shots/duo-split-")), []);
+  const asked = page.waitForRequest("**/shots/duo-split-*.webp");
+  await page.locator(".duo-stage").scrollIntoViewIfNeeded();
+  assert.equal((await asked).url(), "https://site.test/shots/duo-split-light.webp");
+});
+
+// Runs the error page game one frame at a time with fixed randomness, and records what its last frame drew.
+function gameDriver() {
+  const frames = new Map();
+  let id = 0;
+  let now = 1000;
+  window.requestAnimationFrame = (callback) => { frames.set(++id, callback); return id; };
+  window.cancelAnimationFrame = (handle) => frames.delete(handle);
+  Math.random = () => 0.9;
+  const game = { targets: [], bolts: 0, sparks: [], pending: () => frames.size };
+  const { clearRect, fillText, stroke, arc } = CanvasRenderingContext2D.prototype;
+  Object.assign(CanvasRenderingContext2D.prototype, {
+    clearRect(...args) {
+      Object.assign(game, { targets: [], bolts: 0, sparks: [] });
+      return clearRect.apply(this, args);
+    },
+    fillText(text, ...args) {
+      const { e, f } = this.getTransform();
+      if (/^(?:COOKIE WALL|TRACKER\.JS|AD PIXEL|POPUP|BEACON|TIMEOUT|OVERHEAT|[45]0\d)$/u.test(text)) game.targets.push({ x: e, y: f });
+      return fillText.call(this, text, ...args);
+    },
+    stroke(...args) {
+      if (this.lineWidth === 3) game.bolts++;
+      return stroke.apply(this, args);
+    },
+    arc(x, y, radius, ...args) {
+      if (Math.abs(radius - 3.66) < 0.001) game.sparks.push(x);
+      return arc.call(this, x, y, radius, ...args);
+    },
+  });
+  game.run = (seconds, rate = 60) => {
+    for (let frame = Math.round(seconds * rate); frame > 0; frame--) {
+      now += 1000 / rate;
+      const due = [...frames.values()];
+      frames.clear();
+      due.forEach((callback) => callback(now));
+    }
+  };
+  game.pointer = (type, { x, y }) => {
+    const canvas = document.querySelector(".error-canvas");
+    const { left, top } = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: left + x, clientY: top + y }));
+  };
+  game.tap = (point) => { game.pointer("pointerdown", point); game.pointer("pointerup", point); };
+  window.game = game;
+}
+async function openGame(t, path, options) {
+  const page = await openPage(t, output, path, { init: gameDriver, ...options });
+  await scrollInto(page, ".error-canvas");
+  return page;
+}
+
+test("a bobbing target is hit where the error page game draws it", async (t) => {
+  const page = await openGame(t, "/404");
+  assert.equal(await page.evaluate(() => {
+    game.run(1); // The top of the bob, 11 px from the target's path.
+    const [{ x, y }] = game.targets;
+    game.tap({ x, y: y + 25 });
+    return document.querySelector("[data-game-primary]").textContent;
+  }), "1");
+});
+
+test("an interrupted touch stops the error page game firing", async (t) => {
+  const page = await openGame(t, "/404");
+  const [held, cancelled] = await page.evaluate(() => {
+    game.pointer("pointerdown", { x: 5, y: 5 });
+    game.run(0.5);
+    const held = game.bolts;
+    game.pointer("pointercancel", { x: 5, y: 5 });
+    game.run(1.5);
+    return [held, game.bolts];
+  });
+  assert.ok(held > 0, "Holding fires");
+  assert.equal(cancelled, 0);
+});
+
+test("sparks in the error page game spread equally at 60 and 120 frames a second", async (t) => {
+  const page = await openGame(t, "/404");
+  const [slow, fast] = await page.evaluate(() => [60, 120].map((rate) => {
+    game.run(1);
+    game.tap(game.targets[0]);
+    game.run(0.25, rate);
+    return Math.max(...game.sparks) - Math.min(...game.sparks);
+  }));
+  assert.ok(slow > 20, `${slow}`);
+  assert.ok(Math.abs(fast / slow - 1) < 0.05, `${slow} at 60, ${fast} at 120`);
+});
+
+test("the error page game stops drawing while it is out of view", async (t) => {
+  const page = await openGame(t, "/404", { viewport: { width: 900, height: 400 } });
+  const pending = () => page.evaluate(() => game.pending());
+  assert.equal(await pending(), 1);
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await observersReport(page, ".error-canvas");
+  assert.equal(await pending(), 0);
+  await scrollInto(page, ".error-canvas");
+  assert.equal(await pending(), 1);
+});
+
+test("under Reduce Motion the error page game is a still picture until someone plays", async (t) => {
+  const page = await openGame(t, "/404", { reducedMotion: "reduce" });
+  const picture = () => page.evaluate(() => [game.targets.length, game.pending()]);
+  assert.deepEqual(await picture(), [4, 0]);
+  // A narrow canvas has room for three targets, so the picture is laid out again.
+  await page.setViewportSize({ width: 382, height: 580 });
+  await page.evaluate(() => new Promise((resolve) =>
+    new ResizeObserver(() => resolve()).observe(document.querySelector(".error-canvas"))));
+  assert.deepEqual(await picture(), [3, 0]);
+  assert.equal(await page.evaluate(() => {
+    game.tap(game.targets[0]);
+    return game.pending();
+  }), 1);
+});
+
+test("the error page game announces the cooled core, not every hit", async (t) => {
+  const page = await openGame(t, "/500");
+  assert.equal(await page.locator(".error-stats").getAttribute("aria-live"), null);
+  const announced = await page.evaluate(() => {
+    const status = document.querySelector("[data-error-game] [role=status]");
+    const heard = [status.textContent];
+    for (let second = 0; second < 60 && document.querySelector("[data-game-primary]").textContent !== "200 OK"; second++) {
+      game.run(1);
+      if (game.targets.length) game.tap(game.targets[0]);
+      if (status.textContent !== heard.at(-1)) heard.push(status.textContent);
+    }
+    return heard;
+  });
+  assert.deepEqual(announced, ["", "Core cooled to 200 OK"]);
 });
 
 test("before launch no tag is advertised as the latest App Store release", () => {
