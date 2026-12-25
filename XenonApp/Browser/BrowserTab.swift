@@ -90,9 +90,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var isLoading = false
     private struct FailedNavigation {
         let error: PageError
+        /// The page WebKit still holds under the error, because the failed load never replaced it.
         let previousPage: URL?
     }
-    @Published private var failedNavigation: FailedNavigation?
+    @Published private var failedNavigation: FailedNavigation? { didSet { syncCanGoBack() } }
     private var privateIonDriftBestScore = 0
     var pageError: PageError? { failedNavigation?.error }
     var lastError: String? { failedNavigation?.error.rawMessage }
@@ -1790,9 +1791,27 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         try? await loadedWebView?.evaluateJavaScript(script, contentWorld: .defaultClient)
     }
 
+    /// WebKit's own Back skips the page under an error, since it never left that page.
+    private func syncCanGoBack() {
+        let can = failedNavigation?.previousPage != nil || loadedWebView?.canGoBack == true
+        if canGoBack != can { canGoBack = can }
+    }
+
     func goBack() {
-        guard let webView = loadedWebView, webView.canGoBack else { return }
-        pick(webView.goBack())
+        guard let webView = loadedWebView else { return }
+        let previousPage = failedNavigation?.previousPage
+        guard previousPage != nil || webView.canGoBack else { return }
+        if failedNavigation != nil {
+            addressInput = nil
+            pendingSearchQuery = nil
+            failedNavigation = nil
+        }
+        guard let previousPage else { return pick(webView.goBack()) }
+        url = previousPage
+        // The page is whole again for everything that asks what the tab shows.
+        committed = true
+        allowedResponse = true
+        finished = true
     }
 
     func goForward() {
@@ -1808,7 +1827,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func navigationHistory(backwards: Bool) -> [WKBackForwardListItem] {
         guard let history = loadedWebView?.backForwardList else { return [] }
-        return backwards ? Array(history.backList.reversed()) : history.forwardList
+        guard backwards else { return history.forwardList }
+        let covered = failedNavigation?.previousPage == nil ? nil : history.currentItem
+        return [covered].compactMap { $0 } + history.backList.reversed()
     }
 
     func historyTitle(_ item: WKBackForwardListItem) -> String {
@@ -1816,6 +1837,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func go(to item: WKBackForwardListItem) {
+        if item === loadedWebView?.backForwardList.currentItem { return goBack() }
         pick(loadedWebView?.go(to: item))
     }
 
@@ -1836,7 +1858,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     var canRetryFailedNavigation: Bool { failedNavigation?.error.allowsRetry == true }
-    var canGoBackFromFailure: Bool { failedNavigation?.previousPage != nil || canGoBack }
 
     func retryFailedNavigation() { retryFailedNavigation(countsAsVisit: true) }
 
@@ -1848,18 +1869,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit && !recovering,
                   addressInput: addressInput, searchQuery: pendingSearchQuery)
         recovering = false
-    }
-
-    func backFromFailure() {
-        let previousPage = failedNavigation?.previousPage
-        addressInput = nil
-        pendingSearchQuery = nil
-        failedNavigation = nil
-        if let previousPage {
-            url = previousPage
-        } else {
-            goBack()
-        }
     }
 
     private func showNavigationFailure(_ error: NSError, destination: URL?, provisional: Bool) {
@@ -2003,8 +2012,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     }
                 }
             },
-            webView.observe(\.canGoBack, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in self?.canGoBack = webView.canGoBack }
+            webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.syncCanGoBack() }
             },
             webView.observe(\.canGoForward, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in self?.canGoForward = webView.canGoForward }

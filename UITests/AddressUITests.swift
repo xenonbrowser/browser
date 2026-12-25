@@ -335,6 +335,32 @@ final class AddressUITests: BrowserUITests {
         XCTAssertEqual(app.textFields.firstMatch.value as? String, url.absoluteString)
     }
 
+    /// Launches onto a page with a link the fixture drops, and follows it.
+    private func followBrokenLink() throws {
+        let local = try LocalPageFixture(timeout: uiTimeout) { path in
+            guard path == "/" else { return nil }
+            return ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width"><title>Linking page</title>
+                <a href="/broken" style="display:block;padding:160px 40px;font-size:24px">Broken link</a>
+                """.utf8))
+        }
+        origin = local
+        launchOntoRestoredPage(try local.url(), title: "Linking page")
+        let link = app.webViews.links["Broken link"]
+        XCTAssertTrue(link.appears())
+        awaitFixtureResponse(for: "/broken", commits: false) { link.tap() }
+        XCTAssertTrue(app.staticTexts["PageErrorTitle"].appears())
+    }
+
+    func testSwipingBackFromAFailedLinkShowsThePageAgain() throws {
+        try followBrokenLink()
+        let edge = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 1, dy: 0))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: app.windows.firstMatch.frame.width * 0.6, dy: 0)))
+        XCTAssertTrue(app.staticTexts["PageErrorTitle"].disappears(), "The swipe must leave the error")
+        XCTAssertTrue(app.webViews.links["Broken link"].appears())
+    }
+
     func testKeyboardCommandsNavigateThePageWithoutInterruptingTyping() throws {
         let url = try readingFixture(title: "Keyboard article")
         launchOntoRestoredPage(url, title: "Keyboard article")

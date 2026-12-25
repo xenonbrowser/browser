@@ -638,15 +638,81 @@ extension BrowserSessionTests {
         let tab = try XCTUnwrap(browser.selectedTab), view = tab.displayWebView(), page = try local.url()
         await completedNavigation(of: tab) { tab.load(page) }
         let port = try XCTUnwrap(page.port), broken = "http://localhost:\(port)/broken"
-        _ = try await view.evaluateJavaScript("location.href = '\(broken)'; 0")
-        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { tab.pageError != nil }
-        }, object: nil)], timeout: 15)
+        try await failing(tab) { _ = try await view.evaluateJavaScript("location.href = '\(broken)'; 0") }
         XCTAssertEqual(ShownAddress(tab), ShownAddress("localhost", .none))
         XCTAssertEqual(tab.editableAddress, broken)
-        tab.backFromFailure()
+        tab.goBack()
         XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http))
         XCTAssertEqual(tab.editableAddress, page.absoluteString)
+        withExtendedLifetime(local) {}
+    }
+
+    /// Waits for the error page that `action` ends on.
+    @MainActor private func failing(_ tab: BrowserTab, action: @MainActor () async throws -> Void) async rethrows {
+        let failed = expectation(description: "The error page came up")
+        let observer = tab.objectWillChange.receive(on: DispatchQueue.main).first { _ in
+            MainActor.assumeIsolated { tab.pageError != nil }
+        }.sink { _ in failed.fulfill() }
+        defer { observer.cancel() }
+        try await action()
+        await fulfillment(of: [failed], timeout: 15)
+    }
+
+    /// Pages titled with their own path. The server drops `/broken`, so a link there fails.
+    private func pagesWithABrokenLink() throws -> LocalPageFixture {
+        try LocalPageFixture { $0 == "/broken" ? nil : ("text/html", Data("<title>\($0)</title><p>\($0)</p>".utf8)) }
+    }
+
+    func testBackFromAFailedLinkShowsThePageItWasOn() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try pagesWithABrokenLink()
+        let tab = try XCTUnwrap(browser.selectedTab), view = tab.displayWebView()
+        let first = try local.url("/a"), second = try local.url("/b")
+        await completedNavigation(of: tab) { tab.load(first) }
+        await completedNavigation(of: tab) { tab.load(second) }
+        // The toolbar and the keyboard each have their own way in.
+        for back in [{ browser.goBack(from: tab) }, { browser.perform(.back, in: tab) }] {
+            try await failing(tab) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
+            back()
+            XCTAssertNil(tab.pageError)
+            XCTAssertEqual(tab.url, second)
+            XCTAssertFalse(view.isLoading, "The page is still there, so nothing loads")
+            XCTAssertNotNil(tab.continuationURL, "The page has its own tools again")
+        }
+        await completedNavigation(of: tab) { browser.goBack(from: tab) }
+        XCTAssertEqual(tab.url, first, "The next step goes on from there")
+        withExtendedLifetime(local) {}
+    }
+
+    func testBackFromAFailedLinkKeepsATabThatALinkOpened() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try pagesWithABrokenLink()
+        let source = try XCTUnwrap(browser.selectedTab), landing = try local.url("/landing")
+        source.onBackgroundLink?(landing)
+        let linked = try XCTUnwrap(browser.tabs.last)
+        browser.select(linked)
+        await completedNavigation(of: linked) { _ = linked.displayWebView() }
+        let view = try XCTUnwrap(linked.loadedWebView)
+        try await failing(linked) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
+        browser.goBack(from: linked)
+        XCTAssertTrue(browser.tabs.contains { $0 === linked }, "The tab has a page to go back to")
+        XCTAssertNil(linked.pageError)
+        XCTAssertEqual(linked.url, landing)
+
+        // A tab whose very first page fails has none, so it still closes into the tab its link came from.
+        source.onBackgroundLink?(try local.url("/broken"))
+        let empty = try XCTUnwrap(browser.tabs.last)
+        browser.select(empty)
+        await failing(empty) { _ = empty.displayWebView() }
+        browser.goBack(from: empty)
+        XCTAssertFalse(browser.tabs.contains { $0 === empty })
+        XCTAssertTrue(browser.selectedTab === source)
         withExtendedLifetime(local) {}
     }
 

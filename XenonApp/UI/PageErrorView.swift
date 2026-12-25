@@ -21,9 +21,13 @@ struct PageErrorView: View {
 
     @State private var drift = IonDriftSession()
     @State private var stageWidth: CGFloat = 320
+    @State private var paneWidth: CGFloat = 320
     @State private var showDetails = false
     @State private var copiedDetails = false
     @State private var isPageTapDown = false
+    @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var backDrag: CGFloat = 0
+    /// Where a finished swipe has the error on its way off the pane.
+    @State private var leaving: CGFloat?
 
     private static let stageHeight: CGFloat = 200
 
@@ -95,6 +99,10 @@ struct PageErrorView: View {
         }
         .padding(controls[tab.id]?.insets ?? EdgeInsets())
         .background { PageErrorGround(palette: palette) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { paneWidth = $0 }
+        .geometryGroup()
+        .offset(x: motion == nil ? 0 : leaving ?? backDrag)
+        .simultaneousGesture(backSwipe, including: tab.canGoBack ? .all : .subviews)
         .background {
             if spaceShortcutEnabled {
                 Button("Drift") { handleStageTap() }
@@ -238,6 +246,26 @@ struct PageErrorView: View {
         }
     }
 
+    /// The error covers the page's own back swipe, so it has the same one. Like Back, it is silent.
+    private var backSwipe: some Gesture {
+        func pull(_ drag: DragGesture.Value) -> CGFloat {
+            let shift = drag.translation
+            return drag.startLocation.x < 24 && shift.width > abs(shift.height) ? shift.width : 0
+        }
+        return DragGesture(minimumDistance: 10)
+            .updating($backDrag) { drag, shift, _ in shift = pull(drag) }
+            .onEnded { drag in
+                guard pull(drag) > 0, drag.predictedEndTranslation.width > paneWidth / 2 else { return }
+                guard motion != nil else { return tab.goBack() }
+                leaving = pull(drag)
+                withAnimation(motion) { leaving = paneWidth } completion: {
+                    leaving = nil
+                    // Another way back can finish first.
+                    if tab.pageError == error { tab.goBack() }
+                }
+            }
+    }
+
     private func recovery(sideBySide: Bool) -> some View {
         VStack(spacing: 12) {
             badgePill
@@ -325,7 +353,7 @@ struct PageErrorView: View {
         PageErrorActions.resolve(
             error: error,
             canRetry: tab.canRetryFailedNavigation,
-            canGoBack: tab.canGoBackFromFailure,
+            canGoBack: tab.canGoBack,
             hasReadingList: !browser.readingList.isEmpty
         )
     }
@@ -383,7 +411,7 @@ struct PageErrorView: View {
         case .retry, .reload:
             tab.retryFailedNavigation()
         case .goBack:
-            tab.backFromFailure()
+            tab.goBack()
         case .closeTab:
             browser.close(tab)
         case .search:

@@ -403,7 +403,10 @@
       "XenonUITests/XenonUITests/testAutomaticPopUpWaitsForOpenInPrivateTab",
       "XenonUITests/XenonUITests/testTappedLinksAndSignInWindowsOpenWithoutAPrompt",
       "@siteLocation",
-      "@serverSignIn"
+      "@serverSignIn",
+      "XenonTests/BrowserSessionTests/testAFailedPageShowsItsAddressUntilThePersonGoesBack",
+      "XenonTests/BrowserSessionTests/testBackFromAFailedLinkShowsThePageItWasOn",
+      "XenonTests/BrowserSessionTests/testBackFromAFailedLinkKeepsATabThatALinkOpened"
     ],
     "Browser/BrowserWebView": [
       "@shared",
@@ -486,7 +489,8 @@
       "XenonTests/SupportStoreTests/testIonDriftObstaclesStandOutInEveryTheme",
       "XenonTests/SupportStoreTests/testErrorPageActionsCoverCloseTabFallbackAndDistinctPrimaryControls",
       "XenonUITests/AddressUITests/testErrorMessageStaysClearOfTheSideToolbar",
-      "XenonUITests/AddressUITests/testEditingAFailedDestinationKeepsTheAttemptedAddress"
+      "XenonUITests/AddressUITests/testEditingAFailedDestinationKeepsTheAttemptedAddress",
+      "XenonUITests/AddressUITests/testSwipingBackFromAFailedLinkShowsThePageAgain"
     ],
     "UI/ConnectionPanel": [
       "@blockedPopUps",
