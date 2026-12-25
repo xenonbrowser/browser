@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import XenonCore
 
 /// Native Xenon error page over a theme-aware ground, tailored per failure kind via one shared split-glass
@@ -22,6 +23,7 @@ struct PageErrorView: View {
     @State private var stageWidth: CGFloat = 320
     @State private var showDetails = false
     @State private var copiedDetails = false
+    @State private var isPageTapDown = false
 
     private static let stageHeight: CGFloat = 200
 
@@ -74,8 +76,22 @@ struct PageErrorView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.immediately)
+            .scrollDisabled(drift.game.phase == .playing)
             .clipped()
             .foregroundStyle(palette.ink)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard drift.game.phase == .playing, !isPageTapDown else { return }
+                        isPageTapDown = true
+                        handleStageTap()
+                    }
+                    .onEnded { _ in
+                        isPageTapDown = false
+                    },
+                isEnabled: drift.game.phase == .playing
+            )
         }
         .padding(controls[tab.id]?.insets ?? EdgeInsets())
         .background { PageErrorGround(palette: palette) }
@@ -106,8 +122,14 @@ struct PageErrorView: View {
                 drift.reset(bestScore: tab.ionDriftBestScore)
             }
         }
+        .onChange(of: drift.game.phase) { _, phase in
+            if phase != .playing {
+                isPageTapDown = false
+            }
+        }
         .onDisappear {
             copiedDetails = false
+            isPageTapDown = false
             drift.reset(bestScore: tab.ionDriftBestScore)
         }
     }
@@ -115,6 +137,7 @@ struct PageErrorView: View {
     private func resetTransientState() {
         showDetails = false
         copiedDetails = false
+        isPageTapDown = false
         drift.reset(bestScore: tab.ionDriftBestScore)
     }
 
@@ -141,7 +164,10 @@ struct PageErrorView: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { handleStageTap() }
+                .gesture(
+                    TapGesture().onEnded { handleStageTap() },
+                    isEnabled: drift.game.phase != .playing
+                )
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(stageAccessibilityLabel)
                 .accessibilityHint(error.allowsMiniGame ? "Double-tap to play Ion Drift" : "")
@@ -175,23 +201,39 @@ struct PageErrorView: View {
                 if width > 0 { stageWidth = width }
             }
 
-            if error.allowsMiniGame, drift.game.phase != .playing {
-                Button(action: handleStageTap) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 8.5, weight: .semibold))
-                        Text(drift.game.phase == .gameOver
-                             ? "Score \(drift.game.displayScore) · Tap to drift again"
-                             : "Tap Spark to drift")
-                            .font(.caption.weight(.medium))
+            if error.allowsMiniGame {
+                if drift.game.phase == .playing {
+                    Text("Tap anywhere to drift")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(palette.ink.opacity(0.56))
+                        .frame(minHeight: 44)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                } else {
+                    Button(action: handleStageTap) {
+                        HStack(spacing: 7) {
+                            Image(systemName: drift.game.phase == .gameOver ? "arrow.clockwise" : "play.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(palette.primaryForeground)
+                                .frame(width: 20, height: 20)
+                                .background(palette.accent, in: Circle())
+                            Text(drift.game.phase == .gameOver
+                                 ? "Play Again · Score \(drift.game.displayScore)"
+                                 : "Play Ion Drift")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(palette.ink.opacity(0.92))
+                        }
+                        .padding(.leading, 8)
+                        .padding(.trailing, 14)
+                        .frame(minHeight: 36)
+                        .floatingBrowserControl(in: Capsule())
+                        .overlay(Capsule().stroke(palette.badgeBorder, lineWidth: 1))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(palette.ink.opacity(0.56))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .contentShape(Capsule())
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("IonDriftCue")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("IonDriftCue")
             }
         }
     }
@@ -417,7 +459,17 @@ struct PageErrorView: View {
     }
 
     private func copyDetails() {
-        UIPasteboard.general.string = error.formattedDetails
+        if tab.isPrivate {
+            UIPasteboard.general.setItems(
+                [[UTType.plainText.identifier: error.formattedDetails]],
+                options: [
+                    .localOnly: true,
+                    .expirationDate: Date().addingTimeInterval(120),
+                ]
+            )
+        } else {
+            UIPasteboard.general.string = error.formattedDetails
+        }
         browser.haptics.play(.tap)
         copiedDetails = true
     }
@@ -571,7 +623,7 @@ struct PageErrorPalette {
 
     static func resolve(kind: PageErrorKind, theme: XenonTheme, isLight: Bool) -> Self {
         if kind == .certificate {
-            return warning(isLight: isLight)
+            return warning(theme: theme, isLight: isLight)
         }
         if kind == .crashed, theme.collection == .standard, theme.markHue == 0 {
             return crashedViolet(isLight: isLight)
@@ -582,22 +634,35 @@ struct PageErrorPalette {
         return themed(theme, isLight: isLight)
     }
 
-    private static func warning(isLight: Bool) -> Self {
+    private static func warning(theme: XenonTheme, isLight: Bool) -> Self {
         let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
         let brightAmber = Color(red: 0.984, green: 0.749, blue: 0.141)
         let deepAmber = Color(red: 0.851, green: 0.467, blue: 0.024)
         let coral = isLight
             ? Color(red: 0.882, green: 0.114, blue: 0.282)
             : Color(red: 0.984, green: 0.443, blue: 0.522)
-        return Self(
-            groundBase: isLight
+        let isDefaultTheme = theme.collection == .standard && theme.markHue == 0
+        let groundBase = isDefaultTheme
+            ? (isLight
                 ? Color(red: 0.961, green: 0.969, blue: 0.988)
-                : Color(red: 0.035, green: 0.047, blue: 0.078),
+                : Color(red: 0.035, green: 0.047, blue: 0.078))
+            : theme.paper
+        let ink = isDefaultTheme
+            ? (isLight
+                ? Color(red: 0.067, green: 0.094, blue: 0.153)
+                : Color(red: 0.957, green: 0.965, blue: 0.984))
+            : theme.ink
+        let glassFill = isDefaultTheme
+            ? (isLight ? .white.opacity(0.76) : .white.opacity(0.075))
+            : theme.panel
+        let glassBorder = isDefaultTheme
+            ? (isLight ? Color.black.opacity(0.10) : .white.opacity(0.13))
+            : theme.ink.opacity(isLight ? 0.10 : 0.14)
+        return Self(
+            groundBase: groundBase,
             groundCornerA: Color(red: 0.976, green: 0.451, blue: 0.086),
             groundCornerB: coral,
-            ink: isLight
-                ? Color(red: 0.067, green: 0.094, blue: 0.153)
-                : Color(red: 0.957, green: 0.965, blue: 0.984),
+            ink: ink,
             accent: isLight ? deepAmber : brightAmber,
             secondaryAccent: coral,
             primaryButtonTop: isLight ? Color(red: 1.0, green: 0.584, blue: 0.0) : brightAmber,
@@ -605,8 +670,8 @@ struct PageErrorPalette {
             primaryForeground: isLight ? .white : Color(red: 0.102, green: 0.063, blue: 0.016),
             badgeFill: (isLight ? deepAmber : brightAmber).opacity(isLight ? 0.08 : 0.10),
             badgeBorder: (isLight ? deepAmber : brightAmber).opacity(isLight ? 0.22 : 0.24),
-            glassFill: isLight ? .white.opacity(0.76) : .white.opacity(0.075),
-            glassBorder: isLight ? Color.black.opacity(0.10) : .white.opacity(0.13),
+            glassFill: glassFill,
+            glassBorder: glassBorder,
             splitLeftTop: isLight ? .white.opacity(0.94) : Color(red: 1.0, green: 0.984, blue: 0.922).opacity(0.22),
             splitLeftBottom: isLight ? Color(red: 0.996, green: 0.922, blue: 0.784).opacity(0.76) : amber.opacity(0.13),
             splitRightTop: isLight ? Color(red: 1.0, green: 0.969, blue: 0.929).opacity(0.88) : brightAmber.opacity(0.14),
