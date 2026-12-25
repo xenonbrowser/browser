@@ -77,7 +77,7 @@ test("a change to anything the app ships needs a release note", () => {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
   const shipped = workflow.match(/^ {10}paths: \|\n((?: {12}\S+\n)+)/mu)[1].trim().split(/\s+/u);
   const app = select(config, filesUnder(".")).paths
-    .filter(({ path, suites }) => suites.join() === "ios" && !path.startsWith(".github/")).map(({ path }) => path);
+    .filter(({ path, suites }) => ["ios", "ios,rust"].includes(suites.join()) && !path.startsWith(".github/")).map(({ path }) => path);
   const matching = (globs) => app.filter((path) => globs.some((glob) => matchesGlob(path, glob)));
   const noted = matching(shipped);
   assert.deepEqual(app.filter((path) => !noted.includes(path)), matching(unshipped),
