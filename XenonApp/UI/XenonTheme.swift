@@ -357,6 +357,27 @@ struct Snowpack {
 
     mutating func drop(_ flake: Flake) { flakes.append(flake) }
 
+    /// Lets snow fall from the time of the last frame to this one, and returns the seconds that passed. A long pause
+    /// counts as one slow frame.
+    @discardableResult
+    mutating func advance(date: TimeInterval, last: TimeInterval, in size: CGSize, amount: Snowfall.Amount,
+                          ledges: [Ledge] = [], force: CGVector = CGVector(dx: 0, dy: 1)) -> TimeInterval {
+        let seconds = min(0.05, date - last)
+        guard seconds > 0 else { return 0 }
+        precipitate(width: size.width, top: 0, amount: amount, seconds: seconds)
+        step(seconds: seconds, size: size, ledges: ledges, force: force)
+        return seconds
+    }
+
+    /// Adds the flakes in the air. The settled ones are drawn by their ledge, see `snowline`.
+    func draw(in path: CGMutablePath, scale: CGFloat) {
+        for flake in flakes where flake.support == nil {
+            path.addRect(Self.speck(x: flake.x, y: flake.y, depth: flake.depth, scale: scale))
+        }
+    }
+
+    var settled: Int { flakes.count { $0.support != nil } }
+
     /// Fresh flakes enter at the upper boundary, even when the page has many rows.
     mutating func precipitate(width: CGFloat, top: CGFloat, amount: Snowfall.Amount, seconds: Double) {
         guard width > 0 else { return }
@@ -782,9 +803,9 @@ private struct SnowField: UIViewRepresentable {
             guard let motion else { return }
             let layers = surfaces
             let backgrounds = layers.filter { $0.radius == nil }
-            let dt = min(0.05, display.timestamp - (last ?? display.timestamp))
+            let previous = last
             last = display.timestamp
-            guard dt > 0 else { return }
+            guard let previous, previous < display.timestamp else { return }
             var caps: [SnowSurface.Layer] = []
             var ledges: [Snowpack.Ledge] = []
             for cap in layers {
@@ -797,18 +818,14 @@ private struct SnowField: UIViewRepresentable {
                 caps.append(cap)
                 ledges.append(.init(id: cap.id, frame: rect, radius: radius, draggable: cap.draggable))
             }
-            pack.precipitate(width: bounds.width, top: 0, amount: amount, seconds: dt)
             let force = motion.force(at: .now, orientation: orientation)
-            pack.step(seconds: dt, size: bounds.size, ledges: ledges, force: force)
+            let dt = pack.advance(date: display.timestamp, last: previous, in: bounds.size, amount: amount,
+                                  ledges: ledges, force: force)
             let flying = CGMutablePath()
-            var settledCount = 0
-            for f in pack.flakes where !backgrounds.isEmpty {
-                if f.support != nil { settledCount += 1 }
-                else { flying.addRect(Snowpack.speck(x: f.x, y: f.y, depth: f.depth, scale: scale)) }
-            }
+            if !backgrounds.isEmpty { pack.draw(in: flying, scale: scale) }
             if collects, exposed, backgrounds.contains(where: \.resting) {
                 let shaken = force.dy < -0.32 || pack.shed
-                frost.advance(seconds: dt, amount: amount, settled: settledCount, shaken: shaken)
+                frost.advance(seconds: dt, amount: amount, settled: pack.settled, shaken: shaken)
             } else {
                 frost = .init()
             }
@@ -859,16 +876,13 @@ struct Snowfall: View {
             GeometryReader { proxy in
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !running)) { frame in
                     Canvas { context, _ in
-                        var path = Path()
-                        for f in pack.flakes {
-                            path.addRect(Snowpack.speck(x: f.x, y: f.y, depth: f.depth, scale: scale))
-                        }
-                        context.fill(path, with: .color(.white.opacity(0.9)))
+                        let path = CGMutablePath()
+                        pack.draw(in: path, scale: scale)
+                        context.fill(Path(path), with: .color(.white.opacity(0.9)))
                     }
                     .onChange(of: frame.date) { previous, now in
-                        let dt = min(0.05, now.timeIntervalSince(previous))
-                        pack.precipitate(width: proxy.size.width, top: 0, amount: amount, seconds: dt)
-                        pack.step(seconds: dt, size: proxy.size, ledges: [], force: CGVector(dx: 0, dy: 1))
+                        pack.advance(date: now.timeIntervalSinceReferenceDate, last: previous.timeIntervalSinceReferenceDate,
+                                     in: proxy.size, amount: amount)
                     }
                 }
             }
