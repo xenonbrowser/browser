@@ -3,16 +3,25 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Each string holds one compact WebKit rule per line. Free the result once.
+// Borrowed UTF-8, not null-terminated. Null bytes are an empty text.
 typedef struct {
-    const char *blocks;
-    const char *exceptions;
-    const char *hides;
-    size_t skipped;
-} XenonRules;
+    const uint8_t *bytes;
+    size_t length;
+} XenonText;
 
-XenonRules xenon_convert_filters(const uint8_t *text, size_t length);
-void xenon_free_rules(XenonRules rules);
+// The rules of the filters that the same sources declare, as JSON arrays WebKit compiles.
+typedef struct {
+    const size_t *owners;
+    size_t owner_count;
+    const XenonText *lists;
+    size_t list_count;
+    size_t skipped;
+} XenonRuleLists;
+
+// Calls receive once per group before it returns, or never when a source is not UTF-8. What receive
+// is given is freed when receive returns.
+void xenon_convert_filters(const XenonText *sources, size_t count, size_t limit, void *context,
+                           void (*receive)(void *context, XenonRuleLists group));
 
 // A list's removeparam rules. Null when it has none that work.
 typedef struct XenonLinkRules XenonLinkRules;
