@@ -747,7 +747,7 @@ test("the release split reduces the longest first pass from GetMac run 500673314
 
 // Each of these fails once before any test runs, then the shard relaunches and recovers.
 const startupOutcomes = ["startup", "unsymbolicated", "timeout", "signal", "initialize", "launcher", "channel"];
-for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOutcomes, "stalled", "partial", "unrelated", "skipped"]) {
+for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOutcomes, "stalled", "partial", "unrelated", "skipped", "hung", "silent"]) {
   test("hosted regression retries only failing methods on the same device: " + outcome, t => {
     const cwd = mkdtempSync(join(tmpdir(), "xenon-retry-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -765,9 +765,18 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
       fs.appendFileSync("calls", JSON.stringify(args) + "\\n");
       fs.mkdirSync(bundle);
       const launch = fs.readFileSync("calls", "utf8").trim().split("\\n").length;
+      // It prints once more, sees the runner start its wait again, then hangs without ever writing a report.
+      if (process.env.OUTCOME === "silent" || process.env.OUTCOME === "hung" && launch === 2) {
+        const waits = () => fs.existsSync("waits") ? fs.statSync("waits").size : 0;
+        const before = waits();
+        console.log("last progress");
+        setInterval(() => { if (waits() > before) fs.writeFileSync("hung", ""); }, 20);
+        setTimeout(() => process.exit(70), 10_000);
+        return;
+      }
       const attempt = ${JSON.stringify(startupOutcomes)}.includes(process.env.OUTCOME) ? launch - 1 : launch;
       const failing = attempt < 3 || process.env.OUTCOME === "persistent";
-      const methods = attempt === 1 ? ["ok", "slow", "untimed", "one", "two"] : attempt === 2 ? ["one", "two"] : ["two"];
+      const methods = attempt === 1 ? ["ok", "slow", "untimed", "one", "two"] : attempt === 2 || process.env.OUTCOME === "hung" ? ["one", "two"] : ["two"];
       let testNodes = methods.map(name => {
         const failed = name === "two" && failing || name === "one" && attempt === 1;
         return {
@@ -808,20 +817,44 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     // XCTest's launch takes 20 s of "ok" and 10 s of "slow", from opening the app to the test's first step. The log of
     // "untimed" has no step times.
     command("xcrun", `
-      const args = process.argv.slice(2);
-      if (args.includes("activities")) {
+      const args = process.argv.slice(2), fs = require("node:fs");
+      if (args[0] === "simctl") {
+        // The warm-up finds no simulator to boot.
+        if (!fs.existsSync("calls")) process.exit(1);
+        if (args[1] !== "list") return fs.appendFileSync("restarts", args.slice(1).join(" ") + "\\n");
+        console.log(JSON.stringify({ devices: { "com.apple.CoreSimulator.SimRuntime.iOS-27-2":
+          [{ name: "iPad Pro 11-inch (M5)", udid: "leased" }] } }));
+      } else if (args.includes("activities")) {
         const launch = args.at(-1) === "Forms/ok()" ? 20 : args.at(-1) === "Forms/untimed()" ? undefined : 10;
         console.log(JSON.stringify({ testRuns: [{ activities: [{ title: "Set Up", startTime: 100 },
           { title: "Open dev.kil.xenon", startTime: 100.5 }, { title: "Tap Button", startTime: launch && 100.5 + launch }] }] }));
       } else {
-        console.log(require("node:fs").readFileSync(args.at(-1) + "/report", "utf8"));
+        console.log(fs.readFileSync(args.at(-1) + "/report", "utf8"));
       }
+    `);
+    // The 180 s of silence end once the stand-in has hung, so real time decides nothing.
+    writeFileSync(join(cwd, "clock.cjs"), `
+      const fs = require("node:fs"), wait = setTimeout;
+      globalThis.setTimeout = (done, ms, ...rest) => {
+        if (ms !== 180_000) return wait(done, ms, ...rest);
+        fs.appendFileSync("waits", ".");
+        const poll = setInterval(() => {
+          if (!fs.existsSync("hung")) return;
+          clearInterval(poll);
+          fs.rmSync("hung");
+          done();
+        }, 20);
+        return poll;
+      };
     `);
     const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
       { cwd, stdio: "pipe", env: { ...standInEnv(cwd), XENON_IPAD: "", OUTCOME: outcome,
+        NODE_OPTIONS: "--require " + join(cwd, "clock.cjs"),
         GITHUB_STEP_SUMMARY: join(cwd, "summary") } });
     const recovered = ["recovered", ...startupOutcomes].includes(outcome);
     if (recovered || outcome === "skipped") run();
+    else if (outcome === "hung") assert.match(run().toString(), /^last progress$/m);
+    else if (outcome === "silent") assert.throws(run, /xcodebuild printed nothing for 180 s/);
     else if (outcome === "stalled" || outcome === "partial") assert.throws(run, /handleStalledWait/);
     else if (outcome === "unrelated") assert.throws(run, /signal abrt\./);
     else assert.throws(run, /Check .*tests\.xcresult/);
@@ -829,15 +862,23 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     const expected = [["XenonUITests"], ["XenonUITests/Forms/one", "XenonUITests/Forms/two"], ["XenonUITests/Forms/two"]];
     if ([...startupOutcomes, "stalled"].includes(outcome)) expected.unshift(expected[0]);
     if (outcome === "stalled") expected.length = 2;
+    // A silent attempt spends one of the two retries on the same methods.
+    if (outcome === "hung") expected[2] = expected[1];
+    if (outcome === "silent") expected.fill(expected[0]);
     if (["infrastructure", "partial", "unrelated"].includes(outcome)) expected.length = 1;
     assert.deepEqual(calls.map(args => args.filter(arg => arg.startsWith("-only-testing:")).map(arg => arg.slice(14))), expected);
     for (const args of calls) {
       assert.equal(args[args.indexOf("-xctestrun") + 1], product);
+      assert.match(args.join(" "),
+        /-test-timeouts-enabled YES -default-test-execution-time-allowance 90 -maximum-test-execution-time-allowance 180 /);
       if (args !== calls[0]) assert.equal(args[args.indexOf("-destination") + 1], "platform=iOS Simulator,id=leased");
     }
+    const restarts = join(cwd, "restarts");
+    assert.equal(existsSync(restarts) ? readFileSync(restarts, "utf8") : "",
+      "shutdown leased\nbootstatus leased -b\n".repeat({ hung: 1, silent: 2 }[outcome] ?? 0));
     const { complete, findings } = JSON.parse(readFileSync(join(cwd, ".build/test-health.json"), "utf8"));
     // A release trusts only the failure list of a shard that ran everything it was given.
-    assert.equal(complete, !["stalled", "partial", "unrelated"].includes(outcome));
+    assert.equal(complete, !["stalled", "partial", "unrelated", "silent"].includes(outcome));
     if (!complete) return;
     const entry = name => findings.find(row => row.id === "XenonUITests/Forms/" + name);
     // The budget measures the test's own stages. XCTest's launch is as long for the system Settings app (XEN-337).
@@ -847,9 +888,9 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     assert.equal(entry("slow").attempts[0].launch, 10);
     // An unreadable launch counts the whole duration against the budget.
     assert.equal(entry("untimed").slow, true);
-    assert.equal(entry("two").flaky, recovered);
+    assert.equal(entry("two").flaky, recovered || outcome === "hung");
     assert.deepEqual(entry("two").attempts.map(a => a.result),
-      outcome === "infrastructure" ? ["Failed"]
+      outcome === "infrastructure" ? ["Failed"] : outcome === "hung" ? ["Failed", "Passed"]
         : ["Failed", "Failed", recovered ? "Passed" : outcome === "skipped" ? "Skipped" : "Failed"]);
     // XCTest's own launch failed before any app or test stage ran (XEN-319). An app failure keeps no stage.
     assert.equal(entry("one").attempts[0].stage, "XCTest launch");
