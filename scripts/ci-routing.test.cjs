@@ -19,8 +19,14 @@ test("a documentation or release-note change runs no suite", () => {
 });
 
 test("an app, package or project change runs only the iOS suite", () => {
-  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core"), "rust-toolchain.toml", ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", ...filesUnder("patches"), "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/check-responsiveness.mjs", "scripts/actool", "scripts/app-icons.cjs", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"]) {
+  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core").filter((path) => !path.startsWith("Core/AdblockFFI/")), ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", ...filesUnder("patches"), "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/check-responsiveness.mjs", "scripts/actool", "scripts/app-icons.cjs", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios"], path);
+  }
+});
+
+test("the ad filter converter and its toolchain need both their Rust tests and the iOS job", () => {
+  for (const path of [...filesUnder("Core/AdblockFFI"), "rust-toolchain.toml"]) {
+    assert.deepEqual(select(config, [path]).selected, ["ios", "rust"], path);
   }
 });
 
@@ -75,7 +81,7 @@ test("a change to anything the app ships needs a release note", () => {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
   const shipped = workflow.match(/^ {10}paths: \|\n((?: {12}\S+\n)+)/mu)[1].trim().split(/\s+/u);
   const app = select(config, filesUnder(".")).paths
-    .filter(({ path, suites }) => suites.join() === "ios" && !path.startsWith(".github/")).map(({ path }) => path);
+    .filter(({ path, suites }) => ["ios", "ios,rust"].includes(suites.join()) && !path.startsWith(".github/")).map(({ path }) => path);
   const matching = (globs) => app.filter((path) => globs.some((glob) => matchesGlob(path, glob)));
   const noted = matching(shipped);
   assert.deepEqual(app.filter((path) => !noted.includes(path)), matching(unshipped),

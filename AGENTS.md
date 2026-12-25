@@ -126,6 +126,7 @@ Inspect existing results with `pnpm test:health <bundle.xcresult>`.
 Rerun only failures with `pnpm test:failed <bundle.xcresult>` and report the original result separately.
 
 - `xcrun swift test` runs `XenonCoreTests` (`Core/Tests/XenonCoreTests`) for `Core/`.
+- `cargo test --locked --manifest-path Core/AdblockFFI/Cargo.toml` tests the ad filter converter's C interface.
 - `pnpm test:focus` runs selected `XenonTests` and `XenonUITests` (`UITests/`) on iPad.
 - `pnpm app-icons --check` verifies `AppIcons.json`, `.icon` bundles, Settings preview imagesets and small icon sets match.
 - `node --test scripts/ci-routing.test.cjs` runs the routing test for CI changes.

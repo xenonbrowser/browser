@@ -69,6 +69,7 @@ jobs:
       suites: ${{ steps.select.outputs.suites }}
       ios: ${{ steps.select.outputs.ios }}
       tooling: ${{ steps.suites.outputs.tooling }}
+      rust: ${{ steps.suites.outputs.rust }}
       site: ${{ steps.suites.outputs.site }}
     steps:
       - name: Require an explicit request for branch regression
@@ -180,6 +181,20 @@ jobs:
             scripts/ci-routing.test.cjs scripts/release-notes.test.mjs scripts/archive-notes.test.mjs scripts/distribution.test.mjs scripts/testflight-internal.test.mjs scripts/xenon-tests.test.mjs scripts/design-update.test.mjs scripts/feedback-evidence.test.mjs scripts/tool-updates.test.cjs scripts/ci-runner-retry.test.mjs scripts/release-tests.test.mjs scripts/app-size.test.mjs
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/routing.xml"
 
+  rust:
+    name: rust / filter converter
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup installs the toolchain that rust-toolchain.toml pins.
+      - name: Test the ad filter converter
+        run: cargo test --locked --manifest-path Core/AdblockFFI/Cargo.toml
+
   site:
     name: site / build
     needs: changes
@@ -208,7 +223,7 @@ jobs:
 
   gate:
     name: CI Gate
-    needs: [changes, ios, tooling, site]
+    needs: [changes, ios, tooling, rust, site]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

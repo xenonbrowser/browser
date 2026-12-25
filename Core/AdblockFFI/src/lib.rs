@@ -395,3 +395,198 @@ pub unsafe extern "C" fn xenon_free_link_rules(rules: *mut XenonLinkRules) {
         drop(unsafe { Box::from_raw(rules) });
     }
 }
+
+// What the filters become is checked through Swift in FilterListTests and PrivacyTests. These tests
+// hold what Swift cannot see: hostile input, what each null means, and who frees the memory.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+    use std::ffi::CStr;
+
+    /// Counts the bytes this thread holds, so a result that is not fully freed shows up.
+    struct Counting;
+
+    thread_local! {
+        static HELD: Cell<isize> = const { Cell::new(0) };
+    }
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            HELD.set(HELD.get() + layout.size() as isize);
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+            HELD.set(HELD.get() - layout.size() as isize);
+            unsafe { System.dealloc(block, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: Counting = Counting;
+
+    const INVALID_UTF8: &[u8] = b"||ads.example^\n$removeparam=clid\n\xff";
+
+    fn text(string: *const c_char) -> Option<String> {
+        let string = (!string.is_null()).then(|| unsafe { CStr::from_ptr(string) })?;
+        Some(string.to_str().unwrap().to_owned())
+    }
+
+    /// The blocks, exceptions and hides, each null as None, and the number of skipped lines.
+    fn converted(list: &[u8]) -> ([Option<String>; 3], usize) {
+        let rules = unsafe { xenon_convert_filters(list.as_ptr(), list.len()) };
+        let copy = [rules.blocks, rules.exceptions, rules.hides].map(|list| text(list));
+        let skipped = rules.skipped;
+        unsafe { xenon_free_rules(rules) };
+        (copy, skipped)
+    }
+
+    /// The address patterns of the blocks in `list`, and the number of skipped lines.
+    fn blocked(list: &str) -> (Vec<String>, usize) {
+        let ([blocks, ..], skipped) = converted(list.as_bytes());
+        let pattern = |rule: &str| {
+            let rule: Value = serde_json::from_str(rule).unwrap();
+            rule["trigger"]["url-filter"].as_str().unwrap().to_owned()
+        };
+        (blocks.unwrap().lines().map(pattern).collect(), skipped)
+    }
+
+    fn with_link_rules<T>(list: &str, body: impl FnOnce(*const XenonLinkRules) -> T) -> T {
+        let rules = unsafe { xenon_link_rules(list.as_ptr(), list.len()) };
+        assert!(!rules.is_null());
+        let result = body(rules);
+        unsafe { xenon_free_link_rules(rules) };
+        result
+    }
+
+    fn removed(rules: *const XenonLinkRules, url: &[u8], exempt: bool) -> Option<String> {
+        let names = unsafe { xenon_link_parameters(rules, url.as_ptr(), url.len(), exempt) };
+        let copy = text(names);
+        unsafe { xenon_free_parameters(names) };
+        copy
+    }
+
+    #[test]
+    fn null_input_is_never_read_and_null_results_can_be_freed() {
+        // The length is a lie on purpose: reading even one byte would crash.
+        let rules = unsafe { xenon_convert_filters(ptr::null(), 8) };
+        assert!(rules.blocks.is_null() && rules.exceptions.is_null() && rules.hides.is_null());
+        assert_eq!(rules.skipped, 0);
+        unsafe { xenon_free_rules(rules) };
+
+        let links = unsafe { xenon_link_rules(ptr::null(), 8) };
+        assert!(links.is_null());
+        unsafe { xenon_free_link_rules(links) };
+
+        assert_eq!(
+            removed(ptr::null(), b"https://a.example/?clid=1", false),
+            None
+        );
+        with_link_rules("$removeparam=clid", |rules| {
+            let names = unsafe { xenon_link_parameters(rules, ptr::null(), 8, false) };
+            assert!(names.is_null());
+            unsafe { xenon_free_parameters(names) };
+        });
+    }
+
+    #[test]
+    fn invalid_utf8_refuses_the_whole_input() {
+        assert_eq!(converted(INVALID_UTF8), ([None, None, None], 0));
+        assert!(unsafe { xenon_link_rules(INVALID_UTF8.as_ptr(), INVALID_UTF8.len()) }.is_null());
+        with_link_rules("$removeparam=clid", |rules| {
+            assert_eq!(
+                removed(rules, b"https://a.example/?clid=1&q=\xff", false),
+                None
+            );
+            assert_eq!(
+                removed(rules, b"https://a.example/?clid=1&q=2", false).as_deref(),
+                Some("clid")
+            );
+        });
+    }
+
+    #[test]
+    fn an_empty_list_converts_to_empty_strings_not_nulls() {
+        let empty = || Some(String::new());
+        assert_eq!(converted(b""), ([empty(), empty(), empty()], 0));
+        assert!(unsafe { xenon_link_rules(b"".as_ptr(), 0) }.is_null());
+    }
+
+    #[test]
+    fn malformed_lines_are_counted_and_leave_the_others_working() {
+        let list = "||ads.example^$nosuchoption\n##\n||\0^\n@@\n$$$\n||kept.example^";
+        // The null byte reaches WebKit escaped, so it cannot cut off the filters after it.
+        let blocks = [
+            "^[a-z-]+://([^/]+\\.)?\0[^a-zA-Z0-9_.%-]",
+            "^[a-z-]+://([^/]+\\.)?kept\\.example[^a-zA-Z0-9_.%-]",
+        ];
+        assert_eq!(blocked(list), (blocks.map(str::to_owned).to_vec(), 4));
+
+        let list = "$removeparam=clid,nosuchoption\n@@removeparam\n$removeparam=ref";
+        with_link_rules(list, |rules| {
+            assert_eq!(
+                removed(rules, b"https://a.example/?clid=1&ref=2", false).as_deref(),
+                Some("ref")
+            );
+            assert_eq!(removed(rules, b"not an address", false), None);
+        });
+    }
+
+    #[test]
+    fn badfilter_cancels_only_the_filter_it_names() {
+        let list = "||ads.example^\n||kept.example^\n||ads.example^$badfilter";
+        let kept = "^[a-z-]+://([^/]+\\.)?kept\\.example[^a-zA-Z0-9_.%-]".to_owned();
+        assert_eq!(blocked(list), (vec![kept], 2));
+
+        // The same address with other options is another filter.
+        let (blocks, skipped) = blocked("||ads.example^$script\n||ads.example^$badfilter");
+        assert_eq!((blocks.len(), skipped), (1, 1));
+
+        let list = b"||ads.example^\n@@||ads.example/ok^\n@@||ads.example/ok^$badfilter";
+        let ([blocks, exceptions, _], skipped) = converted(list);
+        assert_eq!(blocks.unwrap().lines().count(), 1);
+        assert_eq!((exceptions.as_deref(), skipped), (Some(""), 2));
+    }
+
+    #[test]
+    fn removed_parameters_come_one_to_a_line_and_an_exempt_page_as_a_star() {
+        let list = "$removeparam=clid\n$removeparam=ref\n@@||kept.example^$removeparam=ref\n@@||archive.example^$removeparam";
+        with_link_rules(list, |rules| {
+            let both = removed(rules, b"https://a.example/?clid=1&q=2&ref=3", false).unwrap();
+            assert_eq!(
+                both.lines().collect::<HashSet<_>>(),
+                HashSet::from(["clid", "ref"])
+            );
+            let exempt = |url: &str| removed(rules, url.as_bytes(), true);
+            assert_eq!(
+                exempt("https://kept.example/?clid=1&ref=3").as_deref(),
+                Some("ref")
+            );
+            assert_eq!(
+                exempt("https://archive.example/?clid=1").as_deref(),
+                Some("*")
+            );
+            assert_eq!(exempt("https://a.example/?clid=1"), None);
+        });
+    }
+
+    #[test]
+    fn freeing_a_result_returns_all_its_memory() {
+        let list = "||ads.example^\n@@||ads.example/ok^\n##.ad\n$removeparam=clid";
+        let pass = || {
+            let ([blocks, exceptions, hides], _) = converted(list.as_bytes());
+            for rules in [blocks, exceptions, hides] {
+                assert_ne!(rules.unwrap(), "");
+            }
+            with_link_rules(list, |rules| {
+                assert!(removed(rules, b"https://a.example/?clid=1", false).is_some());
+            });
+            HELD.get()
+        };
+        // The first pass also fills the libraries' own caches, which stay.
+        let held = pass();
+        assert_eq!(pass(), held);
+    }
+}
