@@ -91,7 +91,7 @@ test("every merge queue check covers the pull requests ahead in the queue, and o
   const run = (file, pattern, context) => new Function(...Object.keys(context), `return ${file.match(pattern)[1]}`)(...Object.values(context));
   const steps = { suites: { outputs: { base: "landed" } } };
   const changes = { outputs: { base: run(ci, /^    outputs:\n(?: {6}.*\n)*? {6}base: \$\{\{ (.*) \}\}$/mu, { steps }) } };
-  assert.equal(run(ci, /^ {10}BASE: \$\{\{ (.*) \}\}\n {8}run: \|\n.* selects-duo "\$BASE"\)$/mu, { steps }), "landed");
+  assert.equal(run(ci, /^ {10}BASE: \$\{\{ (.*) \}\}\n {8}run: \|\n.* selects-devices "\$BASE"\)$/mu, { steps }), "landed");
   for (const [event_name, released, base, depth, sized] of [
     ["merge_group", undefined, "landed", "0", true], ["push", undefined, "", "1", false], ["workflow_dispatch", "older", "older", "0", false],
   ]) {
@@ -101,6 +101,27 @@ test("every merge queue check covers the pull requests ahead in the queue, and o
     assert.equal(run(verify, /^ {10}fetch-depth: \$\{\{ (.*) \}\}$/mu, { inputs }), depth, event_name);
     assert.equal(run(verify, /^ {6}- name: Compare the app's size with the recorded one\n {8}if: (.*)$/mu, { github, inputs, matrix: { shard: 0 } }), sized, event_name);
   }
+});
+
+// CI Gate needs the whole matrix, so a shard counts only if it is in the list (XEN-726).
+test("the merge queue starts a Mac for the iPhone or Duo tests only when the router asks for one", () => {
+  const [ci, verify] = ["ci", "ios-verify"].map((name) => readFileSync(`.github/workflows/${name}.yml`, "utf8"));
+  const format = (text, ...values) => text.replace(/\{(\d)\}/gu, (_, index) => values[index]);
+  const run = (expression, context) => new Function("fromJSON", "format", ...Object.keys(context), `return ${expression}`)(JSON.parse, format, ...Object.values(context));
+  const folded = (key) => verify.match(new RegExp(`^ +${key}: >-\\n +\\$\\{\\{ ([^]*?) \\}\\}$`, "mu"))[1];
+  const wired = (name, outputs) => run(ci.match(new RegExp(`^ {6}${name}: \\$\\{\\{ (needs\\..*) \\}\\}$`, "mu"))[1], { needs: { changes: { outputs } } });
+  const jobs = (inputs) => run(folded("shard"), { inputs }).map((shard) =>
+    [shard, run(folded("name"), { inputs, matrix: { shard } }), run(verify.match(/^ {4}runs-on: \$\{\{ (.*) \}\}$/mu)[1], { inputs, matrix: { shard } })]);
+  const first = [0, "build and affected tests", "getmac-tahoe-rc"];
+  const phone = ["handset", "iPhone affected tests", "getmac-tahoe-rc"], duo = ["duo", "iPhone Duo tests", "getmac-golden-gate-rc"];
+  for (const [outputs, expected] of [
+    [{ handset: "false", duo: "false" }, [first]], [{}, [first]],
+    [{ handset: "true", duo: "false" }, [first, phone]], [{ handset: "false", duo: "true" }, [first, duo]],
+    [{ handset: "true", duo: "true" }, [first, phone, duo]],
+  ]) {
+    assert.deepEqual(jobs({ background: false, regression: false, handset: wired("handset", outputs), duo: wired("duo", outputs) }), expected, JSON.stringify(outputs));
+  }
+  assert.deepEqual(jobs({ background: true, regression: true, handset: false, duo: false }).map(([shard]) => shard), [1, 2, 3, 4, 5]);
 });
 
 // The iOS suite also covers tests, tools and generated files, which nobody using the app can see change.

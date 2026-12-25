@@ -70,7 +70,8 @@ jobs:
       base: ${{ steps.suites.outputs.base }}
       ios: ${{ steps.select.outputs.ios }}
       tooling: ${{ steps.suites.outputs.tooling }}
-      duo: ${{ steps.duo.outputs.duo }}
+      handset: ${{ steps.devices.outputs.handset }}
+      duo: ${{ steps.devices.outputs.duo }}
       rust: ${{ steps.suites.outputs.rust }}
       site: ${{ steps.suites.outputs.site }}
     steps:
@@ -115,16 +116,16 @@ jobs:
           fi
       - if: github.event_name == 'merge_group' && steps.select.outputs.ios == 'true'
         uses: ./.github/actions/setup-ci
-      - id: duo
-        name: Check whether the changes select a test that needs an iPhone Duo
+      - id: devices
+        name: Check whether the changes select iPhone tests beside iPad ones, or a test that needs an iPhone Duo
         if: github.event_name == 'merge_group' && steps.select.outputs.ios == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ steps.suites.outputs.base }}
         run: |
-          selection=$(node scripts/xenon-tests.mjs selects-duo "$BASE")
+          selection=$(node scripts/xenon-tests.mjs selects-devices "$BASE")
           echo "$selection"
-          tail -n 1 <<< "$selection" >> "$GITHUB_OUTPUT"
+          tail -n 2 <<< "$selection" >> "$GITHUB_OUTPUT"
       # A change to the shipped app adds its release note (RELEASES.md in MaudeCode/.github, "Release notes"). The
       # paths are what ships: tests, the generated project, documentation and CI need none. ci-routing.test.cjs compares
       # them with the iOS suite's paths.
@@ -175,6 +176,7 @@ jobs:
       base: ${{ github.event_name == 'merge_group' && needs.changes.outputs.base || '' }}
       regression: ${{ github.event_name != 'merge_group' }}
       background: ${{ github.event_name != 'merge_group' }}
+      handset: ${{ needs.changes.outputs.handset == 'true' }}
       duo: ${{ needs.changes.outputs.duo == 'true' }}
 
   tooling:

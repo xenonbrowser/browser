@@ -80,7 +80,7 @@ jobs:
           tests="$(node scripts/release-tests.mjs "$SHA")"
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
           # The scripts of a commit older than XEN-528 can't run the iPhone Duo tests.
-          ! git grep -q selects-duo "$SHA" -- scripts/xenon-tests.mjs || echo "duo=true" >> "$GITHUB_OUTPUT"
+          ! git grep -q ci-duo "$SHA" -- scripts/xenon-tests.mjs || echo "duo=true" >> "$GITHUB_OUTPUT"
           jq -r --arg sha "$SHA" 'if .base == "" then "Running every simulator test: main has no usable full pass before \($sha)."
             else "Running the tests selected by the changes from \(.base), main'"'"'s last full pass, to \($sha), and \(.failed | length) that failed on main since then." end' \
             <<< "$tests" >> "$GITHUB_STEP_SUMMARY"
