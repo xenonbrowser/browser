@@ -855,7 +855,7 @@ struct BrowserChrome: View {
 
     /// What VoiceOver can do to the buttons' place from a control with no handle to adjust.
     @ViewBuilder private var moveActions: some View {
-        Button("Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
+        Button("Move to the other edge", action: switchEdge)
         Button("Move up") { fraction = max(fraction - 0.1, 0) }
         Button("Move down") { fraction = min(fraction + 0.1, 1) }
         Button(asideTitle) { tab.controlsAside.toggle() }
@@ -901,24 +901,18 @@ struct BrowserChrome: View {
             .toolbarHold(customize)
             .help("Tap to hide the toolbars. Drag to move the buttons. Hold to customize.")
             .accessibilityElement()
-            .accessibilityLabel("Move buttons")
+            .modifier(ToolbarHandleAccessibility(onRight: placement.controls.onRight, fraction: fraction,
+                                                 aside: tab.controlsAside, move: { fraction = $0 },
+                                                 switchEdge: switchEdge))
             .accessibilityHint("Hides the toolbars. Swipe up or down to move the buttons along the edge.")
             .accessibilityAction { tab.controls = .away }
-            .accessibilityValue(handleValue)
-            .accessibilityAdjustableAction { direction in
-                fraction = min(max(fraction + (direction == .increment ? -0.1 : 0.1), 0), 1)
-            }
-            .accessibilityAction(named: "Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
             .accessibilityAction(named: asideTitle) {
                 tab.controlsAside.toggle()
             }
     }
 
-    /// Where the handle's buttons stand, as VoiceOver reads it.
-    private var handleValue: String {
-        let edge = (placement.controls.onRight ? "Right edge" : "Left edge")
-        let height = fraction.formatted(.percent.precision(.fractionLength(0))) + " down"
-        return [edge, height, tab.controlsAside ? "Moved aside" : nil].compactMap { $0 }.joined(separator: ", ")
+    private func switchEdge() {
+        if pinnedRight == nil { storedRight.toggle() }
     }
 
     @ViewBuilder private func contextualButton(_ action: ContextualButton, onToolbar: Bool) -> some View {

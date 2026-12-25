@@ -443,6 +443,27 @@ private struct ToolbarHold: ViewModifier {
     }
 }
 
+/// What VoiceOver reads and adjusts on the toolbar's handle, the same on a page and in the walkthrough's practice.
+struct ToolbarHandleAccessibility: ViewModifier {
+    let onRight: Bool
+    let fraction: Double
+    var aside = false
+    let move: (Double) -> Void
+    let switchEdge: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityLabel("Move buttons")
+            .accessibilityValue([onRight ? "Right edge" : "Left edge",
+                                 fraction.formatted(.percent.precision(.fractionLength(0))) + " down",
+                                 aside ? "Moved aside" : nil].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityAdjustableAction { direction in
+                move(min(max(fraction + (direction == .increment ? -0.1 : 0.1), 0), 1))
+            }
+            .accessibilityAction(named: "Move to the other edge", switchEdge)
+    }
+}
+
 extension View {
     func toolbarHold(_ open: @escaping () -> Void) -> some View {
         modifier(ToolbarHold(open: open))

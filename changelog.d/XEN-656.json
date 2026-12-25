@@ -1,5 +1,6 @@
 {
   "entries": [
-    {"category": "Changed", "summary": "Toolbar buttons and the page menu now use the same names. Look for Request Desktop Website and Hide Toolbars in both."}
+    {"category": "Changed", "summary": "Toolbar buttons and the page menu now use the same names. Look for Request Desktop Website and Hide Toolbars in both."},
+    {"category": "Fixed", "summary": "In the walkthrough, VoiceOver reads the practice toolbar handle's position as a whole percentage, as it does on a page."}
   ]
 }
