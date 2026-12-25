@@ -2165,7 +2165,7 @@ private struct WebsiteSettings: View {
             if !browser.siteSettings.isEmpty {
                 Section {
                     ForEach(browser.siteSettings.keys.sorted(), id: \.self) { host in
-                        LabeledContent(host, value: Self.summary(of: browser.siteSettings[host]))
+                        LabeledContent(host, value: browser.siteSettings[host]?.userSummary ?? "")
                     }
                     .onDelete { offsets in
                         offsets.map { browser.siteSettings.keys.sorted()[$0] }.forEach(browser.forgetSite)
@@ -2175,13 +2175,6 @@ private struct WebsiteSettings: View {
                 }
             }
         }
-    }
-
-    private static func summary(of site: SiteSettings?) -> String {
-        [site?.zoom.map { $0.formatted(.percent) }, site?.darkPage.map { $0 ? "Dark" : "Not dark" },
-         site?.popUpBanners.map { $0 ? "Pop-up banner on" : "Pop-up banner off" },
-         site?.location.map { $0 ? "Location allowed" : "Location not allowed" },
-         site?.reader == true ? "Automatic Reader" : nil, site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 }
 

@@ -636,6 +636,9 @@
     ],
     "ReleaseNotes": [],
     "WellKnownSites": [],
+    "SiteSettings": [
+      "@website"
+    ],
     "WebAddress": [
       "@link",
       "@incomingLink",
@@ -748,6 +751,7 @@
     "PageColourTests",
     "PrivacyTests",
     "ReleaseNotesTests",
+    "SiteSettingsTests",
     "WebAddressTests"
   ]
 }

@@ -385,15 +385,9 @@ public struct IonDriftGame: Sendable, Equatable {
     }
 
     public mutating func start(width: Double, height: Double = defaultHeight) {
+        resetToIdle(height: height)
         phase = .playing
-        playerY = height * 0.5
         velocityY = -3.8
-        score = 0
-        speed = 2.4
-        gates.removeAll()
-        photons.removeAll()
-        trail.removeAll()
-        particles.removeAll()
         let firstX = max(width + 24, 340)
         spawnGate(at: firstX, height: height)
         spawnGate(at: firstX + 162, height: height)

@@ -111,20 +111,9 @@ extension ReleaseNotes {
         /// Another channel or a version that can't be compared never counts.
         func includes(_ release: FeedbackMilestone.Release) -> Bool {
             guard release.channel == channel,
-                  let mine = Self.numbers(version), let fixed = Self.numbers(release.version),
-                  let myBuild = Self.numbers(number), let fixedBuild = Self.numbers(release.build) else { return false }
+                  let mine = versionNumbers(version), let fixed = versionNumbers(release.version),
+                  let myBuild = versionNumbers(number), let fixedBuild = versionNumbers(release.build) else { return false }
             return mine == fixed ? !myBuild.lexicographicallyPrecedes(fixedBuild) : fixed.lexicographicallyPrecedes(mine)
-        }
-
-        /// Trailing zeros are dropped, so 1.10 and 1.10.0 are the same version.
-        private static func numbers(_ version: String) -> [Int]? {
-            var numbers: [Int] = []
-            for part in version.split(separator: ".", omittingEmptySubsequences: false) {
-                guard let number = Int(part) else { return nil }
-                numbers.append(number)
-            }
-            while numbers.last == 0 { numbers.removeLast() }
-            return numbers
         }
     }
 

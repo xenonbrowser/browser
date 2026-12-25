@@ -181,14 +181,6 @@ struct PrivacyTests {
         ])
     }
 
-    @Test func factoryAndGeneratorAgree() throws {
-        let preferences = BrowserPreferences(privacy: PrivacySettings(blockScripts: true))
-        #expect(
-            try ContentBlockerRuleFactory.makeJSON(preferences: preferences)
-                == ContentBlockerRuleGenerator.makeJSON(preferences: preferences)
-        )
-    }
-
 #if canImport(WebKit)
     @Test @MainActor func generatedRulesCompileInWebKit() async throws {
         let lists = [try ContentBlockerRuleGenerator.makeJSON(

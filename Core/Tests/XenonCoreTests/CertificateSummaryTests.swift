@@ -82,6 +82,10 @@ struct CertificateSummaryTests {
         #expect(summary.pem == "-----BEGIN CERTIFICATE-----\n\(body)\n-----END CERTIFICATE-----")
     }
 
+    @Test func bytesAreWrittenAsTwoLowercaseHexDigitsEach() {
+        #expect(Data([0x00, 0x0F, 0xA5, 0xFF]).hexString == "000fa5ff")
+    }
+
     @Test func selfSignedIssuerWithoutSubjectAlternativeNames() throws {
         let root = try Self.root()
 

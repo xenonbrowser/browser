@@ -283,16 +283,3 @@ public enum ContentBlockerRuleGenerator {
         }.sorted()
     }
 }
-
-/// App-friendly spelling retained alongside the more focused generator name.
-public enum ContentBlockerRuleFactory {
-    public static func makeJSON(
-        preferences: BrowserPreferences,
-        exceptions: [String] = []
-    ) throws -> String {
-        try ContentBlockerRuleGenerator.makeJSON(
-            settings: preferences.privacy,
-            exceptions: exceptions
-        )
-    }
-}
