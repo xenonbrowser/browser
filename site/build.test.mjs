@@ -7,7 +7,7 @@ import { deflateRawSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { defineDesignCheckConfig, launchPinnedBrowser, runBrowserAudit, runSourceAudit, VIEWPORT_MATRIX } from "@xenonbrowser/design/check";
 
-import { build, buildAppBundle, normalizeIntakeOrigin, parseReleaseBody, siteChanged, wantsBuild } from "./build.mjs";
+import { build, buildAppBundle, fetchReleases, normalizeIntakeOrigin, parseReleaseBody, publishedReleases, siteChanged, splitPage, wantsBuild } from "./build.mjs";
 import { message as supportMessage, send as sendSupportReport } from "./src/support.js";
 
 function collectHtml(root, dir = root) {
@@ -914,6 +914,37 @@ test("Vercel's ignored build step builds a lockfile-only commit and skips an app
   assert.equal(siteChanged(join(repo, "site")), true);
   commit("XenonApp/App.swift", "app");
   assert.equal(siteChanged(join(repo, "site")), false);
+});
+
+// The ignored build step builds when either read throws. An error page read as a list would skip a build the site needs.
+test("release reads fail on an error answer or after fifteen seconds", async (t) => {
+  let status = 200;
+  let timedOut = false;
+  const limits = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    limits.push(ms);
+    return timedOut ? AbortSignal.abort(new DOMException("The operation timed out", "TimeoutError")) : new AbortController().signal;
+  });
+  t.mock.method(globalThis, "fetch", async (url, { signal } = {}) => {
+    signal?.throwIfAborted();
+    return Response.json(new URL(url).hostname === "api.github.com" ? [] : { releases: [] }, { status });
+  });
+  for (const read of [fetchReleases, publishedReleases]) {
+    [status, timedOut] = [200, false];
+    assert.deepEqual(await read(), []);
+    status = 503;
+    await assert.rejects(read(), /returned 503/u);
+    [status, timedOut] = [200, true];
+    await assert.rejects(read(), { name: "TimeoutError" });
+  }
+  assert.deepEqual(limits, Array(6).fill(15_000));
+});
+
+test("a page template splits at its marker with either line ending and names the file when the marker is missing", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    assert.deepEqual(splitPage(["<h1>Hi</h1>", "<!--main-->", "<p>Body</p>", ""].join(newline), "faq.html"), ["<h1>Hi</h1>", "<p>Body</p>"]);
+  }
+  assert.throws(() => splitPage("<h1>Hi</h1>\n<p>Body</p>\n", "faq.html"), /faq\.html.*<!--main-->/u);
 });
 
 test("the deployed changelog stays current when another build revises an existing version", () => {

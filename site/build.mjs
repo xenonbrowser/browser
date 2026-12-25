@@ -540,6 +540,13 @@ function wrapLayout(layout, { title, description, hero, content, current, canoni
   return html;
 }
 
+/** Reads JSON, failing on an error status and after 15 seconds, so a stalled server cannot hold a deployment. */
+async function fetchJson(url, headers) {
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error(`${url} returned ${response.status}`);
+  return response.json();
+}
+
 export async function fetchReleases() {
   const headers = {
     Accept: "application/vnd.github+json",
@@ -548,12 +555,15 @@ export async function fetchReleases() {
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
   const releases = [];
   for (let page = 1; ; page++) {
-    const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, { headers });
-    if (!response.ok) throw new Error(`GitHub releases API returned ${response.status}`);
-    const batch = await response.json();
+    const batch = await fetchJson(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, headers);
     releases.push(...batch);
     if (batch.length < 100) return releases;
   }
+}
+
+/** The releases in the changelog xenonbrowser.com serves now. */
+export async function publishedReleases() {
+  return (await fetchJson(`${SITE_ORIGIN}/changelog/index.json`)).releases;
 }
 
 /**
@@ -791,6 +801,13 @@ ${stats}
   };
 }
 
+/** A page template's hero and content, which its <!--main--> line separates. */
+export function splitPage(html, file) {
+  const parts = html.split(/<!--main-->\r?\n/u).map((part) => part.trimEnd());
+  if (parts.length !== 2) throw new Error(`${file} needs exactly one <!--main--> line between its hero and its content`);
+  return parts;
+}
+
 export function build(output, options = {}) {
   rmSync(output, { recursive: true, force: true });
   // Everything in src/ except HTML templates and the raw releases.json and sync-clients.json is served as it is.
@@ -821,7 +838,7 @@ export function build(output, options = {}) {
       .replaceAll("{{websiteTips}}", contributions
         ? '<p><a href="/contribute">Website tips</a> use Stripe. They are separate from Apple purchases and don’t unlock anything in the app.</p>'
         : "");
-    const [hero, content] = raw.split("<!--main-->\n").map((part) => part.trimEnd());
+    const [hero, content] = splitPage(raw, file);
     writeFileSync(join(output, file), wrapLayout(layout, { ...page, hero, content }));
   }
   for (const spec of ERROR_PAGES) {
@@ -979,8 +996,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     try {
       const changed = siteChanged(fileURLToPath(new URL(".", import.meta.url)));
       if (!changed) {
-        const served = await (await fetch(`${SITE_ORIGIN}/changelog/index.json`)).json();
-        const published = served.releases;
+        const published = await publishedReleases();
         wanted = wantsBuild({ changed, releases: await fetchReleases(), published });
       }
     } catch (err) {
