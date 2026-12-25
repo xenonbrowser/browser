@@ -11,6 +11,7 @@
   const primaryVal = root.querySelector("[data-game-primary]");
   const secondaryVal = root.querySelector("[data-game-secondary]");
   const bestVal = root.querySelector("[data-game-best]");
+  const status = root.querySelector("[role=status]");
   const resetBtn = root.querySelector("[data-game-reset]");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -38,7 +39,8 @@
   let width = 640;
   let height = 300;
   let dpr = 1;
-  let running = true;
+  let onScreen = false;
+  let played = false;
   let rafId = 0;
   let lastTime = 0;
   let elapsed = 0;
@@ -200,7 +202,8 @@
     streak += 1;
     if (score > best) best = score;
 
-    const { x, y, spec } = target;
+    const { x, spec } = target;
+    const y = targetDisplayY(target);
     burstParticles(x, y, spec.color, spec.bonus ? 26 : 15);
     rings.push({ x, y, r: 8, maxR: spec.bonus ? Math.max(width, height) * 0.55 : 46, life: spec.bonus ? 0.65 : 0.36, maxLife: spec.bonus ? 0.65 : 0.36, color: spec.color });
 
@@ -216,6 +219,7 @@
         if (heat === 200) {
           cycles += 1;
           celebration = 2.4;
+          status.textContent = "Core cooled to 200 OK";
           const e = emitterPos();
           rings.push({ x: e.x, y: e.y, r: 16, maxR: Math.max(width, height) * 0.75, life: 0.8, maxLife: 0.8, color: "#99d4ff" });
           burstParticles(width * 0.5, height * 0.45, "#99d4ff", 32);
@@ -226,6 +230,7 @@
     } else {
       const label = spec.bonus ? "Xe-54 NOVA!" : streak >= 3 ? `${streak}x` : "+1";
       addPopup(x, y - 6, label, spec.color);
+      if (score % 10 === 0) status.textContent = `${score} trackers blocked`;
     }
 
     // Xe-54 bonus orb triggers a plasma shockwave clearing all other targets on screen.
@@ -237,14 +242,25 @@
     updateHud();
   }
 
+  function reheat() {
+    heat = 500;
+    status.textContent = "";
+  }
+
+  // Targets bob around their path. Drawing and hit testing share where they appear.
+  function targetDisplayY(t) {
+    return t.y + Math.sin(elapsed * 2.2 + t.bobPhase) * t.bobAmp;
+  }
+
   function findTargetAt(x, y, pad = 14) {
     for (let i = targets.length - 1; i >= 0; i--) {
       const t = targets[i];
+      const displayY = targetDisplayY(t);
       if (
         x >= t.x - t.w * 0.5 - pad &&
         x <= t.x + t.w * 0.5 + pad &&
-        y >= t.y - t.h * 0.5 - pad &&
-        y <= t.y + t.h * 0.5 + pad
+        y >= displayY - t.h * 0.5 - pad &&
+        y <= displayY + t.h * 0.5 + pad
       ) {
         return i;
       }
@@ -255,7 +271,7 @@
   function fireAt(tx, ty) {
     hasFired = true;
     if (mode === "500" && heat <= 200 && celebration <= 0) {
-      heat = 500;
+      reheat();
     }
     const e = emitterPos();
     const dx = tx - e.x;
@@ -271,7 +287,7 @@
     const directIdx = findTargetAt(tx, ty, 16);
     if (directIdx !== -1) {
       const t = targets[directIdx];
-      beams.push({ x1: e.x, y1: e.y, x2: t.x, y2: t.y, life: 0.22, maxLife: 0.22 });
+      beams.push({ x1: e.x, y1: e.y, x2: t.x, y2: targetDisplayY(t), life: 0.22, maxLife: 0.22 });
       hitTarget(t, directIdx);
       return;
     }
@@ -290,7 +306,7 @@
   function resetGame() {
     score = 0;
     streak = 0;
-    heat = 500;
+    reheat();
     cycles = 0;
     celebration = 0;
     spawnCount = 0;
@@ -318,6 +334,7 @@
     firing = true;
     fireCooldown = 0.17;
     fireAt(p.x, p.y);
+    play();
   });
   canvas.addEventListener("pointermove", (event) => {
     const p = pointerCoords(event);
@@ -328,6 +345,7 @@
     aim.active = true;
   });
   window.addEventListener("pointerup", () => { firing = false; });
+  window.addEventListener("pointercancel", () => { firing = false; });
   canvas.addEventListener("pointerleave", () => { firing = false; });
 
   canvas.addEventListener("keydown", (event) => {
@@ -341,7 +359,10 @@
       event.preventDefault();
       const e = emitterPos();
       fireAt(e.x + Math.cos(aim.angle) * 220, e.y + Math.sin(aim.angle) * 220);
+    } else {
+      return;
     }
+    play();
   });
   canvas.addEventListener("keyup", (event) => {
     if (event.key === "ArrowLeft" || event.key === "a") keys.left = false;
@@ -351,6 +372,7 @@
   if (resetBtn) {
     resetBtn.addEventListener("click", () => {
       resetGame();
+      render();
       canvas.focus({ preventScroll: true });
     });
   }
@@ -409,12 +431,8 @@
   }
 
   function drawTarget(t) {
-    const bob = Math.sin(elapsed * 2.2 + t.bobPhase) * t.bobAmp;
-    const x = t.x;
-    const y = t.y + bob;
-
     ctx.save();
-    ctx.translate(x, y);
+    ctx.translate(t.x, targetDisplayY(t));
 
     if (t.spec.bonus) {
       // Glowing Element 54 (Xe) orb
@@ -477,7 +495,7 @@
     if (celebration > 0) {
       celebration = Math.max(0, celebration - dt);
       if (celebration === 0 && mode === "500" && heat <= 200) {
-        heat = 500;
+        reheat();
         updateHud();
       }
     }
@@ -538,12 +556,14 @@
       if (beams[i].life <= 0) beams.splice(i, 1);
     }
 
+    // Drag of 0.94 per frame at 60 frames a second, whatever the display's rate.
+    const drag = Math.pow(0.94, dt * 60);
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 0.94;
-      p.vy *= 0.94;
+      p.vx *= drag;
+      p.vy *= drag;
       p.life -= dt;
       if (p.life <= 0) particles.splice(i, 1);
     }
@@ -700,7 +720,6 @@
   }
 
   function frame(now) {
-    if (!running) return;
     const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
     lastTime = now;
     step(dt);
@@ -708,21 +727,37 @@
     rafId = requestAnimationFrame(frame);
   }
 
-  document.addEventListener("visibilitychange", () => {
-    running = !document.hidden;
-    if (running) {
-      lastTime = 0;
-      rafId = requestAnimationFrame(frame);
-    } else {
-      cancelAnimationFrame(rafId);
-    }
-  });
+  // Runs only where someone can see it, and under Reduce Motion only once they play.
+  function updateLoop() {
+    const run = onScreen && !document.hidden && (played || !reducedMotion.matches);
+    if (run === Boolean(rafId)) return;
+    cancelAnimationFrame(rafId);
+    lastTime = 0;
+    rafId = run ? requestAnimationFrame(frame) : 0;
+  }
 
-  const ro = new ResizeObserver(() => resize());
-  ro.observe(canvas);
+  function play() {
+    played = true;
+    updateLoop();
+  }
+
+  document.addEventListener("visibilitychange", updateLoop);
+  reducedMotion.addEventListener("change", updateLoop);
+  new IntersectionObserver((entries) => {
+    onScreen = entries.at(-1).isIntersecting;
+    updateLoop();
+  }).observe(canvas);
+
+  // Sizing the canvas clears it, so draw even while the loop is stopped. Until someone plays, the targets are placed
+  // again too: Safari can run this script before the page has its layout.
+  new ResizeObserver(() => {
+    resize();
+    if (!played) resetGame();
+    render();
+  }).observe(canvas);
   resize();
   resetGame();
-  rafId = requestAnimationFrame(frame);
+  render();
   };
 
   document.querySelectorAll("[data-error-game]").forEach(initGame);

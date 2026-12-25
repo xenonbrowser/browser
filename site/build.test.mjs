@@ -625,6 +625,135 @@ test("the iPhone Duo viewer fetches its screens only as it comes near", async (t
   assert.equal((await asked).url(), "https://site.test/shots/duo-split-light.webp");
 });
 
+// Runs the error page game one frame at a time with fixed randomness, and records what its last frame drew.
+function gameDriver() {
+  const frames = new Map();
+  let id = 0;
+  let now = 1000;
+  window.requestAnimationFrame = (callback) => { frames.set(++id, callback); return id; };
+  window.cancelAnimationFrame = (handle) => frames.delete(handle);
+  Math.random = () => 0.9;
+  const game = { targets: [], bolts: 0, sparks: [], pending: () => frames.size };
+  const { clearRect, fillText, stroke, arc } = CanvasRenderingContext2D.prototype;
+  Object.assign(CanvasRenderingContext2D.prototype, {
+    clearRect(...args) {
+      Object.assign(game, { targets: [], bolts: 0, sparks: [] });
+      return clearRect.apply(this, args);
+    },
+    fillText(text, ...args) {
+      const { e, f } = this.getTransform();
+      if (/^(?:COOKIE WALL|TRACKER\.JS|AD PIXEL|POPUP|BEACON|TIMEOUT|OVERHEAT|[45]0\d)$/u.test(text)) game.targets.push({ x: e, y: f });
+      return fillText.call(this, text, ...args);
+    },
+    stroke(...args) {
+      if (this.lineWidth === 3) game.bolts++;
+      return stroke.apply(this, args);
+    },
+    arc(x, y, radius, ...args) {
+      if (Math.abs(radius - 3.66) < 0.001) game.sparks.push(x);
+      return arc.call(this, x, y, radius, ...args);
+    },
+  });
+  game.run = (seconds, rate = 60) => {
+    for (let frame = Math.round(seconds * rate); frame > 0; frame--) {
+      now += 1000 / rate;
+      const due = [...frames.values()];
+      frames.clear();
+      due.forEach((callback) => callback(now));
+    }
+  };
+  game.pointer = (type, { x, y }) => {
+    const canvas = document.querySelector(".error-canvas");
+    const { left, top } = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: left + x, clientY: top + y }));
+  };
+  game.tap = (point) => { game.pointer("pointerdown", point); game.pointer("pointerup", point); };
+  window.game = game;
+}
+async function openGame(t, path, options) {
+  const page = await openPage(t, output, path, { init: gameDriver, ...options });
+  await scrollInto(page, ".error-canvas");
+  return page;
+}
+
+test("a bobbing target is hit where the error page game draws it", async (t) => {
+  const page = await openGame(t, "/404");
+  assert.equal(await page.evaluate(() => {
+    game.run(1); // The top of the bob, 11 px from the target's path.
+    const [{ x, y }] = game.targets;
+    game.tap({ x, y: y + 25 });
+    return document.querySelector("[data-game-primary]").textContent;
+  }), "1");
+});
+
+test("an interrupted touch stops the error page game firing", async (t) => {
+  const page = await openGame(t, "/404");
+  const [held, cancelled] = await page.evaluate(() => {
+    game.pointer("pointerdown", { x: 5, y: 5 });
+    game.run(0.5);
+    const held = game.bolts;
+    game.pointer("pointercancel", { x: 5, y: 5 });
+    game.run(1.5);
+    return [held, game.bolts];
+  });
+  assert.ok(held > 0, "Holding fires");
+  assert.equal(cancelled, 0);
+});
+
+test("sparks in the error page game spread equally at 60 and 120 frames a second", async (t) => {
+  const page = await openGame(t, "/404");
+  const [slow, fast] = await page.evaluate(() => [60, 120].map((rate) => {
+    game.run(1);
+    game.tap(game.targets[0]);
+    game.run(0.25, rate);
+    return Math.max(...game.sparks) - Math.min(...game.sparks);
+  }));
+  assert.ok(slow > 20, `${slow}`);
+  assert.ok(Math.abs(fast / slow - 1) < 0.05, `${slow} at 60, ${fast} at 120`);
+});
+
+test("the error page game stops drawing while it is out of view", async (t) => {
+  const page = await openGame(t, "/404", { viewport: { width: 900, height: 400 } });
+  const pending = () => page.evaluate(() => game.pending());
+  assert.equal(await pending(), 1);
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await observersReport(page, ".error-canvas");
+  assert.equal(await pending(), 0);
+  await scrollInto(page, ".error-canvas");
+  assert.equal(await pending(), 1);
+});
+
+test("under Reduce Motion the error page game is a still picture until someone plays", async (t) => {
+  const page = await openGame(t, "/404", { reducedMotion: "reduce" });
+  const picture = () => page.evaluate(() => [game.targets.length, game.pending()]);
+  assert.deepEqual(await picture(), [4, 0]);
+  // A narrow canvas has room for three targets, so the picture is laid out again.
+  await page.setViewportSize({ width: 382, height: 580 });
+  await page.evaluate(() => new Promise((resolve) =>
+    new ResizeObserver(() => resolve()).observe(document.querySelector(".error-canvas"))));
+  assert.deepEqual(await picture(), [3, 0]);
+  assert.equal(await page.evaluate(() => {
+    game.tap(game.targets[0]);
+    return game.pending();
+  }), 1);
+});
+
+test("the error page game announces the cooled core, not every hit", async (t) => {
+  const page = await openGame(t, "/500");
+  assert.equal(await page.locator(".error-stats").getAttribute("aria-live"), null);
+  const announced = await page.evaluate(() => {
+    const status = document.querySelector("[data-error-game] [role=status]");
+    const heard = [status.textContent];
+    for (let second = 0; second < 60 && document.querySelector("[data-game-primary]").textContent !== "200 OK"; second++) {
+      game.run(1);
+      if (game.targets.length) game.tap(game.targets[0]);
+      if (status.textContent !== heard.at(-1)) heard.push(status.textContent);
+    }
+    return heard;
+  });
+  assert.deepEqual(announced, ["", "Core cooled to 200 OK"]);
+});
+
 test("before launch no tag is advertised as the latest App Store release", () => {
   assert.ok(pages.includes("changelog.html"));
   assert.ok(pages.includes("changelog/0.2.0/index.html"));
