@@ -770,7 +770,12 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
         const waits = () => fs.existsSync("waits") ? fs.statSync("waits").size : 0;
         const before = waits();
         console.log("last progress");
-        setInterval(() => { if (waits() > before) fs.writeFileSync("hung", ""); }, 20);
+        // Once: a second write could outlast this process and end the next attempt's wait.
+        const poll = setInterval(() => {
+          if (waits() === before) return;
+          clearInterval(poll);
+          fs.writeFileSync("hung", "");
+        }, 20);
         setTimeout(() => process.exit(70), 10_000);
         return;
       }
