@@ -72,7 +72,8 @@ PRs and prior decisions first. Audits never change labels, code or release statu
   that [Release builds ship for iOS 18](Docs/building.md#alternate-app-icons), and update `Xenon.xcodeproj`.
   Preview Default, Dark, Clear, and Tinted renders with `ictool` before committing icon changes, and get approval before
   changing the primary `AppIcon.icon`. Preserve approved alternate silhouettes, including Xe.
-- A change to the shipped app (`XenonApp/`, `Core/Sources/`, `Config/`, `project.yml`) adds its release note,
+- A change to the shipped app (the `paths` of the release note check in `.github/workflows/ci.yml`, such as
+  `XenonApp/`, `Core/Sources/` and `scripts/third-party.json`) adds its release note,
   `changelog.d/XEN-<number>.json`, written as
   [Release notes](https://github.com/MaudeCode/.github/blob/main/RELEASES.md#release-notes) says: one line per change
   in the words of someone using the browser, or a `skip` reason when nobody using it can see the change. CI refuses
