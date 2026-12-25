@@ -193,19 +193,20 @@ final class SiteIconLifecycleTests: XCTestCase {
 
     func testASiteThatAnswersWithoutAnIconIsAskedOnceUntilTheIconsAreCleared() async throws {
         // The refusal's body is an icon, so showing one would mean that the body of an error was read.
-        let refusing = try LocalPageFixture(credentials: "name:password", refusal: ("image/png", LocalPageFixture.pixel)) { _ in nil }
+        let path = "/apple-touch-icon.png"
+        let refusing = try LocalPageFixture(forbids: path) { _ in ("image/png", LocalPageFixture.pixel) }
         let page = try LocalPageFixture { _ in ("text/html", Data("<p>Not found</p>".utf8)) }
         for (answer, local) in ["refused": refusing, "a page": page] {
             let icons = downloading()
-            let url = try local.url("/apple-touch-icon.png")
+            let url = try local.url(path)
             for _ in 1...3 {
                 let icon = await icons.keep(from: url, for: "icons.test", since: icons.generation)
                 XCTAssertNil(icon, answer)
             }
-            XCTAssertEqual(local.count(url.path), 1, answer)
+            XCTAssertEqual(local.count(path), 1, answer)
             icons.clear()
             _ = await icons.keep(from: url, for: "icons.test", since: icons.generation)
-            XCTAssertEqual(local.count(url.path), 2, answer)
+            XCTAssertEqual(local.count(path), 2, answer)
         }
     }
 
