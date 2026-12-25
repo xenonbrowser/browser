@@ -7,6 +7,7 @@ struct PageErrorView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.showSheet) private var show
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.browserTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.tabOverviewPresented) private var overview
@@ -21,13 +22,11 @@ struct PageErrorView: View {
 
     private static let stageHeight: CGFloat = 232
 
-    private var accentColor: Color {
-        switch error.kind {
-        case .certificate: .orange
-        case .crashed: .indigo
-        default: XenonTheme.accent
-        }
-    }
+    /// A certificate failure is a risk, so it looks the same in every theme. The other pages take the pane's theme.
+    private var warning: Color? { error.kind == .certificate ? .orange : nil }
+
+    /// The reason, badge and other supporting text.
+    private var quiet: Color { theme.ink.opacity(0.72) }
 
     /// `BrowserRootView` supplies `nil` while Tab Overview covers live panes, and `$showsTabOverview` (`false`)
     /// when uncovered.
@@ -67,9 +66,10 @@ struct PageErrorView: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.immediately)
             .clipped()
+            .foregroundStyle(theme.ink)
         }
         .padding(controls[tab.id]?.insets ?? EdgeInsets())
-        .background { StartGround(tint: accentColor) }
+        .background { StartGround(warning: warning) }
         .background {
             if spaceShortcutEnabled {
                 Button("Drift") { handleStageTap() }
@@ -116,13 +116,13 @@ struct PageErrorView: View {
                     if let host = error.host, !host.isEmpty {
                         Text(host)
                             .font(.footnote.monospaced())
-                            .foregroundStyle(.primary.opacity(0.84))
+                            .foregroundStyle(theme.ink.opacity(0.84))
                             .multilineTextAlignment(.center)
                             .accessibilityIdentifier("PageErrorHost")
                     }
                     Text(error.reason)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(quiet)
                         .multilineTextAlignment(.center)
                 }
             }
@@ -170,15 +170,15 @@ struct PageErrorView: View {
                 HStack {
                     Text(error.badge)
                         .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(quiet)
                     Spacer()
                     if drift.game.phase != .idle {
                         HStack(spacing: 10) {
                             Text("HI \(String(format: "%03d", drift.game.bestScore))")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(quiet)
                             Text(String(format: "%03d", drift.game.displayScore))
                                 .fontWeight(.semibold)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(theme.ink)
                         }
                         .font(.caption2.monospaced())
                         .accessibilityElement(children: .combine)
@@ -199,7 +199,7 @@ struct PageErrorView: View {
                              : "Tap Spark to drift")
                             .font(.caption.weight(.medium))
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(quiet)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .floatingBrowserControl()
@@ -301,9 +301,10 @@ struct PageErrorView: View {
 
     private func primaryAction(title: String, symbol: String, action: @escaping () -> Void) -> some View {
         BrowserControl(title: title, symbol: symbol, feedback: .silent, action: action)
-            .foregroundStyle(.white)
-            .background(accentColor, in: Circle())
-            .shadow(color: accentColor.opacity(0.32), radius: 10, y: 3)
+            // A theme's tint is dark on its light paper and light on its dark paper.
+            .foregroundStyle(warning == nil ? theme.paper : .black)
+            .background(warning ?? theme.tint, in: Circle())
+            .shadow(color: (warning ?? theme.tint).opacity(0.32), radius: 10, y: 3)
     }
 
     private func secondaryAction(title: String, symbol: String, action: @escaping () -> Void) -> some View {
@@ -325,7 +326,7 @@ struct PageErrorView: View {
                         .rotationEffect(.degrees(showDetails ? 180 : 0))
                 }
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(quiet)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
             }
@@ -338,7 +339,7 @@ struct PageErrorView: View {
                     ForEach(error.details, id: \.label) { row in
                         HStack(alignment: .top, spacing: 12) {
                             Text(row.label)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(quiet)
                             Spacer(minLength: 0)
                             Text(row.value)
                                 .multilineTextAlignment(.trailing)
@@ -387,7 +388,8 @@ private final class IonDriftSession {
 
 /// Renders the faceted Liquid Glass Xenon X-spark (`Symbol.svg` geometry), tailored error scenes, and active
 /// Ion Drift gameplay directly on `StartGround`.
-private struct IonDriftStageCanvas: View {
+struct IonDriftStageCanvas: View {
+    @Environment(\.browserTheme) private var theme
     let kind: PageErrorKind
     let date: Date
     let game: IonDriftGame
@@ -408,12 +410,10 @@ private struct IonDriftStageCanvas: View {
             let w = size.width
             let h = size.height
             let t = reduceMotion ? 0.0 : date.timeIntervalSinceReferenceDate * 1.4
-            let palette = Self.sparkPalette(kind: kind, isLight: isLight)
+            let palette = sparkPalette
 
             // Ambient stars
-            let starColor = isLight
-                ? Color(red: 0.15, green: 0.39, blue: 0.92).opacity(0.18)
-                : Color(red: 0.73, green: 0.88, blue: 1.0).opacity(0.28)
+            let starColor = theme.tint.opacity(isLight ? 0.18 : 0.28)
             for star in Self.stars {
                 let sx = (star.x / 360.0) * w
                 let sy = (star.y / 232.0) * h
@@ -448,20 +448,14 @@ private struct IonDriftStageCanvas: View {
                 var seg = Path()
                 seg.move(to: CGPoint(x: game.trail[index - 1].x, y: game.trail[index - 1].y))
                 seg.addLine(to: CGPoint(x: game.trail[index].x, y: game.trail[index].y))
-                let color = isLight
-                    ? Color(red: 0.15, green: 0.39, blue: 0.92).opacity(alpha * 0.48)
-                    : Color(red: 0.46, green: 0.75, blue: 1.0).opacity(alpha * 0.72)
+                let color = theme.tint.opacity(alpha * (isLight ? 0.48 : 0.72))
                 context.stroke(seg, with: .color(color), style: StrokeStyle(lineWidth: alpha * 5, lineCap: .round))
             }
         }
 
         // Glass prism gates
-        let gateFill = isLight
-            ? Color(red: 0.15, green: 0.39, blue: 0.92).opacity(0.16)
-            : Color(red: 0.51, green: 0.77, blue: 1.0).opacity(0.14)
-        let gateStroke = isLight
-            ? Color(red: 0.15, green: 0.39, blue: 0.92).opacity(0.36)
-            : Color(red: 0.51, green: 0.77, blue: 1.0).opacity(0.38)
+        let gateFill = theme.tint.opacity(isLight ? 0.16 : 0.14)
+        let gateStroke = theme.tint.opacity(0.9)
         for gate in game.gates {
             let topRect = CGRect(x: gate.x, y: -4, width: gate.width, height: max(0, gate.top + 4))
             let topPath = Path(roundedRect: topRect, cornerRadius: 6)
@@ -476,26 +470,23 @@ private struct IonDriftStageCanvas: View {
         }
 
         // Collectible photons
-        let photonCore = isLight
-            ? Color(red: 0.15, green: 0.39, blue: 0.92)
-            : Color(red: 0.58, green: 0.77, blue: 0.99)
         for photon in game.photons {
             let halo = CGRect(x: photon.x - 9, y: photon.y - 9, width: 18, height: 18)
-            context.fill(Path(ellipseIn: halo), with: .color(photonCore.opacity(0.2)))
+            context.fill(Path(ellipseIn: halo), with: .color(theme.tint.opacity(0.2)))
             let dot = CGRect(x: photon.x - 4.5, y: photon.y - 4.5, width: 9, height: 9)
-            context.fill(Path(ellipseIn: dot), with: .color(photonCore))
+            context.fill(Path(ellipseIn: dot), with: .color(theme.tint))
         }
 
         // Particles
         for particle in game.particles {
             let radius = max(0.5, 2.2 * particle.life)
             let rect = CGRect(x: particle.x - radius, y: particle.y - radius, width: radius * 2, height: radius * 2)
-            context.fill(Path(ellipseIn: rect), with: .color(photonCore.opacity(particle.life)))
+            context.fill(Path(ellipseIn: rect), with: .color(theme.tint.opacity(particle.life)))
         }
 
         // Player spark halo + faceted X
         let playerCenter = CGPoint(x: IonDriftGame.playerX, y: game.playerY)
-        drawHalo(in: &context, center: playerCenter, radius: 28, color: photonCore, opacity: isLight ? 0.24 : 0.42)
+        drawHalo(in: &context, center: playerCenter, radius: 28, color: theme.tint, opacity: isLight ? 0.24 : 0.42)
         drawXenonSpark(
             in: &context,
             center: playerCenter,
@@ -508,7 +499,7 @@ private struct IonDriftStageCanvas: View {
 
     private func drawIdleScene(in context: inout GraphicsContext, size: CGSize, time: Double, palette: [Color]) {
         let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5 - 4)
-        let blue = isLight ? Color(red: 0.23, green: 0.51, blue: 0.96) : Color(red: 0.46, green: 0.75, blue: 1.0)
+        let tint = theme.tint
 
         switch kind {
         case .offline, .general:
@@ -532,11 +523,11 @@ private struct IonDriftStageCanvas: View {
                 x += 3
             }
             let waveStyle = StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [4, 5])
-            context.stroke(leftWave, with: .color(blue.opacity(0.32)), style: waveStyle)
-            context.stroke(rightWave, with: .color(blue.opacity(0.32)), style: waveStyle)
+            context.stroke(leftWave, with: .color(tint.opacity(0.32)), style: waveStyle)
+            context.stroke(rightWave, with: .color(tint.opacity(0.32)), style: waveStyle)
 
             let pulse = 44 + sin(time * 1.6) * 5
-            drawHalo(in: &context, center: center, radius: pulse, color: blue, opacity: isLight ? 0.24 : 0.34)
+            drawHalo(in: &context, center: center, radius: pulse, color: tint, opacity: isLight ? 0.24 : 0.34)
             let bob = sin(time * 1.5) * 4.5
             drawXenonSpark(
                 in: &context,
@@ -549,7 +540,7 @@ private struct IonDriftStageCanvas: View {
         case .notFound:
             for radius in [28.0, 54.0, 80.0] {
                 let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-                context.stroke(Path(ellipseIn: rect), with: .color(blue.opacity(0.16)), lineWidth: 1)
+                context.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(0.16)), lineWidth: 1)
             }
             let sweep = time * 1.1
             var wedge = Path()
@@ -559,7 +550,7 @@ private struct IonDriftStageCanvas: View {
             context.fill(
                 wedge,
                 with: .radialGradient(
-                    Gradient(colors: [blue.opacity(isLight ? 0.26 : 0.34), blue.opacity(0)]),
+                    Gradient(colors: [tint.opacity(isLight ? 0.26 : 0.34), tint.opacity(0)]),
                     center: center,
                     startRadius: 4,
                     endRadius: 80
@@ -594,13 +585,12 @@ private struct IonDriftStageCanvas: View {
                 let phase = (time * 0.35 + Double(index) / 3.0).truncatingRemainder(dividingBy: 1.0)
                 let radius = 18 + phase * 74
                 let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-                context.stroke(Path(ellipseIn: rect), with: .color(blue.opacity((1 - phase) * 0.4)), lineWidth: 1.5)
+                context.stroke(Path(ellipseIn: rect), with: .color(tint.opacity((1 - phase) * 0.4)), lineWidth: 1.5)
             }
             drawXenonSpark(in: &context, center: center, radius: 28, rotation: sin(time * 0.8) * 0.05, palette: palette)
 
         case .crashed:
-            let violet = isLight ? Color(red: 0.49, green: 0.23, blue: 0.93) : Color(red: 0.65, green: 0.55, blue: 0.98)
-            drawHalo(in: &context, center: center, radius: 58, color: violet, opacity: isLight ? 0.22 : 0.32)
+            drawHalo(in: &context, center: center, radius: 58, color: tint, opacity: isLight ? 0.22 : 0.32)
             let gap = 8 + abs(sin(time * 1.1)) * 9
             drawXenonSpark(in: &context, center: center, radius: 32, rotation: sin(time * 0.9) * 0.09, palette: palette, split: gap)
         }
@@ -662,9 +652,9 @@ private struct IonDriftStageCanvas: View {
         drawHalf(lower, offsetY: split)
     }
 
-    private static func sparkPalette(kind: PageErrorKind, isLight: Bool) -> [Color] {
-        switch kind {
-        case .certificate:
+    /// The Spark's eight facets, from lit to shaded.
+    private var sparkPalette: [Color] {
+        if kind == .certificate {
             return [
                 Color(red: 1.0, green: 0.98, blue: 0.92),
                 Color(red: 0.99, green: 0.90, blue: 0.54),
@@ -675,40 +665,13 @@ private struct IonDriftStageCanvas: View {
                 Color(red: 0.92, green: 0.35, blue: 0.05),
                 Color(red: 0.71, green: 0.33, blue: 0.04),
             ]
-        case .crashed:
-            return [
-                Color(red: 0.96, green: 0.95, blue: 1.0),
-                Color(red: 0.87, green: 0.84, blue: 1.0),
-                Color(red: 0.77, green: 0.71, blue: 0.99),
-                Color(red: 0.65, green: 0.55, blue: 0.98),
-                Color(red: 0.65, green: 0.55, blue: 0.98),
-                Color(red: 0.55, green: 0.36, blue: 0.96),
-                Color(red: 0.49, green: 0.23, blue: 0.93),
-                Color(red: 0.36, green: 0.13, blue: 0.71),
-            ]
-        default:
-            if isLight {
-                return [
-                    .white,
-                    Color(red: 0.86, green: 0.92, blue: 1.0),
-                    Color(red: 0.75, green: 0.86, blue: 1.0),
-                    Color(red: 0.38, green: 0.65, blue: 0.98),
-                    Color(red: 0.58, green: 0.77, blue: 0.99),
-                    Color(red: 0.23, green: 0.51, blue: 0.96),
-                    Color(red: 0.15, green: 0.39, blue: 0.92),
-                    Color(red: 0.11, green: 0.31, blue: 0.85),
-                ]
-            }
-            return [
-                .white,
-                Color(red: 0.82, green: 0.93, blue: 1.0),
-                Color(red: 0.64, green: 0.84, blue: 1.0),
-                Color(red: 0.45, green: 0.69, blue: 0.97),
-                Color(red: 0.46, green: 0.75, blue: 1.0),
-                Color(red: 0.32, green: 0.56, blue: 0.90),
-                Color(red: 0.29, green: 0.49, blue: 0.82),
-                Color(red: 0.22, green: 0.40, blue: 0.75),
-            ]
         }
+        // Lift the shaded facets off a dark ground.
+        let lift = isLight ? 0 : 0.2
+        let middle = theme.primary.mix(with: theme.secondary, by: 0.5)
+        return [.white] + [
+            (theme.primary, 0.82), (theme.primary, 0.66), (theme.primary, 0.3), (theme.primary, 0.48),
+            (theme.primary, lift), (middle, lift), (theme.secondary, lift),
+        ].map { $0.mix(with: .white, by: $1) }
     }
 }

@@ -80,6 +80,108 @@ final class SupportStoreTests: XCTestCase {
         }
     }
 
+    /// The sRGB bytes a window of `size` shows for `view`, four to a pixel at two pixels a point.
+    private func pixels(showing view: some View, size: CGSize, style: UIUserInterfaceStyle) throws -> [UInt8] {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = style
+        window.rootViewController = UIHostingController(rootView: view.ignoresSafeArea())
+        window.frame = CGRect(origin: .zero, size: size)
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        window.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let picture = try XCTUnwrap(UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }.cgImage)
+        var bytes = [UInt8](repeating: 0, count: picture.width * picture.height * 4)
+        let context = try XCTUnwrap(CGContext(data: &bytes, width: picture.width, height: picture.height,
+                                              bitsPerComponent: 8, bytesPerRow: picture.width * 4,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+        return bytes
+    }
+
+    func testErrorPagesTakeThePanesThemeAndCertificateWarningsStayAmber() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let page = try XCTUnwrap(URL(string: "https://failed.example/"))
+
+        func failedTab(_ code: URLError.Code?) throws -> BrowserTab {
+            let tab = BrowserTab(url: page, websiteDataStore: .nonPersistent())
+            let view = tab.displayWebView()
+            if let code {
+                let attempt = try XCTUnwrap(view.loadHTMLString("", baseURL: nil))
+                tab.webView(view, didStartProvisionalNavigation: attempt)
+                tab.webView(view, didFailProvisionalNavigation: attempt,
+                            withError: URLError(code, userInfo: [NSURLErrorFailingURLErrorKey: page]))
+            } else {
+                tab.webViewWebContentProcessDidTerminate(view)
+            }
+            return tab
+        }
+        /// How many of the page's pixels show `colour`.
+        func count(_ colour: UIColor, on tab: BrowserTab, in theme: XenonTheme) throws -> Int {
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+            colour.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+                .getRed(&red, green: &green, blue: &blue, alpha: nil)
+            let wanted = [red, green, blue]
+            let bytes = try pixels(showing: PageErrorView(tab: tab, error: XCTUnwrap(tab.pageError)).browserPalette(theme)
+                .environmentObject(browser).defaultAppStorage(fixture.defaults),
+                size: CGSize(width: 390, height: 700), style: .light)
+            return stride(from: 0, to: bytes.count, by: 4).count { start in
+                (0..<3).allSatisfy { abs(CGFloat(bytes[start + $0]) - wanted[$0] * 255) <= 4 }
+            }
+        }
+
+        for (kind, code, theme) in [(PageErrorKind.offline, URLError.Code.notConnectedToInternet, XenonTheme.aurora),
+                                    (.notFound, .cannotFindHost, .privateDefault), (.crashed, nil, .aurora)] {
+            let tab = try failedTab(code)
+            XCTAssertEqual(tab.pageError?.kind, kind)
+            XCTAssertGreaterThan(try count(UIColor(theme.tint), on: tab, in: theme), 200,
+                                 "The \(kind) page's main action must take the pane's theme")
+        }
+        let warning = try failedTab(.serverCertificateUntrusted)
+        XCTAssertEqual(warning.pageError?.kind, .certificate)
+        let amber = UIColor(red: 0.96, green: 0.62, blue: 0.04, alpha: 1)
+        XCTAssertGreaterThan(try count(amber, on: warning, in: .privateDefault), 50,
+                             "A certificate warning must stay amber in a private tab")
+    }
+
+    func testIonDriftObstaclesStandOutInEveryTheme() throws {
+        var game = IonDriftGame()
+        game.start(width: 320)
+        game.gates = [.init(x: 200, top: 70, gap: 78)]
+        game.photons = []
+        func luminance(_ pixel: ArraySlice<UInt8>) -> Double {
+            zip([0.2126, 0.7152, 0.0722], pixel).reduce(0) { sum, channel in
+                let value = Double(channel.1) / 255
+                return sum + channel.0 * (value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4))
+            }
+        }
+        let themes = XenonTheme.Collection.allCases.map { ($0.rawValue, $0.palette) }
+            + [("Private", .privateDefault), ("Private Christmas", .privateChristmas)]
+        for (name, theme) in themes {
+            for scheme in [ColorScheme.light, .dark] {
+                let bytes = try pixels(showing: IonDriftStageCanvas(kind: .offline, date: .distantPast, game: game,
+                                                                    isLight: scheme == .light, reduceMotion: true)
+                    .background { StartGround() }.browserPalette(theme),
+                    size: CGSize(width: 320, height: 232), style: scheme == .light ? .light : .dark)
+                func shown(x: Int, y: Int) -> Double {
+                    let start = (y * 2 * 640 + x * 2) * 4
+                    return luminance(bytes[start..<start + 3])
+                }
+                // The gate's left edge, and the opening below it that the Spark flies through.
+                let edge = shown(x: 200, y: 40), opening = shown(x: 200, y: 110)
+                let contrast = (max(edge, opening) + 0.05) / (min(edge, opening) + 0.05)
+                XCTAssertGreaterThanOrEqual(contrast, 3, "\(name) \(scheme): a gate must stand out from its opening")
+            }
+        }
+    }
+
     private let snowBounds = CGSize(width: 320, height: 600)
     private let gravity = CGVector(dx: 0, dy: 1)
 
