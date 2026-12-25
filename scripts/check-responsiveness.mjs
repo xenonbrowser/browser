@@ -140,7 +140,7 @@ const policy = [
   ] },
   // A profile lock withdraws the widget and Spotlight copies through the SystemLibrary actor alone.
   { root: app, except: ["SystemLibrary"], rules: [
-    [/\b(?:publishWidget|writeWidget|(?<!\bextension )CSSearchableIndex|ReadingChange\.pending)\b/,
+    [/\b(?:publishWidget|writeWidget|(?<!\bextension )CSSearchableIndex|ReadingChange\.(?:pending|discardStale))\b/,
       "Write the widget, Spotlight and reading changes through SystemLibrary, off the main actor."],
   ] },
   // Leaving the app keeps a picture of the page in front, after the tabs are saved.
