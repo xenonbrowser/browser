@@ -149,7 +149,7 @@ class BrowserUITests: XCTestCase {
         "-browser.bookmarks.v1": "<5b5d>", "-browser.readingList.v1": "<5b5d>",
         "-browser.unrecordedSites.v1": "<5b5d>", "-xenon.unrecordedSites.lock": "NO",
         "-xenon.privacy.lockHistory": "NO", "-xenon.privacy.excludeAdultSites": "NO",
-        "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>",
+        "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>", "-browser.preferences.v1": "<7b7d>",
         "-xenon.toolbars.hide": "When scrolling down", "-xenon.toolbars.hide.open": "When scrolling down",
         "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",
         "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",

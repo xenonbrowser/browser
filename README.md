@@ -65,7 +65,7 @@ Open two pages side by side on an iPad or an unfolded iPhone Duo. On the Duo, th
 
 | | |
 | --- | --- |
-| **Search** | DuckDuckGo, Kagi, Brave, Google, Bing or Ecosia, with `!bangs`. Kagi members also get Summarize, Translate and sign-in for private tabs. |
+| **Search** | DuckDuckGo, Kagi, Brave, Google, Bing, Ecosia, Qwant or Startpage, or any engine you add by its address, with `!bangs`. Kagi members also get Summarize, Translate and sign-in for private tabs. |
 | **Private tabs** | Not saved to history, cleared when you close the last one, with an optional Face ID lock. |
 | **Reading** | Reader Mode, and a reading list that saves articles for offline reading. |
 | **Tabs** | Tab groups, tab search, and a separate profile for each window. |

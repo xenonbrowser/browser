@@ -421,6 +421,7 @@
       "@holidays",
       "@notificationsHighlight",
       "@replayHighlights",
+      "XenonUITests/SettingsUITests/testCustomSearchEngineIsAddedEditedAndRemoved",
       "XenonUITests/SettingsUITests/testUnrecordedSitesEditor",
       "@launch",
       "@settings",
