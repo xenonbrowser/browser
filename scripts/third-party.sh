@@ -35,16 +35,23 @@ missing() {
     exit 1
 }
 
-# Joins the rule files a package's list names into one JSON array. The list decides what ships and in which order:
+# Everything is prepared here first, so a stopped build leaves neither partial files nor scraps. Xcode's script sandbox
+# lets the script write to TEMP_DIR, which shares a volume with the app, so moving a finished file replaces it whole.
+[ -n "${TEMP_DIR:-}" ] || mkdir -p .build
+work=$(mktemp -d "${TEMP_DIR:-.build}/third-party.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+# Joins the rule files a package's list names into $work/Rules.json. The list decides what ships and in which order:
 # when two files define the same rule, the extension's loader keeps the later one. A JSON string never spans lines,
 # so the indentation can go.
 merged_rules() {
+    /usr/bin/plutil -extract references xml1 -o - "$root/$rules" |
+        sed -n 's|^.*<string>https://raw.githubusercontent.com/[^/]*/[^/]*/[^/]*/\(.*\)</string>$|\1|p' >"$work/references"
     set --
-    for file in $(/usr/bin/plutil -extract references xml1 -o - "$root/$rules" |
-        sed -n 's|^.*<string>https://raw.githubusercontent.com/[^/]*/[^/]*/[^/]*/\(.*\)</string>$|\1|p'); do
+    while IFS= read -r file; do
         [ -s "$root/$file" ] || missing "$root/$file"
         set -- "$@" "$root/$file"
-    done
+    done <"$work/references"
     if [ "$#" = 0 ] || [ "$#" != "$(/usr/bin/plutil -extract references raw "$root/$rules")" ]; then
         missing "$root/$rules"
     fi
@@ -53,7 +60,11 @@ merged_rules() {
         FNR == 1 { printf "%s", (NR == 1 ? "[" : ",") }
         { printf "%s", $0 }
         END { print "]" }
-    ' "$@"
+    ' "$@" >"$work/Rules.json"
+    /usr/bin/plutil -convert json -o /dev/null "$work/Rules.json" >&2 || {
+        echo "error: The rules $root/$rules names do not form valid JSON" >&2
+        exit 1
+    }
 }
 
 index=0
@@ -81,15 +92,35 @@ while package=$(manifest "packages.$index.package" 2>/dev/null); do
     done
     [ "$n" -gt 0 ] || missing "$root files"
     if rules=$(manifest "packages.$index.rules" 2>/dev/null); then
+        merged_rules
         if [ "$1" = --copy ]; then
-            merged_rules >"$destination/Rules.json"
+            mv "$work/Rules.json" "$destination/Rules.json"
         else
-            merged_rules | cmp - "$destination/Rules.json"
+            cmp "$work/Rules.json" "$destination/Rules.json"
         fi
     fi
     index=$((index + 1))
 done
 [ "$index" -gt 0 ] || missing scripts/third-party.json
+
+# Downloads a list and keeps the copy that `valid` accepts. Development can go on with the last good copy, but a release
+# never ships one: nothing says how old it is.
+download() {
+    valid=$1 name=$2 address=$3 saved=$4
+    if curl -q -fsSL --proto '=https' --retry 3 --retry-all-errors --max-time 30 -o "$work/list" "$address" &&
+        "$valid" "$work/list"; then
+        mv "$work/list" "$saved"
+    elif [ "${CONFIGURATION:-}" = Release ]; then
+        echo "error: $name has no valid download, and a release cannot use a cached copy" >&2
+        exit 1
+    elif "$valid" "$saved"; then
+        echo "warning: Using cached $name" >&2
+    else
+        echo "error: $name has no valid download or cached copy" >&2
+        exit 1
+    fi
+}
+
 # The default lists ship offline. Runtime and build read the same catalog.
 valid_list() {
     [ -s "$1" ] && LC_ALL=C awk '
@@ -119,18 +150,7 @@ bundle_filters() {
         name=$(manifest "$key.name")
         file="$resources/$id.txt"
         if [ "$1" = --copy ]; then
-            candidate=$(mktemp "${TEMP_DIR:-$cache}/$id.XXXXXX")
-            if curl -q -fsSL --proto '=https' --max-time 30 -o "$candidate" "$(manifest "$key.address")" &&
-                valid_list "$candidate"; then
-                mv "$candidate" "$cache/$id.txt"
-            else
-                rm -f "$candidate"
-                if ! valid_list "$cache/$id.txt"; then
-                    echo "error: $name has no valid download or cached copy" >&2
-                    exit 1
-                fi
-                echo "warning: Using cached $name" >&2
-            fi
+            download valid_list "$name" "$(manifest "$key.address")" "$cache/$id.txt"
             cp "$cache/$id.txt" "$file"
         fi
         valid_list "$file" || { echo "error: Invalid bundled $name" >&2; exit 1; }
@@ -154,18 +174,7 @@ bundle_adult_sites() {
     file="$2/AdultSites.txt"
     if [ "$1" = --copy ]; then
         mkdir -p "$cache"
-        candidate=$(mktemp "${TEMP_DIR:-$cache}/$id.XXXXXX")
-        if curl -q -fsSL --proto '=https' --max-time 30 -o "$candidate" "$address" &&
-            valid_domain_list "$candidate"; then
-            mv "$candidate" "$cache/$id.txt"
-        else
-            rm -f "$candidate"
-            if ! valid_domain_list "$cache/$id.txt"; then
-                echo "error: $name has no valid download or cached copy" >&2
-                exit 1
-            fi
-            echo "warning: Using cached $name" >&2
-        fi
+        download valid_domain_list "$name" "$address" "$cache/$id.txt"
         cp "$cache/$id.txt" "$file"
     fi
     valid_domain_list "$file" || { echo "error: Invalid bundled $name" >&2; exit 1; }

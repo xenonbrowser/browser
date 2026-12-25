@@ -47,8 +47,9 @@ A fix a package needs before its next release is a small `pnpm patch` in `patche
 `patches/darkreader.patch` lets components that share a stylesheet share its dark copy. Delete a patch, and its line in
 `pnpm-workspace.yaml`, once a release has the fix.
 The same build step downloads the default filters into the app and caches valid copies in `.build/FilterLists/`.
-The first build needs network access. Later builds can use the cache offline. The manifest also supplies the
-catalog for Settings → Privacy & Security → Filter Lists. Optional lists download only when enabled.
+The first build needs network access. Later development builds can use the cache offline. A Release build stops when a
+list cannot be downloaded, because nothing says how old the cached copy is. The manifest also supplies the catalog for
+Settings → Privacy & Security → Filter Lists. Optional lists download only when enabled.
 The `Links` list supplies the parameters Clean Tracking Links removes. It refreshes with the others and has no row there.
 To verify a built app, run `scripts/third-party.sh --check /path/to/Xenon.app`.
 
