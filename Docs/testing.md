@@ -180,8 +180,8 @@ A stock iOS simulator's first boot starts about 280 processes, enough to keep a 
 busy for a whole shard (XEN-320). Before booting, each shard turns off the services the tests don't use
 with the pinned [simslim](https://github.com/mobai-app/simslim) and `scripts/simslim.json`. It then loads
 loopback pages in Safari, one after another, until one commits in under 1 s or five in a row each commit in
-under 2.5 s. It stops after 3 minutes either way, and the tests run. A test that needs a service the profile
-turns off adds it to the profile's `except` (a category) or `keep` (a launchd label).
+under 2.5 s. It starts no new page after 3 minutes, and the tests run either way. A test that needs a service
+the profile turns off adds it to the profile's `except` (a category) or `keep` (a launchd label).
 
 A failed simulator test gets at most two more attempts on the same device and build. Each attempt
 selects only the methods that just failed. A warning identifies the retries and the original failure
