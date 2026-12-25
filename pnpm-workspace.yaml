@@ -15,3 +15,6 @@ overrides:
   "consent-o-matic>sass-loader": "-"
   "consent-o-matic>webpack-cli": "-"
   "consent-o-matic>zip-webpack-plugin": "-"
+
+patchedDependencies:
+  darkreader: patches/darkreader.patch

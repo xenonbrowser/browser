@@ -85,6 +85,7 @@ test("missing or ambiguous release assets cannot replace a verified binary", t =
 
 test("a Dark Reader patch requires the exact new lock resolution and restores pins after failure", t => {
   const f = fixture(t, { darkreader: "4.9.134" });
+  f.write("pnpm-lock.yaml", f.read("pnpm-lock.yaml").replace("version: 4.9.134", "version: 4.9.134(patch_hash=0a1b)"));
   const before = f.read("package.json"), lock = f.read("pnpm-lock.yaml");
   const bump = () => f.run({ "https://registry.npmjs.org/darkreader/latest": { version: "4.9.135" } }, "--write", "darkreader");
   f.bin("pnpm", "process.exit(0)");

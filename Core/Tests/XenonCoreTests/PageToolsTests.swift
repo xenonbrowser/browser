@@ -226,6 +226,47 @@ struct PageToolsTests {
         #expect(try await run(paint, in: view) as? [String] == original)
     }
 
+    /// A dark page of components that adopt one shared stylesheet one after another, as they load.
+    private func darkComponentsSharingAStylesheet() async throws -> WKWebView {
+        let view = await page(String(repeating: "<div><template shadowrootmode='open'><p>Part</p></template></div>", count: 6))
+        try await enableDarkPage(in: view)
+        _ = try await view.callAsyncJavaScript("""
+        globalThis.shared = new CSSStyleSheet();
+        shared.replaceSync('p { color: black; background-color: white }');
+        for (const host of document.querySelectorAll('div')) {
+          host.shadowRoot.adoptedStyleSheets = [shared];
+          await new Promise(next => setTimeout(next));
+        }
+        """, contentWorld: .page)
+        return view
+    }
+
+    private let componentBackgrounds = """
+    return [...new Set([...document.querySelectorAll('div')]
+      .map(host => getComputedStyle(host.shadowRoot.querySelector('p')).backgroundColor))]
+    """
+
+    @Test(.timeLimit(.minutes(1))) func componentsThatShareAStylesheetShareItsDarkCopy() async throws {
+        let view = try await darkComponentsSharingAStylesheet()
+        #expect(try await view.callAsyncJavaScript(componentBackgrounds, contentWorld: .page) as? [String] == ["rgb(24, 26, 27)"])
+        let copies = """
+        return new Set([...document.querySelectorAll('div')]
+          .flatMap(host => [...host.shadowRoot.adoptedStyleSheets]).filter(sheet => sheet !== shared)).size
+        """
+        #expect(try await view.callAsyncJavaScript(copies, contentWorld: .page) as? Int == 1,
+                "A copy for each component costs a page with a thousand of them gigabytes")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aChangeToASharedStylesheetReachesEveryDarkComponent() async throws {
+        let view = try await darkComponentsSharingAStylesheet()
+        // The rule count stays the same, so only the change itself says the dark copy is out of date.
+        _ = try await view.callAsyncJavaScript("""
+        shared.cssRules[0].style.setProperty('background-color', 'rgb(0, 0, 90)');
+        await new Promise(next => setTimeout(next));
+        """, contentWorld: .page)
+        #expect(try await view.callAsyncJavaScript(componentBackgrounds, contentWorld: .page) as? [String] == ["rgb(0, 0, 72)"])
+    }
+
     @Test(.timeLimit(.minutes(1))) func aFieldInAScrollerBelowTheFoldOfAnotherIsRevealed() async throws {
         let view = await page("""
         <style>body{margin:0;overflow:hidden} div{overflow-y:auto} p{height:900px;margin:0} input{display:block}</style>

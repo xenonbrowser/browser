@@ -43,6 +43,9 @@ declared to Xcode's script sandbox.
 To credit a component in Settings › About › Acknowledgements, add it to `XenonApp/Resources/Acknowledgements.json`
 and list the files to copy from its package in `scripts/third-party.json`. Run `pnpm xcodegen generate` to update
 the build phase's inputs and outputs. Keep third-party sources and license texts out of Git.
+A fix a package needs before its next release is a small `pnpm patch` in `patches/`, which the install applies.
+`patches/darkreader.patch` lets components that share a stylesheet share its dark copy. Delete a patch, and its line in
+`pnpm-workspace.yaml`, once a release has the fix.
 The same build step downloads the default filters into the app and caches valid copies in `.build/FilterLists/`.
 The first build needs network access. Later builds can use the cache offline. The manifest also supplies the
 catalog for Settings → Privacy & Security → Filter Lists. Optional lists download only when enabled.

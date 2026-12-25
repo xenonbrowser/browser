@@ -1,0 +1,5 @@
+{
+  "entries": [
+    { "category": "Fixed", "summary": "Large shopping and car pages, such as Toyota's vehicle pages, use far less memory with Dark Page on, so they are less likely to stop responding." }
+  ]
+}
