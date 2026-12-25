@@ -84,11 +84,13 @@ private extension WidgetFamily {
 
 private struct SearchWidget: Widget, TimelineProvider {
     struct Entry: TimelineEntry {
-        let date = Date.now
+        var date = Date.now
         let collection: BrowserEntry.Collection
         let library: [String: [BrowserEntry.Page]]
         var offsets: [String: Int] = [:]
         var unavailable = false
+        var appearance: BrowserEntry.WidgetSnapshot.Appearance?
+        var theme: XenonTheme { XenonTheme.Collection.shown(appearance, at: date).palette }
 
         func offset(_ section: BrowserEntry.Collection) -> Int {
             let value = offsets[section.rawValue] ?? 0
@@ -116,14 +118,31 @@ private struct SearchWidget: Widget, TimelineProvider {
     nonisolated func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
         let entry = load(context.family)
         let policy: TimelineReloadPolicy = entry.unavailable ? .after(Date.now.addingTimeInterval(900)) : .never
-        completion(Timeline(entries: [entry], policy: policy))
+        // Christmas week starts and ends on time, even if Xenon stays closed.
+        var entries = [entry]
+        while entry.appearance?.christmas == true, entries.count < 3,
+              let change = XenonTheme.Collection.christmasWeekChange(after: entries[entries.count - 1].date) {
+            var next = entry
+            next.date = change
+            entries.append(next)
+        }
+        completion(Timeline(entries: entries, policy: policy))
     }
 
     nonisolated private func load(_ family: WidgetFamily) -> Entry {
-        // A launcher never reads titles, even on a locked device.
-        if family == .systemSmall { return Entry(collection: .favorite, library: [:]) }
-        let size = family.rawValue
         let state = UserDefaults.standard
+        let directory = try? BrowserEntry.directory()
+        let saved = directory.flatMap { try? BrowserEntry.widgetSnapshot(in: $0) }
+        // The snapshot is unreadable while the device is locked. The last theme stands in for it.
+        if let saved { state.set(try? JSONEncoder().encode(saved.appearance), forKey: "appearance") }
+        let appearance = saved?.appearance ?? state.data(forKey: "appearance").flatMap {
+            try? JSONDecoder().decode(BrowserEntry.WidgetSnapshot.Appearance.self, from: $0)
+        }
+        // A launcher never shows titles, even on a locked device.
+        if family == .systemSmall {
+            return Entry(collection: .favorite, library: [:], unavailable: saved == nil, appearance: appearance)
+        }
+        let size = family.rawValue
         let selected = state.string(forKey: LibraryIntent.key(size)).flatMap(BrowserEntry.Collection.init(rawValue:))
         do {
             let library = try BrowserEntry.widgetPages(in: BrowserEntry.directory())
@@ -131,9 +150,9 @@ private struct SearchWidget: Widget, TimelineProvider {
                 ($0.rawValue, state.integer(forKey: LibraryIntent.key(size, $0)))
             })
             let initial: BrowserEntry.Collection = library["reading"]?.isEmpty == false ? .reading : .favorite
-            return Entry(collection: selected ?? initial, library: library, offsets: offsets)
+            return Entry(collection: selected ?? initial, library: library, offsets: offsets, appearance: appearance)
         } catch {
-            return Entry(collection: selected ?? .favorite, library: [:], unavailable: true)
+            return Entry(collection: selected ?? .favorite, library: [:], unavailable: true, appearance: appearance)
         }
     }
 
@@ -174,6 +193,8 @@ private extension BrowserEntry.Collection {
 private struct LibraryWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var scale
     let entry: SearchWidget.Entry
     private var compact: Bool { family == .systemSmall }
     private var wide: Bool { family == .systemExtraLarge }
@@ -185,7 +206,10 @@ private struct LibraryWidgetView: View {
         portrait && entry.library.values.reduce(0) { $0 + min($1.count, family.pageSize) } <= 5
     }
 
-    private var accent: Color { mode == .fullColor ? Color(red: 0.52, green: 0.88, blue: 1) : .primary }
+    private var theme: XenonTheme { entry.theme }
+    private var dark: Bool { scheme == .dark }
+    private var ink: Color { mode == .fullColor ? theme.ink : .primary }
+    private var accent: Color { mode == .fullColor ? theme.tint : .primary }
 
     var body: some View {
         Group {
@@ -225,18 +249,21 @@ private struct LibraryWidgetView: View {
             }
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
+        .foregroundStyle(ink)
         .containerBackground(for: .widget) {
             ZStack {
-                Color(red: 0.038, green: 0.049, blue: 0.105)
+                theme.canvas
                 GeometryReader { bounds in
                     let diameter = wide ? bounds.size.height * 1.45 : expandedHeader ? 380 : min(bounds.size.height, 165) * 1.45
                     ZStack {
-                        RadialGradient(colors: [Color(red: 0.10, green: 0.42, blue: 0.79),
-                                                Color(red: 0.18, green: 0.15, blue: 0.46), .clear],
+                        RadialGradient(colors: [theme.primary.opacity(dark ? 0.7 : 0.4),
+                                                theme.secondary.opacity(dark ? 0.5 : 0.2), .clear],
                                        center: .center, startRadius: 0, endRadius: diameter * 0.52)
-                        Image("Field").resizable().opacity(0.70)
+                        Image("Field").renderingMode(.template).resizable()
+                            .foregroundStyle(dark ? theme.tint : theme.secondary).opacity(dark ? 0.5 : 0.35)
                     }
+                    // Accent headings lie over the glow when every list shows. A dark one stays faint enough to read them.
+                    .opacity(dark && family.showsAllCollections && !wide ? 0.4 : 1)
                     .frame(width: diameter, height: diameter)
                     .mask(RadialGradient(colors: [.black, .black, .clear], center: .center,
                                          startRadius: 0, endRadius: diameter * 0.50))
@@ -254,9 +281,21 @@ private struct LibraryWidgetView: View {
         return CGPoint(x: 58, y: size.height * 0.34)
     }
 
+    /// The theme's own X, drawn no larger than it is shown: WidgetKit refuses a large image and then blanks every widget.
+    @ViewBuilder private func mark(_ side: CGFloat) -> some View {
+        let format = UIGraphicsImageRendererFormat()
+        let _ = format.scale = scale
+        if let art = UIImage(named: theme.collection.markAsset, in: .xenon,
+                             compatibleWith: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)) {
+            let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            theme.mark(Image(uiImage: UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in art.draw(in: bounds) }))
+                .frame(width: side, height: side)
+        }
+    }
+
     private var wordmark: some View {
         HStack(spacing: 5) {
-            Image("XenonMark").resizable().scaledToFit().frame(width: 33, height: 33)
+            mark(24).frame(width: 33, height: 33)
             Text("Xenon").font(.system(size: 19, weight: .bold, design: .rounded))
         }.accessibilityElement(children: .combine)
     }
@@ -291,7 +330,7 @@ private struct LibraryWidgetView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .overlay(alignment: .bottom) {
-                    if section != .reading { Color.white.opacity(0.15).frame(height: 1) }
+                    if section != .reading { ink.opacity(0.15).frame(height: 1) }
                 }
             }
         }
@@ -300,9 +339,8 @@ private struct LibraryWidgetView: View {
     private var brand: some View {
         Link(destination: BrowserEntry.link(entry.collection.library)) {
             VStack(spacing: 0) {
-                Image("XenonMark").resizable().scaledToFit()
+                mark(wide ? 96 : expandedHeader ? 72 : 46)
                     .frame(width: wide ? 146 : expandedHeader ? 105 : 67, height: wide ? 132 : expandedHeader ? 100 : 64)
-                    .shadow(color: .cyan.opacity(0.45), radius: 7)
                 Text("Xenon").font(.system(size: wide ? 28 : 18, weight: .bold, design: .rounded)).tracking(0.4)
             }
         }
@@ -327,7 +365,7 @@ private struct LibraryWidgetView: View {
             } else {
                 ForEach(shown) { page in
                     if page.id != shown.first?.id {
-                        Color.white.opacity(0.12).frame(height: 1)
+                        ink.opacity(0.12).frame(height: 1)
                     }
                     HStack(spacing: 3) {
                         Link(destination: BrowserEntry.link("\(section.rawValue)/\(page.id)")) {
@@ -370,10 +408,10 @@ private struct LibraryWidgetView: View {
                             Text(section.title).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.8)
                         }
                     }
-                    .foregroundStyle(selected ? .white : .white.opacity(0.62))
+                    .foregroundStyle(!selected ? ink.opacity(0.62) : mode == .fullColor ? theme.paper : ink)
                     .frame(minWidth: 28, minHeight: 31)
                     .padding(.horizontal, selected ? 7 : 0)
-                    .background(selected ? Color.blue.opacity(0.68) : .clear, in: Capsule())
+                    .background(selected ? accent.opacity(mode == .fullColor ? 1 : 0.22) : .clear, in: Capsule())
                 }
                 .accessibilityLabel(section.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -399,8 +437,8 @@ private struct LibraryWidgetView: View {
                 .font(.system(size: wide ? 20 : compact ? 17 : 15, weight: .semibold))
                 .frame(maxWidth: compact ? .infinity : nil)
                 .frame(width: compact ? nil : wide ? 50 : 35, height: compact ? 38 : wide ? 50 : 35)
-                .background(.white.opacity(0.13), in: Capsule())
-                .overlay(Capsule().stroke(.white.opacity(0.13), lineWidth: 0.7))
+                .background(ink.opacity(0.11), in: Capsule())
+                .overlay(Capsule().stroke(ink.opacity(0.13), lineWidth: 0.7))
         }.accessibilityLabel(title)
     }
 }

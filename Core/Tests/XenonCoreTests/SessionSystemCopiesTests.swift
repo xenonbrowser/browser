@@ -300,6 +300,43 @@ extension BrowserSessionTests {
         }
     }
 
+    func testAThemeChangeRepaintsTheWidgetAndKeepsItsPages() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: "xenon.appearance.t3Unlocked")
+        fixture.defaults.set("Opal", forKey: XenonTheme.Collection.privateKey)
+        let copies = try SystemCopies(fixture)
+        let browser = fixture.launch(systemLibrary: copies.library())
+        await browser.finishRestoration()
+        browser.toggleBookmark("Clinic", URL(string: "https://clinic.example/")!)
+        await browser.profile.indexing?.value
+        await browser.profile.widgetPainted()
+        XCTAssertEqual(try BrowserEntry.widgetSnapshot(in: copies.incoming).appearance, .init(theme: "Default", christmas: true))
+        let drawn = copies.reloads
+        XenonTheme.Collection.t3.apply(in: fixture.defaults, at: Date(timeIntervalSince1970: 0))
+        await browser.profile.widgetPainted()
+        XCTAssertEqual(try BrowserEntry.widgetSnapshot(in: copies.incoming).appearance, .init(theme: "T3 Code", christmas: true))
+        XCTAssertEqual(copies.reloads, drawn + 1)
+        XCTAssertEqual(copies.widgetTitles, ["Clinic"])
+        let stored = String(decoding: try Data(contentsOf: BrowserEntry.widgetFile(in: copies.incoming)), as: UTF8.self)
+        XCTAssertFalse(stored.contains("Opal"), "The private theme never reaches the widget")
+    }
+
+    func testTheWidgetFallsBackToDefaultWithoutLosingItsPages() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        let lists = #"{"favorite":[{"id":"6F0A3C1E-5B1D-4C55-9A57-1B7D7A1C0132","title":"Clinic"}],"bookmark":[],"reading":[]}"#
+        for (name, file) in [("before themes", lists), ("no appearance", #"{"pages":\#(lists)}"#),
+                             ("unknown theme", #"{"pages":\#(lists),"appearance":{"theme":"Nebula","christmas":false}}"#),
+                             ("unreadable appearance", #"{"pages":\#(lists),"appearance":{"theme":7}}"#)] {
+            try Data(file.utf8).write(to: BrowserEntry.widgetFile(in: copies.incoming))
+            let snapshot = try BrowserEntry.widgetSnapshot(in: copies.incoming)
+            XCTAssertEqual(XenonTheme.Collection.shown(snapshot.appearance, at: Date(timeIntervalSince1970: 0)), .standard, name)
+            XCTAssertEqual(snapshot.pages["favorite"]?.map(\.title), ["Clinic"], name)
+        }
+    }
+
     func testALatePublishCannotRestoreWithdrawnCopies() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

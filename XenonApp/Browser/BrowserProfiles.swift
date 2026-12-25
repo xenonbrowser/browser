@@ -311,8 +311,7 @@ final class BrowserProfiles: ObservableObject {
     }
 
     func theme(for id: UUID?) -> XenonTheme.Collection {
-        let value = preferences(for: id).string(forKey: XenonTheme.Collection.themeKey)
-        return value.flatMap(XenonTheme.Collection.init(rawValue:)) ?? .standard
+        XenonTheme.Collection.saved(in: preferences(for: id))
     }
 
     private func directory(_ root: URL, _ id: UUID) -> URL {

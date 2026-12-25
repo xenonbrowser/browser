@@ -57,6 +57,19 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertEqual(holiday(try Date("2027-12-24T12:00:00Z", strategy: .iso8601)), .christmas)
     }
 
+    func testTheWidgetChangesForChristmasWeekByItself() throws {
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 9 * 3600))
+        let start = try Date("2026-12-18T15:00:00Z", strategy: .iso8601)
+        let end = try Date("2026-12-25T15:00:00Z", strategy: .iso8601)
+        XCTAssertEqual(XenonTheme.Collection.christmasWeekChange(after: start - 1, in: zone), start)
+        XCTAssertEqual(XenonTheme.Collection.christmasWeekChange(after: start, in: zone), end)
+        for (christmas, themes) in [(true, [XenonTheme.Collection.gold, .christmas, .gold]), (false, [.gold, .gold, .gold])] {
+            XCTAssertEqual([start - 1, start, end].map {
+                XenonTheme.Collection.shown(.init(theme: "Gold", christmas: christmas), at: $0, in: zone)
+            }, themes)
+        }
+    }
+
     func testChoosingAThemeAtChristmasOptsOutOfChristmasOnly() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -468,6 +481,31 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertEqual(themes(restored), ["Default"])
         XCTAssertEqual(restored.privatePalette(matching: .aurora, selection: .ember).collection, .standard)
         XCTAssertTrue(choices(restored).isDisjoint(with: ["PopIcon", "RippleIcon", "OrbitIcon"]))
+    }
+
+    /// A cold launch has no access until StoreKit answers. The widget must not flash Default in the meantime.
+    func testTheWidgetKeepsAPaidThemeUntilStoreKitWithdrawsIt() async throws {
+        _ = try session()
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let incoming = fixture.directory.appending(path: "Incoming", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
+        _ = try SystemLibrary.publishWidget(in: incoming, bookmarks: [], reading: [], favorites: [],
+                                            appearance: .init(theme: "Aurora", christmas: true))
+        XenonTheme.Collection.aurora.apply(in: fixture.defaults, at: Date(timeIntervalSince1970: 0))
+        let browser = fixture.launch(systemLibrary: SystemLibrary(incoming: { incoming }, reload: {}, searchIndex: { nil }))
+        await browser.finishRestoration()
+        browser.keepShortcut(QuickLink(title: "Clinic", address: "https://clinic.example/"))
+        await browser.profile.indexing?.value
+        await browser.profile.widgetPainted()
+        let launched = try BrowserEntry.widgetSnapshot(in: incoming)
+        XCTAssertEqual(launched.appearance?.theme, "Aurora")
+        XCTAssertEqual(launched.pages["favorite"]?.contains { $0.title == "Clinic" }, true)
+        await browser.profile.support.refresh()
+        await browser.profile.widgetPainted()
+        let withdrawn = try BrowserEntry.widgetSnapshot(in: incoming)
+        XCTAssertEqual(withdrawn.appearance?.theme, "Default")
+        XCTAssertEqual(withdrawn.pages["favorite"]?.map(\.title), launched.pages["favorite"]?.map(\.title))
     }
 
     func testVerifiedPurchaseSurvivesCancellationOfThePresentingScene() async throws {

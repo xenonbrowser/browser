@@ -122,6 +122,7 @@ actor SystemLibrary {
 
     nonisolated static func publishWidget(in directory: URL, bookmarks: [Bookmark], reading: [Bookmark],
                                          favorites: [QuickLink],
+                                         appearance: BrowserEntry.WidgetSnapshot.Appearance? = nil,
                                          write: (Data, URL) throws -> Void = writeWidget) throws -> Bool {
         // Bound WidgetKit's timeline input independently of the size of imported bookmark files.
         let pages: [String: [BrowserEntry.Page]] = [
@@ -135,13 +136,32 @@ actor SystemLibrary {
                 BrowserEntry.Page(id: $0.id, title: String($0.title.prefix(90)), read: $0.readAt != nil)
             }
         ]
+        // Until the app knows its theme, the widget keeps the one it has.
+        let appearance = appearance ?? (try? BrowserEntry.widgetSnapshot(in: directory))?.appearance
+        return try save(.init(pages: pages, appearance: appearance), in: directory, write: write)
+    }
+
+    /// False when the widget already has this snapshot.
+    nonisolated private static func save(_ snapshot: BrowserEntry.WidgetSnapshot, in directory: URL,
+                                         write: (Data, URL) throws -> Void) throws -> Bool {
         let file = BrowserEntry.widgetFile(in: directory)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        let data = try encoder.encode(pages)
+        let data = try encoder.encode(snapshot)
         guard (try? Data(contentsOf: file)) != data else { return false }
         try write(data, file)
         return true
+    }
+
+    private var appearance: BrowserEntry.WidgetSnapshot.Appearance?
+
+    /// Repaint the widget without touching its pages or Spotlight. Storage can refuse while the device is locked, so
+    /// activation asks again, and the next library export carries the theme as well.
+    func paintWidget(_ appearance: BrowserEntry.WidgetSnapshot.Appearance) {
+        self.appearance = appearance
+        guard let directory = try? incoming(), var snapshot = try? BrowserEntry.widgetSnapshot(in: directory) else { return }
+        snapshot.appearance = appearance
+        if (try? Self.save(snapshot, in: directory, write: writeWidget)) == true { reload() }
     }
 
     private var pending: Library?
@@ -192,7 +212,7 @@ actor SystemLibrary {
             var saved = true
             do {
                 if try Self.publishWidget(in: incoming(), bookmarks: library.bookmarks, reading: library.reading,
-                                          favorites: library.favorites, write: writeWidget) {
+                                          favorites: library.favorites, appearance: appearance, write: writeWidget) {
                     reload()
                 }
             } catch {

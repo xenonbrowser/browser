@@ -14,6 +14,7 @@
     "groups hostedSmoke, uiSmoke and phoneSmoke": "PR smoke is deliberately independent of the full matrix and test:phone.",
     "groups phoneJourneys": "Journeys that also run on the iPhone when a change selects them.",
     "groups systemCopies": "Locking the original profile withdraws its widget and Spotlight copies.",
+    "groups widgetTheme": "The widget wears the regular theme. The app writes it to the widget's snapshot whenever the choice or its access changes.",
     "groups serverSignIn": "A download that needs a sign-in opens its page first, where the same question appears.",
     "groups hostPill": "The page and the controls share the room a host pill at the top takes from a site's header."
   },
@@ -42,6 +43,12 @@
       "XenonTests/BrowserSessionTests/testALatePublishCannotRestoreWithdrawnCopies",
       "XenonTests/BrowserSessionTests/testActivationRedrawsAWidgetThatCouldNotReadItsUnchangedList",
       "XenonTests/BrowserSessionTests/testActivationSavesTheCopiesLockedStorageRefused"
+    ],
+    "widgetTheme": [
+      "XenonTests/BrowserSessionTests/testAThemeChangeRepaintsTheWidgetAndKeepsItsPages",
+      "XenonTests/BrowserSessionTests/testTheWidgetFallsBackToDefaultWithoutLosingItsPages",
+      "XenonTests/SupportStoreTests/testTheWidgetChangesForChristmasWeekByItself",
+      "XenonTests/SupportStoreTests/testTheWidgetKeepsAPaidThemeUntilStoreKitWithdrawsIt"
     ],
     "reportJourneys": [
       "XenonUITests/SettingsUITests/testFollowedFixOpensItsInstalledEntry",
@@ -366,7 +373,8 @@
     ],
     "Browser/SystemLibrary": [
       "XenonTests/BrowserSessionTests/testOnlyOriginalProfileHandlesUnscopedSystemActivity",
-      "@systemCopies"
+      "@systemCopies",
+      "@widgetTheme"
     ],
     "Browser/BrowserTab": [
       "@shared",
@@ -520,6 +528,12 @@
       "XenonTests/BrowserSessionTests/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
       "XenonTests/BrowserSessionTests/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"
     ],
+    "UI/ThemePalette": [
+      "@holidays",
+      "@artwork",
+      "@widgetTheme",
+      "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription"
+    ],
     "UI/XenonTheme": [
       "@holidays",
       "@artwork",
@@ -577,10 +591,12 @@
       "XenonTests/BrowserSessionTests/testExtensionsAgreeWithTheAppOnWebAddresses",
       "XenonTests/BrowserSessionTests/testEveryEntryLinkReachesAProfileThatOpensIt",
       "@shareActions",
-      "@systemCopies"
+      "@systemCopies",
+      "@widgetTheme"
     ],
     "Widgets": [
-      "@systemCopies"
+      "@systemCopies",
+      "@widgetTheme"
     ],
     "Controls": [
       "XenonTests/BrowserSessionTests/testControlCenterButtonsOpenTheirDestinationAndNoOther"

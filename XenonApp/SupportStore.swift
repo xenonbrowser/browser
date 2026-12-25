@@ -83,6 +83,8 @@ final class SupportStore {
     }
     #endif
 
+    /// Whether StoreKit has answered since launch. Until then, missing access means nothing.
+    private(set) var resolved = false
     // StoreKit owns the expiry. A local preview never writes purchase history.
     private(set) var accessUntil: Date?
     var active: Bool {
@@ -241,6 +243,7 @@ final class SupportStore {
         expiry?.cancel()
         accessUntil = validUntil
         highestTipTier = highest
+        resolved = true
         if let validUntil {
             expiry = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(max(0, validUntil.timeIntervalSinceNow))) }

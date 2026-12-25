@@ -145,6 +145,37 @@ final class BrowserStore: ObservableObject {
         func retrySystemCopies() {
             if systemCopies != (hidesSystemActivity ? .withdrawn : .exported) { refreshSystemLibrary() }
         }
+
+        /// The regular theme the widget should show, nil until its access is known.
+        private var widgetAppearance: BrowserEntry.WidgetSnapshot.Appearance? {
+            support.confirmed(.saved(in: defaults)).map {
+                .init(theme: $0.rawValue, christmas: XenonTheme.Collection.keepsChristmas(in: defaults))
+            }
+        }
+        private var paintedAppearance: BrowserEntry.WidgetSnapshot.Appearance?
+        private(set) var painting: Task<Void, Never>?
+        private var themeChanges: AnyCancellable?
+
+        /// Send the widget a changed theme. `again` retries one that locked storage may have refused.
+        func paintWidget(again: Bool = false) {
+            guard let systemLibrary, let appearance = widgetAppearance, again || appearance != paintedAppearance else { return }
+            paintedAppearance = appearance
+            let earlier = painting
+            painting = Task {
+                await earlier?.value
+                await systemLibrary.paintWidget(appearance)
+            }
+        }
+
+        /// Repaint when StoreKit grants or withdraws a theme, whichever screen is open.
+        private func followThemeAccess() {
+            withObservationTracking {
+                for theme in XenonTheme.Collection.permanent { _ = support.confirmed(theme) }
+            } onChange: { [weak self] in
+                Task { @MainActor in self?.followThemeAccess() }
+            }
+            paintWidget()
+        }
         var hydrateLibrary: Task<Void, Never>?
         var loadToken: Task<Void, Never>?
         var pendingLibraryWrites = Set<String>()
@@ -337,6 +368,12 @@ final class BrowserStore: ObservableObject {
                 await AdultSiteList.loading.value
                 guard let self, !self.disposed else { return }
                 self.reconcileAdultSiteExclusion()
+            }
+            if self.systemLibrary != nil {
+                themeChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] _ in self?.paintWidget() }
+                followThemeAccess()
             }
             self.filterLists.didCommit = { [weak self] parts in
                 self?.filters = parts
@@ -2093,6 +2130,7 @@ final class BrowserStore: ObservableObject {
 
     func activate() {
         profile.retrySystemCopies()
+        profile.paintWidget(again: true)
         importSharedPages()
         findInstalledApps()
         guard activation == nil else { return }

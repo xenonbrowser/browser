@@ -242,6 +242,8 @@ targets:
     templates: [BrowserExtension]
     sources:
       - Config/Integrations/Widgets.swift
+      # The widget wears the browser's themes.
+      - XenonApp/UI/ThemePalette.swift
       - path: Config/Integrations/WidgetArt.xcassets
       - Config/Integrations/Controls.swift
     settings:
