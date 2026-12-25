@@ -140,7 +140,7 @@ public enum Kagi {
     }
 
     private static func tool(_ base: String, page: URL) -> URL? {
-        guard ["http", "https"].contains(page.scheme?.lowercased() ?? "") else { return nil }
+        guard page.isHTTPOrHTTPS else { return nil }
         return URL(string: base + formValue(page.absoluteString))
     }
 
@@ -291,8 +291,7 @@ public enum AddressSuggestions {
     }
 
     static func bare(_ host: String) -> String {
-        let host = host.lowercased()
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        DomainName.normalize(host) ?? host
     }
 
     /// What tells one site from another: the bare host, and its port where the address names one, since
@@ -310,7 +309,7 @@ public enum AddressSuggestions {
                             now: Date) -> (weights: [String: Double], fronts: [String: URL]) {
         var weights: [String: Double] = [:], fronts: [String: URL] = [:]
         func count(_ url: URL, _ weight: Double) {
-            guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+            guard url.isWebAddress, let scheme = url.scheme?.lowercased(),
                   let host = url.host, let site = site(of: url)
             else { return }
             weights[site, default: 0] += weight
@@ -376,7 +375,7 @@ public enum AddressSuggestions {
         guard start.count >= 2, !start.contains(where: { $0.isWhitespace || $0 == "/" }) else { return nil }
         for host in hosts {
             let host = host.lowercased()
-            for candidate in [host, host.hasPrefix("www.") ? String(host.dropFirst(4)) : host]
+            for candidate in [host, bare(host)]
             where candidate.hasPrefix(start) && candidate.count > start.count {
                 return typed + candidate.dropFirst(start.count)
             }
@@ -586,12 +585,8 @@ public struct BrowserAddressResolver: Sendable {
         let prefix = input.prefix { !"/?#".contains($0) }
         if prefix.last == ":", input.dropFirst(prefix.count).hasPrefix("//"),
            let components = URLComponents(string: input) {
-            guard let scheme = components.scheme?.lowercased(),
-                  ["http", "https"].contains(scheme),
-                  components.host != nil else {
-                return nil
-            }
-            return components.url
+            guard let url = components.url, url.isHTTPOrHTTPS, components.host != nil else { return nil }
+            return url
         }
 
         // An @ in schemeless input is much more likely an email/search than a URL

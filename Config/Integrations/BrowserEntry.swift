@@ -6,6 +6,7 @@ enum BrowserEntry {
     static var group: String { "group.dev.kil." + scheme }
     static func link(_ path: String) -> URL { URL(string: "\(scheme)://\(path)")! }
 
+    /// The extensions build without XenonCore, so this repeats `URL.isWebAddress` and refuses a sign-in in the address.
     static func web(_ url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "") &&
             url.host?.isEmpty == false && url.user == nil && url.password == nil
@@ -16,6 +17,39 @@ enum BrowserEntry {
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         return detector?.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .lazy.compactMap(\.url).first(where: web)
+    }
+
+    /// Every address of Xenon's own scheme. Anything else about the link, such as a sign-in or a query, refuses it.
+    enum Route: Equatable, Sendable {
+        case new, `private`, search
+        case bookmarks, favorites, readingList, downloads
+        case favorite(UUID), bookmark(UUID), reading(UUID)
+        case open(UUID)
+        case report, reportItem(UUID), reportDetails(UUID)
+
+        init?(url: URL) {
+            guard url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
+                  url.port == nil, url.query == nil, url.fragment == nil, let host = url.host else { return nil }
+            let id = UUID(uuidString: url.lastPathComponent)
+            let path = (host + url.path).dropLast(id == nil ? 0 : url.lastPathComponent.count + 1)
+            switch (path, id) {
+            case ("new", nil): self = .new
+            case ("private", nil): self = .private
+            case ("search", nil): self = .search
+            case ("bookmarks", nil): self = .bookmarks
+            case ("favorites", nil): self = .favorites
+            case ("reading-list", nil): self = .readingList
+            case ("downloads", nil): self = .downloads
+            case ("favorite", let id?): self = .favorite(id)
+            case ("bookmark", let id?): self = .bookmark(id)
+            case ("reading", let id?): self = .reading(id)
+            case ("open", let id?): self = .open(id)
+            case ("report", nil): self = .report
+            case ("report", let id?): self = .reportItem(id)
+            case ("report/details", let id?): self = .reportDetails(id)
+            default: return nil
+            }
+        }
     }
 
     enum Collection: String, CaseIterable, Sendable {

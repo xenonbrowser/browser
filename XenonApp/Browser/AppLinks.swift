@@ -30,7 +30,7 @@ extension LinkApp {
     @MainActor static func hand(_ url: URL, to app: LinkApp?) async -> Bool {
         let address = app?.address(for: url) ?? url
         // A web link goes only to an app that claims its site; iOS would send it to the browser otherwise.
-        let web = address.scheme?.lowercased().hasPrefix("http") == true
+        let web = address.isHTTPOrHTTPS
         if web, await UIApplication.shared.open(address, options: [.universalLinksOnly: true]) { return true }
         guard !web || app?.direct == true else { return false }
         return await UIApplication.shared.open(address)

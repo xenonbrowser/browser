@@ -1850,6 +1850,15 @@ final class BrowserStore: ObservableObject {
         libraryDestination = destination
     }
 
+    /// The launch placeholder retires as the restored tabs arrive. Present against the surviving tab.
+    private func showRestoredLibrary(_ destination: BrowserSheet) {
+        guard let restoreSession else { return showLibrary(destination) }
+        Task {
+            await restoreSession.value
+            if !retired { showLibrary(destination) }
+        }
+    }
+
     /// Single chokepoint for external links, widgets, Shortcuts, action extensions, and saved library pages.
     @discardableResult
     func openLink(_ url: URL, in tab: BrowserTab? = nil, prefersBundled: Bool = false, routed: Bool = false) -> BrowserTab {
@@ -1917,22 +1926,20 @@ final class BrowserStore: ObservableObject {
         return tab.continuationURL
     }
 
-    private func openSaved(_ url: URL) {
+    private func openSaved(_ id: UUID, in collection: BrowserEntry.Collection) {
         if let hydration = profile.hydrateLibrary {
             Task { [weak self] in
                 await hydration.value
-                self?.openSaved(url)
+                self?.openSaved(id, in: collection)
             }
             return
         }
-        guard !retired, let id = UUID(uuidString: url.lastPathComponent) else { return }
-        let page: URL?
-        switch url.host {
-        case "favorite":
-            page = shortcuts.first { $0.id == id }.flatMap { AddressResolver.resolve($0.address, preferences: preferences) }
-        case "bookmark": page = bookmarks.first { $0.id == id }?.url
-        case "reading": page = readingList.first { $0.id == id }?.url
-        default: return
+        guard !retired else { return }
+        let page: URL? = switch collection {
+        case .favorite:
+            shortcuts.first { $0.id == id }.flatMap { AddressResolver.resolve($0.address, preferences: preferences) }
+        case .bookmark: bookmarks.first { $0.id == id }?.url
+        case .reading: readingList.first { $0.id == id }?.url
         }
         if let page, BrowserEntry.web(page) { open(page) }
     }
@@ -2012,37 +2019,27 @@ final class BrowserStore: ObservableObject {
     func open(_ url: URL, routed: Bool = false) {
         guard !retired, !covered else { return }
         if !routed, requestProfile(for: url) { return }
-        if url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
-           url.port == nil, url.query == nil, url.fragment == nil {
+        if let route = BrowserEntry.Route(url: url) {
             leftAt = nil
-            guard profile.ownsSystemActivity || ["new", "private", "search", "downloads"].contains(url.host ?? "") else { return }
-            switch url.host {
-            case "new", "private", "search":
-                guard url.path.isEmpty else { return }
-                let tab = insertTab(isPrivate: url.host == "private" || alwaysOpenPrivateTabs)
-                tab.wantsAddressFocus = url.host == "search"
-            case "bookmarks", "favorites", "reading-list", "downloads":
-                let destination: BrowserSheet = switch url.host {
-                case "downloads": .downloads
-                case "reading-list": .reading
-                case "bookmarks": .bookmarks
-                default: .favorites
-                }
-                if let restoreSession {
-                    // The launch placeholder retires as the restored tabs arrive. Present against the surviving tab.
-                    Task {
-                        await restoreSession.value
-                        if !retired { showLibrary(destination) }
-                    }
-                } else {
-                    showLibrary(destination)
-                }
-            case "open":
-                guard let systemLibrary = profile.systemLibrary, let id = UUID(uuidString: url.lastPathComponent) else { return }
+            switch route {
+            case .new, .private, .search:
+                let tab = insertTab(isPrivate: route == .private || alwaysOpenPrivateTabs)
+                tab.wantsAddressFocus = route == .search
+            case .downloads: showRestoredLibrary(.downloads)
+            // Saved items and receipts belong to the original profile.
+            case _ where !profile.ownsSystemActivity: return
+            case .bookmarks: showRestoredLibrary(.bookmarks)
+            case .favorites: showRestoredLibrary(.favorites)
+            case .readingList: showRestoredLibrary(.reading)
+            case .favorite(let id): openSaved(id, in: .favorite)
+            case .bookmark(let id): openSaved(id, in: .bookmark)
+            case .reading(let id): openSaved(id, in: .reading)
+            case .open(let id):
+                guard let systemLibrary = profile.systemLibrary else { return }
                 Task {
                     if let page = await systemLibrary.redeem(id) { open(page) }
                 }
-            default: openSaved(url)
+            case .report, .reportItem, .reportDetails: return // BrowserRootView shows a report over the page.
             }
             return
         }
@@ -2736,7 +2733,7 @@ final class BrowserStore: ObservableObject {
             // With other links allowed, a site whose app took a link is listed so it can be turned off.
             // UIKit may answer after another window changed the rule or this tab closed.
             guard let self, let tab, !isPrivate, tabs.contains(where: { $0 === tab }),
-                  url.scheme?.hasPrefix("http") == true, let host = normalizedHost(url.host),
+                  url.isHTTPOrHTTPS, let host = normalizedHost(url.host),
                   linkRules.sites[host] == nil, tab.linkVerdict(url) == .open(nil)
             else { return }
             linkRules.sites[host] = LinkRule(opens: true)
@@ -2769,7 +2766,7 @@ final class BrowserStore: ObservableObject {
         guard !retired, !tab.isPrivate, tabs.contains(where: { $0.id == tab.id }) else { return }
         persistSession()
         let url = Kagi.withoutToken(url)
-        guard tab.canKeepPage, countsAsVisit, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        guard tab.canKeepPage, countsAsVisit, url.isHTTPOrHTTPS else { return }
 
         if profile.support.unlockAppearance(for: url) {
             tab.offeredTheme = .t3
@@ -2892,10 +2889,7 @@ final class BrowserStore: ObservableObject {
 
     /// The name a site's settings are kept under.
     nonisolated static func siteHost(_ host: String?) -> String? {
-        guard var host = host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
-              !host.isEmpty else { return nil }
-        if host.hasPrefix("www.") { host.removeFirst(4) }
-        return host
+        DomainName.normalize(host)
     }
 
     private func isExcepted(_ host: String) -> Bool {
@@ -2904,14 +2898,7 @@ final class BrowserStore: ObservableObject {
 
     nonisolated private static func matches(_ host: String?, in sites: Set<String>) -> Bool {
         guard !sites.isEmpty, let host = siteHost(host) else { return false }
-        // Look up only this host and its parents, even for a large list.
-        var domain = host[...]
-        while !domain.isEmpty {
-            if sites.contains(String(domain)) { return true }
-            guard let dot = domain.firstIndex(of: ".") else { break }
-            domain = domain[domain.index(after: dot)...]
-        }
-        return false
+        return DomainName.matches(host, in: sites)
     }
 
     private func persist<T: Encodable & Sendable>(_ value: T, key: String) {
@@ -3026,7 +3013,7 @@ fileprivate actor OfflineArticles {
     func dispose() { disposed = true }
 
     func fetch(_ url: URL) async throws -> String {
-        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { throw URLError(.unsupportedURL) }
+        guard url.isHTTPOrHTTPS else { throw URLError(.unsupportedURL) }
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(from: url)

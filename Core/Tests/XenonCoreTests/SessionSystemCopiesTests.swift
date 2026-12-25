@@ -124,6 +124,36 @@ extension BrowserSessionTests {
         }
     }
 
+    func testEachEntryLinkIsOneRouteAndAnythingExtraRefusesIt() throws {
+        let id = UUID()
+        let routes: [(String, BrowserEntry.Route)] = [
+            ("new", .new), ("private", .private), ("search", .search), ("bookmarks", .bookmarks), ("favorites", .favorites),
+            ("reading-list", .readingList), ("downloads", .downloads), ("favorite/\(id)", .favorite(id)),
+            ("bookmark/\(id)", .bookmark(id)), ("reading/\(id)", .reading(id)), ("open/\(id)", .open(id)),
+            ("report", .report), ("report/\(id)", .reportItem(id)), ("report/details/\(id)", .reportDetails(id))
+        ]
+        for (path, route) in routes {
+            XCTAssertEqual(BrowserEntry.Route(url: BrowserEntry.link(path)), route, path)
+            let port = path.replacing(/^[^\/]+/) { "\($0.output):80" }
+            for malformed in ["user@" + path, ":secret@" + path, port, path + "?a=1", path + "#a", path + "/more"] {
+                XCTAssertNil(BrowserEntry.Route(url: BrowserEntry.link(malformed)), malformed)
+            }
+        }
+        for unknown in ["", "settings", "favorite", "open/receipt", "new/\(id)", "report/details", "report/other/\(id)"] {
+            XCTAssertNil(BrowserEntry.Route(url: BrowserEntry.link(unknown)), unknown)
+        }
+        XCTAssertNil(BrowserEntry.Route(url: URL(string: "https://downloads")!))
+    }
+
+    /// The extensions build without XenonCore, so the shared link check keeps its own copy of the web address rule.
+    func testExtensionsAgreeWithTheAppOnWebAddresses() throws {
+        for address in ["http://example.com", "HTTPS://Example.com", "httpd://example.com", "http2://example.com", "https:///page"] {
+            let url = try XCTUnwrap(URL(string: address))
+            XCTAssertEqual(BrowserEntry.web(url), url.isWebAddress, address)
+        }
+        XCTAssertFalse(BrowserEntry.web(URL(string: "https://user:secret@example.com")!))
+    }
+
     /// Locking the original profile hides it at once; each exported copy stays reported until its removal succeeds.
     func testLockRetriesEachFailedWithdrawalOnActivationAndExportsNothingNew() async throws {
         for adapter in SystemCopies.Adapter.allCases {
