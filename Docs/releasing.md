@@ -126,7 +126,8 @@ the reserved release history supplies `XenonPreviousRelease`, the highest stable
 Only entries whose `after` matches that version replay. Rebuilding the same version keeps the same batch.
 A version with no highlights omits the row and search result. Release Notes stays available. The simulator’s
 placeholder version previews the last batch in the catalog. When starting a new batch, check the first page
-in `testAboutReplaysThisReleasesHighlights` against it.
+in `testAboutReplaysThisReleasesHighlights` against it. Tests of earlier pages open theirs with
+`-xenon.highlights.pending`, so a new batch leaves them alone.
 
 For example, a future improvement to the hidden toolbar choices after 1.6.2 could reuse both views.
 

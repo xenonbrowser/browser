@@ -712,18 +712,21 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(title.disappears())
     }
 
-    func testReportHighlightReplaysWhenFollowingIsAvailable() {
+    func testReportHighlightShowsWhenFollowingIsAvailable() {
         previewFeedback()
-        openSettings()
-        openSettingsSearchResult("What’s New, in About", typing: "highlights")
-        openSettingsPage("What’s New")
-        let next = app.buttons["Next"].firstMatch
-        XCTAssertTrue(next.appears())
-        next.tap()
+        configure(["-xenon.highlights.pending": "(\"follow-feedback\")", "-xenon.highlights.seen": "()"])
         XCTAssertTrue(app.staticTexts["Follow your feedback"].appears())
         XCTAssertTrue(app.staticTexts["My Reports"].appears())
         XCTAssertTrue(app.staticTexts["View fix"].exists)
         captureHighlight("Follow your feedback")
+    }
+
+    func testProfilesHighlightPracticesWithSampleProfiles() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"window-profiles\")", "-xenon.highlights.seen": "()"])
+        XCTAssertTrue(app.staticTexts["A profile for each window"].appears())
+        app.buttons["Switch to Work"].tap()
+        XCTAssertTrue(app.buttons["Switch to Personal"].appears(), "The example must switch inside the preview")
     }
 
     func testAboutReplaysThisReleasesHighlights() {
@@ -733,11 +736,7 @@ final class SettingsUITests: BrowserUITests {
         openSettingsSearchResult("What’s New, in About", typing: "highlights")
         XCTAssertTrue(app.buttons["Release Notes"].appears())
         openSettingsPage("What’s New")
-        XCTAssertTrue(app.staticTexts["A profile for each window"].appears(), "Replay should start with this release")
-        let work = app.buttons["Switch to Work"]
-        XCTAssertTrue(work.appears())
-        work.tap()
-        XCTAssertTrue(app.buttons["Switch to Personal"].appears(), "The example must switch inside the preview")
+        XCTAssertTrue(app.staticTexts["Search a site directly"].appears(), "Replay should start with this release")
         captureHighlight("Current release in About")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())

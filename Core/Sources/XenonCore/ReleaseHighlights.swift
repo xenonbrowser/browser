@@ -36,7 +36,10 @@ extension ReleaseNotes {
                   preview: .profiles),
         Highlight(id: "follow-feedback", after: "1.7.0", title: "Follow your feedback",
                   detail: "Choose Follow Report when you send feedback. Once you install the update, View fix in My Reports takes you to the change.",
-                  preview: .feedback)
+                  preview: .feedback),
+        Highlight(id: "bangs", after: "1.9.1", title: "Search a site directly",
+                  detail: "Add a bang, a shortcut like !w, before or after your search. Xenon knows thousands of them.",
+                  preview: .bangs)
     ]
 
     private static func isPreview(_ running: String) -> Bool {
@@ -65,7 +68,7 @@ extension ReleaseNotes {
     public struct Highlight: Hashable, Identifiable, Sendable {
         public enum Preview: Sendable {
             case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance, toolbarOverflow, contextualButtons, unrecordedSites
-            case fullPageScreenshot, notifications, profiles, feedback
+            case fullPageScreenshot, notifications, profiles, feedback, bangs
         }
         public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 

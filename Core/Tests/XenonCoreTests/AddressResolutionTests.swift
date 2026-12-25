@@ -244,13 +244,6 @@ struct AddressResolutionTests {
         )
     }
 
-    @Test func bareBangOpensItsHomepage() {
-        #expect(
-            BrowserAddressResolver().resolve("!w")?.absoluteString
-                == "https://en.wikipedia.org/"
-        )
-    }
-
     @Test func bangQueryCannotInjectAnotherParameter() throws {
         let result = try #require(BrowserAddressResolver().resolve("!g cats&safe=off"))
         let components = URLComponents(url: result, resolvingAgainstBaseURL: false)
@@ -521,6 +514,7 @@ extension AddressResolutionTests {
                 for (typed, address) in [
                     ("!gh xenon", "https://github.com/search?q=xenon"), ("xenon !gh", "https://github.com/search?q=xenon"),
                     ("!w xenon", "https://wikipedia.org/w/index.php?search=xenon"),
+                    ("xenon !imdb", "https://www.imdb.com/find?s=all&q=xenon"),
                     ("xenon !yt", "https://www.youtube.com/results?search_query=xenon"),
                     ("xenon !g", "https://www.google.com/search?q=xenon"),
                     ("!hn", "https://news.ycombinator.com"), ("!caniuse", "https://caniuse.com/"),
