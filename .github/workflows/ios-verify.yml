@@ -93,6 +93,23 @@ jobs:
             fi
             touch "$RUNNER_TEMP/runtimes-ready"
           ' > "$RUNNER_TEMP/runtimes.log" 2>&1 &
+      # GitHub's image registers tvOS 27.2 twice. macOS unmounts the copy in a scan it repeats every 10 minutes, and
+      # Apple's SimLaunchHost can crash as it closes that runtime, which shuts down the simulator under test (runs
+      # 51065527787 and 51730823216). simctl returns before a removal finishes, and macOS can mount another copy
+      # meanwhile, so read the list again. The tests can still pass beside a runtime that stays.
+      - name: Remove the runtimes of other platforms
+        if: inputs.background
+        run: |
+          for _ in {1..60}; do
+            others=$(xcrun simctl runtime list -j |
+              jq -r '.[] | select(.platformIdentifier != "com.apple.platform.iphonesimulator") | .identifier')
+            [ -n "$others" ] || exit 0
+            for id in $others; do
+              xcrun simctl runtime delete "$id" || sudo -n xcrun simctl runtime delete "$id" || true
+            done
+            sleep 2
+          done
+          echo "::warning::Runtimes of other platforms remain: ${others//$'\n'/ }"
       - uses: ./.github/actions/setup-ci
       # Main writes these caches and merge queue jobs read them. Release archives use neither. GetMac points jobs at a
       # cache of its own, which main's GitHub Macs can't fill, so both steps name GitHub's.
