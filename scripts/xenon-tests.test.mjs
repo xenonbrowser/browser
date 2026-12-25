@@ -1023,7 +1023,8 @@ test("default validation reuses a clean success and invalidates it on changed in
 // Runs the workflow's own simulator steps in order, as Actions would, on stubbed tools. The runtime removal finishes
 // only once a later step waits for it, and the warm-up only once the step after the build does.
 // GetMac has a runner of its own for the iPhone Duo. On main the last Mac downloads the iOS that folds one, and its iPhone
-// keeps the built version. GitHub's Macs drop the other platforms' runtimes, and a copy that macOS mounts meanwhile.
+// keeps the built version. GitHub's Macs drop the other platforms' runtimes, and a copy that macOS mounts meanwhile, even
+// when the first list fails.
 for (const [run, inputs, shard, expected] of [
   ["the merge queue", { base: "HEAD^1", background: false }, 0,
     ["removed old", "ci-warm HEAD^1", "warmed", "ci-affected HEAD^1"]],
@@ -1041,6 +1042,7 @@ for (const [run, inputs, shard, expected] of [
   const hold = file => `while [ -d "$RUNNER_TEMP" ] && [ ! -f "$RUNNER_TEMP/${file}" ]; do /bin/sleep 0.05; done`;
   const stub = (name, body) => writeFileSync(join(temp, name), "#!/bin/bash\n" + body, { mode: 0o755 });
   stub("xcrun", `if [ -z "$KEEP" ] && [[ "$*" == *"runtime list"* ]]; then
+    [ -f "$RUNNER_TEMP/listed" ] || { touch "$RUNNER_TEMP/listed"; exit 1; }
     case "$(cat "$RUNNER_TEMP/order" 2>/dev/null)" in *tv-copy*) id=ios os=iphone ;; *tv*) id=tv-copy os=appletv ;; *) id=tv os=appletv ;; esac
     printf '{"kept":{"identifier":"kept","platformIdentifier":"com.apple.platform.iphonesimulator"},"last":{"identifier":"%s","platformIdentifier":"com.apple.platform.%ssimulator"}}' $id $os
     exit

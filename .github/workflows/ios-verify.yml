@@ -100,13 +100,17 @@ jobs:
       - name: Remove the runtimes of other platforms
         if: inputs.background
         run: |
+          set -o pipefail
           for _ in {1..60}; do
-            others=$(xcrun simctl runtime list -j |
-              jq -r '.[] | select(.platformIdentifier != "com.apple.platform.iphonesimulator") | .identifier')
-            [ -n "$others" ] || exit 0
-            for id in $others; do
-              xcrun simctl runtime delete "$id" || sudo -n xcrun simctl runtime delete "$id" || true
-            done
+            if others=$(xcrun simctl runtime list -j |
+              jq -r '.[] | select(.platformIdentifier != "com.apple.platform.iphonesimulator") | .identifier'); then
+              [ -n "$others" ] || exit 0
+              for id in $others; do
+                xcrun simctl runtime delete "$id" || sudo -n xcrun simctl runtime delete "$id" || true
+              done
+            else
+              others="unknown, simctl could not list them"
+            fi
             sleep 2
           done
           echo "::warning::Runtimes of other platforms remain: ${others//$'\n'/ }"
