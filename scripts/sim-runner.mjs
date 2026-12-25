@@ -87,9 +87,14 @@ export function builtTests(derivedData, source) {
   return { ...source, xctestrun: join(products, runs[0]) };
 }
 
+// XCTest ends a CI test that hangs, records it as failed and goes on with the next one (XEN-727). It rounds an allowance
+// up to whole minutes, so 90 s allows two. The slowest healthy test on CI takes about 77 s with its launches.
+const testTimeouts = ["-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "90",
+  "-maximum-test-execution-time-allowance", "180"];
+
 function simulatorArgs(build, device, selection) {
   return ["test-without-building", "-xctestrun", build.xctestrun, "-destination", "platform=iOS Simulator," + device,
-    "-parallel-testing-enabled", "NO", ...selection.map(id => "-only-testing:" + id)];
+    "-parallel-testing-enabled", "NO", ...build.shard ? testTimeouts : [], ...selection.map(id => "-only-testing:" + id)];
 }
 
 function localRecoveryEnv() {
@@ -155,6 +160,20 @@ async function recoverIdleStall(path, selection, build, recovery) {
   return simulate(pending, destination, build, 0, undefined, { device, skip });
 }
 
+function simulatorID(destination) {
+  const id = destination.match(/^id=(.+)$/)?.[1];
+  if (id) return id;
+  const [, name, os] = destination.match(/^name=([^,]+),OS=(.+)$/) ?? [];
+  if (!name) return;
+  const { devices } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "available", "-j"],
+    { encoding: "utf8", timeout: 60_000 }));
+  const runtime = Object.keys(devices)
+    .filter(key => os === "latest" ? /\.iOS-[\d-]+$/.test(key) : key.endsWith(".iOS-" + os.replaceAll(".", "-")))
+    .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
+    .find(key => devices[key].some(device => device.name === name));
+  return runtime && devices[runtime].find(device => device.name === name).udid;
+}
+
 // A stock first boot starts about 280 simulator processes, and on a 3-core hosted Mac their threads keep every core
 // busy for the whole shard, so WebKit waits seconds for a CPU and misses the 5 s commit stage (XEN-320). Turn off the
 // services the tests don't use (scripts/simslim.json) while the simulator is still shut down, boot it, then load
@@ -168,17 +187,9 @@ export async function warmSimulator(destination) {
     response.setHeader("Content-Type", "text/html");
     response.end("<!doctype html><title>Warm-up</title><script>fetch('/committed' + location.search)</script>");
   });
-  let id = destination.match(/^id=(.+)$/)?.[1];
+  let id;
   try {
-    const [, name, os] = destination.match(/^name=([^,]+),OS=(.+)$/) ?? [];
-    if (!id && name) {
-      const { devices } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "available", "-j"], { encoding: "utf8" }));
-      const runtime = Object.keys(devices)
-        .filter(key => os === "latest" ? /\.iOS-[\d-]+$/.test(key) : key.endsWith(".iOS-" + os.replaceAll(".", "-")))
-        .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
-        .find(key => devices[key].some(device => device.name === name));
-      id = runtime && devices[runtime].find(device => device.name === name).udid;
-    }
+    id = simulatorID(destination);
     if (!id) throw new Error("no simulator matches " + destination);
     // simslim leaves the simulator booted slim; its stderr names the cause if it cannot.
     execFileSync(install("simslim"), ["on", id, "--profile", "scripts/simslim.json"], { timeout: 600_000 });
@@ -213,6 +224,49 @@ export async function warmSimulator(destination) {
   }
 }
 
+// A wedged CI simulator can leave xcodebuild waiting forever without a word. The longest silence of a healthy run is
+// the minute XCTest waits for an app to idle.
+const stallSeconds = 180;
+
+// Forwards what xcodebuild prints and kills it once it has been silent for too long. No signal makes a stalled
+// xcodebuild finish its result bundle, so nothing is lost by the one that always works.
+async function runWatched(args, env) {
+  const child = spawn("xcodebuild", args, { stdio: ["inherit", "pipe", "pipe"], env });
+  let timer, stalled = false;
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      stalled = true;
+      child.kill("SIGKILL");
+      // A process it started can still hold the pipes open.
+      child.stdout.destroy();
+      child.stderr.destroy();
+    }, stallSeconds * 1000);
+  };
+  child.stdout.on("data", wait).pipe(process.stdout);
+  child.stderr.on("data", wait).pipe(process.stderr);
+  wait();
+  try {
+    return [...await once(child, "close"), stalled];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Returns the ID of the simulator, for the retry to name. If the restart fails, xcodebuild boots the simulator.
+function restartSimulator(destination) {
+  let id;
+  try {
+    id = simulatorID(destination);
+    if (!id) throw new Error("no simulator matches " + destination);
+    spawnSync("xcrun", ["simctl", "shutdown", id], { stdio: "ignore", timeout: 60_000, killSignal: "SIGKILL" });
+    execFileSync("xcrun", ["simctl", "bootstatus", id, "-b"], { stdio: "ignore", timeout: 300_000, killSignal: "SIGKILL" });
+  } catch (error) {
+    console.warn("::warning::Simulator restart for " + destination + " failed: " + error.message);
+  }
+  return id;
+}
+
 export async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports, recovery, retried = false) {
   // Retries name the simulator by its ID, so the build carries this on to them.
   if (device === duo) build = { ...build, duo: true };
@@ -240,7 +294,15 @@ export async function simulate(selection, device, build = buildLocalTests(), ret
     if (process.env.XENON_DUO_XCODE) env.DEVELOPER_DIR = process.env.XENON_DUO_XCODE;
     delete env.TEST_RUNNER_XENON_COVERAGE;
   }
-  const [status, signal] = await once(spawn("xcodebuild", args, { stdio: "inherit", env }), "close");
+  const [status, signal, stalled] = build.shard ? await runWatched(args, env)
+    : await once(spawn("xcodebuild", args, { stdio: "inherit", env }), "close");
+  if (stalled) {
+    const message = `xcodebuild printed nothing for ${stallSeconds} s on ${device}. Check ${path}`;
+    if (!retries) throw new Error(message);
+    console.warn("::warning::" + message + ". Restarting the simulator and running the same tests again.");
+    const id = restartSimulator(device);
+    return simulate(selection, id ? "id=" + id : device, build, retries - 1, reports, undefined, retried);
+  }
   if (!build.shard && status !== 0 && existsSync(path + ".springboard.json")) {
     return recoverIdleStall(path, selection, build, recovery);
   }

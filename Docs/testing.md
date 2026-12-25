@@ -214,6 +214,13 @@ or the simulator's launch service dies while starting the test runner (`Mach err
 `Channel disconnected`), and that system failure is the sole result (whether or not a crash report includes a symbolicated
 `handleStalledWait:` frame), CI relaunches once on the same simulator. No completed test repeats.
 Missing results, missing selectors, other infrastructure errors and exhausted retries fail the job.
+
+XCTest ends a CI test that hangs after 2 minutes (a 90 s allowance, rounded up to whole minutes) and records it as
+failed. No test may ask for more than 3 minutes. If `xcodebuild` itself prints nothing for 180 s, the runner kills it,
+restarts the simulator and runs the same tests again. That uses one of the two retries, and a warning names the
+attempt. The killed attempt leaves no readable result bundle, so any test it had already failed shows only in the job log.
+Local runs use the Simlock recovery above instead.
+
 The phone selection and other Macs still report their own results after an iPad failure.
 
 The release preflight reuses a successful `ios / native regression` check on the exact release commit on `main`
