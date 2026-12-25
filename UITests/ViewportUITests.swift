@@ -243,9 +243,7 @@ final class ViewportUITests: BrowserUITests {
         openPageMenu()
         chooseMenuItem("Page Zoom", "75%")
         assertVHMatchesWindow(in: page, zoom: 75)
-        app.buttons["Connection is not secure"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Connection"].appears())
-        chooseMenuItem("Page Zoom")
+        chooseConnectionTool("Page Zoom")
         let plus = app.buttons["Increase page zoom"]
         XCTAssertTrue(plus.appears(), "Connection should hand over to the zoom above the page")
         XCTAssertFalse(app.navigationBars.firstMatch.exists, "No sheet may stand over the page")

@@ -18,6 +18,13 @@ extension BrowserTab {
         root.present(shareSheet(for: [url, view], in: view), animated: true)
     }
 
+    /// A failed or still loading page can share its address without a rendered document.
+    func shareAddress() {
+        guard !isPrivateLocked(), let url = shareableURL, let view = loadedWebView,
+              let root = view.window?.rootViewController else { return }
+        root.present(shareSheet(for: [url], in: view), animated: true)
+    }
+
     private func shareSheet(for items: [Any], in view: WKWebView) -> UIActivityViewController {
         let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = view

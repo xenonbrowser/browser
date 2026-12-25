@@ -37,13 +37,17 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// What can be done with the page. Connection's Page Tools offers the same items.
+    public static let pageTools = Section(
+        title: "Page Tools", moreTitle: "More Page Tools", items: [.reader, .find, .zoom, .translate, .share],
+        more: [.darkPage, .desktopSite, .contentBlockers, .connection, .shields, .kagiTranslate,
+               .kagiSummary, .listen, .printPage, .exportPDF, .fullPageScreenshot, .markup, .report])
+
     /// The menu's sections, top to bottom: everyday page tools, the library, tabs, then the browser's own
     /// utilities with Settings last. The less frequent items of a section wait in its submenu, so the top level
     /// fits a phone's screen without scrolling.
     public static let sections: [Section] = [
-        Section(title: "Page Tools", moreTitle: "More Page Tools", items: [.reader, .find, .zoom, .translate, .share],
-                more: [.darkPage, .desktopSite, .contentBlockers, .connection, .shields, .kagiTranslate,
-                       .kagiSummary, .listen, .printPage, .exportPDF, .fullPageScreenshot, .markup, .report]),
+        pageTools,
         Section(title: "Library", moreTitle: "Library", items: [.bookmark],
                 more: [.favorite, .readingList, .bookmarks, .favorites, .history, .readingListOpen, .downloads]),
         Section(title: "Tabs", moreTitle: nil, items: [.tabActions], more: []),

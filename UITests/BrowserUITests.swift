@@ -505,6 +505,13 @@ class BrowserUITests: XCTestCase {
                        file: file, line: line)
     }
 
+    /// Opens Connection for the insecure fixture page and picks a tool from its Page Tools.
+    func chooseConnectionTool(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        ready(app.buttons["Connection is not secure"].firstMatch, file: file, line: line).tap()
+        tapOpeningMenu(ready(app.buttons["Page Tools"], file: file, line: line), named: "Page Tools", file: file, line: line)
+        chooseMenuItem(name, file: file, line: line)
+    }
+
     /// Taps `control` and waits for the menu it opens. A lost tap then fails here, naming the menu, with what was on
     /// screen instead, and not later as some missing item.
     @discardableResult
