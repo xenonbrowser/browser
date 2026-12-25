@@ -118,9 +118,37 @@ enum BrowserEntry {
         directory.deletingLastPathComponent().appending(path: "WidgetPages.json")
     }
 
+    /// What the app shares with the widget: saved titles and the regular theme. It never holds the private theme or a purchase.
+    struct WidgetSnapshot: Codable, Sendable {
+        struct Appearance: Codable, Equatable, Sendable {
+            var theme: String
+            /// Whether the winter theme takes over during Christmas week. The widget follows the calendar by itself.
+            var christmas: Bool
+        }
+
+        var pages: [String: [Page]]
+        var appearance: Appearance?
+
+        init(pages: [String: [Page]], appearance: Appearance?) {
+            self.pages = pages
+            self.appearance = appearance
+        }
+
+        /// Files from before themes hold only the lists. An appearance this version cannot read costs no pages.
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            pages = try values.decodeIfPresent([String: [Page]].self, forKey: .pages) ?? [String: [Page]](from: decoder)
+            appearance = try? values.decodeIfPresent(Appearance.self, forKey: .appearance)
+        }
+    }
+
+    static func widgetSnapshot(in directory: URL) throws -> WidgetSnapshot {
+        try JSONDecoder().decode(WidgetSnapshot.self, from: Data(contentsOf: widgetFile(in: directory)))
+    }
+
+    /// The snapshot's pages, with the reading changes the app has yet to apply.
     static func widgetPages(in directory: URL) throws -> [String: [Page]] {
-        let data = try Data(contentsOf: widgetFile(in: directory))
-        var library = try JSONDecoder().decode([String: [Page]].self, from: data)
+        var library = try widgetSnapshot(in: directory).pages
         guard let pages = library["reading"] else { return library }
         let changes = Dictionary(try ReadingChange.pending(in: directory).map { ($0.1.id, $0.1.read) },
                                  uniquingKeysWith: { _, latest in latest })

@@ -102,6 +102,14 @@ struct BrowserFixture {
     }
 }
 
+extension BrowserStore.Profile {
+    /// Waits for the widget to get the last change. Defaults and StoreKit access are both noticed one turn of the main queue later.
+    func widgetPainted() async {
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        await painting?.value
+    }
+}
+
 extension XCTestCase {
     /// Light unless a test asks otherwise: Dark Pages follows the window, so the host's own appearance never decides a result.
     @MainActor func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .light) throws -> UIWindow {
