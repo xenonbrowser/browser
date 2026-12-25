@@ -5,7 +5,8 @@ import Testing
 @Suite("Open Links in Apps")
 struct AppLinksTests {
     private let reddit = LinkApp(name: "Reddit", sites: ["reddit.com"], schemes: ["reddit"])
-    private let apollo = LinkApp(name: "Apollo", sites: ["reddit.com"], schemes: ["apollo"], rewrite: "apollo://{rest}")
+    private let apollo = LinkApp(name: "Apollo", sites: ["reddit.com", "redd.it"], schemes: ["apollo"],
+                                 rewrite: "apollo://reddit.com{path}", follow: ["reddit.com/*/*/s", "redd.it"])
     private let maps = LinkApp(name: "Google Maps", sites: ["google.com/maps"])
     private let store = LinkApp(name: "App Store", sites: ["apps.apple.com"], schemes: ["itms-apps"])
     private var catalog: [LinkApp] { [reddit, apollo, maps, store] }
@@ -123,9 +124,43 @@ struct AppLinksTests {
         #expect(LinkRules.webAddress(leavingForSafari: url)?.absoluteString == page)
     }
 
-    @Test func anAppThatClaimsNoSiteOpensByItsOwnAddress() {
-        #expect(apollo.address(for: post).absoluteString == "apollo://www.reddit.com/r/swift/comments/1")
+    /// A short link's question is asked before its site redirects to the page.
+    @Test(arguments: [("https://www.reddit.com/r/swift/comments/1", true), ("https://redd.it/1", true),
+                      ("https://example.com/", false)])
+    func aQuestionStaysWhileThePageIsOnItsAppsSites(page: String, stays: Bool) throws {
+        let link = try #require(URL(string: "https://redd.it/1"))
+        let prompt = LinkPrompt(url: link, key: "redd.it", isScheme: false, apps: [apollo])
+        #expect(prompt.concerns(URL(string: page)) == stays)
+    }
+
+    @Test func anAppThatClaimsNoSiteOpensByItsOwnAddress() throws {
+        let comment = try #require(URL(string: "https://old.reddit.com/r/swift/comments/1/_/2/?context=3"))
+        #expect(apollo.address(for: comment).absoluteString == "apollo://reddit.com/r/swift/comments/1/_/2/?context=3")
         #expect(reddit.address(for: post) == post)
+        let music = LinkApp(name: "Apple Music", rewrite: "music://{rest}")
+        let album = try #require(URL(string: "https://music.apple.com/us/album/1?i=2"))
+        #expect(music.address(for: album).absoluteString == "music://music.apple.com/us/album/1?i=2")
+    }
+
+    @Test(arguments: [
+        // Reddit's share link says who shared it.
+        ("https://www.reddit.com/r/swift/s/abc", "https://www.reddit.com/r/swift/comments/1/?share_id=x&utm_source=share&context=3",
+         "https://www.reddit.com/r/swift/comments/1/?context=3"),
+        // One leads to the next.
+        ("https://redd.it/1", "https://www.reddit.com/u/me/s/abc", "https://www.reddit.com/r/swift/comments/1/?context=3"),
+        // It leads off the app's sites, nowhere, or in a circle.
+        ("https://www.reddit.com/r/swift/s/abc", "https://example.com/", nil),
+        ("https://www.reddit.com/r/swift/s/abc", nil, nil),
+        ("https://redd.it/1", "https://redd.it/1", nil),
+        // The app reads the link itself.
+        ("https://www.reddit.com/r/s/comments/1?share_id=x", "https://example.com/", "https://www.reddit.com/r/s/comments/1?share_id=x"),
+    ] as [(String, String?, String?)])
+    func anAppIsGivenThePageBehindALinkItCannotRead(link: String, first: String?, page: String?) async throws {
+        let second = "https://www.reddit.com/r/swift/comments/1/?utm_source=share&context=3"
+        let found = await apollo.page(for: try #require(URL(string: link))) { asked in
+            (asked.path.hasPrefix("/u/") ? second : first).flatMap(URL.init)
+        }
+        #expect(found?.absoluteString == page)
     }
 }
 
@@ -303,12 +338,130 @@ final class LinkConsentTests: XCTestCase {
         XCTAssertEqual(browser.tabs.map(\.url), [nil], "The page must not load as well")
 
         // An app that sends the link straight back cannot show it. Handing it over again would never end.
-        await deliver(post, to: scene)
+        // Apollo is given the site without "www." and returns it that way.
+        let returned = URL(string: "https://reddit.com/r/swift/comments/1")!
+        await deliver(returned, to: scene)
         XCTAssertEqual(handed.count, 1)
-        XCTAssertEqual(browser.tabs.map(\.url), [post])
+        XCTAssertEqual(browser.tabs.map(\.url), [returned])
         await deliver(post, to: scene)
         XCTAssertEqual(handed.count, 2, "Only the returned link stays")
         await browser.noteLeaving().value
+    }
+
+    func testApolloIsGivenTheThreadBehindAShareLink() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let share = URL(string: "https://www.reddit.com/r/swift/s/abc")!
+        let thread = URL(string: "https://www.reddit.com/r/swift/comments/1/")!
+        var answer: URL? = thread
+        var handed: [URL] = []
+        let (scene, browser, _) = await incoming(fixture, redirect: { _ in answer }) { url, _ in
+            handed.append(url)
+            return true
+        }
+        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        await deliver(share, to: scene)
+        XCTAssertEqual(handed, [thread])
+        XCTAssertEqual(browser.tabs.map(\.url), [nil])
+
+        // Open in the question's card takes the same way.
+        browser.linkRules.setSiteChoice(.ask, for: "reddit.com")
+        guard case .ask(let prompt) = browser.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
+        else { return XCTFail("The site asks") }
+        let opened = await browser.open(prompt, in: prompt.apps.first, always: true)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(handed, [thread, thread])
+
+        // Without an answer from Reddit, Apollo could only show a web view, so the page loads here.
+        answer = nil
+        await deliver(share, to: scene)
+        XCTAssertEqual(handed.count, 2)
+        XCTAssertEqual(browser.tabs.map(\.url), [share])
+        await browser.noteLeaving().value
+    }
+
+    /// The lookup takes a request, so the person may have gone elsewhere before it answers.
+    func testALateLookupLeavesTheNewerPageAlone() async throws {
+        for answer in [URL(string: "https://www.reddit.com/r/swift/comments/1/"), nil] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            var leave: () async -> Void = {}
+            let answered = expectation(description: "The link was answered after the newer page loaded")
+            let browser = await fixture.browser(handLink: { url, _ in
+                XCTFail("\(url) left Xenon")
+                return true
+            }, redirect: { _ in
+                await leave()
+                return answer
+            })
+            browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+            let (tab, view, page) = try await openedPage(browser)
+            let next = try page.url("/next")
+            leave = { await self.completedNavigation(of: tab) { tab.load(next) } }
+            let hand = tab.handLink
+            tab.handLink = { url, app in
+                let handed = await hand(url, app)
+                answered.fulfill()
+                return handed
+            }
+            _ = try await view.evaluateJavaScript("""
+                const link = document.createElement('a');
+                link.href = 'https://www.reddit.com/r/swift/s/abc';
+                document.body.append(link);
+                link.click();
+                """)
+            await fulfillment(of: [answered], timeout: 15)
+            // WebKit hears what became of the link before it answers this.
+            _ = try await view.evaluateJavaScript("1")
+            XCTAssertEqual(tab.url, next)
+            XCTAssertEqual(view.url, next)
+        }
+    }
+
+    func testAnAnsweredQuestionStopsItsLookup() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var asked = true
+        let browser = await fixture.browser(handLink: { url, _ in
+            XCTFail("\(url) left Xenon")
+            return true
+        }, redirect: { _ in
+            asked = false
+            return URL(string: "https://www.reddit.com/r/swift/comments/1/")
+        })
+        _ = await LinkApp.loadedCatalog()
+        let share = URL(string: "https://www.reddit.com/r/swift/s/abc")!
+        guard case .ask(let prompt) = browser.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
+        else { return XCTFail("The site asks") }
+        let opened = await browser.open(prompt, in: prompt.apps.first, always: true) { asked }
+        XCTAssertFalse(opened)
+        XCTAssertNil(browser.linkRules.sites["reddit.com"])
+    }
+
+    func testALookupThatTakesTooLongCountsAsNone() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let clock = CoverClock()
+        let held = AsyncStream<Void>.makeStream()
+        defer { held.continuation.finish() }
+        let browser = fixture.launch(clock: clock, handLink: { url, _ in
+            XCTFail("\(url) left Xenon")
+            return true
+        }, redirect: { _ in
+            for await _ in held.stream {}
+            XCTAssertTrue(Task.isCancelled, "Only the deadline ends the lookup")
+            return nil
+        })
+        await browser.finishRestoration()
+        _ = await LinkApp.loadedCatalog()
+        let share = URL(string: "https://www.reddit.com/r/swift/s/abc")!
+        guard case .ask(let prompt) = browser.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
+        else { return XCTFail("The site asks") }
+        let opening = Task { await browser.open(prompt, in: prompt.apps.first, always: false) }
+        await fulfillment(of: [clock.started], timeout: 15)
+        clock.advance()
+        let opened = await opening.value
+        XCTAssertFalse(opened)
     }
 
     func testALinkFromAnotherAppStaysWithoutARuleThatOpensIt() async throws {
@@ -555,9 +708,10 @@ final class LinkConsentTests: XCTestCase {
     }
 
     private func incoming(
-        _ fixture: BrowserFixture, handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool
+        _ fixture: BrowserFixture, redirect: @escaping @MainActor (URL) async -> URL? = { _ in nil },
+        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool
     ) async -> (BrowserScene, BrowserStore, BrowserProfiles) {
-        let browser = await fixture.browser(handLink: handLink)
+        let browser = await fixture.browser(handLink: handLink, redirect: redirect)
         let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
         return (BrowserScene(profiles: profiles, sessionID: "single"), browser, profiles)
     }

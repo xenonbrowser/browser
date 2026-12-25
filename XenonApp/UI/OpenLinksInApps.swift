@@ -82,6 +82,8 @@ struct PagePromptCard: View {
     @ObservedObject var tab: BrowserTab
     @EnvironmentObject private var browser: BrowserStore
     @State private var chosen: String?
+    /// The link being opened, so that a second tap does not open it twice.
+    @State private var opening: URL?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -184,9 +186,12 @@ struct PagePromptCard: View {
     }
 
     private func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) {
+        guard opening != prompt.url else { return }
+        opening = prompt.url
         Task {
+            defer { opening = nil }
             guard tab.linkPrompt == prompt, browser.linkRules.canAnswer(prompt) else { return }
-            let opened = await browser.open(prompt, in: app, always: always)
+            let opened = await browser.open(prompt, in: app, always: always) { tab.linkPrompt == prompt }
             guard tab.linkPrompt == prompt else { return }
             if opened { tab.linkPrompt = nil } else { tab.linkPrompt?.failed = true }
         }

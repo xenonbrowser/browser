@@ -206,6 +206,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) var previewGeneration = 0
     /// How many documents the tab has shown, so that an answer about one that has gone is let go.
     private(set) var documents = 0
+    /// How often the tab set out for another page, so that a late answer about an earlier link is let go.
+    private(set) var departures = 0
     var screenshotID: UUID?
     weak var presentedDocument: PageDocument?
     weak var activePrintFormatter: UIPrintFormatter?
@@ -658,6 +660,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func retireNavigation() {
+        departures += 1
         endDocumentPrompts()
         if let currentNavigation { retired.add(currentNavigation) }
         currentNavigation = nil
@@ -2476,12 +2479,16 @@ extension BrowserTab: WKNavigationDelegate {
             return (.cancel, preferences)
         }
         let destination = linkDestination(for: navigationAction, url: url)
+        if navigationAction.navigationType == .linkActivated, navigationAction.targetFrame?.isMainFrame != false {
+            departures += 1
+        }
+        let departure = departures
         // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
         // must return the new view synchronously and cannot wait for another app.
         if navigationAction.targetFrame == nil, url.isHTTPOrHTTPS,
-           url.host != webView.url?.host, !navigationAction.shouldPerformDownload,
-           await route(destination).handed {
-            return (.cancel, preferences)
+           url.host != webView.url?.host, !navigationAction.shouldPerformDownload {
+            let handed = await route(destination).handed
+            if handed || departure != departures { return (.cancel, preferences) }
         }
         if navigationAction.targetFrame?.isMainFrame == true, url.isHTTPOrHTTPS {
             switch navigationAction.navigationType {
@@ -2508,7 +2515,7 @@ extension BrowserTab: WKNavigationDelegate {
                 && url.host != webView.url?.host
             if handoff {
                 let (handed, prompt) = await route(destination)
-                if handed { return (.cancel, preferences) }
+                if handed || departure != departures { return (.cancel, preferences) }
                 linkPrompt = prompt
             }
             if handoff || destination != url {

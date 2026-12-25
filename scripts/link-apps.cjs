@@ -85,10 +85,11 @@ function listed() {
   const apps = [];
   for (const line of readFileSync(join(root, "scripts/link-apps.txt"), "utf8").split("\n")) {
     if (!line.trim() || line.startsWith("#")) continue;
-    const [name, sites = "", schemes = "", rewrite = "", bundle = ""] = line.split("|").map((part) => part.trim());
+    const [name, sites = "", schemes = "", rewrite = "", bundle = "", follow = ""] = line.split("|").map((part) => part.trim());
     const app = { name, sites: list(sites), schemes: list(schemes).map((scheme) => scheme.replace(/!+$/, "")) };
     if (list(schemes).some((scheme) => scheme.endsWith("!"))) app.detect = true;
     if (rewrite) app.rewrite = rewrite;
+    if (follow) app.follow = list(follow);
     if (bundle.startsWith("com.apple.") && app.sites.length && !rewrite) app.direct = true;
     apps.push({ app, bundle });
   }

@@ -22,6 +22,17 @@ extension LinkApp {
         return found
     }
 
+    private static let session = URLSession(configuration: .xenonEphemeral())
+
+    /// Where an address an app cannot read leads. The request carries no cookies or sign-ins.
+    static func redirect(from url: URL) async -> URL? {
+        // iOS blocks plain HTTP outside a page.
+        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        parts?.scheme = "https"
+        guard let address = parts?.url else { return nil }
+        return await session.redirect(from: address)
+    }
+
     /// Hands `url` to `app`, or to whichever app iOS has for it. False when none took it.
     @MainActor static func hand(_ url: URL, to app: LinkApp?) async -> Bool {
         let address = app?.address(for: url) ?? url

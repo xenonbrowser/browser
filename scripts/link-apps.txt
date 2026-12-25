@@ -1,14 +1,17 @@
 # The apps "Open Links in Apps" can offer. `node scripts/link-apps.cjs` checks each against Apple and
 # writes XenonApp/Resources/LinkApps.json.
 #
-#   Name | sites | schemes | rewrite | bundle
+#   Name | sites | schemes | rewrite | bundle | follow
 #
 # sites    hosts the app claims, subdomains included; "host/path" narrows one to a path. The first is looked up.
 # schemes  the app's own URL schemes. The first also tells Xenon the app is installed; mark it with "!" to put it
 #          in the 50 schemes iOS lets an app ask about.
-# rewrite  for an app that claims no site: the address it is opened with, "{rest}" being the link after "https://".
+# rewrite  for an app that claims no site: the address it is opened with, "{rest}" being the link after "https://"
+#          and "{path}" what follows its host.
 # bundle   the app's bundle identifier, where the site's file names the wrong app first or where there is no
 #          site lookup (Apple's own apps and rewrite apps). It is kept without the lookup.
+# follow   addresses on the sites that the app cannot read, written like them, "*" being any one part of the path.
+#          Xenon hands over the page one redirects to, or keeps the link when it redirects to none.
 9GAG | 9gag.com
 ABC News | abcnews.go.com
 Airbnb | airbnb.com | airbnb!
@@ -19,7 +22,7 @@ Amazon | amazon.com, amazon.co.uk, amazon.de, amazon.ca, amazon.fr, amazon.it, a
 Amazon Music | music.amazon.com
 American Airlines | aa.com
 AP News | apnews.com
-Apollo | reddit.com, redd.it | apollo! | apollo://{rest} | com.christianselig.Apollo
+Apollo | reddit.com, redd.it | apollo! | apollo://reddit.com{path} | com.christianselig.Apollo | reddit.com/*/*/s, redd.it, reddit.com/video, reddit.com/login
 App Store | apps.apple.com | itms-apps!, itms-appss | itms-apps://{rest} | com.apple.AppStore
 Apple Books | books.apple.com | ibooks |  | com.apple.iBooks
 Apple Maps | maps.apple.com | maps |  | com.apple.Maps
