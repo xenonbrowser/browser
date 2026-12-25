@@ -146,6 +146,20 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Tab options"].disappears())
     }
 
+    @MainActor func testClearingATabSearchKeepsItOpen() {
+        app.buttons["Tabs"].firstMatch.tap()
+        chooseTabOption("Search Tabs")
+        waitForAddressKeyboard()
+        app.textFields["Search tabs"].firstMatch.typeText("nowhere")
+        let match = app.buttons["Start Page"].firstMatch
+        XCTAssertTrue(match.disappears())
+        let clear = app.buttons["Clear search"]
+        XCTAssertTrue(clear.appears())
+        clear.tap()
+        XCTAssertTrue(match.appears(), "Clearing the search must list every tab again")
+        XCTAssertTrue(app.buttons["End tab search"].isHittable)
+    }
+
     @MainActor func testTabActionsCanSelectAndCloseAStackCard() {
         let card = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
@@ -153,7 +167,9 @@ final class TabOverviewUITests: BrowserUITests {
         chooseMenuItem("Select Tabs")
         XCTAssertTrue(card.appears())
         card.tap()
-        app.buttons["Tab options"].tap()
+        let actions = app.buttons["Selected tab actions, 1 selected"]
+        XCTAssertTrue(actions.appears())
+        actions.tap()
         chooseMenuItem("Close 1 Tab")
         XCTAssertTrue(card.disappears())
         XCTAssertTrue(app.buttons["New private tab"].isHittable)

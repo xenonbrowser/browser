@@ -770,23 +770,17 @@ private struct TabTools {
 
 private struct TabSearch: View {
     @Binding var tools: TabTools
-    @FocusState private var focused: Bool
 
     var body: some View {
         if tools.search != nil {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search tabs", text: Binding { tools.search ?? "" } set: { tools.search = $0 })
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .focused($focused)
+            HStack(spacing: 4) {
+                SheetSearchField(prompt: "Search tabs", query: Binding { tools.search ?? "" } set: { tools.search = $0 })
                 BrowserControl(dismissing: "End tab search") { tools.search = nil }
             }
-            .padding(.leading, 16)
+            .padding(4)
             .floatingBrowserControl()
             .frame(maxWidth: 500)
             .padding(.horizontal)
-            .onAppear { focused = true }
         }
     }
 }
@@ -932,9 +926,10 @@ private struct TabOptions: View {
                 }
             }
         } else {
-            browserMenu("Tab options", isPrivate: page.isPrivate) {
-                if let selection = tools.selection {
-                    let selected = selection.intersection(tabs.map(\.id))
+            let selected = tools.selection?.intersection(tabs.map(\.id))
+            browserMenu(selected.map { "Selected tab actions, \($0.count) selected" } ?? "Tab options",
+                        isPrivate: page.isPrivate) {
+                if let selected {
                     let eligible = tools.closable(tabs).intersection(selected)
                     Section(selected.count == 1 ? "1 Tab Selected" : "\(selected.count) Tabs Selected") {
                         Button(eligible.count == 1 ? "Close 1 Tab" : "Close \(eligible.count) Tabs",
