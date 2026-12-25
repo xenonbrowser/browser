@@ -578,8 +578,8 @@ extension BrowserSessionTests {
         let observer = position.removeDuplicates().handleEvents(receiveOutput: { positions.append($0) })
             .first { $0 >= 82 }.sink { _ in restored.fulfill() }
         defer { movement.cancel(); observer.cancel() }
-        // The exposed edge can be white at an intermediate viewport height.
-        // It must not replace the blue band when the final height arrives.
+        // The exposed edge stays white from the first intermediate viewport height to the frame after the final
+        // one, long enough for the page to report it. It must not replace the blue band at the end of the slide.
         let host = try XCTUnwrap(view.superview as? BrowserWebView.PageHost)
         let coordinator = try XCTUnwrap(scroll.delegate as? BrowserWebView.Coordinator)
         var paints: [UIColor?] = []
@@ -591,9 +591,13 @@ extension BrowserSessionTests {
             let intermediate = false;
             visualViewport.addEventListener('resize', () => {
               const covered = heightBefore - visualViewport.height;
-              const moving = covered > 0 && covered < 82;
-              if (moving) intermediate = true;
-              nav.style.background = moving ? 'white' : '';
+              if (covered > 0 && covered < 82) {
+                intermediate = true;
+                nav.style.background = 'white';
+              } else {
+                // The first callback runs in this resize's own frame, where the page still samples its edge.
+                requestAnimationFrame(() => requestAnimationFrame(() => { nav.style.background = ''; }));
+              }
             });
             """)
         tab.controls = try XCTUnwrap(ToolbarHiding.onScroll.dragged(.tucked, from: 200, to: 183, within: 0...1000))
