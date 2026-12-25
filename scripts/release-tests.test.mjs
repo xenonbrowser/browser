@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { releaseTests } from "./release-tests.mjs";
+import { makeTempRepo } from "./test-helpers.mjs";
 
 const gate = (conclusion) => ({ name: "ios / native regression", conclusion });
 const shard = (n, conclusion, tests = conclusion, published = "success") => ({ name: `ios / simulator ${n} of 5`, conclusion, run_attempt: 2,
@@ -54,13 +54,8 @@ test("a release runs every test without an earlier full pass or when main's fail
 });
 
 test("a release finds the last full pass behind more than one page of newer runs", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "xenon-release-tests-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-  git("init", "-q");
-  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false",
-    "commit", "-q", "--allow-empty", "-m", "fixture");
-  const passed = git("rev-parse", "HEAD");
+  const { dir: cwd, commit } = makeTempRepo(t);
+  const passed = commit("fixture");
   const newer = Array.from({ length: 100 }, (_, id) => ({ id, event: "push", head_sha: "f".repeat(40) }));
   // GitHub's CLI returns the first page unless it is asked for them all, and --slurp makes them one array.
   writeFileSync(join(cwd, "gh"), `#!/usr/bin/env node

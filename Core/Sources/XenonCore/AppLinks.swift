@@ -139,9 +139,8 @@ public struct LinkRules: Codable, Equatable, Sendable {
 
     /// The specific rule and fallback that apply to a link, including the most specific matching path.
     public func policy(for url: URL) -> (site: String?, rule: LinkRule?, choice: LinkChoice) {
-        let scheme = url.scheme?.lowercased() ?? ""
-        guard ["http", "https"].contains(scheme) else {
-            return (nil, nil, schemes[scheme] ?? otherSchemes)
+        guard url.isHTTPOrHTTPS else {
+            return (nil, nil, schemes[url.scheme?.lowercased() ?? ""] ?? otherSchemes)
         }
         let site = sites.keys.filter { Self.covers($0, url) }.max { $0.count < $1.count }
         let rule = site.flatMap { sites[$0] }
@@ -156,9 +155,9 @@ public struct LinkRules: Codable, Equatable, Sendable {
 
     /// Where a link the user followed goes.
     public func verdict(for url: URL, catalog: [LinkApp], installed: Set<String>) -> LinkVerdict {
-        guard let scheme = url.scheme?.lowercased() else { return .stay }
+        guard url.scheme != nil else { return .stay }
         let (site, rule, choice) = policy(for: url)
-        guard ["http", "https"].contains(scheme) else {
+        guard url.isHTTPOrHTTPS else {
             switch choice {
             case .allow: return .open(nil)
             case .deny: return .stay
@@ -199,10 +198,10 @@ public struct LinkRules: Codable, Equatable, Sendable {
 
     static func covers(_ site: String, _ url: URL) -> Bool {
         let parts = site.split(separator: "/", maxSplits: 1)
-        // A closing dot only marks the name as complete.
-        guard let name = url.host?.lowercased(), case let host = name.hasSuffix(".") ? String(name.dropLast()) : name,
-              let claimed = parts.first,
-              host == claimed || host.hasSuffix(".\(claimed)") else { return false }
+        // "www." stays, so a rule for "www.example.com" leaves the rest of "example.com" alone.
+        guard let host = DomainName.normalize(url.host, stripWWW: false),
+              let claimed = DomainName.normalize(parts.first.map(String.init), stripWWW: false),
+              DomainName.matches(host, in: [claimed]) else { return false }
         guard parts.count > 1 else { return true }
         let path = "/\(parts[1])"
         return url.path == path || url.path.hasPrefix(path + "/")

@@ -567,6 +567,9 @@
     ],
     "BrowserEntry": [
       "XenonTests/BrowserSessionTests/testShareActionsAcceptOneWebLinkOrTextThatMayHoldOne",
+      "XenonTests/BrowserSessionTests/testEachEntryLinkIsOneRouteAndAnythingExtraRefusesIt",
+      "XenonTests/BrowserSessionTests/testExtensionsAgreeWithTheAppOnWebAddresses",
+      "XenonTests/BrowserSessionTests/testEveryEntryLinkReachesAProfileThatOpensIt",
       "@shareActions",
       "@systemCopies"
     ],
@@ -600,6 +603,11 @@
     ],
     "ReleaseNotes": [],
     "WellKnownSites": [],
+    "WebAddress": [
+      "@link",
+      "@incomingLink",
+      "XenonTests/BrowserSessionTests/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint"
+    ],
     "AppLinks": [
       "@link",
       "@incomingLink",
@@ -708,6 +716,7 @@
     "NavigationFailureTests",
     "PageColourTests",
     "PrivacyTests",
-    "ReleaseNotesTests"
+    "ReleaseNotesTests",
+    "WebAddressTests"
   ]
 }

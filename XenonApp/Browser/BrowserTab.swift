@@ -1061,8 +1061,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// The host as the address pill shows it.
     var displayHost: String? {
-        guard let host = url?.host(percentEncoded: false) else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        DomainName.normalize(url?.host(percentEncoded: false))
     }
 
     var editableAddress: String {
@@ -2153,7 +2152,7 @@ extension BrowserTab: WKNavigationDelegate {
              Array.from(document.querySelectorAll('link[rel~=icon][href]')).pop()].map(link => link ? link.href : '')
             """
             let links = ((try? await webView.evaluateJavaScript(script)) as? [String] ?? []).map { link in
-                URL(string: link).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
+                URL(string: link).flatMap { $0.isHTTPOrHTTPS ? $0 : nil }
             }
             guard documents == document else { return }
             let large = links.first ?? nil, small = links.last ?? nil
@@ -2407,12 +2406,12 @@ extension BrowserTab: WKNavigationDelegate {
         let destination = linkDestination(for: navigationAction, url: url)
         // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
         // must return the new view synchronously and cannot wait for another app.
-        if navigationAction.targetFrame == nil, scheme.hasPrefix("http"),
+        if navigationAction.targetFrame == nil, url.isHTTPOrHTTPS,
            url.host != webView.url?.host, !navigationAction.shouldPerformDownload,
            await route(destination).handed {
             return (.cancel, preferences)
         }
-        if navigationAction.targetFrame?.isMainFrame == true, scheme.hasPrefix("http") {
+        if navigationAction.targetFrame?.isMainFrame == true, url.isHTTPOrHTTPS {
             switch navigationAction.navigationType {
             case .linkActivated:
                 followsTap = true
@@ -2481,8 +2480,7 @@ extension BrowserTab: WKNavigationDelegate {
         case .open(let app):
             // A web link falls back to its page. Another app's link has nowhere else to go, so say none took it.
             guard await handLink(url, app) else {
-                let web = url.scheme?.lowercased().hasPrefix("http") == true
-                return (false, web ? nil : .unopened(url, catalog: LinkApp.catalog))
+                return (false, url.isHTTPOrHTTPS ? nil : .unopened(url, catalog: LinkApp.catalog))
             }
             if app == nil { onAppFound?(url) }
             return (true, nil)

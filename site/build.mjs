@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { releaseSources } from "./repository.mjs";
 import { buildAppBundle } from "./app-bundle.mjs";
 import {
@@ -95,17 +96,23 @@ ${Array.from(paths, (path) => `  <url><loc>${esc(SITE_ORIGIN + path)}</loc></url
 
 // Run as a command, not when tests import it.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const argValue = (flag) => {
-    const idx = args.indexOf(flag);
-    return idx !== -1 ? args[idx + 1] : undefined;
-  };
+  const { values: args } = parseArgs({
+    options: {
+      ignore: { type: "boolean" },
+      "app-bundle": { type: "string" },
+      version: { type: "string" },
+      tag: { type: "string" },
+      "notes-file": { type: "string" },
+      limit: { type: "string" },
+      prerelease: { type: "string" },
+    },
+  });
 
   // `--ignore` is Vercel's Ignored Build Step: exit 0 skips the build, 1 runs it. A push that leaves site/ and the
   // pnpm files that pin its design package alone needs none. The release workflow's deploy hook does: it builds
   // main's head, whatever that commit touched, to publish a release's notes, and Vercel does not say which of the two
   // started a build. Not knowing builds.
-  if (args[0] === "--ignore") {
+  if (args.ignore) {
     let wanted = true;
     try {
       const changed = siteChanged(fileURLToPath(new URL(".", import.meta.url)));
@@ -119,7 +126,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(wanted ? 1 : 0);
   }
 
-  const appBundleDir = argValue("--app-bundle");
+  const appBundleDir = args["app-bundle"];
   if (appBundleDir) {
     let releases = loadFallbackReleases();
     if (process.env.FETCH_RELEASES !== "0") {
@@ -130,21 +137,17 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         console.warn(`[site/build] Falling back to src/releases.json: ${err.message}`);
       }
     }
-    const version = argValue("--version");
-    const tag = argValue("--tag");
-    const notesFile = argValue("--notes-file");
-    const limitArg = argValue("--limit");
-    const limit = limitArg ? Number.parseInt(limitArg, 10) : 4;
+    const { version, tag, "notes-file": notesFile } = args;
     const current =
       version || tag
         ? {
             version: version || normalizeVersion(tag),
             tag: tag || `v${normalizeVersion(version)}`,
-            prerelease: argValue("--prerelease") === "true",
+            prerelease: args.prerelease === "true",
             body: notesFile ? readFileSync(notesFile, "utf8") : "",
           }
         : undefined;
-    buildAppBundle(appBundleDir, { releases, current, limit, sources: releaseSources(process.env.FETCH_RELEASES !== "0") });
+    buildAppBundle(appBundleDir, { releases, current, limit: Number.parseInt(args.limit, 10), sources: releaseSources(process.env.FETCH_RELEASES !== "0") });
     process.exit(0);
   }
 

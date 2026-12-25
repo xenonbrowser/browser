@@ -47,7 +47,19 @@ img { display: block; max-width: 100%; height: auto; }
 svg.ic, svg.arrow { display: block; flex: none; }
 a { color: var(--xn-brand-glint); text-underline-offset: 0.22em; text-decoration-color: rgb(153 212 255 / 0.42); transition: color 150ms ease, text-decoration-color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 180ms ease, box-shadow 180ms ease; }
 a:hover { color: var(--xn-brand-glint-bright); text-decoration-color: currentColor; }
-a:focus-visible { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: 3px; border-radius: 3px; }
+/* The keyboard focus ring. --focus-offset is its gap from the control. */
+:is(
+  :is(a, .lp-btn, .lp-close, .seg-opt, .kagi-pill, .error-reload, .error-reset, .error-canvas):focus-visible,
+  :is(.faq, .answers) summary:focus-visible,
+  .report-field :is(input, select, textarea):focus-visible,
+  .dp-demo:has(.xe-radio:focus-visible) .dp-controls,
+  .pledge-emblem-wrap:has(.xe-radio:focus-visible) .pledge-emblem
+) { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: var(--focus-offset, 3px); }
+.lp-btn, .lp-close, .seg-opt, .kagi-pill,
+:is(.faq, .answers) summary,
+.report-field :is(input, select, textarea) { --focus-offset: 2px; }
+.pledge-emblem { --focus-offset: 6px; }
+a:focus-visible { border-radius: 3px; }
 p { margin: 0 0 1.05rem; max-width: var(--xn-measure-prose); }
 code {
   font-size: 0.9em;
@@ -443,8 +455,6 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
 }
 .lp-btn:hover { background: rgb(255 255 255 / 0.2); }
 .lp-btn:active { transform: scale(0.95); }
-.lp-btn:focus-visible,
-.lp-close:focus-visible { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: 2px; }
 .lp-btn.lp-primary {
   background: var(--preview-accent);
   border-color: rgb(142 204 255 / 0.35);
@@ -922,7 +932,6 @@ main p { color: var(--xn-brand-haze); }
 }
 .seg-opt:hover { color: var(--xn-brand-ice); }
 .seg-opt[aria-pressed="true"] { color: #091438; }
-.seg-opt:focus-visible { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: 2px; }
 
 /* Interactive Dark Page Off / On preview (pure CSS radio state, zero JS). */
 .dp-demo {
@@ -955,10 +964,6 @@ main p { color: var(--xn-brand-haze); }
 #dp-on:checked ~ .dp-controls .dp-thumb { --idx: 1; }
 #dp-off:checked ~ .dp-controls .dp-opt-off,
 #dp-on:checked ~ .dp-controls .dp-opt-on { color: #091438; }
-.dp-demo:has(.xe-radio:focus-visible) .dp-controls {
-  outline: 2px solid var(--xn-brand-glint-bright);
-  outline-offset: 3px;
-}
 .duo-points {
   list-style: none;
   width: 100%;
@@ -1023,7 +1028,6 @@ main p { color: var(--xn-brand-haze); }
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 0.55rem 1.6rem rgb(64 152 255 / 0.24);
 }
 .kagi-pill:active { transform: scale(0.96); }
-.kagi-pill:focus-visible { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: 2px; }
 .kagi-pill.is-pop { animation: kagi-pop 280ms cubic-bezier(0.22, 1.35, 0.36, 1); }
 @keyframes kagi-pop {
   0% { transform: scale(0.95); }
@@ -1115,6 +1119,7 @@ main p { color: var(--xn-brand-haze); }
 }
 .sr-only,
 .xe-radio,
+.report-trap,
 .error-status {
   position: absolute;
   width: 1px;
@@ -1133,10 +1138,6 @@ main p { color: var(--xn-brand-haze); }
   user-select: none;
   -webkit-user-select: none;
   border-radius: 1.5rem;
-}
-.pledge-emblem-wrap:has(.xe-radio:focus-visible) .pledge-emblem {
-  outline: 2px solid var(--xn-brand-glint-bright);
-  outline-offset: 6px;
 }
 .xe-hit {
   position: absolute;
@@ -1553,7 +1554,6 @@ body:has(.xe-radio:not(#xe-0):checked) .show .media::before {
   margin: 0 0.45rem 0.25rem 0;
   transform: rotate(45deg);
 }
-:is(.faq, .answers) summary:focus-visible { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: 2px; }
 :is(.faq, .answers) summary:hover, :is(.faq, .answers) details[open] summary { color: var(--xn-brand-glint-bright); }
 :is(.faq, .answers) details[open] summary::after { transform: translateY(0.24rem) rotate(225deg); }
 :is(.faq, .answers) details p { padding-right: 1.5rem; max-width: 66ch; }
@@ -1736,11 +1736,6 @@ body:has(.tip-emblem) { --subpage-burst: none; isolation: isolate; }
   min-height: 2.75rem;
   border-radius: 999px;
 }
-.icon-link.error-reload:focus-visible,
-.icon-link.error-reset:focus-visible {
-  outline: 2px solid var(--xn-brand-glint-bright);
-  outline-offset: 3px;
-}
 .error-arcade {
   padding-bottom: clamp(2rem, 4.5vw, 3rem);
 }
@@ -1789,11 +1784,7 @@ body:has(.tip-emblem) { --subpage-burst: none; isolation: isolate; }
   user-select: none;
   -webkit-user-select: none;
 }
-.error-canvas:focus-visible {
-  outline: 2px solid var(--xn-brand-glint-bright);
-  outline-offset: 3px;
-  border-radius: 4px;
-}
+.error-canvas:focus-visible { border-radius: 4px; }
 .error-routes {
   display: flex;
   flex-direction: column;
@@ -1836,7 +1827,7 @@ body:has(.tip-emblem) { --subpage-burst: none; isolation: isolate; }
 @media (prefers-reduced-motion: no-preference) {
   .error-route:hover .error-route-arrow { transform: translateX(3px); }
 }
-.error-route:focus-visible { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: 3px; border-radius: 4px; }
+.error-route:focus-visible { border-radius: 4px; }
 
 .tips { padding-bottom: clamp(3.5rem, 8vw, 6rem); }
 .tip-section {
@@ -2012,21 +2003,11 @@ body:has(.tip-emblem) { --subpage-burst: none; isolation: isolate; }
 .report-field input:focus-visible,
 .report-field select:focus-visible,
 .report-field textarea:focus-visible {
-  outline: 2px solid var(--xn-brand-glint-bright);
-  outline-offset: 2px;
   border-color: var(--xn-brand-glint);
 }
 .report-field input::placeholder,
 .report-field textarea::placeholder {
   color: var(--xn-brand-muted);
-}
-.report-trap {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 #report-sharing {
   margin: 0;

@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const REPO = "xenonbrowser/browser";
+/** The public TestFlight invitation. */
+export const TESTFLIGHT_URL = "https://testflight.apple.com/join/JKPsp9T6";
 
 // Read each fragment as added, even if later releases edit or remove the file.
 // Only first-parent merge subjects ending in a PR number establish ownership.
