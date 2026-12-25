@@ -15,6 +15,16 @@
       "patterns": ["\\bexpected(?:Phone|Handset)\\s*=.*\\bpr\\.handset\\b"],
       "message": "test-audit matrix. Check the full phone regression against its own selector list. A PR can select extra feature journeys."
     },
+    "host-stand-in-path": {
+      "paths": ["scripts", "site"],
+      "patterns": ["\\bPATH:[^\\n]*\\bprocess\\.env\\.PATH\\b"],
+      "message": "test-audit host: pass standInEnv(dir) from scripts/test-helpers.mjs as the environment of a process that must find stand-in tools. An agent shell's BASH_ENV puts this machine's own tools ahead of them in every bash script."
+    },
+    "host-stand-in-shell": {
+      "paths": ["scripts", "site"],
+      "patterns": ["\\b(?:exec|execFile|spawn)(?:Sync)?\\(\\s*[\"'](?:/bin/)?(?:ba|z)?sh[\"']"],
+      "message": "test-audit host: run a shell script with standInShell in scripts/test-helpers.mjs. It leaves this machine's tools off PATH and ends background jobs before it removes the stand-ins."
+    },
     "leak-git-maintenance": {
       "paths": ["scripts", "site"],
       "patterns": ["[\"']init[\"'](?!.*--bare)"],
