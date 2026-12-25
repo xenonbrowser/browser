@@ -135,14 +135,15 @@ final class AddressUITests: BrowserUITests {
     }
 
     func testFillingInASearchContinuesTypingAtItsEnd() throws {
-        let short = "tanabata 🎋 七夕"
-        let long = short + " wishes" + String(repeating: " paper lanterns", count: 12)
-        seedLibrary("-browser.searches.v1", try JSONEncoder().encode([short, long]))
+        // Upright, the keyboard leaves the suggestions in sight on iPhone too.
+        XCUIDevice.shared.orientation = .portrait
+        let short = "tanabata 🎋 七夕", completed = "wikip 七夕"
+        let long = short + " wishes" + String(repeating: " paper lanterns", count: 6)
+        seedLibrary("-browser.searches.v1", try JSONEncoder().encode([short, long, completed]))
         openTab(named: "New Tab")
         let address = app.textFields.firstMatch
         func fill(_ query: String, thenType more: String) {
-            // A subscript refuses a label over 128 characters.
-            let arrow = app.buttons.matching(NSPredicate(format: "label == %@", "Fill in " + query)).firstMatch
+            let arrow = app.buttons["Fill in " + query].firstMatch
             XCTAssertTrue(arrow.appears())
             arrow.waitForRest()
             arrow.tap()
@@ -151,23 +152,22 @@ final class AddressUITests: BrowserUITests {
             waitForAddress(address, toEqual: query + more)
         }
 
-        // The caret in the middle of what was typed.
+        // The cursor is before what was typed.
         address.typeText("tanabata")
         waitForAddress(address, toEqual: "tanabata")
-        address.typeKey(.leftArrow, modifierFlags: [])
-        address.typeKey(.leftArrow, modifierFlags: [])
+        address.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 4, dy: 0)).tap()
         fill(short, thenType: " w")
-        // Everything selected, and a search that wraps.
-        address.typeKey("a", modifierFlags: .command)
+        // A second search in a row, which wraps.
         fill(long, thenType: "x")
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = "Typing after a filled search that wraps"
         picture.lifetime = .keepAlways
         add(picture)
-        // The caret at the end of text longer than the search.
-        address.typeKey("a", modifierFlags: .command)
-        address.typeText("tanabata tanabata tanabata")
-        fill(short, thenType: "x")
+        // A completed ending is selected, and the search is shorter than the address.
+        app.buttons["Clear address"].firstMatch.tap()
+        address.typeText("wikip")
+        waitForAddress(address, toEqual: "wikipedia.org")
+        fill(completed, thenType: "x")
     }
 
     func testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage() throws {
