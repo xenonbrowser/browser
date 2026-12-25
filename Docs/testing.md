@@ -35,7 +35,8 @@ the result bundle. Pass only the missing selectors to `pnpm test:focus` for iPad
 
 The default command compares the merge base with `origin/main` to this checkout, including staged,
 unstaged and untracked work. It uses the CI paths and the feature owners in `scripts/xenon-tests.mjs`.
-All native plans run the responsiveness checks. Local and merge queue Swift package tests run for changes to
+All native plans run the responsiveness checks, whose rules name Swift declarations, so code can move
+between files. Rename or remove one and `scripts/check-responsiveness.mjs` asks for a review of its rule. Local and merge queue Swift package tests run for changes to
 `Core/`, `Package.swift` or `Package.resolved`. The queue also runs them if it cannot compare the base.
 Changes to the responsiveness checker and third-party bundle test run their Node checks without
 adding simulator targets. The merge queue always builds the app and the simulator tests for an iOS PR.
