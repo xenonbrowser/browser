@@ -4,9 +4,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join, resolve } from "node:path";
 import { changedPaths, gitIn } from "@maudecode/ci/lib/suites.js";
 import { testCoverage } from "./ui-test-coverage.mjs";
-import { run, fast, checkout, full, builtTests, warmSimulator, simulate, receipt, validate } from "./sim-runner.mjs";
 import {
-  hosted, ui, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, withFailed
+  run, fast, checkout, duo, full, buildLocalTests, builtTests, warmSimulator, simulate, receipt, validate
+} from "./sim-runner.mjs";
+import {
+  hosted, ui, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, withDuo, withFailed
 } from "./test-selection.mjs";
 import { failedSelection, readBundle, describe, recurring, reportHealth } from "./xcresult-health.mjs";
 
@@ -44,6 +46,8 @@ async function main([mode, ...args]) {
     console.log("package=" + (!paths || paths.some(packageInput)));
     return console.log("bundle=" + (!paths || paths.some(bundleInput)));
   }
+  // Tells the merge queue whether to start a Mac for the Duo tests.
+  if (mode === "selects-duo") return console.log("duo=" + (withDuo(changedPlan(args[0])).duo.length > 0));
   if (mode === "health") {
     if (!args.length) throw new Error("Specify one or more .xcresult paths");
     const reports = [...new Set(args.map(path => resolve(path)))].map(path => readBundle(path));
@@ -58,31 +62,37 @@ async function main([mode, ...args]) {
     if (!id) throw new Error("Result bundle lacks a device ID");
     return simulate(failedSelection(report.tests), "id=" + id);
   }
-  const pad = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=latest";
-  const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=latest";
-  const affected = base => withFailed(changedPlan(base), JSON.parse(process.env.FAILED_TESTS || "[]"));
-  const assigned = shard => [[shard.pad, pad], [shard.handset, handset]].filter(([selection]) => selection.length);
+  // The Mac that ends main's regression also holds the newer iOS that the Duo needs, and its iPhone must not move to it.
+  const os = process.env.XENON_IOS || "latest";
+  const pad = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=" + os;
+  const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=" + os;
+  const affected = base => withDuo(withFailed(changedPlan(base), JSON.parse(process.env.FAILED_TESTS || "[]")));
+  const assigned = shard => [[shard.pad, pad], [shard.handset, handset], [shard.duo, duo]].filter(([selection]) => selection.length);
+  // On GetMac the Duo tests have a runner of their own.
+  const part = (selection, only) => only === "duo" ? { ...selection, pad: [], handset: [] } : { ...selection, duo: [] };
   // CI starts this before the build. It holds the test lock, so ci-affected waits for it (XEN-508).
   if (mode === "ci-warm") {
-    if (args.length !== 1 || !args[0]) throw new Error("Expected a base commit");
+    const [base, shard] = args;
+    if (!base) throw new Error("Expected a base commit");
     const warmed = {};
-    for (const [, device] of assigned(affected(args[0]))) warmed[device] = await warmSimulator(device) ?? null;
+    for (const [, device] of assigned(part(affected(base), shard))) warmed[device] = await warmSimulator(device) ?? null;
     mkdirSync(".build", { recursive: true });
     return writeFileSync(warmedDevices, JSON.stringify(warmed));
   }
-  if (mode === "ci-shard" || mode === "ci-affected") {
+  if (["ci-shard", "ci-affected", "ci-duo"].includes(mode)) {
     const products = args.pop();
     const [index, total] = args.map(Number);
-    if (mode === "ci-affected" ? args.length !== 1 || !args[0]
+    if (mode !== "ci-shard" ? args.length !== 1 || (mode === "ci-affected" && !args[0])
       : args.length !== 2 || !Number.isInteger(index) || index < 1 || index > total) {
       throw new Error("Expected a base commit, or shard index and total shards, then DerivedData");
     }
-    const shard = mode === "ci-affected" ? affected(args[0])
-      : regressionShards(uiSources(), total)[index - 1];
-    const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-affected" ? "affected" : index });
+    // Without a base, the Duo's runner takes every test that needs one.
+    const shard = mode === "ci-shard" ? regressionShards(uiSources(), total)[index - 1]
+      : part(args[0] ? affected(args[0]) : withDuo({ pad: [hosted, ui], handset: [] }), mode === "ci-duo" && "duo");
+    const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-shard" ? index : mode.slice(3) });
     // A package-only change selects no simulator tests, and in the whole-bundle fallback only one Mac runs UI
     // tests. Preserve an empty assignment explicitly for the artifact check.
-    if (!shard.pad.length && !shard.handset.length) {
+    if (!assigned(shard).length) {
       mkdirSync(".build/xenon-results", { recursive: true });
       writeFileSync(".build/xenon-results/assignment.json", JSON.stringify({ ...build, ...shard }));
       return;
@@ -103,7 +113,8 @@ async function main([mode, ...args]) {
       }
       // simulate() keeps a bundle only once every requested test has run in it.
       if (reports.length === first) complete = false;
-      if (profiles) coverage.push(...recordCoverage(profiles, products, reports.slice(first)));
+      // The recording decides which iPad and iPhone runs to leave out, and the Duo's run follows theirs.
+      if (profiles && device !== duo) coverage.push(...recordCoverage(profiles, products, reports.slice(first)));
       const ran = reports[first]?.devices[0]?.deviceId;
       if (warmed && ran && ran.toUpperCase() !== warmed.toUpperCase()) {
         console.warn("::warning::Warmed simulator " + warmed + " but " + device + " ran on " + ran);
@@ -120,11 +131,15 @@ async function main([mode, ...args]) {
     if (!args.length || args.some(id => !/^Xenon(?:UI)?Tests\/\w+(?:\/[^/]+)?$/.test(id))) {
       throw new Error("Specify XenonTests/Suite[/method] or XenonUITests/Suite[/method]");
     }
-    return simulate(args, mode === "phone" ? handset : pad);
+    if (mode === "phone") return simulate(args, handset);
+    // The same rule as every other selection: a test that needs a Duo runs on one.
+    const selection = withDuo({ pad: args, handset: [] }), build = buildLocalTests();
+    for (const [ids, device] of assigned(selection)) await simulate(ids, device, build);
+    return;
   }
   if (mode === "affected") {
     if (args.length && args.join(" ") !== "--dry-run") throw new Error("Expected --dry-run or no options");
-    const selection = changedPlan();
+    const selection = affected();
     console.log("Validation", selection);
     if (args.length) return;
     for (const check of selection.checks ?? []) run("node", [check]);

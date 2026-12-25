@@ -141,6 +141,7 @@ class BrowserUITests: XCTestCase {
     private static var tracedCommits = 0
     var origin: LocalPageFixture?
     private var running: XCUIApplication?
+    private var hinge: NSObject?
     private var arguments = [
         // NSArgumentDomain reads <5b5d> and <7b7d> as Data containing an empty JSON array and object.
         "-browser.profiles.v1": "<7b7d>", "-browser.websiteProfiles.v1": "<7b7d>", "-browser.focusProfile.v1": "",
@@ -189,6 +190,9 @@ class BrowserUITests: XCTestCase {
             context.name = "Browser state at failure"
             add(context)
         }
+        // A failed assertion skips the rest of the test and its `defer`, and the next test needs the Duo closed.
+        hinge?.setValue(CGFloat.zero, forKey: "angle")
+        hinge = nil
         origin = nil
         running = nil
     }
@@ -341,15 +345,25 @@ class BrowserUITests: XCTestCase {
         return (Int(bytes[0]), Int(bytes[1]), Int(bytes[2]))
     }
 
-    var simulatorHinge: NSObject? {
-        // The simulator has a hinge API in Xcode 27.3. CI also builds this test with 27.2.
-        #if targetEnvironment(simulator)
+    /// The hinge of an iPhone Duo simulator, or nil on any other device. `scripts/test-selection.mjs` finds the tests that
+    /// reach this and runs them on a Duo too. A Duo whose hinge cannot move fails the test, so none passes unfolded.
+    /// The Duo closes again after the test.
+    func simulatorHinge(file: StaticString = #filePath, line: UInt = #line) -> NSObject? {
+        guard ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" else { return nil }
+        // XCTest has a hinge API from Xcode 27.3. CI builds this test with 27.2 and runs it on the Duo with 27.3.
         let device = XCUIDevice.shared
-        if device.responds(to: NSSelectorFromString("hinge")) {
-            return device.value(forKey: "hinge") as? NSObject
-        }
-        #endif
-        return nil
+        hinge = device.responds(to: NSSelectorFromString("hinge")) ? device.value(forKey: "hinge") as? NSObject : nil
+        XCTAssertNotNil(hinge, "This run cannot fold its iPhone Duo. Run it with Xcode 27.3 or later.", file: file, line: line)
+        return hinge
+    }
+
+    /// Skips a test of the Duo's cover layout on every other display, and holds the Duo upright. `scripts/test-selection.mjs`
+    /// finds the tests to run only on a Duo by a skip reason that starts with "Requires the Duo".
+    func requireDuoCover() throws {
+        // The UI runner has its own traits, so read the size the app got.
+        let size = app.frame.size
+        try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
+        XCUIDevice.shared.orientation = .portrait
     }
 
     var windowScale: CGFloat { windowFrame.width / app.frame.width }

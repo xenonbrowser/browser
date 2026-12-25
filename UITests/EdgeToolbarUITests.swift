@@ -42,9 +42,8 @@ final class EdgeToolbarUITests: BrowserUITests {
 
     func testReturningToLoadedProfileShowsTheDocumentEvenAfterReload() throws {
         launchWithWorkProfile()
-        let hinge = simulatorHinge
+        let hinge = simulatorHinge()
         hinge?.setValue(CGFloat.pi, forKey: "angle")
-        defer { hinge?.setValue(CGFloat.zero, forKey: "angle") }
         if hinge == nil { XCUIDevice.shared.orientation = .landscapeLeft }
         let first = OSAllocatedUnfairLock(initialState: true)
         let local = try LocalPageFixture { path in
@@ -417,9 +416,7 @@ final class EdgeToolbarUITests: BrowserUITests {
 
     func testFeedbackActionsUseTheLowerDuoRail() throws {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
-        let size = app.frame.size
-        try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
-        XCUIDevice.shared.orientation = .portrait
+        try requireDuoCover()
         reportCurrentPage()
         let close = app.buttons["Close"]
         let send = app.buttons["feedback.sendButton"]
@@ -472,9 +469,7 @@ final class EdgeToolbarUITests: BrowserUITests {
 
     private func launchOnTheDuoCover(address: String) throws {
         configure(["-xenon.address.folded": address, "-xenon.pill.bottom": "NO"])
-        let size = app.frame.size
-        try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
-        XCUIDevice.shared.orientation = .portrait
+        try requireDuoCover()
     }
 
     private func assertAddressRestsBesideTheClock(file: StaticString = #filePath, line: UInt = #line) {

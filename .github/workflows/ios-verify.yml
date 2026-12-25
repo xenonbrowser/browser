@@ -21,6 +21,10 @@ on:
         description: Tests to run as well as the selected ones, as JSON from scripts/release-tests.mjs
         type: string
         default: "[]"
+      duo:
+        description: On GetMac, also run the tests that need an iPhone Duo, on a runner of their own
+        type: boolean
+        default: false
       ref:
         description: Commit to verify; empty for the commit that triggered the caller
         type: string
@@ -32,13 +36,24 @@ permissions:
 
 jobs:
   verify:
-    name: ${{ inputs.regression && format('simulator {0} of {1}', matrix.shard, strategy.job-total) || 'build and affected tests' }}
+    name: >-
+      ${{ matrix.shard == 'duo' && 'iPhone Duo tests'
+      || inputs.regression && format('simulator {0} of {1}', matrix.shard, inputs.background && 5 || 3)
+      || 'build and affected tests' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(!inputs.regression && '[0]' || inputs.background && '[1,2,3,4,5]' || '[1,2,3]') }}
-    runs-on: ${{ inputs.background && 'xcode-27' || 'getmac-tahoe-rc' }}
+        # An iPhone Duo folds only on iOS 27.3 with Xcode 27.3. GitHub's image has that Xcode, so main's last Mac also
+        # runs the Duo tests. On GetMac only the golden-gate image has it. In four trials of the whole queue job there,
+        # one waited 22 minutes for the iPad tests to start and one lost its runner, so only the Duo tests use it, on a
+        # runner of their own (XEN-528).
+        shard: >-
+          ${{ fromJSON(inputs.background && '[1,2,3,4,5]'
+          || format('[{0}{1}]', inputs.regression && '1,2,3' || '0', inputs.duo && ',"duo"' || '')) }}
+    runs-on: ${{ inputs.background && 'xcode-27' || matrix.shard == 'duo' && 'getmac-golden-gate-rc' || 'getmac-tahoe-rc' }}
     timeout-minutes: ${{ inputs.regression && 120 || 90 }}
+    env:
+      XENON_DUO_XCODE: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       # GetMac's npm cache sends Brotli even when pnpm doesn't request it, so pnpm can't decode metadata.
       # Remove this step once the cache honours Accept-Encoding.
@@ -65,11 +80,13 @@ jobs:
         run: |
           version=$(sed -n "s/.*xcode-version: '\(.*\)'/\1/p" .github/actions/setup-ios/action.yml)
           export KEEP="com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}"
+          version=${XENON_DUO_XCODE#*Xcode_} version=${version%%.app*}
+          export DUO="com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}"
           nohup bash -c '
             runtimes=$(xcrun simctl runtime list -j | jq -r ".[] | [.identifier, .runtimeIdentifier, .build] | @tsv")
             if grep -q "$KEEP[[:space:]]" <<< "$runtimes"; then
               while read -r id runtime build; do
-                [ "$runtime" = "$KEEP" ] || compgen -G "/Library/Developer/CoreSimulator/Caches/dyld/*/$runtime.$build" > /dev/null ||
+                [ "$runtime" = "$KEEP" ] || [ "$runtime" = "$DUO" ] || compgen -G "/Library/Developer/CoreSimulator/Caches/dyld/*/$runtime.$build" > /dev/null ||
                   xcrun simctl runtime delete "$id" &
               done <<< "$runtimes"
               wait
@@ -100,16 +117,28 @@ jobs:
       - uses: ./.github/actions/setup-ios
         env:
           ADBLOCK_RESTORED: ${{ steps.adblock.outputs.cache-hit }}
-      # They boot and load their first pages beside the build, once the runtimes are gone.
+      # GitHub's image lacks this iOS. XENON_IOS keeps the iPhone tests on the version that setup-ios selected.
+      - name: Download the iOS that folds an iPhone Duo
+        if: inputs.background && matrix.shard == 5
+        run: |
+          echo "XENON_IOS=$(xcrun --sdk iphonesimulator --show-sdk-version)" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=$XENON_DUO_XCODE
+          version=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          # Without it the tests that fold the Duo fail, and the iPhone tests still run.
+          xcrun simctl list runtimes | grep -q "^iOS $version " || xcodebuild -downloadPlatform iOS ||
+            echo "::error::Could not download iOS $version for the iPhone Duo tests."
+      # They boot and load their first pages beside the build, once the runtimes are gone. Shard 0 passes no shard, which
+      # the scripts of an older release commit don't take.
       - name: Start the simulators the selected tests need
         if: inputs.base != '' && !inputs.background
         env:
           BASE: ${{ inputs.base }}
           FAILED_TESTS: ${{ inputs.failed }}
           GH_TOKEN: ${{ github.token }}
+          SHARD: ${{ matrix.shard }}
         run: |
           nohup bash -c 'until [ -f "$RUNNER_TEMP/runtimes-ready" ]; do sleep 1; done
-            node scripts/xenon-tests.mjs ci-warm "$BASE"
+            node scripts/xenon-tests.mjs ci-warm "$BASE" ${SHARD#0}
             touch "$RUNNER_TEMP/simulators-warmed"' > "$RUNNER_TEMP/warm-up.log" 2>&1 &
       - name: Check which inputs the changes touch
         if: matrix.shard == 0
@@ -163,7 +192,7 @@ jobs:
           key: ${{ steps.icons.outputs.cache-primary-key }}
       # Only the queue compares one PR with its base. A release's base is several PRs older, and its archive is checked.
       - name: Compare the app's size with the recorded one
-        if: inputs.base == 'HEAD^1'
+        if: inputs.base == 'HEAD^1' && matrix.shard == 0
         env:
           BASE: ${{ inputs.base }}
         run: >-
@@ -190,12 +219,14 @@ jobs:
           FAILED_TESTS: ${{ inputs.failed }}
           GH_TOKEN: ${{ github.token }}
           SHARD: ${{ matrix.shard }}
-          TOTAL: ${{ strategy.job-total }}
+          TOTAL: ${{ inputs.background && 5 || 3 }}
           # xcodebuild passes it to the UI tests as XENON_HOSTED for the page-start ceiling in BrowserUITests.swift.
           TEST_RUNNER_XENON_HOSTED: "1"
           RECORD_COVERAGE: ${{ inputs.background }}
         run: |
-          if [ -n "$BASE" ]; then
+          if [ "$SHARD" = duo ]; then
+            node scripts/xenon-tests.mjs ci-duo "$BASE" "$RUNNER_TEMP/XenonDerivedData"
+          elif [ -n "$BASE" ]; then
             node scripts/xenon-tests.mjs ci-affected "$BASE" "$RUNNER_TEMP/XenonDerivedData"
           else
             node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"

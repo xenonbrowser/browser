@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { gitIn } from "@maudecode/ci/lib/suites.js";
 import { bundleId } from "./distribution.mjs";
 import { install } from "./pinned-releases.cjs";
-import { ui, all, phone, testSuite, testOwner, testMembers } from "./test-selection.mjs";
+import { ui, all, phone, testSuite, testOwner, testMembers, withDuo } from "./test-selection.mjs";
 import { selectedCases, verify, failedSelection, readBundle, describe } from "./xcresult-health.mjs";
 
 export function run(command, args, env = process.env) {
@@ -36,6 +36,8 @@ export function checkout() {
   return { commit: git(["rev-parse", "HEAD"]).trim(), dirty: !!git(["status", "--porcelain"]) };
 }
 
+export const duo = process.env.XENON_DUO ? "id=" + process.env.XENON_DUO : "name=iPhone Duo,OS=latest";
+
 export async function runDestinations(pad, handset, parallel = false) {
   if (!parallel) {
     await pad();
@@ -59,11 +61,13 @@ export async function full(pad, handset, parallel) {
   fast();
   const build = buildLocalTests(source);
   await runDestinations(() => simulate(all, pad, build), () => simulate(phone, handset, build), parallel);
+  const folding = withDuo({ pad: all, handset: [] }).duo;
+  if (folding.length) await simulate(folding, duo, build);
 }
 
 // Compile without reserving a device. Once this process exits, the pool can
 // build another checkout while Simlock leases a simulator for XCTest.
-function buildLocalTests(source = checkout()) {
+export function buildLocalTests(source = checkout()) {
   buildDependencies();
   const derivedData = resolve("DerivedData");
   run("xcodebuild", ["build-for-testing", "-project", "Xenon.xcodeproj", "-scheme", "Xenon",
@@ -166,10 +170,11 @@ export async function warmSimulator(destination) {
   });
   let id = destination.match(/^id=(.+)$/)?.[1];
   try {
-    const name = destination.match(/^name=([^,]+),OS=latest$/)?.[1];
+    const [, name, os] = destination.match(/^name=([^,]+),OS=(.+)$/) ?? [];
     if (!id && name) {
       const { devices } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "available", "-j"], { encoding: "utf8" }));
-      const runtime = Object.keys(devices).filter(key => /\.iOS-[\d-]+$/.test(key))
+      const runtime = Object.keys(devices)
+        .filter(key => os === "latest" ? /\.iOS-[\d-]+$/.test(key) : key.endsWith(".iOS-" + os.replaceAll(".", "-")))
         .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
         .find(key => devices[key].some(device => device.name === name));
       id = runtime && devices[runtime].find(device => device.name === name).udid;
@@ -209,6 +214,8 @@ export async function warmSimulator(destination) {
 }
 
 export async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports, recovery, retried = false) {
+  // Retries name the simulator by its ID, so the build carries this on to them.
+  if (device === duo) build = { ...build, duo: true };
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
@@ -227,6 +234,11 @@ export async function simulate(selection, device, build = buildLocalTests(), ret
   } else {
     delete env.TEST_POOL_WATCH_SPRINGBOARD;
     delete env.TEST_POOL_WATCH_APP;
+  }
+  if (build.duo) {
+    // Only Xcode 27.3 can fold a Duo. CI names it here, because it builds with the version the archives use.
+    if (process.env.XENON_DUO_XCODE) env.DEVELOPER_DIR = process.env.XENON_DUO_XCODE;
+    delete env.TEST_RUNNER_XENON_COVERAGE;
   }
   const [status, signal] = await once(spawn("xcodebuild", args, { stdio: "inherit", env }), "close");
   if (!build.shard && status !== 0 && existsSync(path + ".springboard.json")) {
@@ -251,7 +263,8 @@ export async function simulate(selection, device, build = buildLocalTests(), ret
     return simulate(selection, "id=" + id, build, retries, reports, undefined, retried);
   }
   describe(report);
-  verify(report.tests, selection, retried);
+  // Every test chosen for the Duo must run there, so a skip on a retry is no outcome either.
+  verify(report.tests, selection, retried && !build.duo);
   const failed = report.tests.some(t => t.result === "Failed");
   // A failed test can have passing siblings. Infrastructure errors cannot
   // supply reusable evidence, even if Xcode wrote a partial bundle.
@@ -273,10 +286,11 @@ const digest = value => createHash("sha256").update(value).digest("hex");
 function validationKeys(source, selection, pad, handset) {
   if (source.dirty || process.env.TEST_POOL_HOST === "remote") return;
   const version = execFileSync("xcodebuild", ["-version"], { encoding: "utf8" });
-  const runtime = selection.pad.length || selection.handset.length
+  const runtime = selection.pad.length || selection.handset.length || selection.duo.length
     ? execFileSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" }) : undefined;
-  const context = JSON.stringify({ pad, handset, version, runtime, sdk: process.env.SDKROOT,
-    toolchains: process.env.TOOLCHAINS, developer: process.env.DEVELOPER_DIR, host: process.env.TEST_POOL_HOST });
+  const context = JSON.stringify({ pad, handset, duo, version, runtime, sdk: process.env.SDKROOT,
+    toolchains: process.env.TOOLCHAINS, developer: process.env.DEVELOPER_DIR,
+    duoDeveloper: process.env.XENON_DUO_XCODE, host: process.env.TEST_POOL_HOST });
   const tree = gitIn(process.cwd())(["ls-tree", "-r", "-z", source.commit]);
   const full = createHash("sha256").update(context);
   const common = full.copy();
@@ -317,7 +331,7 @@ export async function validate(selection, pad, handset) {
   rmSync(receipt, { force: true });
   const passes = {};
   const pending = [];
-  for (const [ids, device] of [[selection.pad, pad], [selection.handset, handset]]) {
+  for (const [ids, device] of [[selection.pad, pad], [selection.handset, handset], [selection.duo, duo]]) {
     const remaining = ids.filter(id => {
       const name = device + "/" + id;
       const saved = previous.passes?.[name];

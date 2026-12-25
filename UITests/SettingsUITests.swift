@@ -331,9 +331,8 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testOpeningAnAssignedLinkHerePreservesBackHistory() throws {
-        let hinge = simulatorHinge
+        let hinge = simulatorHinge()
         hinge?.setValue(CGFloat.pi, forKey: "angle")
-        defer { hinge?.setValue(CGFloat.zero, forKey: "angle") }
         launchWithWorkProfile(website: "127.0.0.1")
         let page = try launchOntoReadingFixture(path: "saved")
         let link = page.links["Continue"]
@@ -836,7 +835,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(height.appears())
         captureHighlight("Narrow window")
         let narrow = height.frame
-        let hinge = simulatorHinge
+        let hinge = simulatorHinge()
         if let hinge {
             let foldedWidth = windowFrame.width
             hinge.setValue(CGFloat.pi, forKey: "angle")

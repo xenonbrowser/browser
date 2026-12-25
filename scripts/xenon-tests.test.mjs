@@ -5,7 +5,7 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runDestinations } from "./sim-runner.mjs";
-import { changedMethods, plan, regressionShards } from "./test-selection.mjs";
+import { changedMethods, plan, regressionShards, withDuo } from "./test-selection.mjs";
 import { cases, failedSelection, recurring, verify } from "./xcresult-health.mjs";
 
 // No test reads this machine's saved recordings.
@@ -169,7 +169,7 @@ const focusMethod = "XenonUITests/SettingsUITests/testSettingsSurface";
 function simulatorFixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "xenon-run-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  mkdirSync(join(cwd, "scripts"));
+  for (const folder of ["scripts", "UITests"]) mkdirSync(join(cwd, folder));
   writeFileSync(join(cwd, "scripts/check-responsiveness.mjs"), "");
   const command = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
   command("scripts/third-party.sh", '[ "$1" = --build ]');
@@ -199,6 +199,7 @@ function simulatorFixture(t) {
       shift
     done
     echo "$action $destination" >> actions
+    echo "\${DEVELOPER_DIR:-selected}" >> toolchains
     if [ "$action" = build-for-testing ]; then
       mkdir -p "$output/Build/Products"
       echo "$output/Build/Products/Fresh.xctestrun" > product
@@ -240,7 +241,8 @@ function simulatorFixture(t) {
     } else if (process.argv[2] === "xcresulttool") {
       const ids = require("node:fs").readFileSync(process.argv.at(-1) + "/ran", "utf8").trim().split("\\n");
       const testNodes = ids.map(id => ({
-        nodeType: "Test Case", result: id.endsWith(process.env.FAILED_ID || "!") ? "Failed" : "Passed",
+        nodeType: "Test Case", result: !id.endsWith(process.env.FAILED_ID || "!") ? "Passed"
+          : process.env.RETRY_SKIPS && require("node:fs").readFileSync("actions", "utf8").includes("id=another") ? "Skipped" : "Failed",
         nodeIdentifierURL: id.replace("-only-testing:", "test://com.apple.xcode/Xenon/") +
           (id.includes("/") ? (id.split("/").length === 2 ? "/testCase" : "") : "/Suite/testCase"),
       }));
@@ -321,7 +323,6 @@ for (const [mode, args, devices] of [
 test("a clean review edit reuses only passing methods with intact evidence and matching fixtures", t => {
   const cwd = simulatorFixture(t);
   const file = join(cwd, "UITests/FormsUITests.swift");
-  mkdirSync(join(cwd, "UITests"));
   const suite = (first, second, fixture = "open") => `final class FormsUITests: BrowserUITests {
     private func setupForm() { ${fixture}() }
     func testFirst() { setupForm(); ${first}() }
@@ -353,12 +354,13 @@ test("a clean review edit reuses only passing methods with intact evidence and m
 
 test("the merge queue runs the tests its base commit selects and accepts a change that needs no simulator", t => {
   const cwd = simulatorFixture(t);
-  mkdirSync(join(cwd, "UITests"));
   mkdirSync(join(cwd, "Build/Products"), { recursive: true });
   writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
-  const suite = first => `final class FormsUITests: BrowserUITests {
+  const suite = (first, fold = "fold") => `final class FormsUITests: BrowserUITests {
     func testFirst() { ${first}() }
     func testSecond() { second() }
+    func testFold() { simulatorHinge()?.${fold}() }
+    func testCover() throws { try XCTSkipUnless(${fold}, "Requires the Duo cover display") }
 }`;
   writeFileSync(join(cwd, "original"), suite("old"));
   writeFileSync(join(cwd, "UITests/FormsUITests.swift"), suite("new"));
@@ -370,7 +372,8 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
     diff) case "$*" in *"HEAD^1"*) printf '%s\\0' "$CHANGE" ;; *) exit 128 ;; esac ;;`));
   const cli = (change, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
     { cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, CHANGE: change,
-      STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", GITHUB_STEP_SUMMARY: "" } });
+      STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", DEVELOPER_DIR: "", XENON_DUO_XCODE: "newer",
+      GITHUB_STEP_SUMMARY: "" } });
   const edited = "UITests/FormsUITests.swift", method = "XenonUITests/FormsUITests/testFirst";
   // The fixture has no simulators to boot, so the early start leaves the iPad to xcodebuild and never asks for an iPhone.
   cli(edited, "ci-warm", "HEAD^1");
@@ -386,6 +389,28 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/FormsUITests/testSecond");
   assert.match(readFileSync(join(cwd, "actions"), "utf8"), /iPad.*\n.*iPhone.*\n$/);
   delete process.env.FAILED_TESTS;
+  assert.equal(cli(edited, "selects-duo", "HEAD^1"), "duo=false\n");
+  // A test that folds the Duo also keeps its iPad run. The Duo has a Mac of its own, with an Xcode that can fold it.
+  for (const file of ["actions", "toolchains"]) rmSync(join(cwd, file));
+  writeFileSync(join(cwd, "UITests/FormsUITests.swift"), suite("old", "unfold"));
+  assert.equal(cli(edited, "selects-duo", "HEAD^1"), "duo=true\n");
+  process.env.XENON_IOS = "27.2";
+  t.after(() => delete process.env.XENON_IOS);
+  cli(edited, "ci-affected", "HEAD^1", cwd);
+  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/FormsUITests/testFold");
+  cli(edited, "ci-warm", "HEAD^1", "duo");
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")), { "name=iPhone Duo,OS=latest": null });
+  cli(edited, "ci-duo", "HEAD^1", cwd);
+  assert.deepEqual(readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n"),
+    ["-only-testing:XenonUITests/FormsUITests/testFold", "-only-testing:XenonUITests/FormsUITests/testCover"]);
+  assert.match(readFileSync(join(cwd, "actions"), "utf8"), /^[^\n]*iPad[^\n]*,OS=27\.2\n[^\n]*iPhone Duo,OS=latest\n$/);
+  assert.deepEqual(readFileSync(join(cwd, "toolchains"), "utf8").trim().split("\n"), ["selected", "newer"]);
+  // On the Duo, a test that fails and then skips its retry has not recovered.
+  Object.assign(process.env, { FAILED_ID: "testCover", RETRY_SKIPS: "yes" });
+  t.after(() => { for (const key of ["FAILED_ID", "RETRY_SKIPS"]) delete process.env[key]; });
+  assert.throws(() => cli(edited, "ci-duo", "HEAD^1", cwd), /No test executed for XenonUITests\/FormsUITests\/testCover/);
+  assert.match(readFileSync(join(cwd, "toolchains"), "utf8"), /newer\nnewer\n$/);
+  for (const key of ["FAILED_ID", "RETRY_SKIPS"]) delete process.env[key];
   rmSync(join(cwd, "selectors"));
   cli("Core/Sources/XenonCore/CertificateSummary.swift", "ci-affected", "HEAD^1", cwd);
   assert.equal(existsSync(join(cwd, "selectors")), false);
@@ -543,7 +568,7 @@ test("a method-only edit selects its journey but a shared setup edit expands the
   assert.equal(changedMethods("FormsUITests", source, edit.replace("Name", "Address")), undefined);
 });
 
-test("an edited journey that needs the Duo cover is left out of the iPad and iPhone run, helpers included", () => {
+test("a journey for the Duo cover runs only on the Duo, and one that folds it runs there too, helpers included", () => {
   const source = `class FormsUITests: BrowserUITests {
     func testOpen() {
         fill()
@@ -552,19 +577,45 @@ test("an edited journey that needs the Duo cover is left out of the iPad and iPh
         try launchOnTheCover()
         fill()
     }
+    func testRotate() {
+        unfold()
+    }
     private func launchOnTheCover() throws {
-        try XCTSkipUnless(size == [466, 678], "Requires the Duo cover display")
+        open()
+        try requireDuoCover()
+    }
+    private func unfold() {
+        simulatorHinge()?.open()
     }
     private func fill() {
         type()
     }
 }`;
-  const path = "UITests/FormsUITests.swift";
-  const ids = after => changedMethods("FormsUITests", source, after);
-  assert.deepEqual(ids(source.replace("type()", "paste()")), ["XenonUITests/FormsUITests/testOpen"]);
-  const coverOnly = ids(source.replace("size ==", "bounds =="));
-  assert.deepEqual(coverOnly, []);
-  assert.deepEqual(plan([path], new Map([[path, coverOnly]])).pad.filter(id => id.includes("FormsUITests")), []);
+  // The skip and the hinge live in the shared class, whose tearDown closes every Duo again.
+  const shared = `class BrowserUITests: XCTestCase {
+    override func tearDown() {
+        simulatorHinge()?.close()
+    }
+    func simulatorHinge() -> NSObject? {
+        nil
+    }
+    func requireDuoCover() throws {
+        try XCTSkipUnless(size == [466, 678], "Requires the Duo cover display")
+    }
+}`;
+  const files = [["BrowserUITests.swift", shared], ["FormsUITests.swift", source]];
+  const id = name => "XenonUITests/FormsUITests/" + name;
+  const run = after => withDuo({ pad: changedMethods("FormsUITests", source, after), handset: [] }, files);
+  assert.deepEqual(run(source.replace("type()", "paste()")), { pad: [id("testOpen")], handset: [], duo: [id("testCover")] });
+  assert.deepEqual(run(source.replace("open()", "show()")), { pad: [], handset: [], duo: [id("testCover")] });
+  assert.deepEqual(run(source.replace("?.open()", "?.close()")), { pad: [id("testRotate")], handset: [], duo: [id("testRotate")] });
+  // A whole class still runs on the iPad, where its Duo test skips. Other tests bring no Duo.
+  assert.deepEqual(withDuo({ pad: ["XenonUITests/FormsUITests"], handset: [] }, files),
+    { pad: ["XenonUITests/FormsUITests"], handset: [], duo: [id("testCover"), id("testRotate")] });
+  assert.deepEqual(withDuo({ pad: [id("testOpen"), "XenonTests"], handset: [] }, files).duo, []);
+  // A class that folds in its own setUp needs the Duo for every test.
+  const always = source.replace("    func testOpen", "    override func setUp() {\n        simulatorHinge()?.open()\n    }\n    func testOpen");
+  assert.deepEqual(withDuo({ pad: [id("testOpen")], handset: [] }, [files[0], ["FormsUITests.swift", always]]).duo, [id("testOpen")]);
 });
 
 test("a direct caller cannot mask other helper calls inside Swift string interpolation", () => {
@@ -661,6 +712,13 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
   assert.ok(!pr.handset.includes("XenonTests/BrowserSessionTests"));
   assert.deepEqual(shards.at(-1).handset, expectedPhone);
   assert.deepEqual(shards.flatMap(s => s.handset), expectedPhone);
+  // Every test whose own body names the skip, the helper around it or the hinge must be among them.
+  const direct = files.filter(([file]) => file !== "BrowserUITests.swift").flatMap(([file, source]) =>
+    [...source.matchAll(/^    (?:@MainActor )?func (test\w+)\([\s\S]*?^    \}$/gm)]
+      .filter(([body]) => /requireDuoCover|simulatorHinge/.test(body)).map(([, name]) => `XenonUITests/${file.slice(0, -6)}/${name}`));
+  assert.ok(direct.length);
+  for (const id of total === 5 ? direct : []) assert.ok(shards.at(-1).duo.includes(id), id);
+  assert.deepEqual(shards.slice(0, total === 5 ? -1 : undefined).flatMap(s => s.duo), [], "One Mac boots a Duo");
   const fallback = regressionShards([...files, ["Extra.swift", "class Other: XCTestCase {}"]], total);
   assert.deepEqual(fallback.flatMap(s => s.pad).sort(), ["XenonTests", "XenonUITests"]);
   assert.deepEqual(fallback.flatMap(s => s.handset), expectedPhone);
@@ -921,6 +979,12 @@ test("a UI test is left out only when main's recording proves it ran none of the
   writeFileSync(join(cwd, "xcrun"), "#!/bin/sh\nexit 1", { mode: 0o755 });
   assert.match(run("yes", "ci-warm", "HEAD^1"), /Left out 1 UI tests/);
   assert.doesNotMatch(run("yes", "ci-warm", git("rev-parse", "HEAD^1")), /Left out/);
+  // Main's recording holds only the unfolded run of a test that folds the Duo, so it proves nothing.
+  for (const [call, duo] of [["old", "false"], ["simulatorHinge", "true"]]) {
+    commit(main, call);
+    commit(main.with(7, "func filter(_ all: Bool) {"), call);
+    assert.match(run("yes", "selects-duo", "HEAD^1"), new RegExp("^duo=" + duo + "$", "m"));
+  }
 });
 
 test("default validation reuses a clean success and invalidates it on changed inputs and failure", t => {
@@ -956,11 +1020,17 @@ test("default validation reuses a clean success and invalidates it on changed in
 
 // Runs the workflow's own simulator steps in order, as Actions would, on stubbed tools. The runtime removal finishes
 // only once a later step waits for it, and the warm-up only once the step after the build does.
-for (const [run, inputs, expected] of [
-  ["the merge queue", { base: "HEAD^1", background: false },
-    ["removed a runtime", "ci-warm HEAD^1", "warmed", "ci-affected HEAD^1"]],
-  ["a release's full regression", { base: "", background: false }, ["removed a runtime", "ci-shard 1 3"]],
-  ["main", { base: "", background: true }, ["ci-shard 1 3"]],
+// GetMac has a runner of its own for the iPhone Duo. On main the last Mac downloads the iOS that folds one, and its iPhone
+// keeps the built version.
+for (const [run, inputs, shard, expected] of [
+  ["the merge queue", { base: "HEAD^1", background: false }, 0,
+    ["removed old", "ci-warm HEAD^1", "warmed", "ci-affected HEAD^1"]],
+  ["the merge queue's Duo run", { base: "HEAD^1", background: false }, "duo",
+    ["removed old", "ci-warm HEAD^1 duo", "warmed", "ci-duo HEAD^1"]],
+  ["a release's full regression", { base: "", background: false }, 1, ["removed old", "ci-shard 1 3"]],
+  ["a release's Duo run", { base: "", background: false }, "duo", ["removed old", "ci-duo"]],
+  ["main", { base: "", background: true }, 1, ["ci-shard 1 5"]],
+  ["main's last Mac", { base: "", background: true }, 5, ["-downloadPlatform iOS", "ci-shard 5 5"]],
 ]) test(`simulator tests wait for the runtime removal and the warm-up in ${run}`, t => {
   const root = join(import.meta.dirname, ".."), temp = mkdtempSync(join(tmpdir(), "xenon-steps-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
@@ -968,9 +1038,12 @@ for (const [run, inputs, expected] of [
   const hold = file => `while [ -d "$RUNNER_TEMP" ] && [ ! -f "$RUNNER_TEMP/${file}" ]; do /bin/sleep 0.05; done`;
   const stub = (name, body) => writeFileSync(join(temp, name), "#!/bin/bash\n" + body, { mode: 0o755 });
   stub("xcrun", `case "$*" in
-    *" list "*) printf '{"kept":{"identifier":"kept","runtimeIdentifier":"%s","build":"1"},"old":{"identifier":"old","runtimeIdentifier":"old","build":"1"}}' "$KEEP" ;;
-    *" delete old") ${hold("waiting")}; echo "removed a runtime" >> "$RUNNER_TEMP/order" ;;
+    *"runtime list"*) printf '{"duo":{"identifier":"duo","runtimeIdentifier":"%s","build":"1"},"kept":{"identifier":"kept","runtimeIdentifier":"%s","build":"1"},"old":{"identifier":"old","runtimeIdentifier":"old","build":"1"}}' "$DUO" "$KEEP" ;;
+    *show-sdk-version) [ -n "$DEVELOPER_DIR" ] && echo 27.3 || echo 27.2 ;;
+    *"list runtimes") echo "iOS 27.2 (27.2 - 24B8117)" ;;
+    *"runtime delete"*) ${hold("waiting")}; echo "removed \${@: -1}" >> "$RUNNER_TEMP/order" ;;
   esac`);
+  stub("xcodebuild", `echo "$*" >> "$RUNNER_TEMP/order"`);
   stub("node", `echo "\${@:2:$#-2}" "\${@:$#}" | sed "s| $RUNNER_TEMP/.*||" >> "$RUNNER_TEMP/order"
     if [ "$2" = ci-warm ]; then ${hold("waiting-for-warm-up")}; echo warmed >> "$RUNNER_TEMP/order"; fi`);
   stub("sleep", `if [ -n "$FOREGROUND" ]; then
@@ -979,16 +1052,18 @@ for (const [run, inputs, expected] of [
     fi
     /bin/sleep 0.05`);
   const steps = readFileSync(join(root, ".github/workflows/ios-verify.yml"), "utf8").split(/^      - /m)
-    .filter(step => /runtimes-ready|xenon-tests\.mjs ci-/.test(step))
+    .filter(step => /runtimes-ready|downloadPlatform|xenon-tests\.mjs ci-/.test(step))
     .filter(step => {
       const condition = step.match(/^        if: (?:\$\{\{ )?(.*?)(?: \}\})?$/m)?.[1] ?? "true";
-      return new Function("inputs", "return " + condition)(inputs);
+      return new Function("inputs", "matrix", "return " + condition)(inputs, { shard });
     });
   for (const [index, step] of steps.entries()) {
     const script = step.match(/^        run: \|\n((?:          .*\n|\n)+)/m)[1].replace(/^ {10}/gm, "");
     execFileSync("bash", ["-e", "-c", script], { cwd: root, stdio: "pipe", timeout: 20_000, env: { ...process.env,
-      PATH: temp + ":" + process.env.PATH, RUNNER_TEMP: temp, BASE: inputs.base, SHARD: "1", TOTAL: "3",
+      PATH: temp + ":" + process.env.PATH, RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), BASE: inputs.base, SHARD: shard,
+      TOTAL: inputs.background ? "5" : "3", DEVELOPER_DIR: "", XENON_DUO_XCODE: "/Applications/Xcode_27.3.app/Contents/Developer",
       FOREGROUND: script.includes("nohup") ? "" : String(index) } });
   }
   assert.deepEqual(readFileSync(join(temp, "order"), "utf8").trim().split("\n"), expected);
+  if (shard === 5) assert.equal(readFileSync(join(temp, "env"), "utf8"), "XENON_IOS=27.2\n");
 });
