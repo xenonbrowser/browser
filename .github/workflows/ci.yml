@@ -111,7 +111,8 @@ jobs:
             } >> "$GITHUB_OUTPUT"
           fi
       # A change to the shipped app adds its release note (RELEASES.md in MaudeCode/.github, "Release notes"). The
-      # paths are what ships: tests, the generated project, documentation and CI need none.
+      # paths are what ships: tests, the generated project, documentation and CI need none. ci-routing.test.cjs compares
+      # them with the iOS suite's paths.
       - name: Check the release note
         if: github.event_name == 'pull_request' && steps.suites.outputs.base != ''
         uses: MaudeCode/.github/actions/release-notes@94f95784980893e3fd9f1080b7ca96f1fef1f5ac
@@ -122,8 +123,14 @@ jobs:
           paths: |
             XenonApp/**
             Core/Sources/**
+            Core/AdblockFFI/**
             Config/**
             project.yml
+            Package.swift
+            rust-toolchain.toml
+            patches/**
+            scripts/third-party.json
+            scripts/third-party.sh
 
   # Two runs at once would ask for more Macs than GitHub gives this repository, and hold up a TestFlight upload.
   turn:
