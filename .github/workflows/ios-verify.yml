@@ -100,17 +100,17 @@ jobs:
       - uses: ./.github/actions/setup-ios
         env:
           ADBLOCK_RESTORED: ${{ steps.adblock.outputs.cache-hit }}
-      # They boot and load their first pages beside the build. The test step waits for them.
+      # They boot and load their first pages beside the build, once the runtimes are gone.
       - name: Start the simulators the selected tests need
-        if: inputs.base != ''
+        if: inputs.base != '' && !inputs.background
         env:
           BASE: ${{ inputs.base }}
           FAILED_TESTS: ${{ inputs.failed }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          nohup bash -c 'for _ in {1..180}; do [ -f "$RUNNER_TEMP/runtimes-ready" ] && break; sleep 1; done
-            cat "$RUNNER_TEMP/runtimes.log"
-            node scripts/xenon-tests.mjs ci-warm "$BASE"' > "$RUNNER_TEMP/warm-up.log" 2>&1 &
+          nohup bash -c 'until [ -f "$RUNNER_TEMP/runtimes-ready" ]; do sleep 1; done
+            node scripts/xenon-tests.mjs ci-warm "$BASE"
+            touch "$RUNNER_TEMP/simulators-warmed"' > "$RUNNER_TEMP/warm-up.log" 2>&1 &
       - name: Check which inputs the changes touch
         if: matrix.shard == 0
         id: changed
@@ -168,6 +168,18 @@ jobs:
       - name: Verify bundled third-party files and licences
         run: scripts/third-party.sh --check "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
 
+      # Tests that start while a runtime is being removed, or before the warm-up holds the test lock, get a simulator
+      # that is slow or gone (XEN-672).
+      - name: Wait for the runtime removal and the warm-up
+        if: ${{ !inputs.background }}
+        timeout-minutes: 30
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          trap 'cat "$RUNNER_TEMP/runtimes.log"; [ -z "$BASE" ] || cat "$RUNNER_TEMP/warm-up.log"' EXIT
+          until [ -f "$RUNNER_TEMP/runtimes-ready" ] && { [ -z "$BASE" ] || [ -f "$RUNNER_TEMP/simulators-warmed" ]; }; do
+            sleep 1
+          done
       - name: Run the simulator tests
         env:
           BASE: ${{ inputs.base }}
@@ -180,7 +192,6 @@ jobs:
           RECORD_COVERAGE: ${{ inputs.background }}
         run: |
           if [ -n "$BASE" ]; then
-            trap 'cat "$RUNNER_TEMP/warm-up.log"' EXIT
             node scripts/xenon-tests.mjs ci-affected "$BASE" "$RUNNER_TEMP/XenonDerivedData"
           else
             node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"

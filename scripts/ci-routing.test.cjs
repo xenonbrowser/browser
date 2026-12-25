@@ -37,10 +37,14 @@ test("a site change runs only the site suite", () => {
   }
 });
 
-test("the iOS verify workflow, its setup or the recorded app size runs only the iOS suite", () => {
-  for (const path of [".github/workflows/ios-verify.yml", ".github/app-size.json", ...filesUnder(".github/actions/setup-ios")]) {
+test("the iOS setup or the recorded app size runs only the iOS suite", () => {
+  for (const path of [".github/app-size.json", ...filesUnder(".github/actions/setup-ios")]) {
     assert.deepEqual(select(config, [path]).selected, ["ios"], path);
   }
+});
+
+test("the iOS verify workflow runs its tooling test and the iOS suite", () => {
+  assert.deepEqual(select(config, [".github/workflows/ios-verify.yml"]).selected, ["ios", "tooling"]);
 });
 
 test("the suites file, a release workflow, lint config or hook change runs only the tooling suite", () => {

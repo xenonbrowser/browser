@@ -11,7 +11,8 @@
     {"paths": ["scripts/**"], "suites": ["tooling"]},
     {"paths": ["site/**"], "suites": ["site"]},
     {"paths": [".github/pull_request_template.md"], "suites": []},
-    {"paths": [".github/app-size.json", ".github/workflows/ios-verify.yml", ".github/actions/setup-ios/**"], "suites": ["ios"]},
+    {"paths": [".github/app-size.json", ".github/actions/setup-ios/**"], "suites": ["ios"]},
+    {"paths": [".github/workflows/ios-verify.yml"], "suites": ["ios", "tooling"]},
     {"paths": [".github/workflows/tool-updates.yml", ".github/workflows/ci-runner-retry.yml", ".github/workflows/release.yml", ".github/workflows/distribution.yml", ".github/workflows/ios-publish.yml", ".github/workflows/testflight-*.yml", ".github/workflows/release-freeze.yml", ".github/actionlint.yaml", ".githooks/**", ".github/ci-suites.json"], "suites": ["tooling"]},
     {"paths": [".github/workflows/ci.yml", ".github/actions/setup-ci/**", ".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"], "suites": "*"}
   ]
