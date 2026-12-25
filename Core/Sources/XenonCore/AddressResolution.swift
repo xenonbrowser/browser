@@ -540,7 +540,7 @@ public struct BrowserAddressResolver: Sendable {
     /// A saved link keeps to the built-in bangs, so it opens the same page before and after the list is read.
     public init(searchEngine: SearchEngine = .standard, savedLink: Bool = false) {
         self.init(searchEngine: searchEngine,
-                  bangResolver: BangResolver(table: savedLink ? .builtIn : BangTable.bundled.current))
+                  bangResolver: BangResolver(table: savedLink ? .builtIn : .shared))
         self.savedLink = savedLink
     }
 

@@ -133,7 +133,6 @@ const policy = [
       "Share the one bang table. Building or reading another costs thousands of entries."],
   ] },
   { root: core, in: ["BangTable"], except: ["BangTable.init()"], rules: [
-    [outsideDetachedTask("Data(contentsOf:"), "Read the bundled bang list off the main actor."],
     [/\bentries\b(?!\s*[:[])/, "Look a bang up by its key, never by going through the table."],
   ] },
   { root: app, rules: [

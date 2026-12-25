@@ -460,7 +460,7 @@ extension AddressResolutionTests {
                 return await iterator.next()
             }
             func resolve(_ typed: String) -> URL? {
-                BrowserAddressResolver(bangResolver: BangResolver(table: source.current)).resolve(typed)
+                BrowserAddressResolver(bangResolver: BangResolver(table: source.current ?? .builtIn)).resolve(typed)
             }
             #expect(BangShortcut.defaults.count == 8)
             for bang in BangShortcut.defaults { #expect(resolve("!" + bang.key) == bang.homepage) }
@@ -474,7 +474,7 @@ extension AddressResolutionTests {
         @Test func everyResolverSharesOneTable() async throws {
             let builtIn = BangTable.builtIn
             await BangTable.loading.value
-            let table = BangTable.bundled.current
+            let table = BangTable.shared
             let builds = BangTable.builds.withLock { $0 }
             BangTable.preload()
             for _ in 0..<1_000 { #expect(BrowserAddressResolver().bangResolver.table === table) }

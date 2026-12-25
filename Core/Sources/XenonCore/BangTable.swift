@@ -43,18 +43,17 @@ public final class BangTable: Decodable, Sendable {
     /// Reads the bundled list, the first time only. Nothing waits for it.
     public static func preload() { _ = loading }
 
-    /// Unlike the suffix list's, this source is not observed: no text on screen changes when the table arrives.
-    final class Source: Sendable {
-        private let loaded = OSAllocatedUnfairLock<BangTable?>(initialState: nil)
+    /// The table every address uses: the bundled list once it is read, the built-in bangs before that.
+    static var shared: BangTable { bundled.current ?? builtIn }
 
-        var current: BangTable { loaded.withLock { $0 } ?? .builtIn }
+    typealias Source = AsyncResource<BangTable>
+}
 
-        func load(resource: @escaping @Sendable () async -> URL?) -> Task<Void, Never> {
-            Task.detached(priority: .utility) {
-                guard let url = await resource(), let data = try? Data(contentsOf: url),
-                      let table = try? JSONDecoder().decode(BangTable.self, from: data) else { return }
-                self.loaded.withLock { $0 = table }
-            }
+extension AsyncResource where Value == BangTable {
+    func load(resource: @escaping @Sendable () async -> URL?) -> Task<Void, Never> {
+        loadDetached {
+            guard let url = await resource(), let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode(BangTable.self, from: data)
         }
     }
 }
