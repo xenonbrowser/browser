@@ -49,10 +49,6 @@ public struct AppIconCatalog: Codable, Equatable, Sendable {
         }
         return primaryIcon
     }
-
-    public static func decode(from data: Data) throws -> Self {
-        try JSONDecoder().decode(Self.self, from: data)
-    }
 }
 
 /// A named section of app icons in Settings.

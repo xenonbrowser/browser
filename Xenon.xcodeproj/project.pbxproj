@@ -62,6 +62,7 @@
 		53AA9F29306C643D055272AE /* BrowserPrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBC41D8E61DC59CF365569A0 /* BrowserPrivacyTests.swift */; };
 		5463F75B62ABB4A7A3C7A808 /* BrowserLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF632173E0AFAF523370C839 /* BrowserLayoutTests.swift */; };
 		55328B43B02BDDF7728D77F3 /* PageTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B395FC9D5619F0B45352119 /* PageTools.swift */; };
+		560E76680C4988583C00A27A /* BundledJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3E5F3103BCA5752950F45ED /* BundledJSON.swift */; };
 		585C99FD04EA63B40C8D8A6F /* Downloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 222782492FB220BE72A9E9F4 /* Downloads.swift */; };
 		58C6F804EC1F1BE62EEE9875 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = D1F2521878A6DE87CD9E01D6 /* LICENSE */; };
 		5AC5982702A7596440200475 /* XeIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 78268DB8F2CA66AA2F514A1C /* XeIcon.icon */; };
@@ -393,6 +394,7 @@
 		BF632173E0AFAF523370C839 /* BrowserLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserLayoutTests.swift; sourceTree = "<group>"; };
 		C201FF8106B5B3BAD9F777B2 /* XenonUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = XenonUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C21C9CFA41BBD0C5F854F4AB /* CertificateSummaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertificateSummaryTests.swift; sourceTree = "<group>"; };
+		C3E5F3103BCA5752950F45ED /* BundledJSON.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledJSON.swift; sourceTree = "<group>"; };
 		C62E5F6C41645FF246F03432 /* AppIconsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconsTests.swift; sourceTree = "<group>"; };
 		C687F2DBF2CA7335BD406065 /* ConnectionPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionPanel.swift; sourceTree = "<group>"; };
 		CB947DB0D52B87E496563E19 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -671,6 +673,7 @@
 				1404B1FD3EEAAD184F90799F /* AsyncResource.swift */,
 				19B91FD139B3E04380D14BF6 /* BrowserLayout.swift */,
 				FC0B44CC2A2D5D88C2D13C5A /* BrowserMenus.swift */,
+				C3E5F3103BCA5752950F45ED /* BundledJSON.swift */,
 				2F8884BF1AA505892D265E8A /* CertificateSummary.swift */,
 				CD261F929C711A67BF3EEBA1 /* DefaultBrowser.swift */,
 				E6B7CCEDFF4F7814552E7AC3 /* Feedback.swift */,
@@ -1474,6 +1477,7 @@
 				DF20DE7E27965CD64AFED52F /* AsyncResource.swift in Sources */,
 				2C69046A5D29904ECBEE0373 /* BrowserLayout.swift in Sources */,
 				72774F5D4676B2B05C70EEC0 /* BrowserMenus.swift in Sources */,
+				560E76680C4988583C00A27A /* BundledJSON.swift in Sources */,
 				3C4236E401A319CA8F5C8CF8 /* CertificateSummary.swift in Sources */,
 				21B35812CA91D94BF2975A83 /* DefaultBrowser.swift in Sources */,
 				422EBBCF53494F9639D47E14 /* Feedback.swift in Sources */,
