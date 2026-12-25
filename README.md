@@ -74,8 +74,6 @@ Open two pages side by side on an iPad or an unfolded iPhone Duo. On the Duo, th
 | **Bookmarks** | Import and export as HTML. |
 | **Home Screen** | Widgets, plus share sheet actions to open or save a link from another app. |
 
-See the [full feature list](Docs/features.md).
-
 </details>
 
 ## Privacy
@@ -103,7 +101,6 @@ Xenon is built with SwiftUI and WebKit. It uses Brave's [adblock-rust](https://g
 
 | Guide | Covers |
 | --- | --- |
-| [Features and privacy](Docs/features.md) | What Xenon does and the limits of its blocking |
 | [Building](Docs/building.md) | Project setup, Xenon Dev and app icons |
 | [Testing and CI](Docs/testing.md) | Running and writing tests, and the merge queue |
 | [Responsiveness](Docs/responsiveness.md) | Speed budgets for app changes |

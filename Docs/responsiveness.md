@@ -21,9 +21,19 @@ cleared preview.
 Use immutable inputs, reject stale results and preserve edits made during restore or import.
 
 Follow the [native test workflow](testing.md#native-test-workflow) and record the selected checks.
-The iOS job in CI Gate and the release verification job run the responsiveness script and package tests
-and compile the simulator tests without booting a simulator. Locally the full command also exercises both
-iPad targets, plus `BrowserSessionTests` and the stalled renderer, typing and Return interactions on iPhone.
+CI runs the checks in stages. [Testing and CI](testing.md#merge-queue) has the details.
+
+- A pull request's `CI Gate` covers the tooling and site checks. It never builds the app or boots a simulator.
+- For a PR that selects the iOS suite, the merge queue runs the responsiveness script, builds the app and runs the
+  affected tests on the simulators they need, in one GetMac job. Package tests run when their inputs change.
+- `main` runs the responsiveness script, the package tests and the full simulator regression on five GitHub-hosted
+  Macs. One push tests at a time and only the newest waiting push runs next, so a commit between them can go without
+  a full run.
+- A release reuses a full pass on its exact commit. Otherwise GetMac tests what changed since main's last full pass,
+  or runs the full suite when there is no earlier pass to compare with.
+
+Locally the full command exercises both iPad targets, plus `BrowserSessionTests` and the stalled renderer, typing and
+Return interactions on iPhone.
 
 ## App PR and release checklist
 
