@@ -33,6 +33,7 @@ the simulator and macOS package tests. Run the same script after changing the br
 `.build` before using Xcode or SwiftPM directly. The local test runner and pre-push hook run it automatically.
 
 Run the frozen install before Xcode builds and Swift package tests, including after a dependency change.
+New T3 Code worktrees run `pnpm install --frozen-lockfile` automatically. They don't build the app or the Rust bridge.
 Xcode bundles the Public Suffix List, Dark Reader, Consent-O-Matic, its offline rules and license texts from the
 frozen install. To update the Public Suffix List or Consent-O-Matic, change its Git commit in `package.json`, then
 run `pnpm install` and `pnpm xcodegen generate`. The app gets every rule in the extension's own `rules-list.json`,
