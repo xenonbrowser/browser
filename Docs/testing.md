@@ -6,8 +6,8 @@ Run the tests for what you are changing with **`pnpm test:focus`**, from the rep
 [merge queue](#merge-queue) runs the whole affected selection before a PR lands, so don't repeat it locally. Preview it with `pnpm test --dry-run`.
 The shared agent wrapper leases named simulators through Simlock. Keep one worker and one destination
 at a time per checkout. Independent checkouts can use separate leases concurrently.
-The defaults are iPad Pro 11-inch (M5) and iPhone 18 Pro. Only set `XENON_IPAD` or
-`XENON_IPHONE` to pin a device already leased to this job.
+The defaults are iPad Pro 11-inch (M5), iPhone 18 Pro and, for [tests that need one](#iphone-duo-tests), iPhone Duo.
+Only set `XENON_IPAD`, `XENON_IPHONE` or `XENON_DUO` to pin a device already leased to this job.
 
 | Need | Command |
 | --- | --- |
@@ -65,6 +65,22 @@ unmapped inputs. `pnpm test` downloads each shard's newest recording from `main`
 `~/Library/Caches/xenon-ui-coverage`. Without GitHub it uses the saved copies, and without those it runs every listed
 test. The merge queue applies the same rule. Releases don't, because nothing tests the app after them.
 
+### iPhone Duo tests
+
+`scripts/test-selection.mjs` finds the UI tests that need an iPhone Duo in their code, helpers included, so there is no list
+to keep (XEN-528):
+
+- A test that reaches a skip reason starting with `"Requires the Duo`, such as `requireDuoCover()` in
+  `BrowserUITests.swift`, runs only on the Duo.
+- A test that reaches `simulatorHinge()` keeps its iPad or iPhone run and also runs on the Duo, where it fails if the
+  hinge can't move.
+
+Every selection follows this rule: `pnpm test`, `pnpm test:focus`, the merge queue, releases and the full regression. No
+Duo boots unless the selection has one of these tests. When the [recording](#hosted-regression) leaves out such a test's
+iPad run, its Duo run goes too. A skip on the Duo is a failure, on a retry as well. Folding needs Xcode 27.3 and its
+iOS 27.3 simulator. CI builds with the version `.github/actions/setup-ios` pins and runs only the Duo tests with the one in
+`XENON_DUO_XCODE`. In the merge queue and releases, those run on a GetMac runner of their own.
+
 Aim for ordinary PR validation under ten minutes. Check the preview against the actual change.
 Add a focused reproduction and an owner mapping for any missing behavior. For high-risk changes
 such as privacy boundaries or session restoration, explicitly exercise the affected failure modes
@@ -115,7 +131,8 @@ CI (`.github/workflows/ci.yml`) runs on every pull request, in the merge queue, 
 
 PR runs check the tooling, the site and the release note. They never build the app. GitHub's merge queue builds the
 app once on GetMac, on the commit that will land, and runs the tests `pnpm test` selects for the PR, on iPad and
-iPhone, in the same job (`ios / build and affected tests`, XEN-501 and XEN-503). It then squashes the PR into `main`.
+iPhone, in the same job (`ios / build and affected tests`, XEN-501 and XEN-503). A PR that selects an
+[iPhone Duo test](#iphone-duo-tests) gets a second job beside it (`ios / iPhone Duo tests`). It then squashes the PR into `main`.
 Building and testing after every push would spend GetMac minutes on commits that a later push replaces.
 
 To keep the job short, it boots the simulators the selected tests need while the app builds, and it restores the
@@ -157,13 +174,13 @@ workflow reruns only the missing shards on the same commit, up to six attempts i
 (XEN-509). It does the same for a [release](releasing.md#a-release-that-never-got-a-mac). A job that ran and failed is
 never retried. The next push waits for the missing shards before it asks for Macs, for up to five hours, so the two
 never compete.
-The merge queue runs one GetMac job per PR. Simulator builds target arm64
+The merge queue runs one GetMac job per PR, and a second one for a PR that selects an iPhone Duo test. Simulator builds target arm64
 on Apple silicon. No simulator job gets signing credentials.
 
 On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection
-independently. On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies
+and the [iPhone Duo tests](#iphone-duo-tests) independently. On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies
 each class's current test count by its measured average seconds per test. New classes use the overall
-average. The third Mac also runs the iPhone selection.
+average. The third Mac also runs the iPhone selection, and a fourth the Duo tests.
 Both plans reserve room for app-hosted iPad tests before the address journeys on the first Mac and
 for Swift package and static checks on the second Mac. An unfamiliar
 class layout sends the entire UI target to the second Mac so a new test cannot disappear from coverage.
@@ -199,7 +216,7 @@ The phone selection and other Macs still report their own results after an iPad 
 The release preflight reuses a successful `ios / native regression` check on the exact release commit on `main`
 and then runs no tests. Otherwise the release tests what changed since the newest earlier commit on `main` with
 that check (XEN-502): one GetMac job runs the tests `pnpm test` would list for those changes, without leaving any out,
-and any test that failed for good on `main` since then. `node scripts/release-tests.mjs <sha>` prints that commit and those tests, and
+and any test that failed for good on `main` since then. A second one runs those that need an iPhone Duo. `node scripts/release-tests.mjs <sha>` prints that commit and those tests, and
 the preflight's summary names them. The full suite runs in three GetMac jobs only when `main` has no earlier full pass
 or its failures cannot be read. A break the selection does not cover can reach a release, and main's next full run
 reports it. Internal-only TestFlight builds

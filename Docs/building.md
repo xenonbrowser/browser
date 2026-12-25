@@ -11,7 +11,8 @@ Requirements: macOS with Xcode 27.2 (the version `.github/actions/setup-ios` pin
 
 Main and manual tests and TestFlight Internal builds use GitHub's free `xcode-27` Mac. Releases build on the
 [paid `xcode-27-xlarge`](releasing.md#the-paid-mac). The merge queue and release fallback use GetMac's
-`getmac-tahoe-rc` image, which requires the organization's `Default` runner group to allow public repositories.
+`getmac-tahoe-rc` image, and `getmac-golden-gate-rc` for the [iPhone Duo tests](testing.md#iphone-duo-tests). GetMac
+requires the organization's `Default` runner group to allow public repositories.
 Only GetMac jobs remove the `registry.npmjs.org` override from `/etc/hosts` and flush DNS before checkout
 because GetMac's cache sends Brotli that pnpm can't decode.
 

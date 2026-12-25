@@ -10,9 +10,6 @@ export const hosted = "XenonTests";
 export const ui = "XenonUITests";
 export const all = [hosted, ui];
 
-// A UI test skips with this reason off the Duo cover. Affected runs have no Duo, and a method selected alone must execute.
-const duoCover = '"Requires the Duo cover display"';
-
 // Which tests a changed file runs is data, in test-ownership.json. A name that starts with @ stands for that group.
 const expand = ids => [ids].flat().flatMap(id => id.startsWith("@") ? expand(ownership.groups[id.slice(1)]) : [id]);
 const expandAll = lists => Object.fromEntries(Object.entries(lists).map(([name, ids]) => [name, expand(ids)]));
@@ -39,9 +36,12 @@ const getMacSeconds = {
 // ties in file order so independent machines always agree on the partition.
 export function regressionShards(files, total) {
   if (total !== 3 && total !== 5) throw new Error("Expected three or five regression shards");
-  const shards = Array.from({ length: total }, () => ({ pad: [], handset: [] }));
+  const shards = Array.from({ length: total }, () => ({ pad: [], handset: [], duo: [] }));
   shards[0].pad.push(hosted);
   shards.at(-1).handset = phone;
+  // On GitHub the Duo follows the phone on the last Mac, and on GetMac it has a runner of its own. The iPad classes keep
+  // their Duo-only tests, which skip there.
+  if (total === 5) shards.at(-1).duo = withDuo({ pad: all, handset: [] }, files).duo;
   const classes = [];
   for (const [file, source] of files) {
     const name = file.replace(/\.swift$/, "");
@@ -254,20 +254,14 @@ export function changedMethods(name, before, after, files = []) {
   }
   const selected = new Set();
   const representatives = new Map();
-  let leftOut = false;
+  const folding = duoTests(files);
   function addTests(suite, members, users) {
-    const duoOnly = callers(members, [...members.methods].filter(([, body]) => body.includes(duoCover)).map(([key]) => key));
     for (const [method, body] of members.methods) {
       if (!method.startsWith("test") || !users.has(method)) continue;
       const id = testOwner(suite) + "/" + method;
-      if (duoOnly?.has(method)) {
-        leftOut = true;
-        console.log("Not run on the iPad or iPhone. Run it on a Duo: XENON_IPHONE=<Duo simulator ID> pnpm test:phone " + id);
-        continue;
-      }
       selected.add(id);
       // Prefer an ordinary journey over one that requires a special screen size.
-      if (!body.includes("XCTSkip") && !representatives.has(suite)) representatives.set(suite, id);
+      if (!body.includes("XCTSkip") && !folding.has(id) && !representatives.has(suite)) representatives.set(suite, id);
     }
   }
   if (name === "BrowserUITests") {
@@ -291,7 +285,38 @@ export function changedMethods(name, before, after, files = []) {
     for (const id of phone) if (selected.has(id)) sample.add(id);
     if (sample.size) return [...sample];
   }
-  if (selected.size || leftOut) return [...selected];
+  if (selected.size) return [...selected];
+}
+
+// The UI tests that need an iPhone Duo, by what they reach themselves or through helpers: a skip reason that starts with
+// "Requires the Duo", or the simulator's hinge. The value says whether a test runs only there. One that folds the Duo
+// without that skip also has an iPad or iPhone run of its own.
+function duoTests(files) {
+  const parsed = files.map(([file, source]) => [file.replace(/\.swift$/, ""), testMembers(source)]);
+  // A shared setUp or tearDown that restores the hinge does not make every test a Duo test.
+  const shared = { methods: new Map(), ...parsed.find(([name]) => name === "BrowserUITests")?.[1], layout: "" };
+  const reach = seeds => {
+    const helpers = callers(shared, seeds(shared));
+    // Outside its methods, such as in its own setUp, a class's reference counts for all its tests.
+    return ({ methods, layout }) => callers({ methods, layout }, [...helpers, ...seeds({ methods })]) ?? new Set(methods.keys());
+  };
+  const skips = reach(({ methods }) => [...methods].filter(([, body]) => body.includes('"Requires the Duo ')).map(([name]) => name));
+  const folds = reach(() => ["simulatorHinge"]);
+  return new Map(parsed.filter(([name]) => name !== "BrowserUITests").flatMap(([name, members]) => {
+    const only = skips(members), hinge = folds(members);
+    return [...members.methods.keys()].filter(key => key.startsWith("test") && (only.has(key) || hinge.has(key)))
+      .map(key => [ui + "/" + name + "/" + key, only.has(key)]);
+  }));
+}
+
+// Every selection passes through here. A Duo-only test selected by name skips on an iPad or iPhone, and a method
+// selected alone must execute.
+export function withDuo(selection, files = uiSources()) {
+  const tests = duoTests(files);
+  const chosen = [...selection.pad, ...selection.handset];
+  const elsewhere = ids => ids.filter(id => !tests.get(id));
+  return { ...selection, pad: elsewhere(selection.pad), handset: elsewhere(selection.handset),
+    duo: [...tests.keys()].filter(id => chosen.some(parent => id === parent || id.startsWith(parent + "/"))) };
 }
 
 // A checkout is compared with its merge base on main, uncommitted work included. CI names the base commit instead.

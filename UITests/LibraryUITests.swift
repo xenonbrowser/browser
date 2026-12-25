@@ -42,10 +42,7 @@ final class LibraryUITests: BrowserUITests {
         seedLibrary("-browser.history.v1", Data("""
         [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Library page","url":"https://a.test","lastVisitedAt":720014400,"visitCount":1}]
         """.utf8))
-        // The UI runner has its own traits. Exercise the actual Duo cover in the app.
-        let size = app.frame.size
-        try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
-        XCUIDevice.shared.orientation = .portrait
+        try requireDuoCover()
         openPageMenu()
         chooseMenuItem("Library", "History")
         let filter = app.buttons["Filter"]

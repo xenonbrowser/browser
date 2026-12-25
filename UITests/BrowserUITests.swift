@@ -341,15 +341,24 @@ class BrowserUITests: XCTestCase {
         return (Int(bytes[0]), Int(bytes[1]), Int(bytes[2]))
     }
 
-    var simulatorHinge: NSObject? {
-        // The simulator has a hinge API in Xcode 27.3. CI also builds this test with 27.2.
-        #if targetEnvironment(simulator)
+    /// The hinge of an iPhone Duo simulator, or nil on any other device. `scripts/test-selection.mjs` finds the tests that
+    /// reach this and runs them on a Duo too. A Duo whose hinge cannot move fails the test, so none passes unfolded.
+    func simulatorHinge(file: StaticString = #filePath, line: UInt = #line) -> NSObject? {
+        guard ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" else { return nil }
+        // XCTest has a hinge API from Xcode 27.3. CI builds this test with 27.2 and runs it on the Duo with 27.3.
         let device = XCUIDevice.shared
-        if device.responds(to: NSSelectorFromString("hinge")) {
-            return device.value(forKey: "hinge") as? NSObject
-        }
-        #endif
-        return nil
+        let hinge = device.responds(to: NSSelectorFromString("hinge")) ? device.value(forKey: "hinge") as? NSObject : nil
+        XCTAssertNotNil(hinge, "This run cannot fold its iPhone Duo. Run it with Xcode 27.3 or later.", file: file, line: line)
+        return hinge
+    }
+
+    /// Skips a test of the Duo's cover layout on every other display, and holds the Duo upright. `scripts/test-selection.mjs`
+    /// finds the tests to run only on a Duo by a skip reason that starts with "Requires the Duo".
+    func requireDuoCover() throws {
+        // The UI runner has its own traits, so read the size the app got.
+        let size = app.frame.size
+        try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
+        XCUIDevice.shared.orientation = .portrait
     }
 
     var windowScale: CGFloat { windowFrame.width / app.frame.width }
