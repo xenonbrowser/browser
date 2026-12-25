@@ -169,7 +169,7 @@ struct PrivacyTests {
         let rules = try decodedRules(
             settings: PrivacySettings(),
             exceptions: ["münchen.de", "Example.com", "https://www.example.com/a", "xn--mnchen-3ya.de", "localhost",
-                         " bad value ", ""]
+                         " bad value ", "", "WWW.Example.com.."]
         )
         let last = try #require(rules.last)
         let action = try #require(last["action"] as? [String: Any])
@@ -179,14 +179,6 @@ struct PrivacyTests {
         #expect(trigger["if-domain"] as? [String] == [
             "example.com", "*.example.com", "localhost", "*.localhost", "xn--mnchen-3ya.de", "*.xn--mnchen-3ya.de"
         ])
-    }
-
-    @Test func factoryAndGeneratorAgree() throws {
-        let preferences = BrowserPreferences(privacy: PrivacySettings(blockScripts: true))
-        #expect(
-            try ContentBlockerRuleFactory.makeJSON(preferences: preferences)
-                == ContentBlockerRuleGenerator.makeJSON(preferences: preferences)
-        )
     }
 
 #if canImport(WebKit)

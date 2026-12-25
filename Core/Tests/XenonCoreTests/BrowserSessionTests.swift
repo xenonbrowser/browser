@@ -655,6 +655,32 @@ final class BrowserSessionTests: XCTestCase {
         await profiles.remove(id)
     }
 
+    /// The profile a link reaches is one that opens it: saved items and reports belong to the original.
+    func testEveryEntryLinkReachesAProfileThatOpensIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let home = await fixture.browser()
+        let profiles = BrowserProfiles(original: home.profile, support: fixture.directory)
+        let work = profiles.create()
+        let other = try XCTUnwrap(profiles.assign(work, to: "second"))
+        await other.finishRestoration()
+        let id = UUID().uuidString
+        for path in ["new", "search", "private", "downloads"] {
+            let target = try XCTUnwrap(profiles.destination(for: BrowserEntry.link(path), in: "second"), path)
+            XCTAssertEqual(target.id, work, path)
+        }
+        for path in ["favorites", "bookmarks", "reading-list", "favorite/\(id)", "bookmark/\(id)", "reading/\(id)",
+                     "open/\(id)", "report", "report/\(id)", "report/details/\(id)"] {
+            let target = try XCTUnwrap(profiles.destination(for: BrowserEntry.link(path), in: "second"), path)
+            XCTAssertNil(target.id, path)
+        }
+        other.open(BrowserEntry.link("favorites"))
+        XCTAssertNil(other.libraryDestination)
+        other.open(BrowserEntry.link("downloads"))
+        XCTAssertEqual(other.libraryDestination, .downloads)
+        await profiles.remove(work)
+    }
+
     func testOnlyAnExplicitProfileSwitchTaps() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -841,16 +867,62 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertGreaterThan(contrast, 100, "The pill shows no address")
     }
 
+    /// A window's shape decides where the controls stand, and never what is stored. An iPad has one Browser Layout,
+    /// so a pane as narrow as a Duo's cover still has it.
+    func testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference() async throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Resizes windows an iPhone's screen cannot hold")
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        // Xenon's address is stored at the edge Classic Browser does not use, in both window sizes.
+        let choices: [String: String] = [
+            BrowserStyle.openKey: "Classic Browser", ToolbarOptions.hideStatusBarKey: "NO", "xenon.walkthrough.seen": "YES",
+            AddressPosition.foldedKey: AddressPosition.choices[0], AddressPosition.openKey: AddressPosition.choices[1]
+        ]
+        choices.forEach { fixture.defaults.set($1, forKey: $0) }
+        let browser = await fixture.browser()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let narrow = CGSize(width: 466, height: 678), wide = CGSize(width: 951, height: 669)
+        func stored() -> NSDictionary {
+            NSDictionary(dictionary: fixture.defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("xenon.") })
+        }
+        func addressAtTop(in window: UIWindow) -> Bool? {
+            func field(in view: UIView) -> UIView? {
+                view is UITextView ? view : view.subviews.lazy.compactMap(field).first
+            }
+            return field(in: window).map { $0.convert($0.bounds, to: window).midY < window.bounds.midY }
+        }
+        func check(_ expected: [(CGSize, atTop: Bool)], _ name: String) async {
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: .zero, size: expected[0].0)
+            window.rootViewController = UIHostingController(rootView:
+                BrowserRootView(windowScene: scene).environmentObject(browser).defaultAppStorage(fixture.defaults))
+            let restoreKey = makingKey(window)
+            defer { restoreKey() }
+            let before = stored()
+            for (size, atTop) in expected {
+                window.frame.size = size
+                window.layoutIfNeeded()
+                let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    MainActor.assumeIsolated { addressAtTop(in: window) == atTop }
+                }, object: nil)
+                settled.expectationDescription = "\(name) at \(size) has its address at the \(atTop ? "top" : "bottom")"
+                await fulfillment(of: [settled], timeout: 10)
+            }
+            XCTAssertEqual(stored(), before, "Resizing \(name) stored a preference")
+        }
+        await check([(wide, true), (narrow, false), (CGSize(width: 669, height: 951), true), (wide, true)], "Classic Browser")
+        fixture.defaults.set("Xenon", forKey: BrowserStyle.openKey)
+        // Xenon's places come back as they were stored, in a window opened afterwards.
+        await check([(wide, false), (narrow, true), (wide, false)], "Xenon")
+    }
+
     private func pixel(at point: CGPoint, in view: UIView) throws -> (red: Int, green: Int, blue: Int) {
-        let pixel = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                            space: CGColorSpaceCreateDeviceRGB(),
-                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        UIGraphicsPushContext(pixel)
-        defer { UIGraphicsPopContext() }
-        pixel.translateBy(x: -point.x, y: -point.y)
-        XCTAssertTrue(view.drawHierarchy(in: view.bounds, afterScreenUpdates: true))
-        let rgba = try XCTUnwrap(pixel.data).assumingMemoryBound(to: UInt8.self)
-        return (Int(rgba[0]), Int(rgba[1]), Int(rgba[2]))
+        try pixels { context in
+            UIGraphicsPushContext(context)
+            defer { UIGraphicsPopContext() }
+            context.translateBy(x: -point.x, y: -point.y)
+            XCTAssertTrue(view.drawHierarchy(in: view.bounds, afterScreenUpdates: true))
+        }[0]
     }
 
     func testReconnectedWindowKeepsItsStartPageDeadlineUnlessALinkArrived() async throws {

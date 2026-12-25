@@ -1,6 +1,4 @@
 import Foundation
-import Observation
-import os
 
 /// On-device host matcher for opt-in automatic adult-site exclusion.
 /// Combines the build-bundled OISD NSFW Small upstream domain list with Xenon's local
@@ -27,10 +25,7 @@ public final class AdultSiteList: Sendable {
     }
 
     public static func normalize(_ host: String?) -> String? {
-        guard var host = host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
-              !host.isEmpty, host.count <= 253 else { return nil }
-        if host.hasPrefix("www.") { host.removeFirst(4) }
-        return host.isEmpty ? nil : host
+        DomainName.normalize(host, maxLength: DomainName.maxLength)
     }
 
     public static func hasAdultTLD(_ host: String?) -> Bool {
@@ -41,15 +36,7 @@ public final class AdultSiteList: Sendable {
 
     public func contains(_ host: String?) -> Bool {
         guard let normalized = Self.normalize(host) else { return false }
-        if Self.hasAdultTLD(normalized) { return true }
-        guard !domains.isEmpty else { return false }
-        var domain = normalized[...]
-        while !domain.isEmpty {
-            if domains.contains(String(domain)) { return true }
-            guard let dot = domain.firstIndex(of: ".") else { break }
-            domain = domain[domain.index(after: dot)...]
-        }
-        return false
+        return Self.hasAdultTLD(normalized) || DomainName.matches(normalized, in: domains)
     }
 
     /// Starts once at launch off the main actor. Lookups never block on file I/O.
@@ -66,33 +53,21 @@ public final class AdultSiteList: Sendable {
         return hasAdultTLD(host)
     }
 
-    @Observable public final class Source: Sendable {
-        private let published = OSAllocatedUnfairLock<AdultSiteList?>(initialState: nil)
+    public typealias Source = AsyncResource<AdultSiteList>
+}
 
-        public init() {}
-
-        public var current: AdultSiteList? {
-            access(keyPath: \.current)
-            return published.withLock { $0 }
-        }
-
-        public func load(
-            upstream: @escaping @Sendable () async -> URL?,
-            additions: @escaping @Sendable () async -> URL? = { nil }
-        ) -> Task<Void, Never> {
-            Task.detached {
-                let upstreamURL = await upstream()
-                let additionsURL = await additions()
-                let upstreamText = upstreamURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-                let additionsText = additionsURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-                guard !upstreamText.isEmpty || !additionsText.isEmpty else { return }
-                let list = AdultSiteList(upstream: upstreamText, additions: additionsText)
-                await MainActor.run {
-                    self.withMutation(keyPath: \.current) {
-                        self.published.withLock { $0 = list }
-                    }
-                }
-            }
+extension AsyncResource where Value == AdultSiteList {
+    public func load(
+        upstream: @escaping @Sendable () async -> URL?,
+        additions: @escaping @Sendable () async -> URL? = { nil }
+    ) -> Task<Void, Never> {
+        loadDetached {
+            let upstreamURL = await upstream()
+            let additionsURL = await additions()
+            let upstreamText = upstreamURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+            let additionsText = additionsURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+            guard !upstreamText.isEmpty || !additionsText.isEmpty else { return nil }
+            return AdultSiteList(upstream: upstreamText, additions: additionsText)
         }
     }
 }

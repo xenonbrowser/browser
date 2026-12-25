@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Xenon no longer asks a website without an icon for one each time you open a start page."},
+  {"category": "Fixed", "summary": "Opening your tabs no longer contacts websites for their icons. Icon files and cookies that earlier versions stored this way are removed."}
+]}

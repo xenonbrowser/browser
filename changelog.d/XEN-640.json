@@ -1,6 +1,5 @@
 {
   "entries": [
-    {"category": "Fixed", "summary": "Opening your tabs no longer downloads each site’s icon again."},
     {"category": "Fixed", "summary": "Close stays on the corner of a tab’s preview, clear of long titles at large text sizes."},
     {"category": "Fixed", "summary": "On iPhone Duo, a tab group’s name no longer gets cut off beside the clock at large text sizes."},
     {"category": "Fixed", "summary": "Swiping a tab away in the Tiles layout slides it off the screen."},

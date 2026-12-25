@@ -255,9 +255,11 @@ Find the test that would catch the regression and extend it first. Give each add
 - For app state, use `BrowserFixture` with `defer { fixture.remove() }`. The `Session*Tests.swift` extensions
   share the `BrowserSessionTests` selector. See `SessionLaunchTests` for storage gates and controlled deadlines.
   For WebKit, use `LocalPageFixture` and register for the event before the action that produces it.
+- For defaults or a folder alone, call `makeIsolatedDefaults()` or `makeTemporaryDirectory()`, or keep a `TestStorage`
+  property in a Swift Testing suite. Cleanup is automatic. Read picture colours with `pixels(width:height:drawing:)`.
 - For a gesture, real keyboard or accessibility interaction, extend the matching `UITests/*UITests.swift`
-  class. Use `BrowserUITests` actions. Call `configure(["-xenon.tabs.layout": "Tiles"])` or `seedLibrary`
-  before first touching `app`. The first access launches once. Only use `relaunch` or `relaunchUsingSavedValue`
+  class. Use `BrowserUITests` actions, and `attachScreenshot(named:)` to keep a picture. Call
+  `configure(["-xenon.tabs.layout": "Tiles"])` or `seedLibrary` before first touching `app`. The first access launches once. Only use `relaunch` or `relaunchUsingSavedValue`
   when persistence across a restart is the behavior under test. A launch argument hides edits to its value, so
   edit a saved choice on a launch without it. Give a preference other tests read a launch argument in
   `BrowserUITests`, and let the test that edits it opt out with `usingSavedValuesFor`, so nothing needs
@@ -266,7 +268,8 @@ Find the test that would catch the regression and extend it first. Give each add
   action uses. Use `appears()` to check immediately and wait under the shared ceiling only when needed.
   Wrap an action that loads a fixture page in `awaitFixtureResponse(for:)`, then check the rendered page,
   so the request and the drawing each get the ceiling and a failure names the stage that stalled.
-  Use the native disappearance wait for transitions away. Avoid sleeps and retries.
+  Use `disappears()` for transitions away and `settles` for any other state. XCTest's own waits look again only after a
+  whole second. Avoid sleeps and retries.
 - When adding a file run `pnpm xcodegen generate`. Keep the UI class and filename identical for focused
   selection. Update the feature mapping in `scripts/test-ownership.json` when a new view has a narrow owner.
   Check the harness with `node --test scripts/xenon-tests.test.mjs` and

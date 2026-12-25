@@ -146,9 +146,6 @@ final class LibraryUITests: BrowserUITests {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Private Visit,'")).firstMatch.exists)
         XCTAssertFalse(app.buttons["Clear history"].exists)
         XCTAssertFalse(app.buttons["Filter"].exists)
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "Locked history"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        attachScreenshot(named: "Locked history")
     }
 }

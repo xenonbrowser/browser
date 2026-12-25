@@ -101,7 +101,7 @@ public actor FeedbackRelay {
         guard let secret = try receipts.read(account), secret.count == 32 else { return }
         var fields = scope
         if !token.isEmpty {
-            fields.token = Self.hex(token)
+            fields.token = token.hexString
             fields.prefixes = prefixes
         }
         let body = try JSONEncoder().encode(fields)
@@ -110,7 +110,7 @@ public actor FeedbackRelay {
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
             request.httpMethod = "POST"
             request.httpShouldHandleCookies = false
-            request.setValue("Bearer " + Self.hex(secret), forHTTPHeaderField: "Authorization")
+            request.setValue("Bearer " + secret.hexString, forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
             let (data, response) = try await transport(request)
@@ -125,9 +125,5 @@ public actor FeedbackRelay {
         } else if try await send("refresh") == 403, pending == nil {
             _ = try await send("register")
         }
-    }
-
-    private static func hex(_ data: Data) -> String {
-        data.map { String(format: "%02x", $0) }.joined()
     }
 }

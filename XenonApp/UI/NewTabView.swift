@@ -545,7 +545,7 @@ struct FavoriteEditor: View {
 
     private var destination: URL? {
         guard let resolved = BrowserAddressResolver(savedLink: true).resolveDetailed(favorite.address), resolved.kind == .direct,
-              ["http", "https"].contains(resolved.url.scheme?.lowercased() ?? ""),
+              resolved.url.isHTTPOrHTTPS,
               !browser.bookmarks.contains(where: { $0.id != bookmark?.id && $0.url == resolved.url }) else { return nil }
         return resolved.url
     }
@@ -842,35 +842,31 @@ extension XenonTheme {
     }
 }
 
+/// The ground of an error page: the pane's theme, whatever background the start page has of its own.
+/// `warning` replaces the theme's light over it.
 struct StartGround: View {
-    var tint: Color?
-    @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
+    var warning: Color?
     @Environment(\.browserTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @AppStorage(StartSection.glowKey) private var glow = true
 
     var body: some View {
-        XenonTheme.window
+        theme.paper
             .overlay {
-                let palette = theme.background(ground)
-                if glow, tint == nil, palette.collection != .standard {
-                    LinearGradient(colors: [palette.primary, palette.secondary, palette.tertiary], startPoint: .topLeading, endPoint: .bottomTrailing)
-                        .opacity(scheme == .dark ? 0.45 : 0.25)
-                        .accessibilityHidden(true)
-                } else if glow {
-                    let tint = tint ?? theme.tint
-                    // A light ground takes less of the colour than a dark one to carry the same glow.
-                    let strength = scheme == .dark ? 0.34 : 0.24
-                    let light = EllipticalGradient(colors: [tint.opacity(strength), .clear],
-                                                   center: UnitPoint(x: 0.08, y: 0), endRadiusFraction: 0.8)
-                    ZStack {
-                        light
-                        light.hueRotation(.degrees(-55)).scaleEffect(x: -1).opacity(0.7)
-                    }
-                    .accessibilityHidden(true)
+                if glow {
+                    theme.surfaceCanvas
+                    light(warning ?? theme.primary)
+                    light(warning ?? theme.tertiary).scaleEffect(x: -1).opacity(0.7)
                 }
             }
             .ignoresSafeArea()
+            .accessibilityHidden(true)
+    }
+
+    private func light(_ color: Color) -> some View {
+        // A light ground takes less of the colour than a dark one to carry the same glow.
+        EllipticalGradient(colors: [color.opacity(scheme == .dark ? 0.34 : 0.24), .clear],
+                           center: UnitPoint(x: 0.08, y: 0), endRadiusFraction: 0.8)
     }
 }
 

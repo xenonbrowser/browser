@@ -4,6 +4,8 @@ import Testing
 
 @Suite("Release notes")
 struct ReleaseNotesTests {
+    private let storage = TestStorage()
+
     @Test func theNotesOfAVersionAreOwedAfterAnUpdateAndNotOnAFirstLaunch() {
         #expect(ReleaseNotes.owed(running: "0.3.0", last: "0.2.0", usedBefore: true))
         #expect(!ReleaseNotes.owed(running: "0.3.0", last: "0.3.0", usedBefore: true))
@@ -40,6 +42,14 @@ struct ReleaseNotesTests {
         #expect(profiles.contains { $0.id == "follow-feedback" })
     }
     #endif
+
+    @Test(arguments: [
+        ("1.10.2", [1, 10, 2]), ("1.10.0", [1, 10]), ("1.10", [1, 10]), ("202612250113", [202_612_250_113]), ("0.0", []),
+        ("", nil), ("1..2", nil), ("1.x", nil), ("1.-2", nil), ("1.+2", nil), ("1.02", nil), ("1.2 ", nil),
+    ] as [(String, [Int]?)])
+    func aVersionIsReadAsItsNumbersWithoutTrailingZeros(_ version: String, _ numbers: [Int]?) {
+        #expect(ReleaseNotes.versionNumbers(version) == numbers)
+    }
 
     @Test func curatedUpdatesFollowTheVersionsActuallyCrossed() {
         let catalog = [
@@ -95,8 +105,7 @@ struct ReleaseNotesTests {
     }
 
     @Test func reloadingOneVersionAlwaysReadsTheInstalledBuild() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = storage.directory
         let publicPage = ReleaseNotes.page("1.5.0")
         let publicBuild = root.appending(path: "1")
         let internalBuild = root.appending(path: "2")
@@ -121,9 +130,8 @@ struct ReleaseNotesTests {
     }
 
     @Test func bundledURLMapsExistingChangelogPagesAndRoundTripsToPublicURL() throws {
-        let dir = FileManager.default.temporaryDirectory.appending(path: "xenon-changelog-\(UUID().uuidString)")
+        let dir = storage.directory
         try FileManager.default.createDirectory(at: dir.appending(path: "fonts"), withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
 
         let versionHTML = Data("<!DOCTYPE html><h1>Xenon 1.0.0</h1>".utf8)
         let indexHTML = Data("<!DOCTYPE html><h1>Changelog</h1>".utf8)

@@ -94,7 +94,7 @@ struct SettingsView: View {
                 destination(page).settingsPage(page.title)
             }
             .task {
-                catalog = await Task.detached { AppIconCatalog.bundled }.value
+                catalog = await AppIconCatalog.loadBundled()
             }
         }
     }
@@ -619,10 +619,10 @@ func choice(_ title: String, _ selection: Binding<String>, _ options: [String]) 
     }
 }
 
-func enginePicker(_ selection: Binding<SearchEngine>) -> some View {
-    Picker("Search Engine", selection: selection) {
+func enginePicker(_ preferences: Binding<BrowserPreferences>) -> some View {
+    Picker("Search Engine", selection: preferences.searchEngine) {
         // A badge keeps each row the button it is for VoiceOver.
-        ForEach(SearchEngine.allCases) { engine in
+        ForEach(preferences.wrappedValue.searchEngines) { engine in
             Text(engine.displayName).badge(engine == .recommended ? Text("Recommended") : nil).tag(engine)
         }
     }
@@ -638,17 +638,21 @@ private struct SearchSettings: View {
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
     @State private var sessionLink = ""
     @State private var linkRejected = false
+    @State private var editing: SearchEngineEditor.Subject?
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
     /// Opens one of Kagi's own pages in a new tab and closes settings.
     let open: (URL) -> Void
 
     var body: some View {
         Form {
-            enginePicker($browser.preferences.searchEngine)
-                .pickerStyle(.inline)
+            engines
             if browser.preferences.searchEngine == .kagi { kagi }
             Section {
-                settingToggle("Search Suggestions", isOn: $suggestions,
-                    "Sends what you type to \(browser.preferences.searchEngine.displayName) for suggestions before you press Go. Private tabs never send it.")
+                let engine = browser.preferences.searchEngine
+                settingToggle("Search Suggestions", isOn: $suggestions, engine.suggestionsTemplate == nil
+                    ? "\(engine.displayName) has no suggestion address, so Xenon sends it nothing until you press Go."
+                    : "Sends what you type to \(engine.displayName) for suggestions before you press Go. Private tabs never send it.")
             }
             Section("Address Field") {
                 settingToggle("Past Searches", isOn: $pastSearches,
@@ -660,10 +664,55 @@ private struct SearchSettings: View {
                     "Uses the regular keyboard in the address field. Web shortcuts such as the period key may move.")
             }
         }
+        .animation(motion, value: browser.preferences.customSearchEngines)
+        .sheet(item: $editing) { SearchEngineEditor(subject: $0).browserPalette(theme) }
     }
 }
 
 private extension SearchSettings {
+    /// Rows rather than an inline picker, whose options cannot hold an edit button or be swiped away.
+    var engines: some View {
+        Section {
+            ForEach(SearchEngine.builtIn, content: row)
+            ForEach(browser.preferences.customSearchEngines) { engine in
+                HStack(spacing: 8) {
+                    row(engine)
+                    BrowserControl(title: "Edit " + engine.displayName, symbol: "pencil") {
+                        editing = .init(engine: engine)
+                    }
+                }
+            }
+            .onDelete {
+                browser.preferences.customSearchEngines.remove(atOffsets: $0)
+                browser.haptics.play(.discard)
+            }
+        } header: {
+            HStack {
+                Text("Search Engine")
+                Spacer()
+                BrowserControl(title: "Add search engine", symbol: "plus") { editing = .init() }
+                    .foregroundStyle(theme.tint)
+            }
+        }
+    }
+
+    func row(_ engine: SearchEngine) -> some View {
+        let selected = engine == browser.preferences.searchEngine
+        return Button(action: browser.haptics.action { browser.preferences.searchEngine = engine }) {
+            HStack {
+                Text(engine.displayName).foregroundStyle(theme.ink)
+                Spacer(minLength: 8)
+                if engine == .recommended { Text("Recommended").foregroundStyle(.secondary) }
+                if selected { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(theme.tint) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(engine.displayName)
+        .accessibilityValue(engine == .recommended ? "Recommended" : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     /// Kagi's account pages and the Session Link that signs private tabs in.
     @ViewBuilder var kagi: some View {
         Section {
@@ -704,6 +753,95 @@ private extension SearchSettings {
     func save(_ pasted: String) {
         Task { linkRejected = await !browser.setKagiSession(pasted) }
         sessionLink = ""
+    }
+}
+
+/// Adds a search engine by its address, or changes one the user added.
+private struct SearchEngineEditor: View {
+    struct Subject: Identifiable {
+        let id = UUID()
+        var engine: SearchEngine?
+    }
+
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.browserAnimation) private var motion
+    private let original: SearchEngine?
+    @State private var name: String
+    @State private var search: String
+    @State private var suggestions: String
+    /// Problems show once saving has found them, not while an address is still being typed.
+    @State private var checked = false
+
+    init(subject: Subject) {
+        original = subject.engine
+        _name = State(initialValue: subject.engine?.displayName ?? "")
+        _search = State(initialValue: subject.engine?.searchTemplate ?? "")
+        _suggestions = State(initialValue: subject.engine?.suggestionsTemplate ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") {
+                    TextField("Name", text: $name).submitLabel(.done).onSubmit(save)
+                    if checked, isBlank(name) { problem("Enter a name.") }
+                }
+                Section {
+                    address("Search Address", prompt: "https://example.com/search?q=%s", $search)
+                    if checked, !SearchEngine.accepts(search) { problem("Enter a web address with %s where the search goes.") }
+                } header: {
+                    SettingHelpLabel(title: "Search Address",
+                                     explanation: "Search for a word on the site, copy the address and put %s in place of the word.")
+                }
+                Section {
+                    address("Suggestion Address", prompt: "Optional", $suggestions)
+                    if checked, !isBlank(suggestions), !SearchEngine.accepts(suggestions, for: .suggestions) {
+                        problem("Enter an https:// address with %s where the text goes.")
+                    }
+                } header: {
+                    SettingHelpLabel(title: "Suggestion Address",
+                                     explanation: "Receives what you type in regular tabs and answers with OpenSearch suggestions. Put %s where the text goes. Leave this empty to send nothing until you press Go.")
+                }
+            }
+            .animation(motion, value: checked)
+            .settingsPage(original == nil ? "New Search Engine" : "Edit Search Engine")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    BrowserControl(dismissing: "Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    BrowserControl(title: "Save search engine", symbol: "checkmark", feedback: .actionOwned, action: save)
+                }
+            }
+        }
+    }
+
+    private func isBlank(_ text: String) -> Bool { text.allSatisfy(\.isWhitespace) }
+
+    private func problem(_ text: String) -> some View { Text(text).foregroundStyle(.red) }
+
+    private func address(_ title: String, prompt: String, _ text: Binding<String>) -> some View {
+        TextField(title, text: text, prompt: Text(verbatim: prompt), axis: .vertical)
+            // VoiceOver would otherwise name the field by its prompt.
+            .accessibilityLabel(title)
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+    }
+
+    private func save() {
+        guard let engine = SearchEngine(id: original?.id, name: name, searchTemplate: search, suggestionsTemplate: suggestions) else {
+            checked = true
+            return
+        }
+        if let place = browser.preferences.customSearchEngines.firstIndex(where: { $0.id == engine.id }) {
+            browser.preferences.customSearchEngines[place] = engine
+        } else {
+            browser.preferences.searchEngine = engine
+        }
+        browser.haptics.play(.tap)
+        dismiss()
     }
 }
 
@@ -1087,12 +1225,11 @@ private struct TabGroupSettings: View {
 }
 
 struct ToolbarHidingPicker: View {
-    let compact: Bool
-    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
-    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
+    let layout: ToolbarLayout
+    private var layouts = LayoutPreferences()
 
     var body: some View {
-        let selection = compact ? $hideFolded : $hideOpen
+        let selection = layouts.hiding(layout)
         choice("Hide Toolbars", selection, ToolbarHiding.allCases.map(\.rawValue))
             .accessibilityValue(selection.wrappedValue)
     }
@@ -1144,18 +1281,13 @@ extension HiddenToolbarPreferences {
 private struct ToolbarSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
-    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
-    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
+    private var layouts = LayoutPreferences()
     private var recall = HiddenToolbarPreferences()
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
-    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
-    @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
-    @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
-    @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
     @AppStorage(ToolbarOptions.hideStatusBarKey) private var hidesStatusBar = false
     /// The layout picked here; until one is, the layout the window uses now.
     @State private var picked: ToolbarLayout?
@@ -1170,13 +1302,14 @@ private struct ToolbarSettings: View {
         }
     }
 
-    private var canHide: Bool { (compact ? hideFolded : hideOpen) != ToolbarHiding.never.rawValue }
+    private var canHide: Bool { layouts.hiding(layout).wrappedValue != ToolbarHiding.never.rawValue }
 
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 ToolbarPreview(window: layout == window.layout ? window.size : layout.sample(folds: window.folds),
-                               addressAtTop: (compact ? foldedAddress : openAddress) == AddressPosition.choices[0],
+                               layout: layout, style: layouts.style(on: window.display(sampling: layout)),
+                               storedTop: layouts.addressAtTop(layout),
                                hidden: canHide ? recall.style : nil, size: recall.size,
                                height: min(220, proxy.size.height * 0.32))
                     .padding(.horizontal)
@@ -1210,20 +1343,20 @@ private struct ToolbarSettings: View {
                     ForEach(ToolbarLayout.allCases) { Text($0.title(folds: window.folds)).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                choice("Address", compact ? $foldedAddress : $openAddress, AddressPosition.choices)
+                choice("Address", layouts.address(layout), AddressPosition.choices)
                 if !compact, UIDevice.current.userInterfaceIdiom == .pad {
                     settingToggle("Hide Status Bar", isOn: $hidesStatusBar,
                                   "Moves a top address up into the status bar’s row. The time, Wi-Fi and battery stay hidden while the address is at the top.")
-                        .disabled(openAddress != AddressPosition.choices[0])
+                        .disabled(!layouts.addressAtTop(layout))
                 }
-                ToolbarHidingPicker(compact: compact)
+                ToolbarHidingPicker(layout: layout)
                 if canHide {
                     recall.picker
                         .settingHelp("Hidden Toolbars", picker: true,
                                      "Tap the edge tab or address pill to bring the controls back. A larger edge tab is easier to hit but covers more of the page.")
                     recall.dimensions(haptics: browser.haptics)
                 }
-                Toggle("Move Buttons Clear of Camera", isOn: compact ? $clearsCameraFolded : $clearsCameraOpen)
+                Toggle("Move Buttons Clear of Camera", isOn: layouts.clearsCamera(layout))
                     .settingHelp("Move Buttons Clear of Camera",
                                  "Keeps buttons at the top of a website below the status icons. You can change this for one site in Website Settings.")
                 if !compact {
@@ -1247,7 +1380,9 @@ private struct ToolbarPreview: View {
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     let window: CGSize
-    let addressAtTop: Bool
+    let layout: ToolbarLayout
+    let style: BrowserStyle
+    let storedTop: Bool
     let hidden: HiddenToolbars?
     let size: CGSize
     let height: CGFloat
@@ -1261,21 +1396,28 @@ private struct ToolbarPreview: View {
         let order = toolbarButtons.order
         let handle = order.pinned.contains(.handle)
         var fit = ToolbarButton.Layout.empty
-        let controls = BrowserLayout.controls(pane: window, lane: nil, addressAtTop: addressAtTop, atBottom: atBottom,
+        let atTop = style.address(storedTop: storedTop, window: layout, pane: window, lane: nil).atTop
+        let classic = style == .classic ? ToolbarButton.classic(addressAtTop: atTop) : nil
+        let controls = BrowserLayout.controls(pane: window, lane: nil, addressAtTop: atTop, atBottom: atBottom,
                                               beside: beside, onRight: onRight, fraction: fraction,
-                                              handle: handle) { room, bar in
+                                              handle: handle, classic: classic.map {
+                                                  ($0.leading.slots(forward: true), $0.trailing.slots(forward: true))
+                                              }) { room, bar in
             fit = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
                                        overflow: order.moreValue)
             return fit.slots(forward: true)
         }
-        let shown = controls.bar ? fit.shown.filter { $0 != .handle } : fit.shown
+        let buttons = classic?.leading ?? fit
+        let shown = controls.bar ? buttons.shown.filter { $0 != .handle } : buttons.shown
+        let trailing = classic?.trailing.shown ?? []
         GeometryReader { proxy in
             let width = hidden == nil ? proxy.size.width : (proxy.size.width - 12) / 2
             let scale = max(0, min(width / window.width, proxy.size.height / window.height))
             HStack(spacing: 12) {
-                previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: nil)
+                previewWindow(controls, shown: shown, trailing: trailing, more: buttons.hasMenu, scale: scale, style: nil)
                 if let hidden {
-                    previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: hidden)
+                    previewWindow(controls, shown: shown, trailing: trailing, more: buttons.hasMenu, scale: scale,
+                                  style: controls.hidden(hidden))
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -1284,11 +1426,11 @@ private struct ToolbarPreview: View {
         .animation(motion, value: controls)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Toolbar preview")
-        .accessibilityValue(summary(shown, bar: controls.bar, extra: fit.left))
+        .accessibilityValue(summary(shown + trailing, controls: controls, extra: buttons.left))
     }
 
-    private func previewWindow(_ controls: BrowserLayout.Controls, shown: [ToolbarButton], more: Bool,
-                               scale: CGFloat, style: HiddenToolbars?) -> some View {
+    private func previewWindow(_ controls: BrowserLayout.Controls, shown: [ToolbarButton],
+                               trailing: [ToolbarButton], more: Bool, scale: CGFloat, style: HiddenToolbars?) -> some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 14).fill(theme.canvas)
                 .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(theme.ink.opacity(0.18)) }
@@ -1311,24 +1453,33 @@ private struct ToolbarPreview: View {
                     .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
                     .frame(width: controls.address.width * scale, height: controls.address.height * scale)
                     .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
-                ToolbarButton.preview(shown, bar: controls.bar, scale: scale, more: more)
-                    .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
-                    .foregroundStyle(theme.tint)
-                    .background(theme.panel, in: Capsule())
-                    .overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
-                    .offset(x: controls.buttons.minX * scale, y: controls.buttons.minY * scale)
+                previewButtons(shown, in: controls.buttons, bar: controls.bar, more: more, scale: scale)
+                if let frame = controls.trailing {
+                    previewButtons(trailing, in: frame, bar: true, more: false, scale: scale)
+                }
             }
         }
         .frame(width: window.width * scale, height: window.height * scale)
     }
 
-    private func summary(_ shown: [ToolbarButton], bar: Bool, extra: [ToolbarButton]) -> String {
-        let place = bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
-        var parts = [place, "Address at the " + (addressAtTop ? "top" : "bottom"), shown.map(\.title).formatted()]
+    private func previewButtons(_ shown: [ToolbarButton], in frame: CGRect, bar: Bool, more: Bool,
+                                scale: CGFloat) -> some View {
+        ToolbarButton.preview(shown, bar: bar, scale: scale, more: more)
+            .frame(width: frame.width * scale, height: frame.height * scale)
+            .foregroundStyle(theme.tint)
+            .background(theme.panel, in: Capsule())
+            .overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
+            .offset(x: frame.minX * scale, y: frame.minY * scale)
+    }
+
+    private func summary(_ shown: [ToolbarButton], controls: BrowserLayout.Controls, extra: [ToolbarButton]) -> String {
+        let bar = controls.bar
+        let place = style == .classic ? style.rawValue : bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
+        var parts = [place, "Address at the " + (controls.addressAtTop ? "top" : "bottom"), shown.map(\.title).formatted()]
         if !extra.isEmpty {
             parts.append((bar ? "Hidden buttons, " : "More, ") + extra.map(\.title).formatted())
         }
-        if let hidden {
+        if let hidden = hidden.map({ controls.hidden($0) }) {
             parts.append(hidden.rawValue)
             if hidden == .edgeTab { parts.append("\(Int(size.width)) by \(Int(size.height)) points") }
         }
@@ -2136,8 +2287,7 @@ private struct WebsiteSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserWindow) private var window
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
-    @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
-    @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
+    private var layouts = LayoutPreferences()
     @AppStorage(BrowserWebView.bounceKey) private var bounces = true
 
     var body: some View {
@@ -2148,8 +2298,9 @@ private struct WebsiteSettings: View {
                                  "Match System darkens bright pages in Dark Mode. On keeps them dark even in Light Mode. Some colors may look different.")
             }
             Section {
-                PageZoomPicker(title: ToolbarLayout.compact.title(folds: window.folds), selection: Binding($foldedZoom))
-                PageZoomPicker(title: ToolbarLayout.wide.title(folds: window.folds), selection: Binding($openZoom))
+                ForEach(ToolbarLayout.allCases) {
+                    PageZoomPicker(title: $0.title(folds: window.folds), selection: Binding(layouts.zoom($0)))
+                }
             } header: {
                 Text("Page Zoom")
             }
@@ -2165,7 +2316,7 @@ private struct WebsiteSettings: View {
             if !browser.siteSettings.isEmpty {
                 Section {
                     ForEach(browser.siteSettings.keys.sorted(), id: \.self) { host in
-                        LabeledContent(host, value: Self.summary(of: browser.siteSettings[host]))
+                        LabeledContent(host, value: browser.siteSettings[host]?.userSummary ?? "")
                     }
                     .onDelete { offsets in
                         offsets.map { browser.siteSettings.keys.sorted()[$0] }.forEach(browser.forgetSite)
@@ -2175,13 +2326,6 @@ private struct WebsiteSettings: View {
                 }
             }
         }
-    }
-
-    private static func summary(of site: SiteSettings?) -> String {
-        [site?.zoom.map { $0.formatted(.percent) }, site?.darkPage.map { $0 ? "Dark" : "Not dark" },
-         site?.popUpBanners.map { $0 ? "Pop-up banner on" : "Pop-up banner off" },
-         site?.location.map { $0 ? "Location allowed" : "Location not allowed" },
-         site?.reader == true ? "Automatic Reader" : nil, site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -2318,18 +2462,20 @@ private struct FeatureSettings: View {
 
 extension AppIconCatalog {
     /// The app icon catalog bundled from `XenonApp/Resources/AppIcons.json`.
-    static let bundled: Self = {
-        guard let file = Bundle.main.url(forResource: "AppIcons", withExtension: "json"),
-              let data = try? Data(contentsOf: file),
-              let decoded = try? decode(from: data) else {
-            return AppIconCatalog(categories: [
-                AppIconCategory(id: "default", title: "Default", icons: [
-                    AppIconEntry(id: "AppIcon", title: "Xenon", primary: true),
-                ]),
-            ])
-        }
-        return decoded
-    }()
+    static let bundled = Bundle.main.decodeJSON(Self.self, resource: "AppIcons", fallback: Self(categories: [
+        AppIconCategory(id: "default", title: "Default", icons: [
+            AppIconEntry(id: "AppIcon", title: "Xenon", primary: true),
+        ]),
+    ]))
+
+    private static let resource = AsyncResource<Self>()
+    private static let loading = resource.loadDetached { bundled }
+
+    /// The bundled catalog, read once off the main actor and shared by every caller.
+    static func loadBundled() async -> Self {
+        await loading.value
+        return resource.current ?? bundled
+    }
 }
 
 private struct AppIconSettings: View {
@@ -2369,7 +2515,7 @@ private struct AppIconSettings: View {
             .padding(16)
         }
         .task {
-            catalog = await Task.detached { AppIconCatalog.bundled }.value
+            catalog = await AppIconCatalog.loadBundled()
             syncSelection()
         }
         .onChange(of: SupportStore.shared.iconName) { syncSelection() }
@@ -2497,9 +2643,7 @@ private struct Acknowledgements: View {
     }
 
     nonisolated private static func bundled() -> [Acknowledgement] {
-        guard let file = Bundle.main.url(forResource: "Acknowledgements", withExtension: "json"),
-              let data = try? Data(contentsOf: file) else { return [] }
-        return (try? Acknowledgement.decode(from: data)) ?? []
+        Bundle.main.decodeJSON([Acknowledgement].self, resource: "Acknowledgements", fallback: [])
     }
 }
 
@@ -2707,7 +2851,7 @@ private struct SupportSettings: View {
         }
         .manageSubscriptionsSheet(isPresented: $managing)
         .task {
-            catalog = await Task.detached { AppIconCatalog.bundled }.value
+            catalog = await AppIconCatalog.loadBundled()
             await store.load()
         }
     }

@@ -1,6 +1,4 @@
 import Foundation
-import Observation
-import os
 
 /// Only listed suffixes count here. The PSL's implicit "*" for unknown endings
 /// would make file names look like addresses again.
@@ -20,15 +18,13 @@ public final class PublicSuffixList: Sendable {
     /// URLComponents.host supplies Unicode labels, like the list itself.
     func suffix(of host: String) -> Substring? {
         // Bound the work even when a long dotted passage is pasted into the field.
-        guard host.count <= 253 else { return nil }
-        var candidate = host[...]
-        while let dot = candidate.firstIndex(of: ".") {
-            let parent = candidate[candidate.index(after: dot)...]
+        guard host.count <= DomainName.maxLength else { return nil }
+        let candidates = DomainName.suffixes(of: host)
+        for (candidate, parent) in zip(candidates, candidates.dropFirst()) {
             if rules.contains("!" + candidate) { return parent }
             if rules.contains(String(candidate)) || rules.contains("*." + parent) { return candidate }
-            candidate = parent
         }
-        return rules.contains(String(candidate)) ? candidate : nil
+        return candidates.last.flatMap { rules.contains(String($0)) ? $0 : nil }
     }
 
     /// The shared task starts once at launch. A resolver created during the read
@@ -40,24 +36,14 @@ public final class PublicSuffixList: Sendable {
 
     public static func preload() { _ = loading }
 
-    @Observable final class Source: Sendable {
-        private let published = OSAllocatedUnfairLock<PublicSuffixList?>(initialState: nil)
+    typealias Source = AsyncResource<PublicSuffixList>
+}
 
-        var current: PublicSuffixList? {
-            access(keyPath: \.current)
-            return published.withLock { $0 }
-        }
-
-        func load(resource: @escaping @Sendable () async -> URL?) -> Task<Void, Never> {
-            Task.detached {
-                guard let url = await resource(), let data = try? Data(contentsOf: url) else { return }
-                let list = PublicSuffixList(String(decoding: data, as: UTF8.self))
-                await MainActor.run {
-                    self.withMutation(keyPath: \.current) {
-                        self.published.withLock { $0 = list }
-                    }
-                }
-            }
+extension AsyncResource where Value == PublicSuffixList {
+    func load(resource: @escaping @Sendable () async -> URL?) -> Task<Void, Never> {
+        loadDetached {
+            guard let url = await resource(), let data = try? Data(contentsOf: url) else { return nil }
+            return PublicSuffixList(String(decoding: data, as: UTF8.self))
         }
     }
 }

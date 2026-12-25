@@ -180,12 +180,11 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             const end = document.documentElement.scrollHeight - scrollY;
             if (end < innerHeight + 200) {
               const line = Math.min(innerHeight, end);
-              const scheme = getComputedStyle(document.documentElement).colorScheme;
-              const dark = scheme.includes('dark') &&
-                (!scheme.includes('light') || matchMedia('(prefers-color-scheme: dark)').matches);
-              // Without a background of its own, a page that is not dark is WebKit's white.
+              // Without a background of its own, a page that is not dark is WebKit's white. A page asked to be
+              // dark is, by its own scheme or recoloured.
               bottom = visibleColor(wide(document.elementsFromPoint(innerWidth / 2, line - 1)), line, true) ??
-                visibleColor(page, line, true) ?? (dark ? null : 'rgb(255, 255, 255)');
+                visibleColor(page, line, true) ??
+                (__xenonSetDark.requested || __xenonSetDark.authorDark() ? null : 'rgb(255, 255, 255)');
             }
             const edges = `${color}|${bottom}`;
             // Sticky layout can briefly expose the body underneath the header.
@@ -306,10 +305,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
          authorize: @escaping @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool = DarkPages.allowsStylesheet) {
         self.authorize = authorize
         settings.proxyConfigurations = configuration.websiteDataStore.proxyConfigurations
-        settings.httpCookieStorage = nil
-        settings.urlCredentialStorage = nil
-        settings.urlCache = nil
-        session = URLSession(configuration: settings)
+        session = URLSession(configuration: settings.withoutStoredData())
         super.init()
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .defaultClient, name: "darkPages")
     }
@@ -491,45 +487,39 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             """, arguments: ["address": address], in: frame, contentWorld: .defaultClient) as? Bool == true
     }
 
-    /// A redirect target, even on the same host, has not passed WebKit's path rules.
-    private final class StylesheetRedirect: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest) async -> URLRequest? { nil }
-    }
-
     nonisolated static func stylesheet(
         _ url: URL, session: URLSession, limit: Int, reserve: @MainActor @Sendable (Int) -> Bool
     ) async throws -> String {
-        let (bytes, response) = try await session.bytes(from: url, delegate: StylesheetRedirect())
-        defer { bytes.task.cancel() }
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              http.mimeType == "text/css", http.expectedContentLength <= limit else { throw URLError(.badServerResponse) }
-        var data = Data()
+        var delivered = 0
         var reserved = 0
-        // Settle the last partial chunk even if the stream fails or its frame goes away.
-        var failure: Error?
+        let answer: Result<(Data, URLResponse), any Error>
         do {
-            for try await byte in bytes {
-                if data.count == reserved {
-                    try Task.checkCancellation()
-                    let amount = min(16 * 1024, limit - reserved)
-                    guard amount > 0, await reserve(amount) else { throw URLError(.dataLengthExceedsMaximum) }
-                    reserved += amount
-                }
-                data.append(byte)
-            }
+            // A redirect target, even on the same host, has not passed WebKit's path rules.
+            answer = .success(try await session.boundedData(
+                for: URLRequest(url: url), maxBytes: limit, followRedirects: false,
+                accepting: { $0.mimeType == "text/css" },
+                receiving: { count in
+                    delivered += count
+                    while reserved < delivered {
+                        try Task.checkCancellation()
+                        let amount = min(16 * 1024, limit - reserved)
+                        guard amount > 0, await reserve(amount) else { throw URLError(.dataLengthExceedsMaximum) }
+                        reserved += amount
+                    }
+                }))
         } catch {
-            failure = error
+            answer = .failure(error)
         }
-        if reserved > data.count { _ = await reserve(data.count - reserved) }
-        if let failure { throw failure }
+        // Settle the last partial chunk even if the download failed or its frame went away.
+        if reserved > delivered { _ = await reserve(delivered - reserved) }
+        let (data, response) = try answer.get()
         // A byte-order mark wins over the HTTP charset, then CSS's leading @charset.
         if data.starts(with: [0xEF, 0xBB, 0xBF]) { return String(decoding: data.dropFirst(3), as: UTF8.self) }
         if data.starts(with: [0xFE, 0xFF]) || data.starts(with: [0xFF, 0xFE]),
            let text = String(data: data, encoding: .utf16) { return text }
         let prefix = String(decoding: data.prefix(1024), as: UTF8.self)
         let declaration = prefix.hasPrefix("@charset \"") ? prefix.dropFirst(10).components(separatedBy: "\";").first : nil
-        if let charset = http.textEncodingName ?? declaration {
+        if let charset = response.textEncodingName ?? declaration {
             let encoding = CFStringConvertIANACharSetNameToEncoding(charset as CFString)
             if encoding != kCFStringEncodingInvalidId,
                let text = String(data: data, encoding: .init(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))) {

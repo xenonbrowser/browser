@@ -410,6 +410,51 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts[try XCTUnwrap(XCTUnwrap(origin).url().host)].appears())
     }
 
+    func testCustomSearchEngineIsAddedEditedAndRemoved() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsSearchResult("Search Engine, in Search", typing: "search engine")
+        let add = app.buttons["Add search engine"]
+        XCTAssertTrue(add.appears(), "Search must offer to add an engine")
+        add.tap()
+        let name = app.textFields["Name"], address = app.textFields["Search Address"]
+        XCTAssertTrue(name.appears())
+        name.tap()
+        name.typeText("Find")
+        address.tap()
+        address.typeText("find.example/s")
+        let save = app.buttons["Save search engine"]
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Enter a web address with %s where the search goes."].appears())
+        captureHighlight("Search engine problem")
+        address.typeText("?q=%s")
+        save.tap()
+
+        // The new engine is the one in use.
+        let find = app.buttons["Find"], standard = app.buttons["DuckDuckGo"]
+        XCTAssertTrue(find.appears())
+        XCTAssertTrue(find.isSelected)
+        XCTAssertFalse(standard.isSelected)
+        captureHighlight("Custom search engine")
+
+        app.buttons["Edit Find"].tap()
+        XCTAssertTrue(name.appears())
+        XCTAssertEqual(address.value as? String, "https://find.example/s?q=%s")
+        name.tap()
+        name.typeText("er")
+        save.tap()
+        let finder = app.buttons["Finder"]
+        XCTAssertTrue(finder.appears())
+        XCTAssertTrue(finder.isSelected)
+
+        finder.dragLeft()
+        // A narrow row commits the full swipe. Wider rows expose the action.
+        let delete = app.buttons["Delete"].firstMatch
+        if delete.exists { delete.tap() }
+        XCTAssertTrue(finder.disappears())
+        XCTAssertTrue(standard.isSelected)
+    }
+
     func testUnrecordedSitesLockHidesTheEditor() throws {
         configure(["-xenon.unrecordedSites.lock": "YES"])
         seedLibrary("-browser.unrecordedSites.v1", try JSONEncoder().encode(["example.org"]))
@@ -624,10 +669,10 @@ final class SettingsUITests: BrowserUITests {
         let picker = app.buttons["Haptic Strength"]
         picker.tap()
         app.buttons["Strong"].tap()
-        XCTAssertTrue(preview.wait(for: \.isEnabled, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { preview.isEnabled })
         picker.tap()
         app.buttons["Off"].tap()
-        XCTAssertTrue(preview.wait(for: \.isEnabled, toEqual: false, timeout: uiTimeout))
+        XCTAssertTrue(settles { !preview.isEnabled })
 
         try relaunch()
         openSettings()
@@ -773,10 +818,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     private func captureHighlight(_ name: String) {
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = name
-        image.lifetime = .keepAlways
-        add(image)
+        attachScreenshot(named: name)
     }
 
     func testHighlightsPageBySwipeAndSideTap() {
@@ -874,7 +916,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(sepia.appears(), "The Reader highlight should offer the paper colors")
         let choice = sepia.isSelected ? app.buttons["Sky"] : sepia
         choice.tap()
-        XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { choice.isSelected })
         captureHighlight("Reader appearance in What’s New")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(choice.disappears())
@@ -979,7 +1021,7 @@ final class SettingsUITests: BrowserUITests {
         let reader = app.buttons["Reader"]
         XCTAssertTrue(reader.appears())
         reader.tap()
-        XCTAssertTrue(reader.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { reader.isSelected })
         next.tap()
         XCTAssertTrue(app.staticTexts["Search"].appears())
         next.tap()
@@ -1145,10 +1187,7 @@ final class SettingsUITests: BrowserUITests {
         search.tap()
         XCTAssertTrue(app.buttons["DuckDuckGo"].appears(within: controlTimeout))
 
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "Xenon iPad settings"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        attachScreenshot(named: "Xenon iPad settings")
 
         // About opens the legal notices and the licence the app ships with.
         app.navigationBars.buttons.firstMatch.tap()
@@ -1176,10 +1215,7 @@ final class SettingsUITests: BrowserUITests {
         revealSettingsControl(details)
         XCTAssertTrue(details.isHittable)
 
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "Xenon iPad website settings"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        attachScreenshot(named: "Xenon iPad website settings")
 
         // Opening Page Problem feedback from a Private tab allows URL sharing but never a page screenshot.
         let reportButton = app.buttons["Report a Problem with This Page"]
@@ -1485,7 +1521,7 @@ final class SettingsUITests: BrowserUITests {
         message.tap()
         message.typeText(text)
         let send = app.buttons["feedback.sendButton"]
-        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
+        XCTAssertTrue(settles(within: controlTimeout) { send.isEnabled })
         send.tap()
     }
 
@@ -1812,7 +1848,7 @@ final class SettingsUITests: BrowserUITests {
         let alerts = app.switches["Report Notifications"].firstMatch
         XCTAssertTrue(alerts.appears())
         // Xenon keeps the switch off limits until iOS answers for its permission, which a cold simulator can delay.
-        XCTAssertTrue(alerts.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout),
+        XCTAssertTrue(settles(within: controlTimeout) { alerts.isEnabled },
                       "iOS never returned the notification permission")
         if alerts.value as? String != "1" {
             // A first grant must finish before the switch can reflect it.
@@ -2005,7 +2041,7 @@ final class SettingsUITests: BrowserUITests {
         revealSettingsControl(triage)
         triage.setSwitch(on: true)
         let send = app.buttons["feedback.sendButton"]
-        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
+        XCTAssertTrue(settles(within: controlTimeout) { send.isEnabled })
         let email = app.descendants(matching: .any).matching(identifier: "Email Support").firstMatch
         XCTAssertFalse(email.exists)
         triage.flipSwitch()

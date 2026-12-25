@@ -59,9 +59,7 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(settles { field.value as? String == "test" }, "Typed test, the field holds \(field.value ?? "nothing")")
         XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY)
         XCTAssertTrue(field.isHittable)
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.lifetime = .keepAlways
-        add(image)
+        attachScreenshot()
         let recall = app.buttons["Show toolbars"].firstMatch
         XCTAssertTrue(recall.appears(), "The address and toolbar must tuck away from a web form")
         XCTAssertFalse(recall.frame.intersects(field.frame), "The edge tab covers the field")
@@ -431,10 +429,7 @@ final class ViewportUITests: BrowserUITests {
             return now == last
         }, "The controls kept moving aside")
         let aside = last ?? []
-        let moved = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        moved.name = "Controls moved aside"
-        moved.lifetime = .keepAlways
-        add(moved)
+        attachScreenshot(named: "Controls moved aside")
         for (name, target) in zip(Self.edges, targets) {
             XCTAssertFalse(aside.contains { $0.intersects(target.frame) }, "\(name) stays under the controls moved aside")
             target.tap()

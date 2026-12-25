@@ -7,14 +7,14 @@ private struct ServedTrust: @unchecked Sendable { let trust: SecTrust }
 
 extension BrowserTab {
     /// The certificates for the page on screen, evaluated and parsed in a detached task. Nil for a page without
-    /// TLS, before the page commits (WebKit still holds the previous page's trust), and for a page the tab has
-    /// left by the time they are ready.
+    /// TLS, for one that has not arrived (WebKit still holds the trust of the page it replaces), and for a page the
+    /// tab has left by the time they are ready.
     func serverCertificates() async -> ServerCertificates? {
-        let page = url
-        guard committed, connection.hasCertificate, let trust = loadedWebView?.serverTrust else { return nil }
+        let document = documents
+        guard connection.hasCertificate, let trust = loadedWebView?.serverTrust else { return nil }
         let served = ServedTrust(trust: trust)
         let result = await Task.detached(priority: .userInitiated) { ServerCertificates.evaluate(served.trust) }.value
-        return url == page ? result : nil
+        return documents == document ? result : nil
     }
 
     /// The tab's own data store, a private tab's included. Nil before the tab has a page.
@@ -22,10 +22,10 @@ extension BrowserTab {
 
     /// What the page's site has stored in the tab's own data store. Nil for a page the tab has left meanwhile.
     func siteDataRecords() async -> [WKWebsiteDataRecord]? {
-        let page = url
+        let page = shownAddress
         guard let host = page?.host(percentEncoded: false), let store = dataStore else { return [] }
         let records = await store.records().filter { host.isHost(within: $0.displayName) }
-        return url == page ? records : nil
+        return shownAddress == page ? records : nil
     }
 
     func removeSiteData(_ records: [WKWebsiteDataRecord]) async {
@@ -116,7 +116,7 @@ struct ConnectionPanel: View {
         }
         // A page has no trust of its own until it commits, so look again at commit, at the end of loading and when its
         // security changes.
-        .task(id: PageState(url: tab.url, committed: tab.committed, isLoading: tab.isLoading, connection: connection)) {
+        .task(id: PageState(url: tab.shownAddress, committed: tab.committed, isLoading: tab.isLoading, connection: connection)) {
             async let certificateCheck = tab.serverCertificates()
             if let records = await tab.siteDataRecords() { siteData = records }
             let checked = await certificateCheck

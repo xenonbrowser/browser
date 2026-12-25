@@ -146,10 +146,8 @@ final class FilterLists: ObservableObject {
         guard let store else { return [] }
         let request = revision
         if sources.isEmpty {
-            let catalog: [Source] = await Task.detached(priority: .userInitiated) {
-                guard let file = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: "FilterLists"),
-                      let data = try? Data(contentsOf: file) else { return [] }
-                return (try? JSONDecoder().decode([Source].self, from: data)) ?? []
+            let catalog = await Task.detached(priority: .userInitiated) {
+                Bundle.main.decodeJSON([Source].self, resource: "catalog", subdirectory: "FilterLists", fallback: [])
             }.value
             sources = catalog.filter { $0.group != .links }
             linkSource = catalog.first { $0.group == .links }
@@ -368,7 +366,7 @@ final class FilterLists: ObservableObject {
             let fallback = Self.fallback(id, in: bundled)
             func candidate(_ data: Data?) -> (String, String)? {
                 guard let data, let text = validText(data) else { return nil }
-                let hash = digest(data)
+                let hash = SHA256.hash(data: data).hexString
                 return rejected[id]?.contains(hash) == true ? nil : (text, hash)
             }
             let download = candidate(downloaded[id])
@@ -384,7 +382,7 @@ final class FilterLists: ObservableObject {
             identities.append(id + ":" + hash)
             texts.append(text)
         }
-        result.snapshot.identifier = identifierPrefix + digest(Data(identities.joined(separator: ",").utf8))
+        result.snapshot.identifier = identifierPrefix + SHA256.hash(data: Data(identities.joined(separator: ",").utf8)).hexString
         result.snapshot.rejected = failures
         if !downloading.isEmpty, result.snapshot.identifier == previous.identifier,
            result.snapshot.selection == previous.selection {
@@ -428,7 +426,7 @@ final class FilterLists: ObservableObject {
 
     func builtInRules(_ json: String) async throws -> WKContentRuleList {
         guard !disposed, let store else { throw CocoaError(.fileWriteUnknown) }
-        let id = "dev.kil.xenon.shields." + Self.digest(Data(json.utf8))
+        let id = "dev.kil.xenon.shields." + SHA256.hash(data: Data(json.utf8)).hexString
         if let cached = try? await lookup(store, id) { return cached }
         guard let list = try await compiler(store, id, json) else { throw CocoaError(.fileWriteUnknown) }
         guard !disposed else { throw CancellationError() }
@@ -436,10 +434,6 @@ final class FilterLists: ObservableObject {
         defaults.set(id, forKey: Self.shieldsKey)
         if previous != id { try? await removeList(store, previous) }
         return list
-    }
-
-    private nonisolated static func digest(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     private nonisolated static func download(_ url: URL) async throws -> Data {

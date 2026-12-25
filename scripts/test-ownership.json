@@ -143,6 +143,10 @@
     ],
     "viewport": "XenonUITests/ViewportUITests/testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem",
     "listen": "XenonUITests/PageToolsUITests/testListeningMakesRoomOnTheSideToolbar",
+    "toolbarListen": [
+      "XenonUITests/PageToolsUITests/testToolbarListenGivesItsPlaceToPauseUntilStopped",
+      "XenonUITests/PageToolsUITests/testListenKeptInMorePausesWhenThePauseButtonIsOff"
+    ],
     "screenshot": "XenonUITests/PageToolsUITests/testFullPageScreenshotOpensShareSheet",
     "toolbarScreenshot": "XenonUITests/PageToolsUITests/testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet",
     "moreMarkup": "XenonUITests/PageToolsUITests/testMoreToolbarButtonsOpensMarkup",
@@ -156,6 +160,7 @@
     "privacyHelp": "XenonUITests/SettingsUITests/testPrivacyHelpLeavesTheSwitchUnchanged",
     "closeHelp": "XenonUITests/SettingsUITests/testCloseHelpStaysVisibleWhenReadingLargeText",
     "blockedPopUps": "XenonUITests/AddressUITests/testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal",
+    "leavingNotice": "XenonUITests/AddressUITests/testALeavingPopUpNoticeLeavesTheLockItsTaps",
     "unrecordedHighlight": "XenonUITests/SettingsUITests/testUnrecordedSitesHighlightPracticesWithoutChangingTheList",
     "contextualHighlight": "XenonUITests/SettingsUITests/testContextualHighlightOffersTheSharedSetting",
     "overflow": "XenonUITests/EdgeToolbarUITests/testSavedOverflowOpensItsToolbarAction",
@@ -177,6 +182,10 @@
       "XenonUITests/EdgeToolbarUITests/testHiddenToolbarsLeaveTheHostPillAboveASitesHeader",
       "XenonTests/BrowserSessionTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
     ],
+    "browserLayout": [
+      "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
+      "XenonTests/BrowserSessionTests/testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference"
+    ],
     "chrome": [
       "@shared",
       "XenonUITests/EdgeToolbarUITests/testTopAddressTakesTheRowOfAHiddenStatusBarOnAnIPad",
@@ -191,7 +200,8 @@
       "@editingInReader",
       "@toolbarZoom",
       "@toolbarScreenshot",
-      "@moreMarkup"
+      "@moreMarkup",
+      "@toolbarListen"
     ],
     "darkPages": [
       "XenonTests/BrowserSessionTests/testLiveSchemeObservationInEitherScriptOrder",
@@ -241,6 +251,7 @@
       "@privacyHelp",
       "@closeHelp",
       "@blockedPopUps",
+      "@leavingNotice",
       "@feedbackImages",
       "@crashReview",
       "@siteZoom",
@@ -248,6 +259,9 @@
     ],
     "sampleNotes": [
       "XenonTests/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
+      "XenonTests/FeedbackTests/testReportStillInProgressOffersNoInstalledFix",
+      "XenonTests/FeedbackTests/testInstalledFixWithoutANoteArchivesItsReportWithNoEntryToOpen",
+      "XenonTests/FeedbackTests/testInstalledFixesForSeveralReportsNameEachNote",
       "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts"
     ]
   },
@@ -282,6 +296,7 @@
     ],
     "Browser/SpokenArticle": [
       "@listen",
+      "@toolbarListen",
       "@readingVoice",
       "XenonUITests/PageToolsUITests/testListenRetryClearsTheUnavailableNoticeOnTheSamePage",
       "XenonTests/BrowserSessionTests/testAbandonedListenRetryDoesNotRestoreThePreviousFailure",
@@ -384,10 +399,12 @@
     ],
     "UI/BrowserRootView": [
       "@chrome",
+      "@browserLayout",
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs"
     ],
     "UI/BrowserChrome": [
       "@chrome",
+      "@browserLayout",
       "@typing",
       "@filledSearch",
       "@wrappedAddress",
@@ -398,6 +415,7 @@
       "@held",
       "@crashReview",
       "@blockedPopUps",
+      "@leavingNotice",
       "@notificationsHighlight",
       "XenonUITests/PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle",
       "XenonUITests/TabOverviewUITests/testPageNoticesStayCenteredAboveTheAddressWithASideRail",
@@ -409,6 +427,7 @@
       "@holidays",
       "@notificationsHighlight",
       "@replayHighlights",
+      "XenonUITests/SettingsUITests/testCustomSearchEngineIsAddedEditedAndRemoved",
       "XenonUITests/SettingsUITests/testUnrecordedSitesEditor",
       "@launch",
       "@settings",
@@ -442,6 +461,8 @@
       "@typing"
     ],
     "UI/PageErrorView": [
+      "XenonTests/SupportStoreTests/testErrorPagesTakeThePanesThemeAndCertificateWarningsStayAmber",
+      "XenonTests/SupportStoreTests/testIonDriftObstaclesStandOutInEveryTheme",
       "XenonUITests/AddressUITests/testErrorMessageStaysClearOfTheSideToolbar",
       "XenonUITests/AddressUITests/testEditingAFailedDestinationKeepsTheAttemptedAddress"
     ],
@@ -458,6 +479,7 @@
       "XenonUITests/AddressUITests/testPrivateAddressSuggestionsOmitRegularVisits"
     ],
     "UI/TabOverview": [
+      "XenonTests/SiteIconLifecycleTests/testTheTabOverviewReadsAKeptIconWithoutAskingTheSite",
       "@manageProfiles",
       "@quickProfiles",
       "@held",
@@ -515,6 +537,7 @@
       "XenonTests/BrowserSessionTests/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"
     ],
     "UI/XenonTheme": [
+      "XenonTests/SiteIconLifecycleTests",
       "@holidays",
       "@artwork",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
@@ -567,6 +590,9 @@
     ],
     "BrowserEntry": [
       "XenonTests/BrowserSessionTests/testShareActionsAcceptOneWebLinkOrTextThatMayHoldOne",
+      "XenonTests/BrowserSessionTests/testEachEntryLinkIsOneRouteAndAnythingExtraRefusesIt",
+      "XenonTests/BrowserSessionTests/testExtensionsAgreeWithTheAppOnWebAddresses",
+      "XenonTests/BrowserSessionTests/testEveryEntryLinkReachesAProfileThatOpensIt",
       "@shareActions",
       "@systemCopies"
     ],
@@ -580,6 +606,27 @@
   "core": {
     "Acknowledgements": [],
     "AppIcons": [],
+    "AsyncResource": [
+      "@signals",
+      "@navigation",
+      "XenonTests/BrowserSessionTests/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint",
+      "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
+    ],
+    "BoundedFetch": [
+      "@darkPages",
+      "XenonTests/DownloadStoreTests",
+      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
+    ],
+    "BundledJSON": [
+      "@link",
+      "@filters",
+      "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon",
+      "XenonUITests/SettingsUITests/testAcknowledgementsCreditAComponentWithItsLicence"
+    ],
+    "KeychainItem": [
+      "XenonTests/BrowserSessionTests/testTheKagiSessionTokenStaysInThisDevicesKeychain",
+      "XenonTests/FeedbackTests/testOnlyTheReportReaderIsReadableWhileTheDeviceIsLocked"
+    ],
     "CertificateSummary": [],
     "DefaultBrowser": [],
     "FeedbackRelay": [
@@ -600,6 +647,14 @@
     ],
     "ReleaseNotes": [],
     "WellKnownSites": [],
+    "SiteSettings": [
+      "@website"
+    ],
+    "WebAddress": [
+      "@link",
+      "@incomingLink",
+      "XenonTests/BrowserSessionTests/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint"
+    ],
     "AppLinks": [
       "@link",
       "@incomingLink",
@@ -615,7 +670,8 @@
       "@website"
     ],
     "BrowserLayout": [
-      "@chrome"
+      "@chrome",
+      "@browserLayout"
     ],
     "BrowserMenus": [
       "@settings",
@@ -697,6 +753,7 @@
   },
   "packageSuites": [
     "AdultSiteListTests",
+    "BoundedFetchTests",
     "BrowserLayoutTests",
     "BrowserMenusTests",
     "CertificateSummaryTests",
@@ -705,6 +762,8 @@
     "NavigationFailureTests",
     "PageColourTests",
     "PrivacyTests",
-    "ReleaseNotesTests"
+    "ReleaseNotesTests",
+    "SiteSettingsTests",
+    "WebAddressTests"
   ]
 }

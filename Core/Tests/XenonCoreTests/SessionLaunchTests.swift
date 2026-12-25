@@ -439,7 +439,23 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.isLocked(secret))
     }
 
-    func testFirstPageShowsRunHeadingBeforeDeferredScriptFinishes() async throws {
+    func testTypedFirstPageShowsRunHeadingBeforeDeferredScriptFinishes() async throws {
+        try await assertFirstPageShowsRunHeading(route: "direct")
+    }
+
+    func testFirstPageInTheBlankTabShowsRunHeadingBeforeDeferredScriptFinishes() async throws {
+        try await assertFirstPageShowsRunHeading(route: "reuse")
+    }
+
+    func testFirstPageInANewTabShowsRunHeadingBeforeDeferredScriptFinishes() async throws {
+        try await assertFirstPageShowsRunHeading(route: "new")
+    }
+
+    func testFirstPageThatStartsEmptyShowsRunHeadingBeforeDeferredScriptFinishes() async throws {
+        try await assertFirstPageShowsRunHeading(route: "empty")
+    }
+
+    private func assertFirstPageShowsRunHeading(route: String) async throws {
         let requested = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         // Commit while parsing, then let WebKit paint while DOMContentLoaded is independently held.
@@ -447,100 +463,94 @@ extension BrowserSessionTests {
         let path = "/sample/project/actions/runs/42"
         let local = try LocalPageFixture(resumeHTML: {
             if parse.wait(timeout: .now() + 15) != .success { XCTFail("Parser never released") }
-        }) { route in
-            if route == "/deferred.js" {
+        }) { requestedPath in
+            if requestedPath == "/deferred.js" {
                 requested.signal()
                 if release.wait(timeout: .now() + 15) != .success { XCTFail("Deferred script never released") }
                 return ("text/javascript", Data())
             }
-            guard route == path || route == "/empty" else { return nil }
+            guard requestedPath == path || requestedPath == "/empty" else { return nil }
             print("first-page request \(ContinuousClock.now)")
             return ("text/html", Data("""
                 <!doctype html><meta name="viewport" content="width=device-width">
                 <style>h1 {margin: 35vh auto; text-align:center; font: bold 36px system-ui; color:#ff00ff}</style>
                 <script>addEventListener('DOMContentLoaded', () => window.ready = true)</script>
-                <body><h1>\(route == path ? "Run #42" : "")</h1>
+                <body><h1>\(requestedPath == path ? "Run #42" : "")</h1>
                 <script defer src="/deferred.js"></script></body>
                 """.utf8))
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        for (index, route) in ["direct", "reuse", "new", "empty"].enumerated() {
-            let fixture = try BrowserFixture()
-            defer { fixture.remove() }
-            fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
-            let clock = CoverClock()
-            let browser = fixture.launch(clock: clock, handLink: { _, _ in XCTFail("Unexpected handoff"); return false })
-            await browser.finishRestoration()
-            await browser.prepareContentRules()
-            let original = try XCTUnwrap(browser.selectedTab)
-            if route == "new" { browser.open(try local.url("/other")) }
-            let url = try local.url(route == "empty" ? "/empty" : path)
-            func mark(_ event: String) { print("first-page \(route) \(event) \(ContinuousClock.now)") }
-            mark("entry")
-            if route == "direct" { browser.navigate(url.absoluteString, in: original) } else { browser.open(url) }
-            let tab = try XCTUnwrap(browser.selectedTab)
-            XCTAssertEqual(tab === original, route != "new")
-            XCTAssertFalse(tab.isPrivate)
-            let window = UIWindow(windowScene: scene)
-            window.overrideUserInterfaceStyle = .light
-            window.rootViewController = UIHostingController(rootView:
-                BrowserRootView(windowScene: scene).environmentObject(browser).defaultAppStorage(fixture.defaults))
-            defer { window.isHidden = true; window.rootViewController = nil }
-            let committed = expectation(description: "Run document committed")
-            let observer = tab.$committed.first(where: { $0 }).sink { _ in mark("commit"); committed.fulfill() }
-            let reveal = tab.$hasDrawn.first(where: { $0 }).sink { _ in mark("uncover") }
-            defer { reveal.cancel(); observer.cancel() }
-            try await completedNavigation(of: tab, action: {
-                _ = tab.displayWebView()
-                window.isHidden = false
-                window.layoutIfNeeded()
-            }, during: {
-                defer { mark("release"); release.signal() }
-                mark("process ready")
-                await fulfillment(of: [clock.started, committed], timeout: 15)
-                let view = try XCTUnwrap(tab.loadedWebView)
-                let state = try await view.evaluateJavaScript("document.readyState")
-                parse.signal()
-                XCTAssertEqual(state as? String, "loading")
-                let held = await Task.detached { Self.signalled(requested) }.value
-                guard held else { return XCTFail("Missing deferred script request") }
-                mark("script held")
-                for blank in (route == "empty" ? [true, false] : [false]) {
-                    if route == "empty", !blank {
-                        _ = try await view.evaluateJavaScript("document.querySelector('h1').textContent = 'Run #42'")
-                    }
-                    _ = try await view.callAsyncJavaScript(
-                        "await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))",
-                        contentWorld: .defaultClient)
-                    mark("layout")
-                    let screen = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-                        XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
-                    }
-                    mark(blank ? "empty sample" : "heading sample")
-                    let ready = try await view.evaluateJavaScript("!!window.ready")
-                    XCTAssertEqual(ready as? Bool, false, "DOMContentLoaded must still be pending")
-                    let attachment = XCTAttachment(image: screen)
-                    attachment.name = "\(route)-\(blank ? "waiting" : "run")"
-                    attachment.lifetime = .keepAlways
-                    add(attachment)
-                    XCTAssertEqual(try containsRunHeading(screen), !blank, "Xenon obscured the run heading for \(route)")
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+        let clock = CoverClock()
+        let browser = fixture.launch(clock: clock, handLink: { _, _ in XCTFail("Unexpected handoff"); return false })
+        await browser.finishRestoration()
+        await browser.prepareContentRules()
+        let original = try XCTUnwrap(browser.selectedTab)
+        if route == "new" { browser.open(try local.url("/other")) }
+        let url = try local.url(route == "empty" ? "/empty" : path)
+        func mark(_ event: String) { print("first-page \(route) \(event) \(ContinuousClock.now)") }
+        mark("entry")
+        if route == "direct" { browser.navigate(url.absoluteString, in: original) } else { browser.open(url) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        XCTAssertEqual(tab === original, route != "new")
+        XCTAssertFalse(tab.isPrivate)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = UIHostingController(rootView:
+            BrowserRootView(windowScene: scene).environmentObject(browser).defaultAppStorage(fixture.defaults))
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let committed = expectation(description: "Run document committed")
+        let observer = tab.$committed.first(where: { $0 }).sink { _ in mark("commit"); committed.fulfill() }
+        let reveal = tab.$hasDrawn.first(where: { $0 }).sink { _ in mark("uncover") }
+        defer { reveal.cancel(); observer.cancel() }
+        try await completedNavigation(of: tab, action: {
+            _ = tab.displayWebView()
+            window.isHidden = false
+            window.layoutIfNeeded()
+        }, during: {
+            defer { mark("release"); release.signal() }
+            mark("process ready")
+            await fulfillment(of: [clock.started, committed], timeout: 15)
+            let view = try XCTUnwrap(tab.loadedWebView)
+            let state = try await view.evaluateJavaScript("document.readyState")
+            parse.signal()
+            XCTAssertEqual(state as? String, "loading")
+            let held = await Task.detached { Self.signalled(requested) }.value
+            guard held else { return XCTFail("Missing deferred script request") }
+            mark("script held")
+            for blank in (route == "empty" ? [true, false] : [false]) {
+                if route == "empty", !blank {
+                    _ = try await view.evaluateJavaScript("document.querySelector('h1').textContent = 'Run #42'")
                 }
-            })
-            XCTAssertEqual(local.count(url.path), route == "empty" ? 1 : index + 1)
-            XCTAssertEqual(browser.history.map(\.visitCount), [1])
-        }
+                _ = try await view.callAsyncJavaScript(
+                    "await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))",
+                    contentWorld: .defaultClient)
+                mark("layout")
+                let screen = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                    XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+                }
+                mark(blank ? "empty sample" : "heading sample")
+                let ready = try await view.evaluateJavaScript("!!window.ready")
+                XCTAssertEqual(ready as? Bool, false, "DOMContentLoaded must still be pending")
+                let attachment = XCTAttachment(image: screen)
+                attachment.name = "\(route)-\(blank ? "waiting" : "run")"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                XCTAssertEqual(try containsRunHeading(screen), !blank, "Xenon obscured the run heading for \(route)")
+            }
+        })
+        XCTAssertEqual(local.count(url.path), 1)
+        XCTAssertEqual(browser.history.map(\.visitCount), [1])
     }
 
     // Only the heading's glyphs use magenta. Count ink, not the document's background or its load state.
     private func containsRunHeading(_ image: UIImage) throws -> Bool {
-        let bitmap = try XCTUnwrap(CGContext(data: nil, width: 256, height: 256, bitsPerComponent: 8,
-                                             bytesPerRow: 1024, space: CGColorSpaceCreateDeviceRGB(),
-                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        bitmap.draw(try XCTUnwrap(image.cgImage), in: CGRect(x: 0, y: 0, width: 256, height: 256))
-        let rgba = try XCTUnwrap(bitmap.data).assumingMemoryBound(to: UInt8.self)
-        return stride(from: 0, to: 256 * 1024, by: 4).count {
-            rgba[$0] > 200 && rgba[$0 + 1] < 70 && rgba[$0 + 2] > 200
-        } > 20
+        let picture = try XCTUnwrap(image.cgImage)
+        return try pixels(width: 256, height: 256) {
+            $0.draw(picture, in: CGRect(x: 0, y: 0, width: 256, height: 256))
+        }.count { $0.red > 200 && $0.green < 70 && $0.blue > 200 } > 20
     }
 
     func testNativeDeadlineRetiresCoverWithoutAWebKitReplyAndOpensThePageOnceItsRulesArrive() async throws {
@@ -741,91 +751,69 @@ extension BrowserSessionTests {
         await profiles.remove(id)
     }
 
-    func testBackgroundInterruptedNavigationRecoversOnceOnReturnToForeground() async throws {
+    /// Starts a page's load and hands it to `exercise` in flight, with its first request held until `release`.
+    private func withLoadInFlight(_ exercise: (_ browser: BrowserStore, _ tab: BrowserTab, _ view: WKWebView,
+                                               _ navigation: WKNavigation, _ local: LocalPageFixture,
+                                               _ release: @escaping @MainActor () -> Void) async throws -> Void) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let firstRequested = expectation(description: "The first load is in flight before backgrounding")
-        let secondRequested = expectation(description: "The second load is in flight before backgrounding")
-        final class HeldPaths: @unchecked Sendable {
-            private let lock = NSLock()
-            private var paths: Set<String> = ["/first", "/second"]
-            func take(_ path: String) -> Bool { lock.withLock { paths.remove(path) != nil } }
-        }
-        let heldPaths = HeldPaths()
-        let firstRelease = DispatchGroup()
-        firstRelease.enter()
-        let secondRelease = DispatchGroup()
-        secondRelease.enter()
-        var releasedFirst = false
-        var releasedSecond = false
-        let releaseFirst = {
-            guard !releasedFirst else { return }
-            releasedFirst = true
-            firstRelease.leave()
-        }
-        let releaseSecond = {
-            guard !releasedSecond else { return }
-            releasedSecond = true
-            secondRelease.leave()
-        }
-        defer {
-            releaseFirst()
-            releaseSecond()
-        }
-        let local = try LocalPageFixture { path in
-            let shouldHold = heldPaths.take(path)
-            if shouldHold, path == "/first" {
-                firstRequested.fulfill()
-                if firstRelease.wait(timeout: .now() + 15) != .success { XCTFail("First page never released") }
-            } else if shouldHold, path == "/second" {
-                secondRequested.fulfill()
-                if secondRelease.wait(timeout: .now() + 15) != .success { XCTFail("Second page never released") }
+        let requested = expectation(description: "The load is in flight before backgrounding")
+        let isFirst = OSAllocatedUnfairLock(initialState: true)
+        let held = DispatchSemaphore(value: 0)
+        defer { held.signal() }
+        let local = try LocalPageFixture { _ in
+            if isFirst.withLock({ first in defer { first = false }; return first }) {
+                requested.fulfill()
+                if held.wait(timeout: .now() + 15) != .success { XCTFail("The page was never released") }
             }
             return ("text/html", Data("<title>Recovered</title>".utf8))
         }
-        let firstURL = try local.url("/first")
-        let secondURL = try local.url("/second")
         let browser = await fixture.browser()
         await browser.prepareContentRules()
         let tab = try XCTUnwrap(browser.selectedTab)
         let view = tab.displayWebView()
         // Time the held request from the load, not from WebKit launching the page's process.
         guard await pageProcessAnswers(view) else { return }
-
-        let firstNav = try XCTUnwrap(view.load(URLRequest(url: firstURL)))
-        tab.webView(view, didStartProvisionalNavigation: firstNav)
-        await fulfillment(of: [firstRequested], timeout: 15)
-        browser.noteBackgrounding()
-        tab.webView(view, didFailProvisionalNavigation: firstNav,
-                    withError: URLError(.networkConnectionLost, userInfo: [NSURLErrorFailingURLErrorKey: firstURL]))
-        XCTAssertNil(tab.lastError, "A background connection drop must defer instead of stranding the tab on an error")
-        XCTAssertEqual(local.count("/first"), 1)
-
-        releaseFirst()
-        await completedNavigation(of: tab) { browser.returnToForeground() }
-        XCTAssertNil(tab.lastError)
-        XCTAssertEqual(local.count("/first"), 2)
-
-        // A queued failure delivered just after returning to foreground retries once, then surfaces real errors.
-        let secondNav = try XCTUnwrap(view.load(URLRequest(url: secondURL)))
-        tab.webView(view, didStartProvisionalNavigation: secondNav)
-        await fulfillment(of: [secondRequested], timeout: 15)
-        browser.noteBackgrounding()
-        browser.returnToForeground()
-        await completedNavigation(of: tab) {
-            tab.webView(view, didFailProvisionalNavigation: secondNav,
-                        withError: URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLErrorKey: secondURL]))
-            releaseSecond()
-        }
-        XCTAssertNil(tab.lastError)
-        XCTAssertEqual(local.count("/second"), 2)
-
-        let foregroundFailNav = try XCTUnwrap(view.load(URLRequest(url: secondURL)))
-        tab.webView(view, didStartProvisionalNavigation: foregroundFailNav)
-        tab.webView(view, didFailProvisionalNavigation: foregroundFailNav,
-                    withError: URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLErrorKey: secondURL]))
-        XCTAssertNotNil(tab.lastError, "A genuine foreground failure must still show recovery immediately")
+        let navigation = try XCTUnwrap(view.load(URLRequest(url: try local.url("/page"))))
+        tab.webView(view, didStartProvisionalNavigation: navigation)
+        await fulfillment(of: [requested], timeout: 15)
+        try await exercise(browser, tab, view, navigation, local) { held.signal() }
         await browser.noteLeaving().value
+    }
+
+    func testBackgroundInterruptedNavigationRecoversOnceOnReturnToForeground() async throws {
+        try await withLoadInFlight { browser, tab, view, navigation, local, release in
+            browser.noteBackgrounding()
+            tab.webView(view, didFailProvisionalNavigation: navigation,
+                        withError: URLError(.networkConnectionLost, userInfo: [NSURLErrorFailingURLErrorKey: try local.url("/page")]))
+            XCTAssertNil(tab.lastError, "A background connection drop must defer instead of stranding the tab on an error")
+            XCTAssertEqual(local.count("/page"), 1)
+
+            release()
+            await completedNavigation(of: tab) { browser.returnToForeground() }
+            XCTAssertNil(tab.lastError)
+            XCTAssertEqual(local.count("/page"), 2)
+        }
+    }
+
+    func testFailureQueuedBeforeTheReturnToForegroundRetriesOnceThenSurfacesRealErrors() async throws {
+        try await withLoadInFlight { browser, tab, view, navigation, local, release in
+            let page = try local.url("/page")
+            let failure = URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLErrorKey: page])
+            browser.noteBackgrounding()
+            browser.returnToForeground()
+            await completedNavigation(of: tab) {
+                tab.webView(view, didFailProvisionalNavigation: navigation, withError: failure)
+                release()
+            }
+            XCTAssertNil(tab.lastError)
+            XCTAssertEqual(local.count("/page"), 2)
+
+            let foreground = try XCTUnwrap(view.load(URLRequest(url: page)))
+            tab.webView(view, didStartProvisionalNavigation: foreground)
+            tab.webView(view, didFailProvisionalNavigation: foreground, withError: failure)
+            XCTAssertNotNil(tab.lastError, "A genuine foreground failure must still show recovery immediately")
+        }
     }
 
     func testReturningToWorkRecoversOnlyThePageWhoseProcessEnded() async throws {
@@ -1100,7 +1088,7 @@ extension BrowserSessionTests {
 
 }
 
-private final class CoverClock: Clock, @unchecked Sendable {
+final class CoverClock: Clock, @unchecked Sendable {
     let now = ContinuousClock.now
     let minimumResolution = Duration.nanoseconds(1)
     let started = XCTestExpectation(description: "Native deadline is armed")

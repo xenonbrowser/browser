@@ -149,9 +149,10 @@ class BrowserUITests: XCTestCase {
         "-browser.bookmarks.v1": "<5b5d>", "-browser.readingList.v1": "<5b5d>",
         "-browser.unrecordedSites.v1": "<5b5d>", "-xenon.unrecordedSites.lock": "NO",
         "-xenon.privacy.lockHistory": "NO", "-xenon.privacy.excludeAdultSites": "NO",
-        "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>",
+        "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>", "-browser.preferences.v1": "<7b7d>",
         "-xenon.toolbars.hide": "When scrolling down", "-xenon.toolbars.hide.open": "When scrolling down",
         "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",
+        "-xenon.browserLayout": "Xenon", "-xenon.browserLayout.open": "Xenon",
         "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",
         // Every contextual button shows. The test that edits the choice opts out and leaves its edit behind.
         "-xenon.toolbars.hiddenContextualButtons": "",
@@ -332,23 +333,22 @@ class BrowserUITests: XCTestCase {
     // display coordinates. A scaled iPad window can have margins on either axis.
     var windowFrame: CGRect { app.windows.firstMatch.frame }
 
-    func attachScreen() {
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.lifetime = .keepAlways
-        add(image)
+    /// Keeps a picture of the whole display with the test's results.
+    func attachScreenshot(named name: String? = nil, lifetime: XCTAttachment.Lifetime = .keepAlways) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = lifetime
+        add(picture)
     }
 
     // An app-only capture can be black on a landscape phone. Read the display itself.
     func displayedColor(in region: (CGImage) -> CGRect) -> (red: Int, green: Int, blue: Int)? {
         guard let image = XCUIScreen.main.screenshot().image.cgImage,
-              let sample = image.cropping(to: region(image)),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        context.interpolationQuality = .high
-        context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return (Int(bytes[0]), Int(bytes[1]), Int(bytes[2]))
+              let sample = image.cropping(to: region(image)) else { return nil }
+        return try? pixels { context in
+            context.interpolationQuality = .high
+            context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }.first
     }
 
     /// The hinge of an iPhone Duo simulator, or nil on any other device. `scripts/test-selection.mjs` finds the tests that
@@ -454,9 +454,8 @@ class BrowserUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars[page].exists, "\(page) hides the navigation bar", file: file, line: line)
         let arrived = element.frame
         // The slide moves the page sideways, so only its vertical place must hold.
-        let moved = NSPredicate { _, _ in abs(element.frame.minY - arrived.minY) > 1 }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: 2),
-                       .timedOut, "\(element) moved from y \(arrived.minY) to \(element.frame.minY) after the slide",
+        XCTAssertFalse(settles(within: 2) { abs(element.frame.minY - arrived.minY) > 1 },
+                       "\(element) moved from y \(arrived.minY) to \(element.frame.minY) after the slide",
                        file: file, line: line)
         if let before {
             XCTAssertEqual(element.frame.minY, before.minY, accuracy: 1,
@@ -561,7 +560,7 @@ class BrowserUITests: XCTestCase {
                 menu.swipeUp(velocity: .slow)
                 hittable = item.isHittable
             }
-            guard hittable || item.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout) else {
+            guard hittable || settles({ item.isHittable }) else {
                 return XCTFail("Menu item never became tappable: \(name)", file: file, line: line)
             }
             // An item can report tappable before its menu takes touches. Prove a submenu opened before looking for

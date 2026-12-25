@@ -3,11 +3,7 @@ import XenonCore
 
 extension LinkApp {
     /// The apps Xenon can offer. `scripts/link-apps.cjs` writes the file.
-    static let catalog: [LinkApp] = {
-        guard let file = Bundle.main.url(forResource: "LinkApps", withExtension: "json"),
-              let data = try? Data(contentsOf: file) else { return [] }
-        return (try? JSONDecoder().decode([LinkApp].self, from: data)) ?? []
-    }()
+    static let catalog = Bundle.main.decodeJSON([LinkApp].self, resource: "LinkApps", fallback: [])
 
     /// The first read decodes the file, so it stays off the main actor.
     static func loadedCatalog() async -> [LinkApp] {
@@ -30,7 +26,7 @@ extension LinkApp {
     @MainActor static func hand(_ url: URL, to app: LinkApp?) async -> Bool {
         let address = app?.address(for: url) ?? url
         // A web link goes only to an app that claims its site; iOS would send it to the browser otherwise.
-        let web = address.scheme?.lowercased().hasPrefix("http") == true
+        let web = address.isHTTPOrHTTPS
         if web, await UIApplication.shared.open(address, options: [.universalLinksOnly: true]) { return true }
         guard !web || app?.direct == true else { return false }
         return await UIApplication.shared.open(address)

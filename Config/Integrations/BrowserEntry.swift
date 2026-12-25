@@ -6,6 +6,7 @@ enum BrowserEntry {
     static var group: String { "group.dev.kil." + scheme }
     static func link(_ path: String) -> URL { URL(string: "\(scheme)://\(path)")! }
 
+    /// The extensions build without XenonCore, so this repeats `URL.isWebAddress` and refuses a sign-in in the address.
     static func web(_ url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "") &&
             url.host?.isEmpty == false && url.user == nil && url.password == nil
@@ -16,6 +17,39 @@ enum BrowserEntry {
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         return detector?.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .lazy.compactMap(\.url).first(where: web)
+    }
+
+    /// Every address of Xenon's own scheme. Anything else about the link, such as a sign-in or a query, refuses it.
+    enum Route: Equatable, Sendable {
+        case new, `private`, search
+        case bookmarks, favorites, readingList, downloads
+        case favorite(UUID), bookmark(UUID), reading(UUID)
+        case open(UUID)
+        case report, reportItem(UUID), reportDetails(UUID)
+
+        init?(url: URL) {
+            guard url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
+                  url.port == nil, url.query == nil, url.fragment == nil, let host = url.host else { return nil }
+            let id = UUID(uuidString: url.lastPathComponent)
+            let path = (host + url.path).dropLast(id == nil ? 0 : url.lastPathComponent.count + 1)
+            switch (path, id) {
+            case ("new", nil): self = .new
+            case ("private", nil): self = .private
+            case ("search", nil): self = .search
+            case ("bookmarks", nil): self = .bookmarks
+            case ("favorites", nil): self = .favorites
+            case ("reading-list", nil): self = .readingList
+            case ("downloads", nil): self = .downloads
+            case ("favorite", let id?): self = .favorite(id)
+            case ("bookmark", let id?): self = .bookmark(id)
+            case ("reading", let id?): self = .reading(id)
+            case ("open", let id?): self = .open(id)
+            case ("report", nil): self = .report
+            case ("report", let id?): self = .reportItem(id)
+            case ("report/details", let id?): self = .reportDetails(id)
+            default: return nil
+            }
+        }
     }
 
     enum Collection: String, CaseIterable, Sendable {
@@ -48,13 +82,35 @@ enum BrowserEntry {
             try JSONEncoder().encode(self).write(to: file, options: [.atomic, .completeFileProtection])
         }
 
+        private static func files(in directory: URL) throws -> [URL] {
+            try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
+                .filter { $0.pathExtension == "reading-state" }
+        }
+
+        /// Throws when the file cannot be read. Nil when it does not decode, so it is never applied.
+        private static func decode(_ file: URL) throws -> Self? {
+            let data = try Data(contentsOf: file)
+            return try? JSONDecoder().decode(Self.self, from: data)
+        }
+
         static func pending(in directory: URL) throws -> [(URL, Self)] {
-            let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
-            return files.filter { $0.pathExtension == "reading-state" }.compactMap { file -> (URL, Self)? in
-                guard let data = try? Data(contentsOf: file),
-                      let change = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+            try files(in: directory).compactMap { file -> (URL, Self)? in
+                guard let change = try? decode(file) else { return nil }
                 return (file, change)
             }.sorted { $0.1.date < $1.1.date }
+        }
+
+        /// Deletes the changes made from `start` until `end`. False when one could not be read or deleted.
+        static func discardStale(in directory: URL, since start: Date, before end: Date) -> Bool {
+            guard let files = try? files(in: directory) else { return false }
+            var discarded = true
+            for file in files {
+                do {
+                    guard let change = try decode(file), change.date >= start, change.date < end else { continue }
+                    try FileManager.default.removeItem(at: file)
+                } catch { discarded = false }
+            }
+            return discarded
         }
     }
 

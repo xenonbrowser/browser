@@ -155,17 +155,12 @@ extension BrowserSessionTests {
 
     /// The colours down the middle column, one bit each for red, green and blue, with adjacent equal rows merged.
     private func bands(of image: CGImage) throws -> [Int] {
-        let strip = try XCTUnwrap(CGContext(data: nil, width: 1, height: image.height, bitsPerComponent: 8,
-                                            bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
-                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        strip.draw(image, in: CGRect(x: -image.width / 2, y: 0, width: image.width, height: image.height))
-        let pixels = try XCTUnwrap(strip.data).assumingMemoryBound(to: UInt8.self)
-        var bands: [Int] = []
-        for row in 0..<image.height {
-            let rgb = (0..<3).reduce(0) { ($0 << 1) | (pixels[row * 4 + $1] > 128 ? 1 : 0) }
+        try pixels(height: image.height) {
+            $0.draw(image, in: CGRect(x: -image.width / 2, y: 0, width: image.width, height: image.height))
+        }.reduce(into: []) { bands, pixel in
+            let rgb = (pixel.red > 128 ? 4 : 0) | (pixel.green > 128 ? 2 : 0) | (pixel.blue > 128 ? 1 : 0)
             if bands.last != rgb { bands.append(rgb) }
         }
-        return bands
     }
 
     func testPrivateLockCancelsPendingScreenshotEvenAfterUnlock() async throws {
@@ -1180,88 +1175,117 @@ extension BrowserSessionTests {
         XCTAssertTrue(stillRegular.sites.contains { $0.host == "favonly.example" })
     }
 
-    func testHistoryLockStateMachineRelocksOnBackgroundAndRejectsStaleReplies() async throws {
-        let fixture = try BrowserFixture()
-        defer { fixture.remove() }
-        var approvals = [false, true, true, false, true]
-        var background: (() -> Void)?
-        var prompts = 0
-        let first = await fixture.browser { _ in
-            prompts += 1
-            background?()
-            return approvals.removeFirst()
+    /// Two windows on one profile with a visit and a search in its history, locked from the first. The owner answers each
+    /// prompt with the next of `approvals`.
+    @MainActor
+    private final class LockedHistory {
+        let fixture: BrowserFixture
+        private(set) var first: BrowserStore!
+        private(set) var second: BrowserStore!
+        let visited = URL(string: "https://locked-history.example/diary")!
+        private(set) var prompts = 0
+        /// Runs while a prompt is up.
+        var duringPrompt: (() -> Void)?
+        private var approvals: [Bool]
+
+        init(approvals: [Bool] = []) async throws {
+            self.approvals = approvals
+            fixture = try BrowserFixture()
+            first = await fixture.browser { [unowned self] _ in
+                prompts += 1
+                duringPrompt?()
+                return self.approvals.removeFirst()
+            }
+            second = fixture.launch(sceneID: "second", sharing: first)
+            await second.finishRestoration()
+            XCTAssertFalse(first.historyLocked)
+            XCTAssertFalse(second.historyLocked)
+            let tab = try XCTUnwrap(first.selectedTab)
+            tab.onNavigation?(tab, visited, "Private Diary", true)
+            first.search("locked secret query", in: tab)
+            try await assertOffersHistory(true, in: first)
+            await first.setHistoryLock(true)
+            XCTAssertEqual(prompts, 0)
         }
-        let second = fixture.launch(sceneID: "second", sharing: first)
-        await second.finishRestoration()
 
-        XCTAssertFalse(first.historyLocked)
-        XCTAssertFalse(second.historyLocked)
+        func relock() {
+            first.noteBackgrounding()
+            first.returnToForeground()
+            XCTAssertTrue(first.historyLocked)
+        }
 
-        let tab = try XCTUnwrap(first.selectedTab)
-        let visited = try XCTUnwrap(URL(string: "https://locked-history.example/diary"))
-        tab.onNavigation?(tab, visited, "Private Diary", true)
-        first.search("locked secret query", in: tab)
-        XCTAssertTrue(first.suggestedActivity(in: tab).searches.contains("locked secret query"))
-        let unlockedSuggestions = await first.suggestions(for: "locked-history", in: tab).value
-        XCTAssertTrue(unlockedSuggestions.pages(besides: []).contains { $0.url == visited })
+        /// Whether the address in `browser` suggests the visit and the search.
+        func assertOffersHistory(_ offered: Bool, in browser: BrowserStore, file: StaticString = #filePath,
+                                 line: UInt = #line) async throws {
+            let tab = try XCTUnwrap(browser.selectedTab)
+            let activity = browser.suggestedActivity(in: tab)
+            let pages = await browser.suggestions(for: "locked-history", in: tab).value.pages(besides: [])
+            guard !offered else {
+                XCTAssertTrue(activity.searches.contains("locked secret query"), file: file, line: line)
+                return XCTAssertTrue(pages.contains { $0.url == visited }, file: file, line: line)
+            }
+            XCTAssertTrue(activity.visits.isEmpty, file: file, line: line)
+            XCTAssertTrue(activity.searches.isEmpty, file: file, line: line)
+            XCTAssertTrue(pages.isEmpty, "Locked History must stay out of address suggestions", file: file, line: line)
+        }
+    }
 
-        // Enabling locks other windows immediately while keeping the enabling window unlocked until backgrounding.
-        await first.setHistoryLock(true)
-        XCTAssertEqual(prompts, 0)
-        XCTAssertFalse(first.historyLocked)
-        XCTAssertTrue(second.historyLocked)
-        let secondTab = try XCTUnwrap(second.selectedTab)
-        XCTAssertTrue(second.suggestedActivity(in: secondTab).visits.isEmpty)
-        XCTAssertTrue(second.suggestedActivity(in: secondTab).searches.isEmpty)
-        let lockedOtherSuggestions = await second.suggestions(for: "locked-history", in: secondTab).value
-        XCTAssertTrue(lockedOtherSuggestions.pages(besides: []).isEmpty)
+    func testHistoryLockHidesHistoryInOtherWindowsAtOnce() async throws {
+        let history = try await LockedHistory()
+        defer { history.fixture.remove() }
+        XCTAssertFalse(history.first.historyLocked, "The window that turns the lock on stays open until it is backgrounded")
+        XCTAssertTrue(history.second.historyLocked)
+        try await history.assertOffersHistory(false, in: history.second)
+    }
 
-        // Backgrounding relocks History and invalidates cached address suggestions.
-        first.noteBackgrounding()
-        first.returnToForeground()
-        XCTAssertTrue(first.historyLocked)
-        XCTAssertTrue(first.suggestedActivity(in: tab).visits.isEmpty)
-        XCTAssertTrue(first.suggestedActivity(in: tab).searches.isEmpty)
-        let lockedSuggestions = await first.suggestions(for: "locked-history", in: tab).value
-        XCTAssertTrue(lockedSuggestions.pages(besides: []).isEmpty,
-                      "Locked History must stay out of address suggestions")
+    func testHistoryRelocksOnBackgroundAndLeavesTheAddressSuggestions() async throws {
+        let history = try await LockedHistory()
+        defer { history.fixture.remove() }
+        history.relock()
+        try await history.assertOffersHistory(false, in: history.first)
+    }
 
-        // Failed auth stays locked.
-        await first.unlockHistory()
-        XCTAssertEqual(prompts, 1)
-        XCTAssertTrue(first.historyLocked)
+    func testLockedHistoryRejectsAFailedOrStaleApproval() async throws {
+        let history = try await LockedHistory(approvals: [false, true])
+        defer { history.fixture.remove() }
+        history.relock()
+        await history.first.unlockHistory()
+        XCTAssertEqual(history.prompts, 1)
+        XCTAssertTrue(history.first.historyLocked)
 
         // A late approval from before backgrounding cannot unlock History.
-        background = { first.noteBackgrounding() }
-        await first.unlockHistory()
-        background = nil
-        first.returnToForeground()
-        XCTAssertEqual(prompts, 2)
-        XCTAssertTrue(first.historyLocked)
+        history.duringPrompt = { [weak history] in history?.first.noteBackgrounding() }
+        await history.first.unlockHistory()
+        history.first.returnToForeground()
+        XCTAssertEqual(history.prompts, 2)
+        XCTAssertTrue(history.first.historyLocked)
+    }
 
-        // Fresh approval unlocks only this window and restores address suggestions and past searches.
-        await first.unlockHistory()
-        XCTAssertEqual(prompts, 3)
-        XCTAssertFalse(first.historyLocked)
-        XCTAssertTrue(second.historyLocked)
-        XCTAssertTrue(first.suggestedActivity(in: tab).searches.contains("locked secret query"))
-        let restoredSuggestions = await first.suggestions(for: "locked-history", in: tab).value
-        XCTAssertTrue(restoredSuggestions.pages(besides: []).contains { $0.url == visited })
+    func testApprovalUnlocksHistoryOnlyInItsOwnWindow() async throws {
+        let history = try await LockedHistory(approvals: [true])
+        defer { history.fixture.remove() }
+        history.relock()
+        await history.first.unlockHistory()
+        XCTAssertEqual(history.prompts, 1)
+        XCTAssertFalse(history.first.historyLocked)
+        XCTAssertTrue(history.second.historyLocked)
+        try await history.assertOffersHistory(true, in: history.first)
+    }
 
-        // Turning off History lock requires owner confirmation.
-        await first.setHistoryLock(false)
-        XCTAssertEqual(prompts, 4)
-        XCTAssertTrue(fixture.defaults.bool(forKey: BrowserStore.historyLockKey))
-        first.noteBackgrounding()
-        first.returnToForeground()
-        XCTAssertTrue(first.historyLocked)
+    func testTurningOffHistoryLockNeedsTheOwner() async throws {
+        let history = try await LockedHistory(approvals: [false, true])
+        defer { history.fixture.remove() }
+        await history.first.setHistoryLock(false)
+        XCTAssertEqual(history.prompts, 1)
+        XCTAssertTrue(history.fixture.defaults.bool(forKey: BrowserStore.historyLockKey))
+        history.relock()
 
-        await first.setHistoryLock(false)
-        XCTAssertEqual(prompts, 5)
-        XCTAssertFalse(fixture.defaults.bool(forKey: BrowserStore.historyLockKey))
-        first.noteBackgrounding()
-        XCTAssertFalse(first.historyLocked)
-        XCTAssertFalse(second.historyLocked)
+        await history.first.setHistoryLock(false)
+        XCTAssertEqual(history.prompts, 2)
+        XCTAssertFalse(history.fixture.defaults.bool(forKey: BrowserStore.historyLockKey))
+        history.first.noteBackgrounding()
+        XCTAssertFalse(history.first.historyLocked)
+        XCTAssertFalse(history.second.historyLocked)
     }
 }
 #endif

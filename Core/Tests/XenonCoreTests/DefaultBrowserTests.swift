@@ -5,14 +5,12 @@ import Testing
 @MainActor
 @Suite("Default browser")
 final class DefaultBrowserTests {
-    private let suite = UUID().uuidString
+    private let storage = TestStorage()
     private var now = Date(timeIntervalSince1970: 1_672_574_400) // 1 January 2023, UTC
     private var calls = 0
 
-    deinit { UserDefaults.standard.removePersistentDomain(forName: suite) }
-
     private func launch(eligible: Bool = true, check: @escaping @MainActor () async throws -> Bool = { false }) -> DefaultBrowser {
-        DefaultBrowser(eligible: eligible, defaults: UserDefaults(suiteName: suite)!, now: { self.now }) {
+        DefaultBrowser(eligible: eligible, defaults: storage.defaults, now: { self.now }) {
             self.calls += 1
             return try await check()
         }

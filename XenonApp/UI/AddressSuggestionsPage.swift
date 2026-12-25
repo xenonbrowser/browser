@@ -2,11 +2,7 @@ import SwiftUI
 import XenonCore
 
 /// One connection for every suggestion request, so an answer does not wait on a new one. It keeps no cookies.
-private let suggestionSession: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.httpCookieStorage = nil
-    return URLSession(configuration: configuration)
-}()
+private let suggestionSession = URLSession(configuration: .xenonEphemeral())
 
 /// What the address field offers for what has been typed: the sites it points at, then open tabs, searches, and
 /// saved and visited pages. It is laid out as `NewTabView` is and takes that page's place while something is typed,
@@ -90,8 +86,7 @@ struct AddressSuggestionsPage: View {
                 if !tabs.isEmpty {
                     StartHeading("Open Tabs")
                     ForEach(tabs) { other in
-                        if let url = other.url {
-                            let host = other.displayHost ?? url.host ?? url.absoluteString
+                        if let url = other.shownAddress, let host = other.displayHost {
                             LibraryRow(title: other.title, url: url, detail: host, accessory: "square.on.square",
                                        accessoryTitle: "Switch to Tab", suggestion: true) { _ in
                                 choose { browser.select(other) }

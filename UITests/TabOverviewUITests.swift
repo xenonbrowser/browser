@@ -197,7 +197,7 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(picture.appears())
         let close = app.buttons["Close " + title].firstMatch
         close.waitForRest()
-        attachScreen()
+        attachScreenshot()
         return (card.frame, picture.frame, close.frame)
     }
 
@@ -226,7 +226,7 @@ final class TabOverviewUITests: BrowserUITests {
         let heading = app.staticTexts["Private"].firstMatch
         XCTAssertTrue(heading.appears())
         heading.waitForRest()
-        attachScreen()
+        attachScreenshot()
         XCTAssertGreaterThanOrEqual(heading.frame.minY, 82, "The title runs into the status band")
         // The picture over an empty page's words is 90 points tall, and VoiceOver skips it.
         let picture = app.staticTexts["Private Browsing"].frame.minY - 90
@@ -245,7 +245,7 @@ final class TabOverviewUITests: BrowserUITests {
         side.tap()
         let purpose = "Private tabs stay out of your history, and their cookies go when you close them."
         XCTAssertTrue(app.staticTexts[purpose].appears())
-        attachScreen()
+        attachScreenshot()
     }
 
     func testClosingTheLastTabInTheListOffersItBack() {
@@ -269,7 +269,7 @@ final class TabOverviewUITests: BrowserUITests {
         // Without firstMatch, the tap fails if the list and its empty state both offer the tab back.
         let undo = app.buttons["Undo close tab"]
         XCTAssertTrue(undo.appears())
-        attachScreen()
+        attachScreenshot()
         undo.tap()
         XCTAssertTrue(empty.disappears())
     }

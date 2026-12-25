@@ -744,8 +744,8 @@ public final class XenonFeedbackStore {
         let recovery = Self.recoveries(in: defaults).first
         savedRevision = recovery
         savedPrivateReport = StoredState.restore(recovery)
-        if let url, var parts = URLComponents(url: PageError.sanitizeURL(url), resolvingAgainstBaseURL: false),
-           let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme), parts.host != nil {
+        if let url, url.isWebAddress,
+           var parts = URLComponents(url: PageError.sanitizeURL(url), resolvingAgainstBaseURL: false) {
             parts.query = nil
             parts.fragment = nil
             privatePageURL = parts.url

@@ -98,32 +98,15 @@ actor SystemLibrary {
 
     /// Clear the cutoff once every stale change is gone. Until then it keeps filtering them.
     private func finishUnlock() {
-        guard withdrawnSince != nil else { return }
-        staleUntil = staleUntil ?? .now
-        guard discardStaleChanges() else { return }
+        guard let start = withdrawnSince else { return }
+        let end = staleUntil ?? .now
+        staleUntil = end
+        guard let directory = try? incoming(),
+              BrowserEntry.ReadingChange.discardStale(in: directory, since: start, before: end) else { return }
         withdrawnSince = nil
         staleUntil = nil
         markerSaved = true
         try? FileManager.default.removeItem(at: marker)
-    }
-
-    /// False when a change could not be read or deleted.
-    private func discardStaleChanges() -> Bool {
-        guard let directory = try? incoming(),
-              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
-        else { return false }
-        var discarded = true
-        for file in files where file.pathExtension == "reading-state" {
-            guard let data = try? Data(contentsOf: file) else {
-                discarded = false
-                continue
-            }
-            // An undecodable file is never applied either.
-            guard let change = try? JSONDecoder().decode(BrowserEntry.ReadingChange.self, from: data),
-                  stale(change) else { continue }
-            if (try? FileManager.default.removeItem(at: file)) == nil { discarded = false }
-        }
-        return discarded
     }
 
     /// A widget drawn while the device was locked could not read its list, and keeps saying so after the unlock.

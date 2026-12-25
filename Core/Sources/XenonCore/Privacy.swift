@@ -88,7 +88,7 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
     /// `rules` adds a maintained list, whose exceptions also undo the names known here.
     public func cleanedLink(_ url: URL, rules: LinkCleaningRules? = nil) -> URL {
         guard stripTrackingParameters, shieldLevel != .off,
-              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
+              url.isWebAddress,
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let query = parts.percentEncodedQuery, !query.isEmpty else { return url }
         let fields = query.split(separator: "&", omittingEmptySubsequences: false)
@@ -130,25 +130,41 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
 }
 
 public struct BrowserPreferences: Codable, Equatable, Sendable {
-    public var searchEngine: SearchEngine
+    /// The engine searches go to. Choosing a new one of the user's own adds it, and removing the chosen one goes
+    /// back to the standard engine.
+    public var searchEngine: SearchEngine {
+        get { searchEngines.first { $0.id == searchEngineID } ?? .standard }
+        set {
+            if !searchEngines.contains(where: { $0.id == newValue.id }) { customSearchEngines.append(newValue) }
+            searchEngineID = newValue.id
+        }
+    }
+    /// The engines the user added by their address.
+    public var customSearchEngines: [SearchEngine] = []
     public var privacy: PrivacySettings
+    private var searchEngineID: String
+
+    public var searchEngines: [SearchEngine] { SearchEngine.builtIn + customSearchEngines }
 
     public init(
         searchEngine: SearchEngine = .standard,
         privacy: PrivacySettings = PrivacySettings()
     ) {
-        self.searchEngine = searchEngine
         self.privacy = privacy
+        searchEngineID = searchEngine.id
+        self.searchEngine = searchEngine
     }
 
     private enum CodingKeys: String, CodingKey {
-        case searchEngine
+        case searchEngineID = "searchEngine"
+        case customSearchEngines
         case privacy
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        searchEngine = try values.decodeIfPresent(SearchEngine.self, forKey: .searchEngine) ?? .standard
+        searchEngineID = try values.decodeIfPresent(String.self, forKey: .searchEngineID) ?? SearchEngine.standard.id
+        customSearchEngines = try values.decodeIfPresent([SearchEngine].self, forKey: .customSearchEngines) ?? []
         privacy = try values.decodeIfPresent(PrivacySettings.self, forKey: .privacy) ?? PrivacySettings()
     }
 }
@@ -276,24 +292,10 @@ public enum ContentBlockerRuleGenerator {
             guard !candidate.isEmpty else { return nil }
             let withScheme = candidate.contains("://") ? candidate : "https://\(candidate)"
             // WebKit rejects a whole rule list for one domain that is not in punycode, which `host` decodes.
-            guard let host = URLComponents(string: withScheme)?.encodedHost,
-                  host.contains("." ) || host == "localhost" else { return nil }
-            let domain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            guard let host = DomainName.normalize(URLComponents(string: withScheme)?.encodedHost, stripWWW: false),
+                  host.contains(".") || host == "localhost", let domain = DomainName.normalize(host) else { return nil }
             guard seen.insert(domain).inserted else { return nil }
             return domain
         }.sorted()
-    }
-}
-
-/// App-friendly spelling retained alongside the more focused generator name.
-public enum ContentBlockerRuleFactory {
-    public static func makeJSON(
-        preferences: BrowserPreferences,
-        exceptions: [String] = []
-    ) throws -> String {
-        try ContentBlockerRuleGenerator.makeJSON(
-            settings: preferences.privacy,
-            exceptions: exceptions
-        )
     }
 }

@@ -704,7 +704,7 @@ private extension BrowserTab {
         Group {
             if isPrivate {
                 Image(systemName: "hand.raised.fill").font(.system(size: size * 0.66)).foregroundStyle(.secondary)
-            } else if let url, let site = AddressSuggestions.site(of: url) {
+            } else if let shownAddress, let site = AddressSuggestions.site(of: shownAddress) {
                 IconTile(url: nil, site: site, initial: String(site.prefix(1)).uppercased(), size: size)
             } else if url == nil {
                 theme.mark.frame(width: size, height: size)
@@ -1212,7 +1212,7 @@ private struct TabRows: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(tab.title).fontWeight(.semibold)
                                 .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
-                            if let detail = tab.displayHost ?? tab.url?.absoluteString, detail != tab.title {
+                            if let detail = tab.displayHost, detail != tab.title {
                                 Text(detail).font(.subheadline).foregroundStyle(.secondary)
                                     .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                             }

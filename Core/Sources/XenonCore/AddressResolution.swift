@@ -6,86 +6,99 @@ private func formValue(_ value: String) -> String {
     return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
 }
 
-/// Search services supported by Xenon without requiring a remote suggestion service.
-public enum SearchEngine: String, Codable, CaseIterable, Identifiable, Sendable {
-    case kagi
-    case google
-    case duckDuckGo
-    case brave
-    case bing
-    case ecosia
+/// The address a template names for `text`, which takes the place of `%s` or `{query}`. The text is escaped
+/// whole, so it cannot add a parameter or hold a placeholder of its own.
+private func address(_ template: String, for text: String) -> URL? {
+    let value = formValue(text)
+    return URL(string: template.replacingOccurrences(of: "%s", with: value).replacingOccurrences(of: "{query}", with: value))
+}
 
-    public var id: String { rawValue }
+/// A search service: one Xenon offers, or one the user added by its address.
+public struct SearchEngine: Codable, Hashable, Identifiable, Sendable {
+    /// What saved preferences know the engine by.
+    public let id: String
+    public let displayName: String
+    public let searchTemplate: String
+    /// The service that completes what has been typed so far, in the OpenSearch shape,
+    /// `["typed", ["suggestion", ...]]`. An engine without one is sent nothing until the search.
+    public let suggestionsTemplate: String?
 
+    private init(_ id: String, _ displayName: String, search: String, suggestions: String?) {
+        self.id = id
+        self.displayName = displayName
+        searchTemplate = search
+        suggestionsTemplate = suggestions
+    }
+
+    /// An engine of the user's own, new without an `id`. `nil` without a name or with an address that
+    /// `accepts` refuses. A blank suggestion address counts as none.
+    public init?(id: String? = nil, name: String, searchTemplate: String, suggestionsTemplate: String? = nil) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suggestions = suggestionsTemplate.map(Self.completed).flatMap { $0.isEmpty ? nil : $0 }
+        guard !name.isEmpty, Self.accepts(searchTemplate), suggestions.map({ Self.accepts($0, for: .suggestions) }) != false else { return nil }
+        self.init(id ?? UUID().uuidString, name, search: Self.completed(searchTemplate), suggestions: suggestions)
+    }
+
+    /// A template as it is saved. One typed without its scheme is an HTTPS address, as in the address field.
+    private static func completed(_ template: String) -> String {
+        let template = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasScheme = template.range(of: "^[a-z][a-z0-9+.-]*://", options: [.regularExpression, .caseInsensitive]) != nil
+        return template.isEmpty || hasScheme ? template : "https://" + template
+    }
+
+    /// Suggestions carry every keystroke and load outside a page, where iOS refuses plain HTTP.
+    public enum Purpose { case search, suggestions }
+
+    /// Whether a template is a web address with a place for the search, somewhere that cannot change the
+    /// server it is sent to.
+    public static func accepts(_ template: String, for purpose: Purpose = .search) -> Bool {
+        let template = completed(template)
+        func server(for text: String) -> URL? {
+            guard let url = address(template, for: text),
+                  url.isWebAddress, purpose == .search || url.scheme?.lowercased() == "https",
+                  var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+            parts.path = ""
+            parts.query = nil
+            parts.fragment = nil
+            return parts.url
+        }
+        guard template.contains("%s") || template.contains("{query}"), let first = server(for: "a b") else { return false }
+        return first == server(for: "c d")
+    }
+
+    public static let kagi = SearchEngine("kagi", "Kagi", search: "https://kagi.com/search?q=%s",
+                                          suggestions: "https://kagi.com/api/autosuggest?q=%s")
+    public static let google = SearchEngine("google", "Google", search: "https://www.google.com/search?q=%s",
+                                            suggestions: "https://suggestqueries.google.com/complete/search?q=%s&client=firefox")
+    public static let duckDuckGo = SearchEngine("duckDuckGo", "DuckDuckGo", search: "https://duckduckgo.com/?q=%s",
+                                                suggestions: "https://duckduckgo.com/ac/?q=%s&type=list")
+    public static let brave = SearchEngine("brave", "Brave Search", search: "https://search.brave.com/search?q=%s",
+                                           suggestions: "https://search.brave.com/api/suggest?q=%s")
+    public static let bing = SearchEngine("bing", "Bing", search: "https://www.bing.com/search?q=%s",
+                                          suggestions: "https://api.bing.com/osjson.aspx?query=%s")
+    public static let ecosia = SearchEngine("ecosia", "Ecosia", search: "https://www.ecosia.org/search?q=%s",
+                                            suggestions: "https://ac.ecosia.org/autocomplete?q=%s&type=list")
+    public static let qwant = SearchEngine("qwant", "Qwant", search: "https://www.qwant.com/?q=%s",
+                                           suggestions: "https://api.qwant.com/v3/suggest?q=%s&client=opensearch")
+    public static let startpage = SearchEngine("startpage", "Startpage", search: "https://www.startpage.com/sp/search?query=%s",
+                                               suggestions: "https://www.startpage.com/osuggestions?q=%s")
+
+    /// The engines every install offers, in the order Settings lists them.
+    public static let builtIn = [kagi, google, duckDuckGo, brave, bing, ecosia, qwant, startpage]
     /// What a new install searches with: free, and it needs no account.
-    public static let standard = SearchEngine.duckDuckGo
+    public static let standard = duckDuckGo
     /// The engine Xenon suggests in settings. It is paid, so it is never chosen for the user.
-    public static let recommended = SearchEngine.kagi
+    public static let recommended = kagi
+
+    public var isBuiltIn: Bool { Self.builtIn.contains(self) }
 
     /// Kagi resolves bangs itself, the user's own among them, so Xenon's table stays out of its way.
     public var resolvesBangs: Bool { self == .kagi }
 
-    public var displayName: String {
-        switch self {
-        case .kagi: "Kagi"
-        case .google: "Google"
-        case .duckDuckGo: "DuckDuckGo"
-        case .brave: "Brave Search"
-        case .bing: "Bing"
-        case .ecosia: "Ecosia"
-        }
-    }
+    public func searchURL(for query: String) -> URL? { address(searchTemplate, for: query) }
 
-    /// Builds the provider URL using URLComponents so the query cannot inject
-    /// additional query items.
-    public func searchURL(for query: String) -> URL? {
-        var components: URLComponents
-        switch self {
-        case .kagi:
-            components = URLComponents(string: "https://kagi.com/search")!
-        case .google:
-            components = URLComponents(string: "https://www.google.com/search")!
-        case .duckDuckGo:
-            components = URLComponents(string: "https://duckduckgo.com/")!
-        case .brave:
-            components = URLComponents(string: "https://search.brave.com/search")!
-        case .bing:
-            components = URLComponents(string: "https://www.bing.com/search")!
-        case .ecosia:
-            components = URLComponents(string: "https://www.ecosia.org/search")!
-        }
-        components.percentEncodedQueryItems = [URLQueryItem(name: "q", value: formValue(query))]
-        return components.url
-    }
-}
-
-extension SearchEngine {
-    /// The provider's suggestion service for what has been typed so far. Each answers in the OpenSearch
-    /// shape, `["typed", ["suggestion", ...]]`.
     public func suggestionsURL(for typed: String) -> URL? {
-        var components: URLComponents
-        var name = "q"
-        var extra: [URLQueryItem] = []
-        switch self {
-        case .kagi:
-            components = URLComponents(string: "https://kagi.com/api/autosuggest")!
-        case .google:
-            components = URLComponents(string: "https://suggestqueries.google.com/complete/search")!
-            extra = [URLQueryItem(name: "client", value: "firefox")]
-        case .duckDuckGo:
-            components = URLComponents(string: "https://duckduckgo.com/ac/")!
-            extra = [URLQueryItem(name: "type", value: "list")]
-        case .brave:
-            components = URLComponents(string: "https://search.brave.com/api/suggest")!
-        case .bing:
-            components = URLComponents(string: "https://api.bing.com/osjson.aspx")!
-            name = "query"
-        case .ecosia:
-            components = URLComponents(string: "https://ac.ecosia.org/autocomplete")!
-            extra = [URLQueryItem(name: "type", value: "list")]
-        }
-        components.percentEncodedQueryItems = [URLQueryItem(name: name, value: formValue(typed))] + extra
-        return components.url
+        suggestionsTemplate.flatMap { address($0, for: typed) }
     }
 
     public static func suggestions(fromOpenSearch data: Data) -> [String] {
@@ -140,7 +153,7 @@ public enum Kagi {
     }
 
     private static func tool(_ base: String, page: URL) -> URL? {
-        guard ["http", "https"].contains(page.scheme?.lowercased() ?? "") else { return nil }
+        guard page.isHTTPOrHTTPS else { return nil }
         return URL(string: base + formValue(page.absoluteString))
     }
 
@@ -291,8 +304,7 @@ public enum AddressSuggestions {
     }
 
     static func bare(_ host: String) -> String {
-        let host = host.lowercased()
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        DomainName.normalize(host) ?? host
     }
 
     /// What tells one site from another: the bare host, and its port where the address names one, since
@@ -310,7 +322,7 @@ public enum AddressSuggestions {
                             now: Date) -> (weights: [String: Double], fronts: [String: URL]) {
         var weights: [String: Double] = [:], fronts: [String: URL] = [:]
         func count(_ url: URL, _ weight: Double) {
-            guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+            guard url.isWebAddress, let scheme = url.scheme?.lowercased(),
                   let host = url.host, let site = site(of: url)
             else { return }
             weights[site, default: 0] += weight
@@ -376,7 +388,7 @@ public enum AddressSuggestions {
         guard start.count >= 2, !start.contains(where: { $0.isWhitespace || $0 == "/" }) else { return nil }
         for host in hosts {
             let host = host.lowercased()
-            for candidate in [host, host.hasPrefix("www.") ? String(host.dropFirst(4)) : host]
+            for candidate in [host, bare(host)]
             where candidate.hasPrefix(start) && candidate.count > start.count {
                 return typed + candidate.dropFirst(start.count)
             }
@@ -406,10 +418,7 @@ public struct BangShortcut: Codable, Hashable, Identifiable, Sendable {
 
     public func destination(for query: String) -> URL? {
         guard !query.isEmpty else { return homepage }
-        return URL(string: destinationTemplate.replacingOccurrences(
-            of: "{query}",
-            with: formValue(query)
-        ))
+        return address(destinationTemplate, for: query)
     }
 
     public static let defaults: [BangShortcut] = [
@@ -586,12 +595,8 @@ public struct BrowserAddressResolver: Sendable {
         let prefix = input.prefix { !"/?#".contains($0) }
         if prefix.last == ":", input.dropFirst(prefix.count).hasPrefix("//"),
            let components = URLComponents(string: input) {
-            guard let scheme = components.scheme?.lowercased(),
-                  ["http", "https"].contains(scheme),
-                  components.host != nil else {
-                return nil
-            }
-            return components.url
+            guard let url = components.url, url.isHTTPOrHTTPS, components.host != nil else { return nil }
+            return url
         }
 
         // An @ in schemeless input is much more likely an email/search than a URL
