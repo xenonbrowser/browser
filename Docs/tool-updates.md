@@ -39,8 +39,8 @@ There is no repository cron, bot installation or write token.
   proposals and visual review. Run that updater separately.
 - For a bundled package, list its files and licence in `scripts/third-party.json`, update
   `XenonApp/Resources/Acknowledgements.json` and `NOTICE.md` as needed and run `pnpm xcodegen generate`.
-  The updater checks for project drift, builds for the simulator and runs `scripts/third-party.sh --check`
-  on the app. Dark Reader also runs the WebKit dark page cases in PageToolsTests. The install stops when
+  The updater builds for the simulator, runs `scripts/third-party.sh --check` on the app and checks for project
+  drift: only the package's own files may join or leave the build phase's inputs. Dark Reader also runs the WebKit dark page cases in PageToolsTests. The install stops when
   `patches/darkreader.patch` no longer fits the new version. Make the patch again with `pnpm patch darkreader`.
   Never check in the package script or licence. Filter subscriptions keep their existing runtime refresh path.
 - Pin Swift revisions in both Package.swift and project.yml. Regenerate the project and resolve SwiftPM.

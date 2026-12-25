@@ -103,6 +103,46 @@ test("a Dark Reader patch requires the exact new lock resolution and restores pi
   assert.match(f.read("pnpm-lock.yaml"), /specifier: 4\.9\.135\s+version: 4\.9\.135/);
 });
 
+test("a bundled package may add its own rule files to the generated project and nothing else", t => {
+  const f = fixture(t, { rules: "1.0.0" });
+  const pbx = "Xenon.xcodeproj/project.pbxproj";
+  for (const dir of ["Xenon.xcodeproj", ".build"]) mkdirSync(join(f.cwd, dir));
+  f.write("scripts/third-party.json", JSON.stringify({ packages: [{ package: "rules", destination: "Rules", files: ["LICENSE"] }] }));
+  f.write("scripts/ci-routing.test.cjs", "");
+  const before = '"$(SRCROOT)/node_modules/rules/LICENSE",\n"$(SRCROOT)/node_modules/other/LICENSE",\n';
+  const rule = '"$(SRCROOT)/node_modules/rules/Rules/new.json",\n';
+  f.write(pbx, before);
+  for (const name of ["xcodebuild", "scripts/third-party.sh"]) f.bin(name, "");
+  // Installs the version package.json names, or writes the next project in .build/generated.
+  f.bin("pnpm", `const fs = require("node:fs");
+    if (process.argv[2] === "install") {
+      const lock = fs.readFileSync("pnpm-lock.yaml", "utf8");
+      fs.writeFileSync("pnpm-lock.yaml", lock.replaceAll("1.0.0", require("./package.json").dependencies.rules));
+    } else {
+      const [next, ...later] = JSON.parse(fs.readFileSync(".build/generated", "utf8"));
+      fs.writeFileSync("${pbx}", next);
+      if (later.length) fs.writeFileSync(".build/generated", JSON.stringify(later));
+    }`);
+  const bump = (...generated) => {
+    f.write(".build/generated", JSON.stringify(generated));
+    return f.run({ "https://registry.npmjs.org/rules/latest": { version: "1.0.1" } }, "--write", "rules");
+  };
+  for (const [reason, ...generated] of [
+    ["another package's input", before + rule.replace("rules", "other")],
+    ["a setting", before + rule + "SWIFT_VERSION = 5.0;\n"],
+    ["a project the generator does not repeat", before + rule, before],
+  ]) {
+    const result = bump(...generated);
+    assert.equal(result.status, 2, reason);
+    assert.match(result.stderr, /generated project drift/, reason);
+    assert.equal(f.read(pbx), before, reason);
+    assert.equal(JSON.parse(f.read("package.json")).dependencies.rules, "1.0.0", reason);
+  }
+  const result = bump(before + rule);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(f.read(pbx), before + rule);
+});
+
 const remote = "https://api.github.com/repos/org/library";
 const release = {
   [remote + "/releases/latest"]: { tag_name: "v2.0.0" },

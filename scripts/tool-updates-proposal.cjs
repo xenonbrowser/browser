@@ -65,6 +65,17 @@ function regenerate(row, run) {
   } else throw Error("no updater for " + id);
 }
 
+// Whether generating the project changed more than the package's own files among the build phase's inputs. A new version
+// can add or remove rule files. A second run must give the same project.
+function projectDrifted(name, before, run) {
+  const after = read(project);
+  if (after === before) return false;
+  const rest = text => text.split("\n").filter(line => !line.trim().startsWith('"$(SRCROOT)/node_modules/' + name + "/")).join("\n");
+  if (rest(after) !== rest(before)) return true;
+  run("pnpm", "xcodegen", "generate");
+  return read(project) !== after;
+}
+
 function propose(row, publish, ticket, reviewedPatch) {
   const { id, current, candidate, kind } = row;
   const branch = "build/" + ticket + "-dependency-" + createHash("sha256").update(id + "@" + candidate).digest("hex").slice(0, 16);
@@ -95,7 +106,7 @@ function propose(row, publish, ticket, reviewedPatch) {
     const updated = inventory()
       .find(p => p.current === candidate && (kind === "action" ? p.repo === row.repo : p.id === id));
     if (!updated || updated.error) throw Error(updated?.error || "regeneration did not resolve " + candidate);
-    if (row.bundled?.length && read(project) !== original.get(project)) throw Error("generated project drift");
+    if (row.bundled?.length && projectDrifted(row.name, original.get(project), run)) throw Error("generated project drift");
     if (kind === "cargo") {
       // The mandatory iOS pre-push hook builds AdblockFFI too. Stop before
       // either build unless a reviewer accepted this exact manifest and lock.
@@ -125,7 +136,7 @@ function propose(row, publish, ticket, reviewedPatch) {
   ].join("\n");
   console.log(body);
   if (!publish) return;
-  const changed = git("diff", "--name-only", "HEAD").split("\n");
+  const changed = git("diff", "--name-only", "HEAD").split("\n").filter(Boolean);
   if (changed.some(file => !allowed.has(file)) || git("ls-files", "--others", "--exclude-standard")) {
     throw Error("unexpected files changed during regeneration");
   }
