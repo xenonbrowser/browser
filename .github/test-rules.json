@@ -90,7 +90,7 @@
       "paths": ["UITests"],
       "multiline": true,
       "patterns": ["\\bdismiss\\.firstMatch\\.(?:tap\\(\\)|disappears\\(\\)\\))(?:\\s|//[^\\n]*)*app\\.buttons\\[\"Connection is not secure\"\\]"],
-      "message": "test-audit ready: wait for the notice to leave, then for the connection button to rest, before tapping it. The notice's controls leave the tree as its exit starts, so a tap right after their disappearance reaches the lock while the notice still slides over it. Only the test that proves the leaving notice takes no touches taps at once, and it has an exception."
+      "message": "test-audit ready: wait for the notice to leave, then for the connection button to rest, before tapping it. The notice's controls leave the tree as its exit starts, so a tap right after their disappearance reaches the lock while the notice still slides over it. To prove the leaving notice takes no touches, find the lock's point before the dismissal and tap that point right after it."
     },
     "ready-child-window-sign-in": {
       "paths": ["UITests"],
@@ -330,6 +330,7 @@
     },
     "heavy-predicate-wait-per-second": {
       "paths": ["UITests"],
+      "multiline": true,
       "patterns": ["\\bXCTNSPredicateExpectation\\b", "\\bexpectation\\(\\s*for:\\s*NSPredicate\\b", "\\.wait\\(\\s*for:\\s*\\\\\\."],
       "message": "test-audit heavy: XCTest's predicate and key path waits look again only after a whole second, so a state that settles in tenths costs a second at each step. Use settles, which looks every quarter second under the same ceiling, and waitForRest() before reading or tapping something that may still be moving."
     },

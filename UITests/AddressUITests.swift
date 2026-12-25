@@ -97,6 +97,8 @@ final class AddressUITests: BrowserUITests {
             return ("text/html", Data(html.utf8))
         }
         origin = local
+        // A loaded Mac can take longer to look for the notice than the five seconds it stays.
+        configure(["-xenon.website.popUpBanners.seconds": "-1"])
         openPrivateTab()
         openAddress(try local.url().absoluteString)
         XCTAssertTrue(app.staticTexts["2 pop-ups blocked"].appears(), "The notice did not count both blocked windows")
@@ -105,11 +107,14 @@ final class AddressUITests: BrowserUITests {
 
     func testALeavingPopUpNoticeLeavesTheLockItsTaps() throws {
         _ = try openPageWithBlockedPopUps()
-        let dismiss = app.buttons.matching(identifier: "Dismiss pop-up")
-        dismiss.firstMatch.tap()
-        XCTAssertTrue(dismiss.firstMatch.disappears())
-        // The notice is still sliding out of sight over the lock here, and must not take this tap (XEN-339).
-        app.buttons["Connection is not secure"].firstMatch.tap()
+        // The dismissed notice slides over the lock for a third of a second and must not take a tap there (XEN-339).
+        // Aim first: finding the lock after the dismissal gives the notice longer to leave. Only a fast Mac taps in time.
+        let lock = app.buttons["Connection is not secure"].firstMatch
+        lock.waitForRest()
+        let aim = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: lock.frame.midX, dy: lock.frame.midY))
+        app.buttons["Dismiss pop-up"].firstMatch.tap()
+        aim.tap()
         XCTAssertTrue(app.navigationBars["Connection"].appears(), "The leaving notice took the tap on the lock")
     }
 

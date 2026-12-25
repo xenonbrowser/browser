@@ -1221,7 +1221,7 @@ extension BrowserSessionTests {
         XCTAssertTrue(history.first.historyLocked)
 
         // A late approval from before backgrounding cannot unlock History.
-        history.duringPrompt = { history.first.noteBackgrounding() }
+        history.duringPrompt = { [weak history] in history?.first.noteBackgrounding() }
         await history.first.unlockHistory()
         history.first.returnToForeground()
         XCTAssertEqual(history.prompts, 2)
