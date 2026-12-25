@@ -1,0 +1,33 @@
+import Testing
+@testable import XenonCore
+
+@Suite("Site settings")
+struct SiteSettingsTests {
+    @Test(arguments: [
+        (SiteSettings(zoom: 1.25), "125%", "Zoom=125%"),
+        (SiteSettings(darkPage: true), "Dark", "Dark Page=on"),
+        (SiteSettings(darkPage: false), "Not dark", "Dark Page=off"),
+        (SiteSettings(popUpBanners: true), "Pop-up banner on", "PopUpBanners=on"),
+        (SiteSettings(popUpBanners: false), "Pop-up banner off", "PopUpBanners=off"),
+        (SiteSettings(location: true), "Location allowed", "Location=allow"),
+        (SiteSettings(location: false), "Location not allowed", "Location=deny"),
+        (SiteSettings(clearCamera: true), "Buttons clear of camera", "ClearCamera=on"),
+        (SiteSettings(clearCamera: false), "Buttons not clear of camera", "ClearCamera=off"),
+        (SiteSettings(reader: true), "Automatic Reader", "Reader=on"),
+        (SiteSettings(desktop: true), "Desktop", "Desktop=on"),
+        (SiteSettings(), "", nil),
+    ])
+    func settingsAndReportsNameTheSameChoice(_ site: SiteSettings, shown: String, reported: String?) {
+        #expect(site.userSummary == shown)
+        #expect(site.diagnosticSummary == reported)
+    }
+
+    @Test func everyStoredChoiceHasAPlaceInBothSummaries() {
+        let site = SiteSettings(zoom: 1.25, darkPage: true, desktop: true, reader: true, popUpBanners: true,
+                                location: true, clearCamera: true)
+        // A property added without an entry makes the stored count higher.
+        let stored = Mirror(reflecting: site).children.count
+        #expect(site.userSummary.split(separator: ", ").count == stored)
+        #expect(site.diagnosticSummary?.split(separator: ", ").count == stored)
+    }
+}

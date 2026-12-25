@@ -574,15 +574,7 @@ struct BrowserRootView: View {
         if let tab {
             if !tab.isPrivate, let url = tab.url {
                 siteShields = browser.shieldsAreEnabled(for: url)
-                let site = browser.site(for: url)
-                let parts = [
-                    site.darkPage.map { "Dark Page=\($0 ? "on" : "off")" },
-                    site.zoom.map { "Zoom=\($0.formatted(.percent))" },
-                    site.desktop == true ? "Desktop=on" : nil,
-                    site.location.map { "Location=\($0 ? "allow" : "deny")" },
-                    site.clearCamera.map { "ClearCamera=\($0 ? "on" : "off")" },
-                ].compactMap { $0 }
-                if !parts.isEmpty { siteOverrides = parts.joined(separator: ", ") }
+                siteOverrides = browser.site(for: url).diagnosticSummary
             }
             if tab.isDarkPage { activeModes.append("Dark Page") }
             if tab.isReader { activeModes.append("Reader") }

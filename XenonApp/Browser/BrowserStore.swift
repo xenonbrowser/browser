@@ -2981,19 +2981,6 @@ final class BrowserStore: ObservableObject {
     }
 }
 
-/// What a site is shown with, where it differs from the Website Settings defaults.
-struct SiteSettings: Codable, Equatable, Sendable {
-    var zoom: Double?
-    var darkPage: Bool?
-    var desktop: Bool?
-    var reader: Bool?
-    var popUpBanners: Bool?
-    /// Whether the site may use the device's location in a regular tab; `nil` asks.
-    var location: Bool?
-    /// Whether the site's own bars stay below the camera; `nil` follows the Toolbars setting.
-    var clearCamera: Bool?
-}
-
 /// Pages offered as favorites, under the heading they come from.
 struct FavoriteOffers: Identifiable {
     let title: String
