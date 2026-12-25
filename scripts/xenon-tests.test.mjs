@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { runDestinations } from "./sim-runner.mjs";
 import { changedMethods, plan, regressionShards, withDuo } from "./test-selection.mjs";
 import { cases, failedSelection, recurring, verify } from "./xcresult-health.mjs";
+import { makeTempRepo } from "./test-helpers.mjs";
 
 // No test reads this machine's saved recordings.
 process.env.XENON_COVERAGE_CACHE = ".coverage-cache";
@@ -907,25 +908,13 @@ test("a recording shard maps each UI test to the app lines all its launches ran 
 });
 
 test("a UI test is left out only when main's recording proves it ran none of the changed code", t => {
-  const cwd = mkdtempSync(join(tmpdir(), "xenon-prune-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
-    { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  const repo = makeTempRepo(t), { dir: cwd, git } = repo;
   const path = "XenonApp/UI/LibraryView.swift", uiTest = "UITests/LibraryUITests.swift";
   const source = ["func history() {", "    open()", "}", "var stored = 1", "var other = 2", "func filter() {", "    close()", "}", "// end"];
   const body = call => `final class LibraryUITests: BrowserUITests {
     func testHistoryFromEmptyOverviewSettingsShowsTheChosenPage() { ${call}() }
 }`;
-  mkdirSync(join(cwd, "XenonApp/UI"), { recursive: true });
-  mkdirSync(join(cwd, "UITests"));
-  const commit = (lines, test = "old") => {
-    writeFileSync(join(cwd, path), lines.join("\n"));
-    writeFileSync(join(cwd, uiTest), body(test));
-    git("add", "XenonApp", "UITests");
-    git("commit", "-qm", "commit");
-    return git("rev-parse", "HEAD");
-  };
-  git("init", "-q");
+  const commit = (lines, test = "old") => repo.commit("commit", { [path]: lines.join("\n"), [uiTest]: body(test) });
   writeFileSync(join(cwd, ".git/info/exclude"), "/*\n!/XenonApp\n!/UITests\n");
   const recorded = commit(source.with(6, "    shut()"));
   // Main has moved on since the recording: every line sits two lower and the filter's call is new.

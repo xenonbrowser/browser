@@ -15,6 +15,11 @@
       "patterns": ["\\bexpected(?:Phone|Handset)\\s*=.*\\bpr\\.handset\\b"],
       "message": "test-audit matrix. Check the full phone regression against its own selector list. A PR can select extra feature journeys."
     },
+    "leak-git-maintenance": {
+      "paths": ["scripts", "site"],
+      "patterns": ["[\"']init[\"'](?!.*--bare)"],
+      "message": "test-audit leak: create the repository with makeTempRepo in scripts/test-helpers.mjs. It turns off git's background maintenance, which can still be writing while the test deletes the repository."
+    },
     "ready-profile-prompt": {
       "paths": ["UITests"],
       "multiline": true,
