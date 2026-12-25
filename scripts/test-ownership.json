@@ -143,6 +143,10 @@
     ],
     "viewport": "XenonUITests/ViewportUITests/testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem",
     "listen": "XenonUITests/PageToolsUITests/testListeningMakesRoomOnTheSideToolbar",
+    "toolbarListen": [
+      "XenonUITests/PageToolsUITests/testToolbarListenGivesItsPlaceToPauseUntilStopped",
+      "XenonUITests/PageToolsUITests/testListenKeptInMorePausesWhenThePauseButtonIsOff"
+    ],
     "screenshot": "XenonUITests/PageToolsUITests/testFullPageScreenshotOpensShareSheet",
     "toolbarScreenshot": "XenonUITests/PageToolsUITests/testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet",
     "moreMarkup": "XenonUITests/PageToolsUITests/testMoreToolbarButtonsOpensMarkup",
@@ -191,7 +195,8 @@
       "@editingInReader",
       "@toolbarZoom",
       "@toolbarScreenshot",
-      "@moreMarkup"
+      "@moreMarkup",
+      "@toolbarListen"
     ],
     "darkPages": [
       "XenonTests/BrowserSessionTests/testLiveSchemeObservationInEitherScriptOrder",
@@ -282,6 +287,7 @@
     ],
     "Browser/SpokenArticle": [
       "@listen",
+      "@toolbarListen",
       "@readingVoice",
       "XenonUITests/PageToolsUITests/testListenRetryClearsTheUnavailableNoticeOnTheSamePage",
       "XenonTests/BrowserSessionTests/testAbandonedListenRetryDoesNotRestoreThePreviousFailure",

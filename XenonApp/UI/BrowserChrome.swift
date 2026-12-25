@@ -216,6 +216,7 @@ extension ToolbarButton {
         case .printPage: PageMenuItem.printPage.title
         case .exportPDF: PageMenuItem.exportPDF.title
         case .markup: PageMenuItem.markup.title
+        case .listen: PageMenuItem.listen.title
         case .feedback: "Send Feedback"
         case .moveAside: PageMenuItem.moveAside.title
         }
@@ -265,6 +266,7 @@ extension ToolbarButton {
         case .printPage: PageMenuItem.printPage.symbol
         case .exportPDF: PageMenuItem.exportPDF.symbol
         case .markup: PageMenuItem.markup.symbol
+        case .listen: PageMenuItem.listen.symbol
         case .feedback: "exclamationmark.bubble"
         case .moveAside: PageMenuItem.moveAside.symbol
         }
@@ -749,7 +751,7 @@ struct BrowserChrome: View {
         .modifier(PageTranslation(tab: tab, into: translateInto))
         .alert("Get a more natural voice", isPresented: $tab.offersVoiceDownload) {
             Button("Open Settings") { SpokenArticle.openVoiceSettings(haptics: browser.haptics) }
-            Button("Not Now", role: .cancel) { Task { await speech.play(tab) } }
+            Button("Not Now", role: .cancel, action: toolbarAction(.listen))
         } message: {
             Text(SpokenArticle.voiceInstructions)
         }
@@ -1008,6 +1010,9 @@ struct BrowserChrome: View {
             pageMenu(iconStyle: toolbarColor)
         case .pageZoom:
             pageZoomButton(onToolbar: true)
+        // Still here while the page is read, as when Pause and Resume is off: another tap must not start over.
+        case .listen where speech.tabID == tab.id:
+            contextualButton(.pauseResume, onToolbar: true)
         default:
             Button(button == .reload && tab.isLoading ? "Stop loading" : button.title,
                    systemImage: button == .reload && tab.isLoading ? "xmark" : button.symbol,
@@ -1021,7 +1026,7 @@ struct BrowserChrome: View {
         switch button {
         case .fullPageScreenshot: tab.canCaptureScreenshot
         case .printPage: tab.canOutputPage && UIPrintInteractionController.isPrintingAvailable
-        case .exportPDF, .markup: tab.canOutputPage
+        case .exportPDF, .markup, .listen: tab.canOutputPage
         default: !button.needsPage || tab.url != nil
         }
     }
@@ -1081,6 +1086,7 @@ struct BrowserChrome: View {
         case .fullPageScreenshot: Task { await tab.shareScreenshot(haptics: browser.haptics) }
         case .printPage: tab.printPage()
         case .exportPDF, .markup: Task { await tab.exportPDF(markup: button == .markup) }
+        case .listen: Task { await speech.play(tab, haptics: browser.haptics) }
         case .feedback:
             browser.profile.acknowledgeFeedbackTip()
             showSheet(.feedback, tab)
@@ -1188,7 +1194,7 @@ struct BrowserChrome: View {
                 contextualButton(.pauseResume, onToolbar: false)
                 contextualButton(.stopListening, onToolbar: false)
             } else {
-                Button(item.title, systemImage: item.symbol) { Task { await speech.play(tab) } }
+                Button(item.title, systemImage: item.symbol, action: toolbarAction(.listen))
             }
         case (.share, .some):
             SharePageButton(tab: tab)
