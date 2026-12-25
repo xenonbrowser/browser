@@ -1387,7 +1387,10 @@ struct AddressField<Leading: View>: View {
             guard let wanted else { return }
             refill = nil
             completionURL = nil
+            // It counts as typed, so no ending is filled in and selected after it.
+            typed = wanted
             text = wanted
+            selection = TextSelection(insertionPoint: wanted.endIndex)
         }
         // Let the expanding page reach the window before the keyboard changes its geometry.
         .onChange(of: tab.wantsAddressFocus && overview != nil, initial: true) { _, wanted in

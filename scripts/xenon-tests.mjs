@@ -197,6 +197,7 @@ const filters = [privacy + "/testFreshInstallCompilesBundledFiltersOffline",
   privacy + "/testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation"];
 const library = journey("Library", "testHistoryFromEmptyOverviewSettingsShowsTheChosenPage");
 const typing = journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix");
+const filledSearch = journey("Address", "testFillingInASearchContinuesTypingAtItsEnd");
 const wrappedAddress = journey("Address", "testReturnOpensTheAddressEditedOnAWrappedLine");
 const addressNavigation = [journey("Address", "testPageRedirectPreservesTheAddressEditAndSelectedCompletion"),
   journey("StartPage", "testOpeningAFavoriteEndsAddressEditing")];
@@ -246,7 +247,7 @@ const owners = {
     ...siteLocation, ...serverSignIn],
   "Browser/BrowserWebView": [...shared, viewport, ...hostPill, returningProfile],
   "UI/BrowserRootView": [...chrome, journey("Settings", "testReportNotificationOpensDetailsWithNoOpenTabs")],
-  "UI/BrowserChrome": [...chrome, typing, wrappedAddress, ...addressNavigation, session + "/testTheRestingAddressStaysInSightInTheStatusBand"],
+  "UI/BrowserChrome": [...chrome, typing, filledSearch, wrappedAddress, ...addressNavigation, session + "/testTheRestingAddressStaysInSightInTheStatusBand"],
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail"),
     journey("TabOverview", "testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice")],
@@ -267,7 +268,7 @@ const owners = {
     .map(name => journey("StartPage", name)), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
   "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage"), connectionZoom],
-  "UI/AddressSuggestionsPage": [...suggestions, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits")],
+  "UI/AddressSuggestionsPage": [...suggestions, typing, filledSearch, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits")],
   // TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.
   "UI/TabOverview": [manageProfiles, ...quickProfiles, held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
     journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address,

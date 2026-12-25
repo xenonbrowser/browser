@@ -134,6 +134,42 @@ final class AddressUITests: BrowserUITests {
         waitForAddress(address, toEqual: "wikipx")
     }
 
+    func testFillingInASearchContinuesTypingAtItsEnd() throws {
+        let short = "tanabata 🎋 七夕"
+        let long = short + " wishes" + String(repeating: " paper lanterns", count: 12)
+        seedLibrary("-browser.searches.v1", try JSONEncoder().encode([short, long]))
+        openTab(named: "New Tab")
+        let address = app.textFields.firstMatch
+        func fill(_ query: String, thenType more: String) {
+            // A subscript refuses a label over 128 characters.
+            let arrow = app.buttons.matching(NSPredicate(format: "label == %@", "Fill in " + query)).firstMatch
+            XCTAssertTrue(arrow.appears())
+            arrow.waitForRest()
+            arrow.tap()
+            waitForAddress(address, toEqual: query)
+            address.typeText(more)
+            waitForAddress(address, toEqual: query + more)
+        }
+
+        // The caret in the middle of what was typed.
+        address.typeText("tanabata")
+        waitForAddress(address, toEqual: "tanabata")
+        address.typeKey(.leftArrow, modifierFlags: [])
+        address.typeKey(.leftArrow, modifierFlags: [])
+        fill(short, thenType: " w")
+        // Everything selected, and a search that wraps.
+        address.typeKey("a", modifierFlags: .command)
+        fill(long, thenType: "x")
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "Typing after a filled search that wraps"
+        picture.lifetime = .keepAlways
+        add(picture)
+        // The caret at the end of text longer than the search.
+        address.typeKey("a", modifierFlags: .command)
+        address.typeText("tanabata tanabata tanabata")
+        fill(short, thenType: "x")
+    }
+
     func testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage() throws {
         _ = try openReadingFixture()
         let status = "Connection is not secure"
