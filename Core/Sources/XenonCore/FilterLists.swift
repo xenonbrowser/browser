@@ -21,59 +21,28 @@ public enum FilterListConverter {
     /// A shared filter belongs to all the sources that declare it. Compile it once, and keep that
     /// part attached until its last owner is disabled, even if WebKit cannot compile a replacement.
     public static func ruleLists(from sources: [String], limit: Int = 50_000) -> [RuleLists] {
-        var owners: [String: [Int]] = [:]
-        var filters: [String] = []
-        var exceptions = Array(repeating: [String](), count: sources.count)
-        for (index, text) in sources.enumerated() {
-            for line in text.split(whereSeparator: \.isNewline) {
-                let filter = line.trimmingCharacters(in: .whitespaces)
-                if filter.isEmpty || filter.hasPrefix("!") || filter.hasPrefix("[") { continue }
-                guard owners[filter]?.last != index else { continue }
-                if filter.hasPrefix("@@") {
-                    exceptions[index].append(filter)
-                } else if owners[filter] == nil {
-                    filters.append(filter)
+        var made: [RuleLists] = []
+        withTexts(sources[...]) { texts in
+            withUnsafeMutablePointer(to: &made) { made in
+                xenon_convert_filters(texts, texts.count, max(limit, 0), made) { made, group in
+                    let lists = UnsafeBufferPointer(start: group.lists, count: group.list_count).map {
+                        String(decoding: UnsafeBufferPointer(start: $0.bytes, count: $0.length), as: UTF8.self)
+                    }
+                    let owners = Array(UnsafeBufferPointer(start: group.owners, count: group.owner_count))
+                    made!.assumingMemoryBound(to: [RuleLists].self).pointee
+                        .append(RuleLists(owners: owners, lists: lists, skipped: group.skipped))
                 }
-                owners[filter, default: []].append(index)
             }
         }
-        let groups = Dictionary(grouping: filters) { owners[$0]! }
-        return groups.keys.sorted { $0.lexicographicallyPrecedes($1) }.map { indices in
-            // Every part needs its own exceptions. A shared block is exempt only when all owners allow it.
-            let allowed = exceptions[indices[0]].filter { filter in
-                indices.allSatisfy { owners[filter]!.contains($0) }
-            }
-            return convert(groups[indices]! + allowed, owners: indices, limit: limit)
-        }
+        return made
     }
 
-    private static func convert(_ filters: [String], owners: [Int], limit: Int) -> RuleLists {
-        var input = filters.joined(separator: "\n")
-        let result = input.withUTF8 { xenon_convert_filters($0.baseAddress, $0.count) }
-        defer { xenon_free_rules(result) }
-        guard limit > 0, let blocks = result.blocks, let exceptions = result.exceptions, let hides = result.hides else {
-            return RuleLists(owners: owners, lists: [], skipped: filters.count)
+    /// Lends the text of all `sources` at once, without copying it.
+    private static func withTexts(_ sources: ArraySlice<String>, _ texts: [XenonText] = [], _ body: ([XenonText]) -> Void) {
+        guard var source = sources.first else { return body(texts) }
+        source.withUTF8 {
+            withTexts(sources.dropFirst(), texts + [XenonText(bytes: $0.baseAddress, length: $0.count)], body)
         }
-        // Keep the compact JSON intact. Newlines inside strings are escaped by serde_json.
-        let allowed = String(cString: exceptions).split(separator: "\n")
-        var lists: [String] = []
-        var skipped = result.skipped
-        func append(_ lines: UnsafePointer<CChar>, endingWith suffix: [Substring] = []) {
-            let rules = String(cString: lines).split(separator: "\n")
-            let room = limit - suffix.count
-            // Never apply a block without all its exceptions or exceed WebKit's limit.
-            guard room > 0 else {
-                skipped += rules.count + suffix.count
-                return
-            }
-            for start in stride(from: 0, to: rules.count, by: room) {
-                let chunk = rules[start...].prefix(room) + suffix
-                lists.append("[" + chunk.joined(separator: ",") + "]")
-            }
-        }
-        append(blocks, endingWith: allowed)
-        append(hides)
-        return RuleLists(owners: owners, lists: lists, skipped: skipped)
     }
 
     /// The `! Version:` a list states at its head, which changes with every edition of it.
