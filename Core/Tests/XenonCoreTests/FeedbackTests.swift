@@ -1939,7 +1939,16 @@ private struct TestPublisher {
     static let storeFix = fix.merging(["channel": "store", "build": "12"]) { $1 }
     var pins: [String: Data] { ["test": key.publicKey.x963Representation] }
 
-    /// One feed page with a snapshot of `stages` for each followed request. `available+store` adds the App Store build.
+    /// `available` is a fix on TestFlight, `store` one on the App Store and `available+store` one on both.
+    static func events(_ stages: [String]) -> [[String: Any]] {
+        let fixes = ["available": [fix], "store": [storeFix], "available+store": [fix, storeFix]]
+        return stages.map {
+            ["stage": fixes[$0] == nil ? $0 : "available", "channels": fixes[$0] ?? []]
+                .merging($0 == "closedWithoutFix" ? ["reason": "no_action"] : [:]) { a, _ in a } as [String: Any]
+        }
+    }
+
+    /// One feed page with a snapshot of `stages` for each followed request.
     func page(_ generation: UInt32, _ stages: [String], for requests: [URLRequest]) throws -> (Data, Int, [String: String]) {
         let envelopes = try requests.compactMap { request -> [String: Any]? in
             guard let body = request.httpBody,
@@ -1952,11 +1961,7 @@ private struct TestPublisher {
                                          info: Data("feedback-update/v1\nxenon\ntest".utf8), authenticatedBy: key)
             let snapshot = try JSONSerialization.data(withJSONObject: [
                 "expiresAt": Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000),
-                "events": stages.map {
-                    ["stage": $0 == "available+store" ? "available" : $0,
-                     "channels": $0 == "available" ? [Self.fix] : $0 == "available+store" ? [Self.fix, Self.storeFix] : []]
-                        .merging($0 == "closedWithoutFix" ? ["reason": "no_action"] : [:]) { a, _ in a } as [String: Any]
-                }
+                "events": Self.events(stages)
             ])
             var message = try JSONSerialization.data(withJSONObject: ["revision": generation, "payload": snapshot.base64EncodedString()])
             message.append(Data(repeating: 32, count: 3056 - message.count))
@@ -2371,18 +2376,23 @@ extension FeedbackTests {
         }
     }
 
-    /// The publisher keeps a receipt until 90 days after its report's last final status, however old the report is.
+    /// A report's 90 days start at the final status this installation shows, however old the report is.
+    /// A fix that is only on the other channel is not final here.
     @MainActor
     func testBucketsStayRegisteredUntilNinetyDaysAfterAReportIsResolved() async throws {
         let publisher = TestPublisher()
-        try await following([negotiate] + registration + [accepted], publisher: publisher) { transport, _, launch in
+        let install = TestInstall()
+        install.build = older(.store)
+        try await following([negotiate] + registration + [accepted], publisher: publisher, install: install) { transport, _, launch in
             let store = await launch()
             store.edit { $0.notes = "Followed" }
             store.followChoice = .once
             await store.send()
             let reports = try XCTUnwrap(store.reports)
-            for (generation, stages, registered) in [(1, ["inProgress"], true), (2, ["inProgress", "resolved"], false)] {
-                transport.append([try publisher.page(UInt32(generation), stages, for: follows(transport))])
+            let snapshots = [(["inProgress"], true), (["inProgress", "available"], true),
+                             (["inProgress", "available", "available+store"], false), (["inProgress", "resolved"], false)]
+            for (generation, (stages, registered)) in snapshots.enumerated() {
+                transport.append([try publisher.page(UInt32(generation + 1), stages, for: follows(transport))])
                 await reports.refresh()
                 XCTAssertEqual(reports.items[0].history.count, stages.count)
                 XCTAssertEqual(reports.buckets(now: .now.addingTimeInterval(89 * 86_400)), [""], "\(stages)")
@@ -2390,21 +2400,33 @@ extension FeedbackTests {
             }
             let sent = reports.items[0].date
             func day(_ days: Double) -> Date { sent.addingTimeInterval(days * 86_400) }
-            for final in ["available", "closedWithoutFix", "resolved"] {
-                let reason = final == "closedWithoutFix" ? #","reason":"no_action""# : ""
-                func events(_ stages: String...) throws -> [FeedbackMilestone] {
-                    try JSONDecoder().decode([FeedbackMilestone].self, from: Data(
-                        "[\(stages.map { #"{"stage":"\#($0)","channels":[]\#($0 == final ? reason : "")}"# }.joined(separator: ","))]".utf8))
-                }
+            func events(_ stages: String...) throws -> [FeedbackMilestone] {
+                try JSONDecoder().decode([FeedbackMilestone].self,
+                                         from: JSONSerialization.data(withJSONObject: TestPublisher.events(stages)))
+            }
+            let finals: [(String, FeedbackMilestone.Release.Channel?)] = [
+                ("available", .testflight), ("store", .store), ("closedWithoutFix", .store), ("resolved", .store), ("resolved", nil)
+            ]
+            for (final, channel) in finals {
                 var item = reports.items[0]
                 item.observe(try events("inProgress"), at: day(1))
-                XCTAssertFalse(item.expired(at: day(400)), "An open report never expires")
+                XCTAssertFalse(item.expired(at: day(400), on: channel), "An open report never expires")
                 item.observe(try events("inProgress", final), at: day(200))
                 item.observe(try events("inProgress", final, final), at: day(250))
-                XCTAssertFalse(item.expired(at: day(289)), final)
-                XCTAssertTrue(item.expired(at: day(291)), "\(final): the same status does not start over")
+                XCTAssertFalse(item.expired(at: day(289), on: channel), final)
+                XCTAssertTrue(item.expired(at: day(291), on: channel), "\(final): the same status does not start over")
                 item.observe(try events("inProgress", final, final, "inProgress"), at: day(280))
-                XCTAssertFalse(item.expired(at: day(400)), "A reopened report stops expiring")
+                XCTAssertFalse(item.expired(at: day(400), on: channel), "A reopened report stops expiring")
+            }
+            let elsewhere: [(String, FeedbackMilestone.Release.Channel)] = [("available", .store), ("store", .testflight)]
+            for (fix, channel) in elsewhere {
+                var item = reports.items[0]
+                item.observe(try events("inProgress", fix), at: day(1))
+                XCTAssertFalse(item.expired(at: day(400), on: channel), "\(channel) still waits for the fix")
+                item.observe(try events("inProgress", fix, "available+store"), at: day(200))
+                XCTAssertFalse(item.expired(at: day(289), on: channel), "\(channel) counts from its own build")
+                XCTAssertTrue(item.expired(at: day(291), on: channel), "\(channel)")
+                XCTAssertFalse(item.expired(at: day(400), on: nil), "An unknown channel has no fix yet")
             }
         }
     }

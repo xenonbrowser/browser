@@ -248,7 +248,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .feedback: [(Self.sendFeedback, ["report a problem", "bug", "idea"]), ("My Reports", ["status"]),
                          ("Always Follow Reports", [])]
         case .reportNotifications: [("Report Notifications", ["alerts", "background push", "feedback"])] +
-            ReportNotice.allCases.filter { $0 != .matched }.map { ($0.title, ["report notifications", "feedback"]) }
+            ReportNotice.choices.map { ($0.title, ["report notifications", "feedback"]) }
         case .about: [(Self.whatsNew, ["highlights"]), ("Release Notes", ["version", "changelog"]), ("Replay Walkthrough", ["tour", "onboarding"]), ("License", []),
                       ("Acknowledgements", ["credits", "open source", "third-party", "licenses"])]
         }
