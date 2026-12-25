@@ -50,13 +50,11 @@ jobs:
           mv node_modules .release-tools/
           git switch --detach "$SHA"
           pnpm install --frozen-lockfile
-      - if: inputs.verify-project
-        uses: ./.github/actions/setup-ios
-      - if: ${{ !inputs.verify-project }}
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+      # This is the selected revision's action. One from before the input existed always checks its project.
+      - uses: ./.github/actions/setup-ios
         with:
-          xcode-version: '27.2'
-      # Internal builds skip setup-ios (and therefore XcodeGen). Older selected
+          verify-project: ${{ inputs.verify-project }}
+      # Internal builds skip XcodeGen, which builds this library. Older selected
       # revisions predate the binary target and have no Rust crate.
       - if: ${{ !inputs.verify-project && hashFiles('Core/AdblockFFI/Cargo.toml') != '' }}
         run: scripts/third-party.sh --build

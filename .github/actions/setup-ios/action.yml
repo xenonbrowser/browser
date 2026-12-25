@@ -1,5 +1,9 @@
 name: Set up Xenon for Xcode
 description: Select the pinned Xcode and check that the committed project matches project.yml.
+inputs:
+  verify-project:
+    description: Generate the project and fail when the committed one differs
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -7,7 +11,8 @@ runs:
       with:
         xcode-version: '27.2'
     # scripts/xcodegen.cjs pins XcodeGen; setup-ci has already installed Node.
-    - shell: bash
+    - if: inputs.verify-project == 'true'
+      shell: bash
       run: |
         node scripts/xcodegen.cjs generate
         git diff --exit-code -- Xenon.xcodeproj
