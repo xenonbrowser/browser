@@ -148,7 +148,7 @@
       const atHome = location.pathname === "/" || location.pathname === "/index.html";
       if (!atHome) return;
       e.preventDefault();
-      if (window.scrollY > 24) window.scrollTo({ top: 0, behavior: "smooth" });
+      if (window.scrollY > 24) window.scrollTo({ top: 0, behavior: reducedMotion.matches ? "auto" : "smooth" });
       field.classList.remove("is-warping");
       void field.offsetWidth;
       field.classList.add("is-warping");

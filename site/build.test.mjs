@@ -489,6 +489,53 @@ test("home page demos stay still images under Reduce Motion", async (t) => {
   assert.ok(await demo.locator("video").evaluate((video) => video.paused));
 });
 
+test("the Element 54 emblem changes without spinning or sliding under Reduce Motion", async (t) => {
+  const page = await openPage(t, output, "/", { reducedMotion: "reduce" });
+  const changes = await page.evaluate(() => Array.from({ length: 10 }, (_, index) => {
+    const emblem = document.querySelector(".pledge-emblem");
+    document.getElementById(`xe-${index + 1}`).checked = true;
+    // Reading the style starts any transition, which is listed until it ends.
+    const { rotate } = getComputedStyle(emblem.querySelector("img"));
+    return [rotate, ...emblem.getAnimations({ subtree: true }).map((animation) => animation.transitionProperty)
+      .filter((property) => /^(?:transform|translate|rotate|scale)$/u.test(property))];
+  }));
+  assert.deepEqual(changes, Array(10).fill(["0deg"]));
+});
+
+test("hovering moves nothing under Reduce Motion", async (t) => {
+  const placement = (element) => [element, ...element.querySelectorAll("*")].map((node) => {
+    getComputedStyle(node).transform;
+    node.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
+    const { transform, translate, rotate, scale } = getComputedStyle(node);
+    return [node.getAttribute("class"), transform, translate, rotate, scale].join(" ");
+  });
+  for (const [path, targets] of [
+    ["/", [".hero .cta-pill", ".video-demo", ".link-prompt", ".pledge-emblem", ".site-footer .icon-link"]],
+    ["/contribute", [".tip-pill"]],
+    ["/404", [".cta-pill", ".error-route"]],
+  ]) {
+    const page = await openPage(t, output, path, { reducedMotion: "reduce" });
+    for (const target of targets) {
+      const element = page.locator(target).first();
+      await element.scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      const resting = await element.evaluate(placement);
+      await element.hover();
+      assert.ok(await element.evaluate((node) => node.matches(":hover")));
+      assert.deepEqual(await element.evaluate(placement), resting, `${path} ${target}`);
+    }
+  }
+});
+
+test("the header brand returns to the top without scrolling through the page under Reduce Motion", async (t) => {
+  const page = await openPage(t, output, "/", { reducedMotion: "reduce" });
+  assert.equal(await page.evaluate(() => {
+    scrollTo(0, 2000);
+    document.querySelector("header .brand").click();
+    return scrollY;
+  }), 0);
+});
+
 test("before launch no tag is advertised as the latest App Store release", () => {
   assert.ok(pages.includes("changelog.html"));
   assert.ok(pages.includes("changelog/0.2.0/index.html"));
