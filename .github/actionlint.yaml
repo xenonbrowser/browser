@@ -1,3 +1,8 @@
 # GetMac verification and GitHub's hosted Xcode images use labels outside actionlint's built-in list.
 self-hosted-runner:
   labels: [getmac-tahoe-rc, xcode-27, xcode-27-xlarge]
+# actionlint 1.7.12 predates the queue key of a concurrency group (rhysd/actionlint#654).
+paths:
+  .github/workflows/**:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
