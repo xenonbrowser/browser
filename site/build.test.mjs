@@ -108,10 +108,13 @@ const launchPage = (name) => {
   return readFrom(launchOutput, name);
 };
 
-test("before the Xenon Sync launch the site keeps its shipping disclosures and links to no Sync page", () => {
+test("before the Xenon Sync launch the site keeps its shipping disclosures and neither names nor links to Xenon Sync", () => {
   assert.ok(!pages.includes("sync.html"));
   for (const page of pages) {
     assert.doesNotMatch(read(page), /href="\/sync|account\.xenonbrowser\.com|status\.xenonbrowser\.com|github\.com\/xenonbrowser\/sync/u, page);
+    // Copy counts too: "sync" as a verb describes the app's own receipts, so only the product's names are refused.
+    assert.doesNotMatch(read(page), /Xenon Accounts?\b/iu, page);
+    assert.doesNotMatch(read(page), /\bSync\b/u, page);
   }
   const privacy = read("privacy.html");
   assert.match(privacy, /<time datetime="2026-12-24">Updated 24 December 2026<\/time>/u);
@@ -144,6 +147,7 @@ test("the Xenon Sync launch adds /sync to the navigation and explains accounts, 
   }
   assert.match(main(sync), /If you lose every connected browser and your recovery kit, your synced data can’t be recovered/u);
   assert.match(main(sync), /Xenon Accounts and Sync are free/u);
+  assert.match(launchPage("contribute.html"), /Browsing, Xenon accounts and Sync stay free\./u);
 
   // Nothing on the launch site tracks a reader or carries an account session into a link.
   for (const page of collectHtml(launchOutput)) {
@@ -238,6 +242,34 @@ test("the sender logo for mail apps stays within SVG Tiny PS", () => {
   assert.ok(Buffer.byteLength(logo) <= 32 * 1024, "BIMI limits the logo to 32 KB");
 });
 
+let sharedBrowser;
+before(async () => {
+  sharedBrowser = await launchPinnedBrowser();
+});
+after(async () => {
+  await sharedBrowser?.close();
+});
+
+// Opens a built page as Vercel serves it, with clean URLs and the deployed content security policy. Requests to
+// another site go to `external`, and fail without one.
+async function openPage(t, root, path, { external, ...options } = {}) {
+  const context = await sharedBrowser.browser.newContext(options);
+  t.after(() => context.close());
+  const [{ headers }] = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8")).headers;
+  const served = Object.fromEntries(headers.map(({ key, value }) => [key, value]));
+  await context.route("**/*", (route) => {
+    const { origin, pathname } = new URL(route.request().url());
+    if (origin !== "https://site.test") return external ? external(route) : route.abort();
+    const file = [pathname, `${pathname}.html`].map((name) => join(root, name))
+      .find((name) => existsSync(name) && statSync(name).isFile());
+    return file ? route.fulfill({ path: file, headers: served }) : route.fulfill({ status: 404 });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(`https://site.test${path}`);
+  return page;
+}
+
 // WCAG 1.4.4 / 1.4.10: every page reflows at 200% root font size across @xenonbrowser/design's VIEWPORT_MATRIX and
 // the iPhone Duo Safari 27.1 viewports without horizontal scrolling.
 const DUO_SAFARI_VIEWPORTS = [
@@ -250,14 +282,6 @@ const DUO_SAFARI_VIEWPORTS = [
 const REFLOW_VIEWPORTS = [...VIEWPORT_MATRIX, ...DUO_SAFARI_VIEWPORTS];
 
 describe("built pages reflow at 200% text without horizontal overflow", () => {
-  let sharedBrowser;
-  before(async () => {
-    sharedBrowser = await launchPinnedBrowser();
-  });
-  after(async () => {
-    await sharedBrowser?.close();
-  });
-
   async function assertLargeTextReflow(label, rootDir, entryPath) {
     const { findings } = await runBrowserAudit(defineDesignCheckConfig({
       consumer: "xenonbrowser/browser",
@@ -615,6 +639,24 @@ test("release notes preserve word boundaries and punctuation in search and on th
   assert.match(page, /Settings &gt; About shows the licence, keeping <code>a\\&gt;b<\/code>\./u);
 });
 
+test("the changelog keeps a highlight's formatting on load and brings it back when the search is cleared", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-highlight-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { releases: [{ tag_name: "v9.9.9", body: "### New\n- Leave a **one-time tip** with `xe`.\n- Restore tabs." }] });
+  const page = await openPage(t, dir, "/changelog");
+  const highlight = page.locator(".cl-highlight");
+  const formatted = "Leave a <strong>one-time tip</strong> with <code>xe</code>.";
+  assert.equal(await page.locator(".cl-total").textContent(), "1 release", "The filter has run");
+  assert.equal(await highlight.innerHTML(), formatted);
+
+  await page.getByRole("button", { name: "Filter releases" }).click();
+  await page.getByLabel("Search releases").fill("restore");
+  assert.equal(await highlight.innerHTML(), "Restore tabs.");
+  await page.getByLabel("Search releases").press("Enter");
+  await page.getByRole("button", { name: "Clear filter" }).click();
+  assert.equal(await highlight.innerHTML(), formatted);
+});
+
 test("parseReleaseBody orders new features first, then changed, then fixed", () => {
   for (const [body, expected] of [
     [
@@ -720,6 +762,10 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
 
   const dir = mkdtempSync(join(tmpdir(), "xenon-site-intake-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
+  // Browsers drop a report to an origin the deployed policy leaves out, so such a build must never ship.
+  for (const origin of ["https://intake.xenonbrowser.com", "https://demo.convex.site.example.com", "https://demo.convex.site:8443"]) {
+    assert.throws(() => build(dir, { env: { XENON_INTAKE_ORIGIN: origin } }), /connect-src/u, origin);
+  }
   build(dir, { env: { XENON_INTAKE_ORIGIN: "https://demo-intake.convex.site" } });
 
   const supportHtml = readFileSync(join(dir, "support.html"), "utf8");
@@ -827,6 +873,64 @@ test("support.js posts to /v1/apps/xenon/feedback and handles honeypot, validati
   assert.deepEqual(limited, { status: "rate-limited", retryAfter: 120 });
   assert.equal(supportMessage(limited), "Too many reports from this connection. Try again in 2 minutes.");
 });
+
+// The address stays out of the HTML source (see the intake test above) but has to reach every reader who needs it.
+const supportLink = (scope) => scope.getByRole("link", { name: "support@xenonbrowser.com", exact: true });
+const optOutOf = (page) => page.locator(".report-opt-out");
+
+function buildSupport(t, intakeOrigin) {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-support-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { env: { XENON_INTAKE_ORIGIN: intakeOrigin } });
+  return dir;
+}
+
+test("without JavaScript the support page gives the email address and GitHub Issues instead of a form that can't send", async (t) => {
+  const page = await openPage(t, buildSupport(t, "https://demo-intake.convex.site"), "/support", { javaScriptEnabled: false });
+  // Playwright's text locators skip everything inside <noscript>.
+  const notice = page.locator("noscript p");
+  assert.ok(await notice.isVisible());
+  assert.match(await notice.textContent(), /This form needs JavaScript\./u);
+  assert.equal(await supportLink(notice).getAttribute("href"), "mailto:support@xenonbrowser.com");
+  assert.equal(await notice.getByRole("link", { name: "GitHub Issues" }).getAttribute("href"), "https://github.com/xenonbrowser/browser/issues");
+  assert.ok(await page.getByLabel("Title").isDisabled());
+  await optOutOf(page).locator("summary").click();
+  assert.equal(await supportLink(optOutOf(page)).getAttribute("href"), "mailto:support@xenonbrowser.com");
+});
+
+test("without an intake origin the support form is closed from the start and says so above its fields", async (t) => {
+  const page = await openPage(t, buildSupport(t, ""), "/support");
+  const notice = page.getByText("Web reports are not enabled yet.");
+  await notice.waitFor();
+  const title = page.getByLabel("Title");
+  assert.ok((await notice.boundingBox()).y < (await title.boundingBox()).y);
+  assert.ok(await title.isDisabled());
+  assert.ok(await page.getByRole("button", { name: "Send report" }).isDisabled());
+  await optOutOf(page).locator("summary").click();
+  assert.ok(await supportLink(optOutOf(page)).isVisible());
+  await optOutOf(page).locator("summary").click();
+  assert.ok(await title.isDisabled(), "Closing the opt-out must not open the form");
+});
+
+for (const [how, submit] of [
+  ["the Send button", (page) => page.getByRole("button", { name: "Send report" }).click()],
+  ["requestSubmit()", (page) => page.evaluate(() => document.querySelector(".report-form").requestSubmit())],
+]) {
+  test(`a report sent with ${how} reaches the intake`, async (t) => {
+    const titles = [];
+    const page = await openPage(t, buildSupport(t, "https://demo-intake.convex.site"), "/support", {
+      external: (route) => {
+        titles.push(route.request().postDataJSON().title);
+        return route.fulfill({ status: 202, headers: { "access-control-allow-origin": "*" }, json: { reportId: "abcdef1234567890" } });
+      },
+    });
+    await page.getByLabel("Title").fill("Video blank");
+    await page.getByLabel("Details").fill("Player stays black.");
+    await submit(page);
+    await page.getByText("Report sent. Reference abcdef12.").waitFor();
+    assert.deepEqual(titles, ["Video blank"]);
+  });
+}
 
 test("only authentic Apple distribution notifications request reconciliation on main", async t => {
   const { createHmac } = await import("node:crypto");

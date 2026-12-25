@@ -6,11 +6,12 @@
     <div class="wrap prose">
       <section aria-labelledby="send-report">
         <h2 id="send-report">Send a report</h2>
+        <noscript><p>This form needs JavaScript. Use <a href="https://github.com/{{repository}}/issues">GitHub Issues</a>, or email {{supportEmail}} for support without AI triage.</p></noscript>
         <form class="report-form" data-intake="{{intakeOrigin}}" method="post">
           <div class="report-row">
             <div class="report-field">
               <label for="report-kind">Type</label>
-              <select id="report-kind" name="kind">
+              <select id="report-kind" name="kind" disabled>
                 <option value="bug">Bug</option>
                 <option value="broken-site">Broken site</option>
                 <option value="feature">Feature request</option>
@@ -19,23 +20,23 @@
             </div>
             <div class="report-field">
               <label for="report-site">Affected site <span class="report-optional">(optional)</span></label>
-              <input id="report-site" name="site" type="text" inputmode="url" autocomplete="off" maxlength="200" placeholder="example.com">
+              <input id="report-site" name="site" type="text" inputmode="url" autocomplete="off" maxlength="200" placeholder="example.com" disabled>
             </div>
           </div>
 
           <div class="report-field">
             <label for="report-title">Title</label>
-            <input id="report-title" name="title" type="text" required maxlength="120" placeholder="Short summary">
+            <input id="report-title" name="title" type="text" required maxlength="120" placeholder="Short summary" disabled>
           </div>
 
           <div class="report-field">
             <label for="report-message">Details</label>
-            <textarea id="report-message" name="message" rows="5" required maxlength="8000" placeholder="What happened and what you expected"></textarea>
+            <textarea id="report-message" name="message" rows="5" required maxlength="8000" placeholder="What happened and what you expected" disabled></textarea>
           </div>
 
           <div class="report-trap" aria-hidden="true">
             <label for="report-website">Website</label>
-            <input id="report-website" name="website" type="text" tabindex="-1" autocomplete="off">
+            <input id="report-website" name="website" type="text" tabindex="-1" autocomplete="off" disabled>
           </div>
 
           <p id="report-sharing">By sending, you agree to share your report and any site address with third-party AI to help us sort and prioritize feedback. <a href="/privacy#feedback">How we handle reports</a></p>
@@ -47,7 +48,7 @@
           </div>
           <details class="report-opt-out">
             <summary>Opt out of AI triage</summary>
-            <p>For support without AI triage, email <a></a> instead. To request deletion, include your report reference if you have it, or the approximate date and subject.</p>
+            <p>For support without AI triage, email {{supportEmail}} instead. To request deletion, include your report reference if you have it, or the approximate date and subject.</p>
           </details>
         </form>
         <script type="module" src="/support.js"></script>

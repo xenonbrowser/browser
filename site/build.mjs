@@ -94,6 +94,10 @@ const SYNC_INVENTORY = "bookmarks, open tabs, settings, sync rules, restore poin
 // never drift here.
 const SYNC_DOCS = "https://github.com/xenonbrowser/sync/blob/main/docs";
 
+// The support address, written as character references so harvesters that scan the HTML source don't collect it.
+const obscure = (text) => Array.from(text, (character) => `&#${character.codePointAt(0)};`).join("");
+const SUPPORT_EMAIL = `<a href="${obscure("mailto:support@xenonbrowser.com")}">${obscure("support@xenonbrowser.com")}</a>`;
+
 // Apps and extensions come from src/sync-clients.json. A listing is public only when it is verified, has an HTTPS URL
 // without a query or fragment, and its kind is enabled for this build. XSYNC-46 checks the file against the packages.
 const SYNC_CLIENT_KINDS = [
@@ -585,6 +589,19 @@ export function normalizeIntakeOrigin(value) {
   }
 }
 
+/**
+ * Fails a build whose support form posts to an origin that vercel.json's connect-src leaves out: browsers would block
+ * every report.
+ */
+function requireIntakeAllowed(origin) {
+  const { headers } = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8"));
+  const [, sources] = JSON.stringify(headers).match(/connect-src ([^;"]*)/u) ?? [];
+  // A source is an exact origin or https://*.<domain>, the two forms this site uses.
+  const allowed = sources?.split(" ").some((source) => source === origin
+    || (source.startsWith("https://*.") && origin.endsWith(source.slice("https://*".length))));
+  if (!allowed) throw new Error(`XENON_INTAKE_ORIGIN ${origin} is not in the connect-src of site/vercel.json`);
+}
+
 function renderLayout(contributions = false, launched = false) {
   const iconLink = (href, label, title, path) => `<a class="icon-link" href="${href}" aria-label="${label}" title="${title}">
             <svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${path}</svg>
@@ -663,7 +680,8 @@ function renderContributionPage(env) {
     hero: `    <section class="wrap hero plain tip-hero">
       <div>
         <h1>Support Xenon</h1>
-        <p class="lead">Enjoy using Xenon? Leave an optional tip through Stripe. Browsing, Xenon accounts and Sync stay free.</p>
+        <p class="lead">Enjoy using Xenon? Leave an optional tip through Stripe. ${syncLaunched(env)
+          ? "Browsing, Xenon accounts and Sync stay free." : "Browsing and every core feature stay free."}</p>
       </div>
       <div class="pledge-emblem tip-emblem" aria-hidden="true">
         <span class="emblem-glow"></span>
@@ -785,6 +803,7 @@ export function build(output, options = {}) {
   const env = options.env ?? process.env;
   const launched = syncLaunched(env);
   const intakeOrigin = normalizeIntakeOrigin(options.intakeOrigin ?? env.XENON_INTAKE_ORIGIN ?? "");
+  if (intakeOrigin) requireIntakeAllowed(intakeOrigin);
   const contributions = renderContributionPage(env);
   const layout = renderLayout(Boolean(contributions), launched);
   if (contributions) {
@@ -796,6 +815,7 @@ export function build(output, options = {}) {
       .replaceAll("{{syncInventory}}", SYNC_INVENTORY)
       .replaceAll("{{syncDocs}}", SYNC_DOCS)
       .replace("{{syncClients}}", () => renderSyncClients(options.syncClients ?? loadSyncClients(), env))
+      .replaceAll("{{supportEmail}}", SUPPORT_EMAIL)
       .replaceAll("{{intakeOrigin}}", esc(intakeOrigin))
       .replaceAll("{{websiteTips}}", contributions
         ? '<p><a href="/contribute">Website tips</a> use Stripe. They are separate from Apple purchases and don’t unlock anything in the app.</p>'

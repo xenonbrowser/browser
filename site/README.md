@@ -154,11 +154,11 @@ Update the privacy policy, and its date, in the same change as any app change to
 `/sync` explains Xenon Accounts, the recovery kit, export and deletion, and links self-hosters to the canonical
 [Xenon Sync installation guide](https://github.com/xenonbrowser/sync/blob/main/docs/installation.md), which owns every
 command and storage option. Until launch the site builds without it: no `/sync` page, navigation link, or Sync
-sections in the privacy policy and support page, so the shipping disclosures stay as they are.
+sections in the privacy policy, support page and tips page, so the shipping disclosures stay as they are.
 
 | Vercel build environment variable | Effect |
 | --- | --- |
-| `XENON_SYNC_LAUNCH=1` | Builds `/sync`, its header and footer links, and the Sync sections of `/privacy` and `/support` |
+| `XENON_SYNC_LAUNCH=1` | Builds `/sync`, its header and footer links, the Sync sections of `/privacy` and `/support`, and the Sync wording on `/contribute` |
 | `XENON_SYNC_DESKTOP=1` | Lists verified desktop extensions on `/sync` |
 | `XENON_SYNC_PHONE=1` | Lists verified iPhone and iPad apps on `/sync` |
 
@@ -173,6 +173,12 @@ kind's variable instead.
 
 Changing only these variables needs a redeploy with **Use project's Ignore Build Step** cleared, as for
 [website tips](#website-tips).
+
+## Support form
+
+Set the Vercel build environment variable `XENON_INTAKE_ORIGIN` to the HTTPS origin that receives reports from `/support`.
+Without it the form stays disabled and points to GitHub Issues. `connect-src` in `vercel.json` must allow the same
+origin, as an exact origin or `https://*.<domain>`. The build fails when it doesn't, so change both together.
 
 ## Website tips
 
