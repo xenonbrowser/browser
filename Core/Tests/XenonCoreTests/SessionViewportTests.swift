@@ -336,8 +336,8 @@ extension BrowserSessionTests {
             let window = UIWindow(windowScene: scene)
             window.rootViewController = UIHostingController(rootView:
                 BrowserRootView(windowScene: scene).environmentObject(browser).defaultAppStorage(fixture.defaults))
-            defer { window.endEditing(true); window.isHidden = true; window.rootViewController = nil }
-            window.makeKeyAndVisible()
+            let restoreKey = makingKey(window)
+            defer { restoreKey() }
             let page = try local.url()
             await completedNavigation(of: tab) { tab.load(page) }
             let view = try XCTUnwrap(tab.loadedWebView)
@@ -374,8 +374,8 @@ extension BrowserSessionTests {
         let tab = try XCTUnwrap(browser.selectedTab)
         let view = tab.displayWebView()
         let window = try showingPane(of: tab)
-        defer { window.endEditing(true); window.isHidden = true; window.rootViewController = nil }
-        window.makeKeyAndVisible()
+        let restoreKey = makingKey(window)
+        defer { restoreKey() }
         let page = try local.url()
         await completedNavigation(of: tab) { tab.load(page) }
 

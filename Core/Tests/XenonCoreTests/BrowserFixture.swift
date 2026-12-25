@@ -115,6 +115,19 @@ extension XCTestCase {
         return window
     }
 
+    /// Shows a test's window as the key one, so its page can hold focus. Call the result in a `defer`: it takes the
+    /// window away and makes the app's own window key again, which later tests in this process look for.
+    @MainActor func makingKey(_ window: UIWindow) -> @MainActor () -> Void {
+        let previous = window.windowScene?.keyWindow
+        window.makeKeyAndVisible()
+        return {
+            window.endEditing(true)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKey()
+        }
+    }
+
     /// Waits for a server's question about the page being opened, then presses Cancel.
     @MainActor func cancelServerSignIn(of tab: BrowserTab, in window: UIWindow) async {
         await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
