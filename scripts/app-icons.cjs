@@ -367,10 +367,9 @@ function main() {
   if (flags.check) {
     syncProjectAlternates(icons, true);
     checkDevIcon(icons);
-    for (const icon of icons) {
-      const problem = previewProblem(icon.id) ?? (icon.primary === true ? undefined : smallSetProblem(icon.id));
-      if (problem) fail(`${problem} — run \`pnpm app-icons\``);
-    }
+    const problems = icons.flatMap(({ id, primary }) => [previewProblem(id), primary === true ? undefined : smallSetProblem(id)])
+      .filter(Boolean);
+    if (problems.length > 0) fail(`${problems.join("; ")} — run \`pnpm app-icons\``);
     const stale = staleSets(icons);
     if (stale.length > 0) fail(`no icon uses ${stale.join(", ")} — run \`pnpm app-icons\``);
     console.log(`app-icons: ${icons.length} icons across ${manifest.categories.length} categories OK`);
