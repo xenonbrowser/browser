@@ -78,6 +78,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             }
         }
     }
+    /// The address the tab was made with, which its first title names.
+    private let savedPage: URL?
     /// Whether the Connection panel is up, opened from the lock or the page menu.
     @Published var showsConnection = false
     @Published var canGoBack = false
@@ -90,9 +92,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var isLoading = false
     private struct FailedNavigation {
         let error: PageError
+        /// The page WebKit still holds under the error, because the failed load never replaced it.
         let previousPage: URL?
     }
-    @Published private var failedNavigation: FailedNavigation?
+    @Published private var failedNavigation: FailedNavigation? { didSet { syncCanGoBack() } }
     private var privateIonDriftBestScore = 0
     var pageError: PageError? { failedNavigation?.error }
     var lastError: String? { failedNavigation?.error.rawMessage }
@@ -104,6 +107,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var wantsAddressFocus = false
     /// An explicit request to open a destination, before any wait for WebKit or blocking rules.
     let willOpenPage = PassthroughSubject<Void, Never>()
+    /// One time the connection dropped while the page on screen was still arriving.
+    @Published var loadCutShort: UUID?
     @Published private(set) var isReader = false {
         didSet {
             guard oldValue != isReader else { return }
@@ -421,6 +426,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var finished = false
     private var hasRenderedDocument = false
     private var loadedFromForm = false
+    /// Whether the reload under way is one Xenon offered, which must never send a form again.
+    private var reloadsByAddress = false
+    /// Shows the error when the page cannot say whether it has anything to read.
+    private var readableDeadline: Task<Void, Never>?
     private var navigationSuspendedInBackground = false
     /// The page was in the background or on a folding iPhone Duo within the last three seconds, so losing its
     /// process is the system's doing and it may load again by itself.
@@ -450,8 +459,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.clock = clock
         self.id = id
         self.group = isPrivate ? nil : group
-        self.url = url.map(Self.publicURL)
-        pickedAddress = url.map(Self.publicURL)
+        savedPage = url.map(Self.publicURL)
+        self.url = savedPage
+        pickedAddress = savedPage
         self.title = title
         self.isPrivate = isPrivate
         self.defaults = defaults
@@ -526,10 +536,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Leave authorization results available to the page, but never keep a copy of the callback.
     /// The initial session save precedes WebKit's load, and URL observation can lag a redirect.
     var canKeepPage: Bool {
-        guard !hasReportMarkers else { return false }
-        guard openerID != nil else { return true }
-        return !isCallbackDocument && !PrivacySettings.hasAuthorizationResult(url)
-            && !PrivacySettings.hasAuthorizationResult(loadedWebView?.url)
+        !hasReportMarkers && !holdsCallback
+    }
+
+    /// The page is an authorization result. Its address must not be asked for again on Xenon's own suggestion.
+    var holdsCallback: Bool {
+        openerID != nil && (isCallbackDocument || PrivacySettings.hasAuthorizationResult(url)
+            || PrivacySettings.hasAuthorizationResult(loadedWebView?.url))
     }
 
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
@@ -662,6 +675,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func retireNavigation() {
         departures += 1
         endDocumentPrompts()
+        if loadCutShort != nil { loadCutShort = nil }
+        reloadsByAddress = false
+        readableDeadline?.cancel()
+        readableDeadline = nil
         if let currentNavigation { retired.add(currentNavigation) }
         currentNavigation = nil
         reconstruction = nil
@@ -844,7 +861,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func interruptFirstLoad(_ message: String) {
-        guard !hasDrawn || !hasRenderedDocument else { return }
+        // A retry stopped over the page it covers leaves that page on screen.
+        guard !hasDrawn || !hasRenderedDocument else { return restoreTitle() }
         recovering = reconstruction != nil || pendingLoad?.countsAsVisit == false
         heldForRules = pendingLoad != nil && privacySettings == nil
         pendingLoad = nil
@@ -1254,6 +1272,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return
         }
         let navigation: WKNavigation?
+        let cutShort = loadCutShort != nil
         if webView.url != nil {
             navigation = webView.reload()
         } else if let url {
@@ -1262,6 +1281,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return
         }
         track(navigation, restoring: !countsAsVisit, picked: displayedPage)
+        reloadsByAddress = cutShort
     }
 
     func reloadOrStop() {
@@ -1793,9 +1813,42 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         try? await loadedWebView?.evaluateJavaScript(script, contentWorld: .defaultClient)
     }
 
+    /// Names the tab after the page WebKit holds again, once a load that failed or stopped has taken its title.
+    private func restoreTitle() {
+        guard let webView = loadedWebView, let item = webView.backForwardList.currentItem else { return }
+        let name = webView.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            ?? item.title?.nilIfEmpty ?? Self.publicURL(item.url).host
+        if let name, title != name { title = name }
+    }
+
+    /// WebKit's own Back skips the page under an error, since it never left that page.
+    private func syncCanGoBack() {
+        let can = failedNavigation?.previousPage != nil || loadedWebView?.canGoBack == true
+        if canGoBack != can { canGoBack = can }
+    }
+
     func goBack() {
-        guard let webView = loadedWebView, webView.canGoBack else { return }
-        pick(webView.goBack())
+        guard let webView = loadedWebView else { return }
+        let previousPage = failedNavigation?.previousPage
+        guard previousPage != nil || webView.canGoBack else { return }
+        if failedNavigation != nil {
+            addressInput = nil
+            pendingSearchQuery = nil
+            failedNavigation = nil
+        }
+        guard let previousPage else { return pick(webView.goBack()) }
+        url = previousPage
+        restoreTitle()
+        guard hasRenderedDocument else {
+            guard !holdsCallback else { return showEndedProcess(of: previousPage) }
+            track(webView.reload(), restoring: true, picked: previousPage)
+            reloadsByAddress = true
+            return
+        }
+        // The page is whole again for everything that asks what the tab shows.
+        committed = true
+        allowedResponse = true
+        finished = true
     }
 
     func goForward() {
@@ -1811,7 +1864,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func navigationHistory(backwards: Bool) -> [WKBackForwardListItem] {
         guard let history = loadedWebView?.backForwardList else { return [] }
-        return backwards ? Array(history.backList.reversed()) : history.forwardList
+        guard backwards else { return history.forwardList }
+        let covered = failedNavigation?.previousPage == nil ? nil : history.currentItem
+        return [covered].compactMap { $0 } + history.backList.reversed()
     }
 
     func historyTitle(_ item: WKBackForwardListItem) -> String {
@@ -1819,6 +1874,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func go(to item: WKBackForwardListItem) {
+        if item === loadedWebView?.backForwardList.currentItem { return goBack() }
         pick(loadedWebView?.go(to: item))
     }
 
@@ -1839,7 +1895,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     var canRetryFailedNavigation: Bool { failedNavigation?.error.allowsRetry == true }
-    var canGoBackFromFailure: Bool { failedNavigation?.previousPage != nil || canGoBack }
 
     func retryFailedNavigation() { retryFailedNavigation(countsAsVisit: true) }
 
@@ -1851,18 +1906,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit && !recovering,
                   addressInput: addressInput, searchQuery: pendingSearchQuery)
         recovering = false
-    }
-
-    func backFromFailure() {
-        let previousPage = failedNavigation?.previousPage
-        addressInput = nil
-        pendingSearchQuery = nil
-        failedNavigation = nil
-        if let previousPage {
-            url = previousPage
-        } else {
-            goBack()
-        }
     }
 
     private func showNavigationFailure(_ error: NSError, destination: URL?, provisional: Bool) {
@@ -1880,7 +1923,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         pickedAddress = nil
         if let sanitizedDestination = classified.destination {
             url = sanitizedDestination
-            if title == Self.startTitle, let host = sanitizedDestination.host { title = host }
+            let named = displayedPage ?? savedPage
+            if title == Self.startTitle || sanitizedDestination != named, let host = sanitizedDestination.host {
+                title = host
+            }
         }
         failedNavigation = FailedNavigation(
             error: classified,
@@ -2006,8 +2052,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     }
                 }
             },
-            webView.observe(\.canGoBack, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in self?.canGoBack = webView.canGoBack }
+            webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.syncCanGoBack() }
             },
             webView.observe(\.canGoForward, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in self?.canGoForward = webView.canGoForward }
@@ -2248,7 +2294,11 @@ extension BrowserTab: WKNavigationDelegate {
         }
         DiagnosticLog.record("tab[\(shortID)] webContentTerminated url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
         guard loadedWebView === webView else { return }
-        if failedNavigation != nil { return }
+        if failedNavigation != nil {
+            // The error stays up, with no page left under it. Back loads that page again.
+            hasRenderedDocument = false
+            return
+        }
         let destination = url ?? webView.url.map(Self.publicURL)
         guard let destination else { return }
         let wasRendered = hasRenderedDocument
@@ -2289,6 +2339,10 @@ extension BrowserTab: WKNavigationDelegate {
             }
             return
         }
+        showEndedProcess(of: destination)
+    }
+
+    private func showEndedProcess(of destination: URL) {
         recovering = true
         let error = NSError(domain: WKError.errorDomain, code: WKError.webContentProcessTerminated.rawValue,
                             userInfo: [NSLocalizedDescriptionKey: "The page stopped responding."])
@@ -2408,7 +2462,32 @@ extension BrowserTab: WKNavigationDelegate {
         if deferOrRecoverBackgroundFailure(nsErr, destination: failedURL, restoring: restoring) {
             return
         }
-        showNavigationFailure(nsErr, destination: failedURL, provisional: false)
+        // The page took this load's place already. Only an error may cover it when it has nothing to show.
+        let document = documents
+        // A page that has stopped running never answers. Native time still brings up the error.
+        readableDeadline?.cancel()
+        readableDeadline = Task { [weak self, clock] in
+            do { try await clock.sleep(for: .seconds(3)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.showNavigationFailure(nsErr, destination: failedURL, provisional: false)
+        }
+        // Text can have arrived before its first paint, but text in a hidden body is nothing to read.
+        webView.evaluateJavaScript("""
+            performance.getEntriesByName("first-contentful-paint").length > 0
+                || !!document.body?.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+                && !!document.body.innerText.trim()
+            """, in: nil, in: .defaultClient) { [weak self, weak webView] answer in
+            guard let self, let webView, readableDeadline != nil, documents == document,
+                  accepts(webView, navigation) else { return }
+            readableDeadline?.cancel()
+            readableDeadline = nil
+            guard case .success(let shows) = answer, shows as? Bool == true else {
+                return showNavigationFailure(nsErr, destination: failedURL, provisional: false)
+            }
+            // What arrived is the page now, so it gets everything a finished page does.
+            self.webView(webView, didFinish: navigation)
+            loadCutShort = UUID()
+        }
     }
 
     func webView(
@@ -2438,6 +2517,20 @@ extension BrowserTab: WKNavigationDelegate {
         }
         guard let url = navigationAction.request.url else {
             return (.cancel, preferences)
+        }
+        if reloadsByAddress, navigationAction.targetFrame?.isMainFrame == true {
+            reloadsByAddress = false
+            loadedFromForm = false
+            // WebKit reloads its entry as it was first sent. A form's answer is asked for by address instead, or
+            // not at all once its process ended: that would leave the sent form one step behind it in history.
+            if navigationAction.request.httpMethod != "GET" {
+                if hasRenderedDocument {
+                    queueLoad(url, prefersBundled: true, countsAsVisit: true)
+                } else {
+                    showEndedProcess(of: Self.publicURL(url))
+                }
+                return (.cancel, preferences)
+            }
         }
         // Xenon's own loads have no source frame. One loaded again below is still going where the person asked.
         let picked = (navigationAction.sourceFrame as WKFrameInfo?) == nil ? pickedAddress : nil

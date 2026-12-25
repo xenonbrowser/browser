@@ -405,7 +405,19 @@
       "XenonUITests/XenonUITests/testAutomaticPopUpWaitsForOpenInPrivateTab",
       "XenonUITests/XenonUITests/testTappedLinksAndSignInWindowsOpenWithoutAPrompt",
       "@siteLocation",
-      "@serverSignIn"
+      "@serverSignIn",
+      "XenonTests/BrowserSessionTests/testAFailedPageShowsItsAddressUntilThePersonGoesBack",
+      "XenonTests/BrowserSessionTests/testBackFromAFailedLinkShowsThePageItWasOn",
+      "XenonTests/BrowserSessionTests/testBackFromAFailedLinkKeepsATabThatALinkOpened",
+      "XenonTests/BrowserSessionTests/testBackLoadsAPageWhoseProcessEndedBehindAnErrorOnce",
+      "XenonTests/BrowserSessionTests/testBackNeverSendsAFormAgainOnceItsProcessEnded",
+      "XenonTests/BrowserSessionTests/testAFailedPageIsNamedAfterItsOwnAddress",
+      "XenonTests/BrowserSessionTests/testARestoredPageThatCannotLoadKeepsItsSavedTitle",
+      "XenonTests/BrowserSessionTests/testAConnectionThatDropsKeepsAPageWithSomethingToRead",
+      "XenonTests/BrowserSessionTests/testAConnectionThatDropsBeforeAnythingShowsIsAnError",
+      "XenonTests/BrowserSessionTests/testReloadingAFormsAnswerThatWasCutShortNeverSendsTheFormAgain",
+      "XenonTests/BrowserSessionTests/testBackNeverAsksForASignInResultAgain",
+      "XenonTests/BrowserSessionTests/testAPageThatStoppedRunningStillShowsThatItsConnectionDropped"
     ],
     "Browser/BrowserWebView": [
       "@shared",
@@ -417,7 +429,8 @@
       "@chrome",
       "@browserLayout",
       "@coveredPage",
-      "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs"
+      "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs",
+      "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/BrowserChrome": [
       "@chrome",
@@ -441,7 +454,8 @@
       "@notificationsHighlight",
       "XenonUITests/PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle",
       "XenonUITests/TabOverviewUITests/testPageNoticesStayCenteredAboveTheAddressWithASideRail",
-      "XenonUITests/TabOverviewUITests/testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice"
+      "XenonUITests/TabOverviewUITests/testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice",
+      "XenonUITests/AddressUITests/testAPageCutShortStaysAndOffersToLoadTheRest"
     ],
     "UI/SettingsView": [
       "@manageProfiles",
@@ -488,7 +502,9 @@
       "XenonTests/SupportStoreTests/testIonDriftObstaclesStandOutInEveryTheme",
       "XenonTests/SupportStoreTests/testErrorPageActionsCoverCloseTabFallbackAndDistinctPrimaryControls",
       "XenonUITests/AddressUITests/testErrorMessageStaysClearOfTheSideToolbar",
-      "XenonUITests/AddressUITests/testEditingAFailedDestinationKeepsTheAttemptedAddress"
+      "XenonUITests/AddressUITests/testEditingAFailedDestinationKeepsTheAttemptedAddress",
+      "XenonUITests/AddressUITests/testSwipingBackFromAFailedLinkShowsThePageAgain",
+      "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/ConnectionPanel": [
       "@blockedPopUps",
@@ -518,7 +534,8 @@
     "UI/LibraryView": [
       "@library",
       "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery",
-      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
+      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops",
+      "XenonTests/BrowserSessionTests/testAnOpenedDownloadCoversThePage"
     ],
     "UI/ToolbarEditor": [
       "@quickProfiles",

@@ -24,6 +24,7 @@ struct BrowserRootView: View {
     private enum ReportRequest: Equatable { case list, item(UUID), details(UUID) }
     @State private var pendingReport: ReportRequest?
     @State private var openedDownload: URL?
+    @State private var showsDownload = false
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
     var settings = SettingsView.Presentation()
@@ -333,6 +334,10 @@ struct BrowserRootView: View {
         .browserPalette(palette)
     }
 
+    private var presentsOverPages: Bool {
+        showsSettings || showsDownload || sheet != nil || feedbackPresentation != nil || browser.showsWalkthrough
+    }
+
     private var openReportedFix: ((UUID) -> Void)? {
         guard refreshReports, !browser.showsWalkthrough, !showsSettings, !showsTabOverview,
               sheet == nil, feedbackPresentation == nil, pendingReport == nil,
@@ -389,6 +394,7 @@ struct BrowserRootView: View {
                 }
                 .animation(motion, value: splitTab != nil)
                 .environment(\.tabOverviewPresented, showsTabOverview ? nil : $showsTabOverview)
+                .environment(\.pagesCovered, showsTabOverview || presentsOverPages)
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
             panes(false)
@@ -454,7 +460,7 @@ struct BrowserRootView: View {
             // meet the glass on this side of the controls and continue to the edge of the window.
             .winterWeather(panes: snowRegions(primaryFrame, companion: layout.companion, in: proxy),
                            orientation: snowOrientation, visible: !showsTabOverview && !editingToolbar,
-                           exposed: !showsSettings && sheet == nil && feedbackPresentation == nil && !browser.showsWalkthrough)
+                           exposed: !presentsOverPages)
             // The overview that came up for want of a tab leaves like one that was asked for.
             .onChange(of: browser.selectedTabID == nil) { _, none in
                 guard none, !showsTabOverview else { return }
@@ -487,7 +493,7 @@ struct BrowserRootView: View {
             }
             .environment(\.openReportedFix, openReportedFix)
             .environment(\.openDownload) { openedDownload = $0 }
-            .opensDownload($openedDownload)
+            .opensDownload($openedDownload, covers: $showsDownload)
             .onChange(of: browser.tabs.map(\.id)) { _, ids in
                 if let sheet, sheet.destination != .tabs, let tab = sheet.tab, !ids.contains(tab.id) { self.sheet = nil }
                 if let tab = pageFeedbackTab, !ids.contains(tab.id) {
@@ -864,6 +870,8 @@ enum BrowserSheet: String, Identifiable {
 extension EnvironmentValues {
     /// Only uncovered, live panes get the binding. A pending task can still read it after Tabs opens.
     @Entry var tabOverviewPresented: Binding<Bool>?
+    /// Whether Tabs, Settings, a sheet, a download or the walkthrough is over the live panes.
+    @Entry var pagesCovered = false
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
     @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }
     /// Available only in an uncovered regular window.

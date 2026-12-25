@@ -51,6 +51,7 @@ struct BrowserNotices: View {
         .animation(noticeMotion, value: browser.notice?.id)
         .animation(noticeMotion, value: openReportedFix == nil ? nil : reportedFix)
         .animation(noticeMotion, value: browser.interruptedSession)
+        .animation(noticeMotion, value: tab.loadCutShort)
         .animation(noticeMotion, value: tab.readerUnavailable)
         .animation(noticeMotion, value: tab.blockedPopUps.count)
         .animation(noticeMotion, value: tab.blockedPopUps.noticeID)
@@ -106,6 +107,17 @@ struct BrowserNotices: View {
                 BrowserControl(dismissing: "Dismiss pop-up", action: dismiss)
             }
             .noticeLifetime(.popUps, id: id, says: message, action: action, dismiss: dismiss)
+        } else if let id = tab.loadCutShort {
+            let dismiss: @MainActor () -> Void = { if tab.loadCutShort == id { tab.loadCutShort = nil } }
+            let message = "This page didn’t finish loading.", action = tab.holdsCallback ? nil : "Reload"
+            NoticePill(symbol: "wifi.exclamationmark", dismiss: dismiss) {
+                Text(message)
+                if let action {
+                    BrowserControl(title: action, symbol: "arrow.clockwise", feedback: .silent) { tab.reload() }
+                }
+                BrowserControl(dismissing: "Dismiss loading notice", action: dismiss)
+            }
+            .noticeLifetime(.loadCutShort, id: id, says: message, action: action, dismiss: dismiss)
         } else if tab.readerUnavailable {
             let dismiss: @MainActor () -> Void = { tab.readerUnavailable = false }
             let message = "Reader isn’t available for this page."

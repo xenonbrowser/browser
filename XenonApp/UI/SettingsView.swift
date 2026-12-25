@@ -2112,7 +2112,7 @@ private struct NotificationSettings: View {
                                  "Banners set to Default use this duration. Keep leaves a banner on screen until you dismiss it or its task ends.")
             }
             Section("Browsing") {
-                rows(.undoClose, .popUps, .reader, .appLinkFailure, .unexpectedClose)
+                rows(.undoClose, .popUps, .loadCutShort, .reader, .appLinkFailure, .unexpectedClose)
             }
             Section("Library") {
                 rows(.bookmarkSaved, .bookmarkRemoved, .favoriteAdded, .favoriteRemoved,
