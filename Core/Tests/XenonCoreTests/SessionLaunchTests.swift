@@ -1100,7 +1100,7 @@ extension BrowserSessionTests {
 
 }
 
-private final class CoverClock: Clock, @unchecked Sendable {
+final class CoverClock: Clock, @unchecked Sendable {
     let now = ContinuousClock.now
     let minimumResolution = Duration.nanoseconds(1)
     let started = XCTestExpectation(description: "Native deadline is armed")

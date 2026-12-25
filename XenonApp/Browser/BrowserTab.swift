@@ -340,8 +340,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var ruleList: WKContentRuleList?
     private var filters: [WKContentRuleList] = []
     private var filtersOn = true
-    /// WebKit's URL can already name a provisional destination while the previous document is visible.
-    private var displayedPage: URL?
+    /// The page on screen. WebKit's URL can already name a provisional destination while this one is visible.
+    @Published private var displayedPage: URL? {
+        // The Connection panel closes with the page it was opened over.
+        didSet { if displayedPage != oldValue { showsConnection = false } }
+    }
+    /// WebKit's own scheme for that page. A bundled page has a website's address and no connection.
+    private var displayedScheme: String?
+    /// Where a load the person asked for is going, until its page arrives or the load ends. A load that the page
+    /// on screen started has none, so the page cannot name another site above its own content.
+    @Published private var pickedAddress: URL?
+    /// Back or Forward, until WebKit starts it. A step within the same page starts nothing.
+    private var historyPick: (navigation: WKNavigation, address: URL)?
 
     private var observations: [NSKeyValueObservation] = []
     /// Nil until the profile's blocking rules arrive. A load submitted before then is held for them.
@@ -433,6 +443,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.id = id
         self.group = isPrivate ? nil : group
         self.url = url.map(Self.publicURL)
+        pickedAddress = url.map(Self.publicURL)
         self.title = title
         self.isPrivate = isPrivate
         self.defaults = defaults
@@ -706,13 +717,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// Pass `started` when the page process reports a navigation it began, which Xenon has already allowed.
-    private func track(_ navigation: WKNavigation?, restoring: Bool = false, started: Bool = false) {
+    /// `picked` is where the person asked to go, and nil for a load the page started.
+    private func track(_ navigation: WKNavigation?, restoring: Bool = false, started: Bool = false, picked: URL? = nil) {
         guard navigation !== currentNavigation else { return }
         if currentNavigation != nil {
             retireNavigation()
             clearLaunchPicture()
         }
         currentNavigation = navigation
+        pickedAddress = picked
         pendingPopUpRecovery = nil
         finished = false
         navigationSuspendedInBackground = false
@@ -955,6 +968,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         _ url: URL,
         prefersBundled: Bool,
         countsAsVisit: Bool,
+        picked: Bool = true,
         addressInput: String? = nil,
         searchQuery: String? = nil
     ) {
@@ -975,6 +989,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let canonical = Self.publicURL(url)
         controls = .shown
         self.url = canonical
+        pickedAddress = picked ? canonical : nil
         self.addressInput = canonical == url ? addressInput : nil
         self.pendingSearchQuery = searchQuery
         faviconURL = nil
@@ -1012,7 +1027,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webProcessWarmup = nil
         traceNavigation("load", in: webView)
         let navigation = webView.load(URLRequest(url: url))
-        track(navigation, restoring: !pendingLoad.countsAsVisit)
+        track(navigation, restoring: !pendingLoad.countsAsVisit, picked: pickedAddress)
     }
 
     private static func publicURL(_ url: URL) -> URL {
@@ -1059,22 +1074,55 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
              in: nil, in: .defaultClient, completionHandler: nil)
     }
 
-    /// The host as the address pill shows it.
-    var displayHost: String? {
-        DomainName.normalize(url?.host(percentEncoded: false))
+    /// The address every control shows: the page on screen, where the person asked to go until that page arrives, or
+    /// the address that failed. `url` can already name where the page on screen is trying to send the tab.
+    var shownAddress: URL? {
+        guard url != nil, failedNavigation == nil else { return url }
+        // A window that a page opened is empty until its first page arrives.
+        return pickedAddress ?? displayedPage ?? (openerID == nil ? url : URL(string: "about:blank"))
     }
+
+    /// The shown address as the pill, the tab overview and VoiceOver give it: its host, or for an address without
+    /// one its scheme. A blob document has the host of its origin.
+    var displayHost: String? {
+        guard let address = shownAddress else { return nil }
+        if address.absoluteString == "about:blank" { return address.absoluteString }
+        let scheme = address.scheme?.lowercased() ?? ""
+        let site = scheme == "blob" ? URL(string: String(address.absoluteString.dropFirst("blob:".count))) : address
+        guard !Self.isUnnamed(address) else { return scheme + ":" }
+        return DomainName.normalize(site?.host(percentEncoded: false)) ?? scheme + ":"
+    }
+
+    /// A page can write any site's name into an `about:` or `data:` address, and neither has an origin to show.
+    private static func isUnnamed(_ address: URL) -> Bool { ["about", "data"].contains(address.scheme?.lowercased()) }
 
     var editableAddress: String {
         (lastError == nil ? nil : addressInput ?? failedNavigation?.error.destination?.absoluteString)
-            ?? url?.absoluteString ?? ""
+            ?? shownAddress.flatMap { Self.isUnnamed($0) ? nil : $0.absoluteString } ?? ""
+    }
+
+    /// WebKit's URL names the page on screen once nothing is loading. Until then only a change of that page's own
+    /// address, which cannot leave its origin, belongs to it.
+    private func noteDisplayedPage(in webView: WKWebView) {
+        guard loadedWebView === webView, pendingLoad == nil else { return }
+        let settled = !webView.isLoading
+        if settled, pickedAddress != nil { pickedAddress = nil }
+        guard let raw = webView.url, displayedPage != nil || openerID == nil else { return }
+        let page = Self.publicURL(raw)
+        let ownChange = committed && page.scheme == displayedPage?.scheme && page.host == displayedPage?.host
+            && page.port == displayedPage?.port
+        guard settled || ownChange else { return }
+        displayedScheme = raw.scheme?.lowercased()
+        if displayedPage != page { displayedPage = page }
     }
 
     enum Connection {
-        case none, http, https, mixed
+        case none, pending, http, https, mixed
 
         var title: String {
             switch self {
             case .none: "No website connection"
+            case .pending: "Page is loading"
             case .http: "Connection is not secure"
             case .https: "Connection is secure"
             case .mixed: "Parts of this page are not secure"
@@ -1085,6 +1133,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         var detail: String {
             switch self {
             case .none: "This page does not come from a website."
+            case .pending: "Xenon can check the connection once the page opens."
             case .http: "Do not enter passwords or card numbers here. Others on the network can see and change this page."
             case .https: "What you send to this site, such as passwords or card numbers, stays private on the way."
             case .mixed: "The page itself is encrypted, but some of what it shows is not, so others on the network can see or change it."
@@ -1096,16 +1145,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
         var symbol: String {
             switch self {
-            case .none: "info.circle"
+            case .none, .pending: "info.circle"
             case .http, .mixed: "lock.open"
             case .https: "lock"
             }
         }
     }
 
+    /// How the page on screen reached this device. A page that has not arrived has no connection to describe.
     var connection: Connection {
         guard lastError == nil, let webView = loadedWebView else { return .none }
-        switch webView.url?.scheme?.lowercased() {
+        guard pickedAddress == nil else { return .pending }
+        switch displayedScheme {
         case "http": return .http
         case "https": return webView.hasOnlySecureContent ? .https : .mixed
         default: return .none
@@ -1201,7 +1252,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         } else {
             return
         }
-        track(navigation, restoring: !countsAsVisit)
+        track(navigation, restoring: !countsAsVisit, picked: displayedPage)
     }
 
     func reloadOrStop() {
@@ -1735,12 +1786,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func goBack() {
         guard let webView = loadedWebView, webView.canGoBack else { return }
-        webView.goBack()
+        pick(webView.goBack())
     }
 
     func goForward() {
         guard let webView = loadedWebView, webView.canGoForward else { return }
-        webView.goForward()
+        pick(webView.goForward())
+    }
+
+    /// WebKit's URL names the destination as soon as it is asked to go there.
+    private func pick(_ navigation: WKNavigation?) {
+        guard let navigation, let address = loadedWebView?.url else { return }
+        historyPick = (navigation, Self.publicURL(address))
     }
 
     func navigationHistory(backwards: Bool) -> [WKBackForwardListItem] {
@@ -1753,7 +1810,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func go(to item: WKBackForwardListItem) {
-        loadedWebView?.go(to: item)
+        pick(loadedWebView?.go(to: item))
     }
 
     static let ionDriftBestScoreKey = "xenon.ionDrift.bestScore"
@@ -1811,6 +1868,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         )
         let previous = provisional ? loadedWebView?.backForwardList.currentItem.map { Self.publicURL($0.url) } : nil
         retireNavigation()
+        pickedAddress = nil
         if let sanitizedDestination = classified.destination {
             url = sanitizedDestination
             if title == Self.startTitle, let host = sanitizedDestination.host { title = host }
@@ -1918,6 +1976,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                         if self.failedNavigation == nil, self.pendingLoad == nil, let url = webView.url {
                             self.url = Self.publicURL(url)
                         }
+                        self.noteDisplayedPage(in: webView)
                     }
                 }
             },
@@ -1955,6 +2014,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     if let self {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO isLoading=\(webView.isLoading) progress=\(String(format: "%.2f", webView.estimatedProgress))")
                         self.isLoading = webView.isLoading
+                        self.noteDisplayedPage(in: webView)
                     }
                 }
             }
@@ -2007,7 +2067,8 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
         endDocumentPrompts()
-        track(navigation, started: true)
+        track(navigation, started: true, picked: historyPick?.navigation === navigation ? historyPick?.address : nil)
+        historyPick = nil
         startedNavigation = true
         holdPage(of: webView)
         // Only the page process reports a load it started.
@@ -2093,6 +2154,8 @@ extension BrowserTab: WKNavigationDelegate {
         documents += 1
         (webView.superview as? BrowserWebView.PageHost)?.seatPage()
         faviconURL = nil
+        pickedAddress = nil
+        displayedScheme = webView.url?.scheme?.lowercased()
         displayedPage = url
         stageRules(for: displayedPage, in: webView)
         darkPages?.committed()
@@ -2133,6 +2196,7 @@ extension BrowserTab: WKNavigationDelegate {
         if !countsAsVisit { reconstruction = nil }
         if rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme { attemptedBundledRecovery = false }
         if self.url != url { self.url = url }
+        noteDisplayedPage(in: webView)
         if title != resolvedTitle { title = resolvedTitle }
         if rawURL.scheme == ReleaseNotes.bundledScheme { updateReportedNotes() }
         onNavigation?(self, url, resolvedTitle, countsAsVisit)
@@ -2261,7 +2325,7 @@ extension BrowserTab: WKNavigationDelegate {
         guard !attemptedBackgroundRecovery else { return false }
         attemptedBackgroundRecovery = true
         if isDisplayedInWindow() {
-            queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit,
+            queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit, picked: pickedAddress != nil,
                       addressInput: addressInput, searchQuery: pendingSearchQuery)
         } else {
             retireNavigation()
@@ -2307,7 +2371,7 @@ extension BrowserTab: WKNavigationDelegate {
            let bundled = Self.bundledChangelogURL(for: failedURL) {
             failedNavigation = nil
             let fallback = webView.load(URLRequest(url: bundled))
-            track(fallback, restoring: restoring)
+            track(fallback, restoring: restoring, picked: pickedAddress)
             return
         }
         showNavigationFailure(error, destination: failedURL, provisional: true)
@@ -2366,6 +2430,8 @@ extension BrowserTab: WKNavigationDelegate {
         guard let url = navigationAction.request.url else {
             return (.cancel, preferences)
         }
+        // Xenon's own loads have no source frame. One loaded again below is still going where the person asked.
+        let picked = (navigationAction.sourceFrame as WKFrameInfo?) == nil ? pickedAddress : nil
         let scheme = url.scheme?.lowercased() ?? ""
         guard ["http", "https", "about", "data", "blob", ReleaseNotes.bundledScheme].contains(scheme) else {
             // Only the page itself: a frame must not move the tab by naming Safari. WebKit leaves the source
@@ -2376,7 +2442,7 @@ extension BrowserTab: WKNavigationDelegate {
                 // Xenon's own load, so an earlier tap cannot hand it to another app.
                 let destination = cleanLink(page)
                 ownLoad = destination
-                track(webView.load(URLRequest(url: destination)), restoring: reconstruction != nil)
+                track(webView.load(URLRequest(url: destination)), restoring: reconstruction != nil, picked: picked)
                 return (.cancel, preferences)
             }
             linkPrompt = await route(url).prompt
@@ -2446,7 +2512,7 @@ extension BrowserTab: WKNavigationDelegate {
                 cleanedLoads.insert(destination)
                 // Replacing a restoration request must not turn it into a new history visit.
                 let restoring = navigationAction.navigationType == .other && reconstruction != nil
-                track(webView.load(request), restoring: restoring)
+                track(webView.load(request), restoring: restoring, picked: picked)
                 return (.cancel, preferences)
             }
         }
@@ -2502,7 +2568,7 @@ extension BrowserTab {
            let bundled = Self.bundledChangelogURL(for: responseURL) {
             failedNavigation = nil
             let fallback = webView.load(URLRequest(url: bundled))
-            track(fallback, restoring: reconstruction != nil)
+            track(fallback, restoring: reconstruction != nil, picked: pickedAddress)
             return .cancel
         }
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
