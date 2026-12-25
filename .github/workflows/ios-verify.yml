@@ -87,14 +87,14 @@ jobs:
         with:
           path: .build/AdblockFFI.xcframework
           key: adblock-${{ runner.arch }}-${{ hashFiles('Core/AdblockFFI/**', 'rust-toolchain.toml', 'scripts/third-party.sh', '.github/actions/setup-ios/action.yml') }}
-      # This workflow is part of the key because its build settings are.
+      # setup-ios pins the Xcode version. Rename the key when the build step below changes how it compiles the catalog.
       - name: Restore the compiled icon catalog
         id: icons
         env: *github-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/icon-catalog
-          key: icon-catalog-${{ hashFiles('XenonApp/Resources/**', 'project.yml', 'scripts/actool', 'scripts/app-icon-bitmaps.m', '.github/actions/setup-ios/action.yml', '.github/workflows/ios-verify.yml') }}
+          key: icon-catalog-${{ runner.arch }}-${{ hashFiles('XenonApp/Resources/**/*.icon/**', 'XenonApp/Resources/**/*.xcassets/**', 'project.yml', 'scripts/actool', 'scripts/app-icon-bitmaps.m', '.github/actions/setup-ios/action.yml') }}
       - name: Let the icon compiler use that folder
         run: mkdir -p .build/icon-catalog
       - uses: ./.github/actions/setup-ios
@@ -145,14 +145,15 @@ jobs:
           -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
           -derivedDataPath "$RUNNER_TEMP/XenonDerivedData" ${{ inputs.background && '-enableCodeCoverage YES' || '' }}
           SHRINK_APP_ICONS=YES
+      # Every shard builds the same files, so one saves them.
       - name: Save the compiled ad blocker for the merge queue
-        if: github.ref == 'refs/heads/main' && inputs.background && steps.adblock.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && inputs.background && matrix.shard == 1 && steps.adblock.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/AdblockFFI.xcframework
           key: ${{ steps.adblock.outputs.cache-primary-key }}
       - name: Save the compiled icon catalog for the merge queue
-        if: github.ref == 'refs/heads/main' && inputs.background && steps.icons.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && inputs.background && matrix.shard == 1 && steps.icons.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/icon-catalog

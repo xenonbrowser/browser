@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -64,6 +64,39 @@ test("an alternate keeps its icon stack and gets Home Screen bitmaps under its o
   for (const key of ["CFBundleIcons", "CFBundleIcons~ipad"]) {
     assert.deepEqual(Object.keys(plist[key].CFBundleAlternateIcons), ["Alt"]);
   }
+});
+
+// Compiles one icon as Xcode does in a CI checkout, whose cache folder exists, and returns what Xcode reads afterwards.
+function compileCached(checkout) {
+  for (const name of ["actool", "app-icon-bitmaps.m"]) {
+    cpSync(join(import.meta.dirname, name), join(checkout, "scripts", name));
+  }
+  cpSync(join(root, "Main.icon"), join(checkout, "Main.icon"), { recursive: true });
+  mkdirSync(join(checkout, ".build/icon-catalog"), { recursive: true });
+  const output = `${checkout}-build/assetcatalog_output/thinned`, dependencies = `${checkout}-build/dependencies`;
+  mkdirSync(output, { recursive: true });
+  const result = spawnSync(join(checkout, "scripts/actool"), [
+    join(checkout, "Main.icon"), "--compile", output, "--output-partial-info-plist", `${checkout}-build/partial.plist`,
+    "--export-dependency-info", dependencies, "--platform", "iphonesimulator", "--minimum-deployment-target", "18.3",
+    "--target-device", "iphone", "--app-icon", "Main",
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  return { files: readdirSync(output), log: result.stdout, dependencies: readFileSync(dependencies, "latin1") };
+}
+
+test("a catalog cached on one Mac names the paths of the Mac that restores it", () => {
+  const saved = join(root, "saved"), restored = join(root, "restored");
+  const first = compileCached(saved);
+  cpSync(join(saved, ".build/icon-catalog"), join(restored, ".build/icon-catalog"), { recursive: true });
+  const second = compileCached(restored);
+  assert.equal(second.log, "", "the second Mac compiled the catalog again");
+  assert.deepEqual(second.files, first.files);
+  // Each record is one byte for its kind, then a path. actool leaves /private out of some of them.
+  const paths = second.dependencies.replaceAll("/private/", "/").split("\0").map((record) => record.slice(1));
+  for (const path of ["restored/Main.icon", "restored-build/partial.plist", "restored-build/assetcatalog_output/thinned/Assets.car"]) {
+    assert.ok(paths.includes(join(root, path)), path);
+  }
+  assert.doesNotMatch(second.dependencies, /\/saved/);
 });
 
 test("the committed small sets match their icons, and a missing or outdated one is refused", () => {

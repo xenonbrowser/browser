@@ -20,10 +20,14 @@ for value; do
 done
 # Xcode also passes --compile, with another folder, when it only wants Swift names for the assets.
 case "$output" in */assetcatalog_output/thinned) [ "$command" = compile ] && [ -d "$catalog" ] || catalog= ;; *) catalog= ;; esac
+# Xcode reads the paths in the dependency file, and each Mac has its own, so the cached copy holds names instead.
+paths() {
+    root=$(cd "$(dirname "$0")/.." && pwd) output=$output plist=$plist perl -pe "$1"
+}
 if [ -n "$catalog" ] && [ -f "$catalog/dependencies" ]; then
     cp -R "$catalog/output/." "$output"
     cp "$catalog/plist" "$plist"
-    cp "$catalog/dependencies" "$dependencies"
+    paths 's/\{(output|plist|root)\}/$ENV{$1}/g' < "$catalog/dependencies" > "$dependencies"
     exit 0
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/app-icon-bitmaps.XXXXXX")
@@ -36,5 +40,7 @@ APP_ICON_WORK=$work "$work/tool" "$command" "$@"
 if [ -n "$catalog" ]; then
     cp -R "$output" "$catalog/output"
     cp "$plist" "$catalog/plist"
-    cp "$dependencies" "$catalog/dependencies"
+    # actool adds /private to some paths. The root comes last because a build folder can be inside it.
+    paths 'for my $name (qw(output plist root)) { s/(?:\/private)?\Q$ENV{$name}\E(?=[\/\0])/{$name}/g }' \
+        < "$dependencies" > "$catalog/dependencies"
 fi
