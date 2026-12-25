@@ -663,7 +663,8 @@ function renderContributionPage(env) {
     hero: `    <section class="wrap hero plain tip-hero">
       <div>
         <h1>Support Xenon</h1>
-        <p class="lead">Enjoy using Xenon? Leave an optional tip through Stripe. Browsing, Xenon accounts and Sync stay free.</p>
+        <p class="lead">Enjoy using Xenon? Leave an optional tip through Stripe. ${syncLaunched(env)
+          ? "Browsing, Xenon accounts and Sync stay free." : "Browsing and every core feature stay free."}</p>
       </div>
       <div class="pledge-emblem tip-emblem" aria-hidden="true">
         <span class="emblem-glow"></span>

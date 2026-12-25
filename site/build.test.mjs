@@ -108,10 +108,13 @@ const launchPage = (name) => {
   return readFrom(launchOutput, name);
 };
 
-test("before the Xenon Sync launch the site keeps its shipping disclosures and links to no Sync page", () => {
+test("before the Xenon Sync launch the site keeps its shipping disclosures and neither names nor links to Xenon Sync", () => {
   assert.ok(!pages.includes("sync.html"));
   for (const page of pages) {
     assert.doesNotMatch(read(page), /href="\/sync|account\.xenonbrowser\.com|status\.xenonbrowser\.com|github\.com\/xenonbrowser\/sync/u, page);
+    // Copy counts too: "sync" as a verb describes the app's own receipts, so only the product's names are refused.
+    assert.doesNotMatch(read(page), /Xenon Accounts?\b/iu, page);
+    assert.doesNotMatch(read(page), /\bSync\b/u, page);
   }
   const privacy = read("privacy.html");
   assert.match(privacy, /<time datetime="2026-12-24">Updated 24 December 2026<\/time>/u);
@@ -144,6 +147,7 @@ test("the Xenon Sync launch adds /sync to the navigation and explains accounts, 
   }
   assert.match(main(sync), /If you lose every connected browser and your recovery kit, your synced data can’t be recovered/u);
   assert.match(main(sync), /Xenon Accounts and Sync are free/u);
+  assert.match(launchPage("contribute.html"), /Browsing, Xenon accounts and Sync stay free\./u);
 
   // Nothing on the launch site tracks a reader or carries an account session into a link.
   for (const page of collectHtml(launchOutput)) {
