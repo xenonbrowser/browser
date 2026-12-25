@@ -46,8 +46,6 @@ async function main([mode, ...args]) {
     console.log("package=" + (!paths || paths.some(packageInput)));
     return console.log("bundle=" + (!paths || paths.some(bundleInput)));
   }
-  // Tells the merge queue whether to start a Mac for the Duo tests.
-  if (mode === "selects-duo") return console.log("duo=" + (withDuo(changedPlan(args[0])).duo.length > 0));
   if (mode === "health") {
     if (!args.length) throw new Error("Specify one or more .xcresult paths");
     const reports = [...new Set(args.map(path => resolve(path)))].map(path => readBundle(path));
@@ -67,29 +65,39 @@ async function main([mode, ...args]) {
   const pad = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=" + os;
   const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=" + os;
   const affected = base => withDuo(withFailed(changedPlan(base), JSON.parse(process.env.FAILED_TESTS || "[]")));
+  // Tells the merge queue which Macs to start beside the first one. That one takes the iPhone tests when it has no iPad
+  // tests, and keeps the size check either way (XEN-726).
+  if (mode === "selects-devices") {
+    const { pad, handset, duo } = affected(args[0]);
+    console.log("handset=" + (pad.length > 0 && handset.length > 0));
+    return console.log("duo=" + (duo.length > 0));
+  }
   const assigned = shard => [[shard.pad, pad], [shard.handset, handset], [shard.duo, duo]].filter(([selection]) => selection.length);
-  // On GetMac the Duo tests have a runner of their own.
-  const part = (selection, only) => only === "duo" ? { ...selection, pad: [], handset: [] } : { ...selection, duo: [] };
+  // On GetMac the Duo tests have a runner of their own, and so do the iPhone tests when the queue names a part.
+  const part = (selection, only) => only ? { ...selection, pad: [], handset: [], duo: [], [only]: selection[only] }
+    : { ...selection, duo: [] };
   // CI starts this before the build. It holds the test lock, so ci-affected waits for it (XEN-508).
   if (mode === "ci-warm") {
-    const [base, shard] = args;
+    const [base, only] = args;
     if (!base) throw new Error("Expected a base commit");
     const warmed = {};
-    for (const [, device] of assigned(part(affected(base), shard))) warmed[device] = await warmSimulator(device) ?? null;
+    for (const [, device] of assigned(part(affected(base), only))) warmed[device] = await warmSimulator(device) ?? null;
     mkdirSync(".build", { recursive: true });
     return writeFileSync(warmedDevices, JSON.stringify(warmed));
   }
   if (["ci-shard", "ci-affected", "ci-duo"].includes(mode)) {
     const products = args.pop();
     const [index, total] = args.map(Number);
-    if (mode !== "ci-shard" ? args.length !== 1 || (mode === "ci-affected" && !args[0])
+    const only = mode === "ci-duo" ? "duo" : args[1];
+    if (mode === "ci-duo" ? args.length !== 1
+      : mode === "ci-affected" ? !args[0] || args.length > 2 || ![undefined, "pad", "handset"].includes(only)
       : args.length !== 2 || !Number.isInteger(index) || index < 1 || index > total) {
-      throw new Error("Expected a base commit, or shard index and total shards, then DerivedData");
+      throw new Error("Expected a base commit with an optional pad or handset, or shard index and total shards, then DerivedData");
     }
     // Without a base, the Duo's runner takes every test that needs one.
     const shard = mode === "ci-shard" ? regressionShards(uiSources(), total)[index - 1]
-      : part(args[0] ? affected(args[0]) : withDuo({ pad: [hosted, ui], handset: [] }), mode === "ci-duo" && "duo");
-    const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-shard" ? index : mode.slice(3) });
+      : part(args[0] ? affected(args[0]) : withDuo({ pad: [hosted, ui], handset: [] }), only);
+    const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-shard" ? index : only ?? "affected" });
     // A package-only change selects no simulator tests, and in the whole-bundle fallback only one Mac runs UI
     // tests. Preserve an empty assignment explicitly for the artifact check.
     if (!assigned(shard).length) {

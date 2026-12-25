@@ -353,6 +353,12 @@ test("a clean review edit reuses only passing methods with intact evidence and m
   assert.deepEqual(run("fixture", changed, "", "another-pad"), both);
 });
 
+// Runs one command as a merge queue job does, for a change to one file.
+const queueRunner = cwd => (change, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
+  { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), CHANGE: change,
+    STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", DEVELOPER_DIR: "", XENON_DUO_XCODE: "newer",
+    GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: "merge_group" } });
+
 test("the merge queue runs the tests its base commit selects and accepts a change that needs no simulator", t => {
   const cwd = simulatorFixture(t);
   mkdirSync(join(cwd, "Build/Products"), { recursive: true });
@@ -371,10 +377,7 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
     merge-base) exit 128 ;;
     ls-files) printf 'XenonApp/Unmapped.swift\\0' ;;
     diff) case "$*" in *landed*) printf '%s\\0' "$CHANGE" ;; *) exit 128 ;; esac ;;`));
-  const cli = (change, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
-    { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), CHANGE: change,
-      STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", DEVELOPER_DIR: "", XENON_DUO_XCODE: "newer",
-      GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: "merge_group" } });
+  const cli = queueRunner(cwd);
   const edited = "UITests/FormsUITests.swift", method = "XenonUITests/FormsUITests/testFirst";
   // The fixture has no simulators to boot, so the early start leaves the iPad to xcodebuild and never asks for an iPhone.
   cli(edited, "ci-warm", "landed");
@@ -390,11 +393,11 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/FormsUITests/testSecond");
   assert.match(readFileSync(join(cwd, "actions"), "utf8"), /iPad.*\n.*iPhone.*\n$/);
   delete process.env.FAILED_TESTS;
-  assert.equal(cli(edited, "selects-duo", "landed"), "duo=false\n");
+  assert.equal(cli(edited, "selects-devices", "landed"), "handset=false\nduo=false\n");
   // A test that folds the Duo also keeps its iPad run. The Duo has a Mac of its own, with an Xcode that can fold it.
   for (const file of ["actions", "toolchains"]) rmSync(join(cwd, file));
   writeFileSync(join(cwd, "UITests/FormsUITests.swift"), suite("old", "unfold"));
-  assert.equal(cli(edited, "selects-duo", "landed"), "duo=true\n");
+  assert.equal(cli(edited, "selects-devices", "landed"), "handset=false\nduo=true\n");
   process.env.XENON_IOS = "27.2";
   t.after(() => delete process.env.XENON_IOS);
   cli(edited, "ci-affected", "landed", cwd);
@@ -416,6 +419,44 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
   cli("Core/Sources/XenonCore/CertificateSummary.swift", "ci-affected", "landed", cwd);
   assert.equal(existsSync(join(cwd, "selectors")), false);
   assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/xenon-results/assignment.json"), "utf8")).pad, []);
+});
+
+test("the merge queue splits the iPhone tests onto a Mac of their own only beside iPad tests", t => {
+  const cwd = simulatorFixture(t), cli = queueRunner(cwd), git = join(cwd, "git");
+  mkdirSync(join(cwd, "Build/Products"), { recursive: true });
+  writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
+  writeFileSync(git, readFileSync(git, "utf8").replace('case "$1" in', `case "$1" in
+    diff) printf '%s\\0' "$CHANGE" ;;`));
+  const both = "XenonApp/Browser/BrowserStore.swift";
+  const ran = (change, ...part) => {
+    for (const file of ["actions", "selectors"]) rmSync(join(cwd, file), { force: true });
+    cli(change, "ci-affected", "landed", ...part, cwd);
+    return { devices: readFileSync(join(cwd, "actions"), "utf8").match(/(?<=name=)[^,]+/g),
+      last: readFileSync(join(cwd, "selectors"), "utf8") };
+  };
+  const warmed = part => {
+    cli(both, "ci-warm", "landed", part);
+    return Object.keys(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")));
+  };
+  const pad = "iPad Pro 11-inch (M5)", handset = "iPhone 18 Pro";
+  assert.equal(cli(both, "selects-devices", "landed"), "handset=true\nduo=false\n");
+  // A release passes no part and keeps both on one Mac.
+  const together = ran(both);
+  assert.deepEqual(together.devices, [pad, handset]);
+  assert.deepEqual(ran(both, "handset"), { devices: [handset], last: together.last });
+  assert.deepEqual(ran(both, "pad").devices, [pad]);
+  assert.deepEqual(warmed("handset"), [`name=${handset},OS=latest`]);
+  assert.deepEqual(warmed("pad"), [`name=${pad},OS=latest`]);
+  assert.throws(() => ran(both, "phone"), /optional pad or handset/);
+  // The first Mac takes the iPhone tests when it has no iPad tests.
+  const phoneOnly = "UITests/EdgeToolbarUITests.swift";
+  const suite = call => `final class EdgeToolbarUITests: BrowserUITests {
+    func testShortEditingRailScrollsToTheLastButton() { ${call}() }
+}`;
+  writeFileSync(join(cwd, "original"), suite("old"));
+  writeFileSync(join(cwd, phoneOnly), suite("new"));
+  assert.equal(cli(phoneOnly, "selects-devices", "landed"), "handset=false\nduo=false\n");
+  assert.deepEqual(ran(phoneOnly).devices, [handset]);
 });
 
 test("package-only changes avoid simulators and WebKit owners keep their hosted cases", () => {
@@ -1028,7 +1069,7 @@ test("a UI test is left out only when main's recording proves it ran none of the
   for (const [call, duo] of [["old", "false"], ["simulatorHinge", "true"]]) {
     commit(main, call);
     commit(main.with(7, "func filter(_ all: Bool) {"), call);
-    assert.match(run("yes", "selects-duo", "HEAD^1"), new RegExp("^duo=" + duo + "$", "m"));
+    assert.match(run("yes", "selects-devices", "HEAD^1"), new RegExp("^duo=" + duo + "$", "m"));
   }
 });
 
@@ -1106,7 +1147,11 @@ test("a step that fails leaves no job behind, and its job never reaches this mac
 for (const [name, inputs, shard, expected] of [
   ["the merge queue", { base: "landed", background: false }, 0,
     ["removed old", "ci-warm landed", "warmed", "ci-affected landed"]],
-  ["the merge queue's Duo run", { base: "landed", background: false }, "duo",
+  ["the merge queue's iPad run", { base: "landed", background: false, handset: true }, 0,
+    ["removed old", "ci-warm landed pad", "warmed", "ci-affected landed pad"]],
+  ["the merge queue's iPhone run", { base: "landed", background: false, handset: true }, "handset",
+    ["removed old", "ci-warm landed handset", "warmed", "ci-affected landed handset"]],
+  ["the merge queue's Duo run", { base: "landed", background: false, handset: true }, "duo",
     ["removed old", "ci-warm landed duo", "warmed", "ci-duo landed"]],
   ["a release's full regression", { base: "", background: false }, 1, ["removed old", "ci-shard 1 3"]],
   ["a release's Duo run", { base: "", background: false }, "duo", ["removed old", "ci-duo"]],
@@ -1138,7 +1183,9 @@ for (const [name, inputs, shard, expected] of [
       ! grep -q ci-warm "$RUNNER_TEMP/order" || touch "$RUNNER_TEMP/waiting-for-warm-up"
     fi
     /bin/sleep 0.05`);
-  const steps = readFileSync(join(root, ".github/workflows/ios-verify.yml"), "utf8").split(/^      - /m)
+  const workflow = readFileSync(join(root, ".github/workflows/ios-verify.yml"), "utf8");
+  const part = new Function("inputs", "matrix", "return " + workflow.match(/^      PART: \$\{\{ (.*) \}\}$/m)[1])(inputs, { shard });
+  const steps = workflow.split(/^      - /m)
     .filter(step => /runtime delete|runtimes-ready|downloadPlatform|xenon-tests\.mjs ci-/.test(step))
     .filter(step => {
       const condition = step.match(/^        if: (?:\$\{\{ )?(.*?)(?: \}\})?$/m)?.[1] ?? "true";
@@ -1148,7 +1195,7 @@ for (const [name, inputs, shard, expected] of [
     const script = step.match(/^        run: \|\n((?:          .*\n|\n)+)/m)[1].replace(/^ {10}/gm, "");
     // An absolute path would run this machine's tool instead of the stand-in.
     assert.doesNotMatch(script, /\/(?:xcrun|xcodebuild|sudo|node|sleep)\b/);
-    await run(script, { cwd: root, env: { RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), BASE: inputs.base, SHARD: shard,
+    await run(script, { cwd: root, env: { RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), BASE: inputs.base, SHARD: shard, PART: part,
       TOTAL: inputs.background ? "5" : "3", DEVELOPER_DIR: "", XENON_DUO_XCODE: "/Applications/Xcode_27.3.app/Contents/Developer",
       FOREGROUND: script.includes("nohup") ? "" : String(index) } }).finally(() => assert.deepEqual(called(), []));
   }

@@ -130,9 +130,16 @@ CI (`.github/workflows/ci.yml`) runs on every pull request, in the merge queue, 
 ## Merge queue
 
 PR runs check the tooling, the site and the release note. They never build the app. GitHub's merge queue builds the
-app once on GetMac, on the commit that will land, and runs the tests `pnpm test` selects for the PR, on iPad and
-iPhone, in the same job (`ios / build and affected tests`, XEN-501 and XEN-503). A PR that selects an
-[iPhone Duo test](#iphone-duo-tests) gets a second job beside it (`ios / iPhone Duo tests`). It then squashes the PR into `main`.
+app on GetMac, on the commit that will land, and runs the tests `pnpm test` selects for the PR (XEN-501 and XEN-503).
+It then squashes the PR into `main`. The selection decides which jobs run side by side, each on its own Mac with its own
+build:
+
+- `ios / build and affected tests` always runs. It has the package tests, the app size check and the iPad tests. It also
+  runs the iPhone tests when the PR selects no iPad test.
+- `ios / iPhone affected tests` runs the iPhone tests when the PR selects both iPad and iPhone tests (XEN-726).
+- `ios / iPhone Duo tests` runs when the PR selects an [iPhone Duo test](#iphone-duo-tests).
+
+`CI Gate` needs every job that started to pass.
 Building and testing after every push would spend GetMac minutes on commits that a later push replaces.
 
 The queue tests up to three PRs at once and can merge up to three together. Each PR has its own run, on a commit that
@@ -147,9 +154,10 @@ To keep the job short, it boots the simulators the selected tests need while the
 compiled ad blocker and icon catalog from caches that `main` writes. The icon and bundle script tests run only when a
 PR touches `XenonApp/Resources/`, `project.yml` or those scripts. `main` always runs them (XEN-508).
 
-A change that selects no simulator test is only built. The job also compares the built app with its [recorded
+A change that selects no simulator test is only built. The first job also compares the built app with its [recorded
 size](../AGENTS.md#app-size), as the first Mac on `main` does after its tests. Failed tests get the same focused
-retries as [hosted regression](#hosted-regression). Download `xenon-regression-0-*` for the results.
+retries as [hosted regression](#hosted-regression). For the results, download `xenon-regression-0-*`,
+`xenon-regression-handset-*` for the iPhone job or `xenon-regression-duo-*` for the Duo job.
 
 Add a PR to the queue once its own checks pass, with the head commit you checked. GitHub refuses if the PR has moved
 on. `gh pr merge` can't queue it: it asks for auto-merge, which this repository has turned off (XEN-506). Never use
@@ -182,8 +190,8 @@ workflow reruns only the missing shards on the same commit, up to six attempts i
 (XEN-509). It does the same for a [release](releasing.md#a-release-that-never-got-a-mac). A job that ran and failed is
 never retried. The next push waits for the missing shards before it asks for Macs, for up to five hours, so the two
 never compete.
-The merge queue runs one GetMac job per PR, and a second one when the PR or one ahead of it selects an iPhone Duo test. Simulator builds target arm64
-on Apple silicon. No simulator job gets signing credentials.
+The merge queue runs one to three [GetMac jobs](#merge-queue) per PR, by what the PR and those ahead of it select.
+Simulator builds target arm64 on Apple silicon. No simulator job gets signing credentials.
 
 On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection
 and the [iPhone Duo tests](#iphone-duo-tests) independently. On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies
