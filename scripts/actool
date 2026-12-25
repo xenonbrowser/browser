@@ -38,6 +38,7 @@ env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET xcrun --sdk macosx clang -fobjc-arc
     -o "$work/tool" "$(dirname "$0")/app-icon-bitmaps.m"
 APP_ICON_WORK=$work "$work/tool" "$command" "$@"
 if [ -n "$catalog" ]; then
+    rm -rf "$catalog/output"
     cp -R "$output" "$catalog/output"
     cp "$plist" "$catalog/plist"
     # actool adds /private to some paths. The root comes last because a build folder can be inside it.

@@ -84,6 +84,14 @@ function compileCached(checkout) {
   return { files: readdirSync(output), log: result.stdout, dependencies: readFileSync(dependencies, "latin1") };
 }
 
+test("a build replaces the cached catalog that an interrupted one left behind", () => {
+  const checkout = join(root, "interrupted"), cache = join(checkout, ".build/icon-catalog");
+  const { files } = compileCached(checkout);
+  rmSync(join(cache, "dependencies")); // Written last, so a stopped build leaves the rest without it.
+  compileCached(checkout);
+  assert.deepEqual(readdirSync(join(cache, "output")), files);
+});
+
 test("a catalog cached on one Mac names the paths of the Mac that restores it", () => {
   const saved = join(root, "saved"), restored = join(root, "restored");
   const first = compileCached(saved);
