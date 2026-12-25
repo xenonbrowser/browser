@@ -400,7 +400,7 @@ struct PageErrorView: View {
     private var detailsDisclosure: some View {
         VStack(spacing: 8) {
             Button {
-                withAnimation(reduceMotion ? nil : motion ?? .snappy(duration: 0.2)) {
+                withAnimation(motion) {
                     showDetails.toggle()
                     if !showDetails {
                         copiedDetails = false
