@@ -134,6 +134,42 @@ final class AddressUITests: BrowserUITests {
         waitForAddress(address, toEqual: "wikipx")
     }
 
+    func testFillingInASearchContinuesTypingAtItsEnd() throws {
+        // Upright, the keyboard leaves the suggestions in sight on iPhone too.
+        XCUIDevice.shared.orientation = .portrait
+        let short = "tanabata 🎋 七夕", completed = "wikip 七夕"
+        let long = short + " wishes" + String(repeating: " paper lanterns", count: 6)
+        seedLibrary("-browser.searches.v1", try JSONEncoder().encode([short, long, completed]))
+        openTab(named: "New Tab")
+        let address = app.textFields.firstMatch
+        func fill(_ query: String, thenType more: String) {
+            let arrow = app.buttons["Fill in " + query].firstMatch
+            XCTAssertTrue(arrow.appears())
+            arrow.waitForRest()
+            arrow.tap()
+            waitForAddress(address, toEqual: query)
+            address.typeText(more)
+            waitForAddress(address, toEqual: query + more)
+        }
+
+        // The cursor is before what was typed.
+        address.typeText("tanabata")
+        waitForAddress(address, toEqual: "tanabata")
+        address.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 4, dy: 0)).tap()
+        fill(short, thenType: " w")
+        // A second search in a row, which wraps.
+        fill(long, thenType: "x")
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "Typing after a filled search that wraps"
+        picture.lifetime = .keepAlways
+        add(picture)
+        // A completed ending is selected, and the search is shorter than the address.
+        app.buttons["Clear address"].firstMatch.tap()
+        address.typeText("wikip")
+        waitForAddress(address, toEqual: "wikipedia.org")
+        fill(completed, thenType: "x")
+    }
+
     func testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage() throws {
         _ = try openReadingFixture()
         let status = "Connection is not secure"

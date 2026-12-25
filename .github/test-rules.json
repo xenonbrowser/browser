@@ -33,6 +33,11 @@
       "patterns": ["let (\\w+) = app\\.buttons\\[\"Sheet Grabber\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\("],
       "message": "test-audit ready: wait for the sheet grabber to rest before tapping it, then check that it moved up. The accessibility value can lag the sheet."
     },
+    "ready-touch-caret": {
+      "paths": ["UITests"],
+      "patterns": ["\\.typeKey\\(\\s*(?:XCUIKeyboardKey)?\\.(?:left|right|up|down)Arrow\\b"],
+      "message": "test-audit ready: move the caret with a tap in the field. An arrow key attaches a hardware keyboard, and the swap from the on-screen one can end the edit."
+    },
     "leak-half-height-sheet-row": {
       "paths": ["UITests"],
       "multiline": true,
