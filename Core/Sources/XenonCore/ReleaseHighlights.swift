@@ -38,7 +38,7 @@ extension ReleaseNotes {
                   detail: "Choose Follow Report when you send feedback. Once you install the update, View fix in My Reports takes you to the change.",
                   preview: .feedback),
         Highlight(id: "bangs", after: "1.9.1", title: "Search a site directly",
-                  detail: "Add a bang, a shortcut like !w, before or after your search. Xenon knows thousands of them.",
+                  detail: "Add a bang, a shortcut like \(BangShortcut.inText("w")), before or after your search. Xenon knows thousands of them.",
                   preview: .bangs)
     ]
 

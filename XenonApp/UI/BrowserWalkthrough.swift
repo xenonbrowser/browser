@@ -117,7 +117,7 @@ struct BrowserWalkthrough: View {
             atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in Settings → Toolbars."
                 : "Drag the handle to move the buttons. Hold it to customize the toolbar. Move Aside in the page menu tucks the address away."
         case .bangs:
-            "Type a bang, a shortcut like !w, before or after a search to send it straight to another site."
+            "Type a bang, a shortcut like \(BangShortcut.inText("w")), before or after a search to send it straight to another site."
                 + (browser.preferences.searchEngine == .kagi ? " Kagi’s own bangs work too." : "")
         case .groups:
             "Tab groups keep sets of tabs on separate pages in the tab overview. In the Tabs menu, Search Tabs finds a tab by title or address."
@@ -372,8 +372,8 @@ struct BrowserWalkthrough: View {
             .accessibilityHidden(true)
     }
 
-    private func bangText(_ bang: String) -> Text {
-        Text(verbatim: bang).fontWeight(.bold).foregroundStyle(theme.tint)
+    private func bangText(_ key: String) -> Text {
+        Text(verbatim: BangShortcut.inText(key)).fontWeight(.bold).foregroundStyle(theme.tint)
     }
 
     /// A typed search in a field like the address bar's, and the site it opens.
@@ -398,8 +398,8 @@ struct BrowserWalkthrough: View {
         switch kind {
         case .bangs:
             VStack(alignment: .leading, spacing: 18) {
-                bangSample("\(bangText("!w")) northern lights", opens: "Wikipedia")
-                bangSample("dune \(bangText("!imdb"))", opens: "IMDb")
+                bangSample("\(bangText("w")) northern lights", opens: "Wikipedia")
+                bangSample("dune \(bangText("imdb"))", opens: "IMDb")
             }
             .padding(18)
             .frame(maxWidth: 350)

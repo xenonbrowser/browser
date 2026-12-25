@@ -402,6 +402,9 @@ public struct BangShortcut: Codable, Hashable, Identifiable, Sendable {
 
     public var id: String { key }
 
+    /// A bang in a sentence. A line can end after "!", so a word joiner keeps the bang in one piece.
+    public static func inText(_ key: String) -> String { "!\u{2060}" + key }
+
     /// Short names keep thousands of bangs small on disk. `scripts/third-party-bangs.js` writes them.
     private enum CodingKeys: String, CodingKey {
         case key = "k", aliases = "a", name = "n", destinationTemplate = "u", homepage = "h", format = "f", category = "c"

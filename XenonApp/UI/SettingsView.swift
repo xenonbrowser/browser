@@ -700,7 +700,7 @@ private extension SearchSettings {
             Button("Kagi Settings", systemImage: "slider.horizontal.3") { open(Kagi.settings) }
         } header: {
             SettingHelpLabel(title: "Kagi Account and Bangs",
-                             explanation: "Xenon opens the bangs it knows, such as !w, without asking Kagi. All other bangs go to Kagi, including ones you made there.")
+                             explanation: "Xenon opens the bangs it knows, such as \(BangShortcut.inText("w")), without asking Kagi. All other bangs go to Kagi, including ones you made there.")
         }
     }
 
