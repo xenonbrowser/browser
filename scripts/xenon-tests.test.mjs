@@ -914,3 +914,42 @@ test("default validation reuses a clean success and invalidates it on changed in
     ["first", "second", "first", "second", "first"]);
   assert.match(readFileSync(join(cwd, "checked"), "utf8"), /checker\npush\n$/);
 });
+
+// Runs the workflow's own simulator steps in order, as Actions would, on stubbed tools. The runtime removal finishes
+// only once a later step waits for it, and the warm-up only once the step after the build does.
+for (const [run, inputs, expected] of [
+  ["the merge queue", { base: "HEAD^1", background: false },
+    ["removed a runtime", "ci-warm HEAD^1", "warmed", "ci-affected HEAD^1"]],
+  ["a release's full regression", { base: "", background: false }, ["removed a runtime", "ci-shard 1 3"]],
+  ["main", { base: "", background: true }, ["ci-shard 1 3"]],
+]) test(`simulator tests wait for the runtime removal and the warm-up in ${run}`, t => {
+  const root = join(import.meta.dirname, ".."), temp = mkdtempSync(join(tmpdir(), "xenon-steps-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  // A background stub gives up when the folder goes, so a failed case leaves no process behind.
+  const hold = file => `while [ -d "$RUNNER_TEMP" ] && [ ! -f "$RUNNER_TEMP/${file}" ]; do /bin/sleep 0.05; done`;
+  const stub = (name, body) => writeFileSync(join(temp, name), "#!/bin/bash\n" + body, { mode: 0o755 });
+  stub("xcrun", `case "$*" in
+    *" list "*) printf '{"kept":{"identifier":"kept","runtimeIdentifier":"%s","build":"1"},"old":{"identifier":"old","runtimeIdentifier":"old","build":"1"}}' "$KEEP" ;;
+    *" delete old") ${hold("waiting")}; echo "removed a runtime" >> "$RUNNER_TEMP/order" ;;
+  esac`);
+  stub("node", `echo "\${@:2:$#-2}" "\${@:$#}" | sed "s| $RUNNER_TEMP/.*||" >> "$RUNNER_TEMP/order"
+    if [ "$2" = ci-warm ]; then ${hold("waiting-for-warm-up")}; echo warmed >> "$RUNNER_TEMP/order"; fi`);
+  stub("sleep", `if [ -n "$FOREGROUND" ]; then
+      touch "$RUNNER_TEMP/waiting"
+      ! grep -q ci-warm "$RUNNER_TEMP/order" || touch "$RUNNER_TEMP/waiting-for-warm-up"
+    fi
+    /bin/sleep 0.05`);
+  const steps = readFileSync(join(root, ".github/workflows/ios-verify.yml"), "utf8").split(/^      - /m)
+    .filter(step => /runtimes-ready|xenon-tests\.mjs ci-/.test(step))
+    .filter(step => {
+      const condition = step.match(/^        if: (?:\$\{\{ )?(.*?)(?: \}\})?$/m)?.[1] ?? "true";
+      return new Function("inputs", "return " + condition)(inputs);
+    });
+  for (const [index, step] of steps.entries()) {
+    const script = step.match(/^        run: \|\n((?:          .*\n|\n)+)/m)[1].replace(/^ {10}/gm, "");
+    execFileSync("bash", ["-e", "-c", script], { cwd: root, stdio: "pipe", timeout: 20_000, env: { ...process.env,
+      PATH: temp + ":" + process.env.PATH, RUNNER_TEMP: temp, BASE: inputs.base, SHARD: "1", TOTAL: "3",
+      FOREGROUND: script.includes("nohup") ? "" : String(index) } });
+  }
+  assert.deepEqual(readFileSync(join(temp, "order"), "utf8").trim().split("\n"), expected);
+});
