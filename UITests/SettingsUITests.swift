@@ -1716,6 +1716,30 @@ final class SettingsUITests: BrowserUITests {
         tapReportUpdate()
     }
 
+    func testReportNotificationOpensDetailsWithNoOpenTabs() {
+        previewFeedback()
+        configure(["-xenon.feedback.notice.started": "NO"])
+        sendFollowedSample()
+        allowReportAlerts()
+        app.buttons["My Reports"].firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
+        XCTAssertTrue(row.appears())
+        XCTAssertTrue(settles { row.value as? String == "Updated" })
+        app.navigationBars["My Reports"].buttons.firstMatch.tap()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.appears())
+        done.tap()
+        XCTAssertTrue(done.disappears())
+        closeTabsFromShortcut()
+        let empty = app.staticTexts["No Tabs"]
+        XCTAssertTrue(empty.appears())
+        openReportAlert()
+        app.navigationBars["Report Details"].buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(empty.appears(), "Closing the report must go back to the empty overview")
+        app.buttons["New tab"].firstMatch.tap()
+        XCTAssertTrue(app.textFields.firstMatch.appears(), "The overview's controls must still work")
+    }
+
     func testReportNotificationOpensDetailsOverSettings() throws {
         previewFeedback()
         configure(["-xenon.feedback.notice.started": "NO"])
@@ -1788,6 +1812,12 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(row.appears())
         XCTAssertTrue(settles { row.value as? String == "Updated" }, "A report with news is marked until it is opened")
         captureHighlight("Updated report in My Reports")
+        openReportAlert()
+        XCTAssertTrue(app.staticTexts["A sample report"].exists)
+    }
+
+    /// Opens the sample's posted alert from Notification Center.
+    private func openReportAlert() {
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.85)))
         let update = springboard.buttons.matching(NSPredicate(format: "label CONTAINS %@",
@@ -1804,8 +1834,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(update.disappears(), "SpringBoard must hand the tap back to Xenon")
         let opened = app.navigationBars["Report Details"].appears()
         captureHighlight("Report opened from notification")
-        XCTAssertTrue(opened, "Tapping the local alert must open Report Details above the existing sheet")
-        XCTAssertTrue(app.staticTexts["A sample report"].exists)
+        XCTAssertTrue(opened, "Tapping the local alert must open Report Details above what was open")
     }
 
     func testMyReportsWithNoOpenTabs() {

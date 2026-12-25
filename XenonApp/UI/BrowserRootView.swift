@@ -133,7 +133,7 @@ struct BrowserRootView: View {
             if was == .active, phase != .active { browser.noteLeaving() }
             if phase == .background {
                 browser.noteBackgrounding()
-                if let sheet, [.feedback, .crashReport].contains(sheet.destination), browser.isLocked(sheet.tab) { self.sheet = nil }
+                if let sheet, [.feedback, .crashReport].contains(sheet.destination), sheet.tab.map(browser.isLocked) == true { self.sheet = nil }
                 if let tab = pageFeedbackTab, browser.isLocked(tab) {
                     feedbackPresentation = nil
                     opensFeedbackAfterShields = false
@@ -150,14 +150,10 @@ struct BrowserRootView: View {
             if !reports.loaded { await reports.load() }
             guard !Task.isCancelled, pendingReport == request, refreshReports else { return }
             pendingReport = nil
-            guard let tab = browser.selectedTab, !browser.isLocked(tab) else { return }
             let id: UUID
             switch request {
             case .list:
-                if !reports.items.isEmpty {
-                    revealPage()
-                    sheet = .init(destination: .report, tab: tab)
-                }
+                if !reports.items.isEmpty { showReports() }
                 return
             case .item(let report), .details(let report): id = report
             }
@@ -165,8 +161,7 @@ struct BrowserRootView: View {
             if case .item = request, reports.fix(for: id) != nil {
                 browser.requestedReportFix = id
             } else {
-                revealPage()
-                sheet = .init(destination: .report, tab: tab, reportID: id)
+                showReports(id)
             }
         }
         .onChange(of: browser.requestedReportFix) { _, id in
@@ -183,8 +178,7 @@ struct BrowserRootView: View {
             browser.stillHappeningReport = nil
             guard refreshReports else { return }
             // Settings is also reachable from an empty tab overview, which stays.
-            settings.isPresented = false
-            sheet = nil
+            dismissCovers()
             stillHappening = StillHappening(report: report)
             feedbackPresentation = .general
         }
@@ -242,11 +236,23 @@ struct BrowserRootView: View {
 
     /// Page-opening actions leave the overview. Simply dismissing Settings keeps it in place.
     private func revealPage() {
-        browser.showsWalkthrough = false
         showsTabOverview = false
         overviewCovers = false
+        dismissCovers()
+    }
+
+    private func dismissCovers() {
+        browser.showsWalkthrough = false
         settings.isPresented = false
         sheet = nil
+    }
+
+    /// My Reports, or one report's details. With no tab in front, it opens over the empty tab overview, which stays.
+    private func showReports(_ id: UUID? = nil) {
+        let tab = browser.selectedTab
+        if tab == nil { dismissCovers() } else { revealPage() }
+        feedbackPresentation = nil
+        sheet = .init(destination: .report, tab: tab, reportID: id)
     }
 
     private func open(_ entry: BrowserStore.Entry) {
@@ -271,7 +277,7 @@ struct BrowserRootView: View {
     private func sheetContent(_ presentation: BrowserSheet.Presentation) -> some View {
         let tab = presentation.tab
         // The tab list chooses its own palette when switching groups.
-        let palette = tab.isPrivate && presentation.destination != .tabs ? privateTheme : regularTheme
+        let palette = tab?.isPrivate == true && presentation.destination != .tabs ? privateTheme : regularTheme
         return Group {
             switch presentation.destination {
             case .highlights:
@@ -284,7 +290,7 @@ struct BrowserRootView: View {
             case .feedback, .crashReport:
                 feedbackSheet(for: tab, crashReport: presentation.destination == .crashReport)
             case .shields:
-                if browser.tabs.contains(where: { $0 === tab }) {
+                if let tab, browser.tabs.contains(where: { $0 === tab }) {
                     SiteSettingsPanel(tab: tab) {
                         pageFeedbackTab = tab
                         opensFeedbackAfterShields = true
@@ -314,7 +320,7 @@ struct BrowserRootView: View {
                 }
                 .sheetSurface(palette)
             case .tabs:
-                TabList(page: tab.set) {
+                TabList(page: tab?.set ?? TabSet(isPrivate: false, group: browser.currentGroup)) {
                     sheet = nil
                     if browser.selectedTab != nil { showsTabOverview = false }
                 }
@@ -481,7 +487,7 @@ struct BrowserRootView: View {
             .environment(\.openDownload) { openedDownload = $0 }
             .opensDownload($openedDownload)
             .onChange(of: browser.tabs.map(\.id)) { _, ids in
-                if let sheet, sheet.destination != .tabs, !ids.contains(sheet.tab.id) { self.sheet = nil }
+                if let sheet, sheet.destination != .tabs, let tab = sheet.tab, !ids.contains(tab.id) { self.sheet = nil }
                 if let tab = pageFeedbackTab, !ids.contains(tab.id) {
                     pageFeedbackTab = nil
                     opensFeedbackAfterShields = false
@@ -835,7 +841,8 @@ enum BrowserSheet: String, Identifiable {
     struct Presentation: Identifiable {
         let id = UUID()
         let destination: BrowserSheet
-        let tab: BrowserTab
+        /// Only a followed report can open without one, over an empty tab overview.
+        let tab: BrowserTab?
         var reportID: UUID?
     }
 
