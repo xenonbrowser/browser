@@ -18,6 +18,7 @@ struct FilterListTests {
         |https://exact.example/ad.js|
         ||frames.example^$subdocument
         /banner^slot$script
+        ||cdn.example/a$domain=b$script
         @@||ads.example/allowed^$script
         @@/banner^slot^ok^$script
         ##.ad-slot
@@ -57,6 +58,8 @@ struct FilterListTests {
              "action": ["type": "block"]],
             ["trigger": ["url-filter": "/banner[^a-zA-Z0-9_.%-]slot", "resource-type": ["script"]],
              "action": ["type": "block"]],
+            ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?cdn\.example/a\$domain=b"#, "resource-type": ["script"]],
+             "action": ["type": "block"]],
             // Each exception comes after every block it undoes.
             ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?ads\.example/allowed([^a-zA-Z0-9_.%-].*)?$"#,
                          "resource-type": ["script"]],
@@ -88,6 +91,23 @@ struct FilterListTests {
         let blocks = try made.lists.flatMap { try rules($0) }.filter { $0["action"]?["type"] as? String == "block" }
         #expect(blocks.compactMap { $0["trigger"]?["resource-type"] as? [String] } == [["document"], ["script"]])
         #expect(blocks.compactMap { $0["trigger"]?["load-type"] as? [String] } == [["third-party"], ["third-party"]])
+    }
+
+    /// WebKit cannot express `shop.*` or a regex as a site. Losing only that part would leave a rule for every other site.
+    @Test func aFilterForSitesWebKitCannotNameNeverReachesOtherSites() throws {
+        let made = FilterListConverter.ruleLists(from: #"""
+        ~shop.example,shop.*##.position-absolute
+        shop.*,~shop.example###panel
+        ~shop.*,~quiet.example##.menu
+        ||cdn.example^$script,domain=/shop\.[a-z]+/|~shop.example
+        shop.example,shop.*##.promo
+        """#)
+
+        #expect(try made.lists.flatMap(rules) == [
+            ["trigger": ["url-filter": ".*", "if-domain": ["*shop.example"], "resource-type": ["document"]],
+             "action": ["type": "css-display-none", "selector": ".promo"]]
+        ])
+        #expect(made.skipped == 4)
     }
 
     @Test func overlappingListsSpendOneRulePerSharedFilter() throws {

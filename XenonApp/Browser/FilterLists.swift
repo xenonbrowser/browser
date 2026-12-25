@@ -55,7 +55,7 @@ final class FilterLists: ObservableObject {
     private static let checkedKey = "xenon.filters.checked"
     private static let shieldsKey = "xenon.filters.shields"
     // Raise this when the converter's output changes, or cached editions keep the rules they had.
-    private nonisolated static let identifierPrefix = "dev.kil.xenon.filters.v5."
+    private nonisolated static let identifierPrefix = "dev.kil.xenon.filters.v6."
     private static let snapshotKey = "xenon.filters.snapshot"
     private let defaults: UserDefaults
     private let directory: URL

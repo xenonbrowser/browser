@@ -135,6 +135,23 @@ fn excluded_resources(source: &str) -> Vec<&str> {
     excluded
 }
 
+// Brave drops a site it cannot express, such as `shop.*` or a regex, and keeps the rest of the
+// filter. With no named site left, the rule would reach every site the filter does not exclude.
+fn loses_site(rule: &CbRule, source: &str) -> bool {
+    let trigger = &rule.trigger;
+    if trigger.if_domain.is_some() {
+        return false;
+    }
+    let listed = if rule.action.typ == CbType::CssDisplayNone {
+        source.split('#').next().unwrap_or_default().split(',')
+    } else {
+        let options = source.rsplit_once('$').map_or("", |parts| parts.1);
+        let sites = options.split_once("domain=").map_or("", |parts| parts.1);
+        sites.split(',').next().unwrap_or_default().split('|')
+    };
+    listed.filter(|site| !site.is_empty()).count() != trigger.unless_domain.iter().flatten().count()
+}
+
 fn convert(text: &str) -> Option<XenonRules> {
     let mut skipped = text.lines().count();
     let (mut blocks, mut exceptions, mut hides) = (Vec::new(), Vec::new(), Vec::new());
@@ -167,9 +184,10 @@ fn convert(text: &str) -> Option<XenonRules> {
         // WebKit has no empty resource type or entity-domain wildcard.
         if rules.iter().any(|r| {
             let t = &r.trigger;
-            t.resource_type
-                .as_ref()
-                .is_some_and(|types| types.is_empty())
+            loses_site(r, source)
+                || t.resource_type
+                    .as_ref()
+                    .is_some_and(|types| types.is_empty())
                 || t.if_domain
                     .iter()
                     .chain(&t.unless_domain)
