@@ -8,11 +8,19 @@ const passed = [job("Changes", "success"), job("Supersede", "skipped", null), jo
 const shard = (n, conclusion, runner_id) => job(`ios / simulator ${n} of 5`, conclusion, runner_id);
 const consequences = [job("ios / native regression", "failure"), job("CI Gate", "failure")];
 
-// Run 50973572591: GitHub gave none of the five shards a runner.
-test("a run that failed only because shards never got a runner retries those shards", () => {
+// Run 50973572591: GitHub gave none of the five shards a runner. Run 51374279016, Release v1.9.0: GitHub gave the
+// TestFlight job none.
+test("a run that failed only because jobs never got a runner retries those jobs", () => {
   const jobs = [...passed, ...[1, 2, 3, 4, 5].map((n) => shard(n, "cancelled", 0)), ...consequences];
   assert.deepEqual(lostRunners(jobs, 5), [1, 2, 3, 4, 5].map((n) => `ios / simulator ${n} of 5`));
   assert.deepEqual(lostRunners(jobs, 6), [], "the last attempt");
+
+  const testflight = "Publish to TestFlight / publish / Publish to TestFlight";
+  const release = [job("Preflight", "success"), job("Freeze Workflow Changes", "success"),
+    job("ios / build and affected tests", "success", 2126), job("Publish to TestFlight / Reserve and verify archive notes", "success"),
+    job("ios / native regression", "skipped", null), job(testflight, "cancelled", 0),
+    job("Thaw Workflow Changes", "success"), job("Publish release notes", "skipped", null)];
+  assert.deepEqual(lostRunners(release, 1), [testflight]);
 });
 
 // Run 50917728634 failed tests on shard 4; a superseded run cancels shards that had runners.

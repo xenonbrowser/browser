@@ -153,8 +153,9 @@ compares against the last successful run so changes from skipped runs carry forw
 including the daily full CI run through Pipeline, and manual reruns have independent concurrency groups.
 When GitHub drops a shard without ever giving it a runner and nothing else failed, the CI runner retry
 workflow reruns only the missing shards on the same commit, up to six attempts in all, even if `main` has moved on
-(XEN-509). A job that ran and failed is never retried. The next push waits for the missing shards before it asks for
-Macs, for up to five hours, so the two never compete.
+(XEN-509). It does the same for a [release](releasing.md#a-release-that-never-got-a-mac). A job that ran and failed is
+never retried. The next push waits for the missing shards before it asks for Macs, for up to five hours, so the two
+never compete.
 The merge queue runs one GetMac job per PR. Simulator builds target arm64
 on Apple silicon. No simulator job gets signing credentials.
 

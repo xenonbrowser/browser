@@ -1,7 +1,7 @@
-// GitHub-hosted Macs (`xcode-27`) are short of capacity (XEN-205): GitHub can drop a main simulator shard after 15
-// minutes without ever giving it a runner ("The job was not acquired by Runner of type hosted"). A run that failed only
-// because of that is rerun on its commit, which keeps the shards that passed, and the next push waits for it (XEN-509).
-//   lost <attempt>  reads a failed CI run's jobs (a JSON array on stdin) and prints the ones to rerun, one per line
+// GitHub-hosted Macs are short of capacity (XEN-205): GitHub can drop a job after 15 minutes without ever giving it a
+// runner ("The job was not acquired by Runner of type hosted"). A main CI or Release run that failed only because of
+// that is rerun on its commit, which keeps the jobs that passed. The next push waits for a CI rerun (XEN-509).
+//   lost <attempt>  reads a failed run's jobs (a JSON array on stdin) and prints the ones to rerun, one per line
 //   wait <run>      returns when the push before this run needs no more Macs
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
