@@ -1135,6 +1135,7 @@ struct BrowserControl: View {
     let symbol: String
     var menuAction: UIAction?
     var feedback: BrowserHaptics.Feedback = .automatic
+    var symbolSize: CGFloat = 17
     let action: () -> Void
 
     func activation(using haptics: BrowserHaptics) -> () -> Void {
@@ -1148,7 +1149,7 @@ struct BrowserControl: View {
                 .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
                 .animation(motion, value: symbol)
         }
-        .buttonStyle(BrowserIconButtonStyle())
+        .buttonStyle(BrowserIconButtonStyle(symbolSize: symbolSize))
         .accessibilityLabel(title)
         .help(title)
         .overlay {

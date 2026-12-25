@@ -616,17 +616,11 @@ struct FeedbackComposerView: View {
             .help("View screenshot")
 
             if store.isEditable {
-                Button {
+                BrowserControl(title: "Remove screenshot", symbol: "xmark.circle.fill", symbolSize: 20) {
                     store.removeImage(image.id)
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .black.opacity(0.75))
-                        .font(.title3)
                 }
-                .buttonStyle(BrowserIconButtonStyle(symbolSize: 21))
-                .accessibilityLabel("Remove screenshot")
-                .help("Remove screenshot")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .black.opacity(0.75))
                 .offset(x: 12, y: -12)
             }
         }
