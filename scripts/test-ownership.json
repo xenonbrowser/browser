@@ -156,6 +156,7 @@
     "privacyHelp": "XenonUITests/SettingsUITests/testPrivacyHelpLeavesTheSwitchUnchanged",
     "closeHelp": "XenonUITests/SettingsUITests/testCloseHelpStaysVisibleWhenReadingLargeText",
     "blockedPopUps": "XenonUITests/AddressUITests/testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal",
+    "leavingNotice": "XenonUITests/AddressUITests/testALeavingPopUpNoticeLeavesTheLockItsTaps",
     "unrecordedHighlight": "XenonUITests/SettingsUITests/testUnrecordedSitesHighlightPracticesWithoutChangingTheList",
     "contextualHighlight": "XenonUITests/SettingsUITests/testContextualHighlightOffersTheSharedSetting",
     "overflow": "XenonUITests/EdgeToolbarUITests/testSavedOverflowOpensItsToolbarAction",
@@ -241,6 +242,7 @@
       "@privacyHelp",
       "@closeHelp",
       "@blockedPopUps",
+      "@leavingNotice",
       "@feedbackImages",
       "@crashReview",
       "@siteZoom",
@@ -248,6 +250,9 @@
     ],
     "sampleNotes": [
       "XenonTests/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
+      "XenonTests/FeedbackTests/testReportStillInProgressOffersNoInstalledFix",
+      "XenonTests/FeedbackTests/testInstalledFixWithoutANoteArchivesItsReportWithNoEntryToOpen",
+      "XenonTests/FeedbackTests/testInstalledFixesForSeveralReportsNameEachNote",
       "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts"
     ]
   },
@@ -398,6 +403,7 @@
       "@held",
       "@crashReview",
       "@blockedPopUps",
+      "@leavingNotice",
       "@notificationsHighlight",
       "XenonUITests/PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle",
       "XenonUITests/TabOverviewUITests/testPageNoticesStayCenteredAboveTheAddressWithASideRail",

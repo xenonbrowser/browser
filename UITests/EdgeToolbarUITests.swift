@@ -13,8 +13,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(work.appears())
         XCTAssertTrue(app.buttons["Profile settings"].exists)
         work.tap()
-        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Work"), object: control)
-        wait(for: [changed], timeout: uiTimeout)
+        XCTAssertTrue(settles { control.value as? String == "Work" }, "The switcher still names the old profile")
         control.tap()
         XCTAssertTrue(app.buttons["Switch to Default"].appears())
     }
@@ -28,8 +27,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let work = app.buttons["Switch to Work"]
         XCTAssertTrue(work.appears())
         work.tap()
-        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Work"), object: control)
-        wait(for: [changed], timeout: uiTimeout)
+        XCTAssertTrue(settles { control.value as? String == "Work" }, "The switcher still names the old profile")
         let address = app.textFields["Address"].firstMatch
         address.tap()
         waitForAddressKeyboard()
@@ -170,7 +168,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let history = app.buttons["toolbar.more.history"]
         if search.isSelected {
             search.tap()
-            XCTAssertTrue(search.wait(for: \.isSelected, toEqual: false, timeout: uiTimeout))
+            XCTAssertTrue(settles { !search.isSelected })
         }
         if history.exists { history.tap() }
         XCTAssertTrue(history.disappears(), "History should fill the last regular slot")
@@ -180,7 +178,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(hint.appears())
         XCTAssertLessThanOrEqual(hint.frame.maxY, search.frame.minY, "More instructions should sit above the grid")
         search.tap()
-        XCTAssertTrue(search.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { search.isSelected })
         XCTAssertTrue(history.appears())
         XCTAssertTrue(history.isSelected, "The displaced last button must immediately belong to More")
         history.waitForRest()
@@ -274,9 +272,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(tile.appears())
         let initialY = tile.frame.midY
         tile.swipeUp()
-        let scrolled = NSPredicate { _, _ in !tile.exists || tile.frame.midY < initialY - 44 }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: scrolled, object: nil)],
-                                      timeout: uiTimeout), .completed, "A vertical swipe on a tile must scroll the tray")
+        XCTAssertTrue(settles { !tile.exists || tile.frame.midY < initialY - 44 },
+                      "A vertical swipe on a tile must scroll the tray")
         XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
         items["toolbar.slot.handle"].firstMatch.tap()
         XCTAssertTrue(handle.appears(), "Tapping the editing handle should close the tray and leave the toolbar visible")
@@ -705,9 +702,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let deals = page.buttons["Deals"]
         XCTAssertTrue(deals.frame.minX < address.frame.midX && address.frame.midX < deals.frame.maxX,
                       "The fixture's middle tab must share the address's column")
-        let clear = NSPredicate { _, _ in deals.frame.maxY <= address.frame.minY }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: clear, object: nil)], timeout: uiTimeout),
-                       .completed, "The site's tab bar lies under the address")
+        XCTAssertTrue(settles { deals.frame.maxY <= address.frame.minY }, "The site's tab bar lies under the address")
         assertTheSitesTabsTakeTaps(in: page)
         // Where WebKit takes obscured insets the page keeps the window's height while its bar stands clear.
         // Earlier systems end the page above the controls instead.
@@ -720,9 +715,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         let address = app.textFields.firstMatch, buttons = app.buttons["Tabs"].firstMatch
         let deals = page.buttons["Deals"]
         XCTAssertLessThan(address.frame.maxY, buttons.frame.minY, "The fixture must stack the address on the button bar")
-        let clear = NSPredicate { _, _ in deals.frame.maxY <= min(address.frame.minY, buttons.frame.minY) }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: clear, object: nil)], timeout: uiTimeout),
-                       .completed, "The site's tab bar lies under the address or the button bar")
+        XCTAssertTrue(settles { deals.frame.maxY <= min(address.frame.minY, buttons.frame.minY) },
+                      "The site's tab bar lies under the address or the button bar")
         assertTheSitesTabsTakeTaps(in: page)
     }
 
@@ -730,23 +724,18 @@ final class EdgeToolbarUITests: BrowserUITests {
         let page = try openTabBarFixture(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES",
                                           "-xenon.pill.fraction": "1", "-xenon.toolbars.smartButtons": "NO"])
         let address = app.textFields.firstMatch, deals = page.buttons["Deals"]
-        let lifted = NSPredicate { _, _ in deals.frame.maxY <= address.frame.minY }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lifted, object: nil)], timeout: uiTimeout),
-                       .completed, "The fixture must start with the site's tab bar held above the address")
+        func lifted() -> Bool { deals.frame.maxY <= address.frame.minY }
+        XCTAssertTrue(settles(lifted), "The fixture must start with the site's tab bar held above the address")
         openPageMenu()
         chooseMenuItem("Move Aside")
         // With the address at the top, nothing of Xenon's is left for the site's bar to stand clear of.
-        let lowered = NSPredicate { _, _ in
-            address.frame.midY < page.frame.midY && abs(deals.frame.maxY - page.frame.maxY) < 1
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lowered, object: nil)], timeout: uiTimeout),
-                       .completed, "The site's tab bar stays lifted at \(deals.frame) with the address at \(address.frame)")
+        XCTAssertTrue(settles { address.frame.midY < page.frame.midY && abs(deals.frame.maxY - page.frame.maxY) < 1 },
+                      "The site's tab bar stays lifted at \(deals.frame) with the address at \(address.frame)")
         assertTheSitesTabsTakeTaps(in: page)
         XCTAssertFalse(app.buttons["Put Back"].exists)
         openPageMenu()
         chooseMenuItem("Put Back")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lifted, object: nil)], timeout: uiTimeout),
-                       .completed, "Putting the controls back should lift the site’s tab bar again")
+        XCTAssertTrue(settles(lifted), "Putting the controls back should lift the site’s tab bar again")
     }
 
     // BrowserLayoutTests covers both ends of each edge. Exercise real page taps at rest and after Move Aside.
@@ -850,12 +839,12 @@ final class EdgeToolbarUITests: BrowserUITests {
         let lift = nub.coordinate(withNormalizedOffset: middle)
         let far = app.frame.width * (startedOnRight ? 0.2 : 0.8) - second.midX
         lift.press(forDuration: 0.05, thenDragTo: lift.withOffset(CGVector(dx: far, dy: 0)))
-        let crossed = NSPredicate { _, _ in
+        func crossed() -> Bool {
             nub.exists && (nub.frame.midX > self.app.frame.midX) != startedOnRight
                 && abs(nub.frame.midY - second.midY) < 30
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: crossed, object: nil)], timeout: uiTimeout),
-                       .completed, "The nub rests at \(nub.frame), put down across the page from \(second)")
+        XCTAssertTrue(settles(crossed), "The nub rests at \(nub.frame), put down across the page from \(second)")
+        nub.waitForRest()
         // The buttons come out where the nub stands.
         let stood = nub.frame
         tapRecallNub(nub, in: page)
@@ -878,9 +867,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         let rested = handle.frame
         openPageMenu()
         chooseMenuItem("Move Aside")
-        let aside = NSPredicate { _, _ in handle.exists && handle.frame != rested }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: aside, object: nil)], timeout: uiTimeout),
-                       .completed, "The buttons stay where they rested")
+        XCTAssertTrue(settles { handle.exists && handle.frame != rested }, "The buttons stay where they rested")
+        handle.waitForRest()
         assertTheNubStaysWhereItIsPutDownAlongItsEdge(try hideToolbarsWithTheHandle())
     }
 
@@ -890,10 +878,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         let along: CGFloat = first.midY > app.frame.midY ? -200 : 200
         let grip = nub.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: along)))
-        let moved = NSPredicate { _, _ in nub.exists && abs(nub.frame.midY - (first.midY + along)) < 30 }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: uiTimeout),
-                       .completed, "The nub rests at \(nub.frame), put down \(along)pt along its edge from \(first)",
-                       file: file, line: line)
+        XCTAssertTrue(settles { nub.exists && abs(nub.frame.midY - (first.midY + along)) < 30 },
+                      "The nub rests at \(nub.frame), put down \(along)pt along its edge from \(first)", file: file, line: line)
+        nub.waitForRest(file: file, line: line)
     }
 
     /// Opens a page that does not scroll and pins a header and a tab bar of its own, with Xenon's buttons
@@ -904,6 +891,8 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     private func assertTheSitesTabsTakeTaps(in page: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        // The bar can clear Xenon's controls while it still slides.
+        page.buttons["Deals"].waitForRest(file: file, line: line)
         for name in ["Shop", "Deals", "Account"] {
             page.buttons[name].tap()
             XCTAssertTrue(page.staticTexts["Chose " + name].appears(),
@@ -924,16 +913,15 @@ final class EdgeToolbarUITests: BrowserUITests {
             let rested = handle.frame
             openPageMenu()
             chooseMenuItem("Move Aside")
-            let moved = NSPredicate { _, _ in handle.exists && handle.frame != rested }
-            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: uiTimeout),
-                           .completed, "The buttons stay where they rested", file: file, line: line)
+            XCTAssertTrue(settles { handle.exists && handle.frame != rested }, "The buttons stay where they rested",
+                          file: file, line: line)
+            handle.waitForRest(file: file, line: line)
         }
         let onRight = handle.frame.midX > app.frame.midX
         let nub = try hideToolbarsWithTheHandle()
         let deals = page.buttons["Deals"], header = page.staticTexts["Site bar"]
-        let returned = NSPredicate { _, _ in abs(deals.frame.maxY - page.frame.maxY) < 1 }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: returned, object: nil)], timeout: uiTimeout),
-                       .completed, "The site's tab bar stays lifted with no toolbar under it", file: file, line: line)
+        XCTAssertTrue(settles { abs(deals.frame.maxY - page.frame.maxY) < 1 },
+                      "The site's tab bar stays lifted with no toolbar under it", file: file, line: line)
         XCTAssertTrue(nub.frame.minY >= header.frame.maxY && nub.frame.maxY <= deals.frame.minY,
                       "The nub \(nub.frame) covers the site's header or tab bar", file: file, line: line)
         XCTAssertTrue(onRight ? nub.frame.maxX > app.frame.maxX - 6 : nub.frame.minX < app.frame.minX + 6,
