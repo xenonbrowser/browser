@@ -44,11 +44,16 @@ final class SettingsUITests: BrowserUITests {
         openSettings()
         openSettingsPage("About")
         let preview = app.switches["Preview Xenon Supporter"].firstMatch
+        let tips = app.switches["Preview Tip Rewards"].firstMatch
         #if XENON_DEV
         revealSettingsControl(preview)
         guard preview.exists else { return XCTFail("Xenon Dev needs a persistent Supporter preview") }
         preview.setSwitch(on: true)
-        captureHighlight("DevApps Supporter preview")
+        revealSettingsControl(tips)
+        guard tips.exists else { return XCTFail("Xenon Dev needs a persistent tip preview") }
+        XCTAssertEqual(tips.value as? String, "0", "The Supporter switch must leave the tip preview off")
+        tips.setSwitch(on: true)
+        captureHighlight("DevApps Supporter and tip previews")
         try relaunch()
         openSettings()
         openSettingsPage("Browser Theme")
@@ -58,9 +63,16 @@ final class SettingsUITests: BrowserUITests {
         aurora.tap()
         XCTAssertTrue(settles { aurora.isSelected })
         captureHighlight("Supporter theme available in Xenon Dev")
+        let diamond = app.buttons["Diamond"].firstMatch
+        XCTAssertTrue(diamond.appears())
+        XCTAssertNotEqual(diamond.value as? String, "Locked")
+        diamond.tap()
+        XCTAssertTrue(settles { diamond.isSelected })
+        captureHighlight("Tip theme available in Xenon Dev")
         #else
         XCTAssertTrue(app.navigationBars["About"].appears())
         XCTAssertFalse(preview.exists)
+        XCTAssertFalse(tips.exists)
         #endif
     }
 

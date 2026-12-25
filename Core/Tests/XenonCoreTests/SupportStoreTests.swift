@@ -7,6 +7,26 @@ import XCTest
 import XenonCore
 @testable import Xenon
 
+/// Stands in for the installed icon, which the test host shares with every other test.
+@MainActor
+private final class IconHost: IconApplication {
+    private(set) var alternateIconName: String?
+    let applicationState = UIApplication.State.active
+    var changed: () -> Void = {}
+    private let refused: String?
+
+    init(showing name: String, refusing refused: String? = nil) {
+        alternateIconName = name
+        self.refused = refused
+    }
+
+    func setAlternateIconName(_ name: String?) async throws {
+        if let refused, name == refused { throw CocoaError(.userCancelled) }
+        alternateIconName = name
+        changed()
+    }
+}
+
 @MainActor
 final class SupportStoreTests: XCTestCase {
     private func choices(_ store: SupportStore) -> Set<String> {
@@ -541,17 +561,9 @@ final class SupportStoreTests: XCTestCase {
     }
 
     func testFailedIconChangeStillRetiresAnUnavailableIcon() async throws {
-        final class App: IconApplication {
-            var alternateIconName: String? = "AuroraIcon"
-            let applicationState = UIApplication.State.active
-            func setAlternateIconName(_ name: String?) async throws {
-                if name == "PrideIcon" { throw CocoaError(.userCancelled) }
-                alternateIconName = name
-            }
-        }
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let app = App()
+        let app = IconHost(showing: "AuroraIcon", refusing: "PrideIcon")
         let store = SupportStore(defaults: fixture.defaults, application: { app })
         let catalog = AppIconCatalog.bundled
         let pride = try XCTUnwrap(catalog.icons.first { $0.id == "PrideIcon" })
@@ -580,11 +592,13 @@ final class SupportStoreTests: XCTestCase {
     }
 
     func testOnlyXenonDevCanPreviewSupporterThemes() async throws {
+        _ = try session()
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let key = "xenon.dev.previewSupporter"
+        let supporter = "xenon.dev.previewSupporter", tips = "xenon.dev.previewTips"
+        let rewards: Set = ["Opal", "Alloy", "Gold", "Diamond"]
         XCTAssertFalse(SupportStore(defaults: fixture.defaults).active)
-        fixture.defaults.set(true, forKey: key)
+        fixture.defaults.set(true, forKey: supporter)
         let store = SupportStore(defaults: fixture.defaults)
         await store.loadTipIcons()
         #if XENON_DEV
@@ -596,10 +610,52 @@ final class SupportStoreTests: XCTestCase {
         #endif
         XCTAssertNil(store.accessUntil)
         XCTAssertEqual(store.highestTipTier, 0)
-        XCTAssertFalse(store.offers(.diamond))
-        fixture.defaults.set(false, forKey: key)
+        XCTAssertTrue(themes(store).isDisjoint(with: rewards), "The Supporter preview must leave tip rewards locked")
+        fixture.defaults.set(false, forKey: supporter)
         XCTAssertFalse(SupportStore(defaults: fixture.defaults).offers(.aurora))
+
+        fixture.defaults.set(true, forKey: tips)
+        let app = IconHost(showing: "DiamondIcon")
+        let tipped = SupportStore(defaults: fixture.defaults, application: { app })
+        #if XENON_DEV
+        await tipIconsLoad(in: tipped)
+        #endif
+        try await tipped.restore()
+        XCTAssertEqual(tipped.message, "No purchases to restore.", "A preview must never look like a purchase")
+        XCTAssertFalse(tipped.active, "The tip preview must leave Supporter choices locked")
+        #if XENON_DEV
+        XCTAssertEqual(themes(tipped), rewards.union(["Default"]))
+        XCTAssertEqual(Set(tipped.availableIcons(in: .bundled).tipIcons.map(\.title)), rewards)
+        XCTAssertEqual(app.alternateIconName, "DiamondIcon", "Checking purchases must keep a previewed icon")
+        let replaced = expectation(description: "The previewed icon is replaced")
+        app.changed = { replaced.fulfill() }
+        tipped.previewTips = false
+        XCTAssertEqual(themes(tipped), ["Default"])
+        await fulfillment(of: [replaced], timeout: 15)
+        XCTAssertNil(app.alternateIconName, "Turning the preview off must restore a free icon")
+
+        let locked = SupportStore(defaults: fixture.defaults)
+        locked.previewTips = true
+        await tipIconsLoad(in: locked)
+        XCTAssertTrue(themes(locked).isSuperset(of: rewards), "Turning the preview on must unlock every tip theme")
+        XCTAssertTrue(SupportStore(defaults: fixture.defaults).previewTips, "The switch must keep its setting")
+        #else
+        await tipped.loadTipIcons()
+        XCTAssertEqual(themes(tipped), ["Default"], "A saved preview flag must have no effect in the regular app")
+        XCTAssertTrue(tipped.availableIcons(in: .bundled).tipIcons.isEmpty)
+        XCTAssertNil(app.alternateIconName)
+        #endif
     }
+
+    #if XENON_DEV
+    /// Waits for the icons the store loads by itself. Loading them here would hide a missing load.
+    private func tipIconsLoad(in store: SupportStore) async {
+        guard store.tipIcons.isEmpty else { return }
+        let loaded = expectation(description: "The store loads its tip icons")
+        withObservationTracking { _ = store.tipIcons } onChange: { loaded.fulfill() }
+        await fulfillment(of: [loaded], timeout: 15)
+    }
+    #endif
 
     func testSubscriptionRestoresAndFallsBackAfterExpiration() async throws {
         let session = try session()

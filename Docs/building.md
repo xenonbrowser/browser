@@ -120,10 +120,11 @@ Change all three together.
 The widget has no copies of the theme marks or the accent color. It draws them from the app's own catalog, at the size
 it shows, because WidgetKit refuses a large image and then leaves every Xenon widget blank.
 
-In Xenon Dev, turn on **Settings → About → Dev Diagnostics → Preview Xenon Supporter** to test
-subscription features without a purchase. The switch starts off and remembers its setting across
-launches and profiles. Turn it off to test the locked gallery. Tip rewards still require a qualifying
-tip. The preview is compiled only with `XENON_DEV` and requires the Xenon Dev bundle ID.
+In Xenon Dev, **Settings → About → Dev Diagnostics** has two switches to test paid choices without a purchase.
+**Preview Xenon Supporter** unlocks subscription features. **Preview Tip Rewards** unlocks the Opal, Alloy, Gold
+and Diamond themes and app icons. Each works alone, starts off and remembers its setting across launches and
+profiles. Turn both off to test the locked gallery. The previews are compiled only with `XENON_DEV` and require the
+Xenon Dev bundle ID.
 
 ## Alternate app icons
 

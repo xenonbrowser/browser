@@ -44,7 +44,9 @@ final class SupportStore {
         self.application = application
         unlockedT3 = defaults.bool(forKey: Self.t3Key)
         #if XENON_DEV
-        previewSupporter = Self.canPreviewSupporter && defaults.bool(forKey: Self.previewKey)
+        previewSupporter = Self.canPreview && defaults.bool(forKey: Self.supporterPreviewKey)
+        previewTips = Self.canPreview && defaults.bool(forKey: Self.tipPreviewKey)
+        if previewTips { Task { await loadTipIcons() } }
         #endif
     }
 
@@ -62,7 +64,14 @@ final class SupportStore {
         return true
     }
 
-    private(set) var highestTipTier = 0
+    // Only a tip StoreKit has verified. A purchase or restore message must never name a previewed reward.
+    private var verifiedTipTier = 0
+    var highestTipTier: Int {
+        #if XENON_DEV
+        if Self.canPreview, previewTips, let top = Self.tipTiers.last { return top }
+        #endif
+        return verifiedTipTier
+    }
     private(set) var tipIcons: [AppIconEntry] = []
 
     // Theme and background access use the same manifest entries as the icon picker.
@@ -72,14 +81,23 @@ final class SupportStore {
     }
 
     #if XENON_DEV
-    static let canPreviewSupporter = Bundle.main.bundleIdentifier == "dev.kil.xenon.dev"
-    private static let previewKey = "xenon.dev.previewSupporter"
+    static let canPreview = Bundle.main.bundleIdentifier == "dev.kil.xenon.dev"
+    private static let supporterPreviewKey = "xenon.dev.previewSupporter"
+    private static let tipPreviewKey = "xenon.dev.previewTips"
     var previewSupporter: Bool {
+        didSet { savePreview(previewSupporter, forKey: Self.supporterPreviewKey) }
+    }
+    var previewTips: Bool {
         didSet {
-            guard Self.canPreviewSupporter else { return }
-            defaults.set(previewSupporter, forKey: Self.previewKey)
-            if !previewSupporter { Task { await restoreFreeIconIfNeeded() } }
+            savePreview(previewTips, forKey: Self.tipPreviewKey)
+            if previewTips { Task { await loadTipIcons() } }
         }
+    }
+
+    private func savePreview(_ on: Bool, forKey key: String) {
+        guard Self.canPreview else { return }
+        defaults.set(on, forKey: key)
+        if !on { Task { await restoreFreeIconIfNeeded() } }
     }
     #endif
 
@@ -89,7 +107,7 @@ final class SupportStore {
     private(set) var accessUntil: Date?
     var active: Bool {
         #if XENON_DEV
-        if Self.canPreviewSupporter && previewSupporter { return true }
+        if Self.canPreview && previewSupporter { return true }
         #endif
         return accessUntil != nil
     }
@@ -154,7 +172,7 @@ final class SupportStore {
             case .success(.verified(let transaction)):
                 await deliver(transaction)
                 if product.type == .consumable {
-                    let tier = min(Self.tipTier(product.id), highestTipTier)
+                    let tier = min(Self.tipTier(product.id), verifiedTipTier)
                     let names = tipIcons.filter { $0.isUnlocked(byTipTier: tier) }.map(\.title)
                     message = names.isEmpty ? "Thank you for the tip!"
                         : "Thank you! Find \(names.formatted()) in Settings under App Icon and Browser Theme."
@@ -189,7 +207,7 @@ final class SupportStore {
         message = nil
         try await AppStore.sync()
         await refresh()
-        var names = tipIcons.filter { $0.isUnlocked(byTipTier: highestTipTier) }.map(\.title)
+        var names = tipIcons.filter { $0.isUnlocked(byTipTier: verifiedTipTier) }.map(\.title)
         if accessUntil != nil { names.insert("Xenon Supporter", at: 0) }
         message = names.isEmpty ? "No purchases to restore." : "Restored \(names.formatted())."
     }
@@ -238,11 +256,12 @@ final class SupportStore {
             validUntil = max(validUntil ?? end, end)
         }
         let highest = await history
-        if highest > 0 { await loadTipIcons() }
+        // A preview needs them too, before this counts as StoreKit's answer.
+        if max(highest, highestTipTier) > 0 { await loadTipIcons() }
         guard request == revision else { return }
         expiry?.cancel()
         accessUntil = validUntil
-        highestTipTier = highest
+        verifiedTipTier = highest
         resolved = true
         if let validUntil {
             expiry = Task { [weak self] in
