@@ -2,6 +2,7 @@ import FeedbackIntakeClient
 import Foundation
 import Observation
 import Security
+import os
 
 /// Subscriptions are device choices. They never become fields on a request.
 public enum ReportNotice: String, CaseIterable, Sendable {
@@ -381,6 +382,41 @@ struct DeviceReceipts: FeedbackReceiptStore {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw FeedbackRefusal.unavailable }
     }
 }
+
+#if DEBUG
+/// Receipts that go with the process, for tests and the simulator's report preview. Never part of a release.
+public final class InMemoryFeedbackReceiptStore: FeedbackReceiptStore {
+    private struct State {
+        var values: [String: Data] = [:]
+        var unreadable: (@Sendable (String) -> Bool)?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    public init() {}
+
+    var accounts: [String] { state.withLock { Array($0.values.keys) } }
+
+    /// Matching accounts fail to read, as Keychain items do on a locked device.
+    var unreadable: (@Sendable (String) -> Bool)? {
+        get { state.withLock { $0.unreadable } }
+        set { state.withLock { $0.unreadable = newValue } }
+    }
+
+    public func read(_ key: String) throws -> Data? {
+        try state.withLock {
+            if $0.unreadable?(key) == true { throw FeedbackRefusal.unavailable }
+            return $0.values[key]
+        }
+    }
+
+    public func insertIfAbsent(_ data: Data, for key: String) throws {
+        state.withLock { if $0.values[key] == nil { $0.values[key] = data } }
+    }
+
+    public func remove(_ key: String) throws { state.withLock { $0.values[key] = nil } }
+}
+#endif
 
 /// Scope each SDK operation to the same origin, app and frozen request as the
 /// client. This also lets us erase the reader independently of offline revocation.

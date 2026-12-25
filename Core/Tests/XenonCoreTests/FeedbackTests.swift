@@ -928,35 +928,18 @@ private func installedRelease(_ channel: FeedbackMilestone.Release.Channel, _ ve
     return try XCTUnwrap(ReleaseNotes.Installed.verified(Data(html.utf8), build: .init(version: version, number: build, channel: channel)))
 }
 
-private final class TestReceipts: FeedbackReceiptStore, @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [String: Data] = [:]
-    var accounts: [String] { lock.withLock { Array(values.keys) } }
-    var locked = false
-    // Matching accounts behave as unavailable Keychain items.
-    var unreadable: ((String) -> Bool)?
-    func read(_ key: String) throws -> Data? {
-        if locked || unreadable?(key) == true { throw FeedbackRefusal.unavailable }
-        return lock.withLock { values[key] }
-    }
-    func insertIfAbsent(_ data: Data, for key: String) throws {
-        lock.withLock { if values[key] == nil { values[key] = data } }
-    }
-    func remove(_ key: String) throws { lock.withLock { values[key] = nil } }
-}
-
 extension FeedbackTests {
     @MainActor
     private func following(_ responses: [(Data, Int, [String: String])],
                            defaults: UserDefaults? = nil, directory: URL? = nil,
                            publisher: TestPublisher? = nil, alerts: TestAlerts? = nil,
                            deadline: TestDeadline = TestDeadline(), install: TestInstall? = nil,
-                           _ exercise: @MainActor (StubTransport, TestReceipts, @MainActor () async -> XenonFeedbackStore) async throws -> Void) async throws {
+                           _ exercise: @MainActor (StubTransport, InMemoryFeedbackReceiptStore, @MainActor () async -> XenonFeedbackStore) async throws -> Void) async throws {
         let defaults = defaults ?? makeIsolatedDefaults()
         let directory = directory ?? makeTemporaryDirectory()
         let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://example.invalid", appId: "xenon"))
         let transport = StubTransport(responses)
-        let receipts = TestReceipts()
+        let receipts = InMemoryFeedbackReceiptStore()
         try await exercise(transport, receipts) {
             let reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport.send),
                                           publishers: publisher?.pins ?? [:], directory: directory, receipts: receipts,
@@ -1144,7 +1127,7 @@ extension FeedbackTests {
             let store = await launch()
             store.edit { $0.notes = "Never posted" }
             store.followChoice = .always
-            vault.locked = true
+            vault.unreadable = { _ in true }
             await store.send()
             XCTAssertTrue(transport.requests.isEmpty)
             XCTAssertNil(store.confirmation)
@@ -1704,7 +1687,7 @@ extension FeedbackTests {
     func testRelaySendsEachBucketChangeAtOnceAndNeverARequestWithoutBuckets() async throws {
         let transport = StubTransport(Array(repeating: (Data(), 204, [:]), count: 4))
         let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")), app: "dev.example",
-                                                environment: "sandbox", entitlement: "development", receipts: TestReceipts(),
+                                                environment: "sandbox", entitlement: "development", receipts: InMemoryFeedbackReceiptStore(),
                                                 transport: transport.send))
         let token = Data(repeating: 4, count: 32)
         await relay.sync(token: token)
@@ -1729,17 +1712,17 @@ extension FeedbackTests {
     /// A refresh on a locked device can change the buckets while the relay's capability is unreadable.
     func testLockedBucketChangeKeepsTheRegistrationUntilUnlock() async throws {
         let transport = StubTransport(Array(repeating: (Data(), 204, [:]), count: 2))
-        let vault = TestReceipts()
+        let vault = InMemoryFeedbackReceiptStore()
         let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")), app: "dev.example",
                                                 environment: "production", entitlement: "production", receipts: vault,
                                                 transport: transport.send))
         let token = Data(repeating: 4, count: 32)
         await relay.sync(token: token, buckets: ["0"])
-        vault.locked = true
+        vault.unreadable = { _ in true }
         await relay.sync(token: token, buckets: ["1"])
         await relay.sync(token: nil)
         XCTAssertEqual(transport.requests.count, 1, "A locked change sends nothing, neither a registration nor its removal")
-        vault.locked = false
+        vault.unreadable = nil
         await relay.sync(token: token, buckets: ["1"])
         XCTAssertEqual(transport.requests.map { $0.url?.path }, ["/v1/register", "/v1/refresh"])
         XCTAssertEqual(Set(transport.requests.map { $0.allHTTPHeaderFields?["Authorization"] }).count, 1, "The capability is kept")
@@ -1747,7 +1730,7 @@ extension FeedbackTests {
     }
 
     func testRelayRenewsChangedTokenRecoversExpiryAndRevokesWithoutReportData() async throws {
-        let receipts = TestReceipts()
+        let receipts = InMemoryFeedbackReceiptStore()
         let transport = StubTransport([204, 204, 403, 204, 503, 204].map { (Data(), $0, [:]) })
         let origin = try XCTUnwrap(URL(string: "https://relay.invalid"))
         let relay = try XCTUnwrap(FeedbackRelay(origin: origin, app: "dev.example", environment: "sandbox",
@@ -1816,7 +1799,7 @@ extension FeedbackTests {
         let transport = StubTransport(Array(repeating: (Data(), 204, [:]), count: 6))
         let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")),
                                                 app: "dev.example", environment: "production", entitlement: "production",
-                                                receipts: TestReceipts(), transport: transport.send))
+                                                receipts: InMemoryFeedbackReceiptStore(), transport: transport.send))
         var registered = false
         func reconcile(_ authorized: Bool = true, token: Data? = nil, buckets: Set<String>? = ["1"]) async {
             await relay.reconcile(in: defaults, authorized: authorized, token: token, buckets: buckets,
@@ -2574,7 +2557,7 @@ extension FeedbackTests {
         let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://example.invalid", appId: "xenon"))
         func cold() -> FeedbackReports {
             FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: StubTransport([]).send),
-                            publishers: ["test": Data()], directory: directory, receipts: TestReceipts())
+                            publishers: ["test": Data()], directory: directory, receipts: InMemoryFeedbackReceiptStore())
         }
         let reports = cold()
         // An unreadable archive stands in for a device that has not been unlocked since it started.
@@ -2587,7 +2570,7 @@ extension FeedbackTests {
         await reports.load()
         XCTAssertFalse(reports.wantsBackgroundRefresh, "A successful load proves there is nothing to follow")
         let disabled = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: StubTransport([]).send),
-                                       publishers: [:], directory: directory, enrollmentEnabled: false, receipts: TestReceipts())
+                                       publishers: [:], directory: directory, enrollmentEnabled: false, receipts: InMemoryFeedbackReceiptStore())
         XCTAssertFalse(disabled.wantsBackgroundRefresh)
     }
 
@@ -2846,7 +2829,7 @@ extension FeedbackTests {
     }
 
     func testEquivalentRelayRootsShareOneCapabilityPerAppAndEnvironment() async throws {
-        let receipts = TestReceipts()
+        let receipts = InMemoryFeedbackReceiptStore()
         let transport = StubTransport(Array(repeating: (Data(), 204, [:]), count: 6))
         let token = Data(repeating: 3, count: 32)
         for (origin, app, environment) in [("https://relay.invalid", "dev.example", "sandbox"),
@@ -2933,7 +2916,7 @@ extension FeedbackTests {
         let page = try XCTUnwrap(ReleaseNotes.Installed.read(in: bundle, build: .init(version: version, number: build, channel: .testflight)))
         let folder = makeTemporaryDirectory()
         let defaults = makeIsolatedDefaults()
-        let receipts = TestReceipts()
+        let receipts = InMemoryFeedbackReceiptStore()
         func launch() async -> FeedbackReports {
             let reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
                                           publishers: ["preview": publisher.pin], directory: folder.appending(path: "Reports"),
