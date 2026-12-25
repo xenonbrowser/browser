@@ -10,10 +10,15 @@ const onlyProblem = result => {
   return result.problems[0];
 };
 
-test("a size within 3% of the recorded one passes", () => {
-  for (const measured of [{ filesMB: 41.1, codeMB: 61.7 }, { filesMB: 38.9, codeMB: 58.3 }]) {
-    assert.deepEqual(check(measured, size(), size()), { problems: [], next: size(), needsApproval: [] });
+test("a size within 3% of the recorded one passes, and past half of that it warns before the next change fails", () => {
+  for (const measured of [{ filesMB: 40.6, codeMB: 60.9 }, { filesMB: 39.4, codeMB: 59.1 }]) {
+    assert.deepEqual(check(measured, size(), size()), { problems: [], warnings: [], next: size(), needsApproval: [] });
   }
+  const grown = check({ filesMB: 41, codeMB: 58.5 }, size(), size());
+  assert.deepEqual([grown.problems, grown.next], [[], size()]);
+  assert.equal(grown.warnings.length, 2);
+  assert.match(grown.warnings[0], /^filesMB is 41\.0, 2\.5% above the recorded 40\./);
+  assert.match(grown.warnings[1], /^codeMB is 58\.5, 2\.5% below the recorded 60\./);
 });
 
 test("the 3% and 10% limits themselves pass, and one byte more than 3% fails", () => {

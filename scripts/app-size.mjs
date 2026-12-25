@@ -31,16 +31,21 @@ function validate(size, source) {
 export function check(measured, recorded, base, { filesOnly = false } = {}) {
   validate(recorded, record);
   if (base) validate(base, `${record} in the base commit`);
-  const problems = [];
+  const problems = [], warnings = [];
   const next = { ...recorded };
   const keys = filesOnly ? ["filesMB"] : ["filesMB", "codeMB"];
   for (const key of keys) {
     const change = measured[key] / recorded[key] - 1;
-    if (Math.abs(change) <= 0.03 + rounding) continue;
+    const difference = `${key} is ${measured[key].toFixed(1)}, ${(Math.abs(change) * 100).toFixed(1)}% ` +
+      `${change > 0 ? "above" : "below"} the recorded ${recorded[key]}.`;
+    if (Math.abs(change) <= 0.03 + rounding) {
+      // Changes that each pass add up, and the one that crosses the limit takes the blame for all of them.
+      if (Math.abs(change) > 0.015 + rounding) warnings.push(`${difference} A pull request that takes it past 3% fails.`);
+      continue;
+    }
     next[key] = round(measured[key]);
-    problems.push(`${key} is ${measured[key].toFixed(1)}, ${(Math.abs(change) * 100).toFixed(1)}% ` +
-      (change > 0 ? `above the recorded ${recorded[key]}. Fix the cause. Record the growth only if it is needed.`
-        : `below the recorded ${recorded[key]}. Record the lower number to keep the saving.`));
+    problems.push(`${difference} ` + (change > 0 ? "Fix the cause. Record the growth only if it is needed."
+      : "Record the lower number to keep the saving."));
   }
   if (recorded.filesMB > recorded.filesCeilingMB) {
     problems.push(`The recorded filesMB ${recorded.filesMB} is above the ceiling of ${recorded.filesCeilingMB}.`);
@@ -58,7 +63,7 @@ export function check(measured, recorded, base, { filesOnly = false } = {}) {
     problems.push(...raises(recorded).map(raise => `${raise}, and this change adds no new approved value.`));
     if (raises(next).length) next.approved = "XEN-<number>: <what the owner agreed to>";
   }
-  return { problems, next, needsApproval: approved ? [] : raises(next) };
+  return { problems, warnings, next, needsApproval: approved ? [] : raises(next) };
 }
 
 function isCode(path) {
@@ -125,7 +130,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   console.log(`\nFiles: ${size.filesMB.toFixed(1)} MB (recorded ${recorded.filesMB}, ceiling ${recorded.filesCeilingMB})`);
   console.log(`Code:  ${size.codeMB.toFixed(1)} MB (recorded ${recorded.codeMB} for a Debug build)`);
-  const { problems, next, needsApproval } = check(size, recorded, base, { filesOnly: values["files-only"] });
+  const { problems, warnings, next, needsApproval } = check(size, recorded, base, { filesOnly: values["files-only"] });
+  for (const warning of warnings) console.log(`::warning::App size: ${warning}`);
   if (problems.length) {
     console.log("");
     for (const problem of problems) console.log(`::error::App size: ${problem}`);

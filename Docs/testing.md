@@ -121,9 +121,9 @@ To keep the job short, it boots the simulators the selected tests need while the
 compiled ad blocker and icon catalog from caches that `main` writes. The icon and bundle script tests run only when a
 PR touches `XenonApp/Resources/`, `project.yml` or those scripts. `main` always runs them (XEN-508).
 
-A change that selects no simulator test is only built. The job also compares the built app with its
-[recorded size](../AGENTS.md#app-size). Failed tests get the same focused retries as
-[hosted regression](#hosted-regression). Download `xenon-regression-0-*` for the results.
+A change that selects no simulator test is only built. The job also compares the built app with its [recorded
+size](../AGENTS.md#app-size), as the first Mac on `main` does after its tests. Failed tests get the same focused
+retries as [hosted regression](#hosted-regression). Download `xenon-regression-0-*` for the results.
 
 Add a PR to the queue once its own checks pass, with the head commit you checked. GitHub refuses if the PR has moved
 on. `gh pr merge` can't queue it: it asks for auto-merge, which this repository has turned off (XEN-506). Never use
