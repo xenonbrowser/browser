@@ -182,6 +182,10 @@
       "XenonUITests/EdgeToolbarUITests/testHiddenToolbarsLeaveTheHostPillAboveASitesHeader",
       "XenonTests/BrowserSessionTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
     ],
+    "browserLayout": [
+      "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
+      "XenonTests/BrowserSessionTests/testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference"
+    ],
     "chrome": [
       "@shared",
       "XenonUITests/EdgeToolbarUITests/testTopAddressTakesTheRowOfAHiddenStatusBarOnAnIPad",
@@ -395,10 +399,12 @@
     ],
     "UI/BrowserRootView": [
       "@chrome",
+      "@browserLayout",
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs"
     ],
     "UI/BrowserChrome": [
       "@chrome",
+      "@browserLayout",
       "@typing",
       "@filledSearch",
       "@wrappedAddress",
@@ -662,7 +668,8 @@
       "@website"
     ],
     "BrowserLayout": [
-      "@chrome"
+      "@chrome",
+      "@browserLayout"
     ],
     "BrowserMenus": [
       "@settings",

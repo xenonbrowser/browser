@@ -99,6 +99,30 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(visibleBeforeReload, "The returning profile lost its already loaded document")
     }
 
+    func testEachDuoDisplayKeepsItsOwnBrowserLayout() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.browserLayout": "Classic Browser", "-xenon.browserLayout.open": "Xenon",
+                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs"])
+        try requireDuoCover()
+        let hinge = try XCTUnwrap(simulatorHinge())
+        let handle = app.buttons["Move buttons"].firstMatch
+        let tabs = app.buttons["Tabs"].firstMatch
+        let address = app.textFields["Address"].firstMatch
+        /// Classic Browser's tab button shares the address's row. Xenon's stands in the rail, under its handle.
+        func shows(classic: Bool, _ display: String, line: UInt = #line) {
+            XCTAssertTrue(settles {
+                handle.exists != classic && tabs.exists && (abs(tabs.frame.midY - address.frame.midY) < 4) == classic
+            }, "The \(display) display must use \(classic ? "Classic Browser" : "Xenon")", line: line)
+        }
+        shows(classic: true, "cover")
+        hinge.setValue(CGFloat.pi, forKey: "angle")
+        app.windows.firstMatch.waitForFrame { $0.width > $0.height && $0.height > 600 }
+        shows(classic: false, "inner")
+        hinge.setValue(CGFloat.zero, forKey: "angle")
+        app.windows.firstMatch.waitForFrame { $0.width < $0.height && $0.width < 500 }
+        shows(classic: true, "cover")
+    }
+
     func testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar() {
         launchWithWorkProfile()
         let control = app.buttons["Switch Profile"].firstMatch

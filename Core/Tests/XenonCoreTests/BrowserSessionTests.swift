@@ -867,6 +867,55 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertGreaterThan(contrast, 100, "The pill shows no address")
     }
 
+    /// A window's shape decides where the controls stand, and never what is stored. An iPad has one Browser Layout,
+    /// so a pane as narrow as a Duo's cover still has it.
+    func testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference() async throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Resizes windows an iPhone's screen cannot hold")
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        // Xenon's address is stored at the edge Classic Browser does not use, in both window sizes.
+        let choices: [String: String] = [
+            BrowserStyle.openKey: "Classic Browser", ToolbarOptions.hideStatusBarKey: "NO", "xenon.walkthrough.seen": "YES",
+            AddressPosition.foldedKey: AddressPosition.choices[0], AddressPosition.openKey: AddressPosition.choices[1]
+        ]
+        choices.forEach { fixture.defaults.set($1, forKey: $0) }
+        let browser = await fixture.browser()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let narrow = CGSize(width: 466, height: 678), wide = CGSize(width: 951, height: 669)
+        func stored() -> NSDictionary {
+            NSDictionary(dictionary: fixture.defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("xenon.") })
+        }
+        func addressAtTop(in window: UIWindow) -> Bool? {
+            func field(in view: UIView) -> UIView? {
+                view is UITextView ? view : view.subviews.lazy.compactMap(field).first
+            }
+            return field(in: window).map { $0.convert($0.bounds, to: window).midY < window.bounds.midY }
+        }
+        func check(_ expected: [(CGSize, atTop: Bool)], _ name: String) async {
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: .zero, size: expected[0].0)
+            window.rootViewController = UIHostingController(rootView:
+                BrowserRootView(windowScene: scene).environmentObject(browser).defaultAppStorage(fixture.defaults))
+            let restoreKey = makingKey(window)
+            defer { restoreKey() }
+            let before = stored()
+            for (size, atTop) in expected {
+                window.frame.size = size
+                window.layoutIfNeeded()
+                let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    MainActor.assumeIsolated { addressAtTop(in: window) == atTop }
+                }, object: nil)
+                settled.expectationDescription = "\(name) at \(size) has its address at the \(atTop ? "top" : "bottom")"
+                await fulfillment(of: [settled], timeout: 10)
+            }
+            XCTAssertEqual(stored(), before, "Resizing \(name) stored a preference")
+        }
+        await check([(wide, true), (narrow, false), (CGSize(width: 669, height: 951), true), (wide, true)], "Classic Browser")
+        fixture.defaults.set("Xenon", forKey: BrowserStyle.openKey)
+        // Xenon's places come back as they were stored, in a window opened afterwards.
+        await check([(wide, false), (narrow, true), (wide, false)], "Xenon")
+    }
+
     private func pixel(at point: CGPoint, in view: UIView) throws -> (red: Int, green: Int, blue: Int) {
         try pixels { context in
             UIGraphicsPushContext(context)

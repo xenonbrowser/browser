@@ -74,13 +74,12 @@ struct SiteZoomPicker: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserWindow) private var window
     @ObservedObject var tab: BrowserTab
-    @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
-    @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
+    private var layouts = LayoutPreferences()
 
     var body: some View {
         PageZoomPicker(title: PageMenuItem.zoom.title,
                        selection: Binding { browser.site(for: tab.url).zoom } set: { browser.setZoom($0, for: tab) },
-                       defaultZoom: window.layout == .compact ? foldedZoom : openZoom)
+                       defaultZoom: layouts.zoom(window.layout).wrappedValue)
             // A page with no site has nowhere to keep the choice.
             .disabled(BrowserStore.siteHost(tab.url?.host) == nil)
     }
@@ -99,8 +98,7 @@ struct SiteSettingsPanel: View {
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
     @AppStorage(BrowserTab.privateDarkPagesKey) private var privateDarkPages = false
     @AppStorage(BrowserTab.popUpBannersKey) private var popUpBanners = true
-    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
-    @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
+    private var layouts = LayoutPreferences()
 
     static func recordingToggle(_ excluded: Binding<Bool>) -> some View {
         Toggle(isOn: excluded) {
@@ -109,7 +107,6 @@ struct SiteSettingsPanel: View {
     }
 
     private var site: SiteSettings { browser.site(for: tab.url) }
-    private var compact: Bool { window.layout == .compact }
 
     private func binding<Value>(_ key: WritableKeyPath<SiteSettings, Value>) -> Binding<Value> {
         Binding { site[keyPath: key] } set: { value in browser.updateSite(for: tab.url) { $0[keyPath: key] = value } }
@@ -182,7 +179,7 @@ struct SiteSettingsPanel: View {
                                unset: inherited(tab.isPrivate && privateDarkPages ? "On" : darkPages))
                     SiteZoomPicker(tab: tab)
                     siteChoice("Move Buttons Clear of Camera", symbol: "camera.metering.none", selection: binding(\.clearCamera),
-                               unset: inherited((compact ? clearsCameraFolded : clearsCameraOpen) ? "On" : "Off"))
+                               unset: inherited(layouts.clearsCamera(window.layout).wrappedValue ? "On" : "Off"))
                     Toggle(isOn: Binding { site.desktop == true } set: { on in
                         browser.updateSite(for: tab.url) { $0.desktop = on ? true : nil }
                     }) {

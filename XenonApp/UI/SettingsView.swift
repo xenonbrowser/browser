@@ -1225,12 +1225,11 @@ private struct TabGroupSettings: View {
 }
 
 struct ToolbarHidingPicker: View {
-    let compact: Bool
-    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
-    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
+    let layout: ToolbarLayout
+    private var layouts = LayoutPreferences()
 
     var body: some View {
-        let selection = compact ? $hideFolded : $hideOpen
+        let selection = layouts.hiding(layout)
         choice("Hide Toolbars", selection, ToolbarHiding.allCases.map(\.rawValue))
             .accessibilityValue(selection.wrappedValue)
     }
@@ -1282,18 +1281,13 @@ extension HiddenToolbarPreferences {
 private struct ToolbarSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
-    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
-    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
+    private var layouts = LayoutPreferences()
     private var recall = HiddenToolbarPreferences()
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
-    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
-    @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
-    @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
-    @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
     @AppStorage(ToolbarOptions.hideStatusBarKey) private var hidesStatusBar = false
     /// The layout picked here; until one is, the layout the window uses now.
     @State private var picked: ToolbarLayout?
@@ -1308,13 +1302,14 @@ private struct ToolbarSettings: View {
         }
     }
 
-    private var canHide: Bool { (compact ? hideFolded : hideOpen) != ToolbarHiding.never.rawValue }
+    private var canHide: Bool { layouts.hiding(layout).wrappedValue != ToolbarHiding.never.rawValue }
 
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 ToolbarPreview(window: layout == window.layout ? window.size : layout.sample(folds: window.folds),
-                               addressAtTop: (compact ? foldedAddress : openAddress) == AddressPosition.choices[0],
+                               layout: layout, style: layouts.style(on: window.display(sampling: layout)),
+                               storedTop: layouts.addressAtTop(layout),
                                hidden: canHide ? recall.style : nil, size: recall.size,
                                height: min(220, proxy.size.height * 0.32))
                     .padding(.horizontal)
@@ -1348,20 +1343,20 @@ private struct ToolbarSettings: View {
                     ForEach(ToolbarLayout.allCases) { Text($0.title(folds: window.folds)).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                choice("Address", compact ? $foldedAddress : $openAddress, AddressPosition.choices)
+                choice("Address", layouts.address(layout), AddressPosition.choices)
                 if !compact, UIDevice.current.userInterfaceIdiom == .pad {
                     settingToggle("Hide Status Bar", isOn: $hidesStatusBar,
                                   "Moves a top address up into the status bar’s row. The time, Wi-Fi and battery stay hidden while the address is at the top.")
-                        .disabled(openAddress != AddressPosition.choices[0])
+                        .disabled(!layouts.addressAtTop(layout))
                 }
-                ToolbarHidingPicker(compact: compact)
+                ToolbarHidingPicker(layout: layout)
                 if canHide {
                     recall.picker
                         .settingHelp("Hidden Toolbars", picker: true,
                                      "Tap the edge tab or address pill to bring the controls back. A larger edge tab is easier to hit but covers more of the page.")
                     recall.dimensions(haptics: browser.haptics)
                 }
-                Toggle("Move Buttons Clear of Camera", isOn: compact ? $clearsCameraFolded : $clearsCameraOpen)
+                Toggle("Move Buttons Clear of Camera", isOn: layouts.clearsCamera(layout))
                     .settingHelp("Move Buttons Clear of Camera",
                                  "Keeps buttons at the top of a website below the status icons. You can change this for one site in Website Settings.")
                 if !compact {
@@ -1385,7 +1380,9 @@ private struct ToolbarPreview: View {
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     let window: CGSize
-    let addressAtTop: Bool
+    let layout: ToolbarLayout
+    let style: BrowserStyle
+    let storedTop: Bool
     let hidden: HiddenToolbars?
     let size: CGSize
     let height: CGFloat
@@ -1399,21 +1396,28 @@ private struct ToolbarPreview: View {
         let order = toolbarButtons.order
         let handle = order.pinned.contains(.handle)
         var fit = ToolbarButton.Layout.empty
-        let controls = BrowserLayout.controls(pane: window, lane: nil, addressAtTop: addressAtTop, atBottom: atBottom,
+        let atTop = style.address(storedTop: storedTop, window: layout, pane: window, lane: nil).atTop
+        let classic = style == .classic ? ToolbarButton.classic(addressAtTop: atTop) : nil
+        let controls = BrowserLayout.controls(pane: window, lane: nil, addressAtTop: atTop, atBottom: atBottom,
                                               beside: beside, onRight: onRight, fraction: fraction,
-                                              handle: handle) { room, bar in
+                                              handle: handle, classic: classic.map {
+                                                  ($0.leading.slots(forward: true), $0.trailing.slots(forward: true))
+                                              }) { room, bar in
             fit = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
                                        overflow: order.moreValue)
             return fit.slots(forward: true)
         }
-        let shown = controls.bar ? fit.shown.filter { $0 != .handle } : fit.shown
+        let buttons = classic?.leading ?? fit
+        let shown = controls.bar ? buttons.shown.filter { $0 != .handle } : buttons.shown
+        let trailing = classic?.trailing.shown ?? []
         GeometryReader { proxy in
             let width = hidden == nil ? proxy.size.width : (proxy.size.width - 12) / 2
             let scale = max(0, min(width / window.width, proxy.size.height / window.height))
             HStack(spacing: 12) {
-                previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: nil)
+                previewWindow(controls, shown: shown, trailing: trailing, more: buttons.hasMenu, scale: scale, style: nil)
                 if let hidden {
-                    previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: hidden)
+                    previewWindow(controls, shown: shown, trailing: trailing, more: buttons.hasMenu, scale: scale,
+                                  style: controls.hidden(hidden))
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -1422,11 +1426,11 @@ private struct ToolbarPreview: View {
         .animation(motion, value: controls)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Toolbar preview")
-        .accessibilityValue(summary(shown, bar: controls.bar, extra: fit.left))
+        .accessibilityValue(summary(shown + trailing, controls: controls, extra: buttons.left))
     }
 
-    private func previewWindow(_ controls: BrowserLayout.Controls, shown: [ToolbarButton], more: Bool,
-                               scale: CGFloat, style: HiddenToolbars?) -> some View {
+    private func previewWindow(_ controls: BrowserLayout.Controls, shown: [ToolbarButton],
+                               trailing: [ToolbarButton], more: Bool, scale: CGFloat, style: HiddenToolbars?) -> some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 14).fill(theme.canvas)
                 .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(theme.ink.opacity(0.18)) }
@@ -1449,24 +1453,33 @@ private struct ToolbarPreview: View {
                     .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
                     .frame(width: controls.address.width * scale, height: controls.address.height * scale)
                     .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
-                ToolbarButton.preview(shown, bar: controls.bar, scale: scale, more: more)
-                    .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
-                    .foregroundStyle(theme.tint)
-                    .background(theme.panel, in: Capsule())
-                    .overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
-                    .offset(x: controls.buttons.minX * scale, y: controls.buttons.minY * scale)
+                previewButtons(shown, in: controls.buttons, bar: controls.bar, more: more, scale: scale)
+                if let frame = controls.trailing {
+                    previewButtons(trailing, in: frame, bar: true, more: false, scale: scale)
+                }
             }
         }
         .frame(width: window.width * scale, height: window.height * scale)
     }
 
-    private func summary(_ shown: [ToolbarButton], bar: Bool, extra: [ToolbarButton]) -> String {
-        let place = bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
-        var parts = [place, "Address at the " + (addressAtTop ? "top" : "bottom"), shown.map(\.title).formatted()]
+    private func previewButtons(_ shown: [ToolbarButton], in frame: CGRect, bar: Bool, more: Bool,
+                                scale: CGFloat) -> some View {
+        ToolbarButton.preview(shown, bar: bar, scale: scale, more: more)
+            .frame(width: frame.width * scale, height: frame.height * scale)
+            .foregroundStyle(theme.tint)
+            .background(theme.panel, in: Capsule())
+            .overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
+            .offset(x: frame.minX * scale, y: frame.minY * scale)
+    }
+
+    private func summary(_ shown: [ToolbarButton], controls: BrowserLayout.Controls, extra: [ToolbarButton]) -> String {
+        let bar = controls.bar
+        let place = style == .classic ? style.rawValue : bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
+        var parts = [place, "Address at the " + (controls.addressAtTop ? "top" : "bottom"), shown.map(\.title).formatted()]
         if !extra.isEmpty {
             parts.append((bar ? "Hidden buttons, " : "More, ") + extra.map(\.title).formatted())
         }
-        if let hidden {
+        if let hidden = hidden.map({ controls.hidden($0) }) {
             parts.append(hidden.rawValue)
             if hidden == .edgeTab { parts.append("\(Int(size.width)) by \(Int(size.height)) points") }
         }
@@ -2274,8 +2287,7 @@ private struct WebsiteSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserWindow) private var window
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
-    @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
-    @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
+    private var layouts = LayoutPreferences()
     @AppStorage(BrowserWebView.bounceKey) private var bounces = true
 
     var body: some View {
@@ -2286,8 +2298,9 @@ private struct WebsiteSettings: View {
                                  "Match System darkens bright pages in Dark Mode. On keeps them dark even in Light Mode. Some colors may look different.")
             }
             Section {
-                PageZoomPicker(title: ToolbarLayout.compact.title(folds: window.folds), selection: Binding($foldedZoom))
-                PageZoomPicker(title: ToolbarLayout.wide.title(folds: window.folds), selection: Binding($openZoom))
+                ForEach(ToolbarLayout.allCases) {
+                    PageZoomPicker(title: $0.title(folds: window.folds), selection: Binding(layouts.zoom($0)))
+                }
             } header: {
                 Text("Page Zoom")
             }

@@ -282,6 +282,120 @@ struct BrowserLayoutTests {
         #expect(bar.buttons == BrowserLayout.bottomBar(pane: pane, slots: 4, address: address, beside: true).bar)
     }
 
+    /// The Browser Layout each window resolves to, given what the folded and the open display have stored.
+    @Test(arguments: [("Xenon", "Classic Browser"), ("Classic Browser", "Xenon"), ("Classic Browser", "Classic Browser"),
+                      ("Xenon", "Xenon")])
+    func eachDuoDisplayKeepsItsOwnBrowserLayout(folded: String, open: String) {
+        let cover = CGSize(width: 466, height: 678), inner = CGSize(width: 951, height: 669)
+        var last: ToolbarLayout?
+        func style(_ window: CGSize, on screen: CGSize?) -> String {
+            let display = ToolbarLayout(screen: screen, window: window, last: last)
+            last = display
+            return BrowserStyle(stored: display == .compact ? folded : open).rawValue
+        }
+        func turned(_ size: CGSize) -> CGSize { CGSize(width: size.height, height: size.width) }
+        #expect(style(cover, on: cover) == folded)
+        #expect(style(turned(cover), on: turned(cover)) == folded)
+        #expect(style(inner, on: inner) == open)
+        #expect(style(turned(inner), on: turned(inner)) == open)
+        // Xenon beside another app, and a small floating window, on the open display.
+        #expect(style(CGSize(width: 469, height: 669), on: inner) == open)
+        #expect(style(CGSize(width: 385, height: 500), on: inner) == open)
+        // The screen can go missing, or still be the last one, while the device folds.
+        #expect(style(CGSize(width: 469, height: 669), on: nil) == open)
+        #expect(style(cover, on: cover) == folded)
+        #expect(style(cover, on: .zero) == folded)
+        #expect(style(inner, on: cover) == open)
+        #expect(style(inner, on: nil) == open)
+    }
+
+    @Test func aDeviceThatDoesNotFoldHasOneBrowserLayout() {
+        let phone = CGSize(width: 402, height: 874), pad = CGSize(width: 834, height: 1210)
+        for window in [phone, CGSize(width: 874, height: 402)] {
+            #expect(ToolbarLayout(screen: phone, window: window, last: nil) == .compact)
+        }
+        for window in [pad, CGSize(width: 1210, height: 834), CGSize(width: 413, height: 466), CGSize(width: 600, height: 834)] {
+            #expect(ToolbarLayout(screen: pad, window: window, last: nil) == .wide)
+        }
+        #expect(ToolbarLayout(screen: nil, window: phone, last: nil) == .compact)
+        for unknown in [nil, "", "Safari"] { #expect(BrowserStyle(stored: unknown) == .xenon) }
+    }
+
+    /// The row Classic Browser lays out in a pane, with the buttons it shows there.
+    private func classicRow(_ pane: CGSize, window: ToolbarLayout, lane: CGRect? = nil, storedTop: Bool = false,
+                            safeBottom: CGFloat = 0, windowControls: CGFloat = 0, atBottom: Bool = false,
+                            aside: Bool = false) -> BrowserLayout.Controls {
+        let address = BrowserStyle.classic.address(storedTop: storedTop, window: window, pane: pane, lane: lane)
+        let buttons = ToolbarButton.classic(addressAtTop: address.atTop)
+        return BrowserLayout.controls(pane: pane, lane: address.lane, addressAtTop: address.atTop, safeBottom: safeBottom,
+                                      windowControls: windowControls, atBottom: atBottom, beside: false, onRight: true,
+                                      fraction: 0.5, handle: true, aside: aside,
+                                      classic: (buttons.leading.slots(forward: true), buttons.trailing.slots(forward: true))) { room, _ in
+            min(room, 4)
+        }
+    }
+
+    /// The cover less its status band and home indicator, a phone, a phone on its side, and half of the open display.
+    @Test(arguments: [(CGSize(width: 466, height: 562), ToolbarLayout.compact), (CGSize(width: 393, height: 760), .compact),
+                      (CGSize(width: 750, height: 380), .compact), (CGSize(width: 475, height: 553), .wide)])
+    func classicRestsInOneRowAlongTheBottomOfANarrowPane(pane: CGSize, window: ToolbarLayout) throws {
+        // The edge stored for Xenon's address, and its status band, change nothing.
+        let lane = CGRect(x: 0, y: -68, width: pane.width - 134, height: 68)
+        for storedTop in [true, false] {
+            let row = classicRow(pane, window: window, lane: lane, storedTop: storedTop, safeBottom: 34)
+            let trailing = try #require(row.trailing)
+            #expect(!row.addressAtTop)
+            #expect(row.buttons.minX == 16 && trailing.maxX == pane.width - 16)
+            #expect(row.address.minX >= row.buttons.maxX + 8 && row.address.maxX <= trailing.minX - 8)
+            #expect(row.address.width >= 180)
+            #expect([row.buttons.minY, trailing.minY] == [row.address.minY, row.address.minY])
+            #expect(row.address.maxY == pane.height + 8, "At rest the row dips toward the home indicator")
+            #expect(row.bottomReach(in: pane, hasButtons: true) == pane.height - row.address.minY)
+        }
+        // Over a keyboard the row stays inside the pane.
+        #expect(classicRow(pane, window: window, safeBottom: 336).address.maxY == pane.height - 2)
+    }
+
+    @Test func classicRestsInOneRowAtTheTopOfAWidePane() throws {
+        // The open display's status cluster leaves a lane 807 points wide, and the address is centred on the pane.
+        let open = CGSize(width: 951, height: 553), lane = CGRect(x: 0, y: -68, width: 807, height: 68)
+        let banded = classicRow(open, window: .wide, lane: lane)
+        #expect(banded.addressAtTop)
+        #expect(banded.address == CGRect(x: 295.5, y: -57, width: 360, height: 46))
+        #expect(banded.buttons == CGRect(x: 16, y: -57, width: 134, height: 46))
+        #expect(banded.trailing == CGRect(x: 701, y: -57, width: 90, height: 46))
+        #expect(banded.bottomReach(in: open, hasButtons: true) == 0)
+        // An iPad has no such band. The row starts past a small window's own buttons, and still fits beside them.
+        let pad = classicRow(CGSize(width: 1180, height: 776), window: .wide)
+        #expect(pad.address == CGRect(x: 410, y: 8, width: 360, height: 46))
+        let small = classicRow(CGSize(width: 600, height: 669), window: .wide, windowControls: 62)
+        #expect(small.buttons.minX == 70)
+        #expect(small.address.minX == small.buttons.maxX + 8)
+        #expect(small.address.maxX == (try #require(small.trailing)).minX - 8)
+        // A band with room for an address alone is too narrow for the row.
+        let crowded = classicRow(CGSize(width: 600, height: 553), window: .wide, lane: CGRect(x: 0, y: -68, width: 336, height: 68))
+        #expect(crowded.address.minY == 8)
+    }
+
+    /// Classic Browser has no side edge: hidden, it leaves the host pill on the row's own edge, whatever Xenon's
+    /// controls would leave, and Move Aside and Xenon's saved places do not move it.
+    @Test(arguments: [(CGSize(width: 466, height: 562), ToolbarLayout.compact), (CGSize(width: 951, height: 553), .wide)])
+    func classicNeverStandsOnASideEdge(pane: CGSize, window: ToolbarLayout) {
+        let rest = classicRow(pane, window: window)
+        for atBottom in [true, false] {
+            #expect(classicRow(pane, window: window, atBottom: atBottom, aside: true) == rest)
+        }
+        #expect(rest.bar)
+        for stored in HiddenToolbars.allCases {
+            #expect(rest.hidden(stored) == .addressPill && rest.hidden(stored, typing: true) == .addressPill)
+        }
+        #expect(rest.address.contains(rest.recallPillCenter))
+        let reach = BrowserLayout.pageBottom(pane: pane, placement: rest, hasButtons: true, safeBottom: 34, previousExpanded: 0,
+                                             controls: .away, editing: false, hidden: .edgeTab)
+        #expect((BrowserLayout.recallTop(placement: rest, hidden: .edgeTab) != nil) == rest.addressAtTop)
+        #expect((reach.obscured > 0) == !rest.addressAtTop)
+    }
+
     @Test func droppedButtonPillRestsOnTheNearerEdgeAtThatHeight() {
         let pane = CGSize(width: 466, height: 562)
         let address = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: false)
