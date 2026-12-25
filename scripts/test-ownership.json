@@ -246,6 +246,9 @@
     ],
     "sampleNotes": [
       "XenonTests/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
+      "XenonTests/FeedbackTests/testReportStillInProgressOffersNoInstalledFix",
+      "XenonTests/FeedbackTests/testInstalledFixWithoutANoteArchivesItsReportWithNoEntryToOpen",
+      "XenonTests/FeedbackTests/testInstalledFixesForSeveralReportsNameEachNote",
       "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts"
     ]
   },

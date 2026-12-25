@@ -535,7 +535,9 @@ extension BrowserSessionTests {
         try await assertAHostPillHoldsAFixedHeaderBelowIt(.away)
     }
 
-    func testSlowPullReturnsThePinnedHeaderWithoutAFullBandJump() async throws {
+    /// Scrolls a page whose blue bar has pinned, pulls it slowly down with the toolbars tucked, and hands `exercise`
+    /// the page just before they return.
+    private func pullingAPinnedPageDown(_ exercise: (BrowserTab, WKWebView) async throws -> Void) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
@@ -557,23 +559,27 @@ extension BrowserSessionTests {
         let pinned = expectation(description: "The blue navigation bar is pinned")
         let pin = tab.$pinsItsTop.first(where: { $0 }).sink { _ in pinned.fulfill() }
         defer { pin.cancel() }
-        let scroll = view.scrollView
         // The band is blue before the pull, so any other colour it shows after is a flash.
-        let navy = UIColor(red: 0, green: 0, blue: 128 / 255, alpha: 1)
-        try await reportBand(of: tab, at: "the pinned bar", matching: { $0 == navy }) {
+        try await reportBand(of: tab, at: "the pinned bar", matching: { $0 == Self.navy }) {
             _ = try await view.evaluateJavaScript("scrollTo(0, 200)")
         }
         tab.notePinnedTop()
         await fulfillment(of: [pinned], timeout: 15)
         let y = try await view.evaluateJavaScript("document.querySelector('nav').getBoundingClientRect().top")
         XCTAssertEqual(y as? Int, 0)
-        for y in stride(from: 200, through: 183, by: -1) { scroll.contentOffset.y = CGFloat(y) }
+        for y in stride(from: 200, through: 183, by: -1) { view.scrollView.contentOffset.y = CGFloat(y) }
         XCTAssertEqual(view.frame.minY, 0, accuracy: 1)
+        try await exercise(tab, view)
+    }
+
+    private static let navy = UIColor(red: 0, green: 0, blue: 128 / 255, alpha: 1)
+
+    /// Ends the pull, which brings the toolbars back, and returns each place the page's top took on its way to the
+    /// bottom of the status band.
+    private func endPull(of tab: BrowserTab, in view: WKWebView) async throws -> [CGFloat] {
         let restored = expectation(description: "The header reached the bottom of the status band")
         var positions: [CGFloat] = []
-        var offsets = [CGFloat]()
-        let movement = scroll.publisher(for: \.contentOffset).map(\.y).removeDuplicates().sink { offsets.append($0) }
-        let frame = scroll.publisher(for: \.contentOffset).map { _ in view.frame.minY }
+        let frame = view.scrollView.publisher(for: \.contentOffset).map { _ in view.frame.minY }
         let position: AnyPublisher<CGFloat, Never>
         if #available(iOS 26.0, *) {
             position = frame.combineLatest(view.publisher(for: \.obscuredContentInsets))
@@ -583,35 +589,56 @@ extension BrowserSessionTests {
         }
         let observer = position.removeDuplicates().handleEvents(receiveOutput: { positions.append($0) })
             .first { $0 >= 82 }.sink { _ in restored.fulfill() }
-        defer { movement.cancel(); observer.cancel() }
-        // The exposed edge stays white from the first intermediate viewport height to the frame after the final
-        // one, long enough for the page to report it. It must not replace the blue band at the end of the slide.
-        let host = try XCTUnwrap(view.superview as? BrowserWebView.PageHost)
-        let coordinator = try XCTUnwrap(scroll.delegate as? BrowserWebView.Coordinator)
-        var paints: [UIColor?] = []
-        let paint = host.publisher(for: \.backgroundColor, options: [.new]).sink { paints.append($0) }
-        defer { paint.cancel() }
-        _ = try await view.evaluateJavaScript("""
-            const heightBefore = visualViewport.height;
-            const nav = document.querySelector('nav');
-            let intermediate = false;
-            visualViewport.addEventListener('resize', () => {
-              const covered = heightBefore - visualViewport.height;
-              if (covered > 0 && covered < 82) {
-                intermediate = true;
-                nav.style.background = 'white';
-              } else {
-                // The first callback runs in this resize's own frame, where the page still samples its edge.
-                requestAnimationFrame(() => requestAnimationFrame(() => { nav.style.background = ''; }));
-              }
-            });
-            """)
+        defer { observer.cancel() }
         tab.controls = try XCTUnwrap(ToolbarHiding.onScroll.dragged(.tucked, from: 200, to: 183, within: 0...1000))
         await fulfillment(of: [restored], timeout: 5)
-        XCTAssertTrue(positions.contains { $0 > 0 && $0 < 82 }, "The entire band moved in one step: \(positions)")
-        if #available(iOS 26.0, *) {
-            XCTAssertEqual(offsets, [183], "Restoring controls must not write over the user's scroll")
-            XCTAssertEqual(view.obscuredContentInsets.top, 82, accuracy: 1)
+        return positions
+    }
+
+    func testSlowPullReturnsThePinnedHeaderWithoutAFullBandJump() async throws {
+        try await pullingAPinnedPageDown { tab, view in
+            let scroll = view.scrollView
+            var offsets = [CGFloat]()
+            let movement = scroll.publisher(for: \.contentOffset).map(\.y).removeDuplicates().sink { offsets.append($0) }
+            defer { movement.cancel() }
+            let positions = try await endPull(of: tab, in: view)
+            XCTAssertTrue(positions.contains { $0 > 0 && $0 < 82 }, "The entire band moved in one step: \(positions)")
+            if #available(iOS 26.0, *) {
+                XCTAssertEqual(offsets, [183], "Restoring controls must not write over the user's scroll")
+                XCTAssertEqual(view.obscuredContentInsets.top, 82, accuracy: 1)
+            } else {
+                XCTAssertEqual(view.frame.minY, 82, accuracy: 1)
+            }
+            XCTAssertEqual(scroll.contentOffset.y - view.frame.minY, 183, accuracy: 1)
+        }
+    }
+
+    func testSlowPullKeepsTheStatusBandOnThePinnedHeadersColour() async throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("The page slides under the band from iOS 26") }
+        try await pullingAPinnedPageDown { tab, view in
+            // The exposed edge stays white from the first intermediate viewport height to the frame after the final
+            // one, long enough for the page to report it. It must not replace the blue band at the end of the slide.
+            let host = try XCTUnwrap(view.superview as? BrowserWebView.PageHost)
+            let coordinator = try XCTUnwrap(view.scrollView.delegate as? BrowserWebView.Coordinator)
+            var paints: [UIColor?] = []
+            let paint = host.publisher(for: \.backgroundColor, options: [.new]).sink { paints.append($0) }
+            defer { paint.cancel() }
+            _ = try await view.evaluateJavaScript("""
+                const heightBefore = visualViewport.height;
+                const nav = document.querySelector('nav');
+                let intermediate = false;
+                visualViewport.addEventListener('resize', () => {
+                  const covered = heightBefore - visualViewport.height;
+                  if (covered > 0 && covered < 82) {
+                    intermediate = true;
+                    nav.style.background = 'white';
+                  } else {
+                    // The first callback runs in this resize's own frame, where the page still samples its edge.
+                    requestAnimationFrame(() => requestAnimationFrame(() => { nav.style.background = ''; }));
+                  }
+                });
+                """)
+            _ = try await endPull(of: tab, in: view)
             let settled = try await view.callAsyncJavaScript("""
                 await new Promise(resolve => requestAnimationFrame(() =>
                   requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -623,13 +650,11 @@ extension BrowserSessionTests {
                 MainActor.assumeIsolated { coordinator.slidingTo == nil }
             }, object: nil)
             await fulfillment(of: [handedOver], timeout: 15)
-            XCTAssertEqual(host.backgroundColor, navy, "The status band ended the slide off the pinned bar's blue")
-            XCTAssertTrue(paints.allSatisfy { $0 == navy },
+            XCTAssertEqual(host.backgroundColor, Self.navy, "The status band ended the slide off the pinned bar's blue")
+            XCTAssertTrue(paints.allSatisfy { $0 == Self.navy },
                           "The status band flashed an intermediate colour at the end of the slide: \(paints)")
-        } else {
-            XCTAssertEqual(view.frame.minY, 82, accuracy: 1)
+            XCTAssertEqual(view.scrollView.contentOffset.y - view.frame.minY, 183, accuracy: 1)
         }
-        XCTAssertEqual(scroll.contentOffset.y - view.frame.minY, 183, accuracy: 1)
     }
 }
 #endif
