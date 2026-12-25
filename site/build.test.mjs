@@ -548,24 +548,29 @@ test("screen readers get the Element 54 facts as one named choice and only the f
 // Large text narrows the layout, which container queries measure, but not the viewport that media queries measure.
 const largeText = (page) => page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
 
+const topicsSettle = (page, open) => page.waitForFunction((expected) => document.querySelector(".topics").open === expected, open);
+
 test("the FAQ topics fold and open with the page's layout, not the window's width", async (t) => {
   const page = await openPage(t, output, "/faq", { viewport: { width: 1200, height: 800 } });
-  const topics = page.locator(".faq .topics");
-  const settled = (open) => page.waitForFunction((expected) => document.querySelector(".topics").open === expected, open);
-  await settled(true);
-  await topics.locator("summary").click();
+  await topicsSettle(page, true);
+  await page.setViewportSize({ width: 700, height: 800 });
+  await topicsSettle(page, false);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await topicsSettle(page, true);
+  await largeText(page);
+  await topicsSettle(page, false);
+  await page.locator(".topics summary").click();
+  await page.locator(".topics").getByRole("link", { name: "Saved pages" }).click();
+  await topicsSettle(page, false);
+});
+
+test("a resize that keeps the FAQ's layout keeps the topics as the reader left them", async (t) => {
+  const page = await openPage(t, output, "/faq", { viewport: { width: 1200, height: 800 } });
+  await topicsSettle(page, true);
+  await page.locator(".topics summary").click();
   await page.setViewportSize({ width: 1100, height: 800 });
   await observersReport(page, ".faq");
-  assert.equal(await topics.evaluate((details) => details.open), false, "A resize within one layout keeps the reader's choice");
-  await page.setViewportSize({ width: 700, height: 800 });
-  await settled(false);
-  await page.setViewportSize({ width: 1200, height: 800 });
-  await settled(true);
-  await largeText(page);
-  await settled(false);
-  await topics.locator("summary").click();
-  await topics.getByRole("link", { name: "Saved pages" }).click();
-  await settled(false);
+  assert.equal(await page.locator(".topics").evaluate((details) => details.open), false);
 });
 
 test("the contribution page draws its rays once, behind the logo when it shows and beside the heading when it does not", async (t) => {
