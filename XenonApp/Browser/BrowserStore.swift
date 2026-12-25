@@ -3016,15 +3016,8 @@ fileprivate actor OfflineArticles {
         guard url.isHTTPOrHTTPS else { throw URLError(.unsupportedURL) }
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(from: url)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              ["text/html", "application/xhtml+xml", "text/plain"].contains(http.mimeType ?? "") else {
-            throw URLError(.badServerResponse)
-        }
-        var data = Data()
-        for try await byte in bytes {
-            guard data.count < 8 * 1024 * 1024 else { throw URLError(.dataLengthExceedsMaximum) }
-            data.append(byte)
+        let (data, _) = try await session.boundedData(for: URLRequest(url: url), maxBytes: 8 * 1024 * 1024) {
+            ["text/html", "application/xhtml+xml", "text/plain"].contains($0.mimeType ?? "")
         }
         guard let html = String(data: data, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
         return html
