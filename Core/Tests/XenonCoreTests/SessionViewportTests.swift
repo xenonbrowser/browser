@@ -209,12 +209,8 @@ extension BrowserSessionTests {
         }
         return try points.map { point in
             let image = try XCTUnwrap(picture.cgImage?.cropping(to: CGRect(x: point.x, y: point.y, width: 1, height: 1)))
-            var pixel = [UInt8](repeating: 0, count: 4)
-            let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            return pixel.prefix(3).map(Int.init)
+            let pixel = try pixels { $0.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }[0]
+            return [pixel.red, pixel.green, pixel.blue]
         }
     }
 

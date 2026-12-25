@@ -868,15 +868,12 @@ final class BrowserSessionTests: XCTestCase {
     }
 
     private func pixel(at point: CGPoint, in view: UIView) throws -> (red: Int, green: Int, blue: Int) {
-        let pixel = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                            space: CGColorSpaceCreateDeviceRGB(),
-                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        UIGraphicsPushContext(pixel)
-        defer { UIGraphicsPopContext() }
-        pixel.translateBy(x: -point.x, y: -point.y)
-        XCTAssertTrue(view.drawHierarchy(in: view.bounds, afterScreenUpdates: true))
-        let rgba = try XCTUnwrap(pixel.data).assumingMemoryBound(to: UInt8.self)
-        return (Int(rgba[0]), Int(rgba[1]), Int(rgba[2]))
+        try pixels { context in
+            UIGraphicsPushContext(context)
+            defer { UIGraphicsPopContext() }
+            context.translateBy(x: -point.x, y: -point.y)
+            XCTAssertTrue(view.drawHierarchy(in: view.bounds, afterScreenUpdates: true))
+        }[0]
     }
 
     func testReconnectedWindowKeepsItsStartPageDeadlineUnlessALinkArrived() async throws {
