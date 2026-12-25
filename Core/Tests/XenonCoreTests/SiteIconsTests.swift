@@ -42,6 +42,7 @@ struct SiteIconsTests {
 
 #if !SWIFT_PACKAGE && os(iOS)
 import Combine
+import SwiftUI
 import WebKit
 import XCTest
 @testable import Xenon
@@ -161,10 +162,11 @@ final class SiteIconLifecycleTests: XCTestCase {
         XCTAssertNil(tab.faviconURL)
     }
 
-    func testCorruptIconBytesAreNeverShownOrKeptAndTheNextFetchReplacesThem() async throws {
+    func testCorruptIconBytesAreNeverShownOrKeptAndAnotherAddressReplacesThem() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let url = try XCTUnwrap(URL(string: "https://icons.test/icon.png"))
+        let changed = try XCTUnwrap(URL(string: "https://icons.test/changed.png"))
         let store = SiteIconStore(directory: fixture.directory.appending(path: "Icons"))
         var answers = [Data("not an image".utf8), LocalPageFixture.pixel]
         let icons = SiteIcons(directory: store.directory) { _ in answers.removeFirst() }
@@ -176,10 +178,110 @@ final class SiteIconLifecycleTests: XCTestCase {
         XCTAssertNil(icons.kept(for: "icons.test"))
         XCTAssertEqual(store.data(for: "icons.test"), truncated, "An answer that is no image must not be written")
 
-        let replaced = await icons.keep(from: url, for: "icons.test", since: icons.generation)
+        let replaced = await icons.keep(from: changed, for: "icons.test", since: icons.generation)
         XCTAssertNotNil(replaced)
         XCTAssertNotNil(icons.kept(for: "icons.test"))
         XCTAssertEqual(store.data(for: "icons.test"), LocalPageFixture.pixel)
+    }
+
+    /// Icons over a directory of their own, asked for over the network as the app does.
+    private func downloading() -> SiteIcons {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "XenonTests.\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        return SiteIcons(directory: directory)
+    }
+
+    func testASiteThatAnswersWithoutAnIconIsAskedOnceUntilTheIconsAreCleared() async throws {
+        // The refusal's body is an icon, so showing one would mean that the body of an error was read.
+        let refusing = try LocalPageFixture(credentials: "name:password", refusal: ("image/png", LocalPageFixture.pixel)) { _ in nil }
+        let page = try LocalPageFixture { _ in ("text/html", Data("<p>Not found</p>".utf8)) }
+        for (answer, local) in ["refused": refusing, "a page": page] {
+            let icons = downloading()
+            let url = try local.url("/apple-touch-icon.png")
+            for _ in 1...3 {
+                let icon = await icons.keep(from: url, for: "icons.test", since: icons.generation)
+                XCTAssertNil(icon, answer)
+            }
+            XCTAssertEqual(local.count(url.path), 1, answer)
+            icons.clear()
+            _ = await icons.keep(from: url, for: "icons.test", since: icons.generation)
+            XCTAssertEqual(local.count(url.path), 2, answer)
+        }
+    }
+
+    func testAnIconWhoseConnectionFailedIsAskedForAgain() async throws {
+        let path = "/apple-touch-icon.png"
+        let local = try LocalPageFixture(truncateFirst: path) { _ in ("image/png", LocalPageFixture.pixel) }
+        let icons = downloading()
+        let url = try local.url(path)
+        let interrupted = await icons.keep(from: url, for: "icons.test", since: icons.generation)
+        XCTAssertNil(interrupted)
+        let complete = await icons.keep(from: url, for: "icons.test", since: icons.generation)
+        XCTAssertNotNil(complete)
+        XCTAssertEqual(local.count(path), 2)
+    }
+
+    func testTheTabOverviewReadsAKeptIconWithoutAskingTheSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            path == "/" ? ("text/html", Data("<link rel='icon' href='/mark.png'>".utf8)) : ("image/png", LocalPageFixture.pixel)
+        }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let page = try local.url()
+        let found = expectation(description: "The tab knows its icon's address")
+        let observation = tab.$faviconURL.first { $0 != nil }.sink { _ in found.fulfill() }
+        defer { observation.cancel() }
+        await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        await fulfillment(of: [found], timeout: 15)
+
+        // A cache of the overview's own: only a tile it draws brings the icon into memory.
+        let site = try XCTUnwrap(AddressSuggestions.site(of: page))
+        let icons = icons(keeping: [site])
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView:
+            TabOverview(supportsSplit: false, band: nil, pageInsets: EdgeInsets(), addressEdge: .top, addressRoom: 0,
+                        covers: .constant(true), openSettings: { _ in }, close: {}, page: tab.set)
+                .environmentObject(browser).environment(\.profileIcons, icons).defaultAppStorage(fixture.defaults))
+        defer { makingKey(window)() }
+        window.isHidden = false
+        let read = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { icons.kept(for: site) != nil }
+        }, object: nil)
+        await fulfillment(of: [read], timeout: 15)
+        // A request the overview had made would reach the site before this one, which follows it.
+        _ = try await URLSession.shared.data(from: local.url("/after.png"))
+        XCTAssertEqual(local.count("/mark.png"), 0)
+    }
+
+    func testCopiesFromTheSharedSessionAreRemovedOnce() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let cache = URLCache(memoryCapacity: 1_000_000, diskCapacity: 1_000_000,
+                             directory: fixture.directory.appending(path: "Shared"))
+        let cookies = try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
+        let url = try XCTUnwrap(URL(string: "https://icons.test/icon.png"))
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [.name: "seen", .value: "1", .domain: "icons.test", .path: "/"]))
+        func fill() {
+            cache.storeCachedResponse(CachedURLResponse(
+                response: URLResponse(url: url, mimeType: "image/png", expectedContentLength: 3, textEncodingName: nil),
+                data: Data([1, 2, 3])), for: URLRequest(url: url))
+            cookies.setCookie(cookie)
+        }
+        fill()
+        XCTAssertNotNil(cache.cachedResponse(for: URLRequest(url: url)))
+        XCTAssertEqual(cookies.cookies?.count, 1)
+
+        SiteIcons.removeSharedCopies(defaults: fixture.defaults, cache: cache, cookies: cookies)
+        XCTAssertNil(cache.cachedResponse(for: URLRequest(url: url)))
+        XCTAssertEqual(cookies.cookies, [])
+
+        fill()
+        SiteIcons.removeSharedCopies(defaults: fixture.defaults, cache: cache, cookies: cookies)
+        XCTAssertEqual(cookies.cookies?.count, 1, "A later launch must leave the shared session alone")
     }
 
     func testAnIconTheDeviceCannotStoreIsStillShown() async throws {

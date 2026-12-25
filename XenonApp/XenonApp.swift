@@ -58,6 +58,8 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         UNUserNotificationCenter.current().delegate = self
         Self.profile.downloads.reconnect()
         Task { await Self.profiles.refreshFocus() }
+        // Off the launch path, once after an update.
+        Task.detached(priority: .background) { SiteIcons.removeSharedCopies() }
         // Off the launch path: older grants get their Sounds switch without visiting Settings.
         Task { _ = await FeedbackConfiguration.notificationSettings() }
         // The same binary can move from TestFlight to the App Store. Resolve each launch without delaying it.

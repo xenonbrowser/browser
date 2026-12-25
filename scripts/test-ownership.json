@@ -521,6 +521,7 @@
       "XenonTests/BrowserSessionTests/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"
     ],
     "UI/XenonTheme": [
+      "XenonTests/SiteIconLifecycleTests",
       "@holidays",
       "@artwork",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
