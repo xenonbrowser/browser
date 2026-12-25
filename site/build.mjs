@@ -94,6 +94,10 @@ const SYNC_INVENTORY = "bookmarks, open tabs, settings, sync rules, restore poin
 // never drift here.
 const SYNC_DOCS = "https://github.com/xenonbrowser/sync/blob/main/docs";
 
+// The support address, written as character references so harvesters that scan the HTML source don't collect it.
+const obscure = (text) => Array.from(text, (character) => `&#${character.codePointAt(0)};`).join("");
+const SUPPORT_EMAIL = `<a href="${obscure("mailto:support@xenonbrowser.com")}">${obscure("support@xenonbrowser.com")}</a>`;
+
 // Apps and extensions come from src/sync-clients.json. A listing is public only when it is verified, has an HTTPS URL
 // without a query or fragment, and its kind is enabled for this build. XSYNC-46 checks the file against the packages.
 const SYNC_CLIENT_KINDS = [
@@ -797,6 +801,7 @@ export function build(output, options = {}) {
       .replaceAll("{{syncInventory}}", SYNC_INVENTORY)
       .replaceAll("{{syncDocs}}", SYNC_DOCS)
       .replace("{{syncClients}}", () => renderSyncClients(options.syncClients ?? loadSyncClients(), env))
+      .replaceAll("{{supportEmail}}", SUPPORT_EMAIL)
       .replaceAll("{{intakeOrigin}}", esc(intakeOrigin))
       .replaceAll("{{websiteTips}}", contributions
         ? '<p><a href="/contribute">Website tips</a> use Stripe. They are separate from Apple purchases and don’t unlock anything in the app.</p>'

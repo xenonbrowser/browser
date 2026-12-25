@@ -116,18 +116,15 @@ if (form) {
   const status = form.querySelector(".report-status");
   const button = form.querySelector("button[type=submit]");
   const optOut = form.querySelector(".report-opt-out");
-  const email = optOut.querySelector("a");
+  const configured = Boolean(form.dataset.intake);
   let sending = false;
+  function showOutcome(outcome) {
+    status.textContent = message(outcome);
+    status.dataset.outcome = outcome.status;
+  }
+  // The fields start disabled in the HTML, so nobody writes a report into a form this script never opens.
   function updateDelivery() {
-    for (const control of form.elements) control.disabled = optOut.open || sending;
-    if (optOut.open) {
-      const address = ["support", "xenonbrowser.com"].join("@");
-      email.href = `mailto:${address}`;
-      email.textContent = address;
-    } else {
-      email.removeAttribute("href");
-      email.textContent = "";
-    }
+    for (const control of form.elements) control.disabled = !configured || optOut.open || sending;
   }
   optOut.addEventListener("toggle", updateDelivery);
   globalThis.addEventListener("pageshow", () => {
@@ -135,9 +132,14 @@ if (form) {
     updateDelivery();
   });
   updateDelivery();
+  if (!configured) {
+    form.prepend(status);
+    showOutcome({ status: "unconfigured" });
+  }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (event.submitter !== button || optOut.open || sending) return;
+    // form.requestSubmit() has no submitter.
+    if ((event.submitter && event.submitter !== button) || !configured || optOut.open || sending) return;
     const fields = Object.fromEntries(new FormData(form));
     sending = true;
     updateDelivery();
@@ -154,8 +156,7 @@ if (form) {
       storage,
       randomUUID: () => crypto.randomUUID(),
     });
-    status.textContent = message(outcome);
-    status.dataset.outcome = outcome.status;
+    showOutcome(outcome);
     if (outcome.status === "sent") form.reset();
     sending = false;
     updateDelivery();

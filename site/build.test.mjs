@@ -265,6 +265,7 @@ async function openPage(t, root, path, { external, ...options } = {}) {
     return file ? route.fulfill({ path: file, headers: served }) : route.fulfill({ status: 404 });
   });
   const page = await context.newPage();
+  page.setDefaultTimeout(5000);
   await page.goto(`https://site.test${path}`);
   return page;
 }
@@ -868,6 +869,64 @@ test("support.js posts to /v1/apps/xenon/feedback and handles honeypot, validati
   assert.deepEqual(limited, { status: "rate-limited", retryAfter: 120 });
   assert.equal(supportMessage(limited), "Too many reports from this connection. Try again in 2 minutes.");
 });
+
+// The address stays out of the HTML source (see the intake test above) but has to reach every reader who needs it.
+const supportLink = (scope) => scope.getByRole("link", { name: "support@xenonbrowser.com", exact: true });
+const optOutOf = (page) => page.locator(".report-opt-out");
+
+function buildSupport(t, intakeOrigin) {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-support-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { env: { XENON_INTAKE_ORIGIN: intakeOrigin } });
+  return dir;
+}
+
+test("without JavaScript the support page gives the email address and GitHub Issues instead of a form that can't send", async (t) => {
+  const page = await openPage(t, buildSupport(t, "https://demo-intake.convex.site"), "/support", { javaScriptEnabled: false });
+  // Playwright's text locators skip everything inside <noscript>.
+  const notice = page.locator("noscript p");
+  assert.ok(await notice.isVisible());
+  assert.match(await notice.textContent(), /This form needs JavaScript\./u);
+  assert.equal(await supportLink(notice).getAttribute("href"), "mailto:support@xenonbrowser.com");
+  assert.equal(await notice.getByRole("link", { name: "GitHub Issues" }).getAttribute("href"), "https://github.com/xenonbrowser/browser/issues");
+  assert.ok(await page.getByLabel("Title").isDisabled());
+  await optOutOf(page).locator("summary").click();
+  assert.equal(await supportLink(optOutOf(page)).getAttribute("href"), "mailto:support@xenonbrowser.com");
+});
+
+test("without an intake origin the support form is closed from the start and says so above its fields", async (t) => {
+  const page = await openPage(t, buildSupport(t, ""), "/support");
+  const notice = page.getByText("Web reports are not enabled yet.");
+  await notice.waitFor();
+  const title = page.getByLabel("Title");
+  assert.ok((await notice.boundingBox()).y < (await title.boundingBox()).y);
+  assert.ok(await title.isDisabled());
+  assert.ok(await page.getByRole("button", { name: "Send report" }).isDisabled());
+  await optOutOf(page).locator("summary").click();
+  assert.ok(await supportLink(optOutOf(page)).isVisible());
+  await optOutOf(page).locator("summary").click();
+  assert.ok(await title.isDisabled(), "Closing the opt-out must not open the form");
+});
+
+for (const [how, submit] of [
+  ["the Send button", (page) => page.getByRole("button", { name: "Send report" }).click()],
+  ["requestSubmit()", (page) => page.evaluate(() => document.querySelector(".report-form").requestSubmit())],
+]) {
+  test(`a report sent with ${how} reaches the intake`, async (t) => {
+    const titles = [];
+    const page = await openPage(t, buildSupport(t, "https://demo-intake.convex.site"), "/support", {
+      external: (route) => {
+        titles.push(route.request().postDataJSON().title);
+        return route.fulfill({ status: 202, headers: { "access-control-allow-origin": "*" }, json: { reportId: "abcdef1234567890" } });
+      },
+    });
+    await page.getByLabel("Title").fill("Video blank");
+    await page.getByLabel("Details").fill("Player stays black.");
+    await submit(page);
+    await page.getByText("Report sent. Reference abcdef12.").waitFor();
+    assert.deepEqual(titles, ["Video blank"]);
+  });
+}
 
 test("only authentic Apple distribution notifications request reconciliation on main", async t => {
   const { createHmac } = await import("node:crypto");

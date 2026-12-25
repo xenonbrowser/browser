@@ -1996,9 +1996,8 @@ main:has(.error-routes) { padding-top: 0; }
 }
 .report-actions button:disabled {
   opacity: 0.6;
-  cursor: progress;
+  cursor: default;
 }
-.report-form:has(.report-opt-out[open]) button { cursor: default; }
 .report-status {
   margin: 0;
   font-size: 0.94rem;
