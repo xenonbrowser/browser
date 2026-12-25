@@ -1,7 +1,6 @@
-import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,6 +10,7 @@ import { deployIfChanged, fixEvidence, reconcile, storeBase, publish } from "./d
 import { history, publication } from "../site/distribution.mjs";
 import { build } from "../site/build.mjs";
 import { buildNotes } from "./release-notes.mjs";
+import { makeTempRepo } from "./test-helpers.mjs";
 
 const first = { tag: "v1.5.0", version: "1.5.0", sha: "a".repeat(40), number: "1",
   notes: "### New\n- Save tabs.\n- Restore windows.", delta: "### New\n- Restore windows." };
@@ -94,19 +94,11 @@ function appleFixture(version = "1.5.0", versions = [version]) {
 
 function uploadFixture(t) {
   const cwd = process.cwd();
-  const repo = scratch(t);
-  process.chdir(repo);
+  const repo = makeTempRepo(t);
+  process.chdir(repo.dir);
   t.after(() => process.chdir(cwd));
-  const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-  git("init", "-q");
-  mkdirSync("changelog.d");
-  function commit(id, summary, note = { entries: [{ category: "Added", summary }] }) {
-    writeFileSync("changelog.d/XEN-" + id + ".json", JSON.stringify(note));
-    git("add", ".");
-    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false",
-      "commit", "-qm", summary + " (#" + id + ")");
-    return git("rev-parse", "HEAD");
-  }
+  const commit = (id, summary, note = { entries: [{ category: "Added", summary }] }) =>
+    repo.commit(summary + " (#" + id + ")", { ["changelog.d/XEN-" + id + ".json"]: JSON.stringify(note) });
   const base = commit(1, "Save tabs.");
   const sha = commit(2, "Restore windows.");
   const identity = { bundleId: "dev.kil.xenon", platform: "IOS", variant: "", tag: "v1.6.0", version: "1.6.0",
@@ -150,7 +142,7 @@ function uploadFixture(t) {
     context.state.store = true;
     releases.push({ tag_name: first.tag, ...publication([{ ...first, sha: base, storeAt: "2026-01-10T00:00:00Z" }]) });
   }
-  return { prepare, promote, assets, releases, commit, sha, base, git };
+  return { prepare, promote, assets, releases, commit, sha, base, git: repo.git };
 }
 
 test("publication retries after a store promotion keep the uploaded page and notes", async t => {
@@ -334,15 +326,11 @@ test("a normal tag starts as a prerelease and rebuilding advances only its TestF
 });
 
 test("backfill previews verified legacy uploads, flags ambiguous ones and applies only once", async t => {
-  const dir = scratch(t);
+  const { dir, commit } = makeTempRepo(t);
   const cwd = process.cwd();
   t.after(() => process.chdir(cwd));
   process.chdir(dir);
-  const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-  git("init", "-q");
-  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false",
-    "commit", "--allow-empty", "-qm", "Release");
-  const sha = git("rev-parse", "HEAD");
+  const sha = commit("Release");
   const release = { tag_name: first.tag, id: 9, body: first.delta, prerelease: false };
   const { api, state, lookup } = appleFixture();
   const writes = [];

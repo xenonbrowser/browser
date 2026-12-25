@@ -101,8 +101,8 @@ final class PageToolsUITests: BrowserUITests {
 
     func testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet() throws {
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
-                   "-xenon.pill.buttons": "tabs,newPrivateTab,fullPageScreenshot,printPage,exportPDF,markup"])
-        let names = ["Full Page Screenshot", "Print", "Export PDF", "Markup"]
+                   "-xenon.pill.buttons": "tabs,newPrivateTab,fullPageScreenshot,printPage,exportPDF,markup,listen"])
+        let names = ["Full Page Screenshot", "Print", "Export PDF", "Markup", "Listen to Page"]
         for name in names {
             let button = app.buttons[name].firstMatch
             guard button.appears() else { return XCTFail("The side toolbar must offer \(name)") }
@@ -110,7 +110,7 @@ final class PageToolsUITests: BrowserUITests {
         }
         _ = try openReadingFixture(path: "reader-scroll")
         let screenshot = app.buttons["Full Page Screenshot"].firstMatch
-        XCTAssertTrue(screenshot.wait(for: \.isEnabled, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { screenshot.isEnabled })
         for name in names { XCTAssertTrue(app.buttons[name].firstMatch.isEnabled, "\(name) must act on the open page") }
         screenshot.tap()
         XCTAssertTrue(app.otherElements["ShareSheet.RemoteContainerView"].firstMatch.appears(),
@@ -126,6 +126,47 @@ final class PageToolsUITests: BrowserUITests {
         more.tap()
         XCTAssertTrue(SystemView.quickLook.shows(app.navigationBars["Page"]) { chooseMenuItem("Markup") },
                       "Markup must open the page's PDF for editing")
+    }
+
+    func testToolbarListenGivesItsPlaceToPauseUntilStopped() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
+                   "-xenon.pill.overflow": "", "-xenon.pill.buttons": "tabs,handle,listen,share"])
+        _ = try launchOntoReadingFixture(path: "reader-auto")
+        let listen = app.buttons["Listen to Page"].firstMatch
+        guard listen.appears() else { return XCTFail("The side toolbar must offer Listen to Page") }
+        listen.waitForRest()
+        let place = listen.frame
+        listen.tap()
+        let pause = app.buttons["Pause Listening"]
+        XCTAssertTrue(pause.appears(), "The toolbar button must start reading the page")
+        XCTAssertFalse(listen.exists, "Listen and Pause must not show together")
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Listening from the toolbar"
+        image.lifetime = .keepAlways
+        add(image)
+        app.buttons["Stop Listening"].tap()
+        XCTAssertTrue(listen.appears(), "Stop must bring the button back")
+        listen.waitForFrame { $0.matches(place) }
+        XCTAssertFalse(pause.exists)
+    }
+
+    func testListenKeptInMorePausesWhenThePauseButtonIsOff() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
+                   "-xenon.toolbars.hiddenContextualButtons": "pauseResume",
+                   "-xenon.pill.overflow": "listen", "-xenon.pill.buttons": "tabs,handle,share"])
+        _ = try launchOntoReadingFixture(path: "reader-auto")
+        let more = app.buttons["More Toolbar Buttons"]
+        guard more.appears() else { return XCTFail("Listen to Page kept in More needs its menu") }
+        more.tap()
+        chooseMenuItem("Listen to Page")
+        XCTAssertTrue(app.buttons["Stop Listening"].appears(), "More must start reading the page")
+        more.tap()
+        chooseMenuItem("Pause Listening")
+        more.tap()
+        // A second reading would offer Pause again.
+        chooseMenuItem("Resume Listening")
+        more.tap()
+        XCTAssertTrue(app.collectionViews.buttons["Pause Listening"].firstMatch.appears())
     }
 
     func testReaderAndListeningShareTheSideToolbar() throws {
@@ -199,7 +240,7 @@ final class PageToolsUITests: BrowserUITests {
         chooseMenuItem("History")
         XCTAssertTrue(app.staticTexts["No history"].appears())
         app.buttons["Close"].tap()
-        XCTAssertTrue(resume.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { resume.isHittable })
         resume.tap()
         XCTAssertTrue(pause.appears())
         app.buttons["Stop Listening"].tap()

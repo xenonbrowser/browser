@@ -352,34 +352,17 @@ public enum FeedbackFollowChoice: String, Sendable, Codable {
 /// Only the reader needs to be usable after first unlock. Pending sends and
 /// revocation capabilities require an unlocked device.
 struct DeviceReceipts: FeedbackReceiptStore {
-    private func query(_ key: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "xenon.feedback.v1",
-         kSecAttrSynchronizable as String: false, kSecAttrAccount as String: key]
-    }
-
-    func read(_ key: String) throws -> Data? {
-        var attributes = query(key)
-        attributes[kSecReturnData as String] = true
-        var value: CFTypeRef?
-        let status = SecItemCopyMatching(attributes as CFDictionary, &value)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = value as? Data else { throw FeedbackRefusal.unavailable }
-        return data
-    }
-
-    func insertIfAbsent(_ data: Data, for key: String) throws {
-        var attributes = query(key)
-        attributes[kSecAttrAccessible as String] = key.hasPrefix("reader.")
+    private func onItem<Result>(_ key: String, _ work: (KeychainItem) throws -> Result) throws -> Result {
+        let accessibility = key.hasPrefix("reader.")
             ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        attributes[kSecValueData as String] = data
-        let status = SecItemAdd(attributes as CFDictionary, nil)
-        guard status == errSecSuccess || status == errSecDuplicateItem else { throw FeedbackRefusal.unavailable }
+        do {
+            return try work(KeychainItem(service: "xenon.feedback.v1", account: key, accessibility: accessibility))
+        } catch { throw FeedbackRefusal.unavailable }
     }
 
-    func remove(_ key: String) throws {
-        let status = SecItemDelete(query(key) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw FeedbackRefusal.unavailable }
-    }
+    func read(_ key: String) throws -> Data? { try onItem(key) { try $0.read() } }
+    func insertIfAbsent(_ data: Data, for key: String) throws { try onItem(key) { try $0.insertIfAbsent(data) } }
+    func remove(_ key: String) throws { try onItem(key) { try $0.remove() } }
 }
 
 /// Scope each SDK operation to the same origin, app and frozen request as the

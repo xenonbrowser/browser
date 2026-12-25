@@ -26,7 +26,7 @@ final class DownloadStore: NSObject, ObservableObject {
         @MainActor var retryRequest: URLRequest? {
             if let original { return URLRequest(url: original) }
             guard !fromForm, let request = download?.originalRequest, request.httpMethod == "GET",
-                  ["http", "https"].contains(request.url?.scheme?.lowercased() ?? "") else { return nil }
+                  request.url?.isHTTPOrHTTPS == true else { return nil }
             return request
         }
     }
@@ -50,11 +50,7 @@ final class DownloadStore: NSObject, ObservableObject {
     private var eventsFinished = false
     var backgroundCompletion: (() -> Void)? { didSet { finishEvents() } }
     private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.background(withIdentifier: sessionID)
-        config.httpCookieStorage = nil
-        config.httpShouldSetCookies = false
-        config.urlCredentialStorage = nil
-        config.urlCache = nil
+        let config = URLSessionConfiguration.background(withIdentifier: sessionID).withoutStoredData()
         config.sessionSendsLaunchEvents = true
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }()

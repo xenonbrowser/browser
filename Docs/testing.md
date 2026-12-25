@@ -266,7 +266,8 @@ Find the test that would catch the regression and extend it first. Give each add
   action uses. Use `appears()` to check immediately and wait under the shared ceiling only when needed.
   Wrap an action that loads a fixture page in `awaitFixtureResponse(for:)`, then check the rendered page,
   so the request and the drawing each get the ceiling and a failure names the stage that stalled.
-  Use the native disappearance wait for transitions away. Avoid sleeps and retries.
+  Use `disappears()` for transitions away and `settles` for any other state. XCTest's own waits look again only after a
+  whole second. Avoid sleeps and retries.
 - When adding a file run `pnpm xcodegen generate`. Keep the UI class and filename identical for focused
   selection. Update the feature mapping in `scripts/test-ownership.json` when a new view has a narrow owner.
   Check the harness with `node --test scripts/xenon-tests.test.mjs` and

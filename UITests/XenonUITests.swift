@@ -86,7 +86,7 @@ final class XenonUITests: BrowserUITests {
         awaitFixtureResponse(for: "/landing") { result.tap() }
         let next = app.webViews.links["Next"]
         XCTAssertTrue(next.appears())
-        XCTAssertTrue(back.wait(for: \.isEnabled, toEqual: true, timeout: uiTimeout), "A tapped link can go back")
+        XCTAssertTrue(settles { back.isEnabled }, "A tapped link can go back")
         // XCTest can return (-1, -1) for a visible web element in a new window.
         next.waitForRest()
         awaitFixtureResponse(for: "/next") { next.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
@@ -97,7 +97,7 @@ final class XenonUITests: BrowserUITests {
         XCTAssertTrue(result.appears(), "Back closes the new tab into the results")
         XCTAssertEqual(local.count("/"), 1, "The results page is not reloaded")
         XCTAssertEqual(tabs.value as? String, open, "Only the linked tab closed")
-        XCTAssertTrue(back.wait(for: \.isEnabled, toEqual: false, timeout: uiTimeout))
+        XCTAssertTrue(settles { !back.isEnabled })
 
         let script = app.webViews.buttons["Script"]
         script.waitForRest()

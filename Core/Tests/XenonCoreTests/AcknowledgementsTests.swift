@@ -10,7 +10,7 @@ struct AcknowledgementsTests {
         #else
         let list = try #require(Bundle.main.url(forResource: "Acknowledgements", withExtension: "json"))
         #endif
-        let components = try Acknowledgement.decode(from: Data(contentsOf: list))
+        let components = try JSONDecoder().decode([Acknowledgement].self, from: Data(contentsOf: list))
         #expect(!components.isEmpty)
         #expect(Set(components.map(\.id)).count == components.count)
         for component in components {

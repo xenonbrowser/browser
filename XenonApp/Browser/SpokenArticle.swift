@@ -28,7 +28,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
     }()
 
-    func play(_ tab: BrowserTab) async {
+    func play(_ tab: BrowserTab, haptics: BrowserHaptics? = nil) async {
         guard !Task.isCancelled, tab.isDisplayedInWindow(), !tab.isPrivateLocked() else { return }
         stop()
         let token = request
@@ -64,6 +64,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         startSpeaking(text, using: articleVoice)
         tabID = tab.id
         title = tab.isPrivate ? "Private Page" : tab.title
+        haptics?.play(.tap)
         publish()
     }
 

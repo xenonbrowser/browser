@@ -6,6 +6,12 @@
       "file": "UITests/SettingsUITests.swift",
       "count": 1,
       "reason": "XEN-532: testReportNotificationOpensDetailsOverSettings answers the permission prompt in Settings before it sends the report, and the banner then has to arrive over Settings. The second visit is the behavior under test, not another state, and a restart between them only adds a launch."
+    },
+    {
+      "rule": "clock-sleep",
+      "file": "Core/Tests/XenonCoreTests/SessionViewportTests.swift",
+      "count": 1,
+      "reason": "XEN-654: holdMainThread stalls the main thread for the length of the toolbars' slide, as a loaded runner does. The stall is the input under test and no result waits on it. A spin did the same while taking a core from WebKit."
     }
   ]
 }

@@ -67,9 +67,8 @@ final class BrowserProfiles: ObservableObject {
     }
 
     static func host(_ url: URL?) -> String? {
-        guard let url, BrowserEntry.web(url), var host = url.host?.lowercased() else { return nil }
-        if host.hasSuffix(".") { host.removeLast() }
-        return host.isEmpty ? nil : host
+        guard let url, BrowserEntry.web(url) else { return nil }
+        return DomainName.normalize(url.host, stripWWW: false)
     }
 
     func setWebsite(_ host: String, profile: String?, subdomains: Bool = false) {
@@ -81,16 +80,10 @@ final class BrowserProfiles: ObservableObject {
     // Walk label boundaries from most specific to least. Unlike content settings,
     // "www" and the bare domain remain distinct unless the user opts in.
     func matchingWebsite(_ host: String, excludingExact: Bool = false) -> String? {
-        var suffix = host[...]
-        while !suffix.isEmpty {
-            let key = String(suffix)
-            if let rule = websites[key], (key == host ? !excludingExact : rule.subdomains), resolve(rule.profile) != nil {
-                return key
-            }
-            guard let dot = suffix.firstIndex(of: ".") else { break }
-            suffix = suffix[suffix.index(after: dot)...]
+        DomainName.suffixes(of: host).lazy.map(String.init).first { key in
+            guard let rule = websites[key] else { return false }
+            return (key == host ? !excludingExact : rule.subdomains) && resolve(rule.profile) != nil
         }
-        return nil
     }
 
     func preferred(for host: String?, in scene: String, excludingExact: Bool = false) -> Identity {
@@ -239,15 +232,12 @@ final class BrowserProfiles: ObservableObject {
     func destination(for url: URL, in scene: String) -> Identity? {
         let current = identity(catalog.assignments[slot(scene)])
         if BrowserEntry.web(url) { return preferred(for: Self.host(url), in: scene) }
-        guard url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
-              url.port == nil, url.query == nil, url.fragment == nil else { return nil }
-        switch url.host {
-        case "private": return url.path.isEmpty ? current : nil
-        case "search", "new": return url.path.isEmpty ? preferred(for: nil, in: scene) : nil
-        case "favorites", "reading-list", "bookmarks": return url.path.isEmpty ? identity(nil) : nil
-        case "favorite", "bookmark", "reading", "open":
-            return UUID(uuidString: url.lastPathComponent) == nil ? nil : identity(nil)
-        default: return nil
+        switch BrowserEntry.Route(url: url) {
+        case .private, .downloads: return current
+        case .search, .new: return preferred(for: nil, in: scene)
+        case .favorites, .readingList, .bookmarks, .favorite, .bookmark, .reading, .open,
+             .report, .reportItem, .reportDetails: return identity(nil)
+        case nil: return nil
         }
     }
 

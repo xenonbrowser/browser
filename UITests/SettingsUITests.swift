@@ -624,10 +624,10 @@ final class SettingsUITests: BrowserUITests {
         let picker = app.buttons["Haptic Strength"]
         picker.tap()
         app.buttons["Strong"].tap()
-        XCTAssertTrue(preview.wait(for: \.isEnabled, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { preview.isEnabled })
         picker.tap()
         app.buttons["Off"].tap()
-        XCTAssertTrue(preview.wait(for: \.isEnabled, toEqual: false, timeout: uiTimeout))
+        XCTAssertTrue(settles { !preview.isEnabled })
 
         try relaunch()
         openSettings()
@@ -874,7 +874,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(sepia.appears(), "The Reader highlight should offer the paper colors")
         let choice = sepia.isSelected ? app.buttons["Sky"] : sepia
         choice.tap()
-        XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { choice.isSelected })
         captureHighlight("Reader appearance in What’s New")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(choice.disappears())
@@ -979,7 +979,7 @@ final class SettingsUITests: BrowserUITests {
         let reader = app.buttons["Reader"]
         XCTAssertTrue(reader.appears())
         reader.tap()
-        XCTAssertTrue(reader.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { reader.isSelected })
         next.tap()
         XCTAssertTrue(app.staticTexts["Search"].appears())
         next.tap()
@@ -1488,7 +1488,7 @@ final class SettingsUITests: BrowserUITests {
         message.tap()
         message.typeText(text)
         let send = app.buttons["feedback.sendButton"]
-        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
+        XCTAssertTrue(settles(within: controlTimeout) { send.isEnabled })
         send.tap()
     }
 
@@ -1815,7 +1815,7 @@ final class SettingsUITests: BrowserUITests {
         let alerts = app.switches["Report Notifications"].firstMatch
         XCTAssertTrue(alerts.appears())
         // Xenon keeps the switch off limits until iOS answers for its permission, which a cold simulator can delay.
-        XCTAssertTrue(alerts.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout),
+        XCTAssertTrue(settles(within: controlTimeout) { alerts.isEnabled },
                       "iOS never returned the notification permission")
         if alerts.value as? String != "1" {
             // A first grant must finish before the switch can reflect it.
@@ -2008,7 +2008,7 @@ final class SettingsUITests: BrowserUITests {
         revealSettingsControl(triage)
         triage.setSwitch(on: true)
         let send = app.buttons["feedback.sendButton"]
-        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
+        XCTAssertTrue(settles(within: controlTimeout) { send.isEnabled })
         let email = app.descendants(matching: .any).matching(identifier: "Email Support").firstMatch
         XCTAssertFalse(email.exists)
         triage.flipSwitch()

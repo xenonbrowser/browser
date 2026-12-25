@@ -83,8 +83,9 @@ final class LocalPageFixture: @unchecked Sendable {
 
     /// `credentials` is a synthetic `name:password`. Every path then answers 401 to a request without it, as a site
     /// behind HTTP Basic authentication does, with `refusal` as the body. `forbids` is a path that answers 403 even with them.
+    /// `silent` accepts every connection and never reads or answers, so a load of any scheme waits until it is stopped.
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
-         credentials: String? = nil, refusal: Response = ("text/html", Data("<p>Sign in</p>".utf8)), forbids: String? = nil,
+         silent: Bool = false, credentials: String? = nil, refusal: Response = ("text/html", Data("<p>Sign in</p>".utf8)), forbids: String? = nil,
          contentSecurityPolicies: [String: String] = [:],
          resumeHTML: (@Sendable () -> Void)? = nil,
          respond: @escaping @Sendable (String) -> Response?) throws {
@@ -110,6 +111,7 @@ final class LocalPageFixture: @unchecked Sendable {
             }
             note("#\(id) opened")
             connection.start(queue: queue)
+            guard !silent else { return }
             receive(connection, id: id, header: Data(), respond: respond)
         }
         listener.start(queue: queue)

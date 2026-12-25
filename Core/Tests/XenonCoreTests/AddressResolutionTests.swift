@@ -364,6 +364,10 @@ struct AddressResolutionTests {
         #expect(sites.map(\.name) == ["Hacker News", "blog.test"])
     }
 
+    @Test func aSiteIsTheSameWithItsClosingDot() {
+        #expect(AddressSuggestions.site(of: URL(string: "https://www.Example.com.:8443/a")!) == "example.com:8443")
+    }
+
     @Test func aStartedAddressIsCompletedFromKnownHosts() {
         let hosts = ["www.example.com", "exchange.test"]
         #expect(AddressSuggestions.completion(for: "Exa", hosts: hosts) == "Example.com")

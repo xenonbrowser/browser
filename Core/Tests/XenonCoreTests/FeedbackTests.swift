@@ -216,97 +216,105 @@ final class FeedbackTests: XCTestCase {
         XCTAssertFalse(NoticeKind.systemDownload.enabled(in: defaults, device: device))
     }
 
+    /// A drafted idea, a saved hang to go with it, and an intake whose first send and automatic retry both fail.
     @MainActor
-    func testFeedbackStorePersistsDraftRetriesIdempotentlyAndConfirmsWithReference() async throws {
-        let suiteName = "XenonFeedbackTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        let tempDir = FileManager.default.temporaryDirectory
-            .appending(path: "XenonFeedbackTests-\(UUID().uuidString)", directoryHint: .isDirectory)
-        let diagDir = FileManager.default.temporaryDirectory
-            .appending(path: "XenonFeedbackDiag-\(UUID().uuidString)", directoryHint: .isDirectory)
-        defer {
-            defaults.removePersistentDomain(forName: suiteName)
-            try? FileManager.default.removeItem(at: tempDir)
-            try? FileManager.default.removeItem(at: diagDir)
-        }
-
-        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
-        let diagStore = FeedbackDiagnosticStore(directory: diagDir)
-        diagStore.record([
-            FeedbackDiagnosticReport(
-                kind: .hang,
-                start: fixedNow.addingTimeInterval(-30).ISO8601Format(),
-                end: fixedNow.ISO8601Format(),
-                build: "42",
-                frames: ["11111111-1111-4111-8111-111111111111 + 64"]
-            ),
-        ], now: fixedNow)
-
-        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.com", appId: "xenon"))
+    private struct DraftedIdea {
+        private let name = "XenonFeedbackTests.\(UUID().uuidString)"
+        private let defaults: UserDefaults
+        private let directory: URL
+        private let now = Date(timeIntervalSince1970: 1_800_000_000)
+        private let diagnostics: FeedbackDiagnosticStore
         let transport = StubTransport([
             (Data(#"{"challenge":"chal-1"}"#.utf8), 200, [:]),
             (Data(#"{"status":"registered"}"#.utf8), 200, [:]),
-            // First attempt + automatic retry both return 503-equivalent 500 -> locks draft as unconfirmed
             (Data(), 500, [:]),
             (Data(), 500, [:]),
-            // Explicit user Retry succeeds with identical bytes
+            // Only the user's own Retry gets this far.
             (Data(#"{"reportId":"98765432abcdef00","attachments":[]}"#.utf8), 202, [:]),
         ])
-
-        let store = XenonFeedbackStore(
-            endpoint: endpoint,
-            transport: transport.send,
-            device: StubDeviceAttestation(),
-            defaults: defaults,
-            directory: tempDir,
-            diagnosticStore: diagStore,
-            nowProvider: { fixedNow }
-        )
-
-        store.open(mode: .general, pageContext: nil)
-        store.edit {
-            $0.kind = .feature
-            $0.toggle(.controlsAndDuo)
-            $0.notes = "Add keyboard shortcut for split view."
-        }
-        XCTAssertTrue(store.canSend)
-        store.edit { $0.title = "Split view" }
-        let restored = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: tempDir, diagnosticStore: diagStore)
-        XCTAssertEqual(restored.draft.notes, "Split view\nAdd keyboard shortcut for split view.")
-        XCTAssertEqual(restored.draft.reportTitle, "Split view")
-
         let snapshot = XenonDiagnosticsSnapshot(
-            appVersion: "1.0.0",
-            buildNumber: "1",
-            osVersion: "iOS 18.2",
-            deviceModel: "iPhone18,1",
-            viewportSummary: "390x844",
-            searchEngineName: "DuckDuckGo",
-            privacy: PrivacySettings(),
+            appVersion: "1.0.0", buildNumber: "1", osVersion: "iOS 18.2", deviceModel: "iPhone18,1",
+            viewportSummary: "390x844", searchEngineName: "DuckDuckGo", privacy: PrivacySettings(),
             layoutSummary: "Toolbar: Right"
         )
 
-        // First send fails with unknown outcome and locks draft for idempotent retry.
-        await store.prepareDiagnostics()
-        await store.send(snapshot: snapshot)
+        init() throws {
+            defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            directory = FileManager.default.temporaryDirectory.appending(path: name, directoryHint: .isDirectory)
+            diagnostics = FeedbackDiagnosticStore(directory: directory.appending(path: "Diagnostics"))
+            diagnostics.record([
+                FeedbackDiagnosticReport(kind: .hang, start: now.addingTimeInterval(-30).ISO8601Format(),
+                                         end: now.ISO8601Format(), build: "42",
+                                         frames: ["11111111-1111-4111-8111-111111111111 + 64"]),
+            ], now: now)
+        }
+
+        func remove() {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        /// The store as a launch of the app makes it, from what is saved.
+        func launch() throws -> XenonFeedbackStore {
+            XenonFeedbackStore(
+                endpoint: try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.com", appId: "xenon")),
+                transport: transport.send, device: StubDeviceAttestation(), defaults: defaults,
+                directory: directory.appending(path: "Reports"), diagnosticStore: diagnostics, nowProvider: { now }
+            )
+        }
+
+        func draft() throws -> XenonFeedbackStore {
+            let store = try launch()
+            store.open(mode: .general, pageContext: nil)
+            store.edit {
+                $0.kind = .feature
+                $0.toggle(.controlsAndDuo)
+                $0.notes = "Add keyboard shortcut for split view."
+            }
+            XCTAssertTrue(store.canSend)
+            store.edit { $0.title = "Split view" }
+            return store
+        }
+
+        func sendUnanswered() async throws -> XenonFeedbackStore {
+            let store = try draft()
+            await store.prepareDiagnostics()
+            await store.send(snapshot: snapshot)
+            return store
+        }
+    }
+
+    @MainActor
+    func testFeedbackDraftSurvivesARestart() throws {
+        let idea = try DraftedIdea()
+        defer { idea.remove() }
+        _ = try idea.draft()
+        let restored = try idea.launch()
+        XCTAssertEqual(restored.draft.notes, "Split view\nAdd keyboard shortcut for split view.")
+        XCTAssertEqual(restored.draft.reportTitle, "Split view")
+    }
+
+    @MainActor
+    func testUnansweredSendLocksTheReportWithItsDiagnostics() async throws {
+        let idea = try DraftedIdea()
+        defer { idea.remove() }
+        let store = try await idea.sendUnanswered()
         XCTAssertTrue(store.isLocked)
         XCTAssertNotNil(store.error)
         XCTAssertNil(store.confirmation)
-        let lockedBody = try XCTUnwrap(store.pendingBody)
-        let locked = try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: lockedBody)
+        let locked = try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: XCTUnwrap(store.pendingBody))
         XCTAssertEqual(locked.client.diagnosticReports?.first?.kind, .hang)
         XCTAssertNil(locked.installId)
+    }
 
-        // Reloading the store from UserDefaults restores the locked draft cleanly.
-        let reloaded = XenonFeedbackStore(
-            endpoint: endpoint,
-            transport: transport.send,
-            device: StubDeviceAttestation(),
-            defaults: defaults,
-            directory: tempDir,
-            diagnosticStore: diagStore,
-            nowProvider: { fixedNow }
-        )
+    @MainActor
+    func testRetryAfterARestartSendsTheLockedReportAndConfirmsWithReference() async throws {
+        let idea = try DraftedIdea()
+        defer { idea.remove() }
+        let sent = try await idea.sendUnanswered()
+        let lockedBody = try XCTUnwrap(sent.pendingBody)
+
+        let reloaded = try idea.launch()
         XCTAssertTrue(reloaded.isLocked)
         XCTAssertEqual(reloaded.draft.notes, "Split view\nAdd keyboard shortcut for split view.")
         XCTAssertTrue(reloaded.draft.title.isEmpty)
@@ -317,7 +325,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertFalse(reloaded.isLocked)
         XCTAssertEqual(reloaded.confirmation?.reference, "98765432")
         XCTAssertEqual(reloaded.draft.notes, "")
-        XCTAssertEqual(transport.requests.last?.httpBody, lockedBody)
+        XCTAssertEqual(idea.transport.requests.last?.httpBody, lockedBody)
     }
 
     func testSanitizeDevLogRedactsURLsAndPreservesTimingEvents() {
@@ -2972,6 +2980,27 @@ import UserNotifications
 @testable import Xenon
 
 extension FeedbackTests {
+    /// A report is checked in the background after the first unlock. What withdraws it needs the device unlocked.
+    func testOnlyTheReportReaderIsReadableWhileTheDeviceIsLocked() throws {
+        let receipts = DeviceReceipts()
+        for (kind, accessibility) in [("reader", kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+                                      ("revoke", kSecAttrAccessibleWhenUnlockedThisDeviceOnly)] {
+            let key = kind + "." + UUID().uuidString
+            defer { try? receipts.remove(key) }
+            XCTAssertNil(try receipts.read(key))
+            try receipts.insertIfAbsent(Data("first".utf8), for: key)
+            try receipts.insertIfAbsent(Data("second".utf8), for: key)
+            XCTAssertEqual(try receipts.read(key), Data("first".utf8), "A saved receipt is never replaced")
+            let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "xenon.feedback.v1",
+                                          kSecAttrAccount: key, kSecReturnAttributes: true]
+            var found: CFTypeRef?
+            XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, &found), errSecSuccess)
+            XCTAssertEqual((found as? [String: Any])?[kSecAttrAccessible as String] as? String, accessibility as String, kind)
+            try receipts.remove(key)
+            XCTAssertNil(try receipts.read(key))
+        }
+    }
+
     @MainActor
     func testFollowedReportRequestsStandardNotificationPresentation() async throws {
         try await following([negotiate] + registration + [accepted]) { _, _, launch in
@@ -3013,8 +3042,15 @@ extension FeedbackTests {
         XCTAssertNotNil(unpinned.relay, "Keep the relay so turning following off still unregisters")
     }
 
+    /// Sends `messages` as followed reports, lets a push bring the fixes the preview publishes, and hands `exercise`
+    /// the archive as a restart without a connection reads it. `launch` reads it again, and `follow` sends one more
+    /// report into an archive.
     @MainActor
-    func testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart() async throws {
+    private func followingInstalledFixes(
+        for messages: [String],
+        _ exercise: @MainActor (_ offline: FeedbackReports, _ launch: @MainActor () async -> FeedbackReports,
+                                _ follow: @MainActor (String, FeedbackReports) async -> Void) async throws -> Void
+    ) async throws {
         let publisher = FeedbackPreview()
         let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://feedback.invalid", appId: "xenon"))
         let transport: FeedbackClient.Transport = { try await publisher.respond($0) }
@@ -3022,22 +3058,22 @@ extension FeedbackTests {
         let build = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
         let bundle = try XCTUnwrap(FeedbackConfiguration.changelog(preview: true))
         let page = try XCTUnwrap(ReleaseNotes.Installed.read(in: bundle, build: .init(version: version, number: build, channel: .testflight)))
-        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        for messages in [["Sample fix", "Sample fix again"], ["Sample fix too"], ["Different report"], ["Sample fix 2", "Sample fix"],
-                         ["Sample fix without a note"]] {
-            let name = UUID().uuidString
-            let folder = root.appending(path: name)
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-            defer { defaults.removePersistentDomain(forName: name) }
-            let receipts = TestReceipts()
-            func archive() -> FeedbackReports {
-                FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
-                                publishers: ["preview": publisher.pin], directory: folder.appending(path: "Reports"),
-                                receipts: receipts, loadBuild: { page.build }, loadNotes: { _ in page })
-            }
-            let reports = archive()
+        let name = UUID().uuidString
+        let folder = URL.temporaryDirectory.appending(path: name)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let receipts = TestReceipts()
+        func launch() async -> FeedbackReports {
+            let reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
+                                          publishers: ["preview": publisher.pin], directory: folder.appending(path: "Reports"),
+                                          receipts: receipts, loadBuild: { page.build }, loadNotes: { _ in page })
             await reports.load()
+            return reports
+        }
+        func follow(_ messages: [String], in reports: FeedbackReports) async {
             let composer = XenonFeedbackStore(endpoint: endpoint, transport: transport, device: publisher,
                                              defaults: defaults, directory: folder, reports: reports)
             for message in messages {
@@ -3045,56 +3081,69 @@ extension FeedbackTests {
                 composer.followChoice = .once
                 await composer.send()
             }
-            XCTAssertEqual(reports.items.count, messages.count)
-            _ = await reports.backgroundRefresh(silent: true, pushAllowed: false)
-            XCTAssertNil(reports.nextFix)
-            _ = await reports.backgroundRefresh(silent: true, pushAllowed: true)
-            let offline = archive()
-            await offline.load()
-            if messages == ["Different report"] {
-                XCTAssertEqual(offline.items.first?.history.last?.stage, .inProgress)
-                XCTAssertNil(offline.nextFix)
-                continue
+        }
+        let reports = await launch()
+        await follow(messages, in: reports)
+        XCTAssertEqual(reports.items.count, messages.count)
+        _ = await reports.backgroundRefresh(silent: true, pushAllowed: false)
+        XCTAssertNil(reports.nextFix)
+        _ = await reports.backgroundRefresh(silent: true, pushAllowed: true)
+        try await exercise(await launch(), launch) { await follow([$0], in: $1) }
+    }
+
+    @MainActor
+    func testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart() async throws {
+        for messages in [["Sample fix", "Sample fix again"], ["Sample fix too"]] {
+            try await followingInstalledFixes(for: messages) { offline, launch, follow in
+                let note = try XCTUnwrap(offline.nextFix)
+                XCTAssertEqual(offline.reportedNotes, [note])
+                XCTAssertEqual(note, "note-0123456789abcdef0123456789abcdef")
+                XCTAssertEqual(offline.items.compactMap { offline.fix(for: $0.id) }.count, messages.count)
+                XCTAssertNotNil(offline.report(forFix: note))
+                let save = try XCTUnwrap(offline.acknowledgeFixes())
+                XCTAssertNil(offline.acknowledgeFixes(), "Another scene cannot offer the same fix during the save")
+                await save.value
+                await follow("Sample fix after the notice", offline)
+                await offline.refresh()
+                XCTAssertEqual(offline.items.count, messages.count + 1)
+                let reopened = await launch()
+                XCTAssertNil(reopened.nextFix)
+                for item in reopened.items.dropFirst() {
+                    _ = await reopened.forget(item)
+                    XCTAssertNil(reopened.fix(for: item.id))
+                }
+                XCTAssertEqual(reopened.fix(for: try XCTUnwrap(reopened.items.first?.id)), note)
+                XCTAssertNil(reopened.nextFix, "A later receipt must keep the acknowledgement when earlier reports are forgotten")
             }
-            if messages == ["Sample fix without a note"] {
-                let item = try XCTUnwrap(offline.items.first)
-                XCTAssertEqual(item.history.last?.stage, .available)
-                XCTAssertNil(offline.fix(for: item.id), "There is no entry to open")
-                XCTAssertNil(offline.nextFix)
-                XCTAssertTrue(offline.reportedNotes.isEmpty)
-                await offline.markViewed(item)
-                XCTAssertEqual(offline.archived.count, 1, "The installed version has the fix all the same")
-                continue
-            }
-            if messages.contains("Sample fix 2") {
-                XCTAssertEqual(offline.reportedNotes, ["note-0123456789abcdef0123456789abcdef",
-                                                       "note-fedcba9876543210fedcba9876543210"])
-                continue
-            }
-            let note = try XCTUnwrap(offline.nextFix)
-            XCTAssertEqual(offline.reportedNotes, [note])
-            XCTAssertEqual(note, "note-0123456789abcdef0123456789abcdef")
-            XCTAssertEqual(offline.items.compactMap { offline.fix(for: $0.id) }.count, messages.count)
-            XCTAssertNotNil(offline.report(forFix: note))
-            let save = try XCTUnwrap(offline.acknowledgeFixes())
-            XCTAssertNil(offline.acknowledgeFixes(), "Another scene cannot offer the same fix during the save")
-            await save.value
-            let late = XenonFeedbackStore(endpoint: endpoint, transport: transport, device: publisher,
-                                          defaults: defaults, directory: folder, reports: offline)
-            late.edit { $0.notes = "Sample fix after the notice" }
-            late.followChoice = .once
-            await late.send()
-            await offline.refresh()
-            XCTAssertEqual(offline.items.count, messages.count + 1)
-            let reopened = archive()
-            await reopened.load()
-            XCTAssertNil(reopened.nextFix)
-            for item in reopened.items.dropFirst() {
-                _ = await reopened.forget(item)
-                XCTAssertNil(reopened.fix(for: item.id))
-            }
-            XCTAssertEqual(reopened.fix(for: try XCTUnwrap(reopened.items.first?.id)), note)
-            XCTAssertNil(reopened.nextFix, "A later receipt must keep the acknowledgement when earlier reports are forgotten")
+        }
+    }
+
+    @MainActor
+    func testReportStillInProgressOffersNoInstalledFix() async throws {
+        try await followingInstalledFixes(for: ["Different report"]) { offline, _, _ in
+            XCTAssertEqual(offline.items.first?.history.last?.stage, .inProgress)
+            XCTAssertNil(offline.nextFix)
+        }
+    }
+
+    @MainActor
+    func testInstalledFixWithoutANoteArchivesItsReportWithNoEntryToOpen() async throws {
+        try await followingInstalledFixes(for: ["Sample fix without a note"]) { offline, _, _ in
+            let item = try XCTUnwrap(offline.items.first)
+            XCTAssertEqual(item.history.last?.stage, .available)
+            XCTAssertNil(offline.fix(for: item.id), "There is no entry to open")
+            XCTAssertNil(offline.nextFix)
+            XCTAssertTrue(offline.reportedNotes.isEmpty)
+            await offline.markViewed(item)
+            XCTAssertEqual(offline.archived.count, 1, "The installed version has the fix all the same")
+        }
+    }
+
+    @MainActor
+    func testInstalledFixesForSeveralReportsNameEachNote() async throws {
+        try await followingInstalledFixes(for: ["Sample fix 2", "Sample fix"]) { offline, _, _ in
+            XCTAssertEqual(offline.reportedNotes, ["note-0123456789abcdef0123456789abcdef",
+                                                   "note-fedcba9876543210fedcba9876543210"])
         }
     }
 }

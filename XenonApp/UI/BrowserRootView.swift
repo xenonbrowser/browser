@@ -107,12 +107,13 @@ struct BrowserRootView: View {
         }
         .onChange(of: browser.pendingEntry, initial: true) { _, entry in
             guard let entry else { return }
-            let url = entry.url
             browser.pendingEntry = nil
-            if url.host == "report", url.scheme == BrowserEntry.scheme {
-                let request = url.pathComponents.contains("details") ? ReportRequest.details : ReportRequest.item
-                pendingReport = UUID(uuidString: url.lastPathComponent).map(request) ?? .list
-            } else {
+            switch BrowserEntry.Route(url: entry.url) {
+            case .report: pendingReport = .list
+            case .reportItem(let id): pendingReport = .item(id)
+            case .reportDetails(let id): pendingReport = .details(id)
+            case nil, .new, .private, .search, .bookmarks, .favorites, .readingList, .downloads,
+                 .favorite, .bookmark, .reading, .open:
                 pendingReport = nil
                 open(entry)
             }

@@ -221,6 +221,7 @@ extension ToolbarButton {
         case .printPage: .menu(.printPage)
         case .exportPDF: .menu(.exportPDF)
         case .markup: .menu(.markup)
+        case .listen: .menu(.listen)
         }
     }
 
@@ -742,7 +743,7 @@ struct BrowserChrome: View {
         .modifier(PageTranslation(tab: tab, into: translateInto))
         .alert("Get a more natural voice", isPresented: $tab.offersVoiceDownload) {
             Button("Open Settings") { SpokenArticle.openVoiceSettings(haptics: browser.haptics) }
-            Button("Not Now", role: .cancel) { Task { await speech.play(tab) } }
+            Button("Not Now", role: .cancel, action: toolbarAction(.listen))
         } message: {
             Text(SpokenArticle.voiceInstructions)
         }
@@ -995,6 +996,9 @@ struct BrowserChrome: View {
             pageMenu(iconStyle: toolbarColor)
         case .pageZoom:
             pageZoomButton(onToolbar: true)
+        // Still here while the page is read, as when Pause and Resume is off: another tap must not start over.
+        case .listen where speech.tabID == tab.id:
+            contextualButton(.pauseResume, onToolbar: true)
         default:
             let reload = button == .reload ? tab.reloadControl : nil
             actionButton(button, title: reload?.title, symbol: reload?.symbol)
@@ -1007,7 +1011,7 @@ struct BrowserChrome: View {
         switch button {
         case .fullPageScreenshot: tab.canCaptureScreenshot
         case .printPage: tab.canOutputPage && UIPrintInteractionController.isPrintingAvailable
-        case .exportPDF, .markup: tab.canOutputPage
+        case .exportPDF, .markup, .listen: tab.canOutputPage
         default: !button.needsPage || tab.url != nil
         }
     }
@@ -1073,6 +1077,7 @@ struct BrowserChrome: View {
         case .fullPageScreenshot: Task { await tab.shareScreenshot(haptics: browser.haptics) }
         case .printPage: tab.printPage()
         case .exportPDF, .markup: Task { await tab.exportPDF(markup: button == .markup) }
+        case .listen: Task { await speech.play(tab, haptics: browser.haptics) }
         case .feedback:
             browser.profile.acknowledgeFeedbackTip()
             showSheet(.feedback, tab)
@@ -1169,7 +1174,7 @@ struct BrowserChrome: View {
                 contextualButton(.pauseResume, onToolbar: false)
                 contextualButton(.stopListening, onToolbar: false)
             } else {
-                Button(item.title, systemImage: item.symbol) { Task { await speech.play(tab) } }
+                actionButton(.listen)
             }
         case (.share, .some):
             SharePageButton(tab: tab)
@@ -1473,7 +1478,7 @@ struct AddressField<Leading: View>: View {
     }
 
     private var displayedAddress: String {
-        tab.displayHost ?? tab.url?.absoluteString ?? ""
+        tab.displayHost ?? ""
     }
 }
 
