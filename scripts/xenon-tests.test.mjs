@@ -979,6 +979,12 @@ test("a UI test is left out only when main's recording proves it ran none of the
   writeFileSync(join(cwd, "xcrun"), "#!/bin/sh\nexit 1", { mode: 0o755 });
   assert.match(run("yes", "ci-warm", "HEAD^1"), /Left out 1 UI tests/);
   assert.doesNotMatch(run("yes", "ci-warm", git("rev-parse", "HEAD^1")), /Left out/);
+  // Main's recording holds only the unfolded run of a test that folds the Duo, so it proves nothing.
+  for (const [call, duo] of [["old", "false"], ["simulatorHinge", "true"]]) {
+    commit(main, call);
+    commit(main.with(7, "func filter(_ all: Bool) {"), call);
+    assert.match(run("yes", "selects-duo", "HEAD^1"), new RegExp("^duo=" + duo + "$", "m"));
+  }
 });
 
 test("default validation reuses a clean success and invalidates it on changed inputs and failure", t => {

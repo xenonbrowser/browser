@@ -341,9 +341,12 @@ export function changedPlan(from) {
   // a release.
   if (from && from !== "HEAD^1") return listed;
   let maps, unaffected;
-  const selection = plan(changed, methods, (...test) => {
+  // Main records no run on the Duo, and a run that never folded proves nothing about one that does.
+  const folding = duoTests(uiSources());
+  const selection = plan(changed, methods, (path, id, phone) => {
+    if (folding.has(id)) return false;
     maps ??= recordedMaps(git);
-    return (unaffected ??= unaffectedBy(maps, git, base))(...test);
+    return (unaffected ??= unaffectedBy(maps, git, base))(path, id, phone);
   });
   const left = [...listed.pad.filter(id => !selection.pad.includes(id)),
     ...listed.handset.filter(id => !selection.handset.includes(id)).map(id => id + " (iPhone)")];

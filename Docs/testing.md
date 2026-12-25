@@ -60,10 +60,10 @@ names the tests it left out and the recorded commits. A file keeps its whole lis
 - No recorded test ran one of the changed lines, or either line around added code. A stored property is one example.
 - A changed line is different in the recorded commit, or that commit can't be fetched.
 
-A test missing from the recording always runs. So do app-hosted tests, tests the PR edits and the smoke tests for
-unmapped inputs. `pnpm test` downloads each shard's newest recording from `main` with `gh` and keeps it in
-`~/Library/Caches/xenon-ui-coverage`. Without GitHub it uses the saved copies, and without those it runs every listed
-test. The merge queue applies the same rule. Releases don't, because nothing tests the app after them.
+A test missing from the recording always runs. So do app-hosted tests, [iPhone Duo tests](#iphone-duo-tests), tests the
+PR edits and the smoke tests for unmapped inputs. `pnpm test` downloads each shard's newest recording from `main` with
+`gh` and keeps it in `~/Library/Caches/xenon-ui-coverage`. Without GitHub it uses the saved copies, and without those it
+runs every listed test. The merge queue applies the same rule. Releases don't, because nothing tests the app after them.
 
 ### iPhone Duo tests
 
@@ -76,8 +76,8 @@ to keep (XEN-528):
   hinge can't move.
 
 Every selection follows this rule: `pnpm test`, `pnpm test:focus`, the merge queue, releases and the full regression. No
-Duo boots unless the selection has one of these tests. When the [recording](#hosted-regression) leaves out such a test's
-iPad run, its Duo run goes too. A skip on the Duo is a failure, on a retry as well. Folding needs Xcode 27.3 and its
+Duo boots unless the selection has one of these tests. The [recording](#hosted-regression) never leaves one out, because it
+holds no run on a Duo. A skip on the Duo is a failure, on a retry as well. Folding needs Xcode 27.3 and its
 iOS 27.3 simulator. CI builds with the version `.github/actions/setup-ios` pins and runs only the Duo tests with the one in
 `XENON_DUO_XCODE`. In the merge queue and releases, those run on a GetMac runner of their own.
 
