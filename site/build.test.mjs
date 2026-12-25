@@ -136,9 +136,9 @@ test("the Xenon Sync launch adds /sync to the navigation and explains accounts, 
   }
 
   // The comparison and the policy name the same collections, and history is the one only a self-hosted server syncs.
-  const synced = Array.from(main(sync).matchAll(/<th scope="row">([^<]+)<\/th><td><svg[^>]*aria-label="(Yes|No)"/gu), ([, name, account]) => [name.toLowerCase(), account]);
+  const synced = Array.from(main(sync).matchAll(/<th scope="row">([^<]+)<\/th><td><svg[^>]*aria-label="(Yes|No)".*?<td><svg[^>]*aria-label="(Yes|No)"/gu), ([, name, account, server]) => [name.toLowerCase(), account, server]);
   const inventory = main(privacy).match(/A Xenon Account syncs ([^.]+)\./u)?.[1].split(/, | and /u);
-  assert.deepEqual(synced, [...inventory.map((name) => [name, "Yes"]), ["browsing history", "No"]]);
+  assert.deepEqual(synced, [...inventory.map((name) => [name, "Yes", "Yes"]), ["browsing history", "No", "Yes"]]);
   assert.ok(inventory.includes("tab groups"));
   assert.match(main(privacy), /self-hosted server<\/a> can also sync history\./u);
   for (const html of [main(sync), main(privacy)]) {
@@ -146,13 +146,14 @@ test("the Xenon Sync launch adds /sync to the navigation and explains accounts, 
     assert.match(html, /after you approve it in the Xenon Sync extension/u);
   }
   assert.match(main(sync), /Those sites see your IP address/u);
+  assert.match(main(sync), /sign in and use it to connect one/u);
   assert.match(main(privacy), /Your IP address, if you check for dead links/u);
   // Both variants include the latest feedback disclosures.
   assert.match(privacy, /<time datetime="2026-12-24">Updated 24 December 2026<\/time>/u);
   assert.doesNotMatch(privacy, /Xenon Browser has no account|Nothing leaves your device/u);
   for (const disclosure of [/keyed fingerprint/u, /That you signed in and when/u, /The service can read<\/h3>\s*<ul>\s*<li>Your account name and picture/u,
     /last connected and last sent a change/u, /up to 12 hours/u, /email code, 15 minutes/u, /Convex/u, /Resend/u, /rounded down to tens/u,
-    /expire after 7 days/u, /random IDs for 35 days/u, /US for 30 days/u, /US for 12 months/u, /never linked to a Xenon Account/u, /This site has no sign-in/u]) {
+    /expire after 7 days/u, /One random internal ID stays/u, /random IDs for 35 days, or longer/u, /US for 30 days/u, /US for 12 months/u, /never linked to a Xenon Account/u, /This site has no sign-in/u]) {
     assert.match(main(privacy), disclosure);
   }
   assert.match(main(sync), /If you lose every connected browser and your recovery kit, your synced data can’t be recovered/u);
