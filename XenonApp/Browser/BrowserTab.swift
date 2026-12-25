@@ -78,6 +78,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             }
         }
     }
+    /// The address the tab was made with, which its first title names.
+    private let savedPage: URL?
     /// Whether the Connection panel is up, opened from the lock or the page menu.
     @Published var showsConnection = false
     @Published var canGoBack = false
@@ -451,8 +453,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.clock = clock
         self.id = id
         self.group = isPrivate ? nil : group
-        self.url = url.map(Self.publicURL)
-        pickedAddress = url.map(Self.publicURL)
+        savedPage = url.map(Self.publicURL)
+        self.url = savedPage
+        pickedAddress = savedPage
         self.title = title
         self.isPrivate = isPrivate
         self.defaults = defaults
@@ -844,7 +847,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func interruptFirstLoad(_ message: String) {
-        guard !hasDrawn || !hasRenderedDocument else { return }
+        // A retry stopped over the page it covers leaves that page on screen.
+        guard !hasDrawn || !hasRenderedDocument else { return restoreTitle() }
         recovering = reconstruction != nil || pendingLoad?.countsAsVisit == false
         heldForRules = pendingLoad != nil && privacySettings == nil
         pendingLoad = nil
@@ -1793,6 +1797,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         try? await loadedWebView?.evaluateJavaScript(script, contentWorld: .defaultClient)
     }
 
+    /// Names the tab after the page WebKit holds again, once a load that failed or stopped has taken its title.
+    private func restoreTitle() {
+        guard let webView = loadedWebView, let item = webView.backForwardList.currentItem else { return }
+        let name = webView.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            ?? item.title?.nilIfEmpty ?? Self.publicURL(item.url).host
+        if let name, title != name { title = name }
+    }
+
     /// WebKit's own Back skips the page under an error, since it never left that page.
     private func syncCanGoBack() {
         let can = failedNavigation?.previousPage != nil || loadedWebView?.canGoBack == true
@@ -1810,6 +1822,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         guard let previousPage else { return pick(webView.goBack()) }
         url = previousPage
+        restoreTitle()
         guard hasRenderedDocument else {
             // WebKit reloads the entry it is on, which would send a form again. Ask for that page's address instead.
             if displayedForm { return queueLoad(previousPage, prefersBundled: true, countsAsVisit: false) }
@@ -1893,7 +1906,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         pickedAddress = nil
         if let sanitizedDestination = classified.destination {
             url = sanitizedDestination
-            if title == Self.startTitle, let host = sanitizedDestination.host { title = host }
+            let named = displayedPage ?? savedPage
+            if title == Self.startTitle || sanitizedDestination != named, let host = sanitizedDestination.host {
+                title = host
+            }
         }
         failedNavigation = FailedNavigation(
             error: classified,

@@ -408,7 +408,9 @@
       "XenonTests/BrowserSessionTests/testBackFromAFailedLinkShowsThePageItWasOn",
       "XenonTests/BrowserSessionTests/testBackFromAFailedLinkKeepsATabThatALinkOpened",
       "XenonTests/BrowserSessionTests/testBackLoadsAPageWhoseProcessEndedBehindAnErrorOnce",
-      "XenonTests/BrowserSessionTests/testBackNeverSendsAFormAgainOnceItsProcessEnded"
+      "XenonTests/BrowserSessionTests/testBackNeverSendsAFormAgainOnceItsProcessEnded",
+      "XenonTests/BrowserSessionTests/testAFailedPageIsNamedAfterItsOwnAddress",
+      "XenonTests/BrowserSessionTests/testARestoredPageThatCannotLoadKeepsItsSavedTitle"
     ],
     "Browser/BrowserWebView": [
       "@shared",

@@ -1,4 +1,5 @@
 {"entries": [
   {"category": "Fixed", "summary": "When a link can’t open, Back returns to the page you were on, whether you use the toolbar, the keyboard or a swipe. A tab opened from a link stays open."},
-  {"category": "Fixed", "summary": "Back from an error page brings the earlier page back even when iOS has cleared it from memory."}
+  {"category": "Fixed", "summary": "Back from an error page brings the earlier page back even when iOS has cleared it from memory."},
+  {"category": "Fixed", "summary": "A page that couldn’t open is listed under its own site name in Tabs and Recently Closed, not under the name of the page before it."}
 ]}

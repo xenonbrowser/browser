@@ -767,6 +767,46 @@ extension BrowserSessionTests {
         withExtendedLifetime(local) {}
     }
 
+    func testAFailedPageIsNamedAfterItsOwnAddress() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try pagesWithABrokenLink()
+        let tab = try XCTUnwrap(browser.selectedTab), view = tab.displayWebView(), page = try local.url("/b")
+        await completedNavigation(of: tab) { tab.load(page) }
+        let port = try XCTUnwrap(page.port)
+        let link = "location.href = 'http://localhost:\(port)/broken'; 0"
+        try await failing(tab) { _ = try await view.evaluateJavaScript(link) }
+        XCTAssertEqual(tab.title, "localhost")
+        await browser.noteLeaving().value
+        XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1").map(\.title), ["localhost"])
+
+        // A failed retry must not lose the page's own title.
+        await failing(tab) { tab.retryFailedNavigation() }
+        browser.goBack(from: tab)
+        XCTAssertEqual(tab.title, "/b", "Back brings the page's title back")
+
+        try await failing(tab) { _ = try await view.evaluateJavaScript(link) }
+        browser.close(tab)
+        XCTAssertEqual(browser.recentlyClosed.map(\.title), ["localhost"])
+        withExtendedLifetime(local) {}
+    }
+
+    func testARestoredPageThatCannotLoadKeepsItsSavedTitle() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try pagesWithABrokenLink()
+        try fixture.write([BrowserFixture.Tab(title: "Saved title", url: try local.url("/broken"), group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        await failing(tab) { _ = tab.displayWebView() }
+        XCTAssertEqual(tab.title, "Saved title", "The title already belongs to the address that failed")
+        withExtendedLifetime(local) {}
+    }
+
     func testNextTabInTheSecondPaneChangesOnlyThatPane() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
