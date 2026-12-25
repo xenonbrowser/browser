@@ -2,6 +2,8 @@
 
 The public home page, FAQ, privacy policy, support page, and custom `404.html` / `500.html` error pages for Xenon Browser. Static HTML, CSS and a small self-hosted
 WebGL script (`duo3d.js`): `build.mjs` wraps each page in `src/` in `src/layout.html` and writes the result to `dist/`.
+`pages.mjs` holds the shared layout and the generated pages, `changelog.mjs` the release notes and `app-bundle.mjs`
+the offline changelog the app carries.
 
 ```sh
 pnpm install --frozen-lockfile
