@@ -1,4 +1,11 @@
 {
   "counts": {},
-  "exceptions": []
+  "exceptions": [
+    {
+      "rule": "oversized-settings-visit-per-state",
+      "file": "UITests/SettingsUITests.swift",
+      "count": 1,
+      "reason": "XEN-532: testReportNotificationOpensDetailsOverSettings answers the permission prompt in Settings before it sends the report, and the banner then has to arrive over Settings. The second visit is the behavior under test, not another state, and a restart between them only adds a launch."
+    }
+  ]
 }
