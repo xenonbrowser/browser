@@ -1360,13 +1360,13 @@ private struct TabCard: View {
         grip = UnitPoint(x: start.x / size.width, y: start.y / size.height)
         guard ended else { return swipe = offset }
         guard offset < -travel * 0.4 || speed < -600 else { return withAnimation(motion) { swipe = 0 } }
-        guard stacked, motion != nil else { return browser.close(tab, swiped: true) }
+        guard let motion else { return browser.close(tab, swiped: true) }
 
         // Closing can clear the preview and change the start page's toolbar gutter. Keep the
         // page intact until it clears the display, continuing at the finger's release speed.
         swipe = offset
-        withAnimation(motion?.speed(1.2)) { departing = tab.id }
-        let distance = max(1, shape.screen.height + offset)
+        withAnimation(motion.speed(1.2)) { departing = tab.id }
+        let distance = max(1, (stacked ? shape.screen.height : shape.screen.width) + offset)
         let duration = min(0.25, distance / max(1, -speed))
         let slope = max(0, -speed) * duration / distance
         withAnimation(.timingCurve(1.0 / 3, slope / 3, 2.0 / 3, 2.0 / 3, duration: duration)) {
@@ -1435,7 +1435,9 @@ private struct TabCard: View {
         .rotationEffect(.degrees(stacked ? 0 : 15 * swipe / travel * (1 - 2 * grip.y)), anchor: grip)
         .offset(x: stacked ? 0 : swipe, y: stacked ? swipe : 0)
         .opacity(stacked ? 1 : 1 + Double(swipe / travel))
-        .offset(y: exitOffset)
+        .offset(x: stacked ? 0 : exitOffset, y: stacked ? exitOffset : 0)
+        // A card on its way out takes no second swipe or tap.
+        .allowsHitTesting(exitOffset == 0)
     }
 
     private var caption: some View {
