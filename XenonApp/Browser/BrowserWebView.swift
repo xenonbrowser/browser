@@ -377,22 +377,19 @@ struct BrowserWebView: UIViewRepresentable {
                 }
                 return
             }
-            var clear = BrowserLayout.legacyBottom(obscured: shownBottom, pinsItsBottom: pinsItsBottom)
-            // A window with no height for the controls and a page above them keeps its page.
-            if bounds.height - band <= clear.band { clear.band = 0 }
-            let frame = CGRect(x: bounds.minX, y: bounds.minY + band,
-                               width: bounds.width, height: bounds.height - band - clear.band)
-            cover.frame = CGRect(x: 0, y: frame.maxY, width: bounds.width, height: clear.band)
+            let place = BrowserLayout.legacyPage(bounds: bounds, band: band, obscured: shownBottom,
+                                                 pinsItsBottom: pinsItsBottom)
+            cover.frame = place.cover
             for page in subviews where page !== cover {
-                var frame = frame
+                var frame = place.frame
                 if page is WKWebView { frame.size.height += extraHeight }
                 guard page.frame != frame else { continue }
                 DiagnosticLog.record("tab[\(tabShortID)] PageHost.layoutSubviews frame=\(NSCoder.string(for: frame)) win=\(window != nil)")
                 page.frame = frame
             }
-            if let scroll = (subviews.first as? WKWebView)?.scrollView, scroll.contentInset.bottom != clear.inset {
-                scroll.contentInset.bottom = clear.inset
-                scroll.verticalScrollIndicatorInsets.bottom = clear.inset
+            if let scroll = (subviews.first as? WKWebView)?.scrollView, scroll.contentInset.bottom != place.inset {
+                scroll.contentInset.bottom = place.inset
+                scroll.verticalScrollIndicatorInsets.bottom = place.inset
             }
         }
 

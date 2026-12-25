@@ -471,6 +471,19 @@ public struct BrowserLayout {
         pinsItsBottom ? (obscured, 0) : (0, obscured)
     }
 
+    /// Where the web view stands in its pane, where WebKit takes no obscured insets (before iOS 26): from `band` down
+    /// to what `legacyBottom` leaves it. `cover` is the strip a page that ends above the controls gives up, and
+    /// `inset` the scroll inset of one that runs behind them.
+    public static func legacyPage(bounds: CGRect, band: CGFloat, obscured: CGFloat, pinsItsBottom: Bool)
+        -> (frame: CGRect, cover: CGRect, inset: CGFloat) {
+        var clear = legacyBottom(obscured: obscured, pinsItsBottom: pinsItsBottom)
+        // A window with no height for the controls and a page above them keeps its page.
+        if bounds.height - band <= clear.band { clear.band = 0 }
+        let frame = CGRect(x: bounds.minX, y: bounds.minY + band,
+                           width: bounds.width, height: bounds.height - band - clear.band)
+        return (frame, CGRect(x: 0, y: frame.maxY, width: bounds.width, height: clear.band), clear.inset)
+    }
+
     /// How much of the web view's top edge the page is told is covered, where WebKit takes obscured insets.
     ///
     /// A page that rests inset below the status band hangs its own bottom bar that far below the window's
