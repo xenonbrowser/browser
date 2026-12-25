@@ -1,5 +1,5 @@
 // Generates app-only Markdown release notes for a Xenon Browser release tag.
-// Filters commits to user-facing app changes (feat/fix/perf touching XenonApp/, Core/, or Config/)
+// Filters commits to user-facing app changes (feat/fix/perf touching APP_PATHS)
 // so website (site/), CI (.github/), tooling, and internal build/docs commits never appear in app changelogs.
 import { hash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { history, plainNotes } from "../site/distribution.mjs";
 import { REPO, releaseSources } from "../site/repository.mjs";
 
-const APP_PATHS = ["XenonApp", "Core", "Config"];
+const APP_PATHS = ["XenonApp", "Core/Sources", "Core/AdblockFFI", "Config"];
 const EXCLUDED_SCOPES = new Set(["site", "web", "ci", "tooling", "docs", "release"]);
 const USER_GROUPS = [
   { types: new Set(["feat"]), heading: "What's New" },

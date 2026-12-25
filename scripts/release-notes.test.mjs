@@ -138,3 +138,21 @@ test("Dev builds combine unreleased main with the session, including its pending
   assert.deepEqual([...notes.matchAll(/^- (.+?) <!-- note-[a-f0-9]{32} -->$/gmu)].map(match => match[1]),
     ["Shared improvement.", "Recent main fix.", "Current fix.", "Local follow-up."]);
 });
+
+test("notes written from commits leave out changes to the package's tests", t => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-commit-notes-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  git("init", "-q");
+  for (const [folder, subject] of [["Core/Sources", "fix: restore tabs"], ["Core/AdblockFFI", "fix: block more ads"],
+    ["Core/Tests", "fix: steady the tab tests"]]) {
+    mkdirSync(join(dir, folder), { recursive: true });
+    writeFileSync(join(dir, folder, "file"), subject);
+    git("add", ".");
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false",
+      "commit", "-qm", subject);
+  }
+  const notes = execFileSync(process.execPath, [join(import.meta.dirname, "release-notes.mjs"), "--tag", "v1.0.0",
+    "--sha", git("rev-parse", "HEAD")], { cwd: dir, encoding: "utf8" });
+  assert.deepEqual(notes.match(/^\* .+$/gmu), ["* Block more ads", "* Restore tabs"]);
+});
