@@ -717,7 +717,7 @@ extension BrowserSessionTests {
         XCTAssertEqual(browser.tabs.map(\.url), [original, nil, URL(string: favorite.address)])
     }
 
-    func testWidgetUsesTheCurrentSearchEngineForSavedQueries() async throws {
+    func testWidgetAndStartPageUseTheCurrentSearchEngineForSavedQueries() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
@@ -726,6 +726,9 @@ extension BrowserSessionTests {
         browser.preferences.searchEngine = .brave
         browser.open(BrowserEntry.link("favorite/\(saved.id)"))
         XCTAssertEqual(browser.selectedTab?.url, SearchEngine.brave.searchURL(for: saved.address))
+        let start = browser.newTab()
+        browser.openSavedLink(saved.address, in: start)
+        XCTAssertEqual(start.url, SearchEngine.brave.searchURL(for: saved.address))
     }
 
     func testWidgetReadingStateSurvivesReopeningAndSkipsRemovedPages() async throws {

@@ -39,7 +39,9 @@
     "systemCopies": [
       "XenonTests/BrowserSessionTests/testLockRetriesEachFailedWithdrawalOnActivationAndExportsNothingNew",
       "XenonTests/BrowserSessionTests/testWithdrawalSurvivesRelaunchAndDiscardsReadingChangesFromTheStaleWidget",
-      "XenonTests/BrowserSessionTests/testALatePublishCannotRestoreWithdrawnCopies"
+      "XenonTests/BrowserSessionTests/testALatePublishCannotRestoreWithdrawnCopies",
+      "XenonTests/BrowserSessionTests/testActivationRedrawsAWidgetThatCouldNotReadItsUnchangedList",
+      "XenonTests/BrowserSessionTests/testActivationSavesTheCopiesLockedStorageRefused"
     ],
     "reportJourneys": [
       "XenonUITests/SettingsUITests/testFollowedFixOpensItsInstalledEntry",

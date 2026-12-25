@@ -141,9 +141,9 @@ final class BrowserStore: ObservableObject {
             }
         }
 
-        /// Retry a removal that failed, for example while protected data was unavailable.
-        func retryWithdrawal() {
-            if hidesSystemActivity, systemCopies != .withdrawn { refreshSystemLibrary() }
+        /// Retry copies that failed to save or withdraw, for example while protected data was unavailable.
+        func retrySystemCopies() {
+            if systemCopies != (hidesSystemActivity ? .withdrawn : .exported) { refreshSystemLibrary() }
         }
         var hydrateLibrary: Task<Void, Never>?
         var loadToken: Task<Void, Never>?
@@ -1958,6 +1958,7 @@ final class BrowserStore: ObservableObject {
             await snapshots.finish()
             await profile.indexing?.value
             await systemLibrary.remove(items.map(\.0) + changes.map(\.0))
+            await systemLibrary.redrawWidget()
         }
     }
 
@@ -2094,7 +2095,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func activate() {
-        profile.retryWithdrawal()
+        profile.retrySystemCopies()
         importSharedPages()
         findInstalledApps()
         guard activation == nil else { return }
