@@ -396,6 +396,7 @@
       "@held",
       "@crashReview",
       "@blockedPopUps",
+      "XenonUITests/AddressUITests/testALeavingPopUpNoticeLeavesTheLockItsTaps",
       "@notificationsHighlight",
       "XenonUITests/PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle",
       "XenonUITests/TabOverviewUITests/testPageNoticesStayCenteredAboveTheAddressWithASideRail",

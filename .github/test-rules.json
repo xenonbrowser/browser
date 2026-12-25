@@ -89,8 +89,8 @@
     "ready-retracting-notice": {
       "paths": ["UITests"],
       "multiline": true,
-      "patterns": ["\\bdismiss\\.firstMatch\\.(?:tap\\(\\)|disappears\\(\\)\\))\\s*app\\.buttons\\[\"Connection is not secure\"\\]"],
-      "message": "test-audit ready: wait for the notice to leave, then for the connection button to rest, before tapping it. The notice's controls leave the tree as its exit starts, so a tap right after their disappearance lands on the retracting notice."
+      "patterns": ["\\bdismiss\\.firstMatch\\.(?:tap\\(\\)|disappears\\(\\)\\))(?:\\s|//[^\\n]*)*app\\.buttons\\[\"Connection is not secure\"\\]"],
+      "message": "test-audit ready: wait for the notice to leave, then for the connection button to rest, before tapping it. The notice's controls leave the tree as its exit starts, so a tap right after their disappearance reaches the lock while the notice still slides over it. Only the test that proves the leaving notice takes no touches taps at once, and it has an exception."
     },
     "ready-child-window-sign-in": {
       "paths": ["UITests"],

@@ -8,6 +8,12 @@
       "reason": "XEN-532: testReportNotificationOpensDetailsOverSettings answers the permission prompt in Settings before it sends the report, and the banner then has to arrive over Settings. The second visit is the behavior under test, not another state, and a restart between them only adds a launch."
     },
     {
+      "rule": "ready-retracting-notice",
+      "file": "UITests/AddressUITests.swift",
+      "count": 1,
+      "reason": "XEN-339: testALeavingPopUpNoticeLeavesTheLockItsTaps taps the lock while the dismissed notice still slides over it, because a leaving notice once took that tap. Waiting for rest hides the bug."
+    },
+    {
       "rule": "clock-sleep",
       "file": "Core/Tests/XenonCoreTests/SessionViewportTests.swift",
       "count": 1,
