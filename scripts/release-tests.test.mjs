@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { releaseTests } from "./release-tests.mjs";
-import { makeTempRepo } from "./test-helpers.mjs";
+import { makeTempRepo, standInEnv } from "./test-helpers.mjs";
 
 const gate = (conclusion) => ({ name: "ios / native regression", conclusion });
 const shard = (n, conclusion, tests = conclusion, published = "success") => ({ name: `ios / simulator ${n} of 5`, conclusion, run_attempt: 2,
@@ -67,6 +67,6 @@ test("a release finds the last full pass behind more than one page of newer runs
     console.log(JSON.stringify(args.some((arg) => arg.includes("/jobs")) ? jobs : all ? pages : pages[0]));
   `, { mode: 0o755 });
   const read = execFileSync(process.execPath, [join(import.meta.dirname, "release-tests.mjs"), passed],
-    { cwd, encoding: "utf8", env: { ...process.env, PATH: `${cwd}:${process.env.PATH}`, GITHUB_REPOSITORY: "example/browser" } });
+    { cwd, encoding: "utf8", env: { ...standInEnv(cwd), GITHUB_REPOSITORY: "example/browser" } });
   assert.deepEqual(JSON.parse(read), { base: passed, failed: [] });
 });

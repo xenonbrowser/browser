@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { standInEnv } from "./test-helpers.mjs";
 
 const ads = { id: "ads", name: "Ads", group: "Ads", address: "https://example.org/ads.txt", defaultOn: true };
 const extra = { id: "extra", name: "Extra", group: "Trackers", address: "https://example.org/extra.txt", defaultOn: false };
@@ -29,7 +30,7 @@ function checkout(t, { filters = sources, rules = { "b.json": '{\n    "b": {\n\t
   write("node_modules/sample/LICENSE", "sample");
   mkdirSync(join(cwd, "Xenon.app"));
   return { cwd, write, run: (mode, env) => spawnSync(join(import.meta.dirname, "third-party.sh"), [mode, "Xenon.app"],
-    { cwd, encoding: "utf8", env: { ...process.env, ...env } }) };
+    { cwd, encoding: "utf8", env: { ...standInEnv(cwd), ...env } }) };
 }
 
 function check(t, catalog, filters = sources, list = adBlock, adultList = adult, rules = '[{"b": {"text": " two  words"}},{"a":{}}]\n') {
@@ -62,7 +63,7 @@ function copy(t, { online = true, configuration = "Debug", cached = false, rules
     write(".build/AdultSites/oisd-nsfw-small.txt", adult);
   }
   write("Xenon.app/Rules.json", "[]");
-  const result = run("--copy", { PATH: cwd + ":" + process.env.PATH, TEMP_DIR: join(cwd, "temp"), CONFIGURATION: configuration });
+  const result = run("--copy", { TEMP_DIR: join(cwd, "temp"), CONFIGURATION: configuration });
   const read = path => readFileSync(join(cwd, path), "utf8");
   return { ...result, read, left: readdirSync(join(cwd, "temp")), requests: () => read("requests").trim().split("\n") };
 }

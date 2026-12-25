@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { gitEnv, makeTempRepo } = require("./test-helpers.mjs");
+const { gitEnv, makeTempRepo, standInEnv } = require("./test-helpers.mjs");
 
 const { GH_TOKEN, GITHUB_TOKEN, ...fixtureEnv } = gitEnv;
 
@@ -37,7 +37,7 @@ function fixture(t, packages = {}) {
   };`);
   const run = (responses, ...args) => spawnSync(process.execPath, ["--require", "./registry.cjs",
     "scripts/tool-updates.cjs", ...args], { cwd, encoding: "utf8",
-    env: { ...fixtureEnv, PATH: cwd + ":" + process.env.PATH, RESPONSES: JSON.stringify(responses) } });
+    env: { ...standInEnv(cwd, fixtureEnv), RESPONSES: JSON.stringify(responses) } });
   return { cwd, git, commit, read, write, bin, run };
 }
 

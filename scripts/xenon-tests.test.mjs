@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { runDestinations } from "./sim-runner.mjs";
 import { changedMethods, plan, regressionShards, withDuo } from "./test-selection.mjs";
 import { cases, failedSelection, recurring, verify } from "./xcresult-health.mjs";
-import { makeTempRepo } from "./test-helpers.mjs";
+import { makeTempRepo, standInEnv, standInShell } from "./test-helpers.mjs";
 
 // No test reads this machine's saved recordings.
 process.env.XENON_COVERAGE_CACHE = ".coverage-cache";
@@ -260,7 +260,7 @@ for (const outcome of ["once", "twice", "app", "other-failure", "same-device"]) 
   writeFileSync(join(cwd, "inject"), "");
   const ids = [focusMethod + "Before", focusMethod, focusMethod + "After"];
   const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus", ...ids],
-    { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, STALL_TEST: outcome,
+    { cwd, stdio: "pipe", env: { ...standInEnv(cwd), STALL_TEST: outcome,
       FAILED_ID: outcome === "other-failure" ? "Before" : "", XENON_IPAD: "", TEST_POOL_HOST: "local" } });
   if (outcome === "once") run();
   else if (outcome === "app") assert.throws(run, /Xenon stalled again/);
@@ -287,7 +287,7 @@ for (const last of [true, false]) test("SpringBoard recovery excludes exhausted 
   writeFileSync(join(cwd, "inject"), "");
   writeFileSync(join(cwd, "partial"), before.map(id => "-only-testing:" + id).join("\n"));
   execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus", library, settings],
-    { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, STALL_TEST: "suite",
+    { cwd, stdio: "pipe", env: { ...standInEnv(cwd), STALL_TEST: "suite",
       XENON_IPAD: "", TEST_POOL_HOST: "local" } });
   const attempts = readFileSync(join(cwd, "attempts"), "utf8").trim().replaceAll("-only-testing:", "").split("\n");
   assert.deepEqual(attempts, [library + "," + settings, focusMethod, ...last ? [] : [settings]]);
@@ -303,7 +303,7 @@ for (const [mode, args, devices] of [
 ]) test(`local ${mode} builds once before requesting any simulator`, t => {
   const cwd = simulatorFixture(t);
   execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), mode, ...args],
-    { cwd, env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "pad", XENON_IPHONE: "phone" } });
+    { cwd, env: { ...standInEnv(cwd), XENON_IPAD: "pad", XENON_IPHONE: "phone" } });
   assert.equal(existsSync(join(cwd, "swift-ran")), mode === "full");
   assert.deepEqual(readFileSync(join(cwd, "actions"), "utf8").trim().split("\n"), [
     "build-for-testing generic/platform=iOS Simulator",
@@ -335,7 +335,7 @@ test("a clean review edit reuses only passing methods with intact evidence and m
     writeFileSync(file, source);
     rmSync(join(cwd, "selectors"), { force: true });
     execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "affected"],
-      { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, TEST_POOL_HOST: "local",
+      { cwd, stdio: "pipe", env: { ...standInEnv(cwd), TEST_POOL_HOST: "local",
         XENON_IPAD: device, FAILED_ID: failed } });
     const selectors = join(cwd, "selectors");
     return existsSync(selectors) ? readFileSync(selectors, "utf8").trim().split("\n").map(line => line.split("/").at(-1)) : [];
@@ -372,7 +372,7 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
     ls-files) printf 'XenonApp/Unmapped.swift\\0' ;;
     diff) case "$*" in *"HEAD^1"*) printf '%s\\0' "$CHANGE" ;; *) exit 128 ;; esac ;;`));
   const cli = (change, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
-    { cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, CHANGE: change,
+    { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), CHANGE: change,
       STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", DEVELOPER_DIR: "", XENON_DUO_XCODE: "newer",
       GITHUB_STEP_SUMMARY: "" } });
   const edited = "UITests/FormsUITests.swift", method = "XenonUITests/FormsUITests/testFirst";
@@ -508,7 +508,7 @@ test("CI skips the package and icon checks only when a readable base shows neith
   const cwd = simulatorFixture(t);
   const cli = (...args) => execFileSync(process.execPath,
     [join(import.meta.dirname, "xenon-tests.mjs"), "changed-inputs", ...args],
-    { cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH } }).trim();
+    { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd) } }).trim();
   assert.equal(cli(), "package=true\nbundle=true");
   assert.equal(cli("base"), "package=false\nbundle=false");
   writeFileSync(join(cwd, "git"), '#!/bin/sh\nexit 128\n');
@@ -549,7 +549,7 @@ test("test:phone runs only named missing methods on the phone", t => {
   `);
   command("xcrun", `echo '{"devices":[],"testNodes":[{"nodeType":"Test Case","result":"Passed","nodeIdentifierURL":"test://com.apple.xcode/Xenon/${method}"}]}'`);
   const run = id => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "phone", id],
-    { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPHONE: "phone" } });
+    { cwd, stdio: "pipe", env: { ...standInEnv(cwd), XENON_IPHONE: "phone" } });
   assert.throws(() => run("bad"), /Specify XenonTests/);
   run(method);
   const args = readFileSync(join(cwd, "args"), "utf8").split("\n");
@@ -818,7 +818,7 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
       }
     `);
     const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
-      { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "", OUTCOME: outcome,
+      { cwd, stdio: "pipe", env: { ...standInEnv(cwd), XENON_IPAD: "", OUTCOME: outcome,
         GITHUB_STEP_SUMMARY: join(cwd, "summary") } });
     const recovered = ["recovered", ...startupOutcomes].includes(outcome);
     if (recovered || outcome === "skipped") run();
@@ -897,7 +897,7 @@ test("a recording shard maps each UI test to the app lines all its launches ran 
     }
   `);
   const shard = record => spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
-    { cwd, encoding: "utf8", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "",
+    { cwd, encoding: "utf8", env: { ...standInEnv(cwd), XENON_IPAD: "",
       GITHUB_STEP_SUMMARY: "", RECORD_COVERAGE: record } });
   const output = join(cwd, ".build/ui-coverage.json");
   assert.equal(shard("false").status, 0);
@@ -943,7 +943,7 @@ test("a UI test is left out only when main's recording proves it ran none of the
     rmSync(join(cwd, ".coverage-cache"), { recursive: true, force: true });
   };
   const run = (online, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
-    { cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, ONLINE: online } });
+    { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), ONLINE: online } });
   const selected = (lines, online = "yes") => {
     if (lines) writeFileSync(join(cwd, path), lines.join("\n"));
     else rmSync(join(cwd, path));
@@ -996,7 +996,7 @@ test("default validation reuses a clean success and invalidates it on changed in
   command("xcodebuild", 'test "$1" = -version; echo "$XCODE"');
   command("xcrun", 'if [ "$1" = --show-sdk-path ]; then echo sdk; else echo "$HEAD_ID" >> calls; test "$FAIL" = no; fi');
   const run = (overrides, mode = "affected") => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), mode],
-    { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH,
+    { cwd, stdio: "pipe", env: { ...standInEnv(cwd),
       HEAD_ID: "first", INPUT: "pkg1", CHANGE: "Core/Sources/XenonCore/CertificateSummary.swift",
       DIRTY: "", XCODE: "one", SDKROOT: "", TEST_POOL_HOST: "local", FAIL: "no", ...overrides } });
   run();
@@ -1012,12 +1012,47 @@ test("default validation reuses a clean success and invalidates it on changed in
   assert.match(readFileSync(join(cwd, "checked"), "utf8"), /checker\npush\n$/);
 });
 
+// This machine's own tools, as an agent shell has them: on PATH, and put first by the file BASH_ENV names. These only
+// write down that they ran.
+function machineTools(t) {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-machine-")), calls = join(dir, "calls");
+  const { PATH, BASH_ENV } = process.env;
+  t.after(() => {
+    process.env.PATH = PATH;
+    if (BASH_ENV === undefined) delete process.env.BASH_ENV;
+    else process.env.BASH_ENV = BASH_ENV;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  for (const tool of ["xcrun", "xcodebuild", "sudo", "node", "sleep"]) {
+    writeFileSync(join(dir, tool), `#!/bin/sh\necho "${tool} $*" >> "${calls}"\nexit 1\n`, { mode: 0o755 });
+  }
+  writeFileSync(join(dir, "profile"), `PATH="${dir}:$PATH"\n`);
+  process.env.PATH = dir + ":" + PATH;
+  process.env.BASH_ENV = join(dir, "profile");
+  return () => existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [];
+}
+
+test("a step that fails leaves no job behind, and its job never reaches this machine's tools", async t => {
+  const called = machineTools(t);
+  let job;
+  await t.test("the step", async t => {
+    const { dir, run } = standInShell(t, ["nohup"]);
+    writeFileSync(join(dir, "xcrun"), "#!/bin/sh\n", { mode: 0o755 });
+    await assert.rejects(run(`nohup bash -c 'echo $$ > "$RUNNER_TEMP/job"; while :; do xcrun simctl runtime delete old; done' &
+      until [ -s "$RUNNER_TEMP/job" ]; do :; done
+      exit 3`, { env: { RUNNER_TEMP: dir } }), /ended with 3/);
+    job = Number(readFileSync(join(dir, "job"), "utf8"));
+  });
+  assert.throws(() => process.kill(job, 0), { code: "ESRCH" });
+  assert.deepEqual(called(), []);
+});
+
 // Runs the workflow's own simulator steps in order, as Actions would, on stubbed tools. The runtime removal finishes
 // only once a later step waits for it, and the warm-up only once the step after the build does.
 // GetMac has a runner of its own for the iPhone Duo. On main the last Mac downloads the iOS that folds one, and its iPhone
 // keeps the built version. GitHub's Macs drop the other platforms' runtimes, and a copy that macOS mounts meanwhile, even
 // when the first list fails.
-for (const [run, inputs, shard, expected] of [
+for (const [name, inputs, shard, expected] of [
   ["the merge queue", { base: "HEAD^1", background: false }, 0,
     ["removed old", "ci-warm HEAD^1", "warmed", "ci-affected HEAD^1"]],
   ["the merge queue's Duo run", { base: "HEAD^1", background: false }, "duo",
@@ -1027,11 +1062,10 @@ for (const [run, inputs, shard, expected] of [
   ["main", { base: "", background: true }, 1, ["removed tv", "removed tv-copy", "ci-shard 1 5"]],
   ["main's last Mac", { base: "", background: true }, 5,
     ["removed tv", "removed tv-copy", "-downloadPlatform iOS", "ci-shard 5 5"]],
-]) test(`simulator tests wait for the runtime removal and the warm-up in ${run}`, t => {
-  const root = join(import.meta.dirname, ".."), temp = mkdtempSync(join(tmpdir(), "xenon-steps-"));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
-  // A background stub gives up when the folder goes, so a failed case leaves no process behind.
-  const hold = file => `while [ -d "$RUNNER_TEMP" ] && [ ! -f "$RUNNER_TEMP/${file}" ]; do /bin/sleep 0.05; done`;
+]) test(`simulator tests wait for the runtime removal and the warm-up in ${name}`, async t => {
+  const called = machineTools(t), root = join(import.meta.dirname, "..");
+  const { dir: temp, run } = standInShell(t, ["cat", "grep", "jq", "nohup", "sed", "touch"]);
+  const hold = file => `until [ -f "$RUNNER_TEMP/${file}" ]; do /bin/sleep 0.05; done`;
   const stub = (name, body) => writeFileSync(join(temp, name), "#!/bin/bash\n" + body, { mode: 0o755 });
   stub("xcrun", `if [ -z "$KEEP" ] && [[ "$*" == *"runtime list"* ]]; then
     [ -f "$RUNNER_TEMP/listed" ] || { touch "$RUNNER_TEMP/listed"; exit 1; }
@@ -1061,10 +1095,11 @@ for (const [run, inputs, shard, expected] of [
     });
   for (const [index, step] of steps.entries()) {
     const script = step.match(/^        run: \|\n((?:          .*\n|\n)+)/m)[1].replace(/^ {10}/gm, "");
-    execFileSync("bash", ["-e", "-c", script], { cwd: root, stdio: "pipe", timeout: 20_000, env: { ...process.env,
-      PATH: temp + ":" + process.env.PATH, RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), BASE: inputs.base, SHARD: shard,
+    // An absolute path would run this machine's tool instead of the stand-in.
+    assert.doesNotMatch(script, /\/(?:xcrun|xcodebuild|sudo|node|sleep)\b/);
+    await run(script, { cwd: root, env: { RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), BASE: inputs.base, SHARD: shard,
       TOTAL: inputs.background ? "5" : "3", DEVELOPER_DIR: "", XENON_DUO_XCODE: "/Applications/Xcode_27.3.app/Contents/Developer",
-      FOREGROUND: script.includes("nohup") ? "" : String(index) } });
+      FOREGROUND: script.includes("nohup") ? "" : String(index) } }).finally(() => assert.deepEqual(called(), []));
   }
   assert.deepEqual(readFileSync(join(temp, "order"), "utf8").trim().split("\n"), expected);
   if (shard === 5) assert.equal(readFileSync(join(temp, "env"), "utf8"), "XENON_IOS=27.2\n");

@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { standInEnv } from "./test-helpers.mjs";
 
 const script = fileURLToPath(new URL("design-update.mjs", import.meta.url));
 const [A, B, C] = ["a", "b", "c"].map((digit) => digit.repeat(40));
@@ -51,7 +52,7 @@ function checkout(t, releases) {
   writeFileSync(join(root, "releases.json"), JSON.stringify({ releases }));
   const read = (file) => readFileSync(join(root, file), "utf8");
   const run = (args = [], env = {}) => spawnSync(process.execPath, [script, "--releases", "releases.json", ...args], {
-    cwd: root, encoding: "utf8", env: { ...process.env, ...env, PATH: `${join(root, "bin")}:${process.env.PATH}` },
+    cwd: root, encoding: "utf8", env: { ...standInEnv(join(root, "bin")), ...env },
   });
   return { read, run, untouched: () => [read("site/package.json").includes(A), read("pnpm-lock.yaml"), read("node_modules/@xenonbrowser/design/src/styles/tokens.css")] };
 }
