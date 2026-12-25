@@ -159,6 +159,10 @@ targets:
       configs:
         Debug:
           APP_ENTITLEMENTS_FILE: Config/Development.entitlements
+          # Test builds are unsigned, and the simulator refuses its keychain to an app with no identifier. A signed
+          # build leaves this empty, and Xcode links the real entitlements.
+          LD_ENTITLEMENTS_SECTION: $(UNSIGNED_ENTITLEMENTS_$(CODE_SIGNING_ALLOWED))
+          UNSIGNED_ENTITLEMENTS_NO: $(SRCROOT)/Config/UnsignedSimulator.entitlements
         Release:
           APP_ENTITLEMENTS_FILE: Config/Xenon.entitlements
           SHRINK_APP_ICONS: YES

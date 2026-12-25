@@ -1867,6 +1867,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				INFOPLIST_FILE = Config/Info.plist;
+				LD_ENTITLEMENTS_SECTION = "$(UNSIGNED_ENTITLEMENTS_$(CODE_SIGNING_ALLOWED))";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1878,6 +1879,7 @@
 				SHRINK_APP_ICONS = NO;
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				UNSIGNED_ENTITLEMENTS_NO = "$(SRCROOT)/Config/UnsignedSimulator.entitlements";
 			};
 			name = Debug;
 		};

@@ -58,8 +58,8 @@ struct FeedbackConfiguration {
             transport = { try await server.respond($0) }
             device = server
             #if DEBUG && targetEnvironment(simulator)
-            // The unsigned simulator runner has no Keychain access group.
-            // Only its isolated, in-process preview uses disposable keys.
+            // The simulator's keychain outlives the app and each test.
+            // Only this isolated, in-process preview uses disposable keys.
             receipts = PreviewReceipts()
             #endif
             defaults = UserDefaults(suiteName: "xenon.preview." + previewID)!
