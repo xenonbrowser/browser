@@ -1243,35 +1243,75 @@ for (const [how, submit] of [
   });
 }
 
-test("only authentic Apple distribution notifications request reconciliation on main", async t => {
+// Signs `body` as App Store Connect does and delivers it. `github` answers the dispatch, and `calls` collects it.
+async function appleWebhook(t, github = () => new Response(null, { status: 204 })) {
   const { createHmac } = await import("node:crypto");
   const { default: webhook } = await import("./api/apple.mjs");
   const env = process.env;
-  process.env = { ...env };
+  process.env = { ...env, APPLE_WEBHOOK_SECRET: "synthetic-test-secret", CHANGELOG_DISPATCH_TOKEN: "synthetic-dispatch" };
   t.after(() => { process.env = env; });
-  process.env.APPLE_WEBHOOK_SECRET = "synthetic-test-secret";
-  process.env.CHANGELOG_DISPATCH_TOKEN = "synthetic-dispatch";
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    calls.push([url, JSON.parse(options.body)]);
-    return new Response(null, { status: 204 });
+    calls.push([url, JSON.parse(options.body), options.headers]);
+    return github(options);
   });
-  const send = (type, instance, tampered = false) => {
-    const body = JSON.stringify({ data: { type, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
-    const digest = createHmac("sha256", process.env.APPLE_WEBHOOK_SECRET).update(body).digest("hex");
+  const deliver = (body, { sent = body, digest = (hex) => hex, headers = {} } = {}) => {
+    const signature = createHmac("sha256", process.env.APPLE_WEBHOOK_SECRET).update(body).digest("hex");
     return webhook.fetch(new Request("https://example.com/api/apple", {
-      method: "POST", headers: { "x-apple-signature": "hmacsha256=" + digest }, body: tampered ? body + " " : body,
+      method: "POST", headers: { "x-apple-signature": "hmacsha256=" + digest(signature), ...headers }, body: sent, duplex: "half",
     }));
   };
-  assert.equal((await send("appStoreVersionAppVersionStateUpdated", "appStoreVersions", true)).status, 401);
-  assert.equal((await send("other", "appStoreVersions")).status, 204);
+  return { calls, deliver };
+}
+const appleEvent = (type, instance) =>
+  JSON.stringify({ data: { type, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
+const STORE_EVENT = appleEvent("appStoreVersionAppVersionStateUpdated", "appStoreVersions");
+
+test("only authentic Apple distribution notifications request reconciliation on main", async t => {
+  const { calls, deliver } = await appleWebhook(t);
+  assert.equal((await deliver(STORE_EVENT, { sent: STORE_EVENT + " " })).status, 401);
+  assert.equal((await deliver(appleEvent("other", "appStoreVersions"))).status, 204);
   assert.equal(calls.length, 0);
-  for (const [event, instance] of [["appStoreVersionAppVersionStateUpdated", "appStoreVersions"],
-    ["buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails"]]) {
-    assert.equal((await send(event, instance)).status, 202);
-    assert.deepEqual(calls.pop(), ["https://api.github.com/repos/xenonbrowser/browser/actions/workflows/distribution.yml/dispatches",
-      { ref: "main", inputs: { dry_run: false } }]);
+  const beta = appleEvent("buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails");
+  for (const [body, digest] of [[STORE_EVENT], [beta], [STORE_EVENT, (hex) => hex.toUpperCase()]]) {
+    assert.equal((await deliver(body, { digest })).status, 202);
+    const [url, dispatch, headers] = calls.pop();
+    assert.equal(url, "https://api.github.com/repos/xenonbrowser/browser/actions/workflows/distribution.yml/dispatches");
+    assert.deepEqual(dispatch, { ref: "main", inputs: { dry_run: false } });
+    // GitHub refuses a request without a User-Agent.
+    assert.equal(headers["User-Agent"], "xenonbrowser-site-webhook");
+    assert.equal(headers.Accept, "application/vnd.github+json");
   }
+});
+
+test("an Apple notification over 64 KB is refused before its signature is checked", async t => {
+  const { calls, deliver } = await appleWebhook(t);
+  const limit = 64 * 1024;
+  assert.equal((await deliver(STORE_EVENT.padEnd(limit))).status, 202);
+  assert.equal(calls.length, 1);
+  assert.equal((await deliver(STORE_EVENT.padEnd(limit + 1))).status, 413);
+  assert.equal((await deliver(STORE_EVENT, { headers: { "content-length": String(limit + 1) } })).status, 413);
+
+  // A sender that never ends its body and declares no length is cut off at the limit.
+  let pulled = 0;
+  const endless = new ReadableStream({ pull(controller) { pulled += 1024; controller.enqueue(new Uint8Array(1024)); } });
+  assert.equal((await deliver(STORE_EVENT, { sent: endless })).status, 413);
+  assert.ok(pulled < 2 * limit, `${pulled} bytes read`);
+  assert.equal(calls.length, 1);
+});
+
+test("a GitHub dispatch that does not answer within ten seconds reports a failed delivery", async t => {
+  const limits = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    limits.push(ms);
+    return AbortSignal.abort(new DOMException("The operation timed out", "TimeoutError"));
+  });
+  const { deliver } = await appleWebhook(t, ({ signal }) => {
+    signal?.throwIfAborted();
+    return new Response(null, { status: 204 });
+  });
+  assert.equal((await deliver(STORE_EVENT)).status, 502);
+  assert.deepEqual(limits, [10_000]);
 });
 
 test("entry anchors survive channel regrouping in hosted and offline pages without changing legacy links", t => {
