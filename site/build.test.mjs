@@ -135,18 +135,28 @@ test("the Xenon Sync launch adds /sync to the navigation and explains accounts, 
     assert.match(sync, new RegExp(`<a class="icon-link" href="${href}" aria-label="${label}" title="[^"]+">\\s*<svg`, "u"));
   }
 
+  // The comparison and the policy name the same collections, and history is the one only a self-hosted server syncs.
+  const synced = Array.from(main(sync).matchAll(/<th scope="row">([^<]+)<\/th><td><svg[^>]*aria-label="(Yes|No)"/gu), ([, name, account]) => [name.toLowerCase(), account]);
+  const inventory = main(privacy).match(/A Xenon Account syncs ([^.]+)\./u)?.[1].split(/, | and /u);
+  assert.deepEqual(synced, [...inventory.map((name) => [name, "Yes"]), ["browsing history", "No"]]);
+  assert.ok(inventory.includes("tab groups"));
+  assert.match(main(privacy), /self-hosted server<\/a> can also sync history\./u);
+  for (const html of [main(sync), main(privacy)]) {
+    assert.match(html, /passkey, Apple, Google or GitHub/u);
+    assert.match(html, /after you approve it in the Xenon Sync extension/u);
+  }
+  assert.match(main(sync), /Those sites see your IP address/u);
+  assert.match(main(privacy), /Your IP address, if you check for dead links/u);
   // Both variants include the latest feedback disclosures.
-  const inventory = /A Xenon Account syncs ([^.]+)\./u;
-  assert.equal(main(sync).match(inventory)?.[1], main(privacy).match(inventory)?.[1]);
   assert.match(privacy, /<time datetime="2026-12-24">Updated 24 December 2026<\/time>/u);
   assert.doesNotMatch(privacy, /Xenon Browser has no account|Nothing leaves your device/u);
-  for (const disclosure of [/keyed fingerprint/u, /passkey/u, /Encryption hides content, not activity/u, /Convex/u,
-    /Resend/u, /PostHog, rounded down to tens/u, /expire after 7 days/u, /random IDs for 35 days/u, /delivery logs in the US for 30 days/u, /US for 12 months/u, /Feedback reports, optional diagnostics, App Store purchases and website tips are separate/u,
-    /This site has no sign-in/u]) {
+  for (const disclosure of [/keyed fingerprint/u, /That you signed in and when/u, /The service can read<\/h3>\s*<ul>\s*<li>Your account name and picture/u,
+    /last connected and last sent a change/u, /up to 12 hours/u, /email code, 15 minutes/u, /Convex/u, /Resend/u, /rounded down to tens/u,
+    /expire after 7 days/u, /random IDs for 35 days/u, /US for 30 days/u, /US for 12 months/u, /never linked to a Xenon Account/u, /This site has no sign-in/u]) {
     assert.match(main(privacy), disclosure);
   }
   assert.match(main(sync), /If you lose every connected browser and your recovery kit, your synced data can’t be recovered/u);
-  assert.match(main(sync), /Xenon Accounts and Sync are free/u);
+  assert.match(sync, /Xenon Accounts and Sync are free/u);
   assert.match(launchPage("contribute.html"), /Browsing, Xenon accounts and Sync stay free\./u);
 
   // Nothing on the launch site tracks a reader or carries an account session into a link.

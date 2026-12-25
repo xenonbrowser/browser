@@ -1528,8 +1528,8 @@ body:has(.xe-radio:not(#xe-0):checked) .show .media::before {
 .faq .topics summary::after { margin-left: auto; }
 .faq :is(h2, details) { scroll-margin-top: 2rem; }
 .faq h2 { font-size: clamp(1.25rem, 2.1vw, 1.6rem); margin-bottom: 1rem; }
-.faq details { border-bottom: 1px solid rgb(180 218 255 / 0.2); }
-.faq summary {
+:is(.faq, .answers) details { border-bottom: 1px solid rgb(180 218 255 / 0.2); }
+:is(.faq, .answers) summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1542,8 +1542,8 @@ body:has(.xe-radio:not(#xe-0):checked) .show .media::before {
   cursor: pointer;
   list-style: none;
 }
-.faq summary::-webkit-details-marker { display: none; }
-.faq summary::after {
+:is(.faq, .answers) summary::-webkit-details-marker { display: none; }
+:is(.faq, .answers) summary::after {
   content: "";
   flex: none;
   width: 0.54rem;
@@ -1553,20 +1553,20 @@ body:has(.xe-radio:not(#xe-0):checked) .show .media::before {
   margin: 0 0.45rem 0.25rem 0;
   transform: rotate(45deg);
 }
-.faq summary:focus-visible { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: 2px; }
-.faq summary:hover, .faq details[open] summary { color: var(--xn-brand-glint-bright); }
-.faq details[open] summary::after { transform: translateY(0.24rem) rotate(225deg); }
-.faq details p { padding-right: 1.5rem; max-width: 66ch; }
-.faq details p:last-child { margin-bottom: 1.45rem; }
+:is(.faq, .answers) summary:focus-visible { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: 2px; }
+:is(.faq, .answers) summary:hover, :is(.faq, .answers) details[open] summary { color: var(--xn-brand-glint-bright); }
+:is(.faq, .answers) details[open] summary::after { transform: translateY(0.24rem) rotate(225deg); }
+:is(.faq, .answers) details p { padding-right: 1.5rem; max-width: 66ch; }
+:is(.faq, .answers) details p:last-child { margin-bottom: 1.45rem; }
 @media (prefers-reduced-motion: no-preference) {
-  .faq summary::after { transition: transform 200ms ease; }
-  .faq details[open] p { animation: reveal-answer 180ms ease-out; }
+  :is(.faq, .answers) summary::after { transition: transform 200ms ease; }
+  :is(.faq, .answers) details[open] p { animation: reveal-answer 180ms ease-out; }
   @keyframes reveal-answer { from { opacity: 0; transform: translateY(-3px); } }
 }
 @container (max-width: 52rem) {
   .faq { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
   .faq nav { position: static; }
-  .faq details p { padding-right: 0; }
+  :is(.faq, .answers) details p { padding-right: 0; }
 }
 
 /* Shared help and privacy copy. */
@@ -1601,6 +1601,34 @@ body:has(.xe-radio:not(#xe-0):checked) .show .media::before {
 .sync-clients > li:last-child { border-bottom: 0; }
 .sync-clients h4 { margin: 0 0 0.35rem; font-size: 1rem; color: var(--xn-brand-ice); }
 .sync-clients :is(p, ol) { margin: 0.35rem 0 0; }
+
+/* Numbered steps, ruled fact tables and the can and can't read lists on /sync and /privacy. */
+.prose .steps { list-style: none; padding: 0; margin: 1rem 0 0; counter-reset: step; }
+.steps li { position: relative; counter-increment: step; padding-left: 3rem; min-height: 2rem; }
+.prose .steps li + li { margin-top: 1.15rem; }
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -0.05em;
+  font: 500 1.6rem/1.1 var(--xn-font-display);
+  color: var(--xn-brand-glint);
+}
+.facts { width: 100%; border-collapse: collapse; margin-bottom: 1.25rem; line-height: 1.5; }
+.facts :is(th, td) { padding: 0.8rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid rgb(180 218 255 / 0.2); }
+.facts td { color: var(--xn-brand-haze); }
+.facts tbody th { width: 34%; padding-right: 1.25rem; font-weight: 550; color: var(--xn-brand-ice); }
+.facts thead th { font-size: 0.875rem; font-weight: 500; color: var(--xn-brand-haze); }
+.compare tbody th { width: auto; }
+.compare :is(thead th, tbody td) { width: 7.5rem; text-align: center; padding-inline: 0.4rem; vertical-align: middle; }
+@container (max-width: 30rem) { .compare :is(thead th, tbody td) { width: 5rem; } }
+.compare svg { margin-inline: auto; fill: none; stroke: var(--xn-brand-glint); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.compare svg[aria-label="No"] { stroke: rgb(180 218 255 / 0.45); }
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0 2.5rem; }
+.split li { margin-bottom: 0.45rem; }
+.answers details:last-child { border-bottom: 0; }
+.answers details + p { margin-top: 1.5rem; }
+.doc-links { display: flex; flex-wrap: wrap; gap: 0.6rem 1.5rem; }
 
 /* Support and Privacy share one reading column. The FAQ has its own topic rail. */
 body:has(main > .prose:not(.faq)) {
