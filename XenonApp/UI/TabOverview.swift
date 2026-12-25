@@ -491,6 +491,11 @@ private struct TabStack<Card: View>: View {
                         // Keep a departing card in front of the one it uncovers until it exits.
                         .zIndex(Double(slot == leaving ? ids.count + 1 : slot + 1))
                         .accessibilityHidden(slot != front)
+                        // Named actions leave VoiceOver's sideways scroll to the pager of tab groups.
+                        .accessibilityActions {
+                            if slot > 0 { Button("Previous Tab") { center(slot - 1, in: ids) } }
+                            if slot + 1 < ids.count { Button("Next Tab") { center(slot + 1, in: ids) } }
+                        }
                         .transition(motion == nil ? .opacity :
                             .asymmetric(insertion: .identity, removal: .offset(y: -shape.screen.height)))
                 }
@@ -521,24 +526,27 @@ private struct TabStack<Card: View>: View {
                     return
                 }
                 stretchImpact = .resting
-                withAnimation(snap) {
-                    centered = (ids[movement.target], movement.target)
-                    drag = 0
-                }
+                center(movement.target, in: ids)
                 if movement.pull >= 1 { closeAll?() }
             })
-            .accessibilityScrollAction { edge in
-                guard edge == .leading || edge == .trailing else { return }
-                let next = index + (edge == .leading ? -1 : 1)
-                guard ids.indices.contains(next) else { return }
-                withAnimation(snap) { centered = (ids[next], next) }
-            }
         }
         .onChange(of: ids, initial: true) {
             drag = 0
             stretchImpact = .resting
             centered = focus(in: ids)
             if let departing, !ids.contains(departing) { self.departing = nil }
+        }
+        .onChange(of: centered?.id) { previous, id in
+            // The first card is where the stack opens, not a move.
+            guard previous != nil, let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+            AccessibilityNotification.PageScrolled("\(tabs[index].spokenTitle), \(index + 1) of \(tabs.count)").post()
+        }
+    }
+
+    private func center(_ index: Int, in ids: [UUID]) {
+        withAnimation(snap) {
+            centered = (ids[index], index)
+            drag = 0
         }
     }
 
@@ -681,6 +689,8 @@ struct PagePicture: View {
 }
 
 private extension BrowserTab {
+    var spokenTitle: String { isPrivate ? "Private tab, " + title : title }
+
     /// Opening the overview or list must never request a site icon or reveal a private site's identity.
     @ViewBuilder func previewIcon(size: CGFloat, theme: XenonTheme) -> some View {
         Group {
@@ -1214,7 +1224,7 @@ private struct TabRows: View {
                     .contentShape(Rectangle())
                 }
                 .foregroundStyle(theme.ink)
-                .accessibilityLabel(tab.isPrivate ? "Private tab, " + tab.title : tab.title)
+                .accessibilityLabel(tab.spokenTitle)
                 .accessibilityValue(tab.displayHost ?? "")
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .listRowInsets(compact ? EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14) : nil)
@@ -1435,7 +1445,7 @@ private struct TabCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(tab.isPrivate ? "Private tab, " + title : title)
+        .accessibilityLabel(tab.spokenTitle)
         .accessibilityValue(tab.isPinned ? "Pinned" : "")
         .accessibilityAddTraits(marked ?? (tab.id == browser.selectedTabID) ? .isSelected : [])
         .help(title)

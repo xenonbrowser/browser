@@ -592,6 +592,44 @@ extension BrowserSessionTests {
         XCTAssertEqual(restored.currentGroup, group.id)
     }
 
+    func testTheFrontCardOfTheStackOffersVoiceOverTheNextTab() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        try fixture.write([
+            BrowserFixture.Tab(title: "First", url: nil, group: nil, selected: true),
+            BrowserFixture.Tab(title: "Second", url: nil, group: nil, selected: nil)
+        ], key: "browser.session.v1")
+        let browser = await fixture.browser()
+        browser.tabs[0].title = "First"
+        browser.tabs[1].title = "Second"
+        // SwiftUI builds its accessibility tree only for an assistive app.
+        let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW)
+        let state = try XCTUnwrap(dlsym(library, "_AXSAutomationEnabled"))
+        let change = try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled"))
+        let wasOn = unsafeBitCast(state, to: (@convention(c) () -> Int32).self)()
+        let turn = unsafeBitCast(change, to: (@convention(c) (Int32) -> Void).self)
+        turn(1)
+        defer { turn(wasOn) }
+        let window = try await showingOverview(of: browser, in: fixture)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func elements(_ node: NSObject) -> [NSObject] {
+            let children = (node.accessibilityElements as? [NSObject]) ?? (node as? UIView)?.subviews ?? []
+            return [node] + children.flatMap(elements)
+        }
+        // The cards join the tree a moment after they are drawn.
+        let read = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { elements(window).contains { $0.accessibilityLabel == "First" } }
+        }, object: nil)
+        await fulfillment(of: [read], timeout: 15)
+        let actions = elements(window).filter { $0.accessibilityLabel == "First" }
+            .flatMap { $0.accessibilityCustomActions ?? [] }.map(\.name)
+        XCTAssertTrue(actions.contains("Next Tab"), "The front card offers \(actions)")
+        XCTAssertFalse(actions.contains("Previous Tab"), "The first card has no tab before it")
+    }
+
     func testSearchAndReorderUseTabIdentityWithinTheUnlockedSide() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
