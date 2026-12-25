@@ -716,6 +716,14 @@
       ],
       "message": "test-audit ready: observe the loopback fetch with awaitFixtureResponse when triggering Save Offline before waiting for Available offline."
     },
+    "ready-covered-page": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "let (\\w+) = (?:page|app\\.webViews)\\b[^\\n]*(?:(?!\\n    \\})[\\s\\S])*?\\.typeKey\\(\"l\", modifierFlags: \\.command\\)(?:(?!\\n    \\}|endAddressEditing\\(|openAddress\\()[\\s\\S])*?\\.typeText\\((?:(?!\\n    \\}|endAddressEditing\\(|openAddress\\()[\\s\\S])*?\\b\\1\\.(?:exists|appears\\()"
+      ],
+      "message": "test-audit ready: call endAddressEditing before checking the page. Address suggestions hide it from the accessibility tree while an address is typed."
+    },
     "ready-relaunch-fixture-response": {
       "paths": ["UITests"],
       "multiline": true,
