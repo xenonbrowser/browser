@@ -836,7 +836,7 @@ final class BrowserSessionTests: XCTestCase {
         window.overrideUserInterfaceStyle = .light
         let host = UIHostingController(rootView:
             AddressField(tab: tab, isEditing: .constant(false), typed: .constant(""), refill: .constant(nil),
-                         handoffInset: .constant(nil), safeBottom: 0, profileSettings: {}, showPageZoom: {}) {}
+                         handoffInset: .constant(nil), safeBottom: 0, profileSettings: {}, pageTools: {}) {}
                 .frame(width: 244, height: 46)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .ignoresSafeArea()

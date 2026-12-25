@@ -829,7 +829,7 @@ struct BrowserChrome: View {
     private var addressPill: some View {
         AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill,
                      handoffInset: $handoffInset, safeBottom: safeBottom, profileSettings: { openSettings(.profiles) },
-                     showPageZoom: { popout = Popout(content: .pageZoom, anchor: .address) }) {
+                     pageTools: { connectionTools }) {
             pageMenu(iconStyle: .tint).background {
                 if onStartPage { Circle().fill(theme.tint.opacity(0.12)).padding(2) }
             }
@@ -1156,6 +1156,19 @@ struct BrowserChrome: View {
         }
     }
 
+    /// The page menu's tools as Connection offers them, those Settings hides from that menu included.
+    private var connectionTools: some View {
+        ForEach(PageMenuItem.pageTools.items + PageMenuItem.pageTools.more) { item in
+            switch item {
+            case .connection: EmptyView()
+            // This one saves the site's zoom. The page menu's own lasts only as long as its tab.
+            case .zoom: pageZoomButton(onToolbar: false)
+            case .share: SharePageButton(tab: tab, closesItsMenu: true)
+            default: menuItem(item)
+            }
+        }
+    }
+
     /// Whether the menu has an entry for the item in this tab: one about the page waits for a page.
     private func offers(_ item: PageMenuItem) -> Bool {
         switch item {
@@ -1284,10 +1297,14 @@ struct BrowserChrome: View {
 private struct SharePageButton: View {
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
+    /// Set where the button is gone before the share sheet opens. A `ShareLink` presents from itself.
+    var closesItsMenu = false
 
     var body: some View {
         if browser.defaultBrowser.eligible, tab.continuationURL != nil {
             Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareWebPage)
+        } else if closesItsMenu {
+            Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareAddress)
         } else {
             // A failed or still loading page can share its address without a rendered document.
             ShareLink(item: tab.shareableURL ?? URL(filePath: "/")) {
@@ -1298,7 +1315,7 @@ private struct SharePageButton: View {
     }
 }
 
-struct AddressField<Leading: View>: View {
+struct AddressField<Leading: View, Tools: View>: View {
     @Environment(\.addressProfile) private var addressProfile
     @Environment(\.tabOverviewPresented) private var overview
     @Environment(\.layoutDirection) private var direction
@@ -1313,7 +1330,7 @@ struct AddressField<Leading: View>: View {
     @Binding var handoffInset: CGFloat?
     let safeBottom: CGFloat
     let profileSettings: () -> Void
-    let showPageZoom: () -> Void
+    @ViewBuilder let pageTools: () -> Tools
     @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
@@ -1511,7 +1528,7 @@ struct AddressField<Leading: View>: View {
         return BrowserControl(title: connection.title, symbol: connection.symbol) { tab.showsConnection = true }
             .foregroundStyle(onStartPage ? theme.tint : Color.primary)
             .popover(isPresented: $tab.showsConnection) {
-                ConnectionPanel(tab: tab, showPageZoom: showPageZoom)
+                ConnectionPanel(tab: tab, pageTools: pageTools)
                     .frame(idealWidth: 380, idealHeight: 680)
                     .browserPalette(theme)
                     .presentationDetents([.medium, .large])

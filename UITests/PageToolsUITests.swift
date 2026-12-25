@@ -25,6 +25,16 @@ final class PageToolsUITests: BrowserUITests {
         attachScreenshot(named: "Reader with American Typewriter")
     }
 
+    /// Share is the tool that has to change how it presents: the page menu's own cannot outlive the panel.
+    func testConnectionSharesThePageWhenThePageMenuHidesShare() throws {
+        configure(["-xenon.menu.hidden": "share", "-xenon.pill.buttons": "tabs"])
+        _ = try launchOntoReadingFixture()
+        chooseConnectionTool("Share")
+        XCTAssertTrue(app.otherElements["ShareSheet.RemoteContainerView"].firstMatch.appears(),
+                      "Share must open once the panel has gone")
+        XCTAssertFalse(app.navigationBars["Connection"].exists, "The panel must close for the tool")
+    }
+
     private func openPageToolsAtScreenshot() {
         openPageMenu()
         chooseMenuItem("More Page Tools")

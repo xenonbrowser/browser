@@ -108,6 +108,7 @@
     ],
     "siteZoom": "XenonUITests/ViewportUITests/testSiteZoomFitsAtTheLargestTextSize",
     "toolbarZoom": "XenonUITests/ViewportUITests/testToolbarZoomStaysOpenOverThePageAndSavesForTheSite",
+    "connectionShare": "XenonUITests/PageToolsUITests/testConnectionSharesThePageWhenThePageMenuHidesShare",
     "connectionZoom": "XenonUITests/ViewportUITests/testConnectionZoomReplacesTheTabsOwnZoom",
     "rail": "XenonUITests/EdgeToolbarUITests/testCustomizeToolbarFromTheHandle",
     "tabs": "XenonUITests/TabOverviewUITests/testTabOverviewSelectsAndClosesAPrivateTab",
@@ -285,6 +286,7 @@
       "@returningProfile"
     ],
     "Browser/PageOutput": [
+      "@connectionShare",
       "@screenshot",
       "@toolbarScreenshot",
       "@moreMarkup",
@@ -492,7 +494,8 @@
       "@blockedPopUps",
       "XenonTests/BrowserSessionTests/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation",
       "XenonUITests/AddressUITests/testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage",
-      "@connectionZoom"
+      "@connectionZoom",
+      "@connectionShare"
     ],
     "UI/AddressSuggestionsPage": [
       "@suggestions",

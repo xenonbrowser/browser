@@ -33,16 +33,15 @@ extension BrowserTab {
     }
 }
 
-/// Whether the page's connection is secure, its certificates, its site data and the ways to its zoom and Website Settings.
+/// Whether the page's connection is secure, its certificates, its site data and the ways to its tools and Website Settings.
 /// The lock in the address field and the page menu's Connection item both open it.
-struct ConnectionPanel: View {
+struct ConnectionPanel<Tools: View>: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.showSheet) private var showSheet
     @ObservedObject var tab: BrowserTab
-    /// Opens the site's zoom over the page.
-    let showPageZoom: () -> Void
+    @ViewBuilder let pageTools: () -> Tools
     @State private var certificates: ServerCertificates?
     @State private var checkedCertificates = false
     @State private var siteData: [WKWebsiteDataRecord]?
@@ -81,20 +80,26 @@ struct ConnectionPanel: View {
                         .accessibilityValue(tab.blockedPopUps.count.formatted())
                     }
                 }
-                Section {
-                    Button(action: browser.haptics.toolbarAction(.pageZoom) {
-                        afterDismissal = showPageZoom
-                        dismiss()
-                    }) {
-                        Label(PageMenuItem.zoom.title, systemImage: PageMenuItem.zoom.symbol)
+                if tab.url != nil {
+                    Section {
+                        // On iOS 18 a menu in a form row never opens unless it is in a group.
+                        ControlGroup {
+                            Menu {
+                                pageTools().buttonStyle(PanelToolStyle(run: leave))
+                            } label: {
+                                Label(PageMenuItem.pageTools.title, systemImage: PageMenuItem.pageTools.moreSymbol)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(.rect)
+                            }
+                            .menuOrder(.fixed)
+                        }
                     }
                 }
                 if connection.hasCertificate { certificateSection }
                 Section { siteDataRows }
                 Section {
                     Button {
-                        afterDismissal = { showSheet(.shields, tab) }
-                        dismiss()
+                        leave { showSheet(.shields, tab) }
                     } label: {
                         Label("Website Settings", systemImage: "globe")
                     }
@@ -140,18 +145,22 @@ struct ConnectionPanel: View {
         }
     }
 
+    private func leave(then action: @escaping () -> Void) {
+        afterDismissal = action
+        dismiss()
+    }
+
     private var blockedPopUpList: some View {
         Form {
             Section {
                 ForEach(tab.blockedPopUps.recent, id: \.id) { item in
                     LibraryRow(title: Text(item.url.host ?? ""), detail: item.url.path.isEmpty ? "/" : item.url.path,
                                symbol: "arrow.up.forward.square") {
-                        afterDismissal = {
+                        leave {
                             Task {
                                 if await tab.openPopUp(item.id) { browser.haptics.play(.open) }
                             }
                         }
-                        dismiss()
                     }
                 }
             } footer: {
@@ -213,6 +222,19 @@ struct ConnectionPanel: View {
             }
         }
         .disabled((count ?? 0) == 0 || removing)
+    }
+}
+
+/// Hands every choice of the panel's menu to `run`, so no tool can start before the panel has gone.
+private struct PanelToolStyle: PrimitiveButtonStyle {
+    let run: (@escaping () -> Void) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role) {
+            run(configuration.trigger)
+        } label: {
+            configuration.label
+        }
     }
 }
 

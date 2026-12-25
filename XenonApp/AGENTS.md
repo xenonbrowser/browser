@@ -127,7 +127,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Bangs | Search shortcuts and names from BangShortcut defaults that mean the same in the bundled list, a bang before or after the search, Kagi’s own bangs |
 | Tab groups and Search Tabs | Group pages, finding tabs by title or address in the Tabs menu |
 | Tab layout | Settings → Toolbars → Tab Layout, Stack and Tiles |
-| Website Settings | Per-site page menu controls, the pop-up banner setting, Page Zoom and blocked pop-ups in Connection and Privacy & Security protections |
+| Website Settings | Per-site page menu controls, the pop-up banner setting, Page Tools and blocked pop-ups in Connection and Privacy & Security protections |
 | Lock private tabs | Private Browsing lock, device authentication method and owner confirmation |
 | Open Links in Apps | Per-site permission and the Open Links in Apps settings page |
 | Make it yours | Toolbars, including More Toolbar Buttons and Contextual Buttons (on by default) with Reader, Listen to Page, Move Aside and Translate choices, Browser Theme, App Icon, Import & Export and Finish |
