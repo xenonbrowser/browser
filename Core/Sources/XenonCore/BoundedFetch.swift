@@ -48,6 +48,16 @@ extension URLSession {
         guard let response = task.response else { throw URLError(.badServerResponse) }
         return (data, response)
     }
+
+    /// Where `url` redirects, without going there. Nil when it answers with anything else.
+    public func redirect(from url: URL) async -> URL? {
+        let answer = try? await boundedData(for: URLRequest(url: url), maxBytes: 64 * 1024, requireSuccess: false,
+                                            followRedirects: false) { response in
+            (300..<400).contains((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        return (answer?.1 as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location")
+            .flatMap { URL(string: $0, relativeTo: url)?.absoluteURL }
+    }
 }
 
 /// Hands over whole parts of a body, never more than there is room for. `URLSession.bytes` suspends once a byte.

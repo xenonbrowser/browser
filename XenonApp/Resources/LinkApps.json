@@ -111,7 +111,13 @@
    "apollo"
   ],
   "detect": true,
-  "rewrite": "apollo://{rest}",
+  "rewrite": "apollo://reddit.com{path}",
+  "follow": [
+   "reddit.com/*/*/s",
+   "redd.it",
+   "reddit.com/video",
+   "reddit.com/login"
+  ],
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple126/v4/a1/d8/a6/a1d8a63c-1534-2a04-b0fe-3de6e9c800b9/AppIcon-0-1x_U007emarketing-0-0-0-7-0-0-sRGB-85-220.png/100x100bb.jpg"
  },
  {

@@ -254,8 +254,9 @@ final class BrowserStore: ObservableObject {
         var filters: [FilterLists.Part] = []
         private(set) var activeFilters: [WKContentRuleList] = []
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
-        /// The last link from outside Xenon that an app took.
-        var handedLink: (url: URL, date: Date)?
+        let redirect: @MainActor (URL) async -> URL?
+        /// What the app that took the last link from outside Xenon was given.
+        var handedLink: (address: URL, date: Date)?
         let authenticateProfile: @MainActor (String) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
 
@@ -275,6 +276,7 @@ final class BrowserStore: ObservableObject {
             downloads: DownloadStore = DownloadStore(),
             readingDirectory: URL = URL.applicationSupportDirectory.appending(path: "Reading"),
             handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
+            redirect: @escaping @MainActor (URL) async -> URL? = LinkApp.redirect,
             authenticateOwner: (@MainActor (String) async -> Bool)? = nil
         ) {
             self.id = id
@@ -290,6 +292,7 @@ final class BrowserStore: ObservableObject {
             self.support = support
             self.filterLists = filterLists ?? FilterLists(defaults: defaults)
             self.handLink = handLink
+            self.redirect = redirect
             self.authenticateOwner = authenticateOwner ?? { await BrowserStore.authenticate($0, ifUnavailable: true) }
             self.authenticateProfile = authenticateOwner ?? { await BrowserStore.authenticate($0, ifUnavailable: false) }
             self.defaults = defaults
@@ -709,7 +712,6 @@ final class BrowserStore: ObservableObject {
     private var launchPictureRequest = UUID()
     private var websiteDataStore: WKWebsiteDataStore { profile.websiteDataStore }
     private var siteIcons: SiteIcons { profile.siteIcons }
-    private var handLink: @MainActor (URL, LinkApp?) async -> Bool { profile.handLink }
     private var authenticateOwner: @MainActor (String) async -> Bool { profile.authenticateOwner }
 
     static let unrecordedSitesLockKey = "xenon.unrecordedSites.lock"
@@ -1970,24 +1972,41 @@ final class BrowserStore: ObservableObject {
             }
         }
         // An app that cannot show a link may send it to the browser, which would pass it back forever.
-        if let returned = profile.handedLink, returned.url == url, Date.now.timeIntervalSince(returned.date) < 10 {
+        if let returned = profile.handedLink, Date.now.timeIntervalSince(returned.date) < 10,
+           case .open(let app) = linkVerdict(for: url), returned.address == app?.address(for: url) ?? url {
             profile.handedLink = nil
             open(entry.url, routed: true)
             return nil
         }
         return Task {
             _ = await LinkApp.loadedCatalog()
+            var page: URL?
+            if case .open(let app) = linkVerdict(for: url) { page = await self.page(for: url, in: app) }
             guard !retired else { return }
             // iOS opens another app only from a window in front, which can change during the wait above.
             guard !isBackgrounded else {
                 deferredEntry = entry
                 return
             }
-            profile.handedLink = (url, .now)
-            if case .open(let app) = linkVerdict(for: url), await handLink(url, app) { return }
-            profile.handedLink = nil
+            // Another window can change the choice during the wait.
+            if let page, case .open(let app) = linkVerdict(for: url) {
+                profile.handedLink = (app?.address(for: page) ?? page, .now)
+                if await profile.handLink(page, app) { return }
+                profile.handedLink = nil
+            }
             if !retired { pendingEntry = Entry(url: entry.url) }
         }
+    }
+
+    private func page(for url: URL, in app: LinkApp?) async -> URL? {
+        guard let app else { return url }
+        return await app.page(for: url, redirect: profile.redirect)
+    }
+
+    /// Hands a link to `app`, or the page behind one it cannot read. False when there is none or no app took it.
+    private func hand(_ url: URL, to app: LinkApp?) async -> Bool {
+        guard let page = await page(for: url, in: app), !retired else { return false }
+        return await profile.handLink(page, app)
     }
 
     private func linkVerdict(for url: URL) -> LinkVerdict {
@@ -2086,7 +2105,7 @@ final class BrowserStore: ObservableObject {
     /// no app took it.
     func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) async -> Bool {
         let before = linkRules
-        guard !retired, before.canAnswer(prompt), await handLink(prompt.url, app) else { return false }
+        guard !retired, before.canAnswer(prompt), await hand(prompt.url, to: app) else { return false }
         if always, !retired, before.policy(for: prompt.url) == linkRules.policy(for: prompt.url),
            before.sites[prompt.key] == linkRules.sites[prompt.key],
            before.schemes[prompt.key] == linkRules.schemes[prompt.key] {
@@ -2682,7 +2701,7 @@ final class BrowserStore: ObservableObject {
         tab.onNavigation = { [weak self] tab, url, title, countsAsVisit in
             self?.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
         }
-        tab.handLink = handLink
+        tab.handLink = { [weak self] url, app in await self?.hand(url, to: app) ?? false }
         tab.onOpenWindow = { [weak self, weak tab] configuration, url, prompt in
             guard let self, !retired, !covered, let tab, tabs.contains(where: { $0 === tab }) else { return nil }
             let child = makeTab(isPrivate: tab.isPrivate, group: tab.group)

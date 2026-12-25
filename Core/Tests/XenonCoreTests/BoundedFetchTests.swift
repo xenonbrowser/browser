@@ -14,7 +14,8 @@ struct BoundedFetchTests {
         override func startLoading() {
             guard let url = request.url, let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return }
             func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
-            let headers = value("length").map { ["Content-Length": $0] }
+            var headers = value("length").map { ["Content-Length": $0] } ?? [:]
+            headers["Location"] = value("target")
             guard let status = Int(value("status") ?? "200"),
                   let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) else { return }
             if let target = value("target").flatMap(URL.init) {
@@ -28,12 +29,16 @@ struct BoundedFetchTests {
         }
     }
 
+    private func session() -> URLSession {
+        let configuration = URLSessionConfiguration.xenonEphemeral()
+        configuration.protocolClasses = [Site.self]
+        return URLSession(configuration: configuration)
+    }
+
     /// The size of the body, and what the caller was told of as it arrived.
     private func fetch(_ query: String, requireSuccess: Bool = true, followRedirects: Bool = true,
                        told: OSAllocatedUnfairLock<Int> = .init(initialState: 0)) async throws -> Int {
-        let configuration = URLSessionConfiguration.xenonEphemeral()
-        configuration.protocolClasses = [Site.self]
-        let session = URLSession(configuration: configuration)
+        let session = session()
         defer { session.invalidateAndCancel() }
         let url = try #require(URL(string: "https://site.example/?" + query))
         return try await session.boundedData(
@@ -68,5 +73,18 @@ struct BoundedFetchTests {
         let followed = try await fetch(redirect)
         #expect(followed == 7)
         await #expect(throws: URLError(.badServerResponse)) { try await fetch(redirect, followRedirects: false) }
+    }
+    @Test(arguments: [
+        ("status=301&target=https://other.example/a", "https://other.example/a"),
+        ("status=307&target=/a", "https://site.example/a"),
+        ("status=200&target=https://other.example/a", nil),
+        ("status=404&parts=10", nil),
+    ] as [(String, String?)])
+    func aRedirectTellsWhereItLeads(query: String, target: String?) async throws {
+        let session = session()
+        defer { session.invalidateAndCancel() }
+        let url = try #require(URL(string: "https://site.example/?" + query))
+        let found = await session.redirect(from: url)
+        #expect(found?.absoluteString == target)
     }
 }

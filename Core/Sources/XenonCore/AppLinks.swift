@@ -3,27 +3,32 @@ import Foundation
 /// An app that Open Links in Apps can hand a link to.
 public struct LinkApp: Codable, Equatable, Identifiable, Sendable {
     public var name: String
-    /// The sites whose links the app opens, subdomains included; "host/path" covers only that path.
+    /// The sites whose links the app opens, subdomains included; "host/path" covers only that path, where "*"
+    /// stands for any one part of it.
     public var sites: [String]
     /// The app's own link schemes, without "://".
     public var schemes: [String]
     /// Whether iOS can be asked if the app is installed, by its first scheme.
     public var detect: Bool?
     /// For an app that claims no site: the address it opens a link with, "{rest}" being the link
-    /// after "https://".
+    /// after "https://" and "{path}" what follows its host.
     public var rewrite: String?
+    /// Addresses on its sites that the app cannot read, such as share links, written as `sites` are. Only the site
+    /// knows the page behind one, so Xenon asks it and hands that page over.
+    public var follow: [String]?
     /// Whether iOS itself ties the app to its sites, as it does Apple's own, and takes their links as plain ones.
     public var direct: Bool?
     public var icon: URL?
     public var id: String { name }
 
     public init(name: String, sites: [String] = [], schemes: [String] = [], detect: Bool? = nil,
-                rewrite: String? = nil, icon: URL? = nil) {
+                rewrite: String? = nil, follow: [String]? = nil, icon: URL? = nil) {
         self.name = name
         self.sites = sites
         self.schemes = schemes
         self.detect = detect
         self.rewrite = rewrite
+        self.follow = follow
         self.icon = icon
     }
 
@@ -31,7 +36,25 @@ public struct LinkApp: Codable, Equatable, Identifiable, Sendable {
     public func address(for url: URL) -> URL {
         guard let rewrite, let scheme = url.scheme else { return url }
         let rest = String(url.absoluteString.dropFirst(scheme.count + 3))
-        return URL(string: rewrite.replacingOccurrences(of: "{rest}", with: rest)) ?? url
+        let path = String(rest.drop { !"/?#".contains($0) })
+        return URL(string: rewrite.replacingOccurrences(of: "{rest}", with: rest)
+            .replacingOccurrences(of: "{path}", with: path)) ?? url
+    }
+
+    /// The page to hand this app for `url`, which is `url` itself unless the app cannot read it. Nil when no page
+    /// the app can show is behind it. `redirect` tells where an address leads.
+    public func page(for url: URL, redirect: (URL) async -> URL?) async -> URL? {
+        func unread(_ url: URL) -> Bool { follow?.contains { LinkRules.covers($0, url) } == true }
+        guard unread(url) else { return url }
+        var page = url
+        // One such address may lead to another, but a longer chain leads nowhere.
+        for _ in 0..<3 {
+            guard let next = await redirect(page), next.isHTTPOrHTTPS, site(covering: next) != nil else { return nil }
+            // The site adds who shared the link, which the app has no use for.
+            if !unread(next) { return PrivacySettings().cleanedLink(next) }
+            page = next
+        }
+        return nil
     }
 
     func site(covering url: URL) -> String? { sites.first { LinkRules.covers($0, url) } }
@@ -203,7 +226,7 @@ public struct LinkRules: Codable, Equatable, Sendable {
               let claimed = DomainName.normalize(parts.first.map(String.init), stripWWW: false),
               DomainName.matches(host, in: [claimed]) else { return false }
         guard parts.count > 1 else { return true }
-        let path = "/\(parts[1])"
-        return url.path == path || url.path.hasPrefix(path + "/")
+        let claimedPath = parts[1].split(separator: "/"), path = url.path.split(separator: "/")
+        return path.count >= claimedPath.count && zip(claimedPath, path).allSatisfy { $0 == "*" || $0 == $1 }
     }
 }

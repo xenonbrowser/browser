@@ -22,6 +22,12 @@ extension LinkApp {
         return found
     }
 
+    /// A person waits for this answer, so one that is slow counts as none.
+    private static let session = URLSession(configuration: .xenonEphemeral(timeout: 5))
+
+    /// Where an address an app cannot read leads. The request carries no cookies or sign-ins.
+    static func redirect(from url: URL) async -> URL? { await session.redirect(from: url) }
+
     /// Hands `url` to `app`, or to whichever app iOS has for it. False when none took it.
     @MainActor static func hand(_ url: URL, to app: LinkApp?) async -> Bool {
         let address = app?.address(for: url) ?? url

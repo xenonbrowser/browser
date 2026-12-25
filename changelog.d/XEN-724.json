@@ -1,0 +1,3 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Reddit links set to open in Apollo now open the thread instead of a web page inside Apollo. This includes the share links people send from the Reddit app."}
+]}

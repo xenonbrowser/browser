@@ -39,10 +39,11 @@ struct BrowserFixture {
         icons: SiteIcons? = nil,
         kagi: KagiSession = KagiSession(read: { nil }, write: { _ in }),
         authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
-        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false }
+        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false },
+        redirect: @escaping @MainActor (URL) async -> URL? = { _ in nil }
     ) async -> BrowserStore {
         let browser = launch(data: data, filterLists: filterLists, icons: icons, kagi: kagi,
-                             authenticateOwner: authenticateOwner, handLink: handLink)
+                             authenticateOwner: authenticateOwner, handLink: handLink, redirect: redirect)
         await browser.finishRestoration()
         return browser
     }
@@ -59,7 +60,8 @@ struct BrowserFixture {
         icons: SiteIcons? = nil,
         kagi: KagiSession = KagiSession(read: { nil }, write: { _ in }),
         authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
-        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false }
+        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false },
+        redirect: @escaping @MainActor (URL) async -> URL? = { _ in nil }
     ) -> BrowserStore {
         let profile = sharing?.profile ?? BrowserStore.Profile(
             defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
@@ -68,7 +70,8 @@ struct BrowserFixture {
             support: SupportStore(defaults: defaults),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
-            systemLibrary: systemLibrary, downloads: downloads, handLink: handLink, authenticateOwner: authenticateOwner
+            systemLibrary: systemLibrary, downloads: downloads, handLink: handLink, redirect: redirect,
+            authenticateOwner: authenticateOwner
         )
         return profile.connect(sceneID)
     }
