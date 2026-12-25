@@ -107,7 +107,7 @@ final class EdgeToolbarUITests: BrowserUITests {
                    "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs"])
         try requireDuoCover()
         let hinge = try XCTUnwrap(simulatorHinge())
-        let handle = app.otherElements["Move buttons"].firstMatch
+        let handle = app.buttons["Move buttons"].firstMatch
         let tabs = app.buttons["Tabs"].firstMatch
         let address = app.textFields["Address"].firstMatch
         /// Classic Browser's tab button shares the address's row. Xenon's stands in the rail, under its handle.
