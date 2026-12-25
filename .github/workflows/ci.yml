@@ -3,8 +3,8 @@ name: CI
 # CI.md in MaudeCode/.github: the router selects the suites a change reaches from .github/ci-suites.json, each suite
 # runs in its own job (the ios suite through ios-verify.yml, which release.yml also runs), and CI Gate, the required
 # check, passes when every selected suite passed. Pull requests leave the ios suite to the merge queue, which builds
-# each one once on the commit that will land (XEN-501) and runs the tests its changes select (XEN-503). Only main runs
-# every test.
+# each one once on the commit that will land (XEN-501) and runs the tests that its changes and those of the pull requests
+# ahead of it select (XEN-503, XEN-725). Only main runs every test.
 on:
   pull_request:
   merge_group:
@@ -67,6 +67,7 @@ jobs:
       actions: read # a push compares with the last commit this workflow passed on
     outputs:
       suites: ${{ steps.select.outputs.suites }}
+      base: ${{ steps.suites.outputs.base }}
       ios: ${{ steps.select.outputs.ios }}
       tooling: ${{ steps.suites.outputs.tooling }}
       duo: ${{ steps.duo.outputs.duo }}
@@ -84,7 +85,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - id: suites
-        uses: MaudeCode/.github/actions/ci-suites@3edf72f036124f2172650edcebd6af23ef03c138
+        uses: MaudeCode/.github/actions/ci-suites@220f25fc995a4804fc70ab1e0573d8b0d850746e
       - id: select
         name: Run regression on main and leave iOS on pull requests to the merge queue
         env:
@@ -119,8 +120,9 @@ jobs:
         if: github.event_name == 'merge_group' && steps.select.outputs.ios == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.suites.outputs.base }}
         run: |
-          selection=$(node scripts/xenon-tests.mjs selects-duo 'HEAD^1')
+          selection=$(node scripts/xenon-tests.mjs selects-duo "$BASE")
           echo "$selection"
           tail -n 1 <<< "$selection" >> "$GITHUB_OUTPUT"
       # A change to the shipped app adds its release note (RELEASES.md in MaudeCode/.github, "Release notes"). The
@@ -128,7 +130,7 @@ jobs:
       # them with the iOS suite's paths.
       - name: Check the release note
         if: github.event_name == 'pull_request' && steps.suites.outputs.base != ''
-        uses: MaudeCode/.github/actions/release-notes@3edf72f036124f2172650edcebd6af23ef03c138
+        uses: MaudeCode/.github/actions/release-notes@220f25fc995a4804fc70ab1e0573d8b0d850746e
         with:
           mode: check
           base: ${{ steps.suites.outputs.base }}
@@ -169,8 +171,8 @@ jobs:
     uses: ./.github/workflows/ios-verify.yml
     with:
       # The merge queue runs the affected tests on GetMac. Main and manual runs test everything on GitHub's Macs.
-      # The queue squashes a PR into one commit, so its first parent is the base.
-      base: ${{ github.event_name == 'merge_group' && 'HEAD^1' || '' }}
+      # The queue can merge the PRs ahead of this one on its result alone, so the base is main, not the PR ahead (XEN-725).
+      base: ${{ github.event_name == 'merge_group' && needs.changes.outputs.base || '' }}
       regression: ${{ github.event_name != 'merge_group' }}
       background: ${{ github.event_name != 'merge_group' }}
       duo: ${{ needs.changes.outputs.duo == 'true' }}
@@ -242,7 +244,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: MaudeCode/.github/actions/ci-gate@3edf72f036124f2172650edcebd6af23ef03c138
+      - uses: MaudeCode/.github/actions/ci-gate@220f25fc995a4804fc70ab1e0573d8b0d850746e
         with:
           needs: ${{ toJSON(needs) }}
           selected: ${{ needs.changes.outputs.suites }}

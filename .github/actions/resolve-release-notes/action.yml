@@ -23,7 +23,7 @@ runs:
   using: composite
   steps:
     - id: notes
-      uses: MaudeCode/.github/actions/release-notes@3edf72f036124f2172650edcebd6af23ef03c138
+      uses: MaudeCode/.github/actions/release-notes@220f25fc995a4804fc70ab1e0573d8b0d850746e
       with:
         mode: render
         testflight: true
