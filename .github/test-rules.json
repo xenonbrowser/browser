@@ -708,6 +708,21 @@
         "awaitFixtureResponse\\(for:\\s*\"[^\"]+\"\\)\\s*\\{\\s*try\\s+relaunchUsingSavedValue\\("
       ],
       "message": "test-audit ready: pass relaunches: true to awaitFixtureResponse when restarting the app so WebKit's restored page start is timed separately from its response."
+    },
+    "unheld-unbounded-wait": {
+      "paths": ["Core/Tests", "UITests"],
+      "patterns": ["(?<!\\bawait )\\b\\w+\\.wait\\(\\)"],
+      "message": "test-audit unheld: give a blocking hold a ceiling with wait(timeout:) and fail when it expires. A test that stops before its signal leaves the queue blocked for every later test."
+    },
+    "vacuous-optional-window": {
+      "paths": ["Core/Tests"],
+      "patterns": ["\\btry\\?\\s*(?:self\\.)?showing\\("],
+      "message": "test-audit vacuous: let showing(_:) throw. With try? the test carries on with a detached page, which WebKit can suspend."
+    },
+    "clock-literal-certificate-date": {
+      "paths": ["Core/Tests"],
+      "patterns": ["\\bnot(?:Valid)?(?:Before|After)\\s*[:=]\\s*Date\\(timeIntervalSince1970:\\s*[\\d_]+\\)"],
+      "message": "test-audit clock: date a fixture's certificate as a window of at most a year around today. A literal expiry passes, and the system rejects a validity of many years."
     }
   }
 }

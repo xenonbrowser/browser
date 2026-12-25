@@ -115,6 +115,19 @@ extension XCTestCase {
         return window
     }
 
+    /// Shows a test's window as the key one, so its page can hold focus. Call the result in a `defer`: it takes the
+    /// window away and makes the app's own window key again, which later tests in this process look for.
+    @MainActor func makingKey(_ window: UIWindow) -> @MainActor () -> Void {
+        let previous = window.windowScene?.keyWindow
+        window.makeKeyAndVisible()
+        return {
+            window.endEditing(true)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKey()
+        }
+    }
+
     /// Waits for a server's question about the page being opened, then presses Cancel.
     @MainActor func cancelServerSignIn(of tab: BrowserTab, in window: UIWindow) async {
         await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -165,16 +178,16 @@ extension XCTestCase {
     }
 
     @discardableResult
-    @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void,
-                                        file: StaticString = #filePath, line: UInt = #line) async -> Bool {
-        await completedNavigation(of: tab, action: action, during: {}, file: file, line: line)
+    @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () throws -> Void,
+                                        file: StaticString = #filePath, line: UInt = #line) async rethrows -> Bool {
+        try await completedNavigation(of: tab, action: action, during: {}, file: file, line: line)
     }
 
     /// `during` runs after the navigation starts and before it finishes. The navigation's ceiling starts once the
     /// page's web content process answers, and a timeout names the stage that stalled. Returns whether the browser
     /// finished the navigation: a test that next edits state the tab still has to set up stops when it did not.
     @discardableResult
-    @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void,
+    @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () throws -> Void,
                                         during: @MainActor () async throws -> Void,
                                         file: StaticString = #filePath, line: UInt = #line) async rethrows -> Bool {
         let finished = XCTestExpectation(description: "The browser processed the page's navigation")
@@ -184,7 +197,7 @@ extension XCTestCase {
             finished.fulfill()
         }
         defer { tab.onNavigation = record }
-        action()
+        try action()
         if let view = tab.loadedWebView {
             guard await pageProcessAnswers(view, file: file, line: line) else { return false }
         }
@@ -203,9 +216,18 @@ extension XCTestCase {
     /// the page's process to answer under its own ceiling, so a stalled launch reads as host load, not the browser.
     @discardableResult
     @MainActor func pageProcessAnswers(_ view: WKWebView, file: StaticString = #filePath, line: UInt = #line) async -> Bool {
-        (try? await underHostCeiling("WebKit did not launch the page's web content process", file: file, line: line) {
-            _ = try? await view.evaluateJavaScript("0")
-        }) != nil
+        do {
+            // The ceiling reports its own failure.
+            guard let answer = try await underHostCeiling("WebKit did not launch the page's web content process",
+                                                          file: file, line: line, {
+                try await view.evaluateJavaScript("0") as? Int
+            }) else { return false }
+            XCTAssertEqual(answer, 0, "The page's web content process gave the wrong answer", file: file, line: line)
+            return answer == 0
+        } catch {
+            XCTFail("The page's web content process could not answer: \(error)", file: file, line: line)
+            return false
+        }
     }
 
     /// Waits for `work` under the shared 15 s ceiling. A host too loaded to finish it, such as one that runs or draws no

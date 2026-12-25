@@ -266,7 +266,8 @@ extension BrowserSessionTests {
         view.scrollView.contentOffset.y = 0
         // Focus within the page needs the web view to be first responder. Taken before the load, it made an
         // iPhone set up its keyboard while WebKit launched the page's process.
-        window.makeKeyAndVisible()
+        let restoreKey = makingKey(window)
+        defer { restoreKey() }
         view.becomeFirstResponder()
         var focused: Any?
         try await reportBand(of: tab, at: "the focused header", matching: { !black($0) }) {

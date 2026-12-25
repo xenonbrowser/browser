@@ -71,6 +71,8 @@ struct BrowserWebView: UIViewRepresentable {
         if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }
+        // iOS fades what scrolls under the status bar. A lower pane has none, so the fade would veil a site's header.
+        if #available(iOS 26, *), scroll.topEdgeEffect.isHidden == atWindowTop { scroll.topEdgeEffect.isHidden = !atWindowTop }
         if host.bottom != tab.pageBottom { host.bottom = tab.pageBottom }
         if host.keepsBarsBelowTop != keepsBarsBelowTop { host.keepsBarsBelowTop = keepsBarsBelowTop }
         if host.pinsItsBottom != tab.pinsItsBottom { host.pinsItsBottom = tab.pinsItsBottom }

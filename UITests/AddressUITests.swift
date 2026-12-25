@@ -3,19 +3,20 @@ import XCTest
 final class AddressUITests: BrowserUITests {
     func testPageRedirectPreservesTheAddressEditAndSelectedCompletion() throws {
         let redirect = DispatchSemaphore(value: 0)
-        defer { redirect.signal() }
         let local = try LocalPageFixture(timeout: uiTimeout) { path in
             switch path {
             case "/":
                 let html = """
                 <p>First page</p><script>
-                onload = () => fetch('/go').then(() => location.replace('/next'))
+                const released = async () => await (await fetch('/go')).text() === 'released';
+                onload = async () => { while (!await released()); location.replace('/next'); };
                 </script>
                 """
                 return ("text/html", Data(html.utf8))
             case "/go":
-                redirect.wait()
-                return ("text/plain", Data())
+                // Editing takes a loaded host most of 15 s. Hold each request briefly and let the page ask again, so no
+                // hold outlasts its ceiling and a test that stops early leaves the fixture's queue free.
+                return ("text/plain", Data((redirect.wait(timeout: .now() + 1) == .success ? "released" : "held").utf8))
             case "/next": return ("text/html", Data("<p>Next page</p>".utf8))
             default: return nil
             }

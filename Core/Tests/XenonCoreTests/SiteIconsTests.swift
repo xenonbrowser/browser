@@ -4,18 +4,39 @@ import Testing
 
 @Suite("Site icons")
 struct SiteIconsTests {
+    private let icon = Data([1, 2, 3])
+
+    /// A store over a directory of its own, gone when `test` ends.
+    private func withStore(_ test: (SiteIconStore) throws -> Void) rethrows {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "XenonTests.\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try test(SiteIconStore(directory: directory))
+    }
+
     @Test func anIconIsKeptForItsSiteAloneUntilTheIconsAreCleared() {
-        let store = SiteIconStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
-        let icon = Data([1, 2, 3])
-        store.keep(icon, for: "example.com:8080")
-        #expect(store.data(for: "example.com:8080") == icon)
-        #expect(store.data(for: "example.com") == nil)
-        // A name with a path in it stays a file in the store's own directory.
-        store.keep(icon, for: "../outside")
-        #expect(store.data(for: "../outside") == icon)
-        #expect(!FileManager.default.fileExists(atPath: store.directory.deletingLastPathComponent().appending(path: "outside").path))
-        store.clear()
-        #expect(store.data(for: "example.com:8080") == nil)
+        withStore { store in
+            store.keep(icon, for: "example.com:8080")
+            #expect(store.data(for: "example.com:8080") == icon)
+            #expect(store.data(for: "example.com") == nil)
+            // A name with a path in it stays a file in the store's own directory.
+            store.keep(icon, for: "../outside")
+            #expect(store.data(for: "../outside") == icon)
+            #expect(!FileManager.default.fileExists(atPath: store.directory.deletingLastPathComponent().appending(path: "outside").path))
+            store.clear()
+            #expect(store.data(for: "example.com:8080") == nil)
+        }
+    }
+
+    @Test func aFailedWriteKeepsNothingAndTheNextOneSucceeds() throws {
+        try withStore { store in
+            // A file where the directory belongs refuses the write on every host, whoever runs the tests.
+            try Data().write(to: store.directory)
+            store.keep(icon, for: "example.com")
+            #expect(store.data(for: "example.com") == nil)
+            store.clear()
+            store.keep(icon, for: "example.com")
+            #expect(store.data(for: "example.com") == icon)
+        }
     }
 }
 
@@ -84,7 +105,9 @@ final class SiteIconLifecycleTests: XCTestCase {
         let warming = Task { await icons.warm(Self.sites) }
         let held = DispatchSemaphore(value: 0)
         let announced = icons.objectWillChange.first().sink { _ in
-            SiteIcons.files.async { held.wait() }
+            SiteIcons.files.async {
+                if !Self.signalled(held) { XCTFail("The second read of the icons was never released") }
+            }
             Task { @MainActor in
                 act(warming)
                 held.signal()
@@ -136,6 +159,41 @@ final class SiteIconLifecycleTests: XCTestCase {
         await completedNavigation(of: tab) { view.evaluateJavaScript("document.querySelector('a').click()", completionHandler: nil) }
         XCTAssertEqual(tab.url, try local.url("/next"))
         XCTAssertNil(tab.faviconURL)
+    }
+
+    func testCorruptIconBytesAreNeverShownOrKeptAndTheNextFetchReplacesThem() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let url = try XCTUnwrap(URL(string: "https://icons.test/icon.png"))
+        let store = SiteIconStore(directory: fixture.directory.appending(path: "Icons"))
+        var answers = [Data("not an image".utf8), LocalPageFixture.pixel]
+        let icons = SiteIcons(directory: store.directory) { _ in answers.removeFirst() }
+        let truncated = LocalPageFixture.pixel.prefix(8)
+        store.keep(truncated, for: "icons.test")
+
+        let corrupt = await icons.keep(from: url, for: "icons.test", since: icons.generation)
+        XCTAssertNil(corrupt)
+        XCTAssertNil(icons.kept(for: "icons.test"))
+        XCTAssertEqual(store.data(for: "icons.test"), truncated, "An answer that is no image must not be written")
+
+        let replaced = await icons.keep(from: url, for: "icons.test", since: icons.generation)
+        XCTAssertNotNil(replaced)
+        XCTAssertNotNil(icons.kept(for: "icons.test"))
+        XCTAssertEqual(store.data(for: "icons.test"), LocalPageFixture.pixel)
+    }
+
+    func testAnIconTheDeviceCannotStoreIsStillShown() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let url = try XCTUnwrap(URL(string: "https://icons.test/icon.png"))
+        let store = SiteIconStore(directory: fixture.directory.appending(path: "Icons"))
+        try Data().write(to: store.directory)
+        let icons = SiteIcons(directory: store.directory) { _ in LocalPageFixture.pixel }
+
+        let shown = await icons.keep(from: url, for: "icons.test", since: icons.generation)
+        XCTAssertNotNil(shown)
+        XCTAssertNotNil(icons.kept(for: "icons.test"))
+        XCTAssertNil(store.data(for: "icons.test"))
     }
 
     func testConcurrentMissesShareOneFetchAndRenderingNeverReadsTheFile() async throws {
