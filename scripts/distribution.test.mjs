@@ -113,7 +113,8 @@ function uploadFixture(t) {
     number: "1", sha, delta: first.delta, whatsNew: "Restore windows.", uploaded: false };
   const releases = [];
   const assets = [];
-  const request = async (url, { method, body }) => {
+  const request = async (url, { method, body, signal }) => {
+    assert.ok(signal instanceof AbortSignal, "A stalled request would hold the release: " + method + " " + url);
     const { pathname, searchParams } = new URL(url);
     if (method === "POST" && pathname.endsWith("/releases")) {
       const draft = { id: 17, ...JSON.parse(body) };

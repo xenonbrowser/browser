@@ -389,7 +389,7 @@ async function distribute(env) {
   }
   await deployIfChanged(await fetchReleases(), () => json("https://xenonbrowser.com/changelog/index.json"), async () => {
     if (!env.VERCEL_DEPLOY_HOOK_URL) throw new Error("Missing changelog deploy hook");
-    const response = await fetch(env.VERCEL_DEPLOY_HOOK_URL, { method: "POST" });
+    const response = await fetch(env.VERCEL_DEPLOY_HOOK_URL, { method: "POST", signal: AbortSignal.timeout(30_000) });
     if (!response.ok) throw new Error("Deploy hook failed: HTTP " + response.status);
   });
 }
