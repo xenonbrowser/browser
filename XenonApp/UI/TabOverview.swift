@@ -255,9 +255,17 @@ struct TabOverview: View {
                 } else if tabs.isEmpty && set == page && !tools.query.isEmpty {
                     ContentUnavailableView.search(text: tools.query)
                 } else if tabs.isEmpty {
-                    EmptyTabs(isPrivate: set.isPrivate) {
-                        if !set.isPrivate && set == page { undoButton(shape, includeRecent: true) }
+                    // Large text fills the page, so it keeps between the title and the controls.
+                    let large = typeSize.isAccessibilitySize
+                    VStack(spacing: 0) {
+                        if large { heading.padding(.horizontal, 34).hidden() }
+                        EmptyTabs(isPrivate: set.isPrivate) {
+                            if !set.isPrivate && set == page { undoButton(shape, includeRecent: true) }
+                        }
                     }
+                    .padding(.top, large ? 16 : 0)
+                    .padding(.bottom, large ? 106 : 0)
+                    .transition(motion == nil ? .opacity : XenonTheme.rise)
                 }
             }
             .animation(motion, value: tabs.isEmpty)
@@ -1259,6 +1267,14 @@ private struct EmptyTabs<Undo: View>: View {
     @ViewBuilder let undo: Undo
 
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            message
+            ScrollView { message }
+        }
+        .transition(motion == nil ? .opacity : XenonTheme.rise)
+    }
+
+    private var message: some View {
         ContentUnavailableView {
             EmptyScene(symbol: isPrivate ? "hand.raised.fill" : nil)
             Text(isPrivate ? "Private Browsing" : "No Tabs").font(.title2.bold())
@@ -1271,7 +1287,6 @@ private struct EmptyTabs<Undo: View>: View {
         } actions: {
             undo.padding(.top, 12)
         }
-        .transition(motion == nil ? .opacity : XenonTheme.rise)
     }
 }
 

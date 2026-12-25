@@ -228,6 +228,13 @@ final class TabOverviewUITests: BrowserUITests {
         heading.waitForRest()
         attachScreen()
         XCTAssertGreaterThanOrEqual(heading.frame.minY, 82, "The title runs into the status band")
+        // The picture over an empty page's words is 90 points tall, and VoiceOver skips it.
+        let picture = app.staticTexts["Private Browsing"].frame.minY - 90
+        XCTAssertGreaterThanOrEqual(picture, heading.frame.maxY, "The empty page covers the title")
+        app.swipeUp()
+        let purpose = "Private tabs stay out of your history, and their cookies go when you close them."
+        XCTAssertTrue(settles { app.staticTexts[purpose].frame.maxY <= page.frame.minY },
+                      "The controls cover the end of the explanation")
     }
 
     func testAnEmptyTabListSaysWhatPrivateTabsAreFor() {
