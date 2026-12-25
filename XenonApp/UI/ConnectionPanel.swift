@@ -82,14 +82,17 @@ struct ConnectionPanel<Tools: View>: View {
                 }
                 if tab.url != nil {
                     Section {
-                        Menu {
-                            pageTools().buttonStyle(PanelToolStyle(run: leave))
-                        } label: {
-                            Label(PageMenuItem.pageTools.title, systemImage: PageMenuItem.pageTools.moreSymbol)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(.rect)
+                        // On iOS 18 a menu in a form row never opens unless it is in a group.
+                        ControlGroup {
+                            Menu {
+                                pageTools().buttonStyle(PanelToolStyle(run: leave))
+                            } label: {
+                                Label(PageMenuItem.pageTools.title, systemImage: PageMenuItem.pageTools.moreSymbol)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(.rect)
+                            }
+                            .menuOrder(.fixed)
                         }
-                        .menuOrder(.fixed)
                     }
                 }
                 if connection.hasCertificate { certificateSection }
