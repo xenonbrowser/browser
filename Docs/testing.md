@@ -196,6 +196,9 @@ fails the shard. PR CI, releases and local runs build without coverage. `pnpm te
 [leave out tests](#native-test-workflow). Download one with
 `gh run download <run> --repo xenonbrowser/browser --pattern 'xenon-coverage-*'`.
 
+Each GitHub Mac first removes the watchOS, tvOS and visionOS runtimes. Its image registers one tvOS version twice, and
+macOS unmounting the copy can crash the simulator's launch service during the tests.
+
 A stock iOS simulator's first boot starts about 280 processes, enough to keep a 3-core hosted Mac fully
 busy for a whole shard (XEN-320). Before booting, each shard turns off the services the tests don't use
 with the pinned [simslim](https://github.com/mobai-app/simslim) and `scripts/simslim.json`. It then loads
@@ -207,8 +210,8 @@ A failed simulator test gets at most two more attempts on the same device and bu
 selects only the methods that just failed. A warning identifies the retries and the original failure
 remains in the results. A retried method that now skips its device check ends its retries: the first
 attempt failed before reaching the check. If XCTest crashes or times out while preparing to run tests,
-or the simulator's launch service dies while starting the test runner (`Mach error -308`), and that
-system failure is the sole result (whether or not a crash report includes a symbolicated
+or the simulator's launch service dies while starting the test runner (`Mach error -308` or
+`Channel disconnected`), and that system failure is the sole result (whether or not a crash report includes a symbolicated
 `handleStalledWait:` frame), CI relaunches once on the same simulator. No completed test repeats.
 Missing results, missing selectors, other infrastructure errors and exhausted retries fail the job.
 The phone selection and other Macs still report their own results after an iPad failure.

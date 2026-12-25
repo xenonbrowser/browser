@@ -742,7 +742,7 @@ test("the release split reduces the longest first pass from GetMac run 500673314
 });
 
 // Each of these fails once before any test runs, then the shard relaunches and recovers.
-const startupOutcomes = ["startup", "unsymbolicated", "timeout", "signal", "initialize", "launcher"];
+const startupOutcomes = ["startup", "unsymbolicated", "timeout", "signal", "initialize", "launcher", "channel"];
 for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOutcomes, "stalled", "partial", "unrelated", "skipped"]) {
   test("hosted regression retries only failing methods on the same device: " + outcome, t => {
     const cwd = mkdtempSync(join(tmpdir(), "xenon-retry-"));
@@ -786,13 +786,15 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
             ? "The test runner failed to initialize for UI testing. (Underlying Error: Timed out waiting for AX loaded notification)"
           : process.env.OUTCOME === "launcher"
             ? "Failed to install or launch the test runner. (Underlying Error: The operation couldn’t be completed. (Mach error -308 - (ipc/mig) server died))"
+          : process.env.OUTCOME === "channel"
+            ? "Failed to establish communication with the test runner. (Underlying Error: Channel disconnected)"
           : process.env.OUTCOME === "unrelated" ? "Test crashed with signal abrt."
           : "The test runner crashed while preparing to run tests: XenonUITests-Runner at -[XCTWaiter(StallHandling) handleStalledWait:]";
         const systemFailure = { nodeType: "Test Suite", name: "System Failures", children: [{
           nodeType: "Test Case", result: "Failed", name: "XenonUITests-Runner (123) encountered an error",
           children: [{ nodeType: "Failure Message", name: message }],
         }] };
-        testNodes.push(["unsymbolicated", "timeout", "signal", "initialize", "launcher", "unrelated"].includes(process.env.OUTCOME)
+        testNodes.push(["unsymbolicated", "timeout", "signal", "initialize", "launcher", "channel", "unrelated"].includes(process.env.OUTCOME)
           ? { nodeType: "Test Plan", name: "Xenon", children: [{ nodeType: "UI test bundle", name: "XenonUITests", children: [systemFailure] }] }
           : systemFailure);
       }
@@ -1021,7 +1023,8 @@ test("default validation reuses a clean success and invalidates it on changed in
 // Runs the workflow's own simulator steps in order, as Actions would, on stubbed tools. The runtime removal finishes
 // only once a later step waits for it, and the warm-up only once the step after the build does.
 // GetMac has a runner of its own for the iPhone Duo. On main the last Mac downloads the iOS that folds one, and its iPhone
-// keeps the built version.
+// keeps the built version. GitHub's Macs drop the other platforms' runtimes, and a copy that macOS mounts meanwhile, even
+// when the first list fails.
 for (const [run, inputs, shard, expected] of [
   ["the merge queue", { base: "HEAD^1", background: false }, 0,
     ["removed old", "ci-warm HEAD^1", "warmed", "ci-affected HEAD^1"]],
@@ -1029,19 +1032,26 @@ for (const [run, inputs, shard, expected] of [
     ["removed old", "ci-warm HEAD^1 duo", "warmed", "ci-duo HEAD^1"]],
   ["a release's full regression", { base: "", background: false }, 1, ["removed old", "ci-shard 1 3"]],
   ["a release's Duo run", { base: "", background: false }, "duo", ["removed old", "ci-duo"]],
-  ["main", { base: "", background: true }, 1, ["ci-shard 1 5"]],
-  ["main's last Mac", { base: "", background: true }, 5, ["-downloadPlatform iOS", "ci-shard 5 5"]],
+  ["main", { base: "", background: true }, 1, ["removed tv", "removed tv-copy", "ci-shard 1 5"]],
+  ["main's last Mac", { base: "", background: true }, 5,
+    ["removed tv", "removed tv-copy", "-downloadPlatform iOS", "ci-shard 5 5"]],
 ]) test(`simulator tests wait for the runtime removal and the warm-up in ${run}`, t => {
   const root = join(import.meta.dirname, ".."), temp = mkdtempSync(join(tmpdir(), "xenon-steps-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   // A background stub gives up when the folder goes, so a failed case leaves no process behind.
   const hold = file => `while [ -d "$RUNNER_TEMP" ] && [ ! -f "$RUNNER_TEMP/${file}" ]; do /bin/sleep 0.05; done`;
   const stub = (name, body) => writeFileSync(join(temp, name), "#!/bin/bash\n" + body, { mode: 0o755 });
-  stub("xcrun", `case "$*" in
+  stub("xcrun", `if [ -z "$KEEP" ] && [[ "$*" == *"runtime list"* ]]; then
+    [ -f "$RUNNER_TEMP/listed" ] || { touch "$RUNNER_TEMP/listed"; exit 1; }
+    case "$(cat "$RUNNER_TEMP/order" 2>/dev/null)" in *tv-copy*) id=ios os=iphone ;; *tv*) id=tv-copy os=appletv ;; *) id=tv os=appletv ;; esac
+    printf '{"kept":{"identifier":"kept","platformIdentifier":"com.apple.platform.iphonesimulator"},"last":{"identifier":"%s","platformIdentifier":"com.apple.platform.%ssimulator"}}' $id $os
+    exit
+  fi
+  case "$*" in
     *"runtime list"*) printf '{"duo":{"identifier":"duo","runtimeIdentifier":"%s","build":"1"},"kept":{"identifier":"kept","runtimeIdentifier":"%s","build":"1"},"old":{"identifier":"old","runtimeIdentifier":"old","build":"1"}}' "$DUO" "$KEEP" ;;
     *show-sdk-version) [ -n "$DEVELOPER_DIR" ] && echo 27.3 || echo 27.2 ;;
     *"list runtimes") echo "iOS 27.2 (27.2 - 24B8117)" ;;
-    *"runtime delete"*) ${hold("waiting")}; echo "removed \${@: -1}" >> "$RUNNER_TEMP/order" ;;
+    *"runtime delete"*) [ -n "$FOREGROUND" ] || ${hold("waiting")}; echo "removed \${@: -1}" >> "$RUNNER_TEMP/order" ;;
   esac`);
   stub("xcodebuild", `echo "$*" >> "$RUNNER_TEMP/order"`);
   stub("node", `echo "\${@:2:$#-2}" "\${@:$#}" | sed "s| $RUNNER_TEMP/.*||" >> "$RUNNER_TEMP/order"
@@ -1052,7 +1062,7 @@ for (const [run, inputs, shard, expected] of [
     fi
     /bin/sleep 0.05`);
   const steps = readFileSync(join(root, ".github/workflows/ios-verify.yml"), "utf8").split(/^      - /m)
-    .filter(step => /runtimes-ready|downloadPlatform|xenon-tests\.mjs ci-/.test(step))
+    .filter(step => /runtime delete|runtimes-ready|downloadPlatform|xenon-tests\.mjs ci-/.test(step))
     .filter(step => {
       const condition = step.match(/^        if: (?:\$\{\{ )?(.*?)(?: \}\})?$/m)?.[1] ?? "true";
       return new Function("inputs", "matrix", "return " + condition)(inputs, { shard });
