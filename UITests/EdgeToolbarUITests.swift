@@ -99,6 +99,30 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(visibleBeforeReload, "The returning profile lost its already loaded document")
     }
 
+    func testEachDuoDisplayKeepsItsOwnBrowserLayout() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.browserLayout": "Classic Browser", "-xenon.browserLayout.open": "Xenon",
+                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs"])
+        try requireDuoCover()
+        let hinge = try XCTUnwrap(simulatorHinge())
+        let handle = app.buttons["Move buttons"].firstMatch
+        let tabs = app.buttons["Tabs"].firstMatch
+        let address = app.textFields["Address"].firstMatch
+        /// Classic Browser's tab button shares the address's row. Xenon's stands in the rail, under its handle.
+        func shows(classic: Bool, _ display: String, line: UInt = #line) {
+            XCTAssertTrue(settles {
+                handle.exists != classic && tabs.exists && (abs(tabs.frame.midY - address.frame.midY) < 4) == classic
+            }, "The \(display) display must use \(classic ? "Classic Browser" : "Xenon")", line: line)
+        }
+        shows(classic: true, "cover")
+        hinge.setValue(CGFloat.pi, forKey: "angle")
+        app.windows.firstMatch.waitForFrame { $0.width > $0.height && $0.height > 600 }
+        shows(classic: false, "inner")
+        hinge.setValue(CGFloat.zero, forKey: "angle")
+        app.windows.firstMatch.waitForFrame { $0.width < $0.height && $0.width < 500 }
+        shows(classic: true, "cover")
+    }
+
     func testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar() {
         launchWithWorkProfile()
         let control = app.buttons["Switch Profile"].firstMatch
@@ -140,10 +164,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(items["toolbar.slot.newTab"].firstMatch.exists, "Editing must restore the seventh saved button")
         XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
         XCTAssertTrue(items["toolbar.slot.more"].firstMatch.exists)
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "Editing the normal toolbar in Reader"
-        image.lifetime = .keepAlways
-        add(image)
+        attachScreenshot(named: "Editing the normal toolbar in Reader")
         app.buttons["Done"].tap()
         XCTAssertTrue(appearance.appears())
         XCTAssertFalse(app.buttons["New Tab"].firstMatch.exists)
@@ -184,10 +205,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         history.waitForRest()
         XCTAssertEqual(history.frame.midY, search.frame.midY, accuracy: 1)
         XCTAssertLessThan(history.frame.midX, search.frame.midX, "The displaced button goes first")
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "Keep in More from the handle"
-        image.lifetime = .keepAlways
-        add(image)
+        attachScreenshot(named: "Keep in More from the handle")
         app.segmentedControls.buttons["Toolbar"].tap()
         let items = app.descendants(matching: .any)
         XCTAssertTrue(items["toolbar.slot.more"].firstMatch.appears())
@@ -303,10 +321,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         slot.waitForRest()
         XCTAssertGreaterThan(slot.frame.midY, items["toolbar.slot.tabs"].firstMatch.frame.midY)
         XCTAssertFalse(tile.exists)
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "Search added by tapping"
-        image.lifetime = .keepAlways
-        add(image)
+        attachScreenshot(named: "Search added by tapping")
 
         slot.tap()
         XCTAssertTrue(tile.appears(), "Tapping the toolbar button should return it to the tray")
@@ -474,7 +489,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let address = app.textFields.firstMatch
         XCTAssertTrue(settles { address.frame.maxY < 82 && address.frame.maxX < 276 },
                       "The address rests at \(address.frame), outside the status band", file: file, line: line)
-        attachScreen()
+        attachScreenshot()
     }
 
     /// The band is too narrow to type in, so a tapped address leaves it for the pane's full width.
@@ -484,13 +499,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.keyboards.firstMatch.appears(), file: file, line: line)
         XCTAssertTrue(settles { address.frame.minY > 82 && address.frame.width > 250 },
                       "The address is typed in at \(address.frame), not across the pane", file: file, line: line)
-        attachScreen()
-    }
-
-    private func attachScreen() {
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.lifetime = .keepAlways
-        add(image)
+        attachScreenshot()
     }
 
     func testStartPageCanBeReportedFromTheSideToolbar() {
@@ -517,10 +526,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         guard note.appears() else { return XCTFail("The report never said the image stops at the visible area") }
         let remove = app.buttons["Remove screenshot"].firstMatch
         remove.waitForRest()
-        let explained = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        explained.name = "Visible area attached"
-        explained.lifetime = .keepAlways
-        add(explained)
+        attachScreenshot(named: "Visible area attached")
         remove.tap()
         XCTAssertTrue(note.disappears(), "The note must leave with its screenshot")
     }

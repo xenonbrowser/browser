@@ -5,6 +5,8 @@ import XCTest
 
 @Suite("Bookmark and history models")
 struct LibraryModelsTests {
+    private let storage = TestStorage()
+
     @Test func importKeepsTheExistingCopyAndAddsMissingFolderAncestors() async throws {
         let existing = Bookmark(title: "Edited", url: URL(string: "https://saved.example/")!)
         var imported = Bookmark(title: "Section", url: URL(string: "https://saved.example/#news")!)
@@ -15,8 +17,8 @@ struct LibraryModelsTests {
                                                 folders: [empty], into: [existing], folders: [empty])
         #expect(result.pages == [existing, imported])
         #expect(result.folders == [empty, parent, imported.path])
-        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".html")
-        defer { try? FileManager.default.removeItem(at: file) }
+        try FileManager.default.createDirectory(at: storage.directory, withIntermediateDirectories: true)
+        let file = storage.directory.appending(path: "bookmarks.html")
         let data = await BookmarkFile.export(result.pages, folders: result.folders)
         try data.write(to: file)
         let read = try await BookmarkFile.load(file)
@@ -193,9 +195,7 @@ final class SnapshotOrderingTests: XCTestCase {
     }
 
     func testClearAndReplacementWinWhileAnOlderBatchIsEncoding() async throws {
-        let name = "Snapshots." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults()
         let writer = BrowserSnapshots(defaults: defaults)
         let started = expectation(description: "The old batch entered its encoder")
         let release = DispatchSemaphore(value: 0)

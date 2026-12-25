@@ -1500,9 +1500,12 @@ final class BrowserStore: ObservableObject {
 
     func isFavorite(_ url: URL) -> Bool { favorite(at: url) != nil }
 
-    func toggleFavorite(for tab: BrowserTab) {
-        if let url = tab.url { toggleFavorite(tab.title, url) }
+    /// Saves or removes the page `tab` shows, by its title and address. The start page has neither to save.
+    private func togglePage(of tab: BrowserTab, _ toggle: (String, URL) -> Void) {
+        if let url = tab.url { toggle(tab.title, url) }
     }
+
+    func toggleFavorite(for tab: BrowserTab) { togglePage(of: tab, toggleFavorite(_:_:)) }
 
     func toggleFavorite(_ title: String, _ url: URL) {
         if let favorite = favorite(at: url) { removeShortcut(favorite) }
@@ -1538,10 +1541,7 @@ final class BrowserStore: ObservableObject {
         readingList.contains { savedDestination($0.url) == savedDestination(url) }
     }
 
-    func toggleReadingList(for tab: BrowserTab) {
-        guard let url = tab.url else { return }
-        toggleReadingList(tab.title, url)
-    }
+    func toggleReadingList(for tab: BrowserTab) { togglePage(of: tab, toggleReadingList(_:_:)) }
 
     func toggleReadingList(_ title: String, _ url: URL) {
         if let page = readingList.first(where: { savedDestination($0.url) == savedDestination(url) }) {
@@ -1679,10 +1679,16 @@ final class BrowserStore: ObservableObject {
     }
 
     func navigate(_ input: String, in tab: BrowserTab, savedLink: Bool = false) {
+        guard let (url, query) = resolve(input, savedLink: savedLink) else { return }
+        submit(url, input: input, query: query, in: tab, prefersBundled: true)
+    }
+
+    /// The address `input` leads to, and what it searches for when it is not an address itself.
+    private func resolve(_ input: String, savedLink: Bool) -> (url: URL, query: String?)? {
         let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: savedLink)
-        guard let resolved = resolver.resolveDetailed(input) else { return }
+        guard let resolved = resolver.resolveDetailed(input) else { return nil }
         let query: String? = if case .search(let query, _) = resolved.kind { query } else { nil }
-        submit(resolved.url, input: input, query: query, in: tab, prefersBundled: true)
+        return (resolved.url, query)
     }
 
     func search(_ input: String, in tab: BrowserTab) {
@@ -1866,60 +1872,33 @@ final class BrowserStore: ObservableObject {
         if !routed, requestProfile(for: url, from: tab, prefersBundled: prefersBundled) {
             return tab ?? selectedTab ?? insertTab()
         }
-        if alwaysOpenPrivateTabs {
-            if let tab, tab.isPrivate, !isLocked(tab), tabs.contains(where: { $0 === tab }) {
-                tab.wantsAddressFocus = false
-                tab.load(url, prefersBundled: prefersBundled, routed: true)
-                return tab
-            }
-            if let selected = selectedTab, selected.url == nil, selected.isPrivate, !isLocked(selected) {
-                selected.wantsAddressFocus = false
-                selected.load(url, prefersBundled: prefersBundled, routed: true)
-                return selected
-            }
-            return insertTab(isPrivate: true, url: url, prefersBundled: prefersBundled, unlockIfLocked: true)
-        }
-        if let tab, tabs.contains(where: { $0 === tab }) {
-            tab.wantsAddressFocus = false
-            tab.load(url, prefersBundled: prefersBundled, routed: true)
-            return tab
-        }
-        if let selected = selectedTab, selected.url == nil, !selected.isPrivate {
-            selected.wantsAddressFocus = false
-            selected.load(url, prefersBundled: prefersBundled, routed: true)
-            return selected
-        }
-        return insertTab(url: url, prefersBundled: prefersBundled)
+        let target = resolveTargetTab(preferring: tab, routed: url)
+        target.load(url, prefersBundled: prefersBundled, routed: true)
+        return target
     }
 
     func openSavedLink(_ input: String, in tab: BrowserTab? = nil) {
-        if !alwaysOpenPrivateTabs, let tab, tabs.contains(where: { $0 === tab }) {
-            navigate(input, in: tab, savedLink: true)
-            return
+        guard let (url, query) = resolve(input, savedLink: true),
+              !requestProfile(for: url, from: tab, input: input, query: query, prefersBundled: true) else { return }
+        submit(url, input: input, query: query, in: resolveTargetTab(preferring: tab, routed: url),
+               prefersBundled: true, routed: true)
+    }
+
+    /// The tab a link opens in: `tab` while it can take one, else the empty start tab in front, else a new tab.
+    /// Always Open Private Tabs rules out regular and locked tabs. `url` has already passed `requestProfile`. A
+    /// new tab starts on it, so its page process waits until the tab is displayed.
+    private func resolveTargetTab(preferring tab: BrowserTab?, routed url: URL) -> BrowserTab {
+        let isPrivate = alwaysOpenPrivateTabs
+        func takesLink(_ tab: BrowserTab) -> Bool { !isPrivate || (tab.isPrivate && !isLocked(tab)) }
+        if let tab, takesLink(tab), tabs.contains(where: { $0 === tab }) {
+            tab.wantsAddressFocus = false
+            return tab
         }
-        if alwaysOpenPrivateTabs, let tab, tab.isPrivate, !isLocked(tab), tabs.contains(where: { $0 === tab }) {
-            navigate(input, in: tab, savedLink: true)
-            return
+        if let selected = selectedTab, selected.url == nil, selected.isPrivate == isPrivate, takesLink(selected) {
+            selected.wantsAddressFocus = false
+            return selected
         }
-        let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: true)
-        guard let resolved = resolver.resolveDetailed(input), !requestProfile(for: resolved.url, from: tab) else { return }
-        let target: BrowserTab
-        if alwaysOpenPrivateTabs {
-            if let selected = selectedTab, selected.url == nil, selected.isPrivate, !isLocked(selected) {
-                target = selected
-            } else {
-                target = insertTab(isPrivate: true, unlockIfLocked: true)
-            }
-        } else {
-            target = insertTab()
-        }
-        target.wantsAddressFocus = false
-        var searchQuery: String?
-        if case .search(let query, _) = resolved.kind {
-            searchQuery = query
-            rememberSearch(query, in: target)
-        }
-        target.load(resolved.url, prefersBundled: true, addressInput: input, searchQuery: searchQuery, routed: true)
+        return insertTab(isPrivate: isPrivate, url: url, unlockIfLocked: true)
     }
 
     func handoffURL(for tab: BrowserTab) -> URL? {
@@ -2517,10 +2496,7 @@ final class BrowserStore: ObservableObject {
         bookmarks.contains { savedDestination($0.url) == savedDestination(url) }
     }
 
-    func toggleBookmark(for tab: BrowserTab) {
-        guard let url = tab.url else { return }
-        toggleBookmark(tab.title, url)
-    }
+    func toggleBookmark(for tab: BrowserTab) { togglePage(of: tab, toggleBookmark(_:_:)) }
 
     func toggleBookmark(_ title: String, _ url: URL) {
         if let page = bookmarks.first(where: { savedDestination($0.url) == savedDestination(url) }) {
@@ -2980,19 +2956,6 @@ final class BrowserStore: ObservableObject {
         static let pendingHighlights = "xenon.highlights.pending"
         static let owesNotes = "xenon.notes.owed"
     }
-}
-
-/// What a site is shown with, where it differs from the Website Settings defaults.
-struct SiteSettings: Codable, Equatable, Sendable {
-    var zoom: Double?
-    var darkPage: Bool?
-    var desktop: Bool?
-    var reader: Bool?
-    var popUpBanners: Bool?
-    /// Whether the site may use the device's location in a regular tab; `nil` asks.
-    var location: Bool?
-    /// Whether the site's own bars stay below the camera; `nil` follows the Toolbars setting.
-    var clearCamera: Bool?
 }
 
 /// Pages offered as favorites, under the heading they come from.

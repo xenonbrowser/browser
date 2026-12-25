@@ -122,3 +122,8 @@ public struct ServerCertificates: Sendable, Equatable {
         return ServerCertificates(chain: chain, trustError: trustError)
     }
 }
+
+public extension Sequence<UInt8> {
+    /// Two lowercase hex digits for each byte, as digests and tokens are written.
+    var hexString: String { map { String(format: "%02x", $0) }.joined() }
+}

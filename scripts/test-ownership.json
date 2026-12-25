@@ -143,6 +143,10 @@
     ],
     "viewport": "XenonUITests/ViewportUITests/testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem",
     "listen": "XenonUITests/PageToolsUITests/testListeningMakesRoomOnTheSideToolbar",
+    "toolbarListen": [
+      "XenonUITests/PageToolsUITests/testToolbarListenGivesItsPlaceToPauseUntilStopped",
+      "XenonUITests/PageToolsUITests/testListenKeptInMorePausesWhenThePauseButtonIsOff"
+    ],
     "screenshot": "XenonUITests/PageToolsUITests/testFullPageScreenshotOpensShareSheet",
     "toolbarScreenshot": "XenonUITests/PageToolsUITests/testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet",
     "moreMarkup": "XenonUITests/PageToolsUITests/testMoreToolbarButtonsOpensMarkup",
@@ -180,6 +184,10 @@
       "XenonUITests/EdgeToolbarUITests/testHiddenToolbarsLeaveTheHostPillAboveASitesHeader",
       "XenonTests/BrowserSessionTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
     ],
+    "browserLayout": [
+      "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
+      "XenonTests/BrowserSessionTests/testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference"
+    ],
     "chrome": [
       "@shared",
       "XenonUITests/EdgeToolbarUITests/testTopAddressTakesTheRowOfAHiddenStatusBarOnAnIPad",
@@ -194,7 +202,8 @@
       "@editingInReader",
       "@toolbarZoom",
       "@toolbarScreenshot",
-      "@moreMarkup"
+      "@moreMarkup",
+      "@toolbarListen"
     ],
     "darkPages": [
       "XenonTests/BrowserSessionTests/testLiveSchemeObservationInEitherScriptOrder",
@@ -289,6 +298,7 @@
     ],
     "Browser/SpokenArticle": [
       "@listen",
+      "@toolbarListen",
       "@readingVoice",
       "XenonUITests/PageToolsUITests/testListenRetryClearsTheUnavailableNoticeOnTheSamePage",
       "XenonTests/BrowserSessionTests/testAbandonedListenRetryDoesNotRestoreThePreviousFailure",
@@ -391,10 +401,12 @@
     ],
     "UI/BrowserRootView": [
       "@chrome",
+      "@browserLayout",
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs"
     ],
     "UI/BrowserChrome": [
       "@chrome",
+      "@browserLayout",
       "@typing",
       "@filledSearch",
       "@wrappedAddress",
@@ -417,6 +429,7 @@
       "@holidays",
       "@notificationsHighlight",
       "@replayHighlights",
+      "XenonUITests/SettingsUITests/testCustomSearchEngineIsAddedEditedAndRemoved",
       "XenonUITests/SettingsUITests/testUnrecordedSitesEditor",
       "@launch",
       "@settings",
@@ -450,6 +463,8 @@
       "@typing"
     ],
     "UI/PageErrorView": [
+      "XenonTests/SupportStoreTests/testErrorPagesTakeThePanesThemeAndCertificateWarningsStayAmber",
+      "XenonTests/SupportStoreTests/testIonDriftObstaclesStandOutInEveryTheme",
       "XenonUITests/AddressUITests/testErrorMessageStaysClearOfTheSideToolbar",
       "XenonUITests/AddressUITests/testEditingAFailedDestinationKeepsTheAttemptedAddress"
     ],
@@ -466,6 +481,7 @@
       "XenonUITests/AddressUITests/testPrivateAddressSuggestionsOmitRegularVisits"
     ],
     "UI/TabOverview": [
+      "XenonTests/SiteIconLifecycleTests/testTheTabOverviewReadsAKeptIconWithoutAskingTheSite",
       "@manageProfiles",
       "@quickProfiles",
       "@held",
@@ -525,6 +541,7 @@
       "XenonTests/BrowserSessionTests/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"
     ],
     "UI/XenonTheme": [
+      "XenonTests/SiteIconLifecycleTests",
       "@holidays",
       "@artwork",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
@@ -634,6 +651,9 @@
     ],
     "ReleaseNotes": [],
     "WellKnownSites": [],
+    "SiteSettings": [
+      "@website"
+    ],
     "WebAddress": [
       "@link",
       "@incomingLink",
@@ -654,7 +674,8 @@
       "@website"
     ],
     "BrowserLayout": [
-      "@chrome"
+      "@chrome",
+      "@browserLayout"
     ],
     "BrowserMenus": [
       "@settings",
@@ -751,6 +772,7 @@
     "PageColourTests",
     "PrivacyTests",
     "ReleaseNotesTests",
+    "SiteSettingsTests",
     "WebAddressTests"
   ]
 }

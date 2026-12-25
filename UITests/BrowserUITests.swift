@@ -149,9 +149,10 @@ class BrowserUITests: XCTestCase {
         "-browser.bookmarks.v1": "<5b5d>", "-browser.readingList.v1": "<5b5d>",
         "-browser.unrecordedSites.v1": "<5b5d>", "-xenon.unrecordedSites.lock": "NO",
         "-xenon.privacy.lockHistory": "NO", "-xenon.privacy.excludeAdultSites": "NO",
-        "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>",
+        "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>", "-browser.preferences.v1": "<7b7d>",
         "-xenon.toolbars.hide": "When scrolling down", "-xenon.toolbars.hide.open": "When scrolling down",
         "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",
+        "-xenon.browserLayout": "Xenon", "-xenon.browserLayout.open": "Xenon",
         "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",
         // Every contextual button shows. The test that edits the choice opts out and leaves its edit behind.
         "-xenon.toolbars.hiddenContextualButtons": "",
@@ -332,17 +333,22 @@ class BrowserUITests: XCTestCase {
     // display coordinates. A scaled iPad window can have margins on either axis.
     var windowFrame: CGRect { app.windows.firstMatch.frame }
 
+    /// Keeps a picture of the whole display with the test's results.
+    func attachScreenshot(named name: String? = nil, lifetime: XCTAttachment.Lifetime = .keepAlways) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = lifetime
+        add(picture)
+    }
+
     // An app-only capture can be black on a landscape phone. Read the display itself.
     func displayedColor(in region: (CGImage) -> CGRect) -> (red: Int, green: Int, blue: Int)? {
         guard let image = XCUIScreen.main.screenshot().image.cgImage,
-              let sample = image.cropping(to: region(image)),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        context.interpolationQuality = .high
-        context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return (Int(bytes[0]), Int(bytes[1]), Int(bytes[2]))
+              let sample = image.cropping(to: region(image)) else { return nil }
+        return try? pixels { context in
+            context.interpolationQuality = .high
+            context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }.first
     }
 
     /// The hinge of an iPhone Duo simulator, or nil on any other device. `scripts/test-selection.mjs` finds the tests that

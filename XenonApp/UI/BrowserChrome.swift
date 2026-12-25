@@ -106,6 +106,31 @@ struct ContextualButtonPreferences: DynamicProperty {
     }
 }
 
+/// The choices kept apart for each layout. Every view that reads one asks for it by layout here.
+struct LayoutPreferences: DynamicProperty {
+    @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
+    @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
+    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
+    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
+    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
+    @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
+    @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
+    @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
+    @AppStorage(BrowserStyle.key) private var foldedStyle: String?
+    @AppStorage(BrowserStyle.openKey) private var openStyle: String?
+
+    func address(_ layout: ToolbarLayout) -> Binding<String> { layout == .compact ? $foldedAddress : $openAddress }
+    func addressAtTop(_ layout: ToolbarLayout) -> Bool { address(layout).wrappedValue == AddressPosition.choices[0] }
+    func hiding(_ layout: ToolbarLayout) -> Binding<String> { layout == .compact ? $hideFolded : $hideOpen }
+    func clearsCamera(_ layout: ToolbarLayout) -> Binding<Bool> { layout == .compact ? $clearsCameraFolded : $clearsCameraOpen }
+    func zoom(_ layout: ToolbarLayout) -> Binding<Double> { layout == .compact ? $foldedZoom : $openZoom }
+
+    /// Kept for a display and not for a window's size: pass `BrowserWindow.display`, not its `layout`.
+    func style(on display: ToolbarLayout) -> BrowserStyle {
+        BrowserStyle(stored: display == .compact ? foldedStyle : openStyle)
+    }
+}
+
 /// The global choice is shared by Settings, each pane and walkthrough practice.
 struct HiddenToolbarPreferences: DynamicProperty {
     @AppStorage(HiddenToolbars.key) var stored = HiddenToolbars.edgeTab.rawValue
@@ -216,6 +241,7 @@ extension ToolbarButton {
         case .printPage: PageMenuItem.printPage.title
         case .exportPDF: PageMenuItem.exportPDF.title
         case .markup: PageMenuItem.markup.title
+        case .listen: PageMenuItem.listen.title
         case .feedback: "Send Feedback"
         case .moveAside: PageMenuItem.moveAside.title
         }
@@ -265,6 +291,7 @@ extension ToolbarButton {
         case .printPage: PageMenuItem.printPage.symbol
         case .exportPDF: PageMenuItem.exportPDF.symbol
         case .markup: PageMenuItem.markup.symbol
+        case .listen: PageMenuItem.listen.symbol
         case .feedback: "exclamationmark.bubble"
         case .moveAside: PageMenuItem.moveAside.symbol
         }
@@ -425,6 +452,8 @@ struct BrowserChrome: View {
     let size: CGSize
     let lane: CGRect?
     let addressAtTop: Bool
+    /// The Browser Layout of the display the window is on.
+    let style: BrowserStyle
     /// The home-indicator inset under the pane, which a bottom address dips into.
     var safeBottom: CGFloat = 0
     /// How far an iPad window's own buttons reach along the row of an address at the top.
@@ -483,6 +512,7 @@ struct BrowserChrome: View {
 
     /// The same, with the controls moved `aside` or resting in their own place.
     private func placement(aside: Bool) -> (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
+        let classic = style == .classic ? ToolbarButton.classic(addressAtTop: addressAtTop) : nil
         // Edit the saved toolbar at this window size, before temporary actions displace its buttons.
         let order = toolbarButtons.order
         let actions = customizing ? [] : contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id,
@@ -492,12 +522,15 @@ struct BrowserChrome: View {
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
                                               windowControls: windowControls, atBottom: atBottom, beside: beside,
                                               onRight: onRight, fraction: fraction, handle: hasHandle,
-                                              aside: aside) { room, bar in
+                                              aside: aside, classic: classic.map {
+                                                  ($0.leading.slots(forward: tab.canGoForward),
+                                                   $0.trailing.slots(forward: tab.canGoForward))
+                                              }) { room, bar in
             layout = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
                                           overflow: order.moreValue, contextual: actions)
             return layout.slots(forward: tab.canGoForward)
         }
-        return (controls, layout)
+        return (controls, classic?.leading ?? layout)
     }
 
     @Environment(\.browserTheme) private var theme
@@ -546,6 +579,7 @@ struct BrowserChrome: View {
         let bottom = BrowserLayout.pageBottom(
             pane: size, placement: controls, hasButtons: buttonSlots > 0, safeBottom: safeBottom,
             previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing, hidden: recall.style)
+        let recallStyle = controls.hidden(recall.style, typing: typingOnPage)
         let recallTop = BrowserLayout.recallTop(placement: controls, hidden: recall.style)
         // A page behind the address while it is typed in keeps clear of the field.
         let controlsEdge = atTop ? VerticalEdge.top : .bottom
@@ -576,7 +610,7 @@ struct BrowserChrome: View {
                     .offset(y: band / 2)
                     .transition(XenonTheme.fade)
             }
-            if hidden && !typingOnPage && recall.style == .addressPill {
+            if hidden && recallStyle == .addressPill {
                 BrowserControl.showToolbars(onRight: controls.onRight, size: recall.size,
                                             host: tab.displayHost ?? "Start Page", isPrivate: tab.isPrivate,
                                             action: browser.haptics.action { showToolbars() })
@@ -634,15 +668,10 @@ struct BrowserChrome: View {
                     .transition(.scale(scale: 0.4, anchor: anchor).combined(with: .opacity))
             }
             if !hidden && !isEditing && controls.bar && buttonSlots > 0 {
-                buttonBar(buttons.shown)
-                    .foregroundStyle(toolbarColor)
-                    .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
-                    .frame(width: pill.width, height: pill.height)
-                    .clipShape(Capsule())
-                    .floatingBrowserControl()
-                    .geometryGroup()
-                    .position(x: pill.midX, y: pill.midY + band)
-                    .transition(.offset(y: 90).combined(with: .opacity))
+                buttonBar(buttons.shown, in: pill, band: band)
+                if let trailing = controls.trailing {
+                    buttonBar(ToolbarButton.classic(addressAtTop: atTop).trailing.shown, in: trailing, band: band)
+                }
             }
         }
         // The rail leaves while editing. Keep its resting gutter so the start page
@@ -653,7 +682,8 @@ struct BrowserChrome: View {
         .labelStyle(.iconOnly)
         .frame(width: size.width, height: size.height + band)
         .overlay {
-            let obstacle = hidden || buttonSlots == 0 ? nil : pill.offsetBy(dx: 0, dy: band)
+            // Classic Browser's row shares the address's edge, across the pane from a prompt.
+            let obstacle = hidden || buttonSlots == 0 || controls.trailing != nil ? nil : pill.offsetBy(dx: 0, dy: band)
             PagePromptLayout(atBottom: atTop, toolbar: obstacle, bar: controls.bar) {
                 if !isEditing && (profileQuestion != nil || tab.linkPrompt != nil || tab.offeredTheme != nil) {
                     PagePromptCard(tab: tab)
@@ -749,7 +779,7 @@ struct BrowserChrome: View {
         .modifier(PageTranslation(tab: tab, into: translateInto))
         .alert("Get a more natural voice", isPresented: $tab.offersVoiceDownload) {
             Button("Open Settings") { SpokenArticle.openVoiceSettings(haptics: browser.haptics) }
-            Button("Not Now", role: .cancel) { Task { await speech.play(tab) } }
+            Button("Not Now", role: .cancel, action: toolbarAction(.listen))
         } message: {
             Text(SpokenArticle.voiceInstructions)
         }
@@ -868,16 +898,25 @@ struct BrowserChrome: View {
         Button(asideTitle) { tab.controlsAside.toggle() }
     }
 
-    /// The buttons in a row on the bottom edge. It has no handle; a swipe down sends the toolbars away.
-    private func buttonBar(_ buttons: [ToolbarButton]) -> some View {
-        HStack(spacing: 0) {
+    /// The buttons in a row along the bottom edge, or on the top one in Classic Browser. It has no handle; a swipe
+    /// off that edge sends the toolbars away.
+    private func buttonBar(_ buttons: [ToolbarButton], in frame: CGRect, band: CGFloat) -> some View {
+        let outward: CGFloat = frame.midY < size.height / 2 ? -1 : 1
+        return HStack(spacing: 0) {
             ForEach(buttons.filter { $0 != .handle }) { pillButton($0) }
         }
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
-            if drag.translation.height > 30, drag.translation.height > abs(drag.translation.width) {
-                tab.controls = .away
-            }
+            let pull = outward * drag.translation.height
+            if pull > 30, pull > abs(drag.translation.width) { tab.controls = .away }
         })
+        .foregroundStyle(toolbarColor)
+        .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
+        .frame(width: frame.width, height: frame.height)
+        .clipShape(Capsule())
+        .floatingBrowserControl()
+        .geometryGroup()
+        .position(x: frame.midX, y: frame.midY + band)
+        .transition(.offset(y: outward * 90).combined(with: .opacity))
     }
 
     private func customize() {
@@ -1008,6 +1047,9 @@ struct BrowserChrome: View {
             pageMenu(iconStyle: toolbarColor)
         case .pageZoom:
             pageZoomButton(onToolbar: true)
+        // Still here while the page is read, as when Pause and Resume is off: another tap must not start over.
+        case .listen where speech.tabID == tab.id:
+            contextualButton(.pauseResume, onToolbar: true)
         default:
             Button(button == .reload && tab.isLoading ? "Stop loading" : button.title,
                    systemImage: button == .reload && tab.isLoading ? "xmark" : button.symbol,
@@ -1021,7 +1063,7 @@ struct BrowserChrome: View {
         switch button {
         case .fullPageScreenshot: tab.canCaptureScreenshot
         case .printPage: tab.canOutputPage && UIPrintInteractionController.isPrintingAvailable
-        case .exportPDF, .markup: tab.canOutputPage
+        case .exportPDF, .markup, .listen: tab.canOutputPage
         default: !button.needsPage || tab.url != nil
         }
     }
@@ -1081,6 +1123,7 @@ struct BrowserChrome: View {
         case .fullPageScreenshot: Task { await tab.shareScreenshot(haptics: browser.haptics) }
         case .printPage: tab.printPage()
         case .exportPDF, .markup: Task { await tab.exportPDF(markup: button == .markup) }
+        case .listen: Task { await speech.play(tab, haptics: browser.haptics) }
         case .feedback:
             browser.profile.acknowledgeFeedbackTip()
             showSheet(.feedback, tab)
@@ -1188,7 +1231,7 @@ struct BrowserChrome: View {
                 contextualButton(.pauseResume, onToolbar: false)
                 contextualButton(.stopListening, onToolbar: false)
             } else {
-                Button(item.title, systemImage: item.symbol) { Task { await speech.play(tab) } }
+                Button(item.title, systemImage: item.symbol, action: toolbarAction(.listen))
             }
         case (.share, .some):
             SharePageButton(tab: tab)

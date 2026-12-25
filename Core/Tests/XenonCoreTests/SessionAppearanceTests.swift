@@ -330,6 +330,42 @@ extension BrowserSessionTests {
                        "An opaque gradient hides the red backing colour")
     }
 
+    /// What shows below a page with no readable colour of its own is WebKit's white only on a page that is not dark.
+    func testOnlyAPageThatIsNotDarkContinuesInWhiteBelowItsEnd() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { path in
+            let head = switch path {
+            case "/style": "<style>:root{color-scheme:dark}</style>"
+            case "/meta": "<meta name='color-scheme' content='dark'>"
+            // Dark Pages can recolour this page, and its floor stays a gradient Xenon cannot read.
+            case "/gradient": "<style>body{background:radial-gradient(white,silver)}</style>"
+            default: ""
+            }
+            return ("text/html", Data("<!doctype html>\(head)<p>Short</p>".utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        func floor() async throws -> UIColor? {
+            _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+            return tab.floorColour
+        }
+        for (path, isDark) in [("/", false), ("/style", true), ("/meta", true), ("/gradient", false)] {
+            let page = try local.url(path)
+            guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+            let shown = try await floor()
+            XCTAssertEqual(shown, isDark ? nil : UIColor(red: 1, green: 1, blue: 1, alpha: 1), path)
+        }
+        tab.toggleDarkPage()
+        let recoloured = try await floor()
+        XCTAssertNil(recoloured, "A page Dark Pages recoloured must not continue in white")
+    }
+
     func testNewFrameKeepsTheDisplayedThemeAfterADownload() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

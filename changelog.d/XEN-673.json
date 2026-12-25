@@ -1,0 +1,1 @@
+{"skip": "Shares one in-memory receipt store between the tests and the simulator preview. Release builds do not include it."}

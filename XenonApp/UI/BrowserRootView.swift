@@ -45,19 +45,16 @@ struct BrowserRootView: View {
     @State private var viewportSize = CGSize.zero
     @State private var hasActiveFold = false
     @AppStorage(BrowserWindow.foldsKey) private var deviceFolds = false
-    @State private var compactWindow = true
+    /// The window's own size sorts its settings, and the display it is on its Browser Layout.
+    @State private var windowLayout = ToolbarLayout.compact
+    @State private var display = ToolbarLayout.compact
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
-    @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
-    @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
+    private var layouts = LayoutPreferences()
     @AppStorage(ToolbarOptions.rightKey) private var pillOnRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var buttonsAtBottom = false
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
-    @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
-    @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
     @AppStorage(ToolbarOptions.hideStatusBarKey) private var hidesStatusBar = false
-    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
-    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
 
     /// The status cluster, the cameras and anything else the system draws over the window, in its coordinates.
     @State private var occlusions: [CGRect] = []
@@ -201,7 +198,8 @@ struct BrowserRootView: View {
             Color.clear
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                     viewportSize = size
-                    compactWindow = BrowserLayout.usesCompactToolbar(in: size)
+                    windowLayout = ToolbarLayout(window: size)
+                    display = ToolbarLayout(screen: windowScene?.screen.bounds.size, window: size, last: display)
                 }
                 .ignoresSafeArea()
         }
@@ -209,8 +207,10 @@ struct BrowserRootView: View {
 
     private var browserWindow: BrowserWindow {
         BrowserWindow(size: viewportSize, folds: deviceFolds,
-                      usesBottomSheet: horizontal == .compact && vertical == .regular)
+                      usesBottomSheet: horizontal == .compact && vertical == .regular, display: display)
     }
+
+    private var style: BrowserStyle { layouts.style(on: display) }
 
     private func openSettings(isPrivate: Bool, tab: BrowserTab?, page: SettingsPage? = nil) {
         settings.page = page
@@ -558,13 +558,17 @@ struct BrowserRootView: View {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let device = UIDevice.current
         let osVersion = "\(device.systemName) \(device.systemVersion)"
-        let toolbarPos = buttonsAtBottom ? "Bottom" : (pillOnRight ? "Right" : "Left")
-        let addrPos = compactWindow ? foldedAddress : openAddress
-        let hiding = compactWindow ? hideFolded : hideOpen
-        let foldLabel = hasActiveFold ? "duo-fold" : (compactWindow ? "compact" : "wide")
+        let hiding = layouts.hiding(windowLayout).wrappedValue
+        let foldLabel = hasActiveFold ? "duo-fold" : windowLayout.rawValue
         let splitLabel = browser.splitTab != nil ? "split" : "single"
         let viewport = "\(Int(viewportSize.width.rounded()))x\(Int(viewportSize.height.rounded())) (\(foldLabel), \(splitLabel))"
-        let layoutSummary = "Toolbar: \(toolbarPos), Address: \(addrPos), Hide: \(hiding), Appearance: \(appearance)"
+        // Classic Browser places its own controls, so the places saved for Xenon's would describe another window.
+        let controls = switch style {
+        case .classic: "Browser Layout: \(style.rawValue)"
+        case .xenon: "Toolbar: \(buttonsAtBottom ? "Bottom" : pillOnRight ? "Right" : "Left"), "
+            + "Address: \(layouts.address(windowLayout).wrappedValue)"
+        }
+        let layoutSummary = "\(controls), Hide: \(hiding), Appearance: \(appearance)"
 
         var siteShields: Bool?
         var siteOverrides: String?
@@ -574,15 +578,7 @@ struct BrowserRootView: View {
         if let tab {
             if !tab.isPrivate, let url = tab.url {
                 siteShields = browser.shieldsAreEnabled(for: url)
-                let site = browser.site(for: url)
-                let parts = [
-                    site.darkPage.map { "Dark Page=\($0 ? "on" : "off")" },
-                    site.zoom.map { "Zoom=\($0.formatted(.percent))" },
-                    site.desktop == true ? "Desktop=on" : nil,
-                    site.location.map { "Location=\($0 ? "allow" : "deny")" },
-                    site.clearCamera.map { "ClearCamera=\($0 ? "on" : "off")" },
-                ].compactMap { $0 }
-                if !parts.isEmpty { siteOverrides = parts.joined(separator: ", ") }
+                siteOverrides = browser.site(for: url).diagnosticSummary
             }
             if tab.isDarkPage { activeModes.append("Dark Page") }
             if tab.isReader { activeModes.append("Reader") }
@@ -600,7 +596,8 @@ struct BrowserRootView: View {
             osVersion: osVersion,
             deviceModel: Self.hardwareIdentifier(),
             viewportSummary: viewport,
-            searchEngineName: browser.preferences.searchEngine.displayName,
+            // A name the user typed stays out of the report.
+            searchEngineName: browser.preferences.searchEngine.isBuiltIn ? browser.preferences.searchEngine.displayName : "Custom",
             privacy: browser.preferences.privacy,
             filterListVersions: browser.filterLists.compiledVersions(),
             privacyError: browser.privacyError,
@@ -662,7 +659,7 @@ struct BrowserRootView: View {
 
     /// iPadOS keeps every touch in its status row for the menu bar, so an address can only rest there without one.
     private var addressOwnsTopRow: Bool {
-        isPad && hidesStatusBar && !compactWindow && openAddress == AddressPosition.choices[0]
+        isPad && hidesStatusBar && style == .xenon && windowLayout == .wide && layouts.addressAtTop(.wide)
     }
 
     /// How far an iPad window's own buttons reach along the row of an address at the top of a pane.
@@ -676,10 +673,10 @@ struct BrowserRootView: View {
     /// Where the address stands over a pane: its edge, the free status band above the pane, and the room Xenon's
     /// own pages leave for an address that rests outside that band.
     private func address(over chrome: CGRect, in proxy: GeometryProxy) -> (atTop: Bool, lane: CGRect?, room: CGFloat) {
-        let atTop = (compactWindow ? foldedAddress : openAddress) == AddressPosition.choices[0]
-        let lane = addressLane(above: chrome, in: proxy)
+        let (atTop, lane) = style.address(storedTop: layouts.addressAtTop(windowLayout), window: windowLayout,
+                                          pane: chrome.size, lane: addressLane(above: chrome, in: proxy))
         // An address above a bottom button bar stands one row higher.
-        let stacked = buttonsAtBottom && !atTop ? BrowserLayout.addressHeight + 8 : 0
+        let stacked = style == .xenon && buttonsAtBottom && !atTop ? BrowserLayout.addressHeight + 8 : 0
         return (atTop, lane, atTop && lane != nil ? 0 : BrowserLayout.addressHeight + 12 + stacked)
     }
 
@@ -706,11 +703,10 @@ struct BrowserRootView: View {
                 BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom, addressInset: room,
                             addressOwnsTopRow: addressOwnsTopRow, bleed: bleed,
                             atWindowTop: page.minY == 0, chromeSize: chrome.size,
-                            defaultZoom: compactWindow ? foldedZoom : openZoom,
-                            folded: compactWindow, showTabs: showOverview)
+                            layout: windowLayout, showTabs: showOverview)
             } else if !browser.isLocked(tab) {
                 // The controls name the page and can share it, so a locked private tab goes without them.
-                BrowserChrome(tab: tab, size: chrome.size, lane: lane, addressAtTop: atTop,
+                BrowserChrome(tab: tab, size: chrome.size, lane: lane, addressAtTop: atTop, style: style,
                               safeBottom: bleed.bottom, windowControls: windowControls(over: chrome, in: proxy),
                               ownsTopRow: addressOwnsTopRow, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
                               showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
@@ -740,13 +736,11 @@ private struct BrowserPage: View {
     let bleed: EdgeInsets
     let atWindowTop: Bool
     let chromeSize: CGSize
-    let defaultZoom: Double
-    let folded: Bool
+    let layout: ToolbarLayout
     let showTabs: () -> Void
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
-    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
-    @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
+    private var layouts = LayoutPreferences()
 
     private var websiteTop: CGFloat {
         let showsAddress = addressOwnsTopRow && !tab.controlsAside && tab.controls == .shown
@@ -790,8 +784,8 @@ private struct BrowserPage: View {
                 BrowserWebView(tab: tab, top: websiteTop, topIsFinal: addressOwnsTopRow && tab.controlsAside,
                                atWindowTop: atWindowTop,
                                keepsBarsBelowTop: browser.site(for: tab.url).clearCamera
-                                   ?? (folded ? clearsCameraFolded : clearsCameraOpen),
-                               defaultZoom: defaultZoom, folded: folded, onPinchClosed: showTabs)
+                                   ?? layouts.clearsCamera(layout).wrappedValue,
+                               defaultZoom: layouts.zoom(layout).wrappedValue, folded: layout == .compact, onPinchClosed: showTabs)
                     .overlay {
                         if !tab.hasDrawn {
                             ZStack {
@@ -835,8 +829,22 @@ struct BrowserWindow: Equatable {
     var size: CGSize
     var folds: Bool
     // The presenter’s size classes distinguish a bottom sheet from a compact form on iPad.
-    var usesBottomSheet = false
+    var usesBottomSheet: Bool
+    /// The display the window is on, however narrow the window is.
+    var display: ToolbarLayout
     var layout: ToolbarLayout { ToolbarLayout(window: size) }
+
+    /// The display whose Browser Layout a sample of `layout` shows: the other one of a foldable, or this one.
+    func display(sampling layout: ToolbarLayout) -> ToolbarLayout {
+        folds && layout != self.layout ? layout : display
+    }
+
+    init(size: CGSize, folds: Bool, usesBottomSheet: Bool = false, display: ToolbarLayout? = nil) {
+        self.size = size
+        self.folds = folds
+        self.usesBottomSheet = usesBottomSheet
+        self.display = display ?? ToolbarLayout(window: size)
+    }
 }
 
 enum BrowserSheet: String, Identifiable {

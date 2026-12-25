@@ -196,6 +196,7 @@ targets:
     sources:
       - path: UITests
       - path: Core/Tests/XenonCoreTests/LocalPageFixture.swift
+      - path: Core/Tests/XenonCoreTests/PixelSampler.swift
     dependencies:
       - target: Xenon
     settings:

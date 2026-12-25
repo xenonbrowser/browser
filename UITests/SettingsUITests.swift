@@ -410,6 +410,51 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts[try XCTUnwrap(XCTUnwrap(origin).url().host)].appears())
     }
 
+    func testCustomSearchEngineIsAddedEditedAndRemoved() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsSearchResult("Search Engine, in Search", typing: "search engine")
+        let add = app.buttons["Add search engine"]
+        XCTAssertTrue(add.appears(), "Search must offer to add an engine")
+        add.tap()
+        let name = app.textFields["Name"], address = app.textFields["Search Address"]
+        XCTAssertTrue(name.appears())
+        name.tap()
+        name.typeText("Find")
+        address.tap()
+        address.typeText("find.example/s")
+        let save = app.buttons["Save search engine"]
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Enter a web address with %s where the search goes."].appears())
+        captureHighlight("Search engine problem")
+        address.typeText("?q=%s")
+        save.tap()
+
+        // The new engine is the one in use.
+        let find = app.buttons["Find"], standard = app.buttons["DuckDuckGo"]
+        XCTAssertTrue(find.appears())
+        XCTAssertTrue(find.isSelected)
+        XCTAssertFalse(standard.isSelected)
+        captureHighlight("Custom search engine")
+
+        app.buttons["Edit Find"].tap()
+        XCTAssertTrue(name.appears())
+        XCTAssertEqual(address.value as? String, "https://find.example/s?q=%s")
+        name.tap()
+        name.typeText("er")
+        save.tap()
+        let finder = app.buttons["Finder"]
+        XCTAssertTrue(finder.appears())
+        XCTAssertTrue(finder.isSelected)
+
+        finder.dragLeft()
+        // A narrow row commits the full swipe. Wider rows expose the action.
+        let delete = app.buttons["Delete"].firstMatch
+        if delete.exists { delete.tap() }
+        XCTAssertTrue(finder.disappears())
+        XCTAssertTrue(standard.isSelected)
+    }
+
     func testUnrecordedSitesLockHidesTheEditor() throws {
         configure(["-xenon.unrecordedSites.lock": "YES"])
         seedLibrary("-browser.unrecordedSites.v1", try JSONEncoder().encode(["example.org"]))
@@ -772,10 +817,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     private func captureHighlight(_ name: String) {
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = name
-        image.lifetime = .keepAlways
-        add(image)
+        attachScreenshot(named: name)
     }
 
     func testHighlightsPageBySwipeAndSideTap() {
@@ -1144,10 +1186,7 @@ final class SettingsUITests: BrowserUITests {
         search.tap()
         XCTAssertTrue(app.buttons["DuckDuckGo"].appears(within: controlTimeout))
 
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "Xenon iPad settings"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        attachScreenshot(named: "Xenon iPad settings")
 
         // About opens the legal notices and the licence the app ships with.
         app.navigationBars.buttons.firstMatch.tap()
@@ -1175,10 +1214,7 @@ final class SettingsUITests: BrowserUITests {
         revealSettingsControl(details)
         XCTAssertTrue(details.isHittable)
 
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "Xenon iPad website settings"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        attachScreenshot(named: "Xenon iPad website settings")
 
         // Opening Page Problem feedback from a Private tab allows URL sharing but never a page screenshot.
         let reportButton = app.buttons["Report a Problem with This Page"]

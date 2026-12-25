@@ -314,7 +314,6 @@ struct XenonTheme {
     }
 
     static let window = Color(uiColor: .systemGroupedBackground)
-    static let accent = Color.accentColor
     func badgeGradient(isPrivate: Bool) -> LinearGradient {
         LinearGradient(colors: isPrivate ? [tertiary, secondary] : [primary, secondary],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -1419,11 +1418,15 @@ struct ObservingIcons<Content: View>: View {
     // ponytail: a picture stays for the life of the process, a tile-sized image a favorite. Drop the ones
     // no favorite shows if favorites come to hold many.
     private var pictures: [Data: UIImage] = [:]
-    private let fetch: (URL) async -> Data?
+    /// What an address answers with, `nil` when that is no icon. It throws when the site gave no whole answer.
+    private let fetch: (URL) async throws -> Data?
+    /// The addresses that answered with something other than an icon. They are not asked again until the icons
+    /// are cleared or Xenon is launched again.
+    private var misses = Set<URL>()
     /// An answer that arrives after its history was cleared is discarded.
     @Published private(set) var generation = 0
 
-    init(directory: URL, fetch: @escaping (URL) async -> Data? = { await SiteIcons.picture(from: $0) }) {
+    init(directory: URL, fetch: @escaping (URL) async throws -> Data? = { try await SiteIcons.picture(from: $0) }) {
         self.store = SiteIconStore(directory: directory)
         self.fetch = fetch
     }
@@ -1501,14 +1504,23 @@ struct ObservingIcons<Content: View>: View {
         let cached = await restore(site, since: started)
         guard generation == started, !Task.isCancelled else { return nil }
         if let cached { return cached }
-        guard let url else { return nil }
+        guard let url, !misses.contains(url) else { return nil }
         if let task = downloads[site] { return await task.value }
         let task = Task<UIImage?, Never> {
             defer { if generation == started { downloads[site] = nil } }
-            guard generation == started, let data = await fetch(url), generation == started,
-                  let image = UIImage(data: data) else { return nil }
+            guard generation == started else { return nil }
+            let answer: Data?
+            // Offline or cut short says nothing about the icon, so a later tile asks again.
+            do { answer = try await fetch(url) } catch { return nil }
+            guard generation == started else { return nil }
+            guard let data = answer, let image = UIImage(data: data) else {
+                misses.insert(url)
+                return nil
+            }
             await onDisk { $0.keep(data, for: site) }
             guard generation == started else { return nil }
+            // A tile that only looks on the device, as in the tab overview, may have found nothing before this.
+            objectWillChange.send()
             shown.setObject(image, forKey: site as NSString)
             return image
         }
@@ -1519,9 +1531,28 @@ struct ObservingIcons<Content: View>: View {
     /// One session for every icon, so a site's next one reuses its connection. It keeps no cookies.
     private nonisolated static let session = URLSession(configuration: .xenonEphemeral())
 
-    /// What `url` answers with, given up on once it is larger than an icon has reason to be.
-    private nonisolated static func picture(from url: URL, limit: Int = 1_000_000) async -> Data? {
-        try? await session.boundedData(for: URLRequest(url: url), maxBytes: limit, requireSuccess: false).0
+    /// What `url` answers with, given up on once it is larger than an icon has reason to be. An error's body is
+    /// never read.
+    private nonisolated static func picture(from url: URL, limit: Int = 1_000_000) async throws -> Data? {
+        do {
+            return try await session.boundedData(for: URLRequest(url: url), maxBytes: limit).0
+        } catch let error as URLError where [.badServerResponse, .dataLengthExceedsMaximum].contains(error.code) {
+            return nil
+        }
+    }
+
+    /// Earlier versions showed a tab's icon through the app's shared session, which kept the answers and cookies of
+    /// every profile's sites on disk. Both are emptied once, off the main actor. What still uses that session, such
+    /// as filter lists and other apps' icons, loads again without them.
+    static func removeSharedCopies(defaults: UserDefaults = .standard, cache: URLCache = .shared,
+                                   cookies: HTTPCookieStorage = .shared) async {
+        let key = "xenon.sharedIconsRemoved"
+        guard !defaults.bool(forKey: key) else { return }
+        await Task.detached(priority: .background) {
+            cache.removeAllCachedResponses()
+            cookies.removeCookies(since: .distantPast)
+        }.value
+        defaults.set(true, forKey: key)
     }
 
     func clear() {
@@ -1530,6 +1561,7 @@ struct ObservingIcons<Content: View>: View {
         diskReads.removeAll()
         downloads.values.forEach { $0.cancel() }
         downloads.removeAll()
+        misses.removeAll()
         Self.files.async { [store] in store.clear() }
         shown.removeAllObjects()
     }
