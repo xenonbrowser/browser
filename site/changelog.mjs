@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { history, distribution } from "./distribution.mjs";
-import { REPO } from "./repository.mjs";
+import { REPO, TESTFLIGHT_URL } from "./repository.mjs";
 import { SITE_ORIGIN, source, esc, renderInline, EXTERNAL_ARROW } from "./pages.mjs";
 
 export function normalizeVersion(tag) {
@@ -347,7 +347,7 @@ export function renderReleasePage(release, index, releases) {
     `      <div class="cl-links">\n` +
     `        <a href="${esc(release.githubUrl)}">Release on GitHub</a>\n` +
     (compareLink ? `        ${compareLink}\n` : "") +
-    (release.status === "testflight" ? `        <a href="https://testflight.apple.com/join/JKPsp9T6">Join TestFlight beta</a>\n` : "") +
+    (release.status === "testflight" ? `        <a href="${TESTFLIGHT_URL}">Join TestFlight beta</a>\n` : "") +
     `      </div>\n` +
     (navLinks.length
       ? `      <nav class="cl-pager" aria-label="Adjacent releases">\n        ${navLinks.join("\n        ")}\n      </nav>\n`

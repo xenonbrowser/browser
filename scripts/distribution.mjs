@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
 import { fetchReleases, parseReleaseBody, wantsBuild } from "../site/build.mjs";
-import { REPO } from "../site/repository.mjs";
+import { REPO, TESTFLIGHT_URL } from "../site/repository.mjs";
 import { distribution, history, plainNotes, publication } from "../site/distribution.mjs";
 import { SHA_RE, git as sourceGit } from "./lib/cli.mjs";
 import { annotateNotes, buildNotes, buildSources, generateReleaseNotes } from "./release-notes.mjs";
@@ -88,7 +88,7 @@ async function appleSnapshot(api, lookup) {
   const members = new Set((await list(api, "/v1/betaGroups/" + group.id + "/relationships/builds")).map(b => b.id));
   const stores = await storeVersions(api, app, lookup);
   return { app, members, stores, enabled: group.attributes.publicLinkEnabled === true &&
-    group.attributes.publicLink === "https://testflight.apple.com/join/JKPsp9T6" };
+    group.attributes.publicLink === TESTFLIGHT_URL };
 }
 
 async function storeVersions(api, app, lookup) {
