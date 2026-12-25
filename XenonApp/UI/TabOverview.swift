@@ -1431,7 +1431,7 @@ private struct TabCard: View {
         // The symbols take the title's size, so large text grows them beside it instead of over it.
         HStack(spacing: 8) {
             if focused && tab.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
-            favicon.frame(width: iconSize, height: iconSize).accessibilityHidden(true)
+            tab.previewIcon(size: iconSize, theme: theme).frame(width: iconSize, height: iconSize)
             Text(title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).opacity(focused ? 1 : 0)
         }
         .font(stacked ? .headline : .footnote.weight(.medium))
@@ -1455,21 +1455,6 @@ private struct TabCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel(closeTitle)
         .help(closeTitle)
-    }
-
-    @ViewBuilder private var favicon: some View {
-        if tab.isPrivate {
-            Image(systemName: "hand.raised").foregroundStyle(.secondary)
-        } else if tab.url == nil {
-            theme.mark
-        } else if let url = tab.faviconURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFit()
-            } placeholder: { Image(systemName: "globe") }
-        } else {
-            Image(systemName: tab.url == nil ? "square.on.square" : "globe")
-                .foregroundStyle(.secondary)
-        }
     }
 }
 

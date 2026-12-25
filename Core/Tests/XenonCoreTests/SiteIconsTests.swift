@@ -42,6 +42,7 @@ struct SiteIconsTests {
 
 #if !SWIFT_PACKAGE && os(iOS)
 import Combine
+import SwiftUI
 import WebKit
 import XCTest
 @testable import Xenon
@@ -159,6 +160,31 @@ final class SiteIconLifecycleTests: XCTestCase {
         await completedNavigation(of: tab) { view.evaluateJavaScript("document.querySelector('a').click()", completionHandler: nil) }
         XCTAssertEqual(tab.url, try local.url("/next"))
         XCTAssertNil(tab.faviconURL)
+    }
+
+    func testOpeningTheTabOverviewAsksNoSiteForAnIcon() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let server = try LocalPageFixture { _ in ("image/png", LocalPageFixture.pixel) }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        tab.url = try server.url()
+        tab.faviconURL = try server.url("/card.png")
+        let window = try await showingOverview(of: browser, in: fixture)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        // An image asked for after the cards were drawn. Once it is answered, a card's request would be here too.
+        let answered = server.nextResponse(for: "/control.png")
+        let control = UIHostingController(rootView: AsyncImage(url: try server.url("/control.png")))
+        control.view.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
+        let host = try XCTUnwrap(window.rootViewController)
+        host.addChild(control)
+        host.view.addSubview(control.view)
+        control.didMove(toParent: host)
+        await fulfillment(of: [answered], timeout: 15)
+        XCTAssertEqual(server.count("/card.png"), 0, "A card asked the site for its icon")
     }
 
     func testCorruptIconBytesAreNeverShownOrKeptAndTheNextFetchReplacesThem() async throws {

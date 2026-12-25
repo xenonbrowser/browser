@@ -105,13 +105,30 @@ struct BrowserFixture {
 extension XCTestCase {
     /// Light unless a test asks otherwise: Dark Pages follows the window, so the host's own appearance never decides a result.
     @MainActor func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .light) throws -> UIWindow {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
         let host = UIViewController()
         host.view = view
+        return try hosting(host, style: style)
+    }
+
+    @MainActor func hosting(_ host: UIViewController, style: UIUserInterfaceStyle = .light) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
         window.rootViewController = host
         window.overrideUserInterfaceStyle = style
         window.isHidden = false
+        return window
+    }
+
+    /// Shows the tab overview on the page of the selected tab, and returns once it has appeared.
+    @MainActor func showingOverview(of browser: BrowserStore, in fixture: BrowserFixture) async throws -> UIWindow {
+        let page = try XCTUnwrap(browser.selectedTab).set
+        let drawn = expectation(description: "Overview appeared")
+        let overview = TabOverview(supportsSplit: false, band: nil, pageInsets: EdgeInsets(), addressEdge: .bottom,
+                                   addressRoom: 0, covers: .constant(true), openSettings: { _ in }, close: {}, page: page)
+        let window = try hosting(UIHostingController(rootView: overview.onAppear { drawn.fulfill() }
+            .environmentObject(browser).defaultAppStorage(fixture.defaults)))
+        await fulfillment(of: [drawn], timeout: 15)
+        window.layoutIfNeeded()
         return window
     }
 
