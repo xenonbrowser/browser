@@ -1,12 +1,14 @@
 // Selects the target commit, next-patch marketing version, and TestFlight notes
 // for the internal-only TestFlight workflow (.github/workflows/testflight-internal.yml).
 // `next-version` prints that marketing version for Xenon Dev archives (Docs/building.md, Xenon Dev).
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import ios from "@maudecode/ci/lib/ios.js";
+import { latestVersion, parseVersion } from "@maudecode/ci/lib/release.js";
 import routes from "../.github/ci-suites.json" with { type: "json" };
 import { appleClient, xenonApp } from "./distribution.mjs";
+import { git } from "./lib/cli.mjs";
 
 export const WHATS_NEW_LIMIT = 4000;
 
@@ -21,30 +23,12 @@ const APP_PATHS = [
     .map((path) => ":(exclude,glob)" + path)
 );
 
-const STABLE_TAG_RE = /^v(\d+)\.(\d+)\.(\d+)$/u;
-
 export function nextPatchVersion(tags) {
-  let best = null;
-  for (const raw of tags) {
-    const tag = String(raw ?? "").trim();
-    const match = tag.match(STABLE_TAG_RE);
-    if (!match) continue;
-    const tuple = [Number(match[1]), Number(match[2]), Number(match[3])];
-    if (
-      !best ||
-      tuple[0] > best.tuple[0] ||
-      (tuple[0] === best.tuple[0] && tuple[1] > best.tuple[1]) ||
-      (tuple[0] === best.tuple[0] && tuple[1] === best.tuple[1] && tuple[2] > best.tuple[2])
-    ) {
-      best = { tag, tuple };
-    }
-  }
-  if (!best) {
-    return { latestTag: null, version: "0.1.0", tag: "v0.1.0" };
-  }
-  const [major, minor, patch] = best.tuple;
+  const latestTag = latestVersion(tags.filter((tag) => parseVersion(tag)?.prerelease.length === 0)) ?? null;
+  // The first version is 0.1.0.
+  const [major, minor, patch] = latestTag ? parseVersion(latestTag).numbers : [0, 1, -1];
   const version = `${major}.${minor}.${patch + 1}`;
-  return { latestTag: best.tag, version, tag: `v${version}` };
+  return { latestTag, version, tag: `v${version}` };
 }
 
 function truncateToLimit(text, limit) {
@@ -108,16 +92,9 @@ async function checkCompletedBuild({ version, buildNumber }) {
   }));
 }
 
-function runGit(args, cwd) {
-  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-}
-
 function isAncestor(ancestor, descendant, cwd) {
   try {
-    execFileSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], {
-      cwd,
-      stdio: "ignore",
-    });
+    git(["merge-base", "--is-ancestor", ancestor, descendant], { cwd, stdio: "ignore" });
     return true;
   } catch (err) {
     if (err && typeof err === "object" && err.status === 1) return false;
@@ -126,7 +103,7 @@ function isAncestor(ancestor, descendant, cwd) {
 }
 
 export function selectInternalBuild({ shaInput = "", force = false, cwd = process.cwd() } = {}) {
-  const rawTags = runGit(["tag", "--merged", "HEAD", "--list", "v*"], cwd);
+  const rawTags = git(["tag", "--merged", "HEAD", "--list", "v*"], { cwd });
   const tags = rawTags ? rawTags.split("\n") : [];
   const { latestTag, version, tag } = nextPatchVersion(tags);
 
@@ -137,16 +114,16 @@ export function selectInternalBuild({ shaInput = "", force = false, cwd = proces
 
   if (explicitSha) {
     if (!/^[0-9a-f]{4,40}$/iu.test(explicitSha)) throw new Error("Expected a full or short commit SHA");
-    sha = runGit(["rev-parse", "--verify", `${explicitSha}^{commit}`], cwd);
+    sha = git(["rev-parse", "--verify", `${explicitSha}^{commit}`], { cwd });
     if (!isAncestor(sha, "HEAD", cwd)) throw new Error("The selected commit is not on main");
     reason = `Explicit commit ${sha.slice(0, 7)}.`;
   } else if (force) {
-    sha = runGit(["rev-parse", "HEAD"], cwd);
+    sha = git(["rev-parse", "HEAD"], { cwd });
     reason = "Forced upload of main head.";
   } else {
     sha =
-      runGit(["log", "-n", "1", "--format=%H", "--", ...APP_PATHS], cwd) ||
-      runGit(["rev-parse", "HEAD"], cwd);
+      git(["log", "-n", "1", "--format=%H", "--", ...APP_PATHS], { cwd }) ||
+      git(["rev-parse", "HEAD"], { cwd });
     if (latestTag && isAncestor(sha, latestTag, cwd)) {
       hasChanges = false;
       reason = `No shipped app changes since ${latestTag}.`;
@@ -155,7 +132,7 @@ export function selectInternalBuild({ shaInput = "", force = false, cwd = proces
     }
   }
 
-  const subject = runGit(["show", "-s", "--format=%s", sha], cwd);
+  const subject = git(["show", "-s", "--format=%s", sha], { cwd });
   return {
     sha,
     shortSha: sha.slice(0, 7),
@@ -169,19 +146,17 @@ export function selectInternalBuild({ shaInput = "", force = false, cwd = proces
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [command, ...args] = process.argv.slice(2);
-  const get = (flag) => {
-    const i = args.indexOf(flag);
-    return i !== -1 ? args[i + 1] : undefined;
-  };
-
+  const { values, positionals: [command] } = parseArgs({ allowPositionals: true, options: {
+    sha: { type: "string" }, force: { type: "boolean" }, subject: { type: "string" }, "notes-file": { type: "string" },
+    version: { type: "string" }, "build-number": { type: "string" },
+  } });
   // Printed when run by hand.
   const output = process.env.GITHUB_OUTPUT || "/dev/stdout";
 
   if (command === "select") {
     const result = selectInternalBuild({
-      shaInput: get("--sha") ?? "",
-      force: args.includes("--force"),
+      shaInput: values.sha,
+      force: values.force,
     });
     ios.record(output, {
       sha: result.sha,
@@ -202,18 +177,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
     process.stdout.write(`${version}\n`);
   } else if (command === "whats-new") {
-    const notesFile = get("--notes-file");
+    const notesFile = values["notes-file"];
     const notesText = notesFile ? readFileSync(notesFile, "utf8") : "";
     // JSON keeps the text on the one line that an output has. The workflow reads it with fromJSON.
     ios.record(output, { "whats-new": JSON.stringify(formatInternalWhatsNew({
-      sha: get("--sha") ?? "",
-      subject: get("--subject") ?? "",
+      sha: values.sha,
+      subject: values.subject,
       notesText,
     })) });
   } else if (command === "check-build") {
     ios.record(output, await checkCompletedBuild({
-      version: get("--version") ?? "",
-      buildNumber: get("--build-number") ?? "",
+      version: values.version ?? "",
+      buildNumber: values["build-number"] ?? "",
     }));
   } else {
     console.error("Usage: node scripts/testflight-internal.mjs <select|next-version|whats-new|check-build> [options]");

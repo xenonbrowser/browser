@@ -118,7 +118,7 @@ jobs:
           NOTES_TEXT: ${{ steps.notes.outputs.text }}
         run: |
           printf '%s' "$NOTES_TEXT" > "$RUNNER_TEMP/notes.txt"
-          node scripts/testflight-internal.mjs whats-new --sha "$SHA" --subject "$SUBJECT" --notes-file "$RUNNER_TEMP/notes.txt"
+          node scripts/testflight-internal.mjs whats-new --sha "$SHA" --subject="$SUBJECT" --notes-file "$RUNNER_TEMP/notes.txt"
 
   publish:
     name: Publish Internal TestFlight Build

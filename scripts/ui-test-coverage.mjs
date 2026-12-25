@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, 
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO } from "../site/repository.mjs";
+import { gh } from "./lib/cli.mjs";
 
 // Join only neighbouring lines that ran. A line LLVM does not count, such as a stored property, stays unclaimed.
 function coveredLines(lcov, root) {
@@ -52,7 +53,7 @@ export function testCoverage(profiles, app) {
 // from, because a file's date also depends on this machine's clock.
 export function recordedMaps(git, cache = process.env.XENON_COVERAGE_CACHE || join(homedir(), "Library/Caches/xenon-ui-coverage")) {
   const artifacts = `repos/${REPO}/actions/artifacts`;
-  const gh = path => execFileSync("gh", ["api", path], { timeout: 20_000, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+  const get = path => gh(["api", path], { encoding: "buffer", timeout: 20_000, stdio: ["ignore", "pipe", "pipe"] });
   const shards = [1, 2, 3, 4, 5], newest = new Map();
   const file = shard => join(cache, shard + ".json");
   const saved = shard => {
@@ -65,7 +66,7 @@ export function recordedMaps(git, cache = process.env.XENON_COVERAGE_CACHE || jo
     // GitHub lists the newest first and keeps a map for 30 days (ios-verify.yml).
     const oldest = Date.now() - 30 * 24 * 60 * 60 * 1000;
     for (let page = 1, more = true; more && newest.size < shards.length; page++) {
-      const listed = JSON.parse(gh(`${artifacts}?per_page=100&page=${page}`)).artifacts;
+      const listed = JSON.parse(get(`${artifacts}?per_page=100&page=${page}`)).artifacts;
       more = listed.length === 100 && Date.parse(listed.at(-1).created_at) > oldest;
       for (const { id, name, expired, workflow_run: run } of listed) {
         const shard = Number(/^xenon-coverage-(\d)-/.exec(name)?.[1]);
@@ -79,7 +80,7 @@ export function recordedMaps(git, cache = process.env.XENON_COVERAGE_CACHE || jo
       const scratch = mkdtempSync(join(cache, "download-"));
       try {
         const zip = join(scratch, "map.zip"), map = join(scratch, "map.json");
-        writeFileSync(zip, gh(`${artifacts}/${id}/zip`));
+        writeFileSync(zip, get(`${artifacts}/${id}/zip`));
         const recorded = JSON.parse(execFileSync("unzip", ["-p", zip, "ui-coverage.json"], { maxBuffer: 64 * 1024 * 1024 }));
         writeFileSync(map, JSON.stringify({ ...recorded, artifact: id }));
         renameSync(map, file(shard));

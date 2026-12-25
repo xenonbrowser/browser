@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fixEvidence } from "./distribution.mjs";
-import { sourceGit } from "./release-notes.mjs";
+import { git as sourceGit } from "./lib/cli.mjs";
 import { fetchReleases } from "../site/build.mjs";
 import { REPO } from "../site/repository.mjs";
 

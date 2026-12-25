@@ -21,6 +21,7 @@ function fixture(t, packages = {}) {
     chmodSync(join(cwd, name), 0o755);
   };
   for (const dir of ["scripts", "site", ".github"]) mkdirSync(join(cwd, dir));
+  for (const file of ["scripts/lib/cli.mjs", "site/repository.mjs"]) cpSync(join(__dirname, "..", file), join(cwd, file));
   for (const file of require("node:fs").readdirSync(__dirname).filter(f => /^tool-updates.*\.cjs$/.test(f))) {
     cpSync(join(__dirname, file), join(cwd, "scripts", file));
   }

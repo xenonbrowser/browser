@@ -2,7 +2,9 @@
 // pnpm tool-updates. Keep the GitHub client shared with design-update.mjs.
 const { spawnSync } = require("node:child_process");
 const { parseArgs } = require("node:util");
-const { inventory, sha, version } = require("./tool-updates-inventory.cjs");
+const { REPO } = require("../site/repository.mjs");
+const { SHA_RE: sha, SEMVER_RE: version } = require("./lib/cli.mjs");
+const { inventory } = require("./tool-updates-inventory.cjs");
 
 const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
 const cache = new Map();
@@ -60,7 +62,7 @@ async function upstream(pin) {
     return { candidate, link: "https://www.npmjs.com/package/" + pin.name + "/v/" + candidate };
   }
   if (kind === "cargo") {
-    const info = await get(source, { "User-Agent": "xenonbrowser/browser dependency check" });
+    const info = await get(source, { "User-Agent": REPO + " dependency check" });
     const candidate = info.crate.max_stable_version;
     const hold = !pin.spec.startsWith("=") && !candidate.startsWith(pin.spec + ".") ? "outside Cargo requirement" : undefined;
     return { candidate, hold, link: "https://crates.io/crates/" + pin.name + "/" + candidate };

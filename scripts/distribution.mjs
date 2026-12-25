@@ -8,7 +8,8 @@ import git from "@maudecode/ci/lib/release.js";
 import { fetchReleases, parseReleaseBody, wantsBuild } from "../site/build.mjs";
 import { REPO } from "../site/repository.mjs";
 import { distribution, history, plainNotes, publication } from "../site/distribution.mjs";
-import { annotateNotes, buildNotes, buildSources, generateReleaseNotes, sourceGit } from "./release-notes.mjs";
+import { SHA_RE, git as sourceGit } from "./lib/cli.mjs";
+import { annotateNotes, buildNotes, buildSources, generateReleaseNotes } from "./release-notes.mjs";
 
 export const bundleId = "dev.kil.xenon";
 const { list } = ios;
@@ -26,7 +27,7 @@ async function writeRelease(api, release, changes) {
 export async function publish(api, record, previous) {
   const { tag, sha, number } = record;
   if (!git.parseVersion(tag) || !record.notes?.trim() || !record.delta?.trim() ||
-      !/^[0-9a-f]{40}$/u.test(sha) || !/^\d+(?:\.\d+)*$/u.test(number)) throw new Error("Invalid processed build");
+      !SHA_RE.test(sha) || !/^\d+(?:\.\d+)*$/u.test(number)) throw new Error("Invalid processed build");
   const existing = await api("GET", "/releases/tags/" + tag);
   if (existing.status !== 200 && existing.status !== 404) throw new Error("Cannot read " + tag);
   const release = existing.status === 200 ? existing.data : { tag_name: tag };
@@ -133,7 +134,7 @@ async function backfill(api, github, release, app, version, evidence, releases) 
     const sha = source[0];
     const proof = evidence.find(e => e.tag === tag && e.sha === sha && e.number === number);
     if (source.length !== 1 || (!proof && sha !== original && sha !== marker.sha)) throw new Error("Unverified upload " + number);
-    if (proof?.store && !/^[a-f0-9]{40}$/u.test(proof.store)) throw new Error("Invalid previous store commit");
+    if (proof?.store && !SHA_RE.test(proof.store)) throw new Error("Invalid previous store commit");
     for (const date of [proof?.publicAt, proof?.storeAt]) {
       if (date && !(Date.parse(date) <= Date.now())) throw new Error("Invalid publication date");
     }

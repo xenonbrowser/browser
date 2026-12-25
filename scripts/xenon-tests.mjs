@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { changedPaths, gitIn, select } from "@maudecode/ci/lib/suites.js";
 import durations from "../.github/test-durations.json" with { type: "json" };
 import routes from "../.github/ci-suites.json" with { type: "json" };
+import { bundleId } from "./distribution.mjs";
 import { install } from "./pinned-releases.cjs";
 import { recordedMaps, testCoverage, unaffectedBy } from "./ui-test-coverage.mjs";
 
@@ -419,7 +420,7 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
     const feature = app ?? model;
     if (converterInput(path)) {
       add(filters);
-    } else if (path === "scripts/release-notes.mjs") {
+    } else if (["scripts/release-notes.mjs", "scripts/lib/cli.mjs"].includes(path)) {
       // Every simulator build bundles the sample notes it writes.
       add([hosted + "/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
         journey("Settings", "testInstalledFixNoticeOpensTheChangeWithoutAlerts")]);
@@ -1006,7 +1007,7 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
   const env = recovery ? localRecoveryEnv() : { ...process.env };
   if (!build.shard && selection.some(id => id === ui || id.startsWith(ui + "/"))) {
     env.TEST_POOL_WATCH_SPRINGBOARD = "1";
-    env.TEST_POOL_WATCH_APP = "dev.kil.xenon";
+    env.TEST_POOL_WATCH_APP = bundleId;
   } else {
     delete env.TEST_POOL_WATCH_SPRINGBOARD;
     delete env.TEST_POOL_WATCH_APP;
