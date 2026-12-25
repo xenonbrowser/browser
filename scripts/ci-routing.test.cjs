@@ -61,7 +61,7 @@ test("the suites file, a release workflow, lint config or hook change runs only 
 });
 
 test("the CI workflow, shared setup, test config or toolchain runs every suite", () => {
-  const ci = [".github/workflows/ci.yml", ...filesUnder(".github/actions/setup-ci"), ".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json"];
+  const ci = [".github/workflows/ci.yml", ...filesUnder(".github/actions/setup-ci"), ...filesUnder(".github/actions/run-node-tests"), ".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json"];
   for (const path of [...ci, "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"]) {
     assert.deepEqual(select(config, [path]).selected, everySuite, path);
   }

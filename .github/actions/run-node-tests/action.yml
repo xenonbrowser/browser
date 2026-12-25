@@ -1,0 +1,22 @@
+name: Run Node tests
+description: Run Node test files and hold each test to .github/test-durations.json. Needs setup-ci.
+inputs:
+  name:
+    description: Name of the JUnit report
+    required: true
+  files:
+    description: Test files or Node glob patterns, separated by spaces
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        FILES: ${{ inputs.files }}
+        REPORT: ${{ inputs.name }}.xml
+      run: |
+        # Splits the list and leaves each pattern for Node to expand.
+        read -ra files <<< "$FILES"
+        node --test --test-reporter=spec --test-reporter-destination=stdout \
+          --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/$REPORT" "${files[@]}"
+        pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/$REPORT"
