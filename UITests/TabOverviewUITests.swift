@@ -170,6 +170,35 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["New private tab"].exists)
     }
 
+    /// Opens the overview on a page whose card shows its picture, and returns the resting frames of the card, that
+    /// picture and the button that closes the card.
+    private func cardFrames(titled title: String) throws -> (card: CGRect, picture: CGRect, close: CGRect) {
+        launchOntoRestoredPage(try readingFixture(title: title), title: title)
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
+        app.buttons["Tabs"].firstMatch.tap()
+        let card = app.buttons[title].firstMatch
+        let picture = card.images["browser.pagePreview"]
+        XCTAssertTrue(picture.appears())
+        let close = app.buttons["Close " + title].firstMatch
+        close.waitForRest()
+        attachScreen()
+        return (card.frame, picture.frame, close.frame)
+    }
+
+    func testCloseStaysOffAWrappedStackTitleAtTheLargestTextSize() throws {
+        configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
+        let frames = try cardFrames(titled: "A reading fixture whose title wraps onto another line")
+        XCTAssertGreaterThanOrEqual(frames.close.minY, frames.picture.minY - 1, "Close covers the title above the page")
+        XCTAssertGreaterThanOrEqual(frames.close.minX, frames.picture.minX - 1)
+    }
+
+    func testCloseStaysInsideItsTile() throws {
+        configure(["-xenon.tabs.layout": "Tiles"])
+        let frames = try cardFrames(titled: "Reading fixture")
+        XCTAssertTrue(frames.card.insetBy(dx: -1, dy: -1).contains(frames.close),
+                      "Close at \(frames.close) leaves its tile at \(frames.card)")
+    }
+
     func testALongPressOnNewTabOffersToCloseThePagesTabs() {
         let card = openBlankPrivateTab()
         closeTabsFromShortcut(privateTab: true)

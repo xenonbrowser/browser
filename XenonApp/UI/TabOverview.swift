@@ -1312,6 +1312,12 @@ struct TabList: View {
     }
 }
 
+/// Where a card's page stands in the card, whose title grows with the text.
+private struct PageBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
 private struct TabCard: View {
     private var theme: XenonTheme { shape.theme }
     @EnvironmentObject private var browser: BrowserStore
@@ -1393,6 +1399,7 @@ private struct TabCard: View {
                             radius: stacked ? 16 : 8, y: 6)
                     .opacity(flying ? 0 : 1)
                     .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(TabOverview.space)) }, action: place)
+                    .anchorPreference(key: PageBounds.self, value: .bounds) { $0 }
                 if !stacked { caption }
             }
             .contentShape(Rectangle())
@@ -1404,17 +1411,17 @@ private struct TabCard: View {
         .help(title)
         .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
         .gesture(TabPan(axis: stacked ? .vertical : .horizontal, enabled: marked == nil && !sorting, action: swiped))
-        .overlay(alignment: stacked ? .topLeading : .topTrailing) {
-            if let marked {
-                Image(systemName: marked ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(marked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
-                    .offset(y: stacked ? 48 : 0)
-            } else if !sorting && focused {
-                closeButton
-                    .offset(x: stacked ? 4 : 14, y: stacked ? 48 : -14)
+        // Kept out of the button's label, which would take the control's taps and its accessible name.
+        .overlayPreferenceValue(PageBounds.self) { page in
+            GeometryReader { card in
+                if let page {
+                    corner
+                        .padding(6)
+                        .frame(width: card[page].width, height: card[page].height, alignment: stacked ? .topLeading : .topTrailing)
+                        // The page is centered in its card, on a right-to-left display too.
+                        .frame(maxWidth: .infinity)
+                        .offset(y: card[page].minY)
+                }
             }
         }
         .modifier(TabActions(tab: tab, sorting: sorting, supportsSplit: supportsSplit, finish: finish))
@@ -1436,7 +1443,20 @@ private struct TabCard: View {
         .foregroundStyle(theme.ink)
     }
 
-    /// A solid circle on the card's corner.
+    /// Whether the tab is picked, or the button that closes it, in the corner of its page.
+    @ViewBuilder private var corner: some View {
+        if let marked {
+            Image(systemName: marked ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(marked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .frame(width: 44, height: 44)
+                .accessibilityHidden(true)
+        } else if !sorting && focused {
+            closeButton
+        }
+    }
+
+    /// A solid circle that stands out from the page under it.
     private var closeButton: some View {
         let closeTitle = (tab.isPrivate ? "Close private tab, " : "Close ") + title
         return Button {

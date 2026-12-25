@@ -490,12 +490,6 @@ final class EdgeToolbarUITests: BrowserUITests {
         attachScreen()
     }
 
-    private func attachScreen() {
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.lifetime = .keepAlways
-        add(image)
-    }
-
     func testStartPageCanBeReportedFromTheSideToolbar() {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         // A launch with no saved tabs opens on the start page.
