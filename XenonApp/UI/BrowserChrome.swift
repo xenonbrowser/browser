@@ -410,13 +410,16 @@ struct PageControls: PreferenceKey, Equatable {
     let rail: CGRect?
     let insets: EdgeInsets
     let editingAddress: Bool
+    /// Suggestions, or the start page that stands in while the address is typed in, hide the whole page.
+    let coversPage: Bool
     let editingToolbar: Bool
     let offersFeedbackIntro: Bool
 
     init(_ controls: BrowserLayout.Controls, in size: CGSize, hasButtons: Bool, direction: LayoutDirection,
-         editingAddress: Bool, editingToolbar: Bool, offersFeedbackIntro: Bool) {
+         editingAddress: Bool, coversPage: Bool, editingToolbar: Bool, offersFeedbackIntro: Bool) {
         self.editingToolbar = editingToolbar
         self.editingAddress = editingAddress
+        self.coversPage = coversPage
         self.offersFeedbackIntro = offersFeedbackIntro
         let top = controls.addressAtTop ? max(0, controls.address.maxY) : 0
         rail = hasButtons && !controls.bar ? controls.buttons : nil
@@ -564,8 +567,12 @@ struct BrowserChrome: View {
         let band = max(0, -rest.minY)
         let tucked = tab.controls != .shown && !isEditing
         let hidden = tucked || typingOnPage
+        // A start page behind the field is left as it is, to be used or to show what is typed.
+        let showStartPage = onStartPage || startPageWhenTapped
         let pageControls = PageControls(controls, in: size, hasButtons: buttonSlots > 0, direction: direction,
-                                        editingAddress: isEditing || tab.wantsAddressFocus, editingToolbar: customizing,
+                                        editingAddress: isEditing || tab.wantsAddressFocus,
+                                        coversPage: isEditing && (!typed.isEmpty || showStartPage && !onStartPage),
+                                        editingToolbar: customizing,
                                         offersFeedbackIntro: !browser.profile.feedbackTipSeen && !tab.isPrivate && !hidden
                                             && buttons.shown.contains(.feedback))
         let bottom = BrowserLayout.pageBottom(
@@ -579,9 +586,7 @@ struct BrowserChrome: View {
         let growth = isEditing ? max(0, editorHeight - address.height) : 0
         let controlsHeight = BrowserLayout.addressHeight + 12 + growth + held
         ZStack {
-            // A start page behind the field is left as it is, to be used or to show what is typed.
-            let showStartPage = onStartPage || startPageWhenTapped
-            if isEditing, showStartPage, tab.url != nil {
+            if isEditing, showStartPage, !onStartPage {
                 // The start page stands in for the page while the address is typed in.
                 NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
                     .frame(width: size.width, height: size.height)
@@ -942,8 +947,8 @@ struct BrowserChrome: View {
             .modifier(ToolbarHandleAccessibility(onRight: placement.controls.onRight, fraction: fraction,
                                                  aside: tab.controlsAside, move: { fraction = $0 },
                                                  switchEdge: switchEdge))
-            .accessibilityHint("Hides the toolbars. Swipe up or down to move the buttons along the edge.")
             .accessibilityAction { tab.controls = .away }
+            .accessibilityAction(named: ToolbarButton.hideToolbars.title) { tab.controls = .away }
             .accessibilityAction(named: asideTitle) {
                 tab.controlsAside.toggle()
             }

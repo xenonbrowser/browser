@@ -453,7 +453,8 @@ struct ToolbarHandleAccessibility: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .accessibilityLabel("Move buttons")
+            .accessibilityLabel("Toolbar handle")
+            .accessibilityHint("Swipe up or down to move the buttons.")
             .accessibilityValue([onRight ? "Right edge" : "Left edge",
                                  fraction.formatted(.percent.precision(.fractionLength(0))) + " down",
                                  aside ? "Moved aside" : nil].compactMap { $0 }.joined(separator: ", "))

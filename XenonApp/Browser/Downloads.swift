@@ -33,7 +33,9 @@ final class DownloadStore: NSObject, ObservableObject {
 
     @Published private(set) var transfers: [Transfer] = []
     @Published private(set) var files: [URL] = []
-    @Published var completed: URL?
+    @Published var completed: URL? { didSet { completion = UUID() } }
+    /// One finished download. A file can come back under the address of one that was deleted.
+    private(set) var completion = UUID()
     static let folder = URL.documentsDirectory.appending(path: "Downloads")
     private let disk: DownloadFiles
     let sessionID: String

@@ -98,7 +98,7 @@ struct PagePromptCard: View {
             }
         } else if let prompt = tab.linkPrompt {
             let app = prompt.apps.first { $0.name == chosen } ?? prompt.apps.first
-            let failed = prompt.failed
+            let failed = prompt.failed, openOnce = "Open Once"
             card(close: { tab.linkPrompt = nil }) {
                 IconTile(url: app?.icon, initial: app?.name.prefix(1).uppercased() ?? "↗", size: 48)
             } message: {
@@ -111,7 +111,7 @@ struct PagePromptCard: View {
                     .padding(.leading, -12)
                 }
             } answers: {
-                Button("Open Once") { open(prompt, in: app, always: false) }.buttonStyle(.borderedProminent)
+                Button(openOnce) { open(prompt, in: app, always: false) }.buttonStyle(.borderedProminent)
                     .accessibilityHint("Opens this link in \(app?.name ?? "the app") this time only")
                 // A private tab's answer is not kept, so it has only the one.
                 if !tab.isPrivate {
@@ -126,7 +126,8 @@ struct PagePromptCard: View {
                     .accessibilityHint("Keeps these links in Xenon from now on")
                 }
             }
-            .noticeLifetime(failed ? .appLinkFailure : nil, id: prompt.id) {
+            .noticeLifetime(failed ? .appLinkFailure : nil, id: failed ? AnyHashable(tab.linkFailure) : AnyHashable(prompt.id),
+                            says: failed ? failure(app) : nil, action: openOnce) {
                 if tab.linkPrompt == prompt { tab.linkPrompt = nil }
             }
         } else if let theme = tab.offeredTheme {
@@ -172,10 +173,14 @@ struct PagePromptCard: View {
 
     private func question(_ prompt: LinkPrompt, app: LinkApp?) -> Text {
         let name = app?.name ?? "another app"
-        if prompt.failed { return Text(app == nil ? "No app opened this link." : "\(name) did not open this link.") }
+        if prompt.failed { return Text(failure(app)) }
         return prompt.isScheme
             ? Text("Open \(Text(prompt.key + "://").bold()) links in \(name)?")
             : Text("Open links to \(Text(prompt.key).bold()) in \(name)?")
+    }
+
+    private func failure(_ app: LinkApp?) -> String {
+        app.map { "\($0.name) did not open this link." } ?? "No app opened this link."
     }
 
     private func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) {

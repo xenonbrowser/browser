@@ -17,7 +17,8 @@ final class AddressUITests: BrowserUITests {
                 // Editing takes a loaded host most of 15 s. Hold each request briefly and let the page ask again, so no
                 // hold outlasts its ceiling and a test that stops early leaves the fixture's queue free.
                 return ("text/plain", Data((redirect.wait(timeout: .now() + 1) == .success ? "released" : "held").utf8))
-            case "/next": return ("text/html", Data("<p>Next page</p>".utf8))
+            case "/next": return ("text/html", Data("<p>Next page</p><script>fetch('/shown')</script>".utf8))
+            case "/shown": return ("text/plain", Data())
             default: return nil
             }
         }
@@ -31,15 +32,53 @@ final class AddressUITests: BrowserUITests {
         address.typeText("wikip")
         waitForAddress(address, toEqual: "wikipedia.org")
 
-        awaitFixtureResponse(for: "/next") { redirect.signal() }
-        XCTAssertTrue(app.webViews.staticTexts["Next page"].appears())
+        // Suggestions hide the page from the accessibility tree, so the new page reports its own commit.
+        awaitFixtureResponse(for: "/shown", commits: false) { redirect.signal() }
         attachScreenshot(named: "Address after the page redirects")
         XCTAssertEqual(address.value as? String, "wikipedia.org")
         XCTAssertTrue(app.keyboards.firstMatch.isHittable)
         address.typeText("x")
         waitForAddress(address, toEqual: "wikipx")
         endAddressEditing()
+        XCTAssertTrue(app.webViews.staticTexts["Next page"].appears())
         waitForAddress(address, toEqual: "127.0.0.1")
+    }
+
+    func testSuggestionsTakeTheCoveredPagesPlaceForVoiceOver() throws {
+        let article = try launchOntoReadingFixture().staticTexts["Long article"]
+        let address = app.textFields["Address"].firstMatch
+        address.waitForRest()
+        address.tap()
+        waitForAddressKeyboard()
+        address.typeText("article")
+        XCTAssertTrue(app.buttons["article, Search"].appears(), "The suggestions did not cover the page")
+        XCTAssertTrue(article.disappears(), "VoiceOver can still reach the page under the suggestions")
+        endAddressEditing()
+        XCTAssertTrue(article.appears(), "The page did not come back once editing ended")
+    }
+
+    func testSuggestionsLeaveTheOtherSplitPageReadable() throws {
+        // Tiles show the companion's card, which Stack keeps behind the selected one.
+        configure(["-xenon.tabs.layout": "Tiles"])
+        let url = try readingFixture()
+        seedLibrary("-browser.session.v1", Data("""
+            [{"title":"Companion","url":"\(url.absoluteString)companion"},
+             {"title":"Primary fixture","url":"\(url.absoluteString)primary","selected":true}]
+            """.utf8))
+        awaitFixtureResponse(for: "/primary", relaunches: true) { _ = app }
+        app.buttons["Tabs"].firstMatch.tap()
+        app.buttons["Companion"].firstMatch.press(forDuration: 1)
+        awaitFixtureResponse(for: "/companion", createsPage: true) { app.buttons["Open in Split View"].tap() }
+        let covered = app.webViews.staticTexts["Primary page"], other = app.webViews.staticTexts["Long article"]
+        XCTAssertTrue(covered.appears())
+        XCTAssertTrue(other.appears())
+        let address = app.textFields.matching(identifier: "Address").firstMatch
+        address.waitForRest()
+        address.tap()
+        waitForAddressKeyboard()
+        address.typeText("article")
+        XCTAssertTrue(covered.disappears(), "VoiceOver can still reach the page under the suggestions")
+        XCTAssertTrue(other.exists, "The other pane's page must stay readable")
     }
 
     func testReturnOpensTheAddressEditedOnAWrappedLine() throws {

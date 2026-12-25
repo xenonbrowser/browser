@@ -1266,5 +1266,191 @@ extension BrowserSessionTests {
         XCTAssertFalse(history.first.historyLocked)
         XCTAssertFalse(history.second.historyLocked)
     }
+
+    /// Shows `content` in a window in front, as a scene in the app would.
+    private func showingInFront(_ content: some View, of browser: BrowserStore, _ fixture: BrowserFixture) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: content.environment(\.scenePhase, .active)
+            .environmentObject(browser).defaultAppStorage(fixture.defaults))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        return window
+    }
+
+    func testEachNoticeIsReadOutOnceWithItsAction() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(false, forKey: NoticeKind.reader.key)
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let spoken = Spoken(browser)
+        let notices = BrowserNotices(tab: tab, downloads: browser.downloads)
+        var window = try showingInFront(notices, of: browser, fixture)
+        defer { window.isHidden = true; window.rootViewController = nil }
+
+        let url = try XCTUnwrap(URL(string: "https://example.test/secret"))
+        await spoken.next { browser.close(browser.newTab(select: false, url: url)) }
+        await spoken.next { browser.toggleBookmark("Secret", url) }
+        let bookmarkAction = try XCTUnwrap(browser.notice).action
+        // Turned off in Settings, so the notice after it is the next one read out.
+        tab.readerUnavailable = true
+        window.layoutIfNeeded()
+        tab.readerUnavailable = false
+        await spoken.next { browser.close([browser.newTab(select: false).id, browser.newTab(select: false).id]) }
+        XCTAssertEqual(spoken.texts, ["Tab closed. Undo button", "Bookmark saved. \(bookmarkAction) button",
+                                      "2 tabs closed. Undo button"])
+
+        // The notices come back whenever a sheet or the address field leaves.
+        window.isHidden = true
+        window.rootViewController = nil
+        window = try showingInFront(notices, of: browser, fixture)
+        await spoken.next { browser.toggleReadingList("Secret", url) }
+        XCTAssertEqual(spoken.texts.count, 4, "A notice shown again was read out again")
+    }
+
+    func testALinkNoAppOpensIsReadOutEachTimeItFails() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let spoken = Spoken(browser)
+        let window = try showingInFront(PagePromptCard(tab: tab), of: browser, fixture)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let prompt = LinkPrompt.unopened(try XCTUnwrap(URL(string: "unknown-app://secret")), catalog: [])
+        for _ in 1...2 {
+            await spoken.next { tab.linkPrompt = prompt }
+            tab.linkPrompt = nil
+        }
+        XCTAssertEqual(spoken.texts, Array(repeating: "No app opened this link. Open Once button", count: 2))
+    }
+
+    func testUndoCloseWaitsWhileVoiceOverRuns() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let clock = CoverClock(expected: nil)
+        let browser = fixture.launch(clock: clock)
+        await browser.finishRestoration()
+        let spoken = Spoken(browser)
+        browser.profile.announcer.waitsForAnswer = true
+        let window = try showingInFront(BrowserNotices(tab: try XCTUnwrap(browser.selectedTab), downloads: browser.downloads),
+                                        of: browser, fixture)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await spoken.next { browser.close(browser.newTab(select: false)) }
+        // A notice without a button leaves on time, so its timer shows that Undo Close would have had one by now.
+        let reader = try XCTUnwrap(browser.selectedTab)
+        fixture.defaults.set(8, forKey: NoticeKind.reader.durationKey)
+        let readerTimer = clock.expectSleep("The Reader notice started its timer")
+        reader.readerUnavailable = true
+        await fulfillment(of: [readerTimer], timeout: 10)
+        XCTAssertEqual(clock.deadlines, [.seconds(8)], "Undo Close started its timer while VoiceOver runs")
+        XCTAssertFalse(browser.undoTabs.isEmpty)
+
+        // Without VoiceOver it leaves after the usual five seconds.
+        let undoTimer = clock.expectSleep("Undo Close started its timer")
+        browser.profile.announcer.waitsForAnswer = false
+        await fulfillment(of: [undoTimer], timeout: 10)
+        XCTAssertEqual(clock.deadlines.last, .seconds(5))
+        let left = expectation(description: "Undo Close left")
+        let observer = browser.$undoTabs.first(where: \.isEmpty).sink { _ in left.fulfill() }
+        defer { observer.cancel() }
+        // Once for each notice in sight.
+        clock.advance()
+        clock.advance()
+        await fulfillment(of: [left], timeout: 10)
+    }
+
+    func testALockedPrivateTabReadsOutNothingUntilItOpens() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.setPrivateLock(true)
+        let tab = browser.newTab(isPrivate: true)
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        XCTAssertTrue(browser.isLocked(tab))
+        let spoken = Spoken(browser)
+        spoken.isLocked = { browser.isLocked(tab) }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = try showingInFront(BrowserRootView(windowScene: scene), of: browser, fixture)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        tab.readerUnavailable = true
+        window.layoutIfNeeded()
+        await spoken.next { Task { await browser.unlockPrivate() } }
+        XCTAssertEqual(spoken.texts, ["Reader isn’t available for this page."])
+        XCTAssertEqual(spoken.whileLocked, 0, "A locked private tab was read out")
+    }
+
+    func testTheToolbarHandleIsNamedForWhatItDoes() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+        fixture.defaults.set("handle,tabs", forKey: ToolbarButton.key)
+        fixture.defaults.set(0.5, forKey: "xenon.pill.fraction")
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let stopPublishing = try publishAccessibility()
+        defer { stopPublishing() }
+        let window = try showingInFront(BrowserRootView(windowScene: scene), of: browser, fixture)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.accessible("Tabs", in: window) != nil
+        }, object: nil)], timeout: 10)
+        let handle = try XCTUnwrap(accessible("Toolbar handle", in: window), "Nothing is called Toolbar handle")
+        XCTAssertEqual(handle.accessibilityHint, "Swipe up or down to move the buttons.")
+        handle.accessibilityDecrement()
+        XCTAssertEqual(fixture.defaults.double(forKey: "xenon.pill.fraction"), 0.6, accuracy: 0.001)
+        handle.accessibilityIncrement()
+        XCTAssertEqual(fixture.defaults.double(forKey: "xenon.pill.fraction"), 0.5, accuracy: 0.001)
+        let hide = try XCTUnwrap(handle.accessibilityCustomActions?.first { $0.name == "Hide Toolbar" })
+        XCTAssertEqual(hide.actionHandler?(hide), true)
+        XCTAssertEqual(tab.controls, .away)
+    }
+
+    /// SwiftUI builds its accessibility tree only while an assistive technology or automation runs.
+    /// The simulator keeps the setting, so call the result to put it back.
+    private func publishAccessibility() throws -> () -> Void {
+        let library = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+        let enabled = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSAutomationEnabled")), to: (@convention(c) () -> Int32).self)
+        let enable = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled")),
+                                   to: (@convention(c) (Int32) -> Void).self)
+        let before = enabled()
+        enable(1)
+        return { enable(before) }
+    }
+
+    /// The first element VoiceOver would call `label`.
+    private func accessible(_ label: String, in root: NSObject) -> NSObject? {
+        if root.accessibilityLabel == label { return root }
+        let elements = (root.accessibilityElements ?? []) + ((root as? UIView)?.subviews ?? [])
+        return elements.lazy.compactMap { ($0 as? NSObject).flatMap { self.accessible(label, in: $0) } }.first
+    }
+}
+
+/// Stands in for VoiceOver, and hears what the notices would have it say.
+@MainActor private final class Spoken {
+    private(set) var texts: [String] = []
+    private(set) var whileLocked = 0
+    var isLocked: () -> Bool = { false }
+    private var heard: XCTestExpectation?
+
+    init(_ browser: BrowserStore) {
+        browser.profile.announcer.output = { [unowned self] text in
+            texts.append(text)
+            if isLocked() { whileLocked += 1 }
+            heard?.fulfill()
+        }
+    }
+
+    /// Waits for the announcement `action` leads to.
+    func next(after action: () -> Void, file: StaticString = #filePath, line: UInt = #line) async {
+        let expected = XCTestExpectation(description: "A notice was read out")
+        heard = expected
+        action()
+        let result = await XCTWaiter.fulfillment(of: [expected], timeout: 10)
+        XCTAssertEqual(result, .completed, "Nothing was read out after \(texts)", file: file, line: line)
+    }
 }
 #endif

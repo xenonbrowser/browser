@@ -1088,14 +1088,21 @@ extension BrowserSessionTests {
 
 }
 
+/// Holds every timer until the test moves one on. A nil `expected` takes any deadline.
 final class CoverClock: Clock, @unchecked Sendable {
-    let now = ContinuousClock.now
-    let minimumResolution = Duration.nanoseconds(1)
+    let now: ContinuousClock.Instant = .now
+    let minimumResolution: Duration = .nanoseconds(1)
     let started = XCTestExpectation(description: "Native deadline is armed")
     private let lock = NSLock()
     private var nextSleep: XCTestExpectation?
     private var nextFinish: XCTestExpectation?
+    private var asked: [Duration] = []
+    private let expected: Duration?
     private let ticks = AsyncStream<Void>.makeStream()
+
+    init(expected: Duration? = .seconds(3)) { self.expected = expected }
+
+    var deadlines: [Duration] { lock.withLock { asked } }
 
     func expectSleep(_ description: String) -> XCTestExpectation {
         let expectation = XCTestExpectation(description: description)
@@ -1110,8 +1117,10 @@ final class CoverClock: Clock, @unchecked Sendable {
     }
 
     func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
-        XCTAssertEqual(now.duration(to: deadline), .seconds(3))
+        let duration = now.duration(to: deadline)
+        if let expected { XCTAssertEqual(duration, expected) }
         let (sleepExpectation, finishExpectation) = lock.withLock {
+            asked.append(duration)
             let pair = (nextSleep, nextFinish)
             nextSleep = nil
             nextFinish = nil

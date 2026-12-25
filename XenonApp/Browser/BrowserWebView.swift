@@ -69,6 +69,9 @@ struct BrowserWebView: UIViewRepresentable {
         if webView.allowsLinkPreview != linkPreviews { webView.allowsLinkPreview = linkPreviews }
         let marker = tab.navigationMarker
         if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
+        // SwiftUI's `accessibilityHidden` does not reach a web view's content, and keeps the host's own flag to itself.
+        let covered = context.environment.pageControls[tab.id]?.coversPage == true
+        if webView.accessibilityElementsHidden != covered { webView.accessibilityElementsHidden = covered }
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }
         // iOS fades what scrolls under the status bar. A lower pane has none, so the fade would veil a site's header.
