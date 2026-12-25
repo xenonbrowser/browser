@@ -70,11 +70,10 @@ extension BrowserSessionTests {
         XCTAssertEqual(tab.controls, .shown, "The page went on with the address hidden")
     }
 
-    /// Keeps the main thread busy and away from its run loop, as a loaded runner does, so no frame is drawn
-    /// until the frame clock has moved on by `seconds`.
-    private func holdMainThread(for seconds: CFTimeInterval) {
-        let end = CACurrentMediaTime() + seconds
-        while CACurrentMediaTime() < end {}
+    /// Keeps the main thread away from its run loop, as a loaded runner does, so no frame is drawn until the frame
+    /// clock has moved on by `seconds`. It sleeps, because a spin takes a whole core from WebKit's processes.
+    private func holdMainThread(for seconds: TimeInterval) {
+        Thread.sleep(forTimeInterval: seconds)
     }
 
     /// Shows a tab's page as its pane does, filling the window and inset below an 82pt status band, or as the `lower`
@@ -422,14 +421,21 @@ extension BrowserSessionTests {
         return expectation
     }
 
-    /// What the keyboard's process sends UIKit for a tapped code. UIKit has no public way to do it.
+    /// What the keyboard's process sends UIKit for a tapped code. UIKit has no public way to do it, so each private
+    /// step is checked before it is taken, and an iOS that changes one fails here by name.
     private func offerCode(_ code: String) throws {
-        let type = try XCTUnwrap(NSClassFromString("UIKeyboardImpl") as? NSObject.Type)
-        let keyboard = try XCTUnwrap(type.perform(NSSelectorFromString("activeInstance"))?.takeUnretainedValue() as? NSObject)
-        let state = try XCTUnwrap(keyboard.perform(NSSelectorFromString("keyboardStateManager"))?.takeUnretainedValue() as? NSObject)
-        let output = NSSelectorFromString("performKeyboardOutputInfo:")
-        XCTAssertTrue(state.responds(to: output))
-        state.perform(output, with: ["AutofillOneTimeCode": code])
+        let changed = "iOS \(UIDevice.current.systemVersion) changed the private keyboard path this test types a code through: "
+        func selector(_ name: String, of target: NSObjectProtocol) throws -> Selector {
+            let selector = NSSelectorFromString(name)
+            return try XCTUnwrap(target.responds(to: selector) ? selector : nil, changed + "\(target) has no \(name)")
+        }
+        func answer(_ name: String, from target: NSObjectProtocol) throws -> NSObject {
+            try XCTUnwrap(target.perform(selector(name, of: target))?.takeUnretainedValue() as? NSObject,
+                          changed + "\(name) returned no object")
+        }
+        let type = try XCTUnwrap(NSClassFromString("UIKeyboardImpl") as? NSObjectProtocol, changed + "no UIKeyboardImpl")
+        let state = try answer("keyboardStateManager", from: answer("activeInstance", from: type))
+        state.perform(try selector("performKeyboardOutputInfo:", of: state), with: ["AutofillOneTimeCode": code])
     }
 
     func testUnpinnedPageKeepsTheWholePanesViewportBehindControls() async throws {
