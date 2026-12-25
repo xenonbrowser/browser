@@ -23,9 +23,7 @@ final class BrowserRetentionTests: XCTestCase {
                 await browser.finishRestoration()
                 await browser.prepareContentRules()
                 let tab = browser.newTab(url: url)
-                await completedNavigation(of: tab) {
-                    if let window = try? self.showing(tab.displayWebView()) { windows.append(window) }
-                }
+                try await completedNavigation(of: tab) { windows.append(try self.showing(tab.displayWebView())) }
                 return try XCTUnwrap(tab.loadedWebView)
             }
             let first = try await open(original)
@@ -351,7 +349,7 @@ final class BrowserRetentionTests: XCTestCase {
             // Detached, the tab's web content process drops to a background role and is suspended with its storage
             // write pending. Keep the tab's page on screen from its first load.
             var window: UIWindow?
-            await completedNavigation(of: tab) { window = try? self.showing(tab.displayWebView()) }
+            try await completedNavigation(of: tab) { window = try self.showing(tab.displayWebView()) }
             defer { window?.isHidden = true }
             let view = try XCTUnwrap(tab.loadedWebView)
             let written = try await view.callAsyncJavaScript("""
