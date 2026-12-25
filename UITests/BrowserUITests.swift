@@ -152,6 +152,7 @@ class BrowserUITests: XCTestCase {
         "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>",
         "-xenon.toolbars.hide": "When scrolling down", "-xenon.toolbars.hide.open": "When scrolling down",
         "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",
+        "-xenon.browserLayout": "Xenon", "-xenon.browserLayout.open": "Xenon",
         "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",
         // Every contextual button shows. The test that edits the choice opts out and leaves its edit behind.
         "-xenon.toolbars.hiddenContextualButtons": "",

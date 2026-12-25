@@ -259,15 +259,25 @@ public struct BrowserLayout {
         public let alone: CGRect
         public let buttons: CGRect
         public let room: Int
-        /// Whether the buttons are a bar along the bottom edge rather than a pill against a side edge.
+        /// Whether the buttons are a bar along the bottom edge, or in Classic Browser's row, rather than a pill
+        /// against a side edge.
         public let bar: Bool
         public let addressAtTop: Bool
         public let onRight: Bool
+        /// The buttons after the address in Classic Browser's row, whose `buttons` stand before it. Nil in Xenon.
+        public var trailing: CGRect?
 
         /// How much of the pane's bottom edge the controls take: up to the top of an address that rests there,
         /// or of a button bar.
         public func bottomReach(in pane: CGSize, hasButtons: Bool) -> CGFloat {
-            max(addressAtTop ? 0 : pane.height - address.minY, hasButtons && bar ? pane.height - buttons.minY : 0)
+            let barAtBottom = hasButtons && bar && (trailing == nil || !addressAtTop)
+            return max(addressAtTop ? 0 : pane.height - address.minY, barAtBottom ? pane.height - buttons.minY : 0)
+        }
+
+        /// What these controls leave behind when they hide, given the stored choice. Xenon always leaves the edge
+        /// tab while a page's field is `typing`, clear of the keyboard.
+        public func hidden(_ stored: HiddenToolbars, typing: Bool = false) -> HiddenToolbars {
+            trailing == nil ? (typing ? .edgeTab : stored) : BrowserStyle.classic.hidden(stored)
         }
 
         /// With the buttons gone, the host rests on the address's own row, even above a stacked bar.
@@ -285,10 +295,18 @@ public struct BrowserLayout {
     /// the address at the other end, in the free status band where the top has one, and the buttons on the other
     /// side, or a bar as a pill between the two addresses. The stored places are left as they are, for the
     /// controls to return to.
+    ///
+    /// `classic` holds the button slots on either side of the address in Classic Browser. Its row takes the place
+    /// of everything above but the address's edge: there is no pill to move, and nothing to move aside.
     public static func controls(pane: CGSize, lane: CGRect?, addressAtTop storedTop: Bool, safeBottom: CGFloat = 0,
                                 windowControls: CGFloat = 0, atBottom: Bool, beside: Bool,
                                 onRight storedRight: Bool, fraction: CGFloat, handle: Bool, aside: Bool = false,
+                                classic: (leading: Int, trailing: Int)? = nil,
                                 slots: (_ room: Int, _ bar: Bool) -> Int) -> Controls {
+        if let classic {
+            return classicRow(pane: pane, lane: lane, atTop: storedTop, safeBottom: safeBottom,
+                              windowControls: windowControls, slots: classic)
+        }
         let resting = addressFrame(pane: pane, lane: lane, atTop: storedTop, safeBottom: safeBottom,
                                    windowControls: windowControls)
         let bar = atBottom ? bottomBar(pane: pane, slots: slots(barRoom(pane: pane), true), address: resting,
@@ -329,6 +347,26 @@ public struct BrowserLayout {
                         onRight: onRight)
     }
 
+    /// Classic Browser's row: a group of buttons at each end of the address's edge, with the address between them,
+    /// centered on the pane where they leave it room.
+    private static func classicRow(pane: CGSize, lane: CGRect?, atTop: Bool, safeBottom: CGFloat,
+                                   windowControls: CGFloat, slots: (leading: Int, trailing: Int)) -> Controls {
+        let resting = addressFrame(pane: pane, lane: lane, atTop: atTop, safeBottom: safeBottom)
+        let start = atTop ? max(lane?.minX ?? 0, windowControls - 8) + 16 : 16
+        let end = (atTop ? lane?.maxX ?? pane.width : pane.width) - 16
+        func group(_ slots: Int, at x: CGFloat) -> CGRect {
+            CGRect(x: x, y: resting.minY, width: CGFloat(slots) * 44 + 2, height: addressHeight)
+        }
+        let leading = group(slots.leading, at: start)
+        let trailing = group(slots.trailing, at: end - CGFloat(slots.trailing) * 44 - 2)
+        let free = (min: leading.maxX + 8, max: trailing.minX - 8)
+        let width = max(0, min(360, free.max - free.min))
+        let address = CGRect(x: min(max((pane.width - width) / 2, free.min), free.max - width), y: resting.minY,
+                             width: width, height: addressHeight)
+        return Controls(address: address, alone: address, buttons: leading, room: slots.leading, bar: true,
+                        addressAtTop: atTop, onRight: false, trailing: trailing)
+    }
+
     /// How a page sits under the top status band and where its scroll lands after a change.
     ///
     /// Only a page with a fixed or sticky bar of its own (`pinsItsTop`) is held below the band when
@@ -355,7 +393,7 @@ public struct BrowserLayout {
     /// How far down a pane a host pill at its top keeps a page's own top bar, in the coordinates of `placement`.
     /// Hidden controls that leave an edge tab, or a pill at the bottom, leave the top to the page.
     public static func recallTop(placement: Controls, hidden: HiddenToolbars) -> CGFloat? {
-        guard hidden == .addressPill, placement.addressAtTop else { return nil }
+        guard placement.hidden(hidden) == .addressPill, placement.addressAtTop else { return nil }
         return placement.recallPillCenter.y + HiddenToolbars.pillReach
     }
 
@@ -443,7 +481,7 @@ public struct BrowserLayout {
             obscured = 0
         } else if controls == .shown {
             obscured = expanded
-        } else if hidden == .addressPill && !placement.addressAtTop {
+        } else if placement.hidden(hidden) == .addressPill && !placement.addressAtTop {
             obscured = pane.height - placement.recallPillCenter.y + HiddenToolbars.pillReach + safeBottom
         } else {
             obscured = 0
@@ -562,6 +600,20 @@ public enum ToolbarLayout: String, CaseIterable, Identifiable, Sendable {
         self = BrowserLayout.usesCompactToolbar(in: size) ? .compact : .wide
     }
 
+    /// The display a window is on, which keeps a Browser Layout of its own. The screen decides, so a narrow window
+    /// or pane on a large display still has that display's. A window too large for the smaller display names the
+    /// other while the screen is unknown or still reports the last one, and any other window then stays on the
+    /// display it was `last` on.
+    public init(screen: CGSize?, window: CGSize, last: ToolbarLayout?) {
+        self.init(window: window)
+        guard self == .compact else { return }
+        if let screen, screen.width > 0, screen.height > 0 {
+            self.init(window: screen)
+        } else if let last {
+            self = last
+        }
+    }
+
     /// The layout's name: the display it is for on a device that folds, the window's width elsewhere.
     public func title(folds: Bool) -> String {
         switch (self, folds) {
@@ -581,6 +633,31 @@ public enum ToolbarLayout: String, CaseIterable, Identifiable, Sendable {
         case (.wide, false): CGSize(width: 1180, height: 800)
         }
     }
+}
+
+/// The Browser Layout choice, for the controls over a page. Raw values are both the stored and the displayed choice.
+/// Every setting for where Xenon's controls stand is kept, unused, while Classic Browser is chosen.
+public enum BrowserStyle: String, CaseIterable, Sendable {
+    case xenon = "Xenon"
+    case classic = "Classic Browser"
+
+    /// The smaller display's choice, and the larger display's. A device that doesn't fold only ever uses one.
+    public static let key = "xenon.browserLayout"
+    public static let openKey = "xenon.browserLayout.open"
+
+    public init(stored: String?) {
+        self = stored.flatMap(Self.init) ?? .xenon
+    }
+
+    /// The edge a pane's address takes, and the free status band it can use. Classic Browser puts it at the top
+    /// of a wide window's pane, unless a split leaves too little width for the row, and at the bottom elsewhere.
+    public func address(storedTop: Bool, window: ToolbarLayout, pane: CGSize, lane: CGRect?) -> (atTop: Bool, lane: CGRect?) {
+        guard self == .classic else { return (storedTop, lane) }
+        return (window == .wide && pane.width >= 550, lane.flatMap { $0.width >= 432 ? $0 : nil })
+    }
+
+    /// Classic Browser has no side edge to leave a tab on, so its address stays behind as a pill.
+    public func hidden(_ stored: HiddenToolbars) -> HiddenToolbars { self == .classic ? .addressPill : stored }
 }
 
 /// Whether a pane's floating controls are on screen. Hidden, they leave a nub on a side edge.
@@ -905,6 +982,12 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
         let moved = fit.left + (testFlight && !feedback ? [.feedback] : [])
         return Layout(shown: fit.shown, left: moved + extra, inline: Array(contextual.prefix(inline)),
                       inMore: Array(contextual.dropFirst(inline)), hasMenu: menu)
+    }
+
+    /// The buttons before and after the address in Classic Browser's row, which leaves the saved toolbar as it is.
+    public static func classic(addressAtTop: Bool) -> (leading: Layout, trailing: Layout) {
+        addressAtTop ? (Layout(shown: [.backForward, .bookmarks], left: []), Layout(shown: [.newTab, .tabs], left: []))
+            : (Layout(shown: [.backForward], left: []), Layout(shown: [.tabs], left: []))
     }
 
     public static func stored(_ raw: String, room: Int = limit) -> [ToolbarButton] {

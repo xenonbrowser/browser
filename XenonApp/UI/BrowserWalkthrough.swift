@@ -15,6 +15,7 @@ struct BrowserWalkthrough: View {
     @Environment(\.browserWindow) private var window
     @Environment(\.layoutDirection) private var direction
     private var recall = HiddenToolbarPreferences()
+    private var layouts = LayoutPreferences()
     private var contextual = ContextualButtonPreferences()
     @State private var sampleUnrecorded = true
     @State private var sampleWork = false
@@ -97,11 +98,13 @@ struct BrowserWalkthrough: View {
         }
     }
 
-    private var hasHandle: Bool { !atBottom && toolbarButtons.order.pinned.contains(.handle) }
+    private var style: BrowserStyle { layouts.style(on: window.display) }
+    private var bar: Bool { atBottom || style == .classic }
+    private var hasHandle: Bool { !bar && toolbarButtons.order.pinned.contains(.handle) }
 
     private func detail(_ item: Step) -> String {
-        let restore = recall.style == .edgeTab ? "side arrow" : "address pill"
-        let hide = atBottom ? "Swipe the buttons down" : hasHandle ? "Tap the handle" : "Swipe the buttons off the edge"
+        let restore = style.hidden(recall.style) == .edgeTab ? "side arrow" : "address pill"
+        let hide = bar && style == .xenon ? "Swipe the buttons down" : hasHandle ? "Tap the handle" : "Swipe the buttons off the edge"
         return switch item {
         case .highlight(let page): page.detail
         case .welcome: "Type a search or site in the address bar. Swipe across it to switch tabs."
@@ -114,7 +117,8 @@ struct BrowserWalkthrough: View {
         case .privacy: "Xenon blocks ads and trackers. If a site breaks, open the page menu and turn off blocking for that site."
         case .finish: "You can replay this tour in Settings under About."
         case .moveButtons:
-            atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in Settings → Toolbars."
+            style == .classic ? "In Classic Browser, your buttons stay beside the address."
+                : atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in Settings → Toolbars."
                 : "Drag the handle to move the buttons. Hold it to customize the toolbar. Move Aside in the page menu tucks the address away."
         case .bangs:
             "Type a bang, a shortcut like !w, before a search to send it straight to another site."
@@ -588,11 +592,11 @@ struct BrowserWalkthrough: View {
                     .animation(motion, value: recall.style)
                 }
             case .welcome, .toolbars, .tabs, .menu, .moveButtons:
-                PracticeBrowser(lesson: item, active: item == step, bar: atBottom, onRight: onRight,
-                                hasHandle: hasHandle || (item == .moveButtons && !atBottom), recall: recall)
+                PracticeBrowser(lesson: item, active: item == step, bar: bar, onRight: onRight,
+                                hasHandle: hasHandle || (item == .moveButtons && !bar), recall: recall, style: style)
                     .frame(maxWidth: 334)
                 if item == .toolbars {
-                    pickerRow("Hide Toolbars", ToolbarHidingPicker(compact: window.layout == .compact))
+                    pickerRow("Hide Toolbars", ToolbarHidingPicker(layout: window.layout))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .background(theme.panel, in: .rect(cornerRadius: 22))
@@ -753,6 +757,7 @@ struct BrowserWalkthrough: View {
         let onRight: Bool
         let hasHandle: Bool
         let recall: HiddenToolbarPreferences
+        var style = BrowserStyle.xenon
 
         @State private var alternate = false
         @State private var hidden = false
@@ -913,7 +918,7 @@ struct BrowserWalkthrough: View {
             let layout = bar ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             return Group {
                 if hidden {
-                    let pill = recall.style == .addressPill
+                    let pill = style.hidden(recall.style) == .addressPill
                     HStack(spacing: 0) {
                         if pill || trailing { Spacer() }
                         BrowserControl.showToolbars(onRight: onRight, size: recall.size, host: pill ? host : nil,
