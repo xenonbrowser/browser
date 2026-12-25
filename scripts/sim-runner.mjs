@@ -289,7 +289,8 @@ function validationKeys(source, selection, pad, handset) {
   const runtime = selection.pad.length || selection.handset.length || selection.duo.length
     ? execFileSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" }) : undefined;
   const context = JSON.stringify({ pad, handset, duo, version, runtime, sdk: process.env.SDKROOT,
-    toolchains: process.env.TOOLCHAINS, developer: process.env.DEVELOPER_DIR, host: process.env.TEST_POOL_HOST });
+    toolchains: process.env.TOOLCHAINS, developer: process.env.DEVELOPER_DIR,
+    duoDeveloper: process.env.XENON_DUO_XCODE, host: process.env.TEST_POOL_HOST });
   const tree = gitIn(process.cwd())(["ls-tree", "-r", "-z", source.commit]);
   const full = createHash("sha256").update(context);
   const common = full.copy();

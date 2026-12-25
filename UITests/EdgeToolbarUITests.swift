@@ -44,7 +44,6 @@ final class EdgeToolbarUITests: BrowserUITests {
         launchWithWorkProfile()
         let hinge = simulatorHinge()
         hinge?.setValue(CGFloat.pi, forKey: "angle")
-        defer { hinge?.setValue(CGFloat.zero, forKey: "angle") }
         if hinge == nil { XCUIDevice.shared.orientation = .landscapeLeft }
         let first = OSAllocatedUnfairLock(initialState: true)
         let local = try LocalPageFixture { path in

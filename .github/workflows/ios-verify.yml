@@ -124,8 +124,11 @@ jobs:
           echo "XENON_IOS=$(xcrun --sdk iphonesimulator --show-sdk-version)" >> "$GITHUB_ENV"
           export DEVELOPER_DIR=$XENON_DUO_XCODE
           version=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          xcrun simctl list runtimes | grep -q "^iOS $version " || xcodebuild -downloadPlatform iOS
-      # They boot and load their first pages beside the build, once the runtimes are gone.
+          # Without it the tests that fold the Duo fail, and the iPhone tests still run.
+          xcrun simctl list runtimes | grep -q "^iOS $version " || xcodebuild -downloadPlatform iOS ||
+            echo "::error::Could not download iOS $version for the iPhone Duo tests."
+      # They boot and load their first pages beside the build, once the runtimes are gone. Shard 0 passes no shard, which
+      # the scripts of an older release commit don't take.
       - name: Start the simulators the selected tests need
         if: inputs.base != '' && !inputs.background
         env:
@@ -135,7 +138,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           nohup bash -c 'until [ -f "$RUNNER_TEMP/runtimes-ready" ]; do sleep 1; done
-            node scripts/xenon-tests.mjs ci-warm "$BASE" "$SHARD"
+            node scripts/xenon-tests.mjs ci-warm "$BASE" ${SHARD#0}
             touch "$RUNNER_TEMP/simulators-warmed"' > "$RUNNER_TEMP/warm-up.log" 2>&1 &
       - name: Check which inputs the changes touch
         if: matrix.shard == 0

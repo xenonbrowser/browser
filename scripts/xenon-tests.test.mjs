@@ -1018,7 +1018,7 @@ test("default validation reuses a clean success and invalidates it on changed in
 // keeps the built version.
 for (const [run, inputs, shard, expected] of [
   ["the merge queue", { base: "HEAD^1", background: false }, 0,
-    ["removed old", "ci-warm HEAD^1 0", "warmed", "ci-affected HEAD^1"]],
+    ["removed old", "ci-warm HEAD^1", "warmed", "ci-affected HEAD^1"]],
   ["the merge queue's Duo run", { base: "HEAD^1", background: false }, "duo",
     ["removed old", "ci-warm HEAD^1 duo", "warmed", "ci-duo HEAD^1"]],
   ["a release's full regression", { base: "", background: false }, 1, ["removed old", "ci-shard 1 3"]],
