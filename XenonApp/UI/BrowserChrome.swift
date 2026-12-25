@@ -298,7 +298,7 @@ extension PageMenuItem {
         case .downloads: "Downloads"
         case .tabActions: "Tab Actions"
         case .desktopSite: "Request Desktop Website"
-        case .hideToolbar: "Hide Toolbars"
+        case .hideToolbar: "Hide Toolbar"
         case .history: "History"
         case .readingListOpen: "Reading List"
         case .moveAside: "Move Aside"
