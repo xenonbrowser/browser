@@ -1,6 +1,4 @@
 import Foundation
-import Observation
-import os
 
 /// Only listed suffixes count here. The PSL's implicit "*" for unknown endings
 /// would make file names look like addresses again.
@@ -38,24 +36,14 @@ public final class PublicSuffixList: Sendable {
 
     public static func preload() { _ = loading }
 
-    @Observable final class Source: Sendable {
-        private let published = OSAllocatedUnfairLock<PublicSuffixList?>(initialState: nil)
+    typealias Source = AsyncResource<PublicSuffixList>
+}
 
-        var current: PublicSuffixList? {
-            access(keyPath: \.current)
-            return published.withLock { $0 }
-        }
-
-        func load(resource: @escaping @Sendable () async -> URL?) -> Task<Void, Never> {
-            Task.detached {
-                guard let url = await resource(), let data = try? Data(contentsOf: url) else { return }
-                let list = PublicSuffixList(String(decoding: data, as: UTF8.self))
-                await MainActor.run {
-                    self.withMutation(keyPath: \.current) {
-                        self.published.withLock { $0 = list }
-                    }
-                }
-            }
+extension AsyncResource where Value == PublicSuffixList {
+    func load(resource: @escaping @Sendable () async -> URL?) -> Task<Void, Never> {
+        loadDetached {
+            guard let url = await resource(), let data = try? Data(contentsOf: url) else { return nil }
+            return PublicSuffixList(String(decoding: data, as: UTF8.self))
         }
     }
 }

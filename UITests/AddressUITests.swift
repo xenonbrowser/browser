@@ -82,7 +82,8 @@ final class AddressUITests: BrowserUITests {
         XCTAssertEqual(address.frame.height, singleLine, accuracy: 1)
     }
 
-    func testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal() throws {
+    /// Opens a page whose two pop-ups Xenon blocks, and waits for the notice that counts them.
+    private func openPageWithBlockedPopUps() throws -> LocalPageFixture {
         let local = try LocalPageFixture(timeout: uiTimeout) { path in
             let html = switch path {
             case "/": """
@@ -96,18 +97,37 @@ final class AddressUITests: BrowserUITests {
             return ("text/html", Data(html.utf8))
         }
         origin = local
+        // A loaded Mac can take longer to look for the notice than the five seconds it stays.
+        configure(["-xenon.website.popUpBanners.seconds": "-1"])
         openPrivateTab()
         openAddress(try local.url().absoluteString)
-        guard app.staticTexts["2 pop-ups blocked"].appears() else {
-            return XCTFail("The notice did not count both blocked windows")
-        }
+        XCTAssertTrue(app.staticTexts["2 pop-ups blocked"].appears(), "The notice did not count both blocked windows")
+        return local
+    }
+
+    func testALeavingPopUpNoticeLeavesTheLockItsTaps() throws {
+        _ = try openPageWithBlockedPopUps()
+        // The dismissed notice slides over the lock for a third of a second and must not take a tap there (XEN-339).
+        // Aim first: finding the lock after the dismissal gives the notice longer to leave. Only a fast Mac taps in time.
+        let lock = app.buttons["Connection is not secure"].firstMatch
+        lock.waitForRest()
+        let aim = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: lock.frame.midX, dy: lock.frame.midY))
+        app.buttons["Dismiss pop-up"].firstMatch.tap()
+        aim.tap()
+        XCTAssertTrue(app.navigationBars["Connection"].appears(), "The leaving notice took the tap on the lock")
+    }
+
+    func testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal() throws {
+        let local = try openPageWithBlockedPopUps()
         let dismiss = app.buttons.matching(identifier: "Dismiss pop-up")
         XCTAssertEqual(dismiss.count, 1)
         dismiss.firstMatch.tap()
         XCTAssertTrue(dismiss.firstMatch.disappears())
-        // The notice is still sliding out of sight over the lock here, and must not take this tap.
-        app.buttons["Connection is not secure"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Connection"].appears(), "The leaving notice took the tap on the lock")
+        let connection = app.buttons["Connection is not secure"].firstMatch
+        connection.waitForRest()
+        connection.tap()
+        XCTAssertTrue(app.navigationBars["Connection"].appears())
         let blocked = app.buttons["Blocked Pop-ups"].firstMatch
         XCTAssertTrue(blocked.appears())
         XCTAssertEqual(blocked.value as? String, "2")

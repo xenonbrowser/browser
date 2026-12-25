@@ -562,8 +562,8 @@ struct BrowserLayoutTests {
         #expect(nub(CGSize(width: 951, height: 190), onRight: true, atBottom: false, fraction: 1).frame.midY == 95)
     }
 
-    @Test func pageTopFillsWindowUnlessAPinnedBarClearsTheBand() {
-        // A page with no pinned bar fills the window and starts inset, even with clear-camera on.
+    @Test func aPageWithNoPinnedBarFillsTheWindowAndStartsInset() {
+        // Even with clear-camera on.
         let unpinned = BrowserLayout.pageTop(
             top: 82, previousShownTop: 0, controls: .shown, keepsBarsBelowTop: true, pinsItsTop: false,
             previousBand: 0, previousInset: 0, offset: 0, mounted: false
@@ -576,7 +576,9 @@ struct BrowserLayoutTests {
             previousBand: 0, previousInset: 82, offset: -20, mounted: true
         )
         #expect(unpinnedTucked == BrowserLayout.PageTop(band: 0, inset: 82, shownTop: 82, clipsToBounds: false, offset: -20))
+    }
 
+    @Test func hidingTheControlsWithTheHandleFreesTheStatusBandUntilTheyReturn() {
         // Explicitly hiding the UI via the sidebar handle (`.away`) drops the top inset and slides a page at
         // its top up into the freed status band; bringing controls back reverses it smoothly.
         let hiddenViaHandle = BrowserLayout.pageTop(
@@ -591,7 +593,9 @@ struct BrowserLayoutTests {
             mounted: true
         )
         #expect(restoredAfterHandle == BrowserLayout.PageTop(band: 0, inset: 82, shownTop: 82, clipsToBounds: false, offset: -82))
+    }
 
+    @Test func aPageKeepsItsPlaceWhileADragBringsTheControlsBack() {
         // While dragging under Until Tapped (`.away` + `dragging`), the inset does not snap under the finger.
         let awayWhileDragging = BrowserLayout.pageTop(
             top: 82, previousShownTop: 82, controls: .away, dragging: true, keepsBarsBelowTop: false,
@@ -616,14 +620,18 @@ struct BrowserLayoutTests {
             offset: controlsReturningBeforeSafeArea.offset, mounted: true
         )
         #expect(statusBarReturned == BrowserLayout.PageTop(band: 0, inset: 82, shownTop: 82, clipsToBounds: false, offset: -17))
+    }
 
-        // The lower pane of a horizontal split does not touch the top edge and takes no top inset.
+    @Test func theLowerPaneOfAHorizontalSplitTakesNoTopInset() {
+        // It does not touch the top edge.
         let lowerSplitPane = BrowserLayout.pageTop(
             top: 0, atWindowTop: false, previousShownTop: 82, controls: .shown, keepsBarsBelowTop: false,
             pinsItsTop: false, previousBand: 0, previousInset: 82, offset: -82, mounted: true
         )
         #expect(lowerSplitPane == BrowserLayout.PageTop(band: 0, inset: 0, shownTop: 0, clipsToBounds: false, offset: 0))
+    }
 
+    @Test func aPinnedBarClearsTheBandWithoutMovingThePage() {
         // A pinned bar moves below the band without jumping the scrolled document on screen.
         let pinnedFromScrolled = BrowserLayout.pageTop(
             top: 82, previousShownTop: 82, controls: .shown, keepsBarsBelowTop: true, pinsItsTop: true,

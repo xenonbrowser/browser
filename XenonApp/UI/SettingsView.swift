@@ -94,7 +94,7 @@ struct SettingsView: View {
                 destination(page).settingsPage(page.title)
             }
             .task {
-                catalog = await Task.detached { AppIconCatalog.bundled }.value
+                catalog = await AppIconCatalog.loadBundled()
             }
         }
     }
@@ -2321,18 +2321,20 @@ private struct FeatureSettings: View {
 
 extension AppIconCatalog {
     /// The app icon catalog bundled from `XenonApp/Resources/AppIcons.json`.
-    static let bundled: Self = {
-        guard let file = Bundle.main.url(forResource: "AppIcons", withExtension: "json"),
-              let data = try? Data(contentsOf: file),
-              let decoded = try? decode(from: data) else {
-            return AppIconCatalog(categories: [
-                AppIconCategory(id: "default", title: "Default", icons: [
-                    AppIconEntry(id: "AppIcon", title: "Xenon", primary: true),
-                ]),
-            ])
-        }
-        return decoded
-    }()
+    static let bundled = Bundle.main.decodeJSON(Self.self, resource: "AppIcons", fallback: Self(categories: [
+        AppIconCategory(id: "default", title: "Default", icons: [
+            AppIconEntry(id: "AppIcon", title: "Xenon", primary: true),
+        ]),
+    ]))
+
+    private static let resource = AsyncResource<Self>()
+    private static let loading = resource.loadDetached { bundled }
+
+    /// The bundled catalog, read once off the main actor and shared by every caller.
+    static func loadBundled() async -> Self {
+        await loading.value
+        return resource.current ?? bundled
+    }
 }
 
 private struct AppIconSettings: View {
@@ -2372,7 +2374,7 @@ private struct AppIconSettings: View {
             .padding(16)
         }
         .task {
-            catalog = await Task.detached { AppIconCatalog.bundled }.value
+            catalog = await AppIconCatalog.loadBundled()
             syncSelection()
         }
         .onChange(of: SupportStore.shared.iconName) { syncSelection() }
@@ -2500,9 +2502,7 @@ private struct Acknowledgements: View {
     }
 
     nonisolated private static func bundled() -> [Acknowledgement] {
-        guard let file = Bundle.main.url(forResource: "Acknowledgements", withExtension: "json"),
-              let data = try? Data(contentsOf: file) else { return [] }
-        return (try? Acknowledgement.decode(from: data)) ?? []
+        Bundle.main.decodeJSON([Acknowledgement].self, resource: "Acknowledgements", fallback: [])
     }
 }
 
@@ -2710,7 +2710,7 @@ private struct SupportSettings: View {
         }
         .manageSubscriptionsSheet(isPresented: $managing)
         .task {
-            catalog = await Task.detached { AppIconCatalog.bundled }.value
+            catalog = await AppIconCatalog.loadBundled()
             await store.load()
         }
     }

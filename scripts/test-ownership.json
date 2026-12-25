@@ -158,6 +158,7 @@
     "privacyHelp": "XenonUITests/SettingsUITests/testPrivacyHelpLeavesTheSwitchUnchanged",
     "closeHelp": "XenonUITests/SettingsUITests/testCloseHelpStaysVisibleWhenReadingLargeText",
     "blockedPopUps": "XenonUITests/AddressUITests/testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal",
+    "leavingNotice": "XenonUITests/AddressUITests/testALeavingPopUpNoticeLeavesTheLockItsTaps",
     "unrecordedHighlight": "XenonUITests/SettingsUITests/testUnrecordedSitesHighlightPracticesWithoutChangingTheList",
     "contextualHighlight": "XenonUITests/SettingsUITests/testContextualHighlightOffersTheSharedSetting",
     "overflow": "XenonUITests/EdgeToolbarUITests/testSavedOverflowOpensItsToolbarAction",
@@ -243,6 +244,7 @@
       "@privacyHelp",
       "@closeHelp",
       "@blockedPopUps",
+      "@leavingNotice",
       "@feedbackImages",
       "@crashReview",
       "@siteZoom",
@@ -250,6 +252,9 @@
     ],
     "sampleNotes": [
       "XenonTests/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
+      "XenonTests/FeedbackTests/testReportStillInProgressOffersNoInstalledFix",
+      "XenonTests/FeedbackTests/testInstalledFixWithoutANoteArchivesItsReportWithNoEntryToOpen",
+      "XenonTests/FeedbackTests/testInstalledFixesForSeveralReportsNameEachNote",
       "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts"
     ]
   },
@@ -400,6 +405,7 @@
       "@held",
       "@crashReview",
       "@blockedPopUps",
+      "@leavingNotice",
       "@notificationsHighlight",
       "XenonUITests/PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle",
       "XenonUITests/TabOverviewUITests/testPageNoticesStayCenteredAboveTheAddressWithASideRail",
@@ -587,6 +593,27 @@
   "core": {
     "Acknowledgements": [],
     "AppIcons": [],
+    "AsyncResource": [
+      "@signals",
+      "@navigation",
+      "XenonTests/BrowserSessionTests/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint",
+      "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
+    ],
+    "BoundedFetch": [
+      "@darkPages",
+      "XenonTests/DownloadStoreTests",
+      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
+    ],
+    "BundledJSON": [
+      "@link",
+      "@filters",
+      "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon",
+      "XenonUITests/SettingsUITests/testAcknowledgementsCreditAComponentWithItsLicence"
+    ],
+    "KeychainItem": [
+      "XenonTests/BrowserSessionTests/testTheKagiSessionTokenStaysInThisDevicesKeychain",
+      "XenonTests/FeedbackTests/testOnlyTheReportReaderIsReadableWhileTheDeviceIsLocked"
+    ],
     "CertificateSummary": [],
     "DefaultBrowser": [],
     "FeedbackRelay": [
@@ -714,6 +741,7 @@
   },
   "packageSuites": [
     "AdultSiteListTests",
+    "BoundedFetchTests",
     "BrowserLayoutTests",
     "BrowserMenusTests",
     "CertificateSummaryTests",

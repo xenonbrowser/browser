@@ -1,5 +1,5 @@
 import Foundation
-import Security
+import XenonCore
 
 /// The login token from the user's Kagi Session Link. It opens their Kagi account, so it lives in the
 /// keychain, on this device only, and never in preferences or a backup.
@@ -29,41 +29,19 @@ actor KagiSession {
 
     private init(account: String) {
         self.account = account
-        load = { Item(account: account).token }
-        save = { Item(account: account).token = $0 }
+        load = { (try? Self.item(account).read()).flatMap { String(data: $0, encoding: .utf8) } }
+        save = { token in
+            let item = Self.item(account)
+            if let token { try? item.replace(with: Data(token.utf8)) } else { try? item.remove() }
+        }
     }
 
     func erase() -> Bool {
         guard let account else { return replace(with: nil) == nil }
-        let status = SecItemDelete(Item(account: account).item as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
+        return (try? Self.item(account).remove()) != nil
     }
 
-    private struct Item {
-        let account: String
-        var item: [CFString: Any] { [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: "dev.kil.xenon.kagi",
-            kSecAttrAccount: account
-        ] }
-
-        var token: String? {
-            get {
-                var found: CFTypeRef?
-                let query = item.merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 }
-                guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess,
-                      let data = found as? Data else { return nil }
-                return String(data: data, encoding: .utf8)
-            }
-            nonmutating set {
-                SecItemDelete(item as CFDictionary)
-                guard let newValue else { return }
-                let added = item.merging([
-                    kSecValueData: Data(newValue.utf8),
-                    kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-                ]) { $1 }
-                SecItemAdd(added as CFDictionary, nil)
-            }
-        }
+    private static func item(_ account: String) -> KeychainItem {
+        KeychainItem(service: "dev.kil.xenon.kagi", account: account)
     }
 }

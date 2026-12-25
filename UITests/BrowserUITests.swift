@@ -448,9 +448,8 @@ class BrowserUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars[page].exists, "\(page) hides the navigation bar", file: file, line: line)
         let arrived = element.frame
         // The slide moves the page sideways, so only its vertical place must hold.
-        let moved = NSPredicate { _, _ in abs(element.frame.minY - arrived.minY) > 1 }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: 2),
-                       .timedOut, "\(element) moved from y \(arrived.minY) to \(element.frame.minY) after the slide",
+        XCTAssertFalse(settles(within: 2) { abs(element.frame.minY - arrived.minY) > 1 },
+                       "\(element) moved from y \(arrived.minY) to \(element.frame.minY) after the slide",
                        file: file, line: line)
         if let before {
             XCTAssertEqual(element.frame.minY, before.minY, accuracy: 1,
@@ -555,7 +554,7 @@ class BrowserUITests: XCTestCase {
                 menu.swipeUp(velocity: .slow)
                 hittable = item.isHittable
             }
-            guard hittable || item.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout) else {
+            guard hittable || settles({ item.isHittable }) else {
                 return XCTFail("Menu item never became tappable: \(name)", file: file, line: line)
             }
             // An item can report tappable before its menu takes touches. Prove a submenu opened before looking for

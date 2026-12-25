@@ -1516,20 +1516,12 @@ struct ObservingIcons<Content: View>: View {
         return await task.value
     }
 
+    /// One session for every icon, so a site's next one reuses its connection. It keeps no cookies.
+    private nonisolated static let session = URLSession(configuration: .xenonEphemeral())
+
     /// What `url` answers with, given up on once it is larger than an icon has reason to be.
     private nonisolated static func picture(from url: URL, limit: Int = 1_000_000) async -> Data? {
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
-        guard let (bytes, answer) = try? await session.bytes(from: url),
-              answer.expectedContentLength <= Int64(limit) else { return nil }
-        var data = Data()
-        do {
-            for try await byte in bytes {
-                guard data.count < limit else { return nil }
-                data.append(byte)
-            }
-        } catch { return nil }
-        return data
+        try? await session.boundedData(for: URLRequest(url: url), maxBytes: limit, requireSuccess: false).0
     }
 
     func clear() {

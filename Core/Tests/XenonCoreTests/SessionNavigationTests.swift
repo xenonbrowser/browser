@@ -445,6 +445,211 @@ extension BrowserSessionTests {
         withExtendedLifetime(local) {}
     }
 
+    /// The address, and the lock beside it, as the controls show them.
+    private struct ShownAddress: Equatable {
+        let host: String?
+        let connection: BrowserTab.Connection
+
+        @MainActor init(_ tab: BrowserTab) { (host, connection) = (tab.displayHost, tab.connection) }
+        init(_ host: String?, _ connection: BrowserTab.Connection) { (self.host, self.connection) = (host, connection) }
+    }
+
+    /// An HTTPS address on another host than the test's pages. Its server accepts the connection and never answers.
+    private func unansweredBank() throws -> (server: LocalPageFixture, url: URL) {
+        let server = try LocalPageFixture(silent: true) { _ in nil }
+        let port = try XCTUnwrap(try server.url().port)
+        return (server, try XCTUnwrap(URL(string: "https://localhost:\(port)/signin")))
+    }
+
+    /// Waits until WebKit names `destination` as the tab's address, which it does while the last page still shows.
+    @MainActor private func waiting(_ tab: BrowserTab, for destination: URL, action: @MainActor () async throws -> Void) async rethrows {
+        let named = expectation(description: "WebKit named the address that never answers")
+        let observer = tab.$url.first { $0 == destination }.sink { _ in named.fulfill() }
+        defer { observer.cancel() }
+        try await action()
+        await fulfillment(of: [named], timeout: 15)
+    }
+
+    func testAPageKeepsItsOwnAddressAndLockWhileItOpensASiteThatNeverAnswers() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Page</title>".utf8)) }
+        let bank = try unansweredBank()
+        defer { withExtendedLifetime(bank.server) {} }
+        let tab = try XCTUnwrap(browser.selectedTab), page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http))
+
+        try await waiting(tab, for: bank.url) {
+            _ = try await view.evaluateJavaScript("location.href = '\(bank.url.absoluteString)'; 0")
+        }
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http), "The page on screen is not the bank's")
+        XCTAssertEqual(tab.editableAddress, page.absoluteString)
+
+        let restored = expectation(description: "Stopping put the page's address back")
+        let observer = tab.$url.first { $0 == page }.sink { _ in restored.fulfill() }
+        defer { observer.cancel() }
+        tab.reloadOrStop()
+        await fulfillment(of: [restored], timeout: 15)
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http))
+        withExtendedLifetime(local) {}
+    }
+
+    func testAWindowAPageOpensShowsNoSiteUntilItsPageArrives() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let clock = CoverClock()
+        let browser = fixture.launch(clock: clock)
+        await browser.finishRestoration()
+        await browser.prepareContentRules()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let bank = try unansweredBank()
+        defer { withExtendedLifetime(bank.server) {} }
+        let opener = source.displayWebView()
+        let child = try XCTUnwrap(source.onOpenWindow?(opener.configuration, bank.url, nil))
+        let tab = try XCTUnwrap(browser.selectedTab)
+        XCTAssertTrue(tab.loadedWebView === child)
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("about:blank", .none))
+
+        let requested = expectation(description: "The window began its load")
+        let started = tab.$startedNavigation.first { $0 }.sink { _ in requested.fulfill() }
+        let uncovered = expectation(description: "The window's cover lifted")
+        let cover = tab.$hasDrawn.first { $0 }.sink { _ in uncovered.fulfill() }
+        defer { started.cancel(); cover.cancel() }
+        child.load(URLRequest(url: bank.url))
+        await fulfillment(of: [requested, clock.started], timeout: 15)
+        clock.advance()
+        await fulfillment(of: [uncovered], timeout: 15)
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("about:blank", .none), "Nothing has arrived from the bank")
+    }
+
+    func testAnAddressAPersonPicksShowsAtOnceAndItsLockOnlyWithItsPage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Page</title>".utf8)) }
+        let bank = try unansweredBank()
+        defer { withExtendedLifetime(bank.server) {} }
+        let tab = try XCTUnwrap(browser.selectedTab), view = tab.displayWebView(), page = try local.url()
+        tab.load(page)
+        XCTAssertEqual(tab.displayHost, "127.0.0.1")
+        XCTAssertNotEqual(tab.connection, .http, "No page has arrived to describe")
+        await completedNavigation(of: tab) {}
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http))
+
+        let requested = expectation(description: "The bank's load began")
+        let started = tab.$startedNavigation.dropFirst().first { $0 }.sink { _ in requested.fulfill() }
+        defer { started.cancel() }
+        tab.load(bank.url)
+        XCTAssertEqual(tab.displayHost, "localhost")
+        await fulfillment(of: [requested], timeout: 15)
+        XCTAssertEqual(tab.displayHost, "localhost")
+        XCTAssertNotEqual(tab.connection, .https, "The bank has not answered")
+
+        let stopped = expectation(description: "WebKit put the page's address back")
+        let observer = tab.$url.first { $0 == page }.sink { _ in stopped.fulfill() }
+        defer { observer.cancel() }
+        view.stopLoading()
+        await fulfillment(of: [stopped], timeout: 15)
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http))
+        withExtendedLifetime(local) {}
+    }
+
+    func testASecurePageKeepsItsLockWhileItOpensAnotherSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let bank = try unansweredBank()
+        defer { withExtendedLifetime(bank.server) {} }
+        let tab = try XCTUnwrap(browser.selectedTab), view = tab.displayWebView()
+        let shop = try XCTUnwrap(URL(string: "https://www.shop.example/cart"))
+        await completedNavigation(of: tab) {
+            view.loadSimulatedRequest(URLRequest(url: shop), responseHTML: "<title>Shop</title>")
+        }
+        try await waiting(tab, for: bank.url) {
+            _ = try await view.evaluateJavaScript("location.href = '\(bank.url.absoluteString)'; 0")
+        }
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("shop.example", .https))
+        view.stopLoading()
+    }
+
+    func testAnAddressWithoutASiteNeverShowsTheNameWrittenInIt() throws {
+        for (address, shown) in [
+            ("blob:https://www.shop.example/7f1c-bank.example", "shop.example"),
+            ("blob:null/7f1c-bank.example", "blob:"),
+            ("about:blank", "about:blank"),
+            ("about:blank#https://bank.example", "about:"),
+            ("about://bank.example", "about:"),
+            ("data:text/html,Sign%20in#https://bank.example", "data:"),
+            ("data://bank.example/,Sign%20in", "data:"),
+        ] {
+            let tab = BrowserTab(url: try XCTUnwrap(URL(string: address)), websiteDataStore: .nonPersistent())
+            XCTAssertEqual(tab.displayHost, shown, address)
+            let edited = address.hasPrefix("blob:") ? address : ""
+            XCTAssertEqual(tab.editableAddress, edited, "The field offers no name a page wrote")
+        }
+    }
+
+    func testTheAddressFollowsThePagesOwnChangesAndItsHistory() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Page</title>".utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab), view = tab.displayWebView()
+        let page = try local.url("/list"), opened = try local.url("/list/item"), next = try local.url("/next")
+        await completedNavigation(of: tab) { tab.load(page) }
+        try await waiting(tab, for: opened) {
+            _ = try await view.evaluateJavaScript("history.pushState({}, '', '/list/item'); 0")
+        }
+        XCTAssertEqual(tab.editableAddress, opened.absoluteString)
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http))
+
+        await completedNavigation(of: tab) { tab.load(next) }
+        XCTAssertEqual(tab.editableAddress, next.absoluteString)
+        for (destination, step) in [(opened, tab.goBack), (next, tab.goForward)] {
+            var named: String?
+            let started = tab.$startedNavigation.dropFirst().first { $0 }.sink { _ in named = tab.editableAddress }
+            await completedNavigation(of: tab) { step() }
+            started.cancel()
+            XCTAssertEqual(named, destination.absoluteString, "A step the person took names where it goes")
+            XCTAssertEqual(tab.editableAddress, destination.absoluteString)
+            XCTAssertEqual(tab.connection, .http)
+        }
+
+        let blob = "location.href = URL.createObjectURL(new Blob(['<title>Blob</title>'], {type: 'text/html'})); 0"
+        await completedNavigation(of: tab) { view.evaluateJavaScript(blob) }
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .none))
+        withExtendedLifetime(local) {}
+    }
+
+    func testAFailedPageShowsItsAddressUntilThePersonGoesBack() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { $0 == "/" ? ("text/html", Data("<title>Page</title>".utf8)) : nil }
+        let tab = try XCTUnwrap(browser.selectedTab), view = tab.displayWebView(), page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        let port = try XCTUnwrap(page.port), broken = "http://localhost:\(port)/broken"
+        _ = try await view.evaluateJavaScript("location.href = '\(broken)'; 0")
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { tab.pageError != nil }
+        }, object: nil)], timeout: 15)
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("localhost", .none))
+        XCTAssertEqual(tab.editableAddress, broken)
+        tab.backFromFailure()
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http))
+        XCTAssertEqual(tab.editableAddress, page.absoluteString)
+        withExtendedLifetime(local) {}
+    }
+
     func testNextTabInTheSecondPaneChangesOnlyThatPane() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

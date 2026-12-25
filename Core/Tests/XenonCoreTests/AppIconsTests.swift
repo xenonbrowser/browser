@@ -32,7 +32,7 @@ struct AppIconsTests {
     """.utf8)
 
     @Test func catalogDecodesCategoriesAndResolvesSelectionAcrossThem() throws {
-        let catalog = try AppIconCatalog.decode(from: sampleJSON)
+        let catalog = try JSONDecoder().decode(AppIconCatalog.self, from: sampleJSON)
         #expect(catalog.nonEmptyCategories.map(\.id) == ["primary", "themes"])
 
         let primary = try #require(catalog.primaryIcon)

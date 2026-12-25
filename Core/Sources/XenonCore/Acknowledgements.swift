@@ -13,10 +13,6 @@ public struct Acknowledgement: Codable, Equatable, Identifiable, Sendable {
     public var license: String
     /// Where the build put the licence text in the app, from the component's package or the pinned SPDX list.
     public var licenseFile: String?
-
-    public static func decode(from data: Data) throws -> [Self] {
-        try JSONDecoder().decode([Self].self, from: data)
-    }
 }
 
 /// A licence text the build copied into the app.

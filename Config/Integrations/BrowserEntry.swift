@@ -82,13 +82,35 @@ enum BrowserEntry {
             try JSONEncoder().encode(self).write(to: file, options: [.atomic, .completeFileProtection])
         }
 
+        private static func files(in directory: URL) throws -> [URL] {
+            try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
+                .filter { $0.pathExtension == "reading-state" }
+        }
+
+        /// Throws when the file cannot be read. Nil when it does not decode, so it is never applied.
+        private static func decode(_ file: URL) throws -> Self? {
+            let data = try Data(contentsOf: file)
+            return try? JSONDecoder().decode(Self.self, from: data)
+        }
+
         static func pending(in directory: URL) throws -> [(URL, Self)] {
-            let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
-            return files.filter { $0.pathExtension == "reading-state" }.compactMap { file -> (URL, Self)? in
-                guard let data = try? Data(contentsOf: file),
-                      let change = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+            try files(in: directory).compactMap { file -> (URL, Self)? in
+                guard let change = try? decode(file) else { return nil }
                 return (file, change)
             }.sorted { $0.1.date < $1.1.date }
+        }
+
+        /// Deletes the changes made from `start` until `end`. False when one could not be read or deleted.
+        static func discardStale(in directory: URL, since start: Date, before end: Date) -> Bool {
+            guard let files = try? files(in: directory) else { return false }
+            var discarded = true
+            for file in files {
+                do {
+                    guard let change = try decode(file), change.date >= start, change.date < end else { continue }
+                    try FileManager.default.removeItem(at: file)
+                } catch { discarded = false }
+            }
+            return discarded
         }
     }
 

@@ -94,12 +94,13 @@ export function declarations(source, file = "source") {
   return { code, found: found.filter(({ end }) => end) };
 }
 
-// A call counts as detached when any block enclosing it opens straight after `Task.detached(...)`.
+// A call counts as detached when any block enclosing it opens straight after `Task.detached(...)`, or after the
+// `loadDetached` of AsyncResource, whose own rule below holds it to that.
 const outsideDetachedTask = call => ({
   exec(code) {
     const blocks = [];
     for (let i = 0; i < code.length; i++) {
-      if (code[i] === "{") blocks.push(/\bTask\.detached\s*(?:\([^)]*\))?\s*$/.test(code.slice(Math.max(0, i - 120), i)));
+      if (code[i] === "{") blocks.push(/\b(?:Task\.detached\s*(?:\([^)]*\))?|loadDetached)\s*$/.test(code.slice(Math.max(0, i - 120), i)));
       else if (code[i] === "}") blocks.pop();
       else if (code.startsWith(call, i) && !blocks.includes(true)) return { index: i };
     }
@@ -148,7 +149,7 @@ const policy = [
   ] },
   // A profile lock withdraws the widget and Spotlight copies through the SystemLibrary actor alone.
   { root: app, except: ["SystemLibrary"], rules: [
-    [/\b(?:publishWidget|writeWidget|(?<!\bextension )CSSearchableIndex|ReadingChange\.pending)\b/,
+    [/\b(?:publishWidget|writeWidget|(?<!\bextension )CSSearchableIndex|ReadingChange\.(?:pending|discardStale))\b/,
       "Write the widget, Spotlight and reading changes through SystemLibrary, off the main actor."],
   ] },
   // Leaving the app keeps a picture of the page in front, after the tabs are saved.
@@ -214,12 +215,14 @@ const policy = [
   { root: core, in: ["XenonFeedbackStore"], rules: [
     [/\.write\(to:|\.createDirectory\(/, "Stage feedback screenshots outside the main actor."],
   ] },
-  { root: core, in: ["PublicSuffixList"], rules: [
-    [outsideDetachedTask("String(contentsOf:"), "Read the bundled suffix list off the main actor."],
-    [outsideDetachedTask("PublicSuffixList("), "Parse the suffix list in the detached loading task."],
+  { root: core, in: ["AsyncResource"], rules: [
+    [outsideDetachedTask("await read("), "Read a resource in the detached loading task."],
   ] },
-  { root: core, in: ["AdultSiteList"], rules: [
-    [outsideDetachedTask("String(contentsOf:"), "Read the bundled adult-site list off the main actor."],
+  // The lists' own loaders extend AsyncResource.
+  { root: core, in: ["PublicSuffixList", "AdultSiteList", "AsyncResource"], rules: [
+    [outsideDetachedTask("String(contentsOf:"), "Read a bundled list off the main actor."],
+    [outsideDetachedTask("Data(contentsOf:"), "Read a bundled list off the main actor."],
+    [outsideDetachedTask("PublicSuffixList("), "Parse the suffix list in the detached loading task."],
     [outsideDetachedTask("AdultSiteList("), "Parse the adult-site list in the detached loading task."],
   ] },
 ];

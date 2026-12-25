@@ -110,7 +110,7 @@ final class PageToolsUITests: BrowserUITests {
         }
         _ = try openReadingFixture(path: "reader-scroll")
         let screenshot = app.buttons["Full Page Screenshot"].firstMatch
-        XCTAssertTrue(screenshot.wait(for: \.isEnabled, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { screenshot.isEnabled })
         for name in names { XCTAssertTrue(app.buttons[name].firstMatch.isEnabled, "\(name) must act on the open page") }
         screenshot.tap()
         XCTAssertTrue(app.otherElements["ShareSheet.RemoteContainerView"].firstMatch.appears(),
@@ -199,7 +199,7 @@ final class PageToolsUITests: BrowserUITests {
         chooseMenuItem("History")
         XCTAssertTrue(app.staticTexts["No history"].appears())
         app.buttons["Close"].tap()
-        XCTAssertTrue(resume.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout))
+        XCTAssertTrue(settles { resume.isHittable })
         resume.tap()
         XCTAssertTrue(pause.appears())
         app.buttons["Stop Listening"].tap()

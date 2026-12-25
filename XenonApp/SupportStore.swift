@@ -68,7 +68,7 @@ final class SupportStore {
     // Theme and background access use the same manifest entries as the icon picker.
     func loadTipIcons() async {
         guard tipIcons.isEmpty else { return }
-        tipIcons = await Task.detached { AppIconCatalog.bundled.tipIcons }.value
+        tipIcons = await AppIconCatalog.loadBundled().tipIcons
     }
 
     #if XENON_DEV
@@ -283,7 +283,7 @@ final class SupportStore {
     private func restoreFreeIconIfNeeded(retry: Bool = true) async {
         let app = application()
         guard app.alternateIconName != nil, app.applicationState == .active else { return }
-        let catalog = await Task.detached { AppIconCatalog.bundled }.value
+        let catalog = await AppIconCatalog.loadBundled()
         let free = catalog.available(unlockedT3: unlockedT3)
         guard !changingIcon, let name = app.alternateIconName,
               catalog.icons.contains(where: { $0.id == name }),
