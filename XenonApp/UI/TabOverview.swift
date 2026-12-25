@@ -288,7 +288,7 @@ struct TabOverview: View {
         } else if tabs.count > 2 && shape.screen.width < 500 {
             // Leave both captions above the controls on a portrait phone.
             let available = shape.screen.height - shape.insets.top - shape.insets.bottom - 230
-            let width = max(108, available / 2 * shape.screen.width / shape.screen.height)
+            let width = max(108, available / 2 * shape.aspect)
             columns = Array(repeating: GridItem(.fixed(width * (large ? 2 : 1)), spacing: 24),
                             count: BrowserLayout.cardColumns(2, accessibilityText: large))
         } else {
@@ -470,7 +470,7 @@ private struct TabStack<Card: View>: View {
         let ids = tabs.map(\.id)
         GeometryReader { proxy in
             let available = max(80, proxy.size.height - caption)
-            let width = max(1, min(proxy.size.width * 0.70, available * shape.screen.width / shape.screen.height))
+            let width = max(1, min(proxy.size.width * 0.70, available * shape.aspect))
             let step = width * 0.78
             let sign: CGFloat = direction == .rightToLeft ? -1 : 1
             let index = focus(in: ids)?.index ?? 0
@@ -633,6 +633,7 @@ private struct PageShape {
     let addressRoom: CGFloat
     let theme: XenonTheme
     let radius: CGFloat = 20
+    var aspect: CGFloat { BrowserLayout.pageAspect(screen.size) }
 }
 
 /// Where each card's page is, kept out of view state so that a scrolling grid redraws nothing.
@@ -661,10 +662,7 @@ private struct Flight: GeometryEffect {
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        let scale = card.width / screen.width * (1 - zoom) + zoom
-        let move = CGAffineTransform(translationX: card.midX + (screen.midX - card.midX) * zoom - screen.width * scale / 2,
-                                     y: card.midY + (screen.midY - card.midY) * zoom - screen.height * scale / 2)
-        return ProjectionTransform(move.scaledBy(x: scale, y: scale))
+        ProjectionTransform(BrowserLayout.flight(of: screen, onto: card, zoom: zoom))
     }
 }
 
@@ -1378,7 +1376,7 @@ private struct TabCard: View {
                 }
                 // Cards keep the shape of the whole display, like the pages they show.
                 Color.clear
-                    .aspectRatio(shape.screen.width / shape.screen.height, contentMode: .fit)
+                    .aspectRatio(shape.aspect, contentMode: .fit)
                     .overlay(alignment: .topLeading) {
                         GeometryReader { card in
                             TabPreview(tab: tab, shape: shape)
