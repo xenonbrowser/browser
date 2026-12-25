@@ -176,11 +176,10 @@ jobs:
         run: node scripts/tool-updates.cjs --verify
       # Every script test but the two that need a Mac, which ios-verify.yml runs. Node expands the pattern.
       - name: Test the tooling scripts
-        run: |
-          node --test --test-reporter=spec --test-reporter-destination=stdout \
-            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/routing.xml" \
-            'scripts/!(third-party|app-icon-bitmaps).test.{mjs,cjs}'
-          pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/routing.xml"
+        uses: ./.github/actions/run-node-tests
+        with:
+          name: routing
+          files: scripts/!(third-party|app-icon-bitmaps).test.{mjs,cjs}
 
   rust:
     name: rust / filter converter
@@ -217,10 +216,10 @@ jobs:
       - name: Install pinned Chromium for browser reflow audit
         run: pnpm exec playwright-core install --with-deps chromium-headless-shell
       - name: Build and test the site
-        run: |
-          node --test --test-reporter=spec --test-reporter-destination=stdout \
-            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/site.xml" site/build.test.mjs
-          pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/site.xml"
+        uses: ./.github/actions/run-node-tests
+        with:
+          name: site
+          files: site/build.test.mjs
 
   gate:
     name: CI Gate

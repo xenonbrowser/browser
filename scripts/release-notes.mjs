@@ -4,9 +4,10 @@
 import { hash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { parseArgs } from "node:util";
+import { SHA_RE, git as sourceGit } from "./lib/cli.mjs";
 import { history, plainNotes } from "../site/distribution.mjs";
 import { REPO, releaseSources } from "../site/repository.mjs";
 
@@ -82,10 +83,6 @@ export function formatReleaseNotes(subjects, { tag, prevTag = null, repo = REPO 
   return sections.join("\n\n") + "\n";
 }
 
-export function sourceGit(args) {
-  return execFileSync("git", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
-}
-
 export function findPreviousTag(ref, currentTag) {
   const tags = sourceGit(["tag", "--merged", ref, "--list", "v*", "--sort=-v:refname"])
     .split("\n")
@@ -97,7 +94,7 @@ export function findPreviousTag(ref, currentTag) {
 // Mark immutable source entries before the shared formatter groups and escapes them.
 function fragmentNotes(sha, base, sources) {
   const notes = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
-  if (!/^[0-9a-f]{40}$/u.test(sha) || sourceGit(["rev-parse", "--is-shallow-repository"]) !== "false") {
+  if (!SHA_RE.test(sha) || sourceGit(["rev-parse", "--is-shallow-repository"]) !== "false") {
     throw new Error("A complete release commit and history are required");
   }
   if (base) sourceGit(["merge-base", "--is-ancestor", base, sha]);
@@ -182,7 +179,7 @@ async function previewBundle(simulator) {
 }
 
 export function buildSources(sha) {
-  if (!/^[0-9a-f]{40}$/u.test(sha)) throw new Error("Invalid build commit");
+  if (!SHA_RE.test(sha)) throw new Error("Invalid build commit");
   const { parseFragment } = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
   return releaseSources(false, sha, { required: true, parseFragment });
 }
@@ -190,7 +187,7 @@ export function buildSources(sha) {
 // Mirror the preflight range, including the previous version's last rebuild.
 // Historical/manual Markdown gets no guessed identity if the full range differs.
 export function buildNotes({ sha, tag, store, delta, releases }, sources = buildSources(sha)) {
-  if (!/^[0-9a-f]{40}$/u.test(sha) || (store && !/^[0-9a-f]{40}$/u.test(store))) throw new Error("Invalid build range");
+  if (!SHA_RE.test(sha) || (store && !SHA_RE.test(store))) throw new Error("Invalid build range");
   const notes = generateReleaseNotes({ sha, store: store ?? null, sources });
   const versions = createRequire(import.meta.url)("@maudecode/ci/lib/release.js");
   const current = versions.parseVersion(tag);
@@ -222,21 +219,19 @@ export function generateReleaseNotes({ tag, sha, prevTag, store, sources } = {})
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const get = (flag) => {
-    const i = args.indexOf(flag);
-    return i !== -1 ? args[i + 1] : undefined;
-  };
-  if (args.includes("--preview-bundle")) {
-    await previewBundle(args.includes("--simulator"));
+  const { values } = parseArgs({ options: {
+    tag: { type: "string" }, sha: { type: "string" }, prev: { type: "string" },
+    dev: { type: "boolean" }, "preview-bundle": { type: "boolean" }, simulator: { type: "boolean" },
+  } });
+  if (values["preview-bundle"]) {
+    await previewBundle(values.simulator);
     process.exit(0);
   }
-  if (args.includes("--dev")) {
+  if (values.dev) {
     process.stdout.write(developmentNotes().body);
     process.exit(0);
   }
-  const tag = get("--tag");
-  const sha = get("--sha");
-  const prevTag = args.includes("--prev") ? (get("--prev") || null) : undefined;
-  process.stdout.write(generateReleaseNotes({ tag, sha, prevTag }));
+  const { tag, sha, prev } = values;
+  // An empty --prev is a first release. Without the flag, the newest earlier tag is the start.
+  process.stdout.write(generateReleaseNotes({ tag, sha, prevTag: prev === "" ? null : prev }));
 }

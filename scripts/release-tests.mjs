@@ -2,11 +2,11 @@
 // newest earlier commit on main whose full regression passed, and the tests that failed for good on main since then.
 // The release runs those tests and the ones its changes since that commit select. Prints an empty base when there is
 // no such commit or main's failures cannot be read, and the release then runs every test.
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gh, git } from "./lib/cli.mjs";
 
 const GATE = "ios / native regression";
 // Before XEN-503 this step was called "Run simulator regression", and each push to main cancelled the run before it.
@@ -46,20 +46,20 @@ export function releaseTests(commits, runs, jobs, reports) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { GITHUB_REPOSITORY: repo } = process.env;
-  const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 28, stdio: "pipe" });
-  const log = execFileSync("git", ["log", "--first-parent", "-100", "--format=%H %ct", process.argv[2]], { encoding: "utf8" })
-    .trim().split("\n").map((line) => line.split(" "));
+  const github = (...args) => gh(args, { stdio: "pipe" });
+  const log = git(["log", "--first-parent", "-100", "--format=%H %ct", process.argv[2]])
+    .split("\n").map((line) => line.split(" "));
   const commits = log.map(([sha]) => sha);
   // No run is older than the commit it tested, so the oldest commit's time ends the pages.
   const since = new Date(log.at(-1)[1] * 1000).toISOString();
-  const runs = JSON.parse(gh("api", "--paginate", "--slurp",
+  const runs = JSON.parse(github("api", "--paginate", "--slurp",
     `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&per_page=100&created=>=${since}`)).flatMap((page) => page.workflow_runs);
   const read = releaseTests(commits, runs.filter(({ event }) => event !== "pull_request" && event !== "merge_group"),
-    ({ id }) => JSON.parse(gh("api", `repos/${repo}/actions/runs/${id}/jobs?per_page=100`)).jobs,
+    ({ id }) => JSON.parse(github("api", `repos/${repo}/actions/runs/${id}/jobs?per_page=100`)).jobs,
     ({ id }) => {
       const directory = mkdtempSync(join(tmpdir(), "xenon-health-"));
       try {
-        gh("run", "download", String(id), "--repo", repo, "--pattern", "xenon-health-*", "--dir", directory);
+        github("run", "download", String(id), "--repo", repo, "--pattern", "xenon-health-*", "--dir", directory);
         return Object.fromEntries(readdirSync(directory)
           .map((name) => [name, JSON.parse(readFileSync(join(directory, name, "test-health.json"), "utf8"))]));
       } catch {

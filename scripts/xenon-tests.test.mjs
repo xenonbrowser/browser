@@ -455,10 +455,12 @@ final class SiteIconLifecycleTests: XCTestCase {
 });
 
 test("the notes each build bundles run the tests that read them, and the coverage reader is only built", () => {
-  assert.deepEqual(plan(["scripts/release-notes.mjs"]).pad, [
-    "XenonTests/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
-    "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
-  ]);
+  for (const path of ["scripts/release-notes.mjs", "scripts/lib/cli.mjs"]) {
+    assert.deepEqual(plan([path]).pad, [
+      "XenonTests/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
+      "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
+    ], path);
+  }
   assert.deepEqual(plan(["scripts/ui-test-coverage.mjs"]), { native: false, pad: [], handset: [] });
 });
 

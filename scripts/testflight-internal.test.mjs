@@ -93,6 +93,25 @@ test("selectInternalBuild skips non-app changes after a release tag and picks ne
   });
 });
 
+// Each of these changes what the archive contains, or never reaches it (XEN-680).
+test("selectInternalBuild uploads for every input of the archive, and not for its tests", () => {
+  withTempRepo(({ dir, git, commit }) => {
+    let last = commit("XenonApp/App.swift", "v1", "feat: initial release");
+    git(["tag", "v1.0.0"]);
+    for (const path of ["UITests/TabsUITests.swift", "Core/Tests/XenonCoreTests/TabTests.swift", "scripts/third-party.test.mjs"]) {
+      commit(path, "change", "test: cover " + path);
+      assert.equal(selectInternalBuild({ cwd: dir }).hasChanges, false, path);
+    }
+    for (const path of ["Core/AdblockFFI/src/lib.rs", "rust-toolchain.toml", "patches/darkreader.patch", "scripts/third-party.json",
+      "scripts/third-party.sh", "LICENSE", "changelog.d/XEN-1.json", ".github/app-size.json"]) {
+      git(["tag", "-f", "v1.0.0", last]);
+      last = commit(path, "change", "build: change " + path);
+      const { hasChanges, sha } = selectInternalBuild({ cwd: dir });
+      assert.deepEqual({ hasChanges, sha }, { hasChanges: true, sha: last }, path);
+    }
+  });
+});
+
 test("formatInternalWhatsNew prefixes short SHA and falls back to commit subject", () => {
   assert.equal(
     formatInternalWhatsNew({

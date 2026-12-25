@@ -3,13 +3,12 @@ const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const { readFileSync, existsSync } = require("node:fs");
 const { dirname } = require("node:path");
+const { SHA_RE: sha, SEMVER_RE: version } = require("./lib/cli.mjs");
 const { packages } = require("./third-party.json");
 const policy = require("./update-policy.json");
 
 const read = file => readFileSync(file, "utf8");
 const json = file => JSON.parse(read(file));
-const sha = /^[a-f0-9]{40}$/;
-const version = /^\d+\.\d+\.\d+$/;
 const digest = /^[a-f0-9]{64}$/;
 const project = "Xenon.xcodeproj/project.pbxproj";
 const cargo = "Core/AdblockFFI/Cargo.toml";
@@ -151,4 +150,4 @@ function inventory() {
   }
   return pins;
 }
-module.exports = { inventory, sha, version, project };
+module.exports = { inventory, project };

@@ -3,10 +3,10 @@
 // that is rerun on its commit, which keeps the jobs that passed. The next push waits for a CI rerun (XEN-509).
 //   lost <attempt>  reads a failed run's jobs (a JSON array on stdin) and prints the ones to rerun, one per line
 //   wait <run>      returns when the push before this run needs no more Macs
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { gh } from "./lib/cli.mjs";
 
 // About half the shards found no Mac on 2026-12-22. Six attempts at those odds give all five one in 9 of 10 runs, and
 // a shortage that lasts through them must not hold main any longer.
@@ -37,7 +37,7 @@ export function needsMacs(run, read, now = Date.now()) {
 
 async function wait(id) {
   const repo = "repos/" + process.env.GITHUB_REPOSITORY;
-  const read = (path) => JSON.parse(execFileSync("gh", ["api", `${repo}/actions/${path}`], { encoding: "utf8", maxBuffer: 1 << 28, timeout: MINUTE }));
+  const read = (path) => JSON.parse(gh(["api", `${repo}/actions/${path}`], { timeout: MINUTE }));
   // A job can run for six hours at most.
   for (const end = Date.now() + 300 * MINUTE; Date.now() < end; await sleep(MINUTE)) {
     try {

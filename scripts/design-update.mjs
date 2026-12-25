@@ -12,8 +12,10 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { selectNextDesignRelease, validateUpdateProposal } from "@xenonbrowser/design/check/update-proposal";
 import { DESIGN_FILES } from "../site/build.mjs";
+import { DESIGN_PIN_RE } from "./lib/cli.mjs";
 
 const NAME = "@xenonbrowser/design";
 const REPO = "xenonbrowser/design";
@@ -91,13 +93,12 @@ To hold this update, leave this pull request open or close it. To roll it back a
 }
 
 async function main(args) {
-  const write = args.includes("--write");
-  const releasesFile = args[args.indexOf("--releases") + 1];
-  const releaseMetadata = args.includes("--releases") ? JSON.parse(readFileSync(releasesFile, "utf8")) : await fetchReleases();
+  const { values: { write, releases } } = parseArgs({ args, options: { write: { type: "boolean" }, releases: { type: "string" } } });
+  const releaseMetadata = releases === undefined ? await fetchReleases() : JSON.parse(readFileSync(releases, "utf8"));
 
   const original = { [MANIFEST]: readFileSync(MANIFEST, "utf8"), [LOCKFILE]: readFileSync(LOCKFILE, "utf8") };
   const specifier = JSON.parse(original[MANIFEST]).dependencies?.[NAME] ?? "";
-  const pinned = specifier.match(/^github:xenonbrowser\/design#([0-9a-f]{40})$/u)?.[1];
+  const pinned = specifier.match(DESIGN_PIN_RE)?.[1];
   if (!pinned) throw new Stop(`${MANIFEST} must pin ${NAME} to github:${REPO}#<40-character release commit>, found "${specifier}".`);
   // A Git pin keeps the version committed in the design repository, which can trail the release tag, so the pinned
   // commit, not the lockfile's version, says which release is installed.

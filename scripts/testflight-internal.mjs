@@ -1,52 +1,34 @@
 // Selects the target commit, next-patch marketing version, and TestFlight notes
 // for the internal-only TestFlight workflow (.github/workflows/testflight-internal.yml).
 // `next-version` prints that marketing version for Xenon Dev archives (Docs/building.md, Xenon Dev).
-import { execFileSync } from "node:child_process";
-import { createPrivateKey, randomBytes, sign as signData } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import ios from "@maudecode/ci/lib/ios.js";
+import { latestVersion, parseVersion } from "@maudecode/ci/lib/release.js";
+import routes from "../.github/ci-suites.json" with { type: "json" };
+import { appleClient, xenonApp } from "./distribution.mjs";
+import { git } from "./lib/cli.mjs";
 
-const ASC_ORIGIN = "https://api.appstoreconnect.apple.com";
 export const WHATS_NEW_LIMIT = 4000;
 
-export const APP_PATHS = [
-  "XenonApp",
-  "Core/Sources",
-  "Config",
-  "project.yml",
-  "Xenon.xcodeproj",
-  "Package.swift",
-  "Package.resolved",
+// What an archive is made from: every path that only the app's own suites test, and the files CI has no test for. The
+// tooling suite covers the scripts that only run locally or in CI. Tests and checks never reach the archive.
+const APP_PATHS = [
+  ...routes.rules.filter(({ suites }) => suites.includes("ios") && !suites.includes("tooling")).flatMap(({ paths }) => paths),
   "LICENSE",
-  "changelog.d",
-  // The archive is checked against the size recorded at its own commit, so a corrected size needs a new build.
-  ".github/app-size.json",
-];
-
-const STABLE_TAG_RE = /^v(\d+)\.(\d+)\.(\d+)$/u;
+  "changelog.d/**",
+].map((path) => ":(glob)" + path).concat(
+  ["UITests/**", "Core/Tests/**", "**/*.test.*", "scripts/check-responsiveness.mjs"]
+    .map((path) => ":(exclude,glob)" + path)
+);
 
 export function nextPatchVersion(tags) {
-  let best = null;
-  for (const raw of tags) {
-    const tag = String(raw ?? "").trim();
-    const match = tag.match(STABLE_TAG_RE);
-    if (!match) continue;
-    const tuple = [Number(match[1]), Number(match[2]), Number(match[3])];
-    if (
-      !best ||
-      tuple[0] > best.tuple[0] ||
-      (tuple[0] === best.tuple[0] && tuple[1] > best.tuple[1]) ||
-      (tuple[0] === best.tuple[0] && tuple[1] === best.tuple[1] && tuple[2] > best.tuple[2])
-    ) {
-      best = { tag, tuple };
-    }
-  }
-  if (!best) {
-    return { latestTag: null, version: "0.1.0", tag: "v0.1.0" };
-  }
-  const [major, minor, patch] = best.tuple;
+  const latestTag = latestVersion(tags.filter((tag) => parseVersion(tag)?.prerelease.length === 0)) ?? null;
+  // The first version is 0.1.0.
+  const [major, minor, patch] = latestTag ? parseVersion(latestTag).numbers : [0, 1, -1];
   const version = `${major}.${minor}.${patch + 1}`;
-  return { latestTag: best.tag, version, tag: `v${version}` };
+  return { latestTag, version, tag: `v${version}` };
 }
 
 function truncateToLimit(text, limit) {
@@ -99,75 +81,20 @@ export function evaluateBuildReadiness(builds) {
   return { ready: false, state: rows[0]?.attributes?.processingState || "UNKNOWN" };
 }
 
-function createAscJwt({ keyId, issuerId, privateKey }) {
-  const pem = String(privateKey ?? "").trim().replace(/\\n/g, "\n");
-  const key = createPrivateKey(pem);
-  const now = Math.floor(Date.now() / 1000);
-  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const payload = `${encode({ alg: "ES256", kid: keyId, typ: "JWT" })}.${encode({
-    iss: issuerId,
-    iat: now - 30,
-    exp: now + 15 * 60,
-    aud: "appstoreconnect-v1",
-  })}`;
-  const signature = signData("sha256", Buffer.from(payload), {
-    key,
-    dsaEncoding: "ieee-p1363",
-  }).toString("base64url");
-  return `${payload}.${signature}`;
-}
-
-async function ascGet(location, params, token) {
-  const url = new URL(`${location}?${new URLSearchParams(params)}`, ASC_ORIGIN);
-  if (url.origin !== ASC_ORIGIN) {
-    throw new Error(`Refusing App Store Connect credentials for ${url.origin}.`);
-  }
-  const response = await fetch(url, {
-    method: "GET",
-    headers: { authorization: `Bearer ${token}`, accept: "application/json" },
-    redirect: "error",
-    signal: AbortSignal.timeout(60_000),
-  });
-  const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!response.ok) {
-    const detail = (data?.errors ?? []).map((e) => e.detail ?? e.title).join(" ");
-    throw new Error(`App Store Connect GET ${url.pathname} failed: HTTP ${response.status} ${detail}`.trim());
-  }
-  return data?.data ?? [];
-}
-
-export async function checkCompletedBuild({ bundleId, version, buildNumber, keyId, issuerId, privateKey }) {
-  const token = createAscJwt({ keyId, issuerId, privateKey });
-  const apps = await ascGet("/v1/apps", { "filter[bundleId]": bundleId, "fields[apps]": "bundleId" }, token);
-  const app = apps.find((row) => row?.attributes?.bundleId === bundleId);
-  if (!app) {
-    throw new Error(`App Store Connect has no app with bundle identifier ${bundleId}.`);
-  }
-  const builds = await ascGet(
-    "/v1/builds",
-    {
-      "filter[app]": app.id,
-      "filter[preReleaseVersion.version]": version,
-      "filter[preReleaseVersion.platform]": "IOS",
-      "filter[version]": buildNumber,
-      "fields[builds]": "version,processingState,expired",
-    },
-    token
-  );
-  return evaluateBuildReadiness(builds);
-}
-
-function runGit(args, cwd) {
-  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+async function checkCompletedBuild({ version, buildNumber }) {
+  const api = appleClient();
+  return evaluateBuildReadiness(await ios.list(api, "/v1/builds", {
+    "filter[app]": await xenonApp(api),
+    "filter[preReleaseVersion.version]": version,
+    "filter[preReleaseVersion.platform]": "IOS",
+    "filter[version]": buildNumber,
+    "fields[builds]": "version,processingState,expired",
+  }));
 }
 
 function isAncestor(ancestor, descendant, cwd) {
   try {
-    execFileSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], {
-      cwd,
-      stdio: "ignore",
-    });
+    git(["merge-base", "--is-ancestor", ancestor, descendant], { cwd, stdio: "ignore" });
     return true;
   } catch (err) {
     if (err && typeof err === "object" && err.status === 1) return false;
@@ -176,7 +103,7 @@ function isAncestor(ancestor, descendant, cwd) {
 }
 
 export function selectInternalBuild({ shaInput = "", force = false, cwd = process.cwd() } = {}) {
-  const rawTags = runGit(["tag", "--merged", "HEAD", "--list", "v*"], cwd);
+  const rawTags = git(["tag", "--merged", "HEAD", "--list", "v*"], { cwd });
   const tags = rawTags ? rawTags.split("\n") : [];
   const { latestTag, version, tag } = nextPatchVersion(tags);
 
@@ -187,16 +114,16 @@ export function selectInternalBuild({ shaInput = "", force = false, cwd = proces
 
   if (explicitSha) {
     if (!/^[0-9a-f]{4,40}$/iu.test(explicitSha)) throw new Error("Expected a full or short commit SHA");
-    sha = runGit(["rev-parse", "--verify", `${explicitSha}^{commit}`], cwd);
+    sha = git(["rev-parse", "--verify", `${explicitSha}^{commit}`], { cwd });
     if (!isAncestor(sha, "HEAD", cwd)) throw new Error("The selected commit is not on main");
     reason = `Explicit commit ${sha.slice(0, 7)}.`;
   } else if (force) {
-    sha = runGit(["rev-parse", "HEAD"], cwd);
+    sha = git(["rev-parse", "HEAD"], { cwd });
     reason = "Forced upload of main head.";
   } else {
     sha =
-      runGit(["log", "-n", "1", "--format=%H", "--", ...APP_PATHS], cwd) ||
-      runGit(["rev-parse", "HEAD"], cwd);
+      git(["log", "-n", "1", "--format=%H", "--", ...APP_PATHS], { cwd }) ||
+      git(["rev-parse", "HEAD"], { cwd });
     if (latestTag && isAncestor(sha, latestTag, cwd)) {
       hasChanges = false;
       reason = `No shipped app changes since ${latestTag}.`;
@@ -205,7 +132,7 @@ export function selectInternalBuild({ shaInput = "", force = false, cwd = proces
     }
   }
 
-  const subject = runGit(["show", "-s", "--format=%s", sha], cwd);
+  const subject = git(["show", "-s", "--format=%s", sha], { cwd });
   return {
     sha,
     shortSha: sha.slice(0, 7),
@@ -218,44 +145,29 @@ export function selectInternalBuild({ shaInput = "", force = false, cwd = proces
   };
 }
 
-function formatGithubOutput(record) {
-  const lines = [];
-  for (const [key, rawValue] of Object.entries(record)) {
-    const value = String(rawValue ?? "");
-    if (value.includes("\n") || value.includes("\r")) {
-      const delimiter = `EOF_${randomBytes(12).toString("hex")}`;
-      lines.push(`${key}<<${delimiter}`, value, delimiter);
-    } else {
-      lines.push(`${key}=${value}`);
-    }
-  }
-  return `${lines.join("\n")}\n`;
-}
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [command, ...args] = process.argv.slice(2);
-  const get = (flag) => {
-    const i = args.indexOf(flag);
-    return i !== -1 ? args[i + 1] : undefined;
-  };
+  const { values, positionals: [command] } = parseArgs({ allowPositionals: true, options: {
+    sha: { type: "string" }, force: { type: "boolean" }, subject: { type: "string" }, "notes-file": { type: "string" },
+    version: { type: "string" }, "build-number": { type: "string" },
+  } });
+  // Printed when run by hand.
+  const output = process.env.GITHUB_OUTPUT || "/dev/stdout";
 
   if (command === "select") {
     const result = selectInternalBuild({
-      shaInput: get("--sha") ?? "",
-      force: args.includes("--force"),
+      shaInput: values.sha,
+      force: values.force,
     });
-    process.stdout.write(
-      formatGithubOutput({
-        sha: result.sha,
-        "short-sha": result.shortSha,
-        subject: result.subject,
-        "latest-tag": result.latestTag,
-        version: result.version,
-        tag: result.tag,
-        "has-changes": result.hasChanges ? "true" : "false",
-        reason: result.reason,
-      })
-    );
+    ios.record(output, {
+      sha: result.sha,
+      "short-sha": result.shortSha,
+      subject: result.subject,
+      "latest-tag": result.latestTag,
+      version: result.version,
+      tag: result.tag,
+      "has-changes": result.hasChanges,
+      reason: result.reason,
+    });
   } else if (command === "next-version") {
     // A shallow clone reaches no release tag; refuse rather than stamp the 0.1.0 placeholder.
     const { latestTag, version } = selectInternalBuild();
@@ -265,30 +177,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
     process.stdout.write(`${version}\n`);
   } else if (command === "whats-new") {
-    const notesFile = get("--notes-file");
+    const notesFile = values["notes-file"];
     const notesText = notesFile ? readFileSync(notesFile, "utf8") : "";
-    process.stdout.write(
-      `${formatInternalWhatsNew({
-        sha: get("--sha") ?? "",
-        subject: get("--subject") ?? "",
-        notesText,
-      })}\n`
-    );
+    // JSON keeps the text on the one line that an output has. The workflow reads it with fromJSON.
+    ios.record(output, { "whats-new": JSON.stringify(formatInternalWhatsNew({
+      sha: values.sha,
+      subject: values.subject,
+      notesText,
+    })) });
   } else if (command === "check-build") {
-    const result = await checkCompletedBuild({
-      bundleId: get("--bundle-id") ?? "",
-      version: get("--version") ?? "",
-      buildNumber: get("--build-number") ?? "",
-      keyId: process.env.APP_STORE_CONNECT_KEY_ID ?? "",
-      issuerId: process.env.APP_STORE_CONNECT_ISSUER_ID ?? "",
-      privateKey: process.env.APP_STORE_CONNECT_PRIVATE_KEY ?? "",
-    });
-    process.stdout.write(
-      formatGithubOutput({
-        ready: result.ready ? "true" : "false",
-        state: result.state,
-      })
-    );
+    ios.record(output, await checkCompletedBuild({
+      version: values.version ?? "",
+      buildNumber: values["build-number"] ?? "",
+    }));
   } else {
     console.error("Usage: node scripts/testflight-internal.mjs <select|next-version|whats-new|check-build> [options]");
     process.exit(1);

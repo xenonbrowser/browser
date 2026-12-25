@@ -122,13 +122,15 @@ jobs:
       - name: Enforce browser responsiveness
         if: matrix.shard == 0 || matrix.shard == 2
         run: node scripts/check-responsiveness.mjs
+      # Older selected revisions have no shared action. The queue ran these tests on them when their inputs changed.
       - name: Test built-app verification and small app icons on disposable bundles
-        if: matrix.shard == 2 || (matrix.shard == 0 && steps.changed.outputs.bundle != 'false')
-        run: |
-          node --test --test-reporter=spec --test-reporter-destination=stdout \
-            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/third-party.xml" \
-            scripts/third-party.test.mjs scripts/app-icon-bitmaps.test.mjs
-          pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/third-party.xml"
+        if: >-
+          hashFiles('.github/actions/run-node-tests/action.yml') != '' &&
+          (matrix.shard == 2 || (matrix.shard == 0 && steps.changed.outputs.bundle != 'false'))
+        uses: ./.github/actions/run-node-tests
+        with:
+          name: third-party
+          files: scripts/third-party.test.mjs scripts/app-icon-bitmaps.test.mjs
       - name: Run the Swift package tests on macOS
         if: matrix.shard == 2 || (matrix.shard == 0 && steps.changed.outputs.package != 'false')
         # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.

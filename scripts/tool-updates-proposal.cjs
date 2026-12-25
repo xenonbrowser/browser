@@ -2,10 +2,11 @@
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const { readFileSync, writeFileSync } = require("node:fs");
+const cli = require("./lib/cli.mjs");
 const { inventory, project } = require("./tool-updates-inventory.cjs");
 const read = file => readFileSync(file, "utf8");
-const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-const gh = (...args) => execFileSync("gh", ["pr", ...args], { encoding: "utf8" }).trim();
+const git = (...args) => cli.git(args);
+const gh = (...args) => cli.gh(["pr", ...args]);
 const pins = "scripts/pinned-releases.cjs";
 
 function edit(file, before, after) {
