@@ -106,9 +106,11 @@ public struct LinkPrompt: Equatable, Identifiable, Sendable {
     public var failed = false
     public var id: URL { url }
 
-    /// Whether the question still belongs over a page: a site's does while the page is that site's.
+    /// Whether the question still belongs over a page: a site's does while the page is that site's, or another its
+    /// apps open, as when a short link redirects.
     public func concerns(_ page: URL?) -> Bool {
-        !isScheme && page.map { LinkRules.covers(key, $0) } == true
+        guard !isScheme, let page else { return false }
+        return LinkRules.covers(key, page) || apps.contains { $0.site(covering: page) != nil }
     }
 }
 

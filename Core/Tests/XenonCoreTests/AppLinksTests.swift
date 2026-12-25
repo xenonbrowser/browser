@@ -124,6 +124,15 @@ struct AppLinksTests {
         #expect(LinkRules.webAddress(leavingForSafari: url)?.absoluteString == page)
     }
 
+    /// A short link's question is asked before its site redirects to the page.
+    @Test(arguments: [("https://www.reddit.com/r/swift/comments/1", true), ("https://redd.it/1", true),
+                      ("https://example.com/", false)])
+    func aQuestionStaysWhileThePageIsOnItsAppsSites(page: String, stays: Bool) throws {
+        let link = try #require(URL(string: "https://redd.it/1"))
+        let prompt = LinkPrompt(url: link, key: "redd.it", isScheme: false, apps: [apollo])
+        #expect(prompt.concerns(URL(string: page)) == stays)
+    }
+
     @Test func anAppThatClaimsNoSiteOpensByItsOwnAddress() throws {
         let comment = try #require(URL(string: "https://old.reddit.com/r/swift/comments/1/_/2/?context=3"))
         #expect(apollo.address(for: comment).absoluteString == "apollo://reddit.com/r/swift/comments/1/_/2/?context=3")

@@ -1,3 +1,4 @@
 {"entries": [
-  {"category": "Fixed", "summary": "Reddit links set to open in Apollo now open the thread instead of a web page inside Apollo. This includes the share links people send from the Reddit app."}
+  {"category": "Fixed", "summary": "Reddit links set to open in Apollo now open the thread instead of a web page inside Apollo. This includes the share links people send from the Reddit app."},
+  {"category": "Fixed", "summary": "The question about opening a link in an app stays until you answer it when a short link, such as redd.it, moves on to its full address."}
 ]}
