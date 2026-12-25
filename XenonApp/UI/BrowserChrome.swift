@@ -1509,7 +1509,7 @@ struct AddressField<Leading: View>: View {
     }
 
     private var displayedAddress: String {
-        tab.displayHost ?? tab.url?.absoluteString ?? ""
+        tab.displayHost ?? ""
     }
 }
 

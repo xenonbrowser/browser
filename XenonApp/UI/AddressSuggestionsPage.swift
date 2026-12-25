@@ -90,8 +90,7 @@ struct AddressSuggestionsPage: View {
                 if !tabs.isEmpty {
                     StartHeading("Open Tabs")
                     ForEach(tabs) { other in
-                        if let url = other.url {
-                            let host = other.displayHost ?? url.host ?? url.absoluteString
+                        if let url = other.shownAddress, let host = other.displayHost {
                             LibraryRow(title: other.title, url: url, detail: host, accessory: "square.on.square",
                                        accessoryTitle: "Switch to Tab", suggestion: true) { _ in
                                 choose { browser.select(other) }
