@@ -1,147 +1,250 @@
 // The iOS suite enforces these blocking-API restrictions even on hosts without a simulator.
 // The Xenon scheme separately exercises progress while work is held.
+// Rules name Swift declarations, never files, so code can move between files and change its indentation.
 import { globSync, readFileSync } from "node:fs";
 
-function check(owner, rules, scope = /[\s\S]+/) {
-  const file = (owner.startsWith("Core/") ? owner : "XenonApp/" + owner) + ".swift";
-  const source = readFileSync(file, "utf8").replace(/^[ \t]*\/\/.*$/gm, "");
-  const region = scope.exec(source);
-  if (!region) throw new Error("Review the responsiveness rules for " + file);
-  for (const [pattern, message] of rules) {
-    const match = pattern.exec(region[0]);
-    if (!match) continue;
-    const line = source.slice(0, region.index + match.index).split("\n").length;
-    console.error(file + ":" + line + " " + message);
-    process.exitCode = 1;
+const blank = text => text.replace(/[^\n]/g, " ");
+
+// Swift reads a slash where a value starts as a regex literal, and anywhere else as division.
+const literal = /\/\/[^\n]*|\/\*|(?:(?<=[(,=:[{]\s*|\breturn\s+)\/(?![\s/*])(?:\\.|[^\\\n/])+\/|(?<slashes>#+)\/[^]*?\/\k<slashes>)|(#*)("""|")|[()]|[^/#"()]+|[^]/y;
+
+// Blank comments, regexes and string contents at the same length, so offsets and lines still match the source. Code
+// interpolated into a string stays.
+function blankLiterals(source) {
+  let code = "", at = 0;
+  const keep = length => { code += source.slice(at, at += length); };
+  const drop = length => { code += blank(source.slice(at, at += length)); };
+  function string(hashes, quotes) {
+    keep(hashes.length + quotes.length);
+    while (at < source.length) {
+      if (source.startsWith(quotes + hashes, at)) return keep(quotes.length + hashes.length);
+      if (source.startsWith("\\" + hashes + "(", at)) {
+        drop(1 + hashes.length);
+        swift(true);
+      } else drop(source.startsWith("\\" + hashes, at) ? 2 + hashes.length : 1);
+    }
   }
+  function swift(interpolated) {
+    for (let depth = 0; at < source.length;) {
+      literal.lastIndex = at;
+      const [token, , hashes, quotes] = literal.exec(source);
+      if (quotes) string(hashes, quotes);
+      else if (token === "/*") {
+        let nested = 0;
+        do {
+          const edge = source.startsWith("/*", at) ? 1 : source.startsWith("*/", at) ? -1 : 0;
+          nested += edge;
+          drop(edge ? 2 : 1);
+        } while (nested && at < source.length);
+      } else if (token.length > 1 && /^#*\//.test(token)) drop(token.length);
+      else {
+        keep(token.length);
+        if (token === "(") depth++;
+        else if (token === ")" && --depth === 0 && interpolated) return;
+      }
+    }
+  }
+  swift(false);
+  return code;
 }
 
-// Every native target shares the browser's preference. Keep direct playback in one file.
-for (const file of globSync(["XenonApp/**/*.swift", "Core/Sources/**/*.swift"])) {
-  if (file === "XenonApp/Browser/BrowserHaptics.swift") continue;
-  const owner = file.replace(/^XenonApp\//, "").replace(/\.swift$/, "");
-  check(owner, [
-    [/\b(?:UI(?:Impact|Notification|Selection)?FeedbackGenerator|CHHaptic\w*|SensoryFeedback|kSystemSoundID_Vibrate)\b|\.\s*(?:sensoryFeedback|impactOccurred|notificationOccurred|selectionChanged)\s*\(/,
-      "Send the action to BrowserHaptics so it respects Haptic Strength."],
-    // Settings' stack binds a typed path. A page pushed by a flag over it kept SwiftUI requeuing the push on every
-    // update on hosted iPads, so the main thread never went idle (XEN-264).
-    [/\.navigationDestination\s*\(\s*isPresented:/, "Push a page with a NavigationLink or a stack value, never a presentation flag."],
-  ]);
+const token = new RegExp([
+  "[{}()\\[\\]]",
+  // Attributes and modifiers belong to the declaration they precede.
+  "(?<![.\\w`])(?:@[\\w.]+(?:\\([^()]*\\))?\\s+|(?:public|package|internal|fileprivate|private|open|final|static|class|nonisolated|"
+    + "override|required|convenience|lazy|weak|unowned|mutating|indirect)(?:\\(\\w+\\))?\\s+)*"
+    + "(?:(?:class|struct|enum|actor|protocol|extension)\\s+(?<type>`?[\\w.]+`?)|func\\s+(?<method>`?\\w+`?|[^\\s\\w(]+)|"
+    + "(?:let|var)\\s+(?<property>`?\\w+`?)|(?<init>init)[?!]?\\s*(?:<[^>]*>\\s*)?(?=\\())",
+].join("|"), "g");
+
+// Every type, extension, function and property with its qualified name, such as BrowserStore.Profile.init().
+// A property ends with its line, anything else with its closing brace.
+export function declarations(source, file = "source") {
+  const code = blankLiterals(source);
+  const found = [], open = [];
+  let pending;
+  for (const match of code.matchAll(token)) {
+    const [text] = match, { index } = match;
+    if ("{([".includes(text)) {
+      // A brace inside a declaration's own parentheses is a default value, not its body.
+      const body = text === "{" && pending?.depth === open.length ? pending : undefined;
+      if (body) pending = undefined;
+      open.push({ text, body });
+    } else if ("})]".includes(text)) {
+      const { text: opened, body } = open.pop() ?? {};
+      if (opened !== "{(["["})]".indexOf(text)]) throw new Error("Cannot read the declarations in " + file);
+      if (body) body.end = index + 1;
+      if (pending?.depth > open.length) pending = undefined;
+    } else {
+      const { type, method, property, init } = match.groups;
+      const name = (type ?? property ?? (method ?? init) + "()").replaceAll("`", "");
+      const outer = open.findLast(block => block.body)?.body.name;
+      const declaration = { name: outer ? outer + "." + name : name, start: index, depth: open.length };
+      found.push(declaration);
+      if (property) {
+        const newline = code.indexOf("\n", index + text.length);
+        declaration.end = newline < 0 ? code.length : newline;
+      }
+      // A protocol's requirement has no body, so whatever is declared after it replaces it.
+      if (!property) pending = declaration;
+      else if (pending?.depth === open.length) pending = undefined;
+    }
+  }
+  if (open.length) throw new Error("Cannot read the declarations in " + file);
+  return { code, found: found.filter(({ end }) => end) };
 }
 
-for (const owner of ["Browser/BrowserStore", "Browser/BrowserProfiles", "Core/Sources/XenonCore/LibraryModels"]) {
-  check(owner, [[/\.sync\s*[{(]|\.wait\s*\(/, "Never join storage from a scene or clear action."]]);
-}
-check("Browser/BrowserStore", [
-  [/(?<!\bTask\.detached\s*\{\s*try\s+\w+\s*)\.\s*isDefault\s*\(/,
-    "Run the synchronous default-browser status query directly in a detached task."],
-  [/(?<!await )\bkagiSession\.read\(\)/, "Read the session through the asynchronous Keychain owner."],
-  [/\bAddressSuggestions\.LocalResults\s*\(/, "Schedule ranking through the shared suggestion request."],
-]);
-// Check the profile and scene separately so removing either boundary requires review.
-for (const scope of [/^    final class Profile\b[\s\S]*?^    \}/m, /^    (?:private )?init\([\s\S]*?^    \}/m]) {
-  check("Browser/BrowserStore", [
-    [/\b(?:jpegData|pngData|contentsOfFile)\b|\b(?:Self|BrowserStore)\.read\(defaults, \[(?:Bookmark|HistoryEntry|SavedTab)/,
-      "Defer image work and library decoding until controls are usable."],
-    [/Task\.detached\s*\{[^}]*\bsource\./,
-      "Read saved state through SnapshotReader.offPool, so a held read never takes a thread another window needs."],
-  ], scope);
-}
-// The start page is drawn once, from memory: its tiles never decode a picture and warming never asks a site.
-check("UI/NewTabView", [
-  [/UIImage\s*\(|preparingForDisplay|Task\.detached/, "Read a favorite's picture from the shared prepared cache."],
-], /^struct FavoriteIcon\b[\s\S]*?^\}/m);
-check("UI/XenonTheme", [
-  [/\bfetch\s*\(|\bdownloads\b|URLSession/, "Warm icons from the device alone."],
-], /^    func warm\b[\s\S]*?^    \}/m);
-check("Browser/BrowserStore", [
-  [/finishRestoration|startPageReveal|warmIcons/, "Take the next foreground refresh without waiting for icons."],
-], /^    func activate\b[\s\S]*?^    \}/m);
-check("UI/NewTabView", [
-  [/\bcontent\(\)(?!\s*:\s*nil)/, "Draw the start page's content only once the store reports it ready."],
-], /^    private func viewport\b[\s\S]*?^    \}/m);
-check("UI/BrowserRootView", [
-  [/capturePagePreview\s*(?:\(\s*shown:|\{)/, "Open Tabs independently of snapshots."],
-]);
-const feedbackPresentation = [
-  [/\b(?:captureFeedbackSnapshot|takeSnapshot)\s*\(/, "Present Report a Problem independently of snapshots."],
-];
-check("Core/Sources/XenonCore/Feedback", [
-  [/\.write\(to:|\.createDirectory\(/, "Stage feedback screenshots outside the main actor."],
-], /^@MainActor\s+@Observable\s+public final class XenonFeedbackStore\b[\s\S]*?^\}/m);
-check("UI/BrowserRootView", feedbackPresentation);
-// Capturing a page is allowed only after presentation, when the sender requests an attachment.
-check("UI/FeedbackSheet", feedbackPresentation, /^struct FeedbackModalView\b[\s\S]*?^\}/m);
-check("UI/SettingsView", [
-  [/\b(?:String|Data)\s*\(\s*contentsOf:|BookmarkFile\.(?:read|html)\s*\(/,
-    "Use asynchronous, on-demand bookmark transfers."],
-], /struct ImportExportSettings\b[\s\S]*?^\}/m);
-check("Browser/AppLinks", [
-  [/catalog\.filter\s*\{/, "Yield between batches of installed-app probes."],
-]);
-check("Browser/BrowserWebView", [
-  [/addUserScript|evaluateJavaScript|callAsyncJavaScript|URLSession|\.applyDarkPagesSetting\(/,
-    "Prepare page themes in navigation policy and react to changes outside view updates."],
-], /func updateUIView\b[\s\S]*?^    \}/m);
-check("Browser/BrowserTab", [
-  [/\b(?:String|Data)\(contentsOf:|URLSession\.shared/, "Keep script loading and network access off the tab's main actor."],
-]);
-check("Browser/BrowserTab", [
-  [/^(?!private static let readerSource\s*=\s*Task\.detached\b)/, "Load Readability in a detached task."],
-], /private static let readerSource\b[^\n]*/);
-check("Browser/CookieAnswers", [
-  [/^(?!static let consentSource\s*=\s*Task\.detached\b)/, "Prepare the bundled consent engine in a detached task."],
-], /static let consentSource\b[^\n]*/);
-check("Browser/DarkPages", [
-  [/\b(?:String|Data)\(contentsOf:/, "Read the theme engine in the detached source task."],
-], /private let session\b[\s\S]*$/);
-// The dark page being left stays on screen only as the render server's picture, and only until a native deadline.
-check("Browser/BrowserTab", [
-  [/takeSnapshot|UIGraphicsImageRenderer|\.pngData|\.jpegData/,
-    "Hold the page being left with a view snapshot, never an image prepared during navigation."],
-], /^    private func holdPage\b[\s\S]*?\bclock\.sleep\(for: \.milliseconds[\s\S]*?^    \}/m);
-// Resource reads, bulk parsing and trust evaluation belong in detached tasks.
 // A call counts as detached when any block enclosing it opens straight after `Task.detached(...)`.
 const outsideDetachedTask = call => ({
-  exec(text) {
-    // Blank string contents, keeping their length, so a brace in a string never opens or closes a block.
-    const source = text.replace(/"(?:\\.|[^"\\\n])*"/g, string => '"' + " ".repeat(string.length - 2) + '"');
+  exec(code) {
     const blocks = [];
-    for (let i = 0; i < source.length; i++) {
-      if (source[i] === "{") blocks.push(/\bTask\.detached\s*(?:\([^)]*\))?\s*$/.test(source.slice(Math.max(0, i - 120), i)));
-      else if (source[i] === "}") blocks.pop();
-      else if (source.startsWith(call, i) && !blocks.includes(true)) return { index: i };
+    for (let i = 0; i < code.length; i++) {
+      if (code[i] === "{") blocks.push(/\bTask\.detached\s*(?:\([^)]*\))?\s*$/.test(code.slice(Math.max(0, i - 120), i)));
+      else if (code[i] === "}") blocks.pop();
+      else if (code.startsWith(call, i) && !blocks.includes(true)) return { index: i };
     }
     return null;
   },
 });
-check("Browser/BrowserProfiles", [
-  [outsideDetachedTask("FileManager.default"), "Remove profile files off the main actor."],
-]);
-// A profile lock withdraws the widget and Spotlight copies through the SystemLibrary actor alone.
-for (const owner of ["Browser/BrowserStore", "Browser/BrowserProfiles"]) {
-  check(owner, [
-    [/\b(?:publishWidget|writeWidget|CSSearchableIndex|ReadingChange\.pending)\b/,
-      "Write the widget, Spotlight and reading changes through SystemLibrary, off the main actor."],
-  ]);
-}
-check("Core/Sources/XenonCore/PublicSuffixList", [
-  [outsideDetachedTask("String(contentsOf:"), "Read the bundled suffix list off the main actor."],
-  [outsideDetachedTask("PublicSuffixList("), "Parse the suffix list in the detached loading task."],
-]);
-check("Core/Sources/XenonCore/AdultSiteList", [
-  [outsideDetachedTask("String(contentsOf:"), "Read the bundled adult-site list off the main actor."],
-  [outsideDetachedTask("AdultSiteList("), "Parse the adult-site list in the detached loading task."],
-]);
-check("UI/ConnectionPanel", [
-  [outsideDetachedTask("ServerCertificates.evaluate("), "Evaluate a page's certificates in a detached task."],
-  [/\bCertificateSummary\s*\(\s*der:|\bSecTrust(?:Evaluate|CopyCertificateChain)/,
-    "Parse and evaluate certificates only through ServerCertificates.evaluate."],
-]);
 
-// WebKit isolates its async API to MainActor. Keep the batch and conversion on the concurrent executor.
-for (const method of ["prepare", "compile", "linkRules"]) {
-  check("Browser/FilterLists", [
-    [/^(?!.*@concurrent\b)/, "Prepare and compile filter lists outside the main actor."],
-  ], new RegExp(`^.*static func ${method}\\(`, "m"));
+const app = "XenonApp/", core = "Core/Sources/", all = "";
+const feedbackPresentation = [
+  [/\b(?:captureFeedbackSnapshot|takeSnapshot)\s*\(/, "Present Report a Problem independently of snapshots."],
+];
+
+// Each entry applies its rules to the named declarations, extensions included, or to all code under `root`. A name
+// matches at any nesting, so Profile is also BrowserStore.Profile. `except` leaves out the declarations that own the work.
+const policy = [
+  // Every native target shares the browser's preference. Keep direct playback in one type.
+  { root: all, except: ["BrowserHaptics"], rules: [
+    [/\b(?:UI(?:Impact|Notification|Selection)?FeedbackGenerator|CHHaptic\w*|SensoryFeedback|kSystemSoundID_Vibrate)\b|\.\s*(?:sensoryFeedback|impactOccurred|notificationOccurred|selectionChanged)\s*\(/,
+      "Send the action to BrowserHaptics so it respects Haptic Strength."],
+  ] },
+  { root: all, rules: [
+    // Settings' stack binds a typed path. A page pushed by a flag over it kept SwiftUI requeuing the push on every
+    // update on hosted iPads, so the main thread never went idle (XEN-264).
+    [/\.navigationDestination\s*\(\s*isPresented:/, "Push a page with a NavigationLink or a stack value, never a presentation flag."],
+    [/(?<!\bAppStore)\.sync\s*[{(]|\.wait\s*\(/, "Never join storage from a scene or clear action."],
+  ] },
+  { root: app, rules: [
+    [/(?<!\bTask\.detached\s*\{\s*try\s+\w+\s*)\.\s*isDefault\s*\(/,
+      "Run the synchronous default-browser status query directly in a detached task."],
+    [/(?<!await )\bkagiSession\.read\(\)/, "Read the session through the asynchronous Keychain owner."],
+    [/\bAddressSuggestions\.LocalResults\s*\(/, "Schedule ranking through the shared suggestion request."],
+    [/\bUserDefaults\.didChangeNotification\b(?![^{}]*?\)\s*\.receive\(on:\s*(?:DispatchQueue|RunLoop|OperationQueue)\.main\b)/,
+      "Deliver defaults notifications on main."],
+    [outsideDetachedTask("ServerCertificates.evaluate("), "Evaluate a page's certificates in a detached task."],
+    [/\bCertificateSummary\s*\(\s*der:|\bSecTrust(?:Evaluate|CopyCertificateChain)/,
+      "Parse and evaluate certificates only through ServerCertificates.evaluate."],
+  ] },
+  // A profile lock withdraws the widget and Spotlight copies through the SystemLibrary actor alone.
+  { root: app, except: ["SystemLibrary"], rules: [
+    [/\b(?:publishWidget|writeWidget|(?<!\bextension )CSSearchableIndex|ReadingChange\.pending)\b/,
+      "Write the widget, Spotlight and reading changes through SystemLibrary, off the main actor."],
+  ] },
+  // Leaving the app keeps a picture of the page in front, after the tabs are saved.
+  { root: app, except: ["noteLeaving()", "BrowserTab.capturePagePreview()"], rules: [
+    [/capturePagePreview\s*(?:\(\s*shown:|\{)/, "Open Tabs independently of snapshots."],
+  ] },
+  // Capturing a page is allowed only after presentation, when the sender requests an attachment.
+  { root: app, except: ["BrowserTab.capturePagePreview()", "BrowserTab.captureFeedbackSnapshot()", "attachCurrentPage()"], rules: feedbackPresentation },
+  // Name the profile and scene apart so removing either boundary requires review.
+  { root: app, in: ["Profile", "BrowserStore.init()"], rules: [
+    [/\b(?:jpegData|pngData|contentsOfFile)\b|\b(?:Self|BrowserStore)\.read\(defaults, \[(?:Bookmark|HistoryEntry|SavedTab)/,
+      "Defer image work and library decoding until controls are usable."],
+    [/Task\.detached\s*\{[^}]*\bsource\./,
+      "Read saved state through SnapshotReader.offPool, so a held read never takes a thread another window needs."],
+  ] },
+  { root: app, in: ["BrowserStore.activate()"], rules: [
+    [/finishRestoration|startPageReveal|warmIcons/, "Take the next foreground refresh without waiting for icons."],
+  ] },
+  // The start page is drawn once, from memory: its tiles never decode a picture and warming never asks a site.
+  { root: app, in: ["FavoriteIcon"], rules: [
+    [/UIImage\s*\(|preparingForDisplay|Task\.detached/, "Read a favorite's picture from the shared prepared cache."],
+  ] },
+  { root: app, in: ["SiteIcons.warm()"], rules: [
+    [/\bfetch\s*\(|\bdownloads\b|URLSession/, "Warm icons from the device alone."],
+  ] },
+  { root: app, in: ["NewTabView.viewport()"], rules: [
+    [/\bcontent\(\)(?!\s*:\s*nil)/, "Draw the start page's content only once the store reports it ready."],
+  ] },
+  { root: app, in: ["ImportExportSettings"], rules: [
+    [/\b(?:String|Data)\s*\(\s*contentsOf:|BookmarkFile\.(?:read|html)\s*\(/, "Use asynchronous, on-demand bookmark transfers."],
+  ] },
+  { root: app, in: ["LinkApp"], rules: [
+    [/catalog\.filter\s*\{/, "Yield between batches of installed-app probes."],
+  ] },
+  { root: app, in: ["BrowserWebView.updateUIView()"], rules: [
+    [/addUserScript|evaluateJavaScript|callAsyncJavaScript|URLSession|\.applyDarkPagesSetting\(/,
+      "Prepare page themes in navigation policy and react to changes outside view updates."],
+  ] },
+  { root: app, in: ["BrowserTab", "TabWebView", "BundledChangelogSchemeHandler"], rules: [
+    [/\b(?:String|Data)\(contentsOf:|URLSession\.shared/, "Keep script loading and network access off the tab's main actor."],
+  ] },
+  { root: app, in: ["BrowserTab.readerSource"], rules: [
+    [/^(?!.*\bstatic let readerSource\s*=\s*Task\.detached\b)/, "Load Readability in a detached task."],
+  ] },
+  { root: app, in: ["PageTools.consentSource"], rules: [
+    [/^(?!.*\bstatic let consentSource\s*=\s*Task\.detached\b)/, "Prepare the bundled consent engine in a detached task."],
+  ] },
+  { root: app, in: ["DarkPages"], rules: ["String(contentsOf:", "Data(contentsOf:"].map(call =>
+    [outsideDetachedTask(call), "Read the theme engine in the detached source task."]) },
+  // The dark page being left stays on screen only as the render server's picture, and only until a native deadline.
+  { root: app, in: ["BrowserTab.holdPage()", "BrowserTab.showHeldPage()"], rules: [
+    [/takeSnapshot|UIGraphicsImageRenderer|\.pngData|\.jpegData/,
+      "Hold the page being left with a view snapshot, never an image prepared during navigation."],
+  ] },
+  // Resource reads, bulk parsing and trust evaluation belong in detached tasks.
+  { root: app, in: ["BrowserProfiles", "FocusProfile", "BrowsingFocusFilter", "ProfileSync"], rules: [
+    [outsideDetachedTask("FileManager.default"), "Remove profile files off the main actor."],
+  ] },
+  // WebKit isolates its async API to MainActor. Keep the batch and conversion on the concurrent executor.
+  { root: app, in: ["prepare", "compile", "linkRules"].map(method => `FilterLists.${method}()`), rules: [
+    [/^(?!(?:@\w+(?:\([^()]*\))?\s+|\w+\s+)*?@concurrent\b)/, "Prepare and compile filter lists outside the main actor."],
+  ] },
+  { root: core, in: ["XenonFeedbackStore"], rules: [
+    [/\.write\(to:|\.createDirectory\(/, "Stage feedback screenshots outside the main actor."],
+  ] },
+  { root: core, in: ["PublicSuffixList"], rules: [
+    [outsideDetachedTask("String(contentsOf:"), "Read the bundled suffix list off the main actor."],
+    [outsideDetachedTask("PublicSuffixList("), "Parse the suffix list in the detached loading task."],
+  ] },
+  { root: core, in: ["AdultSiteList"], rules: [
+    [outsideDetachedTask("String(contentsOf:"), "Read the bundled adult-site list off the main actor."],
+    [outsideDetachedTask("AdultSiteList("), "Parse the adult-site list in the detached loading task."],
+  ] },
+];
+
+/** The policy's findings in `sources`, each file's Swift by its path. A named declaration that is gone needs review. */
+export function check(sources) {
+  const files = Object.entries(sources).map(([file, source]) => ({ file, ...declarations(source, file) }));
+  const findings = new Set();
+  for (const { root, in: owners, except = [], rules } of policy) {
+    const missing = new Set([...owners ?? [], ...except]);
+    for (const { file, code, found } of files.filter(({ file }) => file.startsWith(root))) {
+      const named = names => names.flatMap(name => found.filter(declaration => {
+        const matches = ("." + declaration.name).endsWith("." + name);
+        if (matches) missing.delete(name);
+        return matches;
+      }));
+      let text = code;
+      for (const { start, end } of named(except)) text = text.slice(0, start) + blank(text.slice(start, end)) + text.slice(end);
+      for (const { start, end } of owners ? named(owners) : [{ start: 0, end: text.length }]) {
+        const region = text.slice(start, end);
+        for (const [pattern, message] of rules) {
+          const match = pattern.exec(region);
+          if (match) findings.add(file + ":" + code.slice(0, start + match.index).split("\n").length + " " + message);
+        }
+      }
+    }
+    for (const name of missing) findings.add("Review the responsiveness rules for " + name);
+  }
+  return [...findings];
+}
+
+if (import.meta.main) {
+  const files = globSync([app + "**/*.swift", core + "**/*.swift"]).sort();
+  const findings = check(Object.fromEntries(files.map(file => [file, readFileSync(file, "utf8")])));
+  for (const finding of findings) console.error(finding);
+  if (findings.length) process.exitCode = 1;
 }

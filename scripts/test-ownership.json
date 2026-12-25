@@ -1,0 +1,708 @@
+{
+  "notes": {
+    "app": "Tests for a change to XenonApp/<name>.swift, one list per feature. UI selectors cover interactions, while app-hosted tests exercise the real store and WebKit without driving the accessibility tree.",
+    "app Browser/BrowserTab": "A History row with no tab open creates the web view, so WebKit launches its page process at the load.",
+    "app UI/NewTabView": "Returning to a scrolled start page crosses the overview's previews of a large favorites library.",
+    "app UI/TabOverview": "TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.",
+    "app UI/XenonTheme": "A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.",
+    "core": "The same for Core/Sources/XenonCore/<name>.swift.",
+    "integrations": "The same for Config/Integrations/<name>.swift. The extensions share BrowserEntry with the app, so the smoke tests still run. No test hosts the widget itself.",
+    "files": "The same for any other file by its path. Every simulator build bundles the sample notes that release-notes.mjs writes with lib/cli.mjs.",
+    "phoneOwners": "Features whose change also runs phoneSmoke on the iPhone.",
+    "hostedSuites": "The XCTestCase each app-hosted test file holds. Some files contain a Swift Testing suite and a differently named XCTestCase.",
+    "packageSuites": "Test files that run only in the Swift package.",
+    "groups hostedSmoke, uiSmoke and phoneSmoke": "PR smoke is deliberately independent of the full matrix and test:phone.",
+    "groups phoneJourneys": "Journeys that also run on the iPhone when a change selects them.",
+    "groups systemCopies": "Locking the original profile withdraws its widget and Spotlight copies.",
+    "groups serverSignIn": "A download that needs a sign-in opens its page first, where the same question appears.",
+    "groups hostPill": "The page and the controls share the room a host pill at the top takes from a site's header."
+  },
+  "groups": {
+    "shortRail": "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton",
+    "webFields": [
+      "XenonUITests/ViewportUITests/testLowWebFieldBottomHidden",
+      "XenonUITests/ViewportUITests/testLowWebFieldBottomShown",
+      "XenonUITests/ViewportUITests/testFieldInAScrollerThatShrinksForTheKeyboard",
+      "XenonUITests/ViewportUITests/testFieldInAScrollerThatMeasuresTheKeyboard"
+    ],
+    "phoneOnly": [
+      "@shortRail",
+      "@webFields"
+    ],
+    "topAddress": "XenonUITests/StartPageUITests/testTopAddressLeavesTheStartPageMarkClear",
+    "resizeHighlight": "XenonUITests/SettingsUITests/testResizingKeepsTheSecondHighlightInView",
+    "phone": [
+      "XenonTests/BrowserSessionTests",
+      "@address",
+      "@phoneOnly"
+    ],
+    "systemCopies": [
+      "XenonTests/BrowserSessionTests/testLockRetriesEachFailedWithdrawalOnActivationAndExportsNothingNew",
+      "XenonTests/BrowserSessionTests/testWithdrawalSurvivesRelaunchAndDiscardsReadingChangesFromTheStaleWidget",
+      "XenonTests/BrowserSessionTests/testALatePublishCannotRestoreWithdrawnCopies"
+    ],
+    "reportJourneys": [
+      "XenonUITests/SettingsUITests/testFollowedFixOpensItsInstalledEntry",
+      "XenonUITests/SettingsUITests/testInstalledFixMovesItsOpenedReportToArchived",
+      "XenonUITests/SettingsUITests/testMarkAllAsReadClearsEveryUpdatedReport",
+      "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
+      "XenonUITests/SettingsUITests/testStillHappeningSendsANewReportAboutAFixWithoutANote",
+      "XenonUITests/SettingsUITests/testStillHappeningReplacesSettingsWithTheFilledReport",
+      "XenonUITests/SettingsUITests/testReportNotificationChoicesStayIndependent",
+      "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsFromMyReports",
+      "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsOverSettings",
+      "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs",
+      "XenonUITests/SettingsUITests/testAlwaysFollowHelpFitsBesideOtherInfoButtons",
+      "XenonUITests/SettingsUITests/testReportHighlightReplaysWhenFollowingIsAvailable",
+      "XenonUITests/SettingsUITests/testFeedbackFollowChoiceIsVoluntary",
+      "XenonUITests/SettingsUITests/testFollowedFeedbackOpensVerifiedHistory",
+      "XenonUITests/SettingsUITests/testAlwaysFollowSettingOffersSkipAfterRelaunch",
+      "XenonUITests/SettingsUITests/testPrivateGeneralFeedbackDoesNotOfferFollowing",
+      "XenonUITests/SettingsUITests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
+    ],
+    "pageAttachment": "XenonUITests/EdgeToolbarUITests/testPageReportAttachesAndRemovesTheCurrentScreenshot",
+    "panelAttachment": "XenonUITests/EdgeToolbarUITests/testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured",
+    "feedbackImages": [
+      "@pageAttachment",
+      "@panelAttachment",
+      "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupSavesTheSelectedAreaInTheAttachment",
+      "XenonUITests/EdgeToolbarUITests/testPastedImagesAttachToTheReportUpToTheLimit"
+    ],
+    "crashReview": "XenonUITests/SettingsUITests/testUnexpectedCloseOpensCrashReportForReview",
+    "settings": "XenonUITests/SettingsUITests/testSettingsSurface",
+    "holidays": [
+      "XenonUITests/SettingsUITests/testAutomaticHolidayThemesRemembersTheChristmasOptOut",
+      "XenonUITests/SettingsUITests/testSnowfallCanStopWithoutDisablingTheChristmasTheme"
+    ],
+    "artwork": "XenonTests/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
+    "search": "XenonUITests/SettingsUITests/testSettingsSearchOpensToolbarsOnTheActiveLayout",
+    "website": "XenonUITests/SettingsUITests/testWebsiteSettingsPanel",
+    "siteLocation": [
+      "XenonUITests/XenonUITests/testAllowedLocationHoldsAfterAReloadAndARelaunch",
+      "XenonUITests/XenonUITests/testDeclinedLocationHoldsUntilWebsiteSettingsAllowsIt",
+      "XenonTests/BrowserPrivacyTests/testLocationChoiceBelongsToOneSiteInVisibleRegularTabs",
+      "XenonTests/BrowserPrivacyTests/testUnansweredAndPrivateLocationQuestionsSaveNothing",
+      "XenonTests/BrowserPrivacyTests/testPageBeingLeftCannotUseTheNextSitesLocationChoice",
+      "XenonTests/BrowserPrivacyTests/testChangingLocationReloadsOnlyAPageThatHeardAnotherAnswer"
+    ],
+    "serverSignIn": [
+      "XenonUITests/XenonUITests/testServerSignInAsksAgainAfterAWrongPassword",
+      "XenonUITests/XenonUITests/testServerSignInAppearsWhenABookmarkClosesTheLibrary",
+      "XenonUITests/XenonUITests/testPrivateServerSignInStaysInItsTab",
+      "XenonUITests/XenonUITests/testCancellingARefusedServerSignInShowsTheServersPage",
+      "XenonUITests/PageToolsUITests/testPromptShowsTheRequestingOriginAndReturnsTheEditedText",
+      "XenonTests/BrowserPrivacyTests/testServerSignInAsksOnlyForTheVisiblePagesOwnServer",
+      "XenonTests/BrowserPrivacyTests/testServerSignInLeavesWithItsPage",
+      "XenonTests/BrowserPrivacyTests/testServerSignInStaysWhileItsPageMovesToTheOtherPane",
+      "XenonTests/BrowserPrivacyTests/testCancelledServerSignInWithoutAPageIsNotADownload",
+      "XenonTests/DownloadStoreTests/testRetryWithoutASignInReportsTheRefusalAndSavesNothing"
+    ],
+    "siteZoom": "XenonUITests/ViewportUITests/testSiteZoomFitsAtTheLargestTextSize",
+    "toolbarZoom": "XenonUITests/ViewportUITests/testToolbarZoomStaysOpenOverThePageAndSavesForTheSite",
+    "connectionZoom": "XenonUITests/ViewportUITests/testConnectionZoomReplacesTheTabsOwnZoom",
+    "rail": "XenonUITests/EdgeToolbarUITests/testCustomizeToolbarFromTheHandle",
+    "tabs": "XenonUITests/TabOverviewUITests/testTabOverviewSelectsAndClosesAPrivateTab",
+    "address": [
+      "XenonUITests/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting",
+      "XenonUITests/XenonUITests/testTypingAnAddressSuggestsASiteToOpen",
+      "XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService"
+    ],
+    "launch": "XenonTests/BrowserSessionTests/testLaunchDoesNotReadTheLibraryOnMain",
+    "held": "XenonTests/BrowserSessionTests/testAddressAndSplitRemainUsableWhileTheLibraryIsHeld",
+    "suggestions": [
+      "@held",
+      "XenonTests/BrowserSessionTests/testSuggestionsReuseOneRankingUntilTheEditOrLibraryChanges",
+      "@address"
+    ],
+    "privateTabs": "XenonTests/BrowserRetentionTests/testPrivateTabsDiscardBrowsingStateAndHandBackToARegularTab",
+    "signals": "XenonTests/BrowserPrivacyTests/testPageSeesOnlyTheSelectedPrivacySignalsAtDocumentStart",
+    "navigation": "XenonTests/BrowserPrivacyTests/testGoogleCookieIsAvailableToTheNextRegularSearchTab",
+    "hostedSmoke": [
+      "@launch",
+      "@held",
+      "@privateTabs",
+      "@navigation"
+    ],
+    "uiSmoke": [
+      "@address",
+      "@tabs",
+      "@settings"
+    ],
+    "phoneSmoke": [
+      "@held",
+      "@address",
+      "@shortRail"
+    ],
+    "shared": [
+      "@hostedSmoke",
+      "@address",
+      "@tabs",
+      "@website"
+    ],
+    "viewport": "XenonUITests/ViewportUITests/testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem",
+    "listen": "XenonUITests/PageToolsUITests/testListeningMakesRoomOnTheSideToolbar",
+    "screenshot": "XenonUITests/PageToolsUITests/testFullPageScreenshotOpensShareSheet",
+    "toolbarScreenshot": "XenonUITests/PageToolsUITests/testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet",
+    "moreMarkup": "XenonUITests/PageToolsUITests/testMoreToolbarButtonsOpensMarkup",
+    "readingVoice": "XenonUITests/SettingsUITests/testListenVoiceCanFollowSystemSpeech",
+    "toolbarPractice": "XenonUITests/SettingsUITests/testUpgradeHighlightsOfferIsolatedToolbarPractice",
+    "replayHighlights": "XenonUITests/SettingsUITests/testAboutReplaysThisReleasesHighlights",
+    "toolbarHighlight": "XenonUITests/SettingsUITests/testToolbarHighlightKeepsChosenActionInMore",
+    "screenshotHighlight": "XenonUITests/SettingsUITests/testScreenshotHighlightShowsThePageMenuRoute",
+    "notificationsHighlight": "XenonUITests/SettingsUITests/testNotificationsHighlightEditsTheSettingsDuration",
+    "aboveHelp": "XenonUITests/SettingsUITests/testSettingHelpPointsDownWhenThereIsRoomAbove",
+    "privacyHelp": "XenonUITests/SettingsUITests/testPrivacyHelpLeavesTheSwitchUnchanged",
+    "closeHelp": "XenonUITests/SettingsUITests/testCloseHelpStaysVisibleWhenReadingLargeText",
+    "blockedPopUps": "XenonUITests/AddressUITests/testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal",
+    "unrecordedHighlight": "XenonUITests/SettingsUITests/testUnrecordedSitesHighlightPracticesWithoutChangingTheList",
+    "contextualHighlight": "XenonUITests/SettingsUITests/testContextualHighlightOffersTheSharedSetting",
+    "overflow": "XenonUITests/EdgeToolbarUITests/testSavedOverflowOpensItsToolbarAction",
+    "contextual": "XenonUITests/PageToolsUITests/testDisablingContextualButtonsLeavesListeningInThePageMenu",
+    "editingInReader": "XenonUITests/EdgeToolbarUITests/testEditingInReaderShowsTheUsualButtonsAndMore",
+    "manageProfiles": "XenonUITests/SettingsUITests/testManageProfilesFromSettings",
+    "quickProfiles": [
+      "XenonUITests/EdgeToolbarUITests/testSideToolbarSwitchesProfileInPlace",
+      "XenonUITests/EdgeToolbarUITests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar",
+      "XenonUITests/SettingsUITests/testEditProfileSymbolAndShowItInTheAddressBar"
+    ],
+    "returningProfile": "XenonUITests/EdgeToolbarUITests/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload",
+    "websiteProfile": "XenonUITests/SettingsUITests/testWebsiteProfileAsksBeforeLeavingThePage",
+    "profilePages": [
+      "XenonTests/BrowserSessionTests/testSelectedProfileCanOpenItsFirstPageBeforeAnotherSceneActivation",
+      "XenonTests/BrowserSessionTests/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"
+    ],
+    "hostPill": [
+      "XenonUITests/EdgeToolbarUITests/testHiddenToolbarsLeaveTheHostPillAboveASitesHeader",
+      "XenonTests/BrowserSessionTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
+    ],
+    "chrome": [
+      "@shared",
+      "XenonUITests/EdgeToolbarUITests/testTopAddressTakesTheRowOfAHiddenStatusBarOnAnIPad",
+      "@quickProfiles",
+      "@rail",
+      "@viewport",
+      "@hostPill",
+      "@listen",
+      "@overflow",
+      "@contextual",
+      "XenonUITests/PageToolsUITests/testReaderAndListeningShareTheSideToolbar",
+      "@editingInReader",
+      "@toolbarZoom",
+      "@toolbarScreenshot",
+      "@moreMarkup"
+    ],
+    "darkPages": [
+      "XenonTests/BrowserSessionTests/testLiveSchemeObservationInEitherScriptOrder",
+      "XenonTests/BrowserSessionTests/testPrivateDarkPageReevaluatesLateStylesAndAppearance",
+      "XenonTests/BrowserPrivacyTests/testTurningOffDarkPagesRemovesAnOutstandingPreload",
+      "XenonTests/BrowserSessionTests/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOn",
+      "XenonTests/BrowserSessionTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
+    ],
+    "filters": [
+      "XenonTests/BrowserPrivacyTests/testFreshInstallCompilesBundledFiltersOffline",
+      "XenonTests/BrowserPrivacyTests/testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings",
+      "XenonTests/BrowserPrivacyTests/testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation"
+    ],
+    "library": "XenonUITests/LibraryUITests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage",
+    "typing": "XenonUITests/AddressUITests/testTypingReplacesOnlyTheCompletedAddressSuffix",
+    "filledSearch": "XenonUITests/AddressUITests/testFillingInASearchContinuesTypingAtItsEnd",
+    "wrappedAddress": "XenonUITests/AddressUITests/testReturnOpensTheAddressEditedOnAWrappedLine",
+    "addressNavigation": [
+      "XenonUITests/AddressUITests/testPageRedirectPreservesTheAddressEditAndSelectedCompletion",
+      "XenonUITests/StartPageUITests/testOpeningAFavoriteEndsAddressEditing"
+    ],
+    "link": "XenonTests/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRequest",
+    "incomingLink": "XenonTests/LinkConsentTests/testALinkFromAnotherAppGoesToItsSitesApp",
+    "reader": [
+      "XenonUITests/PageToolsUITests/testReaderChoosesAnInstalledFont",
+      "XenonUITests/PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle",
+      "XenonUITests/PageToolsUITests/testLeavingReaderRestoresTheOriginalPageScrollPosition",
+      "XenonUITests/PageToolsUITests/testWebsiteReaderOpensArticlesOnTheNextVisit"
+    ],
+    "shareActions": [
+      "XenonTests/BrowserSessionTests/testShareActionsSaveTheSharedLinkInAReceipt",
+      "XenonTests/BrowserSessionTests/testShareActionsRefuseAnythingButOneWebLink",
+      "XenonTests/BrowserSessionTests/testAShareWithNoLinkSaysSoBeforeItCloses",
+      "XenonTests/BrowserSessionTests/testClosingTheShareSheetDiscardsAReceiptXenonNeverOpened"
+    ],
+    "phoneJourneys": [
+      "@reportJourneys",
+      "@websiteProfile",
+      "@returningProfile",
+      "@topAddress",
+      "@wrappedAddress",
+      "@resizeHighlight",
+      "@screenshot",
+      "@screenshotHighlight",
+      "@notificationsHighlight",
+      "@aboveHelp",
+      "@privacyHelp",
+      "@closeHelp",
+      "@blockedPopUps",
+      "@feedbackImages",
+      "@crashReview",
+      "@siteZoom",
+      "@connectionZoom"
+    ],
+    "sampleNotes": [
+      "XenonTests/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
+      "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts"
+    ]
+  },
+  "app": {
+    "XenonApp": [
+      "@hostedSmoke",
+      "@uiSmoke",
+      "@returningProfile"
+    ],
+    "Browser/PageOutput": [
+      "@screenshot",
+      "@toolbarScreenshot",
+      "@moreMarkup",
+      "@pageAttachment",
+      "@panelAttachment",
+      "XenonUITests/PageToolsUITests/testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing",
+      "XenonUITests/PageToolsUITests/testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel",
+      "XenonTests/BrowserSessionTests/testFullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
+      "XenonTests/BrowserSessionTests/testScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel",
+      "XenonTests/BrowserSessionTests/testScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame",
+      "XenonTests/BrowserSessionTests/testCancellingAPanelScreenshotReturnsThePageWhileWebKitIsHeld",
+      "XenonTests/BrowserSessionTests/testScreenshotOfAPanelThatCannotOpenUpSaysOnlyTheVisibleAreaWasCaptured",
+      "XenonTests/BrowserSessionTests/testASmallScrollingBoxDoesNotInterruptAScreenshot",
+      "XenonTests/BrowserSessionTests/testPrivateLockCancelsPendingScreenshotEvenAfterUnlock",
+      "XenonTests/BrowserSessionTests/testOversizedPageRefusesScreenshotWithoutSharingAPartialImage",
+      "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkup",
+      "XenonTests/BrowserSessionTests/testPrivateLockDismissesExport",
+      "XenonTests/BrowserSessionTests/testMarkupSavedFromQuickLooksFileQueueOffersTheEditedPDF"
+    ],
+    "UI/ReaderAppearance": [
+      "@reader"
+    ],
+    "Browser/SpokenArticle": [
+      "@listen",
+      "@readingVoice",
+      "XenonUITests/PageToolsUITests/testListenRetryClearsTheUnavailableNoticeOnTheSamePage",
+      "XenonTests/BrowserSessionTests/testAbandonedListenRetryDoesNotRestoreThePreviousFailure",
+      "XenonTests/BrowserSessionTests/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
+      "XenonTests/BrowserSessionTests/testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings"
+    ],
+    "Browser/CookieAnswers": [
+      "XenonTests/BrowserSessionTests/testNoBundledRuleAcceptsOptionalCookies",
+      "XenonTests/BrowserSessionTests/testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies",
+      "XenonTests/BrowserSessionTests/testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen",
+      "XenonTests/BrowserSessionTests/testOneTrustSavesOnlyRequiredCookies",
+      "XenonTests/BrowserSessionTests/testChefCookieKeepsProfilingOff",
+      "XenonTests/BrowserSessionTests/testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm",
+      "XenonTests/BrowserSessionTests/testDataGrailBannerSavesOnlyRequiredCookies",
+      "XenonTests/BrowserSessionTests/testDataGrailOptOutNoticeClosesWithTheSavedChoice",
+      "XenonTests/BrowserSessionTests/testDataGrailOptOutNoticeStaysOpenWithoutASavedChoice",
+      "XenonTests/BrowserSessionTests/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"
+    ],
+    "Browser/DarkPages": [
+      "@darkPages"
+    ],
+    "Browser/FilterLists": [
+      "@filters"
+    ],
+    "Browser/AppLinks": [
+      "@link",
+      "@incomingLink",
+      "XenonTests/BrowserSessionTests/testIncomingAddressStaysPublicAndPreservesItsScheme"
+    ],
+    "Browser/Downloads": [
+      "XenonTests/DownloadStoreTests",
+      "XenonUITests/PageToolsUITests/testInterruptedDownloadOffersRetryAndReplacesTheFailure"
+    ],
+    "Browser/BrowserHaptics": [
+      "XenonUITests/SettingsUITests/testHapticStrengthPersistsWhenOpenedFromSearch"
+    ],
+    "Browser/BrowserStore": [
+      "@shared",
+      "@profilePages"
+    ],
+    "UI/ProfileSettings": [
+      "@websiteProfile",
+      "@manageProfiles",
+      "@quickProfiles",
+      "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
+    ],
+    "Browser/BrowserProfiles": [
+      "@profilePages",
+      "@websiteProfile",
+      "XenonUITests/SettingsUITests/testOpeningAnAssignedLinkHerePreservesBackHistory",
+      "XenonTests/BrowserSessionTests/testSavedWebsiteRoutesOverrideFocusAfterColdLaunch",
+      "XenonTests/BrowserSessionTests/testKeepingSearchInProfileRecordsItOnlyAfterConsent",
+      "XenonTests/BrowserSessionTests/testLockedWindowRoutesIncomingAddressOnlyAfterUnlock",
+      "XenonTests/BrowserSessionTests/testFocusEndingDuringAuthenticationKeepsTheOriginalDefault",
+      "XenonTests/BrowserSessionTests/testFocusChangesOnlyNewBrowsingAndRestoresEachWindowDefault",
+      "XenonTests/BrowserSessionTests/testWebsiteAssignmentSurvivesRestartButNeverReroutesPrivateOrExplicitLoads",
+      "XenonTests/BrowserSessionTests/testFocusLeavesFormAndRedirectInOriginAndHandsOffOnlyTheNewAddress",
+      "@returningProfile",
+      "XenonUITests/EdgeToolbarUITests/testFirstAddressLoadsAfterSwitchingIntoAProfile",
+      "XenonTests/BrowserSessionTests/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
+      "XenonTests/BrowserSessionTests/testProfileLockRejectsCancelledAndStaleSwitchesAndProtectsOtherWindows",
+      "@manageProfiles",
+      "XenonTests/BrowserSessionTests/testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow",
+      "XenonTests/BrowserSessionTests/testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints",
+      "XenonTests/BrowserSessionTests/testDownloadInventoriesAndAppearanceStayWithTheirProfile",
+      "XenonTests/BrowserSessionTests/testOnlyOriginalProfileHandlesUnscopedSystemActivity",
+      "@systemCopies",
+      "XenonTests/BrowserRetentionTests/testProfilesKeepSameOriginSignInsAndStorageAcrossReconnection"
+    ],
+    "Browser/DiagnosticLog": [
+      "XenonTests/BrowserSessionTests/testDiagnosticTraceLeavesOutSessionTokensAndPrivateAddresses",
+      "XenonTests/BrowserSessionTests/testDiagnosticTraceKeepsItsNewest400Entries"
+    ],
+    "Browser/KagiSession": [
+      "XenonTests/BrowserSessionTests/testTheKagiSessionTokenStaysInThisDevicesKeychain",
+      "XenonTests/BrowserSessionTests/testSessionSettingStaysOutOfPublicAndSavedAddresses"
+    ],
+    "Browser/SystemLibrary": [
+      "XenonTests/BrowserSessionTests/testOnlyOriginalProfileHandlesUnscopedSystemActivity",
+      "@systemCopies"
+    ],
+    "Browser/BrowserTab": [
+      "@shared",
+      "@addressNavigation",
+      "@library",
+      "XenonTests/BrowserSessionTests/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
+      "XenonTests/BrowserSessionTests/testFoldingReloadsAPageWhoseProcessEndedOnceWithoutAnotherVisit",
+      "XenonTests/BrowserSessionTests/testFoldingNeverSendsAFormAgain",
+      "XenonTests/BrowserSessionTests/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
+      "XenonUITests/XenonUITests/testAutomaticPopUpWaitsForOpenInPrivateTab",
+      "XenonUITests/XenonUITests/testTappedLinksAndSignInWindowsOpenWithoutAPrompt",
+      "@siteLocation",
+      "@serverSignIn"
+    ],
+    "Browser/BrowserWebView": [
+      "@shared",
+      "@viewport",
+      "@hostPill",
+      "@returningProfile"
+    ],
+    "UI/BrowserRootView": [
+      "@chrome",
+      "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs"
+    ],
+    "UI/BrowserChrome": [
+      "@chrome",
+      "@typing",
+      "@filledSearch",
+      "@wrappedAddress",
+      "@addressNavigation",
+      "XenonTests/BrowserSessionTests/testTheRestingAddressStaysInSightInTheStatusBand"
+    ],
+    "UI/BrowserNotices": [
+      "@held",
+      "@crashReview",
+      "@blockedPopUps",
+      "@notificationsHighlight",
+      "XenonUITests/PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle",
+      "XenonUITests/TabOverviewUITests/testPageNoticesStayCenteredAboveTheAddressWithASideRail",
+      "XenonUITests/TabOverviewUITests/testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice"
+    ],
+    "UI/SettingsView": [
+      "@manageProfiles",
+      "@quickProfiles",
+      "@holidays",
+      "@notificationsHighlight",
+      "@replayHighlights",
+      "XenonUITests/SettingsUITests/testUnrecordedSitesEditor",
+      "@launch",
+      "@settings",
+      "@search",
+      "@website",
+      "@overflow",
+      "@readingVoice",
+      "@contextual",
+      "XenonUITests/SettingsUITests/testContextualButtonsKeepChoicesForEachContext",
+      "@aboveHelp",
+      "@privacyHelp",
+      "@closeHelp",
+      "XenonTests/BrowserSessionTests/testSkySheetShowsRowsBelowTheSafeArea",
+      "XenonUITests/LibraryUITests/testBookmarkEditorFromSettingsNeedsNoOpenTab",
+      "XenonUITests/SettingsUITests/testBackgroundChoicesOpenWhileReorderingStartSections",
+      "XenonUITests/StartPageUITests/testTheStartPageShowsTheSectionsChosenForIt",
+      "XenonUITests/SettingsUITests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
+      "XenonUITests/SettingsUITests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications",
+      "XenonUITests/SettingsUITests/testReportNotificationChoicesStayIndependent"
+    ],
+    "UI/OpenLinksInApps": [
+      "@link",
+      "@settings"
+    ],
+    "UI/NewTabView": [
+      "@launch",
+      "@topAddress",
+      "XenonTests/SupportStoreTests/testEveryTenthRegularSleighIsTheGrinchRegardlessOfPrivateFlights",
+      "XenonUITests/StartPageUITests/testTheStartPageShowsTheSectionsChosenForIt",
+      "XenonUITests/StartPageUITests/testReturningFromTheNextTabKeepsTheStartPagePosition",
+      "@typing"
+    ],
+    "UI/PageErrorView": [
+      "XenonUITests/AddressUITests/testErrorMessageStaysClearOfTheSideToolbar",
+      "XenonUITests/AddressUITests/testEditingAFailedDestinationKeepsTheAttemptedAddress"
+    ],
+    "UI/ConnectionPanel": [
+      "@blockedPopUps",
+      "XenonTests/BrowserSessionTests/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation",
+      "XenonUITests/AddressUITests/testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage",
+      "@connectionZoom"
+    ],
+    "UI/AddressSuggestionsPage": [
+      "@suggestions",
+      "@typing",
+      "@filledSearch",
+      "XenonUITests/AddressUITests/testPrivateAddressSuggestionsOmitRegularVisits"
+    ],
+    "UI/TabOverview": [
+      "@manageProfiles",
+      "@quickProfiles",
+      "@held",
+      "@tabs",
+      "XenonUITests/TabOverviewUITests/testTabActionsCanSelectAndCloseAStackCard",
+      "XenonUITests/TabOverviewUITests/testStackBrowsesSidewaysAndClosesTheCenteredTabUpward",
+      "@address",
+      "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
+      "@toolbarPractice"
+    ],
+    "UI/LibraryView": [
+      "@library",
+      "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery",
+      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
+    ],
+    "UI/ToolbarEditor": [
+      "@quickProfiles",
+      "@rail",
+      "@search",
+      "@editingInReader",
+      "@toolbarPractice",
+      "XenonUITests/EdgeToolbarUITests/testTapToAddAndRemoveToolbarButton",
+      "XenonUITests/EdgeToolbarUITests/testKeepAnExtraButtonInMoreFromTheHandle",
+      "XenonUITests/EdgeToolbarUITests/testToolbarTrayScrollsFromAButtonWithoutAddingIt"
+    ],
+    "UI/BrowserWalkthrough": [
+      "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
+      "XenonUITests/SettingsUITests/testWalkthroughPowerFeaturesPageOnFromYoureSet",
+      "XenonUITests/SettingsUITests/testWalkthroughTabLayoutCarriesIntoSettings",
+      "XenonUITests/SettingsUITests/testWalkthroughReplaysFromAboutAndEditsLiveSettings",
+      "@resizeHighlight",
+      "@toolbarHighlight",
+      "@contextualHighlight",
+      "@unrecordedHighlight",
+      "@screenshotHighlight",
+      "@notificationsHighlight",
+      "XenonUITests/SettingsUITests/testSkippedWalkthroughStaysClosedAfterRelaunch",
+      "XenonUITests/SettingsUITests/testWelcomeCookieChoiceCarriesIntoPrivacySettings",
+      "XenonUITests/SettingsUITests/testHighlightsPageBySwipeAndSideTap"
+    ],
+    "UI/ShieldsPanel": [
+      "@filters",
+      "@siteLocation",
+      "@websiteProfile",
+      "@website",
+      "@siteZoom",
+      "@toolbarZoom",
+      "@connectionZoom",
+      "XenonUITests/SettingsUITests/testWebsiteSettingsExcludesTheCurrentSite"
+    ],
+    "UI/PrivateLock": [
+      "@shared",
+      "XenonUITests/SettingsUITests/testUnrecordedSitesLockHidesTheEditor",
+      "XenonTests/BrowserSessionTests/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
+      "XenonTests/BrowserSessionTests/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"
+    ],
+    "UI/XenonTheme": [
+      "@holidays",
+      "@artwork",
+      "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
+      "XenonTests/SupportStoreTests/testFrostRequiresSustainedSnowAndThawsBeforeAnotherBuildUp",
+      "XenonTests/SupportStoreTests/testSnowStartsAboveThePageAndRespectsTheSelectedAmount",
+      "XenonTests/SupportStoreTests/testFallingSnowCoversOneOrTwoPixelsAtEachScreenScale",
+      "XenonTests/SupportStoreTests/testSnowOnlyPilesWhereFlakesActuallyLandOnTheRoundRail",
+      "XenonTests/SupportStoreTests/testLiftedSnowCanLandBackOnTheSameSurface",
+      "XenonTests/SupportStoreTests/testOverflowAndTiltStayAboveTheControlUntilClearOfItsEdge",
+      "XenonTests/SupportStoreTests/testMovingTheRailLeavesSnowToFallOntoAnotherControl",
+      "XenonUITests/ViewportUITests/testDraggingTheButtonPillMovesItToTheOtherEdge",
+      "XenonUITests/StartPageUITests/testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar",
+      "XenonUITests/TabOverviewUITests/testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs",
+      "XenonTests/SupportStoreTests/testSmallTiltsLeaveDepositsInPlaceAndStrongerTiltsReleasePatches",
+      "XenonTests/SupportStoreTests/testPackedMiddleHoldsTogetherAndStopsWhenThePhoneLevels",
+      "XenonTests/SupportStoreTests/testNewSnowCompactsInsteadOfDrainingAcrossALevelShelf",
+      "XenonTests/SupportStoreTests/testSustainedTiltSlidesSnowOffWithoutAShake",
+      "XenonTests/SupportStoreTests/testDepositsStayInRowCoordinatesThroughoutScrollAndBounce",
+      "XenonTests/SupportStoreTests/testViewAlignedGravityStaysVerticalOnBothLandscapeDisplays",
+      "XenonTests/SupportStoreTests/testSnowPausesWithoutLosingItsOwnerWhenTheSceneIsInterrupted",
+      "XenonTests/SupportStoreTests/testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow",
+      "XenonTests/SupportStoreTests/testChristmasUsesLocalMidnightAndBothHolidayPreferences",
+      "XenonTests/SupportStoreTests/testChoosingAThemeAtChristmasOptsOutOfChristmasOnly",
+      "XenonTests/BrowserSessionTests/testSkySheetColorsThePresentationBelowItsContent",
+      "@settings",
+      "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme",
+      "XenonUITests/XenonUITests/testRevealedPasswordInRegularTab"
+    ],
+    "Browser/FeedbackConfiguration": [
+      "@reportJourneys"
+    ],
+    "UI/FeedbackSheet": [
+      "@reportJourneys",
+      "@website",
+      "@feedbackImages",
+      "@crashReview",
+      "XenonUITests/EdgeToolbarUITests/testPrivatePageReportOffersTheAddressAndCanOmitIt",
+      "XenonUITests/EdgeToolbarUITests/testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress",
+      "XenonUITests/SettingsUITests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
+      "XenonUITests/SettingsUITests/testGeneralFeedbackLetsYouOptOutOfTriage"
+    ],
+    "SupportStore": [
+      "XenonTests/SupportStoreTests",
+      "XenonUITests/SettingsUITests/testLockedBrowserThemeOpensSupportWithoutSelectingIt"
+    ]
+  },
+  "integrations": {
+    "ActionController": [
+      "@shareActions"
+    ],
+    "BrowserEntry": [
+      "XenonTests/BrowserSessionTests/testShareActionsAcceptOneWebLinkOrTextThatMayHoldOne",
+      "@shareActions",
+      "@systemCopies"
+    ],
+    "Widgets": [
+      "@systemCopies"
+    ],
+    "Controls": [
+      "XenonTests/BrowserSessionTests/testControlCenterButtonsOpenTheirDestinationAndNoOther"
+    ]
+  },
+  "core": {
+    "Acknowledgements": [],
+    "AppIcons": [],
+    "CertificateSummary": [],
+    "DefaultBrowser": [],
+    "FeedbackRelay": [
+      "@reportJourneys"
+    ],
+    "FeedbackReports": [
+      "@reportJourneys"
+    ],
+    "Feedback": [
+      "@reportJourneys",
+      "@feedbackImages",
+      "@crashReview"
+    ],
+    "NavigationFailure": [],
+    "PageColour": [],
+    "PageTools": [
+      "@reader"
+    ],
+    "ReleaseNotes": [],
+    "WellKnownSites": [],
+    "AppLinks": [
+      "@link",
+      "@incomingLink",
+      "XenonTests/BrowserSessionTests/testIncomingAddressStaysPublicAndPreservesItsScheme"
+    ],
+    "FilterLists": [
+      "@filters"
+    ],
+    "Privacy": [
+      "@signals",
+      "XenonTests/BrowserPrivacyTests/testSavedExceptionTurnsOffBuiltInRulesOnlyOnItsSiteAfterLaunch",
+      "@privateTabs",
+      "@website"
+    ],
+    "BrowserLayout": [
+      "@chrome"
+    ],
+    "BrowserMenus": [
+      "@settings",
+      "@search",
+      "@rail",
+      "@replayHighlights"
+    ],
+    "AddressResolution": [
+      "@suggestions"
+    ],
+    "PublicSuffixList": [
+      "@signals",
+      "@navigation"
+    ],
+    "AdultSiteList": [
+      "XenonTests/BrowserSessionTests/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint"
+    ],
+    "LibraryModels": [
+      "@shared"
+    ],
+    "TabSets": [
+      "XenonTests/BrowserSessionTests/testRestoresAllRegularTabsAndKeepsTheFrontTab",
+      "@tabs"
+    ],
+    "ReleaseHighlights": [
+      "@toolbarPractice",
+      "@replayHighlights",
+      "XenonTests/BrowserSessionTests/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
+      "@toolbarHighlight",
+      "@contextualHighlight",
+      "@unrecordedHighlight",
+      "@screenshotHighlight",
+      "@notificationsHighlight",
+      "XenonUITests/SettingsUITests/testHighlightsPageBySwipeAndSideTap"
+    ],
+    "SiteIcons": [
+      "XenonTests/SiteIconLifecycleTests"
+    ]
+  },
+  "files": {
+    "scripts/release-notes.mjs": [
+      "@sampleNotes"
+    ],
+    "scripts/lib/cli.mjs": [
+      "@sampleNotes"
+    ],
+    "XenonApp/Resources/Acknowledgements.json": [
+      "XenonTests/AcknowledgementsTests",
+      "XenonUITests/SettingsUITests/testAcknowledgementsCreditAComponentWithItsLicence"
+    ]
+  },
+  "phoneOwners": [
+    "XenonApp",
+    "Browser/BrowserStore",
+    "Browser/BrowserWebView",
+    "Browser/BrowserTab",
+    "UI/BrowserRootView",
+    "UI/BrowserChrome",
+    "UI/TabOverview",
+    "UI/AddressSuggestionsPage",
+    "UI/ToolbarEditor",
+    "BrowserLayout",
+    "LibraryModels",
+    "AddressResolution"
+  ],
+  "hostedSuites": {
+    "AcknowledgementsTests": "AcknowledgementsTests",
+    "AddressResolutionTests": "AddressResolutionTests",
+    "AppIconsTests": "AppIconsTests",
+    "BrowserPrivacyTests": "BrowserPrivacyTests",
+    "BrowserRetentionTests": "BrowserRetentionTests",
+    "DownloadStoreTests": "DownloadStoreTests",
+    "FeedbackTests": "FeedbackTests",
+    "PageToolsTests": "PageToolsTests",
+    "SupportStoreTests": "SupportStoreTests",
+    "AppLinksTests": "LinkConsentTests",
+    "SiteIconsTests": "SiteIconLifecycleTests",
+    "LibraryModelsTests": "SnapshotOrderingTests"
+  },
+  "packageSuites": [
+    "AdultSiteListTests",
+    "BrowserLayoutTests",
+    "BrowserMenusTests",
+    "CertificateSummaryTests",
+    "DefaultBrowserTests",
+    "FilterListTests",
+    "NavigationFailureTests",
+    "PageColourTests",
+    "PrivacyTests",
+    "ReleaseNotesTests"
+  ]
+}

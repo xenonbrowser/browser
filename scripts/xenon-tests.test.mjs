@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changedMethods, plan, regressionShards, cases, failedSelection, recurring, runDestinations, verify } from "./xenon-tests.mjs";
+import { runDestinations } from "./sim-runner.mjs";
+import { changedMethods, plan, regressionShards } from "./test-selection.mjs";
+import { cases, failedSelection, recurring, verify } from "./xcresult-health.mjs";
 
 // No test reads this machine's saved recordings.
 process.env.XENON_COVERAGE_CACHE = ".coverage-cache";
@@ -461,7 +463,8 @@ test("the notes each build bundles run the tests that read them, and the coverag
       "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
     ], path);
   }
-  assert.deepEqual(plan(["scripts/ui-test-coverage.mjs"]), { native: false, pad: [], handset: [] });
+  assert.deepEqual(plan(["ui-test-coverage.mjs", "xenon-tests.mjs", "test-selection.mjs", "test-ownership.json", "sim-runner.mjs", "xcresult-health.mjs"]
+    .map(name => "scripts/" + name)), { native: false, pad: [], handset: [] });
 });
 
 test("the responsiveness checker adds no simulator selectors to a storage change", () => {

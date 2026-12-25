@@ -1,0 +1,346 @@
+// Which simulator tests a change runs, independent of Xcode.
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { gitIn, select } from "@maudecode/ci/lib/suites.js";
+import routes from "../.github/ci-suites.json" with { type: "json" };
+import ownership from "./test-ownership.json" with { type: "json" };
+import { recordedMaps, unaffectedBy } from "./ui-test-coverage.mjs";
+
+export const hosted = "XenonTests";
+export const ui = "XenonUITests";
+export const all = [hosted, ui];
+
+// A UI test skips with this reason off the Duo cover. Affected runs have no Duo, and a method selected alone must execute.
+const duoCover = '"Requires the Duo cover display"';
+
+// Which tests a changed file runs is data, in test-ownership.json. A name that starts with @ stands for that group.
+const expand = ids => [ids].flat().flatMap(id => id.startsWith("@") ? expand(ownership.groups[id.slice(1)]) : [id]);
+const expandAll = lists => Object.fromEntries(Object.entries(lists).map(([name, ids]) => [name, expand(ids)]));
+const groups = expandAll(ownership.groups);
+const owners = expandAll(ownership.app);
+const core = expandAll(ownership.core);
+const integrations = expandAll(ownership.integrations);
+const fileOwners = expandAll(ownership.files);
+const hostedTests = new Map(Object.entries(ownership.hostedSuites));
+const packageTests = new Set(ownership.packageSuites);
+const phoneOwners = new Set(ownership.phoneOwners);
+export const phone = groups.phone;
+const { phoneOnly, phoneSmoke, hostedSmoke, uiSmoke } = groups;
+const session = hosted + "/BrowserSessionTests";
+
+// Mean first-attempt seconds per iPad UI method across GetMac runs 50055995952
+// and 50067331497, rounded by class. Count new tests even before they have timings.
+const getMacSeconds = {
+  AddressUITests: 51, EdgeToolbarUITests: 28, LibraryUITests: 40, PageToolsUITests: 32,
+  SettingsUITests: 39, StartPageUITests: 67, TabOverviewUITests: 24, ViewportUITests: 36, XenonUITests: 19,
+};
+
+// Keep each class and its fixture together. Place the most expensive classes first, breaking
+// ties in file order so independent machines always agree on the partition.
+export function regressionShards(files, total) {
+  if (total !== 3 && total !== 5) throw new Error("Expected three or five regression shards");
+  const shards = Array.from({ length: total }, () => ({ pad: [], handset: [] }));
+  shards[0].pad.push(hosted);
+  shards.at(-1).handset = phone;
+  const classes = [];
+  for (const [file, source] of files) {
+    const name = file.replace(/\.swift$/, "");
+    const declarations = [...source.matchAll(/\bclass\s+(\w+)\s*:/g)];
+    const count = source.match(/\bfunc\s+test\w*\s*\(/g)?.length ?? 0;
+    if (name === "BrowserUITests" && declarations.length === 1 && !count) continue;
+    if (declarations.length !== 1 || declarations[0][1] !== name || !name.endsWith("UITests") || !count) {
+      // New file conventions must not silently drop any UI tests.
+      shards[1].pad.push(ui);
+      return shards;
+    }
+    const cost = total === 3 ? count * (getMacSeconds[name] ?? 35) : count;
+    classes.push({ id: ui + "/" + name, cost });
+  }
+  if (!classes.length) throw new Error("No UI test classes found");
+  // Reserve seconds on GetMac for hosted iPad tests, package checks and the phone run.
+  // GitHub uses method counts and runs the phone independently on its fifth Mac.
+  const loads = total === 3 ? [360, 120, 300] : [8, 2, 0, 0];
+  // Exercise WebKit on the hosted target before the address suite's loopback pages.
+  const addressClass = classes.findIndex(item => item.id === ui + "/AddressUITests");
+  if (addressClass >= 0) {
+    const [item] = classes.splice(addressClass, 1);
+    shards[0].pad.push(item.id);
+    loads[0] += item.cost;
+  }
+  for (const { id, cost } of classes.sort((a, b) => b.cost - a.cost)) {
+    const index = loads.indexOf(Math.min(...loads));
+    shards[index].pad.push(id);
+    loads[index] += cost;
+  }
+  return shards;
+}
+
+// Drop a child only when the parent selector really runs it.
+function compact(ids) {
+  const selected = [...ids];
+  return selected.filter(id => !selected.some(parent => id.startsWith(parent + "/")));
+}
+
+// A session extension shares its XCTestCase with unrelated files. If an
+// edit touches setup, expand only the extension when it is safe to enumerate.
+function sessionFallback(file) {
+  // The base class owns lifecycle and shared state for every extension.
+  if (file === "BrowserSessionTests") return [session];
+  const path = "Core/Tests/XenonCoreTests/" + file + ".swift";
+  if (!existsSync(path)) return [session];
+  const source = readFileSync(path, "utf8");
+  const names = [...testMembers(source).methods.keys()].filter(key => key.startsWith("test"));
+  if (!names.length || names.length !== source.match(/\bfunc test/g)?.length || source.includes("XCTSkip")) return [session];
+  return names.map(name => session + "/" + name);
+}
+
+const isSession = name => /^(BrowserSession|Session\w+)Tests$/.test(name);
+export function testSuite(path) {
+  const name = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
+  return hostedTests.has(name) || isSession(name) ? name : /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
+}
+
+export function testOwner(name) {
+  if (isSession(name)) return session;
+  return hostedTests.has(name) ? hosted + "/" + hostedTests.get(name) : ui + "/" + name;
+}
+
+const converterInput = path => path.startsWith("Core/AdblockFFI/") || path === "rust-toolchain.toml";
+export const packageInput = path => converterInput(path) || path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved" || path.startsWith("patches/");
+
+// What the icon and bundle script tests read, and what can change the compiled app icons.
+export const bundleInput = path => path.startsWith("XenonApp/Resources/") || path === "project.yml" ||
+  /^scripts\/(actool$|app-icon|third-party|check-filter-catalog)/.test(path);
+
+const runnerFiles = ["xenon-tests.mjs", "test-selection.mjs", "test-ownership.json", "sim-runner.mjs", "xcresult-health.mjs"]
+  .map(name => "scripts/" + name);
+
+// `unaffected` says whether a UI test of a changed file's list is known not to run the change (ui-test-coverage.mjs).
+export function plan(paths, methods = new Map(), unaffected = () => false) {
+  const chosen = new Set();
+  const phoneMethods = new Set();
+  const checks = new Set(paths.filter(path =>
+    ["scripts/check-responsiveness.mjs", "scripts/third-party.test.mjs", "scripts/app-icon-bitmaps.test.mjs"].includes(path)));
+  let native = false, fallback;
+  const add = ids => ids.forEach(id => chosen.add(id));
+  const onPhone = ids => ids.forEach(id => phoneMethods.add(id));
+  for (const entry of select(routes, paths).paths) {
+    if (!entry.suites.includes("ios")) continue;
+    const path = entry.path;
+    if (checks.has(path)) continue;
+    // Suite infrastructure may select all of hosted CI without changing any native binaries.
+    if (entry.rule !== null && (path.startsWith(".github/") ||
+        [".node-version", "package.json", "XenonApp/AGENTS.md", ...runnerFiles, "scripts/ui-test-coverage.mjs", "scripts/app-size.mjs"]
+          .includes(path))) continue;
+    native = true;
+    // Every surface can draw this artwork, so the smoke tests below still run.
+    if (path.startsWith("XenonApp/Resources/Assets.xcassets/")) add([...groups.artwork, ...groups.holidays]);
+    // The manifest also bundles other packages, so it keeps the smoke tests too.
+    if (path === "scripts/third-party.json") add(groups.filters);
+    if (path === "patches/darkreader.patch") add(groups.darkPages);
+    add(integrations[/^Config\/Integrations\/(\w+)\.swift$/.exec(path)?.[1]] ?? []);
+    const app = /^XenonApp\/(.+)\.swift$/.exec(path)?.[1];
+    const model = /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
+    const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
+    const feature = app ?? model;
+    if (converterInput(path)) {
+      add(groups.filters);
+    } else if (Object.hasOwn(fileOwners, path)) {
+      add(fileOwners[path]);
+    } else if (feature && Object.hasOwn(app ? owners : core, feature)) {
+      const affected = (ids, phone) => ids.filter(id => !id.startsWith(ui + "/") || !unaffected(path, id, phone));
+      add(affected((app ? owners : core)[feature], false));
+      if (phoneOwners.has(feature)) onPhone(affected(phoneSmoke, true));
+      if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout", "PageTools"].includes(feature)) onPhone(affected(groups.webFields, true));
+    } else if (path.startsWith("UITests/")) {
+      const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
+      const ids = methods.get(path);
+      if (!ids && (!name || name === "BrowserUITests")) {
+        add(uiSmoke);
+        onPhone(groups.address);
+        continue;
+      }
+      for (const id of ids ?? [ui + "/" + name]) {
+        if (!phoneOnly.includes(id)) chosen.add(id);
+        onPhone(phone.filter(test => test === id || test.startsWith(id + "/")));
+      }
+    } else if (suite && isSession(suite)) {
+      const ids = methods.get(path) ?? sessionFallback(suite);
+      add(ids);
+      if (["SessionLaunchTests", "SessionViewportTests", "SessionTabTests"].includes(suite)) {
+        onPhone(ids.includes(session) ? [session] : methods.get(path) ?? phoneSmoke);
+      }
+    } else if (suite === "BrowserFixture") {
+      add(hostedSmoke);
+    } else if (hostedTests.has(suite)) {
+      add(methods.get(path) ?? [testOwner(suite)]);
+    } else if (!packageTests.has(suite)) {
+      // Never discard explicit proof from another path, even for unknown inputs.
+      fallback ??= path;
+      add(hostedSmoke);
+      add(uiSmoke);
+      onPhone(phoneSmoke);
+    }
+  }
+  onPhone(groups.phoneJourneys.filter(id => chosen.has(id)));
+  const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
+  if (paths.some(packageInput)) result.swift = true;
+  if (fallback) result.fallback = fallback;
+  if (native) checks.delete("scripts/check-responsiveness.mjs");
+  if (checks.size) result.checks = [...checks];
+  return result;
+}
+
+export function uiSources() {
+  return readdirSync("UITests", { recursive: true }).filter(file => file.endsWith(".swift")).sort()
+    .map(file => [file, readFileSync(join("UITests", file), "utf8")]);
+}
+
+// A parameter's default value can be a closure or a call, whose own brackets come in pairs.
+const closure = String.raw`\{(?:[^{}]|\{[^{}]*\})*\}`;
+const call = String.raw`\((?:[^(){}]|\([^()]*\)|${closure})*\)`;
+const parameters = String.raw`\((?:[^(){}]|${closure}|${call})*\)`;
+const member = new RegExp(String.raw`^    (?:@MainActor )?(?:private )?func (\w+)${parameters}[^{}]*` +
+  String.raw`\{(?:[^\n]*\}|\n[\s\S]*?^    \})$`, "gm");
+
+// Only extract ordinary members in the suite's four-space layout. Lifecycle
+// overrides, properties and unfamiliar declarations stay in the fixture.
+export function testMembers(text) {
+  const methods = new Map();
+  const fixture = text.replace(member, (source, method) => {
+    if (methods.has(method) || /^(setUp|tearDown)/.test(method)) return source;
+    if (method.startsWith("test") && !/func test\w+\(\)/.test(source)) return source;
+    methods.set(method, source);
+    return "";
+  });
+  const layout = fixture.replace(/^\s*\/\/.*$/gm, "").replace(/^\s*\n/gm, "");
+  return { methods, fixture, layout };
+}
+
+// Follow helper references through other helpers, even when a caller's file
+// didn't change. A reference outside a method can affect every test in scope.
+function callers({ methods, layout }, changed) {
+  const affected = new Set(changed);
+  // Interpolations can contain nested quotes and use raw-string delimiters.
+  // Keep those lines intact so stripping a literal never hides a caller.
+  const references = source => source.split("\n").map(line =>
+    /\\#*\(/.test(line) ? line : line.replace(/"(?:\\.|[^"\\])*"|\/\/.*/g, " ")).join("\n");
+  const outside = references(layout);
+  const bodies = [...methods].map(([key, source]) => [key, references(source)]);
+  // Set iteration visits newly discovered callers and terminates even for cycles.
+  for (const method of affected) {
+    const reference = new RegExp("\\b" + method + "\\b");
+    if (reference.test(outside)) return;
+    for (const [key, source] of bodies) {
+      if (!affected.has(key) && reference.test(source)) affected.add(key);
+    }
+  }
+  return affected;
+}
+
+export function changedMethods(name, before, after, files = []) {
+  const first = testMembers(before), last = testMembers(after);
+  if (first.layout !== last.layout) return;
+  const changed = [...new Set([...first.methods.keys(), ...last.methods.keys()])]
+    .filter(key => first.methods.get(key) !== last.methods.get(key));
+  const affected = callers(last, changed);
+  if (!affected?.size) return;
+  // A method selected alone must execute. Keep the suite when the changed
+  // hosted method can skip, even through a helper (e.g. a legacy viewport).
+  if ((isSession(name) || hostedTests.has(name)) && after.includes("XCTSkip")) {
+    const gates = [...last.methods].filter(([, body]) => body.includes("XCTSkip")).map(([key]) => key);
+    const gated = callers(last, gates);
+    if (!gates.length || !gated || [...affected].some(key => gated.has(key))) return;
+  }
+  const selected = new Set();
+  const representatives = new Map();
+  let leftOut = false;
+  function addTests(suite, members, users) {
+    const duoOnly = callers(members, [...members.methods].filter(([, body]) => body.includes(duoCover)).map(([key]) => key));
+    for (const [method, body] of members.methods) {
+      if (!method.startsWith("test") || !users.has(method)) continue;
+      const id = testOwner(suite) + "/" + method;
+      if (duoOnly?.has(method)) {
+        leftOut = true;
+        console.log("Not run on the iPad or iPhone. Run it on a Duo: XENON_IPHONE=<Duo simulator ID> pnpm test:phone " + id);
+        continue;
+      }
+      selected.add(id);
+      // Prefer an ordinary journey over one that requires a special screen size.
+      if (!body.includes("XCTSkip") && !representatives.has(suite)) representatives.set(suite, id);
+    }
+  }
+  if (name === "BrowserUITests") {
+    for (const [file, source] of files) {
+      if (file === "BrowserUITests.swift") continue;
+      const suite = /^(\w+UITests)\.swift$/.exec(file)?.[1];
+      if (!suite || !source.includes("class " + suite + ": BrowserUITests")) return;
+      const members = testMembers(source);
+      const users = callers(members, affected);
+      if (!users) return;
+      addTests(suite, members, users);
+    }
+  } else {
+    addTests(name, last, affected);
+  }
+  // A common helper can reach nearly every class. Sample two distinct
+  // classes in stable file order plus phone journeys. Direct edits are
+  // always unioned separately by plan().
+  if (name === "BrowserUITests" && selected.size > 8) {
+    const sample = new Set([...representatives.values()].slice(0, 2));
+    for (const id of phone) if (selected.has(id)) sample.add(id);
+    if (sample.size) return [...sample];
+  }
+  if (selected.size || leftOut) return [...selected];
+}
+
+// A checkout is compared with its merge base on main, uncommitted work included. CI names the base commit instead.
+export function changedPlan(from) {
+  const git = gitIn(process.cwd());
+  const base = from ?? git(["merge-base", "origin/main", "HEAD"]).trim();
+  const paths = [
+    git(["diff", "--no-renames", "--name-only", "-z", base, "--"]),
+    from ? "" : git(["ls-files", "--others", "--exclude-standard", "-z"]),
+  ].join("").split("\0").filter(Boolean);
+  const methods = new Map();
+  for (const path of paths) {
+    const name = testSuite(path);
+    if (!name || !existsSync(path) || !git(["ls-tree", base, "--", path])) continue;
+    const ids = changedMethods(name, git(["show", base + ":" + path]), readFileSync(path, "utf8"),
+      name === "BrowserUITests" ? uiSources() : []);
+    if (ids) methods.set(path, ids);
+  }
+  const changed = paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path);
+  const listed = plan(changed, methods);
+  // Only a checkout and the merge queue leave tests out. Main still runs everything after them, but nothing runs after
+  // a release.
+  if (from && from !== "HEAD^1") return listed;
+  let maps, unaffected;
+  const selection = plan(changed, methods, (...test) => {
+    maps ??= recordedMaps(git);
+    return (unaffected ??= unaffectedBy(maps, git, base))(...test);
+  });
+  const left = [...listed.pad.filter(id => !selection.pad.includes(id)),
+    ...listed.handset.filter(id => !selection.handset.includes(id)).map(id => id + " (iPhone)")];
+  if (left.length) {
+    console.log("Left out " + left.length + " UI tests that ran none of the changed code when main recorded them at " +
+      [...new Set(maps.map(({ commit }) => commit.slice(0, 8)))].join(", ") + ":\n  " + left.join("\n  "));
+  }
+  return selection;
+}
+
+// A release also repeats the tests that main left failing (release-tests.mjs). One that was renamed or removed since
+// then cannot run, and the change that did it already selects the tests of its file.
+export function withFailed(selection, failed) {
+  const sources = target => {
+    const directory = target === ui ? "UITests" : "Core/Tests/XenonCoreTests";
+    return readdirSync(directory, { recursive: true }).filter(file => file.endsWith(".swift"))
+      .map(file => readFileSync(join(directory, file), "utf8"));
+  };
+  const remaining = failed.filter(({ id }) => {
+    const [target, suite, method] = id.replace(/\(.*/, "").split("/");
+    return sources(target).some(text => new RegExp(`\\b${RegExp.escape(suite)}\\b`).test(text) && text.includes(`func ${method}(`));
+  });
+  const add = (ids, onPhone) => compact(new Set([...ids, ...remaining.filter(({ phone }) => phone === onPhone).map(({ id }) => id)]));
+  return { ...selection, pad: add(selection.pad, false), handset: add(selection.handset, true) };
+}

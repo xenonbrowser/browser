@@ -34,8 +34,9 @@ the result bundle. Pass only the missing selectors to `pnpm test:focus` for iPad
 `pnpm test:phone` for iPhone. Without selectors the phone command runs the entire phone selection.
 
 The default command compares the merge base with `origin/main` to this checkout, including staged,
-unstaged and untracked work. It uses the CI paths and the feature owners in `scripts/xenon-tests.mjs`.
-All native plans run the responsiveness checks. Local and merge queue Swift package tests run for changes to
+unstaged and untracked work. It uses the CI paths and the feature owners in `scripts/test-ownership.json`.
+All native plans run the responsiveness checks, whose rules name Swift declarations, so code can move
+between files. Rename or remove one and `scripts/check-responsiveness.mjs` asks for a review of its rule. Local and merge queue Swift package tests run for changes to
 `Core/`, `Package.swift` or `Package.resolved`. The queue also runs them if it cannot compare the base.
 Changes to the responsiveness checker and third-party bundle test run their Node checks without
 adding simulator targets. The merge queue always builds the app and the simulator tests for an iOS PR.
@@ -247,6 +248,6 @@ Find the test that would catch the regression and extend it first. Give each add
   so the request and the drawing each get the ceiling and a failure names the stage that stalled.
   Use the native disappearance wait for transitions away. Avoid sleeps and retries.
 - When adding a file run `pnpm xcodegen generate`. Keep the UI class and filename identical for focused
-  selection. Update the feature mapping in `scripts/xenon-tests.mjs` when a new view has a narrow owner.
+  selection. Update the feature mapping in `scripts/test-ownership.json` when a new view has a narrow owner.
   Check the harness with `node --test scripts/xenon-tests.test.mjs` and
   `pnpm exec maudecode-ci rules --config .github/test-rules.json`.
