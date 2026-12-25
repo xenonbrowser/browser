@@ -1,8 +1,8 @@
 // Only the main workflow revision reserves receipts. The read-only app job
 // restores the pages and checks the signed archive against the same proof.
 import { execFileSync } from "node:child_process";
-import { hash, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { hash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -243,8 +243,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (readFileSync("Config/Info.plist", "utf8").includes("<key>XenonPreviousRelease</key>") &&
           read("XenonPreviousRelease") !== previousRelease(archive)) throw new Error("Wrong highlight release in signed app");
       verifyPackage(join(app, "Changelog"), archive.proof, input);
-      const delimiter = randomUUID();
-      appendFileSync(output, `verified=true\nwhats-new<<${delimiter}\n${archive.whatsNew}\n${delimiter}\n`);
+      // JSON keeps the text on the one line that an output has. testflight-archive.yml reads it with fromJSON.
+      ios.record(output, { verified: true, "whats-new": JSON.stringify(archive.whatsNew) });
     } else throw new Error("Unknown archive operation");
   }
 }

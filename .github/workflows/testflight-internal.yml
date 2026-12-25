@@ -40,16 +40,14 @@ jobs:
       version: ${{ steps.select.outputs.version }}
       tag: ${{ steps.select.outputs.tag }}
       notes-markdown: ${{ steps.resolve-notes.outputs.markdown }}
-      whats-new: ${{ steps.resolve-notes.outputs.whats-new }}
+      whats-new: ${{ fromJSON(steps.whats-new.outputs.whats-new || '""') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-ci
       - id: select
         env:
           INPUT_SHA: ${{ inputs.sha }}
@@ -58,7 +56,7 @@ jobs:
           args=(select)
           if [[ -n "$INPUT_SHA" ]]; then args+=(--sha "$INPUT_SHA"); fi
           if [[ "$INPUT_FORCE" == "true" ]]; then args+=(--force); fi
-          node scripts/testflight-internal.mjs "${args[@]}" >> "$GITHUB_OUTPUT"
+          node scripts/testflight-internal.mjs "${args[@]}"
       - id: number
         if: steps.select.outputs.has-changes == 'true'
         uses: MaudeCode/.github/actions/ios-build-number@3edf72f036124f2172650edcebd6af23ef03c138
@@ -73,7 +71,6 @@ jobs:
       - id: check-build
         if: steps.select.outputs.has-changes == 'true' && steps.number.outputs.uploaded == 'true'
         env:
-          BUNDLE_ID: ${{ env.BUNDLE_ID }}
           VERSION: ${{ steps.select.outputs.version }}
           BUILD: ${{ steps.number.outputs.build-number }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -81,9 +78,8 @@ jobs:
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: |
           node scripts/testflight-internal.mjs check-build \
-            --bundle-id "$BUNDLE_ID" \
             --version "$VERSION" \
-            --build-number "$BUILD" >> "$GITHUB_OUTPUT"
+            --build-number "$BUILD"
       - id: decision
         env:
           HAS_CHANGES: ${{ steps.select.outputs.has-changes }}
@@ -122,27 +118,28 @@ jobs:
           PREVIOUS: ${{ steps.notes.outputs.previous }}
           TAG: ${{ steps.select.outputs.tag }}
           SHA: ${{ steps.select.outputs.sha }}
-          SUBJECT: ${{ steps.select.outputs.subject }}
           NOTES_MD: ${{ steps.notes.outputs.markdown }}
-          NOTES_TEXT: ${{ steps.notes.outputs.text }}
         run: |
           if [[ -n "$NOTES_MD" ]]; then
             markdown="$NOTES_MD"
           else
             markdown="$(node scripts/release-notes.mjs --tag "$TAG" --sha "$SHA" --prev "$PREVIOUS")"
           fi
-          printf '%s' "$NOTES_TEXT" > "$RUNNER_TEMP/notes.txt"
-          whats_new="$(node scripts/testflight-internal.mjs whats-new --sha "$SHA" --subject "$SUBJECT" --notes-file "$RUNNER_TEMP/notes.txt")"
           md_delim="EOF_$(openssl rand -hex 12)"
-          wn_delim="EOF_$(openssl rand -hex 12)"
           {
             echo "markdown<<$md_delim"
             printf '%s\n' "$markdown"
             echo "$md_delim"
-            echo "whats-new<<$wn_delim"
-            printf '%s\n' "$whats_new"
-            echo "$wn_delim"
           } >> "$GITHUB_OUTPUT"
+      - id: whats-new
+        if: steps.decision.outputs.should-upload == 'true'
+        env:
+          SHA: ${{ steps.select.outputs.sha }}
+          SUBJECT: ${{ steps.select.outputs.subject }}
+          NOTES_TEXT: ${{ steps.notes.outputs.text }}
+        run: |
+          printf '%s' "$NOTES_TEXT" > "$RUNNER_TEMP/notes.txt"
+          node scripts/testflight-internal.mjs whats-new --sha "$SHA" --subject "$SUBJECT" --notes-file "$RUNNER_TEMP/notes.txt"
 
   publish:
     name: Publish Internal TestFlight Build

@@ -126,7 +126,7 @@ jobs:
           commit: ${{ inputs.ref }}
           variant: ${{ env.VARIANT }}
           upload: true
-          whats-new: ${{ steps.verify.outputs.whats-new }}
+          whats-new: ${{ fromJSON(steps.verify.outputs.whats-new || '""') }}
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}

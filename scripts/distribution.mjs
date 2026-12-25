@@ -51,7 +51,7 @@ export async function publish(api, record, previous) {
   await writeRelease(api, release, publication([...builds, record]));
 }
 
-async function xenonApp(api) {
+export async function xenonApp(api) {
   const apps = (await list(api, "/v1/apps", { "filter[bundleId]": bundleId })).filter(a => a.attributes.bundleId === bundleId);
   if (apps.length !== 1) throw new Error("Cannot identify Xenon");
   return apps[0].id;
