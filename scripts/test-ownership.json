@@ -567,6 +567,9 @@
     ],
     "BrowserEntry": [
       "XenonTests/BrowserSessionTests/testShareActionsAcceptOneWebLinkOrTextThatMayHoldOne",
+      "XenonTests/BrowserSessionTests/testEachEntryLinkIsOneRouteAndAnythingExtraRefusesIt",
+      "XenonTests/BrowserSessionTests/testExtensionsAgreeWithTheAppOnWebAddresses",
+      "XenonTests/BrowserSessionTests/testEveryEntryLinkReachesAProfileThatOpensIt",
       "@shareActions",
       "@systemCopies"
     ],

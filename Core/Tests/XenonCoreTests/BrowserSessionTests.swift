@@ -655,6 +655,32 @@ final class BrowserSessionTests: XCTestCase {
         await profiles.remove(id)
     }
 
+    /// The profile a link reaches is one that opens it: saved items and reports belong to the original.
+    func testEveryEntryLinkReachesAProfileThatOpensIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let home = await fixture.browser()
+        let profiles = BrowserProfiles(original: home.profile, support: fixture.directory)
+        let work = profiles.create()
+        let other = try XCTUnwrap(profiles.assign(work, to: "second"))
+        await other.finishRestoration()
+        let id = UUID().uuidString
+        for path in ["new", "search", "private", "downloads"] {
+            let target = try XCTUnwrap(profiles.destination(for: BrowserEntry.link(path), in: "second"), path)
+            XCTAssertEqual(target.id, work, path)
+        }
+        for path in ["favorites", "bookmarks", "reading-list", "favorite/\(id)", "bookmark/\(id)", "reading/\(id)",
+                     "open/\(id)", "report", "report/\(id)", "report/details/\(id)"] {
+            let target = try XCTUnwrap(profiles.destination(for: BrowserEntry.link(path), in: "second"), path)
+            XCTAssertNil(target.id, path)
+        }
+        other.open(BrowserEntry.link("favorites"))
+        XCTAssertNil(other.libraryDestination)
+        other.open(BrowserEntry.link("downloads"))
+        XCTAssertEqual(other.libraryDestination, .downloads)
+        await profiles.remove(work)
+    }
+
     func testOnlyAnExplicitProfileSwitchTaps() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

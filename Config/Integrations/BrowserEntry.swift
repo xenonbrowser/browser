@@ -19,6 +19,39 @@ enum BrowserEntry {
             .lazy.compactMap(\.url).first(where: web)
     }
 
+    /// Every address of Xenon's own scheme. Anything else about the link, such as a sign-in or a query, refuses it.
+    enum Route: Equatable, Sendable {
+        case new, `private`, search
+        case bookmarks, favorites, readingList, downloads
+        case favorite(UUID), bookmark(UUID), reading(UUID)
+        case open(UUID)
+        case report, reportItem(UUID), reportDetails(UUID)
+
+        init?(url: URL) {
+            guard url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
+                  url.port == nil, url.query == nil, url.fragment == nil, let host = url.host else { return nil }
+            let id = UUID(uuidString: url.lastPathComponent)
+            let path = (host + url.path).dropLast(id == nil ? 0 : url.lastPathComponent.count + 1)
+            switch (path, id) {
+            case ("new", nil): self = .new
+            case ("private", nil): self = .private
+            case ("search", nil): self = .search
+            case ("bookmarks", nil): self = .bookmarks
+            case ("favorites", nil): self = .favorites
+            case ("reading-list", nil): self = .readingList
+            case ("downloads", nil): self = .downloads
+            case ("favorite", let id?): self = .favorite(id)
+            case ("bookmark", let id?): self = .bookmark(id)
+            case ("reading", let id?): self = .reading(id)
+            case ("open", let id?): self = .open(id)
+            case ("report", nil): self = .report
+            case ("report", let id?): self = .reportItem(id)
+            case ("report/details", let id?): self = .reportDetails(id)
+            default: return nil
+            }
+        }
+    }
+
     enum Collection: String, CaseIterable, Sendable {
         case favorite, bookmark, reading
 

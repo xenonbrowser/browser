@@ -1850,6 +1850,15 @@ final class BrowserStore: ObservableObject {
         libraryDestination = destination
     }
 
+    /// The launch placeholder retires as the restored tabs arrive. Present against the surviving tab.
+    private func showRestoredLibrary(_ destination: BrowserSheet) {
+        guard let restoreSession else { return showLibrary(destination) }
+        Task {
+            await restoreSession.value
+            if !retired { showLibrary(destination) }
+        }
+    }
+
     /// Single chokepoint for external links, widgets, Shortcuts, action extensions, and saved library pages.
     @discardableResult
     func openLink(_ url: URL, in tab: BrowserTab? = nil, prefersBundled: Bool = false, routed: Bool = false) -> BrowserTab {
@@ -1917,22 +1926,20 @@ final class BrowserStore: ObservableObject {
         return tab.continuationURL
     }
 
-    private func openSaved(_ url: URL) {
+    private func openSaved(_ id: UUID, in collection: BrowserEntry.Collection) {
         if let hydration = profile.hydrateLibrary {
             Task { [weak self] in
                 await hydration.value
-                self?.openSaved(url)
+                self?.openSaved(id, in: collection)
             }
             return
         }
-        guard !retired, let id = UUID(uuidString: url.lastPathComponent) else { return }
-        let page: URL?
-        switch url.host {
-        case "favorite":
-            page = shortcuts.first { $0.id == id }.flatMap { AddressResolver.resolve($0.address, preferences: preferences) }
-        case "bookmark": page = bookmarks.first { $0.id == id }?.url
-        case "reading": page = readingList.first { $0.id == id }?.url
-        default: return
+        guard !retired else { return }
+        let page: URL? = switch collection {
+        case .favorite:
+            shortcuts.first { $0.id == id }.flatMap { AddressResolver.resolve($0.address, preferences: preferences) }
+        case .bookmark: bookmarks.first { $0.id == id }?.url
+        case .reading: readingList.first { $0.id == id }?.url
         }
         if let page, BrowserEntry.web(page) { open(page) }
     }
@@ -2012,37 +2019,27 @@ final class BrowserStore: ObservableObject {
     func open(_ url: URL, routed: Bool = false) {
         guard !retired, !covered else { return }
         if !routed, requestProfile(for: url) { return }
-        if url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
-           url.port == nil, url.query == nil, url.fragment == nil {
+        if let route = BrowserEntry.Route(url: url) {
             leftAt = nil
-            guard profile.ownsSystemActivity || ["new", "private", "search", "downloads"].contains(url.host ?? "") else { return }
-            switch url.host {
-            case "new", "private", "search":
-                guard url.path.isEmpty else { return }
-                let tab = insertTab(isPrivate: url.host == "private" || alwaysOpenPrivateTabs)
-                tab.wantsAddressFocus = url.host == "search"
-            case "bookmarks", "favorites", "reading-list", "downloads":
-                let destination: BrowserSheet = switch url.host {
-                case "downloads": .downloads
-                case "reading-list": .reading
-                case "bookmarks": .bookmarks
-                default: .favorites
-                }
-                if let restoreSession {
-                    // The launch placeholder retires as the restored tabs arrive. Present against the surviving tab.
-                    Task {
-                        await restoreSession.value
-                        if !retired { showLibrary(destination) }
-                    }
-                } else {
-                    showLibrary(destination)
-                }
-            case "open":
-                guard let systemLibrary = profile.systemLibrary, let id = UUID(uuidString: url.lastPathComponent) else { return }
+            switch route {
+            case .new, .private, .search:
+                let tab = insertTab(isPrivate: route == .private || alwaysOpenPrivateTabs)
+                tab.wantsAddressFocus = route == .search
+            case .downloads: showRestoredLibrary(.downloads)
+            // Saved items and receipts belong to the original profile.
+            case _ where !profile.ownsSystemActivity: return
+            case .bookmarks: showRestoredLibrary(.bookmarks)
+            case .favorites: showRestoredLibrary(.favorites)
+            case .readingList: showRestoredLibrary(.reading)
+            case .favorite(let id): openSaved(id, in: .favorite)
+            case .bookmark(let id): openSaved(id, in: .bookmark)
+            case .reading(let id): openSaved(id, in: .reading)
+            case .open(let id):
+                guard let systemLibrary = profile.systemLibrary else { return }
                 Task {
                     if let page = await systemLibrary.redeem(id) { open(page) }
                 }
-            default: openSaved(url)
+            case .report, .reportItem, .reportDetails: return // BrowserRootView shows a report over the page.
             }
             return
         }

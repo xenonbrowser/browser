@@ -232,15 +232,12 @@ final class BrowserProfiles: ObservableObject {
     func destination(for url: URL, in scene: String) -> Identity? {
         let current = identity(catalog.assignments[slot(scene)])
         if BrowserEntry.web(url) { return preferred(for: Self.host(url), in: scene) }
-        guard url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
-              url.port == nil, url.query == nil, url.fragment == nil else { return nil }
-        switch url.host {
-        case "private": return url.path.isEmpty ? current : nil
-        case "search", "new": return url.path.isEmpty ? preferred(for: nil, in: scene) : nil
-        case "favorites", "reading-list", "bookmarks": return url.path.isEmpty ? identity(nil) : nil
-        case "favorite", "bookmark", "reading", "open":
-            return UUID(uuidString: url.lastPathComponent) == nil ? nil : identity(nil)
-        default: return nil
+        switch BrowserEntry.Route(url: url) {
+        case .private, .downloads: return current
+        case .search, .new: return preferred(for: nil, in: scene)
+        case .favorites, .readingList, .bookmarks, .favorite, .bookmark, .reading, .open,
+             .report, .reportItem, .reportDetails: return identity(nil)
+        case nil: return nil
         }
     }
 
