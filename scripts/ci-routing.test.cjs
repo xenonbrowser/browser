@@ -32,7 +32,7 @@ test("the ad filter converter and its toolchain need both their Rust tests and t
 
 test("the simulator runner, the responsiveness and app size checks, the icon script and the notes each build bundles need both their tooling tests and the iOS job", () => {
   assert.deepEqual(select(config, ["scripts/ci-routing.test.cjs"]).selected, ["tooling"]);
-  for (const path of ["scripts/xenon-tests.mjs", "scripts/check-responsiveness.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs", "scripts/ui-test-coverage.mjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/app-icons.cjs"]) {
+  for (const path of ["scripts/xenon-tests.mjs", "scripts/test-selection.mjs", "scripts/test-ownership.json", "scripts/sim-runner.mjs", "scripts/xcresult-health.mjs", "scripts/check-responsiveness.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs", "scripts/ui-test-coverage.mjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/app-icons.cjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios", "tooling"], path);
   }
 });
