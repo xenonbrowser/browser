@@ -130,10 +130,14 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
 }
 
 public struct BrowserPreferences: Codable, Equatable, Sendable {
-    /// The engine searches go to. Removing a chosen engine of the user's own goes back to the standard one.
+    /// The engine searches go to. Choosing a new one of the user's own adds it, and removing the chosen one goes
+    /// back to the standard engine.
     public var searchEngine: SearchEngine {
         get { searchEngines.first { $0.id == searchEngineID } ?? .standard }
-        set { searchEngineID = newValue.id }
+        set {
+            if !searchEngines.contains(where: { $0.id == newValue.id }) { customSearchEngines.append(newValue) }
+            searchEngineID = newValue.id
+        }
     }
     /// The engines the user added by their address.
     public var customSearchEngines: [SearchEngine] = []
@@ -146,8 +150,9 @@ public struct BrowserPreferences: Codable, Equatable, Sendable {
         searchEngine: SearchEngine = .standard,
         privacy: PrivacySettings = PrivacySettings()
     ) {
-        searchEngineID = searchEngine.id
         self.privacy = privacy
+        searchEngineID = searchEngine.id
+        self.searchEngine = searchEngine
     }
 
     private enum CodingKeys: String, CodingKey {

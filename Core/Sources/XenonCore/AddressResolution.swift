@@ -33,10 +33,17 @@ public struct SearchEngine: Codable, Hashable, Identifiable, Sendable {
     /// An engine of the user's own, new without an `id`. `nil` without a name or with an address that
     /// `accepts` refuses. A blank suggestion address counts as none.
     public init?(id: String? = nil, name: String, searchTemplate: String, suggestionsTemplate: String? = nil) {
-        func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let suggestions = suggestionsTemplate.map(trimmed).flatMap { $0.isEmpty ? nil : $0 }
-        guard !trimmed(name).isEmpty, Self.accepts(searchTemplate), suggestions.map({ Self.accepts($0, for: .suggestions) }) != false else { return nil }
-        self.init(id ?? UUID().uuidString, trimmed(name), search: trimmed(searchTemplate), suggestions: suggestions)
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suggestions = suggestionsTemplate.map(Self.completed).flatMap { $0.isEmpty ? nil : $0 }
+        guard !name.isEmpty, Self.accepts(searchTemplate), suggestions.map({ Self.accepts($0, for: .suggestions) }) != false else { return nil }
+        self.init(id ?? UUID().uuidString, name, search: Self.completed(searchTemplate), suggestions: suggestions)
+    }
+
+    /// A template as it is saved. One typed without its scheme is an HTTPS address, as in the address field.
+    private static func completed(_ template: String) -> String {
+        let template = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasScheme = template.range(of: "^[a-z][a-z0-9+.-]*://", options: [.regularExpression, .caseInsensitive]) != nil
+        return template.isEmpty || hasScheme ? template : "https://" + template
     }
 
     /// Suggestions carry every keystroke and load outside a page, where iOS refuses plain HTTP.
@@ -45,9 +52,9 @@ public struct SearchEngine: Codable, Hashable, Identifiable, Sendable {
     /// Whether a template is a web address with a place for the search, somewhere that cannot change the
     /// server it is sent to.
     public static func accepts(_ template: String, for purpose: Purpose = .search) -> Bool {
-        let template = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        let template = completed(template)
         func server(for text: String) -> URL? {
-            guard let url = address(template, for: text), url.absoluteString.contains(formValue(text)),
+            guard let url = address(template, for: text),
                   url.isWebAddress, purpose == .search || url.scheme?.lowercased() == "https",
                   var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
             parts.path = ""
@@ -55,7 +62,7 @@ public struct SearchEngine: Codable, Hashable, Identifiable, Sendable {
             parts.fragment = nil
             return parts.url
         }
-        guard let first = server(for: "a b") else { return false }
+        guard template.contains("%s") || template.contains("{query}"), let first = server(for: "a b") else { return false }
         return first == server(for: "c d")
     }
 

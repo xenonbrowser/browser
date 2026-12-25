@@ -682,7 +682,10 @@ private extension SearchSettings {
                     }
                 }
             }
-            .onDelete { browser.preferences.customSearchEngines.remove(atOffsets: $0) }
+            .onDelete {
+                browser.preferences.customSearchEngines.remove(atOffsets: $0)
+                browser.haptics.play(.discard)
+            }
         } header: {
             HStack {
                 Text("Search Engine")
@@ -695,7 +698,7 @@ private extension SearchSettings {
 
     func row(_ engine: SearchEngine) -> some View {
         let selected = engine == browser.preferences.searchEngine
-        return Button { browser.preferences.searchEngine = engine } label: {
+        return Button(action: browser.haptics.action { browser.preferences.searchEngine = engine }) {
             HStack {
                 Text(engine.displayName).foregroundStyle(theme.ink)
                 Spacer(minLength: 8)
@@ -786,7 +789,7 @@ private struct SearchEngineEditor: View {
                 }
                 Section {
                     address("Search Address", prompt: "https://example.com/search?q=%s", $search)
-                    if checked, !SearchEngine.accepts(search) { problem("Enter a full web address with %s where the search goes.") }
+                    if checked, !SearchEngine.accepts(search) { problem("Enter a web address with %s where the search goes.") }
                 } header: {
                     SettingHelpLabel(title: "Search Address",
                                      explanation: "Search for a word on the site, copy the address and put %s in place of the word.")
@@ -794,7 +797,7 @@ private struct SearchEngineEditor: View {
                 Section {
                     address("Suggestion Address", prompt: "Optional", $suggestions)
                     if checked, !isBlank(suggestions), !SearchEngine.accepts(suggestions, for: .suggestions) {
-                        problem("Enter a full https:// address with %s where the text goes.")
+                        problem("Enter an https:// address with %s where the text goes.")
                     }
                 } header: {
                     SettingHelpLabel(title: "Suggestion Address",
@@ -835,7 +838,6 @@ private struct SearchEngineEditor: View {
         if let place = browser.preferences.customSearchEngines.firstIndex(where: { $0.id == engine.id }) {
             browser.preferences.customSearchEngines[place] = engine
         } else {
-            browser.preferences.customSearchEngines.append(engine)
             browser.preferences.searchEngine = engine
         }
         browser.haptics.play(.tap)

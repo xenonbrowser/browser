@@ -453,8 +453,8 @@ struct AddressResolutionTests {
     }
 
     @Test(arguments: [
-        "", "find.example/s?q=%s", "ftp://find.example/s?q=%s", "javascript:alert(%s)", "https:///s?q=%s",
-        "https://find.example/s", "https://find.example/s?q=%S",
+        "", "ftp://find.example/s?q=%s", "javascript:alert(%s)", "https:///s?q=%s",
+        "https://find.example/s", "https://find.example/s?q=%S", "https://find.example/?q=a%20b&r=c%20d",
         // The search must never choose the server.
         "https://%s/", "https://%s.example/", "https://find.example:%s/", "https://%s@find.example/", "%s://find.example/"
     ])
@@ -468,15 +468,23 @@ struct AddressResolutionTests {
         #expect(!SearchEngine.accepts("http://find.example/?q=%s", for: .suggestions))
     }
 
+    @Test(arguments: ["find.example/s?q=%s", "find.example:8080/s?q=%s", "find.example/go?to=https://a.example/%s"])
+    func addressTypedWithoutItsSchemeUsesHTTPS(_ typed: String) {
+        let engine = SearchEngine(name: "Find", searchTemplate: typed, suggestionsTemplate: typed)
+        #expect(engine?.searchTemplate == "https://" + typed)
+        #expect(engine?.suggestionsTemplate == "https://" + typed)
+    }
+
     @Test func removingTheChosenCustomEngineReturnsToTheStandardOne() throws {
         #expect(SearchEngine(name: " ", searchTemplate: "https://find.example/?q=%s") == nil)
         let engine = try #require(SearchEngine(name: " Find ", searchTemplate: " http://find.example:8080/?q={query}\n"))
         #expect(engine.displayName == "Find")
         var preferences = BrowserPreferences()
-        preferences.customSearchEngines = [engine]
         preferences.searchEngine = engine
+        #expect(BrowserPreferences(searchEngine: engine) == preferences)
         preferences = try JSONDecoder().decode(BrowserPreferences.self, from: JSONEncoder().encode(preferences))
         #expect(preferences.searchEngine == engine)
+        #expect(preferences.customSearchEngines == [engine])
         // Without a suggestion address nothing typed leaves the device.
         #expect(AddressSuggestions.ProviderResults.request(for: "cats", engine: engine, enabled: true, isPrivate: false) == nil)
 

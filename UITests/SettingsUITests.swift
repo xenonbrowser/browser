@@ -413,7 +413,7 @@ final class SettingsUITests: BrowserUITests {
     func testCustomSearchEngineIsAddedEditedAndRemoved() {
         XCUIDevice.shared.orientation = .portrait
         openSettings()
-        openSettingsPage("Search")
+        openSettingsSearchResult("Search Engine, in Search", typing: "search engine")
         let add = app.buttons["Add search engine"]
         XCTAssertTrue(add.appears(), "Search must offer to add an engine")
         add.tap()
@@ -422,10 +422,10 @@ final class SettingsUITests: BrowserUITests {
         name.tap()
         name.typeText("Find")
         address.tap()
-        address.typeText("https://find.example/s")
+        address.typeText("find.example/s")
         let save = app.buttons["Save search engine"]
         save.tap()
-        XCTAssertTrue(app.staticTexts["Enter a full web address with %s where the search goes."].appears())
+        XCTAssertTrue(app.staticTexts["Enter a web address with %s where the search goes."].appears())
         captureHighlight("Search engine problem")
         address.typeText("?q=%s")
         save.tap()
@@ -448,7 +448,9 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(finder.isSelected)
 
         finder.dragLeft()
-        app.buttons["Delete"].tap()
+        // A narrow row commits the full swipe. Wider rows expose the action.
+        let delete = app.buttons["Delete"].firstMatch
+        if delete.exists { delete.tap() }
         XCTAssertTrue(finder.disappears())
         XCTAssertTrue(standard.isSelected)
     }
