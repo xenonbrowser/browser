@@ -1236,8 +1236,7 @@ final class SettingsUITests: BrowserUITests {
         close.tap()
         XCTAssertTrue(app.buttons["Search Settings"].appears())
         waitForKeyboardDismissal()
-        app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Done"].disappears())
+        closeWithDone()
     }
 
     func testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite() throws {
@@ -1579,14 +1578,11 @@ final class SettingsUITests: BrowserUITests {
         // Reports refresh only in My Reports here, so both fixes are known before the notice. The one sent first is
         // the first on the page, which saved order would put second.
         sendFollowedSample("Sample fix 2")
-        let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.appears())
-        done.tap()
-        XCTAssertTrue(done.disappears())
+        closeWithDone()
         sendFollowedSample("Sample fix")
         _ = availableReportRow()
         app.navigationBars["My Reports"].buttons.firstMatch.tap()
-        done.tap()
+        closeWithDone()
         let notice = app.staticTexts["You helped make Xenon better"]
         XCTAssertTrue(notice.appears())
         captureHighlight("Installed fix notice")
@@ -1639,10 +1635,7 @@ final class SettingsUITests: BrowserUITests {
     func testMarkAllAsReadClearsEveryUpdatedReport() {
         previewFeedback()
         sendFollowedSample()
-        let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.appears())
-        done.tap()
-        XCTAssertTrue(done.disappears())
+        closeWithDone()
         sendFollowedSample("Sample fix")
         let fixed = availableReportRow()
         let open = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
@@ -1711,10 +1704,7 @@ final class SettingsUITests: BrowserUITests {
     func testStillHappeningReplacesSettingsWithTheFilledReport() {
         previewFeedback()
         sendFollowedSample("Sample fix")
-        let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.appears())
-        done.tap()
-        XCTAssertTrue(done.disappears())
+        closeWithDone()
         openSettings()
         openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
         availableReportRow().tap()
@@ -1748,10 +1738,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(row.appears())
         XCTAssertTrue(settles { row.value as? String == "Updated" })
         app.navigationBars["My Reports"].buttons.firstMatch.tap()
-        let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.appears())
-        done.tap()
-        XCTAssertTrue(done.disappears())
+        closeWithDone()
         closeTabsFromShortcut()
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.appears())
@@ -1762,7 +1749,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.textFields.firstMatch.appears(), "The overview's controls must still work")
     }
 
-    func testReportNotificationOpensDetailsOverSettings() throws {
+    func testReportNotificationOpensDetailsOverSettings() {
         previewFeedback()
         configure(["-xenon.feedback.notice.started": "NO"])
         // iOS's permission prompt can send Xenon inactive and back, which refreshes the reports. Answer it before
@@ -1771,7 +1758,9 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Feedback")
         openSettingsPage("Notifications")
         allowReportAlerts()
-        try relaunch()
+        app.navigationBars["Notifications"].buttons.firstMatch.tap()
+        app.navigationBars["Feedback"].buttons.firstMatch.tap()
+        closeWithDone()
         sendFollowedSample()
         let done = app.buttons["Done"].firstMatch
         // A tap through Xenon waits for it to go idle, and a quick host has closed the sheet by then. SpringBoard's
@@ -1810,6 +1799,14 @@ final class SettingsUITests: BrowserUITests {
         let send = app.buttons["Send Report"].firstMatch
         XCTAssertTrue(send.appears())
         send.tap()
+    }
+
+    /// Closes the sheet on screen, and waits until it is gone so the next tap reaches the page under it.
+    private func closeWithDone() {
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.appears())
+        done.tap()
+        XCTAssertTrue(done.disappears())
     }
 
     private func allowReportAlerts() {
