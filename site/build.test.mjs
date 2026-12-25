@@ -762,6 +762,10 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
 
   const dir = mkdtempSync(join(tmpdir(), "xenon-site-intake-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
+  // Browsers drop a report to an origin the deployed policy leaves out, so such a build must never ship.
+  for (const origin of ["https://intake.xenonbrowser.com", "https://demo.convex.site.example.com", "https://demo.convex.site:8443"]) {
+    assert.throws(() => build(dir, { env: { XENON_INTAKE_ORIGIN: origin } }), /connect-src/u, origin);
+  }
   build(dir, { env: { XENON_INTAKE_ORIGIN: "https://demo-intake.convex.site" } });
 
   const supportHtml = readFileSync(join(dir, "support.html"), "utf8");

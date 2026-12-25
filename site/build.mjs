@@ -589,6 +589,19 @@ export function normalizeIntakeOrigin(value) {
   }
 }
 
+/**
+ * Fails a build whose support form posts to an origin that vercel.json's connect-src leaves out: browsers would block
+ * every report.
+ */
+function requireIntakeAllowed(origin) {
+  const { headers } = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8"));
+  const [, sources] = JSON.stringify(headers).match(/connect-src ([^;"]*)/u) ?? [];
+  // A source is an exact origin or https://*.<domain>, the two forms this site uses.
+  const allowed = sources?.split(" ").some((source) => source === origin
+    || (source.startsWith("https://*.") && origin.endsWith(source.slice("https://*".length))));
+  if (!allowed) throw new Error(`XENON_INTAKE_ORIGIN ${origin} is not in the connect-src of site/vercel.json`);
+}
+
 function renderLayout(contributions = false, launched = false) {
   const iconLink = (href, label, title, path) => `<a class="icon-link" href="${href}" aria-label="${label}" title="${title}">
             <svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${path}</svg>
@@ -790,6 +803,7 @@ export function build(output, options = {}) {
   const env = options.env ?? process.env;
   const launched = syncLaunched(env);
   const intakeOrigin = normalizeIntakeOrigin(options.intakeOrigin ?? env.XENON_INTAKE_ORIGIN ?? "");
+  if (intakeOrigin) requireIntakeAllowed(intakeOrigin);
   const contributions = renderContributionPage(env);
   const layout = renderLayout(Boolean(contributions), launched);
   if (contributions) {

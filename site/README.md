@@ -172,6 +172,12 @@ kind's variable instead.
 Changing only these variables needs a redeploy with **Use project's Ignore Build Step** cleared, as for
 [website tips](#website-tips).
 
+## Support form
+
+Set the Vercel build environment variable `XENON_INTAKE_ORIGIN` to the HTTPS origin that receives reports from `/support`.
+Without it the form stays disabled and points to GitHub Issues. `connect-src` in `vercel.json` must allow the same
+origin, as an exact origin or `https://*.<domain>`. The build fails when it doesn't, so change both together.
+
 ## Website tips
 
 The hearts in the website header and footer open `/contribute`. The static build includes only the choices with
