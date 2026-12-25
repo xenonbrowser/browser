@@ -314,7 +314,6 @@ struct XenonTheme {
     }
 
     static let window = Color(uiColor: .systemGroupedBackground)
-    static let accent = Color.accentColor
     func badgeGradient(isPrivate: Bool) -> LinearGradient {
         LinearGradient(colors: isPrivate ? [tertiary, secondary] : [primary, secondary],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
