@@ -30,16 +30,16 @@ test("the ad filter converter and its toolchain need both their Rust tests and t
   }
 });
 
-test("the simulator runner and the app size check need both their tooling tests and the iOS job", () => {
+test("the simulator runner, the app size check and the notes each build bundles need both their tooling tests and the iOS job", () => {
   assert.deepEqual(select(config, ["scripts/ci-routing.test.cjs"]).selected, ["tooling"]);
-  for (const path of ["scripts/xenon-tests.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs"]) {
+  for (const path of ["scripts/xenon-tests.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs", "scripts/ui-test-coverage.mjs", "scripts/release-notes.mjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios", "tooling"], path);
   }
 });
 
-test("a site change runs only the site suite", () => {
+test("a site change runs only the site suite, and its modules also run the tests of the scripts that import them", () => {
   for (const path of filesUnder("site").filter((path) => path !== "site/README.md")) {
-    assert.deepEqual(select(config, [path]).selected, ["site"], path);
+    assert.deepEqual(select(config, [path]).selected, matchesGlob(path, "site/*.mjs") ? ["tooling", "site"] : ["site"], path);
   }
 });
 
@@ -72,6 +72,14 @@ test("every tracked path is routed by a rule", () => {
   const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
   const unrouted = select(config, tracked).paths.filter((path) => path.rule === null).map((path) => path.path);
   assert.deepEqual(unrouted, [], "Add a rule for each path to .github/ci-suites.json");
+});
+
+// They share one library, so actions from different commits can disagree about the same release (XEN-684).
+test("every shared CI action is pinned to the same commit", () => {
+  const pins = filesUnder(".github").filter((path) => /\.ya?ml$/u.test(path)).flatMap((path) =>
+    [...readFileSync(path, "utf8").matchAll(/^\s*(?:-\s*)?uses:\s*['"]?MaudeCode\/\.github\/[^\s@]+@([^\s'"]+)/gmu)].map(([, commit]) => commit));
+  assert.match(pins[0], /^[0-9a-f]{40}$/u);
+  assert.deepEqual([...new Set(pins)], [pins[0]]);
 });
 
 // The iOS suite also covers tests, tools and generated files, which nobody using the app can see change.

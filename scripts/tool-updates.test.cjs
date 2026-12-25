@@ -150,16 +150,16 @@ function publicationRemote(f) {
   return git;
 }
 
-test("publish one scoped draft even when the same candidate is requested twice", t => {
+test("publish one scoped draft that moves every action of a repository, even when the same candidate is requested twice", t => {
   const f = fixture(t);
-  f.write(".github/workflow.yml", `- uses: org/library@${A}\n- uses: org/other@${A}\n`);
+  f.write(".github/workflow.yml", `- uses: org/library/read@${A}\n- uses: org/library/write@${A}\n- uses: org/other@${A}\n`);
   f.write("scripts/ci-routing.test.cjs", "");
   const git = publicationRemote(f);
   const propose = () => f.run(release, "--pr", "action:org/library", "--ticket", "XEN-1");
   const first = propose();
   assert.equal(first.status, 0, first.stderr);
   const branch = git("branch", "--show-current");
-  assert.equal(git("show", "origin/" + branch + ":.github/workflow.yml"), `- uses: org/library@${B}\n- uses: org/other@${A}`);
+  assert.equal(git("show", "origin/" + branch + ":.github/workflow.yml"), `- uses: org/library/read@${B}\n- uses: org/library/write@${B}\n- uses: org/other@${A}`);
   assert.equal(git("diff", "--name-only", "origin/main", "HEAD"), ".github/workflow.yml");
   const args = JSON.parse(f.read(".git/" + branch.replaceAll("/", "-")));
   assert.ok(args.includes("--draft"));

@@ -70,7 +70,7 @@ jobs:
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: node .release-tools/scripts/archive-notes.mjs restore
       - id: signing
-        uses: MaudeCode/.github/actions/ios-signing@2718c17fcbc5904efc1663b334c49e7384b3594d
+        uses: MaudeCode/.github/actions/ios-signing@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           bundle-ids: |
             ${{ env.BUNDLE_ID }}
@@ -118,7 +118,7 @@ jobs:
       - name: Compare the archived app's size with the recorded one
         if: hashFiles('scripts/app-size.mjs') != ''
         run: node scripts/app-size.mjs "$RUNNER_TEMP/Xenon.xcarchive/Products/Applications/Xenon.app" --files-only
-      - uses: MaudeCode/.github/actions/ios-publish@2718c17fcbc5904efc1663b334c49e7384b3594d
+      - uses: MaudeCode/.github/actions/ios-publish@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           archive: ${{ runner.temp }}/Xenon.xcarchive
           export-options: ${{ steps.signing.outputs.export-options }}

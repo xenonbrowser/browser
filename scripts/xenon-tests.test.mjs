@@ -428,6 +428,14 @@ final class SiteIconLifecycleTests: XCTestCase {
   assert.deepEqual(plan([path], new Map([[path, changed]])).pad, ["XenonTests/SiteIconLifecycleTests/testPhoto"]);
 });
 
+test("the notes each build bundles run the tests that read them, and the coverage reader is only built", () => {
+  assert.deepEqual(plan(["scripts/release-notes.mjs"]).pad, [
+    "XenonTests/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
+    "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
+  ]);
+  assert.deepEqual(plan(["scripts/ui-test-coverage.mjs"]), { native: false, pad: [], handset: [] });
+});
+
 test("the responsiveness checker adds no simulator selectors to a storage change", () => {
   const paths = ["Core/Tests/XenonCoreTests/SessionLaunchTests.swift", "XenonApp/Browser/BrowserStore.swift"];
   assert.deepEqual(plan([...paths, "scripts/check-responsiveness.mjs"]), plan(paths));

@@ -140,6 +140,7 @@ jobs:
       # Main and manual runs also record which app code each UI test runs (XEN-491).
       # Every build gets the small alternate icons that ship, so the queue can compare its size with the real app's.
       - name: Build the app and its tests for the simulator
+        id: build
         run: >-
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
           -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
@@ -197,6 +198,15 @@ jobs:
           else
             node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"
           fi
+      # A merge that bypassed the queue, or changes that add up, show here on the commit that landed. This runs last so
+      # that a failure keeps the test results. The coverage build holds extra code, so the queue alone checks the code.
+      - name: Compare the size of the app's files on main with the recorded one
+        if: >-
+          ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' &&
+          inputs.background && matrix.shard == 1 }}
+        run: >-
+          node scripts/app-size.mjs "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
+          --files-only
       - name: Publish compact test health report
         if: ${{ !cancelled() && hashFiles('.build/test-health.json') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

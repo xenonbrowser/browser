@@ -33,8 +33,8 @@ There is no repository cron, bot installation or write token.
 
 - All package.json dependency blocks and the pnpm version use the workspace lock. Pin exact npm
   versions or GitHub commits. Stable npm latest and GitHub release commits are candidates. Repositories
-  without releases use their default branch. Older or divergent revisions are held. Actions update
-  only matching target and commit pairs, including repeated uses. Keep full commit hashes.
+  without releases use their default branch. Older or divergent revisions are held. All actions
+  from one repository and commit update together. Keep full commit hashes.
 - The site design pin delegates to [design-update](../site/README.md#design-updates) for release mapping,
   proposals and visual review. Run that updater separately.
 - For a bundled package, list its files and licence in `scripts/third-party.json`, update

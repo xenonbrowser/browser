@@ -61,7 +61,7 @@ jobs:
           node scripts/testflight-internal.mjs "${args[@]}" >> "$GITHUB_OUTPUT"
       - id: number
         if: steps.select.outputs.has-changes == 'true'
-        uses: MaudeCode/.github/actions/ios-build-number@2718c17fcbc5904efc1663b334c49e7384b3594d
+        uses: MaudeCode/.github/actions/ios-build-number@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           bundle-id: ${{ env.BUNDLE_ID }}
           version: ${{ steps.select.outputs.version }}
@@ -110,7 +110,7 @@ jobs:
           fi
       - id: notes
         if: steps.decision.outputs.should-upload == 'true'
-        uses: MaudeCode/.github/actions/release-notes@be1504ae0177793a11a91beb01e1083149ee01a0
+        uses: MaudeCode/.github/actions/release-notes@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           mode: render
           testflight: true

@@ -53,7 +53,7 @@ jobs:
       notes-markdown: ${{ steps.resolve-notes.outputs.markdown }}
     steps:
       - id: check
-        uses: MaudeCode/.github/actions/release-preflight@718a14062b526a77077ab99b8f20a4a731addc6a
+        uses: MaudeCode/.github/actions/release-preflight@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           rebuild: ${{ inputs.rebuild }}
           tag: ${{ inputs.tag }}
@@ -83,7 +83,7 @@ jobs:
             else "Running the tests selected by the changes from \(.base), main'"'"'s last full pass, to \($sha), and \(.failed | length) that failed on main since then." end' \
             <<< "$tests" >> "$GITHUB_STEP_SUMMARY"
       - id: notes
-        uses: MaudeCode/.github/actions/release-notes@be1504ae0177793a11a91beb01e1083149ee01a0
+        uses: MaudeCode/.github/actions/release-notes@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           base: ${{ steps.check.outputs.previous-build }}
           mode: render
@@ -122,7 +122,7 @@ jobs:
     timeout-minutes: 5
     permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
     steps:
-      - uses: MaudeCode/.github/actions/release-freeze@6507f50b3d818c2e593a92ce76ec54940a0a8171
+      - uses: MaudeCode/.github/actions/release-freeze@3edf72f036124f2172650edcebd6af23ef03c138
         with: { mode: start }
 
   ios:
@@ -173,7 +173,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - if: ${{ !inputs.rebuild }}
-        uses: MaudeCode/.github/actions/release-tag@718a14062b526a77077ab99b8f20a4a731addc6a
+        uses: MaudeCode/.github/actions/release-tag@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           tag: ${{ needs.preflight.outputs.tag }}
           sha: ${{ needs.preflight.outputs.sha }}
@@ -185,14 +185,15 @@ jobs:
           VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
         run: node scripts/distribution.mjs publish
 
-  # Passes the release-freeze status again however the release ended, failures and cancellations included.
+  # Passes the release-freeze status again however the release ended, failures and cancellations included. A release that
+  # stopped before the freeze has nothing to end.
   thaw:
     name: Thaw Workflow Changes
     needs: [freeze, release]
-    if: always()
+    if: always() && needs.freeze.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
     steps:
-      - uses: MaudeCode/.github/actions/release-freeze@6507f50b3d818c2e593a92ce76ec54940a0a8171
+      - uses: MaudeCode/.github/actions/release-freeze@3edf72f036124f2172650edcebd6af23ef03c138
         with: { mode: end }
