@@ -1,8 +1,9 @@
 // Which app code each UI test runs, from the profile every launch keeps in BrowserUITests.swift (XEN-491).
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { REPO } from "../site/repository.mjs";
 
 // Join only neighbouring lines that ran. A line LLVM does not count, such as a stored property, stays unclaimed.
 function coveredLines(lcov, root) {
@@ -47,29 +48,40 @@ export function testCoverage(profiles, app) {
 }
 
 // Main's newest map of each shard whose commit git can compare with. Shards count on their own because a shard that
-// never got a Mac or failed leaves no map. Without GitHub the saved copies still answer.
+// never got a Mac or failed leaves no map. Without GitHub the saved copies still answer. Each names the artifact it came
+// from, because a file's date also depends on this machine's clock.
 export function recordedMaps(git, cache = process.env.XENON_COVERAGE_CACHE || join(homedir(), "Library/Caches/xenon-ui-coverage")) {
-  const artifacts = "repos/xenonbrowser/browser/actions/artifacts";
+  const artifacts = `repos/${REPO}/actions/artifacts`;
   const gh = path => execFileSync("gh", ["api", path], { timeout: 20_000, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
   const shards = [1, 2, 3, 4, 5], newest = new Map();
   const file = shard => join(cache, shard + ".json");
+  const saved = shard => {
+    try {
+      return JSON.parse(readFileSync(file(shard), "utf8"));
+    } catch {} // Not saved yet, or damaged
+  };
   try {
     mkdirSync(cache, { recursive: true });
-    for (let page = 1; page <= 3 && newest.size < shards.length; page++) {
-      for (const { id, name, expired, created_at, workflow_run: run } of JSON.parse(gh(`${artifacts}?per_page=100&page=${page}`)).artifacts) {
+    // GitHub lists the newest first and keeps a map for 30 days (ios-verify.yml).
+    const oldest = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    for (let page = 1, more = true; more && newest.size < shards.length; page++) {
+      const listed = JSON.parse(gh(`${artifacts}?per_page=100&page=${page}`)).artifacts;
+      more = listed.length === 100 && Date.parse(listed.at(-1).created_at) > oldest;
+      for (const { id, name, expired, workflow_run: run } of listed) {
         const shard = Number(/^xenon-coverage-(\d)-/.exec(name)?.[1]);
         // A fork can name its branch main, so match the repository too.
         if (!shard || expired || run.head_branch !== "main" || run.head_repository_id !== run.repository_id) continue;
-        if (!newest.has(shard)) newest.set(shard, { id, created: Date.parse(created_at) });
+        if (!newest.has(shard)) newest.set(shard, id);
       }
     }
-    for (const [shard, { id, created }] of newest) {
-      if (existsSync(file(shard)) && statSync(file(shard)).mtimeMs >= created) continue;
+    for (const [shard, id] of newest) {
+      if (saved(shard)?.artifact === id) continue;
       const scratch = mkdtempSync(join(cache, "download-"));
       try {
         const zip = join(scratch, "map.zip"), map = join(scratch, "map.json");
         writeFileSync(zip, gh(`${artifacts}/${id}/zip`));
-        writeFileSync(map, execFileSync("unzip", ["-p", zip, "ui-coverage.json"], { maxBuffer: 64 * 1024 * 1024 }));
+        const recorded = JSON.parse(execFileSync("unzip", ["-p", zip, "ui-coverage.json"], { maxBuffer: 64 * 1024 * 1024 }));
+        writeFileSync(map, JSON.stringify({ ...recorded, artifact: id }));
         renameSync(map, file(shard));
       } finally {
         rmSync(scratch, { recursive: true, force: true });
@@ -80,7 +92,7 @@ export function recordedMaps(git, cache = process.env.XENON_COVERAGE_CACHE || jo
   }
   return shards.flatMap(shard => {
     try {
-      const map = JSON.parse(readFileSync(file(shard), "utf8"));
+      const map = saved(shard);
       try {
         git(["cat-file", "-e", map.commit + "^{commit}"]);
       } catch {

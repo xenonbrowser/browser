@@ -321,11 +321,14 @@ const owners = {
     journey("Settings", "testFeedbackPageLeadsWithSendFeedbackWithoutFollowing"), journey("Settings", "testGeneralFeedbackLetsYouOptOutOfTriage")],
   SupportStore: [hosted + "/SupportStoreTests", journey("Settings", "testLockedBrowserThemeOpensSupportWithoutSelectingIt")],
 };
-// The extensions share BrowserEntry with the app, so the smoke tests below still run.
+// The extensions share BrowserEntry with the app, so the smoke tests below still run. No test hosts the widget itself.
+const shareActions = ["testShareActionsSaveTheSharedLinkInAReceipt", "testShareActionsRefuseAnythingButOneWebLink",
+  "testAShareWithNoLinkSaysSoBeforeItCloses", "testClosingTheShareSheetDiscardsAReceiptXenonNeverOpened"]
+  .map(name => session + "/" + name);
 const integrations = {
-  ActionController: ["testShareActionsSaveTheSharedLinkInAReceipt", "testShareActionsRefuseAnythingButOneWebLink",
-    "testAShareWithNoLinkSaysSoBeforeItCloses", "testClosingTheShareSheetDiscardsAReceiptXenonNeverOpened"]
-    .map(name => session + "/" + name),
+  ActionController: shareActions,
+  BrowserEntry: [session + "/testShareActionsAcceptOneWebLinkOrTextThatMayHoldOne", ...shareActions, ...systemCopies],
+  Widgets: systemCopies,
   Controls: [session + "/testControlCenterButtonsOpenTheirDestinationAndNoOther"],
 };
 const core = {
@@ -472,11 +475,16 @@ function uiSources() {
     .map(file => [file, readFileSync(join("UITests", file), "utf8")]);
 }
 
+// A parameter's default value can be a closure or a call, whose own brackets come in pairs.
+const closure = String.raw`\{(?:[^{}]|\{[^{}]*\})*\}`;
+const call = String.raw`\((?:[^(){}]|\([^()]*\)|${closure})*\)`;
+const parameters = String.raw`\((?:[^(){}]|${closure}|${call})*\)`;
+const member = new RegExp(String.raw`^    (?:@MainActor )?(?:private )?func (\w+)${parameters}[^{}]*` +
+  String.raw`\{(?:[^\n]*\}|\n[\s\S]*?^    \})$`, "gm");
 // Only extract ordinary members in the suite's four-space layout. Lifecycle
 // overrides, properties and unfamiliar declarations stay in the fixture.
 function testMembers(text) {
   const methods = new Map();
-  const member = /^    (?:@MainActor )?(?:private )?func (\w+)\([^{}]*\{(?:[^\n]*\}|\n[\s\S]*?^    \})$/gm;
   const fixture = text.replace(member, (source, method) => {
     if (methods.has(method) || /^(setUp|tearDown)/.test(method)) return source;
     if (method.startsWith("test") && !/func test\w+\(\)/.test(source)) return source;
@@ -609,7 +617,7 @@ function withFailed(selection, failed) {
   };
   const remaining = failed.filter(({ id }) => {
     const [target, suite, method] = id.replace(/\(.*/, "").split("/");
-    return sources(target).some(text => new RegExp(`\\b${suite}\\b`).test(text) && text.includes(`func ${method}(`));
+    return sources(target).some(text => new RegExp(`\\b${RegExp.escape(suite)}\\b`).test(text) && text.includes(`func ${method}(`));
   });
   const add = (ids, onPhone) => compact(new Set([...ids, ...remaining.filter(({ phone }) => phone === onPhone).map(({ id }) => id)]));
   return { ...selection, pad: add(selection.pad, false), handset: add(selection.handset, true) };
@@ -1234,7 +1242,7 @@ async function main([mode, ...args]) {
     }
     reportHealth(build, reports, complete);
     if (coverage.length) {
-      writeFileSync(".build/ui-coverage.json", JSON.stringify({ commit: build.commit, shard: index, devices: coverage }));
+      writeFileSync(".build/ui-coverage.json", JSON.stringify({ commit: build.commit, shard: Number.isInteger(index) ? index : null, devices: coverage }));
     }
     if (errors.length) throw new AggregateError(errors, "Simulator regression failed");
     return;

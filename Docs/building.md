@@ -47,8 +47,9 @@ A fix a package needs before its next release is a small `pnpm patch` in `patche
 `patches/darkreader.patch` lets components that share a stylesheet share its dark copy. Delete a patch, and its line in
 `pnpm-workspace.yaml`, once a release has the fix.
 The same build step downloads the default filters into the app and caches valid copies in `.build/FilterLists/`.
-The first build needs network access. Later builds can use the cache offline. The manifest also supplies the
-catalog for Settings → Privacy & Security → Filter Lists. Optional lists download only when enabled.
+The first build needs network access. Later development builds can use the cache offline. A Release build stops when a
+list cannot be downloaded, because nothing says how old the cached copy is. The manifest also supplies the catalog for
+Settings → Privacy & Security → Filter Lists. Optional lists download only when enabled.
 The `Links` list supplies the parameters Clean Tracking Links removes. It refreshes with the others and has no row there.
 To verify a built app, run `scripts/third-party.sh --check /path/to/Xenon.app`.
 
@@ -132,8 +133,9 @@ would make up about half of the download. Release builds replace them with small
 iOS 26 and later draw:
 
 - `pnpm app-icons` exports `<IconId>Small.appiconset` for each alternate, in light, dark and tinted at 120, 152, 167
-  and 180 px, from the full squares `actool` draws. Each set records the hash of its `.icon`, and
-  `pnpm app-icons --check` fails when a set is missing or out of date. Only outdated sets are exported again.
+  and 180 px, from the full squares `actool` draws. Each set records the hash of its `.icon`, as
+  each Settings preview does. `pnpm app-icons --check` fails when a set is missing, out of date or belongs to no icon,
+  and when `AppIconDev.icon` no longer matches `AppIcon.icon`. Only outdated small sets are exported again.
 - `project.yml` points `ASSETCATALOG_EXEC` at `scripts/actool`. It runs the real `actool`, then
   `scripts/app-icon-bitmaps.m` compiles the small sets twice, with the 120 and 180 px sizes for iPhone and the 152 and
   167 px sizes for iPad, and puts those bitmaps under the alternates' names. `actool` would give every device all four

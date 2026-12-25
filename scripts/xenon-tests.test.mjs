@@ -50,6 +50,21 @@ test("hosted XCTest follows private helpers and isolates added methods, with a c
   assert.deepEqual(affected([path]), [suite]);
 });
 
+test("a closure as a parameter's default value leaves its helper an ordinary member", () => {
+  const suite = "XenonUITests/FormsUITests";
+  const source = `final class FormsUITests: BrowserUITests {
+    private func hide(
+        matching frame: @escaping (CGRect) -> Bool = { abs($0.width - 44) <= 1 && [1].contains { $0 > 0 } }, after wait: Double = max(1, 2)
+    ) throws -> XCUIElement {
+        old()
+    }
+    func testHidden() throws { try hide() }
+    func testOther() { open() }
+}`;
+  assert.deepEqual(changedMethods("FormsUITests", source, source.replace("old()", "new()")), [suite + "/testHidden"]);
+  assert.deepEqual(changedMethods("FormsUITests", source, source.replace("open()", "close()")), [suite + "/testOther"]);
+});
+
 test("hosted fixtures and session edits stay out of unrelated UI journeys", () => {
   const path = "Core/Tests/XenonCoreTests/SessionLaunchTests.swift";
   const id = "XenonTests/BrowserSessionTests/testAWindowsStartPageWaitsForItsOwnSavedTabs";
@@ -363,7 +378,7 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + method);
   // A release adds the tests main left failing, each on the device it failed on, unless they are gone.
   process.env.FAILED_TESTS = JSON.stringify([{ id: "XenonUITests/FormsUITests/testSecond", phone: true },
-    { id: "XenonUITests/FormsUITests/testRenamed", phone: true }]);
+    { id: "XenonUITests/FormsUITests/testRenamed", phone: true }, { id: "XenonUITests/Forms [old/testSecond", phone: true }]);
   t.after(() => delete process.env.FAILED_TESTS);
   cli(edited, "ci-affected", "HEAD^1", cwd);
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/FormsUITests/testSecond");
@@ -391,6 +406,17 @@ test("package-only changes avoid simulators and WebKit owners keep their hosted 
   const rail = plan([path], new Map([[path, [phoneOnly]]]));
   assert.deepEqual(rail.pad, []);
   assert.deepEqual(rail.handset, [phoneOnly]);
+});
+
+test("each extension source runs the hosted tests of what it shares with the app", () => {
+  const session = "XenonTests/BrowserSessionTests/";
+  const receipts = session + "testShareActionsSaveTheSharedLinkInAReceipt";
+  const withdrawal = session + "testWithdrawalSurvivesRelaunchAndDiscardsReadingChangesFromTheStaleWidget";
+  for (const [file, ...ids] of [["ActionController", receipts], ["BrowserEntry", receipts, withdrawal],
+    ["Controls", session + "testControlCenterButtonsOpenTheirDestinationAndNoOther"], ["Widgets", withdrawal]]) {
+    const { pad } = plan(["Config/Integrations/" + file + ".swift"]);
+    for (const id of ids) assert.ok(pad.includes(id), file + " " + id);
+  }
 });
 
 test("profile navigation follows the switcher and settings entry points", () => {

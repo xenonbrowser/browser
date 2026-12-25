@@ -4,7 +4,8 @@
 // Home Screen bitmaps iOS 18 draws for each alternate (<IconId>Small.appiconset), removes stale sets,
 // and regenerates Xenon.xcodeproj.
 //
-// `pnpm app-icons --check`: validates the manifest, .icon bundles, preview imagesets and small sets without writing.
+// `pnpm app-icons --check`: validates the manifest, .icon bundles, AppIconDev, preview imagesets and small sets without
+// writing, and names any set that is out of date or belongs to no icon.
 //
 // `pnpm app-icons --new <IconId> [--title <Title>] [--subtitle <Subtitle>] [--category <id>] [--category-title <Title>]`:
 //   scaffolds a new .icon bundle reusing AppIcon's shared Symbol.svg, adds it (and its category, if new)
@@ -16,7 +17,7 @@ const {
   cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } = require("node:fs");
 const { tmpdir } = require("node:os");
-const { dirname, join, resolve } = require("node:path");
+const { basename, dirname, join, resolve } = require("node:path");
 
 const root = join(__dirname, "..");
 const resourcesDir = join(root, "XenonApp/Resources");
@@ -99,20 +100,20 @@ function validateManifest(manifest) {
   return icons;
 }
 
-function syncDevIcon(icons) {
-  const devDir = join(resourcesDir, `${devIconId}.icon`);
-  const devBannerPath = join(devDir, "Assets/DevBanner.svg");
-  if (!existsSync(devBannerPath)) return;
+// A bundle's files and their contents, in a stable order.
+function bundleFiles(iconId) {
+  const bundle = join(resourcesDir, `${iconId}.icon`);
+  return new Map(readdirSync(bundle, { recursive: true }).sort()
+    .filter((file) => basename(file) !== ".DS_Store" && statSync(join(bundle, file)).isFile())
+    .map((file) => [file, readFileSync(join(bundle, file))]));
+}
 
-  const primary = icons.find((i) => i.primary === true);
-  const primaryDir = join(resourcesDir, `${primary.id}.icon`);
-  const primaryDoc = JSON.parse(readFileSync(join(primaryDir, "icon.json"), "utf8"));
-  const devBanner = readFileSync(devBannerPath, "utf8");
+const devBannerFile = "Assets/DevBanner.svg";
 
-  rmSync(devDir, { recursive: true, force: true });
-  cpSync(primaryDir, devDir, { recursive: true });
-  writeFileSync(join(devDir, "Assets/DevBanner.svg"), devBanner);
-
+// AppIconDev is the primary icon under its own banner. Returns what it should hold.
+function devIconFiles(icons, devBanner) {
+  const files = bundleFiles(icons.find((icon) => icon.primary === true).id);
+  const primaryDoc = JSON.parse(files.get("icon.json"));
   const devBannerGroup = {
     layers: [{ name: "DevBanner", "image-name": "DevBanner.svg", glass: false }],
     specular: false,
@@ -123,7 +124,30 @@ function syncDevIcon(icons) {
     ...primaryDoc,
     groups: [devBannerGroup, ...(primaryDoc.groups || [])],
   };
-  writeFileSync(join(devDir, "icon.json"), `${JSON.stringify(devDoc, null, 2)}\n`);
+  return files.set(devBannerFile, devBanner).set("icon.json", Buffer.from(`${JSON.stringify(devDoc, null, 2)}\n`));
+}
+
+function syncDevIcon(icons) {
+  const devDir = join(resourcesDir, `${devIconId}.icon`);
+  if (!existsSync(join(devDir, devBannerFile))) return;
+
+  const files = devIconFiles(icons, readFileSync(join(devDir, devBannerFile)));
+  rmSync(devDir, { recursive: true, force: true });
+  for (const [file, contents] of files) {
+    mkdirSync(dirname(join(devDir, file)), { recursive: true });
+    writeFileSync(join(devDir, file), contents);
+  }
+}
+
+function checkDevIcon(icons) {
+  const devDir = join(resourcesDir, `${devIconId}.icon`);
+  if (!existsSync(join(devDir, devBannerFile))) fail(`missing ${join(devDir, devBannerFile)}`);
+  const actual = bundleFiles(devIconId);
+  const expected = devIconFiles(icons, actual.get(devBannerFile));
+  for (const file of new Set([...expected.keys(), ...actual.keys()])) {
+    if (actual.has(file) && expected.get(file)?.equals(actual.get(file))) continue;
+    fail(`${join(devDir, file)} does not match the primary icon — run \`pnpm app-icons\``);
+  }
 }
 
 function expectedAlternateSetting(icons) {
@@ -147,7 +171,7 @@ function syncProjectAlternates(icons, checkOnly) {
   writeFileSync(projectYmlPath, yml.replace(lineRe, desiredLine));
 }
 
-function previewContentsJson(setName) {
+function previewContentsJson(setName, source) {
   return `${JSON.stringify(
     {
       images: [
@@ -159,32 +183,18 @@ function previewContentsJson(setName) {
           scale: "3x",
         },
       ],
-      info: { author: "xcode", version: 1 },
+      info: { author: "xcode", version: 1, source },
     },
     null,
     2,
   )}\n`;
 }
 
-function checkPreviews(icons) {
-  for (const icon of icons) {
-    const setName = `${icon.id}Preview`;
-    const dir = join(assetsDir, `${setName}.imageset`);
-    for (const file of ["Contents.json", `${setName}-light.png`, `${setName}-dark.png`]) {
-      if (!existsSync(join(dir, file))) {
-        fail(`missing preview asset ${join(dir, file)} — run \`pnpm app-icons\``);
-      }
-    }
-  }
-}
-
 function syncPreviews(icons) {
   const ictool = findIctool();
-  const expectedSets = new Set();
 
   for (const icon of icons) {
     const setName = `${icon.id}Preview`;
-    expectedSets.add(`${setName}.imageset`);
     const bundlePath = join(resourcesDir, `${icon.id}.icon`);
     const dir = join(assetsDir, `${setName}.imageset`);
     mkdirSync(dir, { recursive: true });
@@ -214,41 +224,50 @@ function syncPreviews(icons) {
         { stdio: "pipe" },
       );
     }
-    writeFileSync(join(dir, "Contents.json"), previewContentsJson(setName));
-  }
-  removeStaleSets("Preview.imageset", expectedSets);
-}
-
-function removeStaleSets(suffix, expectedSets) {
-  for (const entry of readdirSync(assetsDir)) {
-    if (entry.endsWith(suffix) && !expectedSets.has(entry)) {
-      rmSync(join(assetsDir, entry), { recursive: true, force: true });
-      console.log(`Removed stale ${entry}`);
-    }
+    writeFileSync(join(dir, "Contents.json"), previewContentsJson(setName, artworkHash(icon.id)));
   }
 }
 
-// Identifies the artwork a small set was made from. The set's Contents.json records it as info.source.
+// Generated sets whose icon is no longer in the manifest, or that a primary icon never has.
+function staleSets(icons) {
+  const expected = new Set(icons.flatMap((icon) =>
+    [`${icon.id}Preview.imageset`, ...(icon.primary === true ? [] : [`${icon.id}Small.appiconset`])]));
+  return readdirSync(assetsDir).filter((entry) => /(?:Preview\.imageset|Small\.appiconset)$/.test(entry) && !expected.has(entry));
+}
+
+function removeStaleSets(icons) {
+  for (const entry of staleSets(icons)) {
+    rmSync(join(assetsDir, entry), { recursive: true, force: true });
+    console.log(`Removed stale ${entry}`);
+  }
+}
+
+// Identifies the artwork a generated set was made from. The set's Contents.json records it as info.source.
 function artworkHash(iconId) {
-  const bundle = join(resourcesDir, `${iconId}.icon`);
   const hash = createHash("sha256");
-  for (const file of readdirSync(bundle, { recursive: true }).sort()) {
-    const path = join(bundle, file);
-    if (statSync(path).isFile() && !file.endsWith(".DS_Store")) hash.update(`${file}\0`).update(readFileSync(path));
-  }
+  for (const [file, contents] of bundleFiles(iconId)) hash.update(`${file}\0`).update(contents);
   return hash.digest("hex");
 }
 
-// Why an alternate's small set cannot be used, or undefined when it is complete and current.
-function smallSetProblem(iconId) {
-  const dir = join(assetsDir, `${iconId}Small.appiconset`);
+// Why an icon's generated set cannot be used, or undefined when it is complete and current.
+function setProblem(iconId, set) {
+  const dir = join(assetsDir, set);
   const contents = join(dir, "Contents.json");
   if (!existsSync(contents)) return `missing ${dir}`;
-  const { images, info } = JSON.parse(readFileSync(contents, "utf8"));
-  const missing = images.find(({ filename }) => !existsSync(join(dir, filename)));
+  let missing, source;
+  try {
+    const { images, info } = JSON.parse(readFileSync(contents, "utf8"));
+    missing = images.find(({ filename }) => !existsSync(join(dir, filename)));
+    source = info.source;
+  } catch (error) {
+    return `malformed ${contents}: ${error.message}`;
+  }
   if (missing) return `missing ${join(dir, missing.filename)}`;
-  if (info.source !== artworkHash(iconId)) return `${dir} is out of date`;
+  if (source !== artworkHash(iconId)) return `${dir} is out of date`;
 }
+
+const previewProblem = (iconId) => setProblem(iconId, `${iconId}Preview.imageset`);
+const smallSetProblem = (iconId) => setProblem(iconId, `${iconId}Small.appiconset`);
 
 function syncSmallSets(icons) {
   const alternates = icons.filter((icon) => icon.primary !== true).map((icon) => icon.id);
@@ -276,7 +295,6 @@ function syncSmallSets(icons) {
       rmSync(work, { recursive: true, force: true });
     }
   }
-  removeStaleSets("Small.appiconset", new Set(alternates.map((id) => `${id}Small.appiconset`)));
 }
 
 function parseFlags(args) {
@@ -348,11 +366,12 @@ function main() {
 
   if (flags.check) {
     syncProjectAlternates(icons, true);
-    checkPreviews(icons);
-    for (const icon of icons.filter((icon) => icon.primary !== true)) {
-      const problem = smallSetProblem(icon.id);
-      if (problem) fail(`${problem} — run \`pnpm app-icons\``);
-    }
+    checkDevIcon(icons);
+    const problems = icons.flatMap(({ id, primary }) => [previewProblem(id), primary === true ? undefined : smallSetProblem(id)])
+      .filter(Boolean);
+    if (problems.length > 0) fail(`${problems.join("; ")} — run \`pnpm app-icons\``);
+    const stale = staleSets(icons);
+    if (stale.length > 0) fail(`no icon uses ${stale.join(", ")} — run \`pnpm app-icons\``);
     console.log(`app-icons: ${icons.length} icons across ${manifest.categories.length} categories OK`);
     return;
   }
@@ -361,6 +380,7 @@ function main() {
   syncProjectAlternates(icons, false);
   syncPreviews(icons);
   syncSmallSets(icons);
+  removeStaleSets(icons);
   runXcodeGen();
   console.log(`app-icons: synced ${icons.length} icons across ${manifest.categories.length} categories`);
 }

@@ -19,7 +19,7 @@ test("a documentation or release-note change runs no suite", () => {
 });
 
 test("an app, package or project change runs only the iOS suite", () => {
-  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core").filter((path) => !path.startsWith("Core/AdblockFFI/")), ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", ...filesUnder("patches"), "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/check-responsiveness.mjs", "scripts/actool", "scripts/app-icons.cjs", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"]) {
+  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core").filter((path) => !path.startsWith("Core/AdblockFFI/")), ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", ...filesUnder("patches"), "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/check-responsiveness.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios"], path);
   }
 });
@@ -30,9 +30,9 @@ test("the ad filter converter and its toolchain need both their Rust tests and t
   }
 });
 
-test("the simulator runner, the app size check and the notes each build bundles need both their tooling tests and the iOS job", () => {
+test("the simulator runner, the app size check, the icon script and the notes each build bundles need both their tooling tests and the iOS job", () => {
   assert.deepEqual(select(config, ["scripts/ci-routing.test.cjs"]).selected, ["tooling"]);
-  for (const path of ["scripts/xenon-tests.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs", "scripts/ui-test-coverage.mjs", "scripts/release-notes.mjs"]) {
+  for (const path of ["scripts/xenon-tests.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs", "scripts/ui-test-coverage.mjs", "scripts/release-notes.mjs", "scripts/app-icons.cjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios", "tooling"], path);
   }
 });
@@ -83,7 +83,7 @@ test("every shared CI action is pinned to the same commit", () => {
 });
 
 // The iOS suite also covers tests, tools and generated files, which nobody using the app can see change.
-const unshipped = ["Core/Tests/**", "UITests/**", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/check-filter-catalog.mjs", "scripts/*.test.mjs", "scripts/check-responsiveness.mjs", "scripts/actool", "scripts/app-icons.cjs", "scripts/app-icon-bitmaps.m"];
+const unshipped = ["Core/Tests/**", "UITests/**", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/check-filter-catalog.mjs", "scripts/*.test.mjs", "scripts/check-responsiveness.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m"];
 
 test("a change to anything the app ships needs a release note", () => {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");

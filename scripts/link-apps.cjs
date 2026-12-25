@@ -7,25 +7,26 @@
 // unless it is opened by its own scheme. Prints which App Store app each name got, to check by eye, and what it
 // dropped. LINK_APPS_CACHE names a folder that keeps the answers between runs.
 const { createHash } = require("node:crypto");
-const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 
 const root = join(__dirname, "..");
 const stores = ["us", "gb", "de", "fr", "se", "jp", "kr", "cn"];
 const sleep = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
 
-/** The text at a URL, and whether it came from the network; empty when the server has none. */
+/** The text at a URL, whether it came from the network and the file that keeps it; empty when the server has none. */
 async function get(url) {
   const cache = process.env.LINK_APPS_CACHE;
+  if (cache) mkdirSync(cache, { recursive: true });
   const kept = cache && join(cache, createHash("sha1").update(url).digest("hex"));
-  if (kept && existsSync(kept)) return { text: readFileSync(kept, "utf8"), asked: false };
+  if (kept && existsSync(kept)) return { text: readFileSync(kept, "utf8"), asked: false, kept };
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const response = await fetch(url, { headers: { "user-agent": "link-apps" }, signal: AbortSignal.timeout(20000) });
       if (response.ok) {
         const text = await response.text();
         if (kept) writeFileSync(kept, text);
-        return { text, asked: true };
+        return { text, asked: true, kept };
       }
       if (![403, 429, 500, 502, 503].includes(response.status)) break;
       await sleep(20 * (attempt + 1));
@@ -50,6 +51,17 @@ async function claimants(host) {
   return [];
 }
 
+/** The App Store's results for a lookup. A reply that is not JSON would silently drop its apps from the list. */
+async function lookup(url) {
+  const { text, asked, kept } = await get(url);
+  try {
+    return { results: JSON.parse(text || "{}").results ?? [], asked };
+  } catch (error) {
+    if (kept) rmSync(kept, { force: true });
+    throw new Error(`${url} did not answer with JSON (${error.message}). Run this again later.`);
+  }
+}
+
 /** App Store records by bundle identifier. A later store is asked only about apps no earlier one had. */
 async function store(claims) {
   const records = new Map();
@@ -57,8 +69,8 @@ async function store(claims) {
     const missing = [...new Set(claims.filter((claim) => !claim.some((bundle) => records.has(bundle))).flat())];
     for (let start = 0; start < missing.length; start += 40) {
       const query = encodeURIComponent(missing.slice(start, start + 40).join(","));
-      const answer = await get(`https://itunes.apple.com/lookup?bundleId=${query}&country=${country}&entity=software`);
-      for (const result of JSON.parse(answer.text || "{}").results ?? []) {
+      const answer = await lookup(`https://itunes.apple.com/lookup?bundleId=${query}&country=${country}&entity=software`);
+      for (const result of answer.results) {
         if (!records.has(result.bundleId)) records.set(result.bundleId, result);
       }
       // The App Store answers about twenty lookups a minute.
@@ -125,4 +137,7 @@ async function main() {
   console.error(["dropped:", ...dropped].join("\n  "));
 }
 
-main();
+main().catch((error) => {
+  console.error(`link-apps: ${error.message}`);
+  process.exit(1);
+});
