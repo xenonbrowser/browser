@@ -222,6 +222,22 @@ final class SiteIconLifecycleTests: XCTestCase {
         XCTAssertEqual(local.count(path), 2)
     }
 
+    func testADownloadedIconIsAnnouncedToATileThatFoundNone() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "XenonTests.\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let icons = SiteIcons(directory: directory) { _ in LocalPageFixture.pixel }
+        // The tab overview's tile, which only looks on the device.
+        let found = await icons.keep(from: nil, for: "icons.test", since: icons.generation)
+        XCTAssertNil(found)
+        var announced = false
+        let observer = icons.objectWillChange.sink { announced = true }
+        defer { observer.cancel() }
+        let url = try XCTUnwrap(URL(string: "https://icons.test/icon.png"))
+        let downloaded = await icons.keep(from: url, for: "icons.test", since: icons.generation)
+        XCTAssertNotNil(downloaded)
+        XCTAssertTrue(announced, "A tile already on screen must draw the icon a page's visit brings in")
+    }
+
     func testTheTabOverviewReadsAKeptIconWithoutAskingTheSite() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -258,7 +274,7 @@ final class SiteIconLifecycleTests: XCTestCase {
         XCTAssertEqual(local.count("/mark.png"), 0)
     }
 
-    func testCopiesFromTheSharedSessionAreRemovedOnce() throws {
+    func testCopiesFromTheSharedSessionAreRemovedOnce() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let cache = URLCache(memoryCapacity: 1_000_000, diskCapacity: 1_000_000,
@@ -276,12 +292,12 @@ final class SiteIconLifecycleTests: XCTestCase {
         XCTAssertNotNil(cache.cachedResponse(for: URLRequest(url: url)))
         XCTAssertEqual(cookies.cookies?.count, 1)
 
-        SiteIcons.removeSharedCopies(defaults: fixture.defaults, cache: cache, cookies: cookies)
+        await SiteIcons.removeSharedCopies(defaults: fixture.defaults, cache: cache, cookies: cookies)
         XCTAssertNil(cache.cachedResponse(for: URLRequest(url: url)))
         XCTAssertEqual(cookies.cookies, [])
 
         fill()
-        SiteIcons.removeSharedCopies(defaults: fixture.defaults, cache: cache, cookies: cookies)
+        await SiteIcons.removeSharedCopies(defaults: fixture.defaults, cache: cache, cookies: cookies)
         XCTAssertEqual(cookies.cookies?.count, 1, "A later launch must leave the shared session alone")
     }
 

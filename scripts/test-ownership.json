@@ -464,6 +464,7 @@
       "XenonUITests/AddressUITests/testPrivateAddressSuggestionsOmitRegularVisits"
     ],
     "UI/TabOverview": [
+      "XenonTests/SiteIconLifecycleTests/testTheTabOverviewReadsAKeptIconWithoutAskingTheSite",
       "@manageProfiles",
       "@quickProfiles",
       "@held",

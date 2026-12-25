@@ -1520,6 +1520,8 @@ struct ObservingIcons<Content: View>: View {
             }
             await onDisk { $0.keep(data, for: site) }
             guard generation == started else { return nil }
+            // A tile that only looks on the device, as in the tab overview, may have found nothing before this.
+            objectWillChange.send()
             shown.setObject(image, forKey: site as NSString)
             return image
         }
@@ -1541,13 +1543,16 @@ struct ObservingIcons<Content: View>: View {
     }
 
     /// Earlier versions showed a tab's icon through the app's shared session, which kept the answers and cookies of
-    /// every profile's sites on disk. Nothing in Xenon needs either, so both are emptied, once.
-    nonisolated static func removeSharedCopies(defaults: UserDefaults = .standard, cache: URLCache = .shared,
-                                               cookies: HTTPCookieStorage = .shared) {
+    /// every profile's sites on disk. Both are emptied once, off the main actor. What still uses that session, such
+    /// as filter lists and other apps' icons, loads again without them.
+    static func removeSharedCopies(defaults: UserDefaults = .standard, cache: URLCache = .shared,
+                                   cookies: HTTPCookieStorage = .shared) async {
         let key = "xenon.sharedIconsRemoved"
         guard !defaults.bool(forKey: key) else { return }
-        cache.removeAllCachedResponses()
-        cookies.removeCookies(since: .distantPast)
+        await Task.detached(priority: .background) {
+            cache.removeAllCachedResponses()
+            cookies.removeCookies(since: .distantPast)
+        }.value
         defaults.set(true, forKey: key)
     }
 
