@@ -361,6 +361,22 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(app.webViews.links["Broken link"].appears())
     }
 
+    func testAPageCutShortStaysAndOffersToLoadTheRest() throws {
+        let body = (1...400).map { "<p>Line \($0)</p>" }.joined()
+        let local = try LocalPageFixture(timeout: uiTimeout, truncateFirst: "/") { _ in
+            ("text/html", Data("<!doctype html><meta name='viewport' content='width=device-width'><title>Long</title>\(body)".utf8))
+        }
+        origin = local
+        launchOntoRestoredPage(try local.url(), title: "Long")
+        let notice = app.staticTexts["This page didn’t finish loading."]
+        XCTAssertTrue(notice.appears())
+        XCTAssertTrue(app.webViews.staticTexts["Line 1"].exists, "The part that arrived stays")
+        XCTAssertFalse(app.staticTexts["PageErrorTitle"].exists)
+        let reload = app.buttons.matching(identifier: "Reload")
+        awaitFixtureResponse(for: "/") { reload.element(boundBy: reload.count - 1).tap() }
+        XCTAssertTrue(notice.disappears())
+    }
+
     func testKeyboardCommandsNavigateThePageWithoutInterruptingTyping() throws {
         let url = try readingFixture(title: "Keyboard article")
         launchOntoRestoredPage(url, title: "Keyboard article")

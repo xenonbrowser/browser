@@ -107,6 +107,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var wantsAddressFocus = false
     /// An explicit request to open a destination, before any wait for WebKit or blocking rules.
     let willOpenPage = PassthroughSubject<Void, Never>()
+    /// One time the connection dropped while the page on screen was still arriving.
+    @Published var loadCutShort: UUID?
     @Published private(set) var isReader = false {
         didSet {
             guard oldValue != isReader else { return }
@@ -665,6 +667,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func retireNavigation() {
         endDocumentPrompts()
+        if loadCutShort != nil { loadCutShort = nil }
         if let currentNavigation { retired.add(currentNavigation) }
         currentNavigation = nil
         reconstruction = nil
@@ -2442,7 +2445,19 @@ extension BrowserTab: WKNavigationDelegate {
         if deferOrRecoverBackgroundFailure(nsErr, destination: failedURL, restoring: restoring) {
             return
         }
-        showNavigationFailure(nsErr, destination: failedURL, provisional: false)
+        // The page took this load's place already. Only an error may cover it when it has nothing to show.
+        let document = documents
+        webView.evaluateJavaScript("""
+            performance.getEntriesByName("first-contentful-paint").length > 0 || !!document.body?.innerText.trim()
+            """, in: nil, in: .defaultClient) { [weak self, weak webView] answer in
+            guard let self, let webView, documents == document, accepts(webView, navigation) else { return }
+            guard case .success(let shows) = answer, shows as? Bool == true else {
+                return showNavigationFailure(nsErr, destination: failedURL, provisional: false)
+            }
+            // What arrived is the page now, so it gets everything a finished page does.
+            self.webView(webView, didFinish: navigation)
+            loadCutShort = UUID()
+        }
     }
 
     func webView(

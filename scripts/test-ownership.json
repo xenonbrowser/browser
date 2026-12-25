@@ -410,7 +410,9 @@
       "XenonTests/BrowserSessionTests/testBackLoadsAPageWhoseProcessEndedBehindAnErrorOnce",
       "XenonTests/BrowserSessionTests/testBackNeverSendsAFormAgainOnceItsProcessEnded",
       "XenonTests/BrowserSessionTests/testAFailedPageIsNamedAfterItsOwnAddress",
-      "XenonTests/BrowserSessionTests/testARestoredPageThatCannotLoadKeepsItsSavedTitle"
+      "XenonTests/BrowserSessionTests/testARestoredPageThatCannotLoadKeepsItsSavedTitle",
+      "XenonTests/BrowserSessionTests/testAConnectionThatDropsKeepsAPageWithSomethingToRead",
+      "XenonTests/BrowserSessionTests/testAConnectionThatDropsBeforeAnythingShowsIsAnError"
     ],
     "Browser/BrowserWebView": [
       "@shared",
@@ -446,7 +448,8 @@
       "@notificationsHighlight",
       "XenonUITests/PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle",
       "XenonUITests/TabOverviewUITests/testPageNoticesStayCenteredAboveTheAddressWithASideRail",
-      "XenonUITests/TabOverviewUITests/testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice"
+      "XenonUITests/TabOverviewUITests/testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice",
+      "XenonUITests/AddressUITests/testAPageCutShortStaysAndOffersToLoadTheRest"
     ],
     "UI/SettingsView": [
       "@manageProfiles",

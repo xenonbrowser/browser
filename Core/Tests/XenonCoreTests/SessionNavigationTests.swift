@@ -807,6 +807,48 @@ extension BrowserSessionTests {
         withExtendedLifetime(local) {}
     }
 
+    func testAConnectionThatDropsKeepsAPageWithSomethingToRead() async throws {
+        let tab = BrowserTab(websiteDataStore: .nonPersistent())
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true }
+        let paragraphs = String(repeating: "<p>Readable text</p>", count: 2000)
+        let page = try LocalPageFixture(truncateFirst: "/") { _ in ("text/html", Data(paragraphs.utf8)) }
+        let stopped = expectation(description: "WebKit gave the load up")
+        // The first value is the tab's own, before the load.
+        let observer = tab.$isLoading.drop { !$0 }.first { !$0 }.sink { _ in stopped.fulfill() }
+        defer { observer.cancel() }
+        tab.load(try page.url())
+        await fulfillment(of: [stopped], timeout: 15)
+        let text = try await view.evaluateJavaScript("document.body.innerText")
+        XCTAssertTrue((text as? String)?.hasPrefix("Readable text") == true)
+        XCTAssertNil(tab.pageError, "An error must not replace a page that can be read")
+        let offered = expectation(description: "The page offers to load again")
+        let notice = tab.$loadCutShort.first { $0 != nil }.sink { _ in offered.fulfill() }
+        defer { notice.cancel() }
+        await fulfillment(of: [offered], timeout: 15)
+        await completedNavigation(of: tab) { tab.reload() }
+        XCTAssertNil(tab.loadCutShort, "The whole page is here")
+        withExtendedLifetime(page) {}
+    }
+
+    func testAConnectionThatDropsBeforeAnythingShowsIsAnError() async throws {
+        let tab = BrowserTab(websiteDataStore: .nonPersistent())
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        let window = try showing(tab.displayWebView())
+        defer { window.isHidden = true }
+        // Enough of a document for WebKit to commit it, with nothing in it to draw.
+        let empty = "<!doctype html><title>Empty</title><!--" + String(repeating: "x", count: 40_000) + "-->"
+        let page = try LocalPageFixture(truncateFirst: "/") { _ in ("text/html", Data(empty.utf8)) }
+        let committed = expectation(description: "WebKit committed the empty document")
+        let observer = tab.$committed.first { $0 }.sink { _ in committed.fulfill() }
+        defer { observer.cancel() }
+        try await failing(tab) { tab.load(try page.url()) }
+        await fulfillment(of: [committed], timeout: 0)
+        withExtendedLifetime(page) {}
+    }
+
     func testNextTabInTheSecondPaneChangesOnlyThatPane() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

@@ -63,7 +63,7 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
 
 /// A notification's delivery choice is independent of the operation it describes.
 public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
-    case undoClose, popUps, reader, appLinkFailure, unexpectedClose
+    case undoClose, popUps, loadCutShort, reader, appLinkFailure, unexpectedClose
     case bookmarkSaved, bookmarkRemoved, favoriteAdded, favoriteRemoved, readingAdded, readingRemoved, changesSaved, visitRemoved
     case translating, translated, translationFailed
     case downloading, downloadComplete, downloadFailed, systemDownload
@@ -80,6 +80,7 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .undoClose: "Undo Close"
         case .popUps: SettingsPage.popUpBannerTitle
+        case .loadCutShort: "Page Didn’t Finish Loading"
         case .reader: "Reader Unavailable"
         case .appLinkFailure: "App Link Failed"
         case .unexpectedClose: "Unexpected Close"
