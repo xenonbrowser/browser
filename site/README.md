@@ -17,7 +17,9 @@ Everything in `src/` that is not a page is served as it is:
 - `icon.png` is the app icon, rendered at 360 px by Icon Composer's `ictool` (`--platform iOS --rendition Default`).
   Replace it when the icon changes.
 - `shots/` holds light and dark captures (`*-light.webp`, `*-dark.webp`, and the looping `reading-*.mp4` and `tabs-*.mp4` clips) of the
-  app on iPhone 18 Pro, iPad Air 11-inch and iPhone Duo simulators, switched automatically with `prefers-color-scheme`.
+  app on iPhone 18 Pro, iPad and iPhone Duo simulators, switched automatically with `prefers-color-scheme`.
+  The iPad frame in `src/style.css` is an iPad Pro 11-inch (M5). Use that simulator for new iPad captures. The current
+  `ipad-*.webp` pair came from an iPad Air 11-inch, so it is 10 pixels taller than a Pro capture at the same width.
   Use the free Default theme in both appearances and the shipping toolbar order from `ToolbarButton.standard`.
   Choose readable sites, dismiss overlays and inspect every visible tab preview and the entire clip for popups.
   Capture Website Settings fully expanded. Check the sheet meets the device frame along both sides and the bottom.

@@ -6,7 +6,7 @@ Apple App Review Guideline 2.5.6 requires WebKit for ordinary browser apps. Appl
 
 The `Xenon` target is a native SwiftUI shell around `WKWebView`. This is the supported global App Store lane and works on both iPhone and iPad. It also gives the app Safari's current engine security updates, passkeys, media stack, process isolation, Intelligent Tracking Prevention, and system accessibility integration.
 
-The Shields layer uses WebKit content rules rather than pretending the app controls engine internals. Rules can block resource loads and cookies, hide page elements, upgrade known hosts to HTTPS, and exempt a site when the user lowers its shield.
+The Shields layer uses WebKit content rules rather than pretending the app controls engine internals. Rules can block resource loads and cookies, hide page elements, upgrade known hosts to HTTPS, and exempt a site when the user lowers its shield. Filters WebKit's rules cannot express (scriptlets, redirects, procedural selectors) are skipped.
 
 ## Research lane: un-Googled Blink
 
