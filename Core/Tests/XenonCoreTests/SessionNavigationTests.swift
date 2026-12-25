@@ -716,6 +716,57 @@ extension BrowserSessionTests {
         withExtendedLifetime(local) {}
     }
 
+    func testBackLoadsAPageWhoseProcessEndedBehindAnErrorOnce() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try pagesWithABrokenLink()
+        let tab = try XCTUnwrap(browser.selectedTab), view = tab.displayWebView()
+        let first = try local.url("/a"), second = try local.url("/b")
+        await completedNavigation(of: tab) { tab.load(first) }
+        await completedNavigation(of: tab) { tab.load(second) }
+        try await failing(tab) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
+        // End the real process: its replacement holds no document.
+        let kill = NSSelectorFromString("_killWebContentProcess")
+        try XCTSkipUnless(view.responds(to: kill), "WebKit no longer lets a test end the page's process")
+        let gone = view.publisher(for: \.title).filter { $0?.isEmpty != false }.first()
+        let ended = expectation(description: "WebKit dropped the page")
+        let observer = gone.sink { _ in ended.fulfill() }
+        defer { observer.cancel() }
+        view.perform(kill)
+        await fulfillment(of: [ended], timeout: 15)
+        XCTAssertNotNil(tab.pageError, "The error stays up")
+        guard await completedNavigation(of: tab, action: { browser.goBack(from: tab) }) else { return }
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(tab.url, second)
+        let text = try await view.evaluateJavaScript("document.body.innerText")
+        XCTAssertEqual(text as? String, "/b")
+        XCTAssertEqual(browser.history.first { $0.url == second }?.visitCount, 1, "Coming back is no new visit")
+        guard await completedNavigation(of: tab, action: { browser.goBack(from: tab) }) else { return }
+        XCTAssertEqual(tab.url, first, "The page is in the tab's history once")
+        withExtendedLifetime(local) {}
+    }
+
+    func testBackNeverSendsAFormAgainOnceItsProcessEnded() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { path in
+            path == "/broken" ? nil : ("text/html", Data("<form method='post' action='/sent'><input name='a' value='b'></form>".utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab), view = tab.displayWebView(), form = try local.url("/form")
+        await completedNavigation(of: tab) { tab.load(form) }
+        await completedNavigation(of: tab) { view.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil) }
+        try await failing(tab) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
+        tab.webViewWebContentProcessDidTerminate(view)
+        await completedNavigation(of: tab) { tab.goBack() }
+        XCTAssertEqual(tab.url?.path, "/sent")
+        XCTAssertEqual(local.submissions("/sent").map { $0.prefix(4) }, ["POST", "GET "])
+        withExtendedLifetime(local) {}
+    }
+
     func testNextTabInTheSecondPaneChangesOnlyThatPane() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

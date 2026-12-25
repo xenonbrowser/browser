@@ -1,3 +1,4 @@
 {"entries": [
-  {"category": "Fixed", "summary": "When a link can’t open, Back returns to the page you were on, whether you use the toolbar, the keyboard or a swipe. A tab opened from a link stays open."}
+  {"category": "Fixed", "summary": "When a link can’t open, Back returns to the page you were on, whether you use the toolbar, the keyboard or a swipe. A tab opened from a link stays open."},
+  {"category": "Fixed", "summary": "Back from an error page brings the earlier page back even when iOS has cleared it from memory."}
 ]}

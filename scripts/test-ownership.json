@@ -406,7 +406,9 @@
       "@serverSignIn",
       "XenonTests/BrowserSessionTests/testAFailedPageShowsItsAddressUntilThePersonGoesBack",
       "XenonTests/BrowserSessionTests/testBackFromAFailedLinkShowsThePageItWasOn",
-      "XenonTests/BrowserSessionTests/testBackFromAFailedLinkKeepsATabThatALinkOpened"
+      "XenonTests/BrowserSessionTests/testBackFromAFailedLinkKeepsATabThatALinkOpened",
+      "XenonTests/BrowserSessionTests/testBackLoadsAPageWhoseProcessEndedBehindAnErrorOnce",
+      "XenonTests/BrowserSessionTests/testBackNeverSendsAFormAgainOnceItsProcessEnded"
     ],
     "Browser/BrowserWebView": [
       "@shared",

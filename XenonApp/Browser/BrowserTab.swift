@@ -420,6 +420,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var finished = false
     private var hasRenderedDocument = false
     private var loadedFromForm = false
+    /// Whether a form sent the page on screen, which a load that never replaces it leaves alone.
+    private var displayedForm = false
     private var navigationSuspendedInBackground = false
     /// The page was in the background or on a folding iPhone Duo within the last three seconds, so losing its
     /// process is the system's doing and it may load again by itself.
@@ -1808,6 +1810,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         guard let previousPage else { return pick(webView.goBack()) }
         url = previousPage
+        guard hasRenderedDocument else {
+            // WebKit reloads the entry it is on, which would send a form again. Ask for that page's address instead.
+            if displayedForm { return queueLoad(previousPage, prefersBundled: true, countsAsVisit: false) }
+            return track(webView.reload(), restoring: true, picked: previousPage)
+        }
         // The page is whole again for everything that asks what the tab shows.
         committed = true
         allowedResponse = true
@@ -2139,6 +2146,7 @@ extension BrowserTab: WKNavigationDelegate {
         // Until now this page could not ask. Any question came from the page it replaces.
         if unsavedLocationPage === navigation { unsavedLocationPage = nil }
         hasRenderedDocument = true
+        displayedForm = loadedFromForm
         traceNavigation("committed", in: webView)
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(hasDrawn)")
         clearPagePreview()
@@ -2254,7 +2262,11 @@ extension BrowserTab: WKNavigationDelegate {
         }
         DiagnosticLog.record("tab[\(shortID)] webContentTerminated url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
         guard loadedWebView === webView else { return }
-        if failedNavigation != nil { return }
+        if failedNavigation != nil {
+            // The error stays up, with no page left under it. Back loads that page again.
+            hasRenderedDocument = false
+            return
+        }
         let destination = url ?? webView.url.map(Self.publicURL)
         guard let destination else { return }
         let wasRendered = hasRenderedDocument
