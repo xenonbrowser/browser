@@ -185,11 +185,12 @@ jobs:
           VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
         run: node scripts/distribution.mjs publish
 
-  # Passes the release-freeze status again however the release ended, failures and cancellations included.
+  # Passes the release-freeze status again however the release ended, failures and cancellations included. A release that
+  # stopped before the freeze has nothing to end.
   thaw:
     name: Thaw Workflow Changes
     needs: [freeze, release]
-    if: always()
+    if: always() && needs.freeze.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
