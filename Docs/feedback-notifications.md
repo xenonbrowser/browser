@@ -74,7 +74,8 @@ uses only the bundle ID, environment, APNs token, the followed buckets and a sep
 While Xenon is open, every bucket change goes out at once: a follow with the empty prefix until a feed read
 learns its bucket, then the real one. A change read during a background wake goes out on the next activation;
 the prefix already registered still covers it. With nothing followed, the app unsubscribes. Apple and the relay can observe
-network timing. A followed report's bucket stays registered while the report is unresolved and for 90 days after its
-last final status, as long as the service keeps its receipt. The wake carries no report information. Renew on
+network timing. A followed report's bucket stays registered until 90 days after its last final status on the installed
+channel, as long as the service keeps its receipt. A fix that is only on the other channel isn't final, and neither is
+any fix while the channel is unknown. The wake carries no report information. Renew on
 activation, retry unsubscribe when next active and let the relay expire abandoned registrations after 30 days.
 Validate live delivery separately before rollout.

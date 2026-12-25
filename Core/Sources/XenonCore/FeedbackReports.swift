@@ -17,6 +17,9 @@ public enum ReportNotice: String, CaseIterable, Sendable {
         }
     }
 
+    /// The notices with a choice of their own, in the order Settings search lists them.
+    static var choices: [Self] { allCases.filter { $0.choice == $0 } }
+
     public static let pushKey = "xenon.feedback.backgroundPush"
     public var key: String { "xenon.feedback.notice." + choice.rawValue }
     public var title: String {
@@ -266,11 +269,13 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         return ReportStatus(latest, on: channel) != earlier.last.map { ReportStatus($0, on: channel) }
     }
 
-    /// The service drops a receipt 90 days after its report's last final status and never before.
+    /// Nothing more is expected 90 days after the report's last final status on this channel. A fix that is
+    /// only on the other channel isn't final here, and neither is any fix while the channel is unknown.
     /// A history from before dates were kept counts from when the report was sent.
-    func expired(at now: Date) -> Bool {
-        guard let stage = history.last?.stage, [.available, .closedWithoutFix, .resolved].contains(stage) else { return false }
-        let reached = (history.lastIndex { $0.stage != stage } ?? -1) + 1
+    func expired(at now: Date, on channel: FeedbackMilestone.Release.Channel?) -> Bool {
+        let stages = history.map { ReportStatus($0, on: channel).stage }
+        guard let stage = stages.last, [.available, .closedWithoutFix, .resolved].contains(stage) else { return false }
+        let reached = (stages.lastIndex { $0 != stage } ?? -1) + 1
         let observed = observedDates.flatMap { $0.indices.contains(reached) ? $0[reached] : nil }
         return (observed ?? date) <= now.addingTimeInterval(-90 * 86_400)
     }
@@ -830,11 +835,11 @@ public final class FeedbackReports {
     public var wantsBackgroundRefresh: Bool { canEnroll && (!loaded || !items.isEmpty) }
     public var always: Bool { canEnroll && state.always }
     /// The buckets the wake relay should follow, or nil before the archive loads. A bucket
-    /// lapses with its receipt. Muted reports stay in, so muting
+    /// lapses with its report. Muted reports stay in, so muting
     /// never shows up at the relay. Until a feed read learns a report's bucket, the empty prefix covers it.
     public func buckets(now: Date = .now) -> Set<String>? {
         guard loaded, !archiveUnavailable else { return nil }
-        let live = items.filter { !$0.expired(at: now) }
+        let live = items.filter { !$0.expired(at: now, on: running?.channel) }
         return Set(live.map { state.buckets?[$0.id] ?? "" })
     }
     var preferenceRevision: Int { state.preferenceRevision }
