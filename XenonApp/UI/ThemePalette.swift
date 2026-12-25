@@ -135,33 +135,20 @@ struct XenonTheme {
         tertiary: Color(red: 0.38, green: 0.39, blue: 0.83), markHue: -46
     )
 
-    static let ember = XenonTheme(
-        collection: .ember, tint: adaptive(UIColor(red: 0.72, green: 0.12, blue: 0.28, alpha: 1),
-                                          UIColor(red: 1, green: 0.58, blue: 0.49, alpha: 1)),
-        ink: adaptive(UIColor(red: 0.31, green: 0.09, blue: 0.15, alpha: 1),
-                      UIColor(red: 1, green: 0.94, blue: 0.89, alpha: 1)),
-        paper: adaptive(UIColor(red: 1, green: 0.95, blue: 0.91, alpha: 1),
-                        UIColor(red: 0.15, green: 0.07, blue: 0.13, alpha: 1)),
-        mist: adaptive(UIColor(red: 1, green: 0.84, blue: 0.78, alpha: 1),
-                       UIColor(red: 0.30, green: 0.10, blue: 0.17, alpha: 1)),
-        panel: adaptive(.white.withAlphaComponent(0.76), UIColor(red: 0.34, green: 0.16, blue: 0.21, alpha: 0.86)),
-        primary: Color(red: 0.98, green: 0.39, blue: 0.16), secondary: Color(red: 0.76, green: 0.14, blue: 0.28),
-        tertiary: Color(red: 0.58, green: 0.16, blue: 0.42), markHue: 163
-    )
-
     static func rgb(_ hex: Int) -> UIColor {
         UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 255) / 255,
                 blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
 
-    /// Pairs are the light and dark sRGB colors used in each collection's artwork.
+    /// Pairs are the light and dark sRGB colors used in each collection's artwork. The panel is white in light.
     private static func palette(_ collection: Collection, tint: (Int, Int), ink: (Int, Int),
                                 paper: (Int, Int), mist: (Int, Int), panel: Int,
+                                panelOpacity: (CGFloat, CGFloat) = (0.78, 0.88),
                                 accents: (Int, Int, Int), hue: Double = 0) -> XenonTheme {
         func pair(_ values: (Int, Int)) -> Color { adaptive(rgb(values.0), rgb(values.1)) }
         return XenonTheme(collection: collection, tint: pair(tint), ink: pair(ink), paper: pair(paper),
-                          mist: pair(mist), panel: adaptive(.white.withAlphaComponent(0.78),
-                                                          rgb(panel).withAlphaComponent(0.88)),
+                          mist: pair(mist), panel: adaptive(.white.withAlphaComponent(panelOpacity.0),
+                                                          rgb(panel).withAlphaComponent(panelOpacity.1)),
                           primary: Color(uiColor: rgb(accents.0)), secondary: Color(uiColor: rgb(accents.1)),
                           tertiary: Color(uiColor: rgb(accents.2)), markHue: hue)
     }
@@ -181,6 +168,9 @@ struct XenonTheme {
     static let christmas = palette(.christmas, tint: (0x2452a0, 0xa7d9ff), ink: (0x132d55, 0xf4f8ff),
                                    paper: (0xf4f8ff, 0x0a1530), mist: (0xd4e5ff, 0x182d57), panel: 0x1c3256,
                                    accents: (0x4080ce, 0x315aa3, 0x6168b6))
+    static let ember = palette(.ember, tint: (0xb81f47, 0xff947d), ink: (0x4f1726, 0xfff0e3),
+                               paper: (0xfff2e8, 0x261221), mist: (0xffd6c7, 0x4d1a2b), panel: 0x572936,
+                               panelOpacity: (0.76, 0.86), accents: (0xfa6329, 0xc22447, 0x94296b), hue: 163)
     static let t3 = palette(.t3, tint: (0x1b4ed8, 0x7ca6ff), ink: (0x27272a, 0xf5f5f5),
                             paper: (0xfcfcfc, 0x0a0a0a), mist: (0xe9edf5, 0x15171c), panel: 0x191b20,
                             accents: (0x346bf1, 0x1b4ed8, 0x606d86))

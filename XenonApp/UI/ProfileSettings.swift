@@ -370,7 +370,6 @@ struct ProfileIcon: View {
 private struct ProfileSymbols: View {
     let choose: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.browserTheme) private var theme
     @State private var query = ""
 
     private static let groups = [
@@ -404,7 +403,7 @@ private struct ProfileSymbols: View {
                                 dismiss()
                             }
                             .frame(minWidth: 48, minHeight: 48)
-                            .background(theme.panel, in: RoundedRectangle(cornerRadius: 12))
+                            .xenonPanel(radius: 12)
                         }
                     } header: {
                         Text(group.title).font(.headline).frame(maxWidth: .infinity, alignment: .leading)

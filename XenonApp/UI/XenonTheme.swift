@@ -357,6 +357,27 @@ struct Snowpack {
 
     mutating func drop(_ flake: Flake) { flakes.append(flake) }
 
+    /// Lets snow fall from the time of the last frame to this one, and returns the seconds that passed. A long pause
+    /// counts as one slow frame.
+    @discardableResult
+    mutating func advance(date: TimeInterval, last: TimeInterval, in size: CGSize, amount: Snowfall.Amount,
+                          ledges: [Ledge] = [], force: CGVector = CGVector(dx: 0, dy: 1)) -> TimeInterval {
+        let seconds = min(0.05, date - last)
+        guard seconds > 0 else { return 0 }
+        precipitate(width: size.width, top: 0, amount: amount, seconds: seconds)
+        step(seconds: seconds, size: size, ledges: ledges, force: force)
+        return seconds
+    }
+
+    /// Adds the flakes in the air. The settled ones are drawn by their ledge, see `snowline`.
+    func draw(in path: CGMutablePath, scale: CGFloat) {
+        for flake in flakes where flake.support == nil {
+            path.addRect(Self.speck(x: flake.x, y: flake.y, depth: flake.depth, scale: scale))
+        }
+    }
+
+    var settled: Int { flakes.count { $0.support != nil } }
+
     /// Fresh flakes enter at the upper boundary, even when the page has many rows.
     mutating func precipitate(width: CGFloat, top: CGFloat, amount: Snowfall.Amount, seconds: Double) {
         guard width > 0 else { return }
@@ -782,9 +803,9 @@ private struct SnowField: UIViewRepresentable {
             guard let motion else { return }
             let layers = surfaces
             let backgrounds = layers.filter { $0.radius == nil }
-            let dt = min(0.05, display.timestamp - (last ?? display.timestamp))
+            let previous = last
             last = display.timestamp
-            guard dt > 0 else { return }
+            guard let previous, previous < display.timestamp else { return }
             var caps: [SnowSurface.Layer] = []
             var ledges: [Snowpack.Ledge] = []
             for cap in layers {
@@ -797,18 +818,14 @@ private struct SnowField: UIViewRepresentable {
                 caps.append(cap)
                 ledges.append(.init(id: cap.id, frame: rect, radius: radius, draggable: cap.draggable))
             }
-            pack.precipitate(width: bounds.width, top: 0, amount: amount, seconds: dt)
             let force = motion.force(at: .now, orientation: orientation)
-            pack.step(seconds: dt, size: bounds.size, ledges: ledges, force: force)
+            let dt = pack.advance(date: display.timestamp, last: previous, in: bounds.size, amount: amount,
+                                  ledges: ledges, force: force)
             let flying = CGMutablePath()
-            var settledCount = 0
-            for f in pack.flakes where !backgrounds.isEmpty {
-                if f.support != nil { settledCount += 1 }
-                else { flying.addRect(Snowpack.speck(x: f.x, y: f.y, depth: f.depth, scale: scale)) }
-            }
+            if !backgrounds.isEmpty { pack.draw(in: flying, scale: scale) }
             if collects, exposed, backgrounds.contains(where: \.resting) {
                 let shaken = force.dy < -0.32 || pack.shed
-                frost.advance(seconds: dt, amount: amount, settled: settledCount, shaken: shaken)
+                frost.advance(seconds: dt, amount: amount, settled: pack.settled, shaken: shaken)
             } else {
                 frost = .init()
             }
@@ -859,16 +876,13 @@ struct Snowfall: View {
             GeometryReader { proxy in
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !running)) { frame in
                     Canvas { context, _ in
-                        var path = Path()
-                        for f in pack.flakes {
-                            path.addRect(Snowpack.speck(x: f.x, y: f.y, depth: f.depth, scale: scale))
-                        }
-                        context.fill(path, with: .color(.white.opacity(0.9)))
+                        let path = CGMutablePath()
+                        pack.draw(in: path, scale: scale)
+                        context.fill(Path(path), with: .color(.white.opacity(0.9)))
                     }
                     .onChange(of: frame.date) { previous, now in
-                        let dt = min(0.05, now.timeIntervalSince(previous))
-                        pack.precipitate(width: proxy.size.width, top: 0, amount: amount, seconds: dt)
-                        pack.step(seconds: dt, size: proxy.size, ledges: [], force: CGVector(dx: 0, dy: 1))
+                        pack.advance(date: now.timeIntervalSinceReferenceDate, last: previous.timeIntervalSinceReferenceDate,
+                                     in: proxy.size, amount: amount)
                     }
                 }
             }
@@ -962,6 +976,38 @@ extension ToolbarContent {
 extension Spring {
     /// The curve Xenon's controls move on. What moves beside them, frame by frame, reads it too.
     static let browser = Spring.smooth(duration: 0.3)
+}
+
+/// The landscape behind the start page and the address suggestions shown on it, or a plain ground with Artwork off.
+struct StartBackdrop<Sky: View>: View {
+    @Environment(\.browserTheme) private var theme
+    @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
+    @AppStorage(StartSection.glowKey) private var artwork = true
+    let isPrivate: Bool
+    var sparse = false
+    /// A launch draws the canvas alone until the page can show its final layout.
+    var ready = true
+    /// Whether it runs out under the bars. A preview stays inside its card.
+    var bleeds = true
+    /// What stands over the landscape from its top. The start page's horizon scrolls with its header instead.
+    @ViewBuilder let sky: (XenonTheme) -> Sky
+
+    var body: some View {
+        let edges: Edge.Set = bleeds ? .all : []
+        if artwork {
+            let palette = theme.background(ground)
+            Group {
+                if ready {
+                    palette.startCanvas(sparse: sparse).overlay(alignment: .top) { sky(palette) }
+                } else { palette.canvas }
+            }
+            .ignoresSafeArea(edges: edges)
+            .allowsHitTesting(false)
+        } else {
+            (theme.collection == .standard && !isPrivate ? XenonTheme.window : theme.paper)
+                .ignoresSafeArea(edges: edges)
+        }
+    }
 }
 
 /// A decorative scene inside the native empty state. Keep the title, explanation and
@@ -1089,6 +1135,7 @@ struct BrowserControl: View {
     let symbol: String
     var menuAction: UIAction?
     var feedback: BrowserHaptics.Feedback = .automatic
+    var symbolSize: CGFloat = 17
     let action: () -> Void
 
     func activation(using haptics: BrowserHaptics) -> () -> Void {
@@ -1102,7 +1149,7 @@ struct BrowserControl: View {
                 .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
                 .animation(motion, value: symbol)
         }
-        .buttonStyle(BrowserIconButtonStyle())
+        .buttonStyle(BrowserIconButtonStyle(symbolSize: symbolSize))
         .accessibilityLabel(title)
         .help(title)
         .overlay {
@@ -1417,7 +1464,50 @@ struct BrowserIconButtonStyle: ButtonStyle {
     }
 }
 
+/// The arrow at the end of a row that opens another page, on rows that aren't a navigation link in a list.
+struct DisclosureChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary).accessibilityHidden(true)
+    }
+}
+
+/// Lays its content out in a row, or in a column where the row doesn't fit the width.
+struct AdaptiveStack<Content: View>: View {
+    var alignment: HorizontalAlignment = .center
+    var rowSpacing: CGFloat?
+    let columnSpacing: CGFloat
+    /// Told whether it stands in the row, where it takes its ideal size to show that it doesn't fit.
+    @ViewBuilder let content: (_ row: Bool) -> Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: rowSpacing) { content(true) }
+            VStack(alignment: alignment, spacing: columnSpacing) { content(false) }
+        }
+    }
+}
+
+private struct XenonPanel: ViewModifier {
+    @Environment(\.browserTheme) private var theme
+    let radius: CGFloat
+    let material: Material?
+
+    func body(content: Content) -> some View {
+        if let material {
+            content.background(material, in: .rect(cornerRadius: radius))
+        } else {
+            content.background(theme.panel, in: .rect(cornerRadius: radius))
+        }
+    }
+}
+
 extension View {
+    /// The rounded panel behind a group of controls or a card. One over a website takes a `material` to stay legible.
+    func xenonPanel(radius: CGFloat = 22, material: Material? = nil) -> some View {
+        modifier(XenonPanel(radius: radius, material: material))
+    }
+
     func browserPalette(_ palette: XenonTheme) -> some View {
         environment(\.browserTheme, palette).tint(palette.tint)
     }

@@ -249,8 +249,7 @@ struct SettingsView: View {
                 rowLabel(SettingsPage.sendFeedback, symbol: ToolbarButton.feedback.symbol)
                     .foregroundStyle(theme.ink)
                 Spacer()
-                Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                DisclosureChevron()
             }
         }
         .accessibilityIdentifier(SettingsPage.sendFeedback)
@@ -1770,8 +1769,7 @@ private struct PrivateThemeLink: View {
                     Text(selection.flatMap { store.offers($0) ? $0.rawValue : nil } ?? "Match Browser")
                         .foregroundStyle(.secondary)
                     if showsChevron {
-                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary).accessibilityHidden(true)
+                        DisclosureChevron()
                     }
                 } else {
                     Image(systemName: "lock.fill").foregroundStyle(.secondary)
@@ -1874,8 +1872,7 @@ struct ThemeSettings: View {
                     Text("Snowfall")
                     Spacer(minLength: 4)
                     Text(snowfall.rawValue).foregroundStyle(.secondary)
-                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary).accessibilityHidden(true)
+                    DisclosureChevron()
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -1885,7 +1882,7 @@ struct ThemeSettings: View {
             .accessibilityValue(snowfall.rawValue)
         }
         .padding(12)
-        .background(palette.panel, in: RoundedRectangle(cornerRadius: 17))
+        .xenonPanel(radius: 17)
     }
 
     private func gallery(_ palette: XenonTheme) -> some View {
@@ -1896,7 +1893,7 @@ struct ThemeSettings: View {
                     PrivateThemeLink(showsChevron: true)
                         .buttonStyle(.plain)
                         .padding(12)
-                        .background(palette.panel, in: RoundedRectangle(cornerRadius: 17))
+                        .xenonPanel(radius: 17)
                 }
                 if let matching {
                     Button {
@@ -1909,7 +1906,7 @@ struct ThemeSettings: View {
                             if selected == nil { Image(systemName: "checkmark").foregroundStyle(.tint) }
                         }
                         .padding(12)
-                        .background(palette.panel, in: RoundedRectangle(cornerRadius: 17))
+                        .xenonPanel(radius: 17)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected == nil ? .isSelected : [])
@@ -1970,8 +1967,7 @@ struct StartPageSettings: View {
                         Label { Text("Background") } icon: { theme.background(ground).swatch }
                         Spacer()
                         Text(ground?.available.rawValue ?? "Match Theme").foregroundStyle(.secondary)
-                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary).accessibilityHidden(true)
+                        DisclosureChevron()
                     }
                     .contentShape(Rectangle())
                 }
@@ -2966,10 +2962,7 @@ private struct SupportSettings: View {
             }
             if tipping {
                 // Size the row to the available prices. Long localized prices can use the full width.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { choices }
-                    VStack(spacing: 8) { choices }
-                }
+                AdaptiveStack(rowSpacing: 6, columnSpacing: 8) { _ in choices }
             } else {
                 let count = textSize.isAccessibilitySize ? 1 : products.count
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: count), spacing: 8) {

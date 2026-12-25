@@ -250,19 +250,7 @@ struct NewTabView: View {
             .padding(.bottom, 16)
         }
         .background {
-            if glow {
-                Group {
-                    if ready {
-                        backgroundTheme.startCanvas(sparse: sparse)
-                            .overlay { airborneSnow }
-                    } else { backgroundTheme.canvas }
-                }
-                .ignoresSafeArea(edges: isPreview ? [] : .all)
-                .allowsHitTesting(false)
-            } else {
-                (theme.collection == .standard && !tab.isPrivate ? XenonTheme.window : theme.paper)
-                    .ignoresSafeArea(edges: isPreview ? [] : .all)
-            }
+            StartBackdrop(isPrivate: tab.isPrivate, sparse: sparse, ready: ready, bleeds: !isPreview) { _ in airborneSnow }
         }
         .transformEnvironment(\.snowpack) { snow in
             if !glow || isPreview || backgroundTheme.collection != .christmas { snow = nil }
@@ -360,7 +348,7 @@ struct NewTabView: View {
                     addFavorite
                         .foregroundStyle(theme.tint)
                         .frame(width: 60, height: 60)
-                        .background(theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                        .xenonPanel(radius: 14)
                         .background { SnowCap(radius: 14) }
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
@@ -415,7 +403,7 @@ struct NewTabView: View {
         .environment(\.groupedStartCards, true)
         .background { SnowCap(radius: 22) }
         .background {
-            RoundedRectangle(cornerRadius: 22).fill(theme.panel)
+            Color.clear.xenonPanel()
                 .shadow(color: theme.secondary.opacity(0.055), radius: 8, y: 4)
         }
     }

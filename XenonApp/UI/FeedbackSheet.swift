@@ -616,17 +616,11 @@ struct FeedbackComposerView: View {
             .help("View screenshot")
 
             if store.isEditable {
-                Button {
+                BrowserControl(title: "Remove screenshot", symbol: "xmark.circle.fill", symbolSize: 20) {
                     store.removeImage(image.id)
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .black.opacity(0.75))
-                        .font(.title3)
                 }
-                .buttonStyle(BrowserIconButtonStyle(symbolSize: 21))
-                .accessibilityLabel("Remove screenshot")
-                .help("Remove screenshot")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .black.opacity(0.75))
                 .offset(x: 12, y: -12)
             }
         }
@@ -798,7 +792,7 @@ private extension XenonTheme {
                 }
                 Spacer()
                 if detail != nil {
-                    Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    DisclosureChevron()
                 }
                 if selected == true {
                     Image(systemName: "checkmark").foregroundStyle(.tint).fontWeight(.semibold)
@@ -1343,16 +1337,10 @@ struct MyReportsView: View {
             NavigationLink {
                 MyReportsView(reports: reports, reportID: item.id)
             } label: {
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        identity(item).fixedSize()
-                        Spacer(minLength: 8)
-                        badge(item).fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        identity(item)
-                        badge(item)
-                    }
+                AdaptiveStack(alignment: .leading, columnSpacing: 8) { row in
+                    identity(item).fixedSize(horizontal: row, vertical: row)
+                    if row { Spacer(minLength: 8) }
+                    badge(item).fixedSize(horizontal: row, vertical: row)
                 }
                 .padding(.vertical, 4)
             }
