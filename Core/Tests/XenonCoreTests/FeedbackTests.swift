@@ -2336,6 +2336,9 @@ extension FeedbackTests {
             XCTAssertEqual(reports.active.map(\.message), ["Open"], "An installed fix and a resolved issue need nothing more")
             XCTAssertEqual(reports.active.map(\.hasUpdate), [true], "The list being marked did not show this update")
 
+            let again = await reports.markViewed(shown)
+            XCTAssertFalse(again, "Nothing was cleared, so nothing confirms it")
+
             await reports.markViewed(reports.items)
             let relaunched = await launch()
             let saved = try XCTUnwrap(relaunched.reports)
