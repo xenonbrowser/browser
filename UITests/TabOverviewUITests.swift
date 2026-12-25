@@ -248,15 +248,11 @@ final class TabOverviewUITests: BrowserUITests {
         attachScreenshot()
     }
 
-    func testClosingTheLastTabInTheListOffersItBack() {
-        configure(["-xenon.tabs.opens": "Tab List", "-xenon.notifications.undoClose.seconds": "-1"])
-        // A private page behind the list has no Undo of its own.
-        _ = openBlankPrivateTab()
+    func testClosingTheLastTabInTheListOffersItBack() throws {
+        configure(["-xenon.tabs.opens": "Tab List", "-xenon.notifications.undoClose.seconds": "3"])
+        launchOntoRestoredPage(try readingFixture(title: "Closed article"), title: "Closed article")
         app.buttons["Tabs"].firstMatch.tap()
-        let side = app.buttons["Show regular tabs"]
-        XCTAssertTrue(side.appears())
-        side.tap()
-        let row = app.cells.buttons["Start Page"].firstMatch
+        let row = app.cells.buttons["Closed article"].firstMatch
         XCTAssertTrue(row.appears())
         row.waitForRest()
         row.swipeLeft()
@@ -266,11 +262,11 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(row.disappears())
         let empty = app.staticTexts["No Tabs"].firstMatch
         XCTAssertTrue(settles { empty.exists && empty.isHittable }, "The emptied list is blank")
-        // Without firstMatch, the tap fails if the list and its empty state both offer the tab back.
-        let undo = app.buttons["Undo close tab"]
-        XCTAssertTrue(undo.appears())
+        // The page behind the list offers Undo only while its notice lasts. The empty list goes on offering the tab.
+        let reopen = app.buttons["Reopen last closed tab"]
+        XCTAssertTrue(reopen.appears())
         attachScreenshot()
-        undo.tap()
+        reopen.tap()
         XCTAssertTrue(empty.disappears())
     }
 
