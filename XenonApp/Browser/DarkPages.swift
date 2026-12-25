@@ -180,12 +180,11 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             const end = document.documentElement.scrollHeight - scrollY;
             if (end < innerHeight + 200) {
               const line = Math.min(innerHeight, end);
-              const scheme = getComputedStyle(document.documentElement).colorScheme;
-              const dark = scheme.includes('dark') &&
-                (!scheme.includes('light') || matchMedia('(prefers-color-scheme: dark)').matches);
-              // Without a background of its own, a page that is not dark is WebKit's white.
+              // Without a background of its own, a page that is not dark is WebKit's white. A page asked to be
+              // dark is, by its own scheme or recoloured.
               bottom = visibleColor(wide(document.elementsFromPoint(innerWidth / 2, line - 1)), line, true) ??
-                visibleColor(page, line, true) ?? (dark ? null : 'rgb(255, 255, 255)');
+                visibleColor(page, line, true) ??
+                (__xenonSetDark.requested || __xenonSetDark.authorDark() ? null : 'rgb(255, 255, 255)');
             }
             const edges = `${color}|${bottom}`;
             // Sticky layout can briefly expose the body underneath the header.

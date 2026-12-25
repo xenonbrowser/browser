@@ -177,6 +177,26 @@ struct PageToolsTests {
         #expect(try await run(PageTools.darkPage(engine: engine) + "(true)", in: view) as? Bool == true)
     }
 
+    @Test(arguments: [
+        ("<style>:root{color-scheme:dark}</style>", true),
+        ("<meta name='color-scheme' content='dark'>", true),
+        ("<style>:root{color-scheme:light}</style><meta name='color-scheme' content='dark'>", false),
+        ("<meta name='color-scheme' content='light'>", false),
+    ])
+    func aPageIsDarkByItsComputedSchemeOrElseItsMetaTag(_ head: String, _ dark: Bool) async throws {
+        let view = await page("<!doctype html>\(head)<p>Text</p>")
+        // The engine loads only for a page that has to be recoloured.
+        try await run("void " + PageTools.darkPage(engine: "") + "(false)", in: view)
+        #expect(try await run("__xenonSetDark.authorDark()", in: view) as? Bool == dark)
+    }
+
+    @Test func recolouringAPageDoesNotMakeItDarkOnItsOwn() async throws {
+        let view = await page("<!doctype html><style>body{background:white}</style><p>Text</p>")
+        try await enableDarkPage(in: view)
+        #expect(try await run("getComputedStyle(document.documentElement).colorScheme", in: view) as? String == "dark")
+        #expect(try await run("__xenonSetDark.authorDark()", in: view) as? Bool == false)
+    }
+
     @Test func aDarkPageKeepsPicturesAndThePagesOwnFilters() async throws {
         let red = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='60'%3E"
             + "%3Crect width='90' height='60' fill='red'/%3E%3C/svg%3E"

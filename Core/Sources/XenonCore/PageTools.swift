@@ -78,6 +78,8 @@ public enum PageTools {
       function loaded(event) {
         if (source(event.target)) refresh();
       }
+      // Whether the page is dark on its own. Other scripts in this world ask here.
+      setDark.authorDark = authorDark;
       return globalThis.__xenonSetDark = setDark;
     })(function transform(enabled) {
       if (!enabled) {
