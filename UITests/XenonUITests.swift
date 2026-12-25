@@ -24,10 +24,7 @@ final class XenonUITests: BrowserUITests {
         notice.waitForRest()
         let gap = app.buttons["Dismiss pop-up"].frame.minY - app.buttons["Xenon menu"].firstMatch.frame.maxY
         XCTAssertTrue((0...8).contains(gap), "Notice should sit against the top address bar, gap was \(gap)")
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = "Blocked private pop-up"
-        picture.lifetime = .keepAlways
-        add(picture)
+        attachScreenshot(named: "Blocked private pop-up")
         awaitFixtureResponse(for: "/receipt", createsPage: true) { app.buttons["Open"].firstMatch.tap() }
         XCTAssertTrue(app.webViews.staticTexts["Order receipt"].appears())
         XCTAssertFalse(notice.exists)

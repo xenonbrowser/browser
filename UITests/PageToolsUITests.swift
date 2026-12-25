@@ -18,17 +18,11 @@ final class PageToolsUITests: BrowserUITests {
         let family = app.staticTexts["American Typewriter"].firstMatch
         XCTAssertTrue(SystemView.fontPicker.shows(family) { fonts.tap() }, "The font picker did not show installed families")
         family.waitForRest()
-        let picker = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picker.name = "Installed fonts"
-        picker.lifetime = .keepAlways
-        add(picker)
+        attachScreenshot(named: "Installed fonts")
         family.tap()
         XCTAssertTrue(settles { fonts.exists && fonts.value as? String == "American Typewriter" },
                       "Reader Appearance did not adopt the selected family")
-        let selected = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        selected.name = "Reader with American Typewriter"
-        selected.lifetime = .keepAlways
-        add(selected)
+        attachScreenshot(named: "Reader with American Typewriter")
     }
 
     private func openPageToolsAtScreenshot() {
@@ -48,18 +42,12 @@ final class PageToolsUITests: BrowserUITests {
         guard menu["Full Page Screenshot"].firstMatch.exists else {
             return XCTFail("Full Page Screenshot is missing beside Export PDF")
         }
-        let tools = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        tools.name = "More Page Tools"
-        tools.lifetime = .keepAlways
-        add(tools)
+        attachScreenshot(named: "More Page Tools")
         chooseMenuItem("Full Page Screenshot")
         let sheet = app.otherElements["ShareSheet.RemoteContainerView"].firstMatch
         XCTAssertTrue(sheet.appears(), "Full Page Screenshot must open the system share sheet")
         sheet.waitForRest()
-        let share = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        share.name = "Share full page"
-        share.lifetime = .keepAlways
-        add(share)
+        attachScreenshot(named: "Share full page")
     }
 
     func testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing() throws {
@@ -69,10 +57,7 @@ final class PageToolsUITests: BrowserUITests {
         let notice = app.alerts["Only the visible area was captured"]
         guard notice.appears() else { return XCTFail("The page scrolls in a panel, but nothing said the image stops there") }
         notice.waitForRest()
-        let explained = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        explained.name = "Visible area only"
-        explained.lifetime = .keepAlways
-        add(explained)
+        attachScreenshot(named: "Visible area only")
         notice.buttons["Share"].tap()
         XCTAssertTrue(app.otherElements["ShareSheet.RemoteContainerView"].firstMatch.appears(),
                       "Share must still offer the visible area")
@@ -92,10 +77,7 @@ final class PageToolsUITests: BrowserUITests {
         let sheet = app.otherElements["ShareSheet.RemoteContainerView"].firstMatch
         guard sheet.appears() else { return XCTFail("A panel that opens up must go straight to the share sheet") }
         sheet.waitForRest()
-        let share = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        share.name = "Share full panel"
-        share.lifetime = .keepAlways
-        add(share)
+        attachScreenshot(named: "Share full panel")
         XCTAssertEqual(message.frame.minY, place.minY, accuracy: 1, "The page must keep its place in the panel")
     }
 
@@ -145,19 +127,13 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertTrue(stop.appears())
         XCTAssertTrue(app.buttons["Pause Listening"].isHittable)
         XCTAssertTrue(appearance.isHittable)
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "Reading and listening"
-        image.lifetime = .keepAlways
-        add(image)
+        attachScreenshot(named: "Reading and listening")
         stop.tap()
         appearance.waitForRest()
         appearance.tap()
         XCTAssertTrue(app.buttons["Sepia"].appears(), "The toolbar should open Reader Appearance")
         XCTAssertTrue(app.buttons["Increase text size"].isHittable)
-        let popup = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        popup.name = "Reader toolbar popup"
-        popup.lifetime = .keepAlways
-        add(popup)
+        attachScreenshot(named: "Reader toolbar popup")
     }
 
     func testDisablingContextualButtonsLeavesListeningInThePageMenu() throws {
@@ -235,10 +211,7 @@ final class PageToolsUITests: BrowserUITests {
         openPageMenu()
         chooseMenuItem("More Page Tools", "Listen to Page")
         XCTAssertTrue(app.buttons["Stop Listening"].appears())
-        let retry = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        retry.name = "Listen after showing the article"
-        retry.lifetime = .keepAlways
-        add(retry)
+        attachScreenshot(named: "Listen after showing the article")
         XCTAssertFalse(notice.exists, "The previous failure must disappear when listening starts")
         app.buttons["Stop Listening"].tap()
     }
@@ -340,10 +313,7 @@ final class PageToolsUITests: BrowserUITests {
         let original = app.buttons["Show Original"]
         XCTAssertTrue(original.appears(), "The side toolbar must offer Show Original after the notice closes")
         XCTAssertFalse(translate.exists, "Show Original takes the pinned Translate slot")
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "Show Original on the side toolbar"
-        image.lifetime = .keepAlways
-        add(image)
+        attachScreenshot(named: "Show Original on the side toolbar")
         original.tap()
         XCTAssertTrue(page.staticTexts["Long article"].appears(), "Show Original did not restore the page")
         XCTAssertTrue(original.disappears())

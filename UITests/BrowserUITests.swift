@@ -332,6 +332,14 @@ class BrowserUITests: XCTestCase {
     // display coordinates. A scaled iPad window can have margins on either axis.
     var windowFrame: CGRect { app.windows.firstMatch.frame }
 
+    /// Keeps a picture of the whole display with the test's results.
+    func attachScreenshot(named name: String? = nil, lifetime: XCTAttachment.Lifetime = .keepAlways) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = lifetime
+        add(picture)
+    }
+
     // An app-only capture can be black on a landscape phone. Read the display itself.
     func displayedColor(in region: (CGImage) -> CGRect) -> (red: Int, green: Int, blue: Int)? {
         guard let image = XCUIScreen.main.screenshot().image.cgImage,
