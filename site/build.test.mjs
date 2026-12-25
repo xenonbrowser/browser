@@ -1,13 +1,13 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, statSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { existsSync, statSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { defineDesignCheckConfig, launchPinnedBrowser, runBrowserAudit, runSourceAudit, VIEWPORT_MATRIX } from "@xenonbrowser/design/check";
 
 import { build, buildAppBundle, fetchReleases, normalizeIntakeOrigin, parseReleaseBody, publishedReleases, siteChanged, splitPage, wantsBuild } from "./build.mjs";
+import { makeTempRepo } from "../scripts/test-helpers.mjs";
 import { message as supportMessage, send as sendSupportReport } from "./src/support.js";
 
 function collectHtml(root, dir = root) {
@@ -995,21 +995,12 @@ test("each note links only to its explicit or unique originating pull request", 
 
 // Vercel's root directory is site/, but a design update changes the repository's pnpm-lock.yaml beside it.
 test("Vercel's ignored build step builds a lockfile-only commit and skips an app-only one", (t) => {
-  const repo = mkdtempSync(join(tmpdir(), "xenon-ignore-"));
-  t.after(() => rmSync(repo, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
-  const commit = (file, text) => {
-    mkdirSync(join(repo, file, ".."), { recursive: true });
-    writeFileSync(join(repo, file), text);
-    git("add", "-A");
-    git("commit", "-qm", file);
-  };
-  git("init", "-q");
-  commit("site/package.json", "{}");
-  commit("pnpm-lock.yaml", "design: 2");
-  assert.equal(siteChanged(join(repo, "site")), true);
-  commit("XenonApp/App.swift", "app");
-  assert.equal(siteChanged(join(repo, "site")), false);
+  const { dir, commit } = makeTempRepo(t);
+  commit("Pin a design", { "site/package.json": "{}" });
+  commit("Update the design", { "pnpm-lock.yaml": "design: 2" });
+  assert.equal(siteChanged(join(dir, "site")), true);
+  commit("Change the app", { "XenonApp/App.swift": "app" });
+  assert.equal(siteChanged(join(dir, "site")), false);
 });
 
 // The ignored build step builds when either read throws. An error page read as a list would skip a build the site needs.

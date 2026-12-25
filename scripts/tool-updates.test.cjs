@@ -1,19 +1,15 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { execFileSync, spawnSync } = require("node:child_process");
-const { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { tmpdir } = require("node:os");
+const { gitEnv, makeTempRepo } = require("./test-helpers.mjs");
 
-const fixtureEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
-  GIT_AUTHOR_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.com",
-  GIT_COMMITTER_NAME: "Fixture", GIT_COMMITTER_EMAIL: "fixture@example.com" };
-for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GH_TOKEN", "GITHUB_TOKEN"]) delete fixtureEnv[key];
+const { GH_TOKEN, GITHUB_TOKEN, ...fixtureEnv } = gitEnv;
 
 const A = "a".repeat(40), B = "b".repeat(40);
 function fixture(t, packages = {}) {
-  const cwd = mkdtempSync(join(tmpdir(), "tool-updates-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const { dir: cwd, git, commit } = makeTempRepo(t);
   const read = file => readFileSync(join(cwd, file), "utf8");
   const write = (file, data) => writeFileSync(join(cwd, file), data);
   const bin = (name, data) => {
@@ -34,7 +30,6 @@ function fixture(t, packages = {}) {
     Object.entries(packages).map(([name, pin]) => `      ${name}:\n        specifier: ${pin}\n        version: ${pin}\n`).join("") +
     "packages:\n" + Object.entries(packages).map(([name, pin]) =>
       `  ${name}@${pin}:\n    resolution: {integrity: sha512-${Buffer.alloc(64).toString("base64")}}\n`).join(""));
-  execFileSync("git", ["init", "-q"], { cwd, env: fixtureEnv });
   write("registry.cjs", `global.fetch = async url => {
     const data = JSON.parse(process.env.RESPONSES);
     if (!(url in data)) throw Error("unavailable " + url);
@@ -43,7 +38,7 @@ function fixture(t, packages = {}) {
   const run = (responses, ...args) => spawnSync(process.execPath, ["--require", "./registry.cjs",
     "scripts/tool-updates.cjs", ...args], { cwd, encoding: "utf8",
     env: { ...fixtureEnv, PATH: cwd + ":" + process.env.PATH, RESPONSES: JSON.stringify(responses) } });
-  return { cwd, read, write, bin, run };
+  return { cwd, git, commit, read, write, bin, run };
 }
 
 test("reports a newly added registry pin alongside Dark Reader", t => {
@@ -175,7 +170,7 @@ test("Swift updates require matching manifest, lock and generated project revisi
 });
 
 function publicationRemote(f) {
-  const git = (...args) => execFileSync("git", args, { cwd: f.cwd, env: fixtureEnv, encoding: "utf8" }).trim();
+  const { git, commit } = f;
   f.bin("gh", `const fs = require("node:fs");
     const [, , , op, ...args] = process.argv;
     const branch = args[args.indexOf("--head")+1];
@@ -184,9 +179,9 @@ function publicationRemote(f) {
     else if (op === "create") fs.writeFileSync(file, JSON.stringify(args), {flag:"wx"});
     else process.exit(2);`);
   git("init", "-q", "--bare", ".git/remote");
+  git("-C", ".git/remote", "config", "maintenance.auto", "false");
   git("remote", "add", "origin", join(f.cwd, ".git/remote"));
-  git("add", ".");
-  git("commit", "-qm", "fixture");
+  commit("fixture");
   git("push", "-q", "origin", "HEAD:main");
   return git;
 }

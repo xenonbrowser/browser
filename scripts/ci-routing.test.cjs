@@ -41,6 +41,8 @@ test("a site change runs only the site suite, and its modules also run the tests
   for (const path of filesUnder("site").filter((path) => path !== "site/README.md")) {
     assert.deepEqual(select(config, [path]).selected, matchesGlob(path, "site/*.mjs") ? ["tooling", "site"] : ["site"], path);
   }
+  // The site's tests import this one from the scripts.
+  assert.deepEqual(select(config, ["scripts/test-helpers.mjs"]).selected, ["tooling", "site"]);
 });
 
 test("the iOS setup or the recorded app size runs only the iOS suite", () => {
