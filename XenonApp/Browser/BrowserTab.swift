@@ -353,7 +353,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var unsavedLocationPage: WKNavigation?
     private let retired = NSHashTable<WKNavigation>.weakObjects()
     private var coverTimeout: Task<Void, Never>?
-    private var backgroundSuspensionGrace: Task<Void, Never>?
+    private var processRiskGrace: Task<Void, Never>?
     private var attemptedBundledRecovery = false
     private var attemptedProcessRecovery = false
     private var attemptedBackgroundRecovery = false
@@ -404,7 +404,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var hasRenderedDocument = false
     private var loadedFromForm = false
     private var navigationSuspendedInBackground = false
-    private var suspendedInBackground = false
+    /// The page was in the background or on a folding iPhone Duo within the last three seconds, so losing its
+    /// process is the system's doing and it may load again by itself.
+    private var processAtRisk = false
     private var backgroundTop: (document: Int, distance: CGFloat)?
     private let clock: any Clock<Duration>
 
@@ -619,7 +621,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     deinit {
         coverTimeout?.cancel()
-        backgroundSuspensionGrace?.cancel()
+        processRiskGrace?.cancel()
         scriptPreparation?.cancel()
         webProcessWarmup?.cancel()
         observations.forEach { $0.invalidate() }
@@ -741,22 +743,31 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         coverTimeout?.cancel()
         coverTimeout = nil
-        backgroundSuspensionGrace?.cancel()
-        backgroundSuspensionGrace = nil
+        processRiskGrace?.cancel()
+        processRiskGrace = nil
         attemptedBackgroundRecovery = false
         if currentNavigation != nil, !finished {
             navigationSuspendedInBackground = true
         }
         if hasRenderedDocument || currentNavigation != nil {
-            suspendedInBackground = true
+            processAtRisk = true
         }
+    }
+
+    /// The page moves between the displays with its scene active, and iOS can end its process on the way.
+    func noteFolding() {
+        guard hasRenderedDocument else { return }
+        processAtRisk = true
+        processRiskGrace?.cancel()
+        processRiskGrace = nil
+        startProcessRiskGrace()
     }
 
     func clearBackgroundSuspension() {
         backgroundTop = nil
-        suspendedInBackground = false
-        backgroundSuspensionGrace?.cancel()
-        backgroundSuspensionGrace = nil
+        processAtRisk = false
+        processRiskGrace?.cancel()
+        processRiskGrace = nil
     }
 
     func resumeAfterForeground() {
@@ -773,8 +784,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 scroll.contentOffset.y = top.distance - scroll.contentInset.top
             }
         }
-        if suspendedInBackground {
-            startBackgroundSuspensionGrace()
+        if processAtRisk {
+            startProcessRiskGrace()
         }
         if pendingLoad != nil {
             resumePendingLoad()
@@ -783,13 +794,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
-    private func startBackgroundSuspensionGrace() {
-        guard suspendedInBackground, backgroundSuspensionGrace == nil, !isSceneBackgrounded() else { return }
-        backgroundSuspensionGrace = Task { [weak self, clock] in
+    private func startProcessRiskGrace() {
+        guard processAtRisk, processRiskGrace == nil, !isSceneBackgrounded() else { return }
+        processRiskGrace = Task { [weak self, clock] in
             do { try await clock.sleep(for: .seconds(3)) } catch { return }
             guard !Task.isCancelled, let self, !isSceneBackgrounded() else { return }
-            suspendedInBackground = false
-            backgroundSuspensionGrace = nil
+            processAtRisk = false
+            processRiskGrace = nil
         }
     }
 
@@ -2170,7 +2181,7 @@ extension BrowserTab: WKNavigationDelegate {
         guard let destination else { return }
         let wasRendered = hasRenderedDocument
         let wasForm = loadedFromForm
-        let wasBackgrounded = isSceneBackgrounded() || !isDisplayedInWindow() || suspendedInBackground
+        let mayReload = isSceneBackgrounded() || !isDisplayedInWindow() || processAtRisk
         hasRenderedDocument = false
         retireNavigation()
         pendingLoad = nil
@@ -2190,7 +2201,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         let scheme = destination.scheme?.lowercased() ?? ""
         if wasRendered,
-           wasBackgrounded,
+           mayReload,
            !wasForm,
            pageAccess() != .locked,
            canKeepPage,
