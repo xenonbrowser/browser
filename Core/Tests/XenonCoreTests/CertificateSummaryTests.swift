@@ -22,8 +22,10 @@ struct CertificateSummaryTests {
         return Data(serializer.serializedBytes)
     }
 
-    private static let notBefore = Date(timeIntervalSince1970: 1_767_225_600) // 2026-01-01
-    private static let notAfter = Date(timeIntervalSince1970: 1_798_761_600) // 2027-01-01
+    // A year around the day the tests run, so no run meets an expired certificate. The system reports a validity of many
+    // years as a fault of its own, before it names the root. A certificate keeps whole seconds.
+    private static let notBefore = Date(timeIntervalSince1970: (Date.now.timeIntervalSince1970 - 86_400).rounded(.down))
+    private static let notAfter = notBefore.addingTimeInterval(365 * 86_400)
 
     private static func leaf() throws -> Certificate {
         try Certificate(
@@ -48,7 +50,7 @@ struct CertificateSummaryTests {
             serialNumber: .init(bytes: [0x01]),
             publicKey: .init(Self.issuerKey.publicKey),
             notValidBefore: Self.notBefore,
-            notValidAfter: Date(timeIntervalSince1970: 1_893_456_000),
+            notValidAfter: Self.notAfter,
             issuer: Self.issuerName,
             subject: Self.issuerName,
             signatureAlgorithm: .ecdsaWithSHA256,
