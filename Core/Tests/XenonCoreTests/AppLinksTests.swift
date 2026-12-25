@@ -380,6 +380,90 @@ final class LinkConsentTests: XCTestCase {
         await browser.noteLeaving().value
     }
 
+    /// The lookup takes a request, so the person may have gone elsewhere before it answers.
+    func testALateLookupLeavesTheNewerPageAlone() async throws {
+        for answer in [URL(string: "https://www.reddit.com/r/swift/comments/1/"), nil] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            var leave: () async -> Void = {}
+            let answered = expectation(description: "The link was answered after the newer page loaded")
+            let browser = await fixture.browser(handLink: { url, _ in
+                XCTFail("\(url) left Xenon")
+                return true
+            }, redirect: { _ in
+                await leave()
+                return answer
+            })
+            browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+            let (tab, view, page) = try await openedPage(browser)
+            let next = try page.url("/next")
+            leave = { await self.completedNavigation(of: tab) { tab.load(next) } }
+            let hand = tab.handLink
+            tab.handLink = { url, app in
+                let handed = await hand(url, app)
+                answered.fulfill()
+                return handed
+            }
+            _ = try await view.evaluateJavaScript("""
+                const link = document.createElement('a');
+                link.href = 'https://www.reddit.com/r/swift/s/abc';
+                document.body.append(link);
+                link.click();
+                """)
+            await fulfillment(of: [answered], timeout: 15)
+            // WebKit hears what became of the link before it answers this.
+            _ = try await view.evaluateJavaScript("1")
+            XCTAssertEqual(tab.url, next)
+            XCTAssertEqual(view.url, next)
+        }
+    }
+
+    func testAnAnsweredQuestionStopsItsLookup() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var asked = true
+        let browser = await fixture.browser(handLink: { url, _ in
+            XCTFail("\(url) left Xenon")
+            return true
+        }, redirect: { _ in
+            asked = false
+            return URL(string: "https://www.reddit.com/r/swift/comments/1/")
+        })
+        _ = await LinkApp.loadedCatalog()
+        let share = URL(string: "https://www.reddit.com/r/swift/s/abc")!
+        guard case .ask(let prompt) = browser.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
+        else { return XCTFail("The site asks") }
+        let opened = await browser.open(prompt, in: prompt.apps.first, always: true) { asked }
+        XCTAssertFalse(opened)
+        XCTAssertNil(browser.linkRules.sites["reddit.com"])
+    }
+
+    func testALookupThatTakesTooLongCountsAsNone() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let clock = CoverClock()
+        let held = AsyncStream<Void>.makeStream()
+        defer { held.continuation.finish() }
+        let browser = fixture.launch(clock: clock, handLink: { url, _ in
+            XCTFail("\(url) left Xenon")
+            return true
+        }, redirect: { _ in
+            for await _ in held.stream {}
+            XCTAssertTrue(Task.isCancelled, "Only the deadline ends the lookup")
+            return nil
+        })
+        await browser.finishRestoration()
+        _ = await LinkApp.loadedCatalog()
+        let share = URL(string: "https://www.reddit.com/r/swift/s/abc")!
+        guard case .ask(let prompt) = browser.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
+        else { return XCTFail("The site asks") }
+        let opening = Task { await browser.open(prompt, in: prompt.apps.first, always: false) }
+        await fulfillment(of: [clock.started], timeout: 15)
+        clock.advance()
+        let opened = await opening.value
+        XCTAssertFalse(opened)
+    }
+
     func testALinkFromAnotherAppStaysWithoutARuleThatOpensIt() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

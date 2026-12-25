@@ -1998,14 +1998,23 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    /// The page to give `app` for `url`. A person waits for it, so one that takes long to look up counts as none.
     private func page(for url: URL, in app: LinkApp?) async -> URL? {
         guard let app else { return url }
-        return await app.page(for: url, redirect: profile.redirect)
+        let redirect = profile.redirect, clock = profile.clock
+        let lookup = Task { await app.page(for: url, redirect: redirect) }
+        let deadline = Task {
+            try await clock.sleep(for: .seconds(3))
+            lookup.cancel()
+        }
+        defer { deadline.cancel() }
+        return await lookup.value
     }
 
-    /// Hands a link to `app`, or the page behind one it cannot read. False when there is none or no app took it.
-    private func hand(_ url: URL, to app: LinkApp?) async -> Bool {
-        guard let page = await page(for: url, in: app), !retired else { return false }
+    /// Hands a link to `app`, or the page behind one it cannot read. False when there is none, no app took it, or
+    /// nobody `wanted` it any more once its page was found.
+    private func hand(_ url: URL, to app: LinkApp?, while wanted: @MainActor () -> Bool) async -> Bool {
+        guard let page = await page(for: url, in: app), !retired, wanted() else { return false }
         return await profile.handLink(page, app)
     }
 
@@ -2102,10 +2111,11 @@ final class BrowserStore: ObservableObject {
     }
 
     /// Opens the link a tab asked about, and with `always` every later link like it. False when
-    /// no app took it.
-    func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) async -> Bool {
+    /// no app took it, or when it is no longer `asked` once the link's page is found.
+    func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool,
+              while asked: @escaping @MainActor () -> Bool = { true }) async -> Bool {
         let before = linkRules
-        guard !retired, before.canAnswer(prompt), await hand(prompt.url, to: app) else { return false }
+        guard !retired, before.canAnswer(prompt), await hand(prompt.url, to: app, while: asked) else { return false }
         if always, !retired, before.policy(for: prompt.url) == linkRules.policy(for: prompt.url),
            before.sites[prompt.key] == linkRules.sites[prompt.key],
            before.schemes[prompt.key] == linkRules.schemes[prompt.key] {
@@ -2701,7 +2711,13 @@ final class BrowserStore: ObservableObject {
         tab.onNavigation = { [weak self] tab, url, title, countsAsVisit in
             self?.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
         }
-        tab.handLink = { [weak self] url, app in await self?.hand(url, to: app) ?? false }
+        tab.handLink = { [weak self, weak tab] url, app in
+            guard let self, let departure = tab?.departures else { return false }
+            return await hand(url, to: app) { [weak self, weak tab] in
+                guard let self, let tab, tabs.contains(where: { $0 === tab }), !isLocked(tab) else { return false }
+                return tab.departures == departure
+            }
+        }
         tab.onOpenWindow = { [weak self, weak tab] configuration, url, prompt in
             guard let self, !retired, !covered, let tab, tabs.contains(where: { $0 === tab }) else { return nil }
             let child = makeTab(isPrivate: tab.isPrivate, group: tab.group)
