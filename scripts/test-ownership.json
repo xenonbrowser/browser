@@ -424,7 +424,8 @@
       "@chrome",
       "@browserLayout",
       "@coveredPage",
-      "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs"
+      "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs",
+      "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/BrowserChrome": [
       "@chrome",
@@ -497,7 +498,8 @@
       "XenonTests/SupportStoreTests/testErrorPageActionsCoverCloseTabFallbackAndDistinctPrimaryControls",
       "XenonUITests/AddressUITests/testErrorMessageStaysClearOfTheSideToolbar",
       "XenonUITests/AddressUITests/testEditingAFailedDestinationKeepsTheAttemptedAddress",
-      "XenonUITests/AddressUITests/testSwipingBackFromAFailedLinkShowsThePageAgain"
+      "XenonUITests/AddressUITests/testSwipingBackFromAFailedLinkShowsThePageAgain",
+      "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/ConnectionPanel": [
       "@blockedPopUps",

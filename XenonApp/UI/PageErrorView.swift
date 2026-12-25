@@ -13,7 +13,7 @@ struct PageErrorView: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.tabOverviewPresented) private var overview
+    @Environment(\.pagesCovered) private var isCovered
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.pageControls) private var controls
     @ObservedObject var tab: BrowserTab
@@ -43,14 +43,8 @@ struct PageErrorView: View {
         palette.ink.opacity(0.68)
     }
 
-    /// `BrowserRootView` supplies `nil` while Tab Overview covers live panes, and `$showsTabOverview` (`false`)
-    /// when uncovered.
-    private var isCoveredByOverview: Bool {
-        overview?.wrappedValue != false
-    }
-
     private var isTimelinePaused: Bool {
-        if scenePhase != .active || isCoveredByOverview {
+        if scenePhase != .active || isCovered {
             return true
         }
         if drift.game.phase == .playing {
@@ -60,7 +54,7 @@ struct PageErrorView: View {
     }
 
     private var spaceShortcutEnabled: Bool {
-        error.allowsMiniGame && !tab.editingAddress && !isCoveredByOverview
+        error.allowsMiniGame && !tab.editingAddress && !isCovered
     }
 
     var body: some View {
@@ -125,7 +119,7 @@ struct PageErrorView: View {
                 drift.reset(bestScore: tab.ionDriftBestScore)
             }
         }
-        .onChange(of: isCoveredByOverview) { _, covered in
+        .onChange(of: isCovered) { _, covered in
             if covered, drift.game.phase == .playing {
                 drift.reset(bestScore: tab.ionDriftBestScore)
             }

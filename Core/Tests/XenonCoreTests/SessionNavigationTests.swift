@@ -729,7 +729,7 @@ extension BrowserSessionTests {
         try await failing(tab) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
         // End the real process: its replacement holds no document.
         let kill = NSSelectorFromString("_killWebContentProcess")
-        try XCTSkipUnless(view.responds(to: kill), "WebKit no longer lets a test end the page's process")
+        guard view.responds(to: kill) else { return XCTFail("WebKit no longer lets a test end the page's process") }
         let gone = view.publisher(for: \.title).filter { $0?.isEmpty != false }.first()
         let ended = expectation(description: "WebKit dropped the page")
         let observer = gone.sink { _ in ended.fulfill() }
@@ -847,6 +847,49 @@ extension BrowserSessionTests {
         try await failing(tab) { tab.load(try page.url()) }
         await fulfillment(of: [committed], timeout: 0)
         withExtendedLifetime(page) {}
+    }
+
+    func testTheErrorPageStopsDrawingWhileSettingsCoverIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        // Neither the walkthrough nor What's New may cover the page first.
+        fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+        fixture.defaults.set(BrowserStore.version, forKey: "xenon.version")
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try pagesWithABrokenLink(), broken = try local.url("/broken")
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), settings = SettingsView.Presentation()
+        window.rootViewController = UIHostingController(rootView:
+            BrowserRootView(windowScene: scene, settings: settings).environmentObject(browser)
+                .environment(\.scenePhase, .active).defaultAppStorage(fixture.defaults))
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await failing(tab) { tab.load(broken) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        /// How many of the next pictures of the pane differ from the one before.
+        func changes() async -> Int {
+            var changed = 0, last: Data?
+            for _ in 0..<6 {
+                await ScreenRefreshes.wait(9)
+                let frame = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                    // Asking for a new layout would draw a paused scene again.
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+                }.pngData()
+                if last != nil, frame != last { changed += 1 }
+                last = frame
+            }
+            return changed
+        }
+        for covered in [false, true, false] {
+            settings.isPresented = covered
+            _ = await changes() // The change itself may still be drawing.
+            let count = await changes()
+            if covered { XCTAssertEqual(count, 0) } else { XCTAssertGreaterThan(count, 0) }
+        }
+        withExtendedLifetime(local) {}
     }
 
     func testNextTabInTheSecondPaneChangesOnlyThatPane() async throws {
@@ -1880,6 +1923,29 @@ extension BrowserSessionTests {
         browser.close([receipt.id, child.id])
         XCTAssertEqual(browser.undoTabs.map(\.url), [page])
         XCTAssertEqual(browser.recentlyClosed.map(\.url), [page])
+    }
+}
+
+/// Waits for the screen to refresh, which is what an animation is drawn on.
+@MainActor private final class ScreenRefreshes: NSObject {
+    private var left: Int
+    private let done: CheckedContinuation<Void, Never>
+
+    private init(_ count: Int, done: CheckedContinuation<Void, Never>) {
+        (left, self.done) = (count, done)
+    }
+
+    static func wait(_ count: Int) async {
+        await withCheckedContinuation { done in
+            CADisplayLink(target: ScreenRefreshes(count, done: done), selector: #selector(refreshed)).add(to: .main, forMode: .common)
+        }
+    }
+
+    @objc private func refreshed(_ link: CADisplayLink) {
+        left -= 1
+        guard left == 0 else { return }
+        link.invalidate()
+        done.resume()
     }
 }
 #endif
