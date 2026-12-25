@@ -1793,6 +1793,9 @@ final class SettingsUITests: BrowserUITests {
     private func allowReportAlerts() {
         let alerts = app.switches["Report Notifications"].firstMatch
         XCTAssertTrue(alerts.appears())
+        // Xenon keeps the switch off limits until iOS answers for its permission, which a cold simulator can delay.
+        XCTAssertTrue(alerts.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout),
+                      "iOS never returned the notification permission")
         if alerts.value as? String != "1" {
             // A first grant must finish before the switch can reflect it.
             alerts.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).press(forDuration: 0.2)
