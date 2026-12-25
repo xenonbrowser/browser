@@ -250,19 +250,7 @@ struct NewTabView: View {
             .padding(.bottom, 16)
         }
         .background {
-            if glow {
-                Group {
-                    if ready {
-                        backgroundTheme.startCanvas(sparse: sparse)
-                            .overlay { airborneSnow }
-                    } else { backgroundTheme.canvas }
-                }
-                .ignoresSafeArea(edges: isPreview ? [] : .all)
-                .allowsHitTesting(false)
-            } else {
-                (theme.collection == .standard && !tab.isPrivate ? XenonTheme.window : theme.paper)
-                    .ignoresSafeArea(edges: isPreview ? [] : .all)
-            }
+            StartBackdrop(isPrivate: tab.isPrivate, sparse: sparse, ready: ready, bleeds: !isPreview) { _ in airborneSnow }
         }
         .transformEnvironment(\.snowpack) { snow in
             if !glow || isPreview || backgroundTheme.collection != .christmas { snow = nil }

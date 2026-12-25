@@ -770,17 +770,16 @@ private struct BrowserPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    /// An address at the top already keeps the page below the system window controls.
+    private var clearsWindowControls: Bool { supportsMultipleWindows && atWindowTop && addressEdge == .bottom }
+
     private var pageContent: some View {
         ZStack {
             if tab.url == nil {
                 NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: typingInset,
                            topInset: bleed.top, sideInset: bleed.leading, paneWidth: chromeSize.width)
-                    // Floating windows can have a smaller top inset than the system window controls.
-                    .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom
-                                     ? max(0, 36 - bleed.top) : 0)
-                    .frame(width: chromeSize.width, height: chromeSize.height)
-                    // Pinching Xenon's own page closed spreads the tabs out, as it does on a website.
-                    .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
+                    .browserPageFrame(chromeSize, topInset: bleed.top, clearsWindowControls: clearsWindowControls,
+                                      showTabs: showTabs)
             } else {
                 BrowserWebView(tab: tab, top: websiteTop, topIsFinal: addressOwnsTopRow && tab.controlsAside,
                                atWindowTop: atWindowTop,
@@ -806,10 +805,8 @@ private struct BrowserPage: View {
             if let error = tab.pageError {
                 PageErrorView(tab: tab, error: error)
                     .id(tab.id)
-                    .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom
-                                     ? max(0, 36 - bleed.top) : 0)
-                    .frame(width: chromeSize.width, height: chromeSize.height)
-                    .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
+                    .browserPageFrame(chromeSize, topInset: bleed.top, clearsWindowControls: clearsWindowControls,
+                                      showTabs: showTabs)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -819,6 +816,31 @@ private struct BrowserPage: View {
                     .accessibilityLabel("Loading page")
             }
         }
+    }
+}
+
+/// Lays out a page Xenon draws itself, which a website's view does for its own.
+private struct BrowserPageFrame: ViewModifier {
+    let size: CGSize
+    let topInset: CGFloat
+    let clearsWindowControls: Bool
+    let showTabs: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            // Floating windows can have a smaller top inset than the system window controls.
+            .safeAreaPadding(.top, clearsWindowControls ? max(0, 36 - topInset) : 0)
+            .frame(width: size.width, height: size.height)
+            // Pinching Xenon's own page closed spreads the tabs out, as it does on a website.
+            .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
+    }
+}
+
+private extension View {
+    func browserPageFrame(_ size: CGSize, topInset: CGFloat, clearsWindowControls: Bool,
+                          showTabs: @escaping () -> Void) -> some View {
+        modifier(BrowserPageFrame(size: size, topInset: topInset, clearsWindowControls: clearsWindowControls,
+                                  showTabs: showTabs))
     }
 }
 

@@ -21,7 +21,6 @@ struct AddressSuggestionsPage: View {
     @Environment(\.browserAnimation) private var motion
     @State private var scrolled = false
     @Environment(\.dynamicTypeSize) private var typeSize
-    @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
     @AppStorage(StartSection.glowKey) private var artwork = true
     /// Puts a search in the address field to be typed on to.
     let fill: (String) -> Void
@@ -179,19 +178,12 @@ struct AddressSuggestionsPage: View {
         .scrollDismissesKeyboard(.never)
         .background {
             if onStartPage {
-                let palette = theme.background(ground)
-                if artwork {
-                    palette.startCanvas()
-                        .overlay(alignment: .top) {
-                            if sky {
-                                palette.horizon().frame(height: 170)
-                                    .opacity(scrolled ? 0 : 1)
-                                    .animation(motion, value: scrolled)
-                            }
-                        }
-                        .ignoresSafeArea()
-                } else {
-                    theme.paper.ignoresSafeArea()
+                StartBackdrop(isPrivate: tab.isPrivate) { palette in
+                    if sky {
+                        palette.horizon().frame(height: 170)
+                            .opacity(scrolled ? 0 : 1)
+                            .animation(motion, value: scrolled)
+                    }
                 }
             } else {
                 Rectangle().fill(.regularMaterial).ignoresSafeArea()

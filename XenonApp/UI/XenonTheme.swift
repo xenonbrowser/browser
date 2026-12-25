@@ -964,6 +964,38 @@ extension Spring {
     static let browser = Spring.smooth(duration: 0.3)
 }
 
+/// The landscape behind the start page and the address suggestions shown on it, or a plain ground with Artwork off.
+struct StartBackdrop<Sky: View>: View {
+    @Environment(\.browserTheme) private var theme
+    @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
+    @AppStorage(StartSection.glowKey) private var artwork = true
+    let isPrivate: Bool
+    var sparse = false
+    /// A launch draws the canvas alone until the page can show its final layout.
+    var ready = true
+    /// Whether it runs out under the bars. A preview stays inside its card.
+    var bleeds = true
+    /// What stands over the landscape from its top. The start page's horizon scrolls with its header instead.
+    @ViewBuilder let sky: (XenonTheme) -> Sky
+
+    var body: some View {
+        let edges: Edge.Set = bleeds ? .all : []
+        if artwork {
+            let palette = theme.background(ground)
+            Group {
+                if ready {
+                    palette.startCanvas(sparse: sparse).overlay(alignment: .top) { sky(palette) }
+                } else { palette.canvas }
+            }
+            .ignoresSafeArea(edges: edges)
+            .allowsHitTesting(false)
+        } else {
+            (theme.collection == .standard && !isPrivate ? XenonTheme.window : theme.paper)
+                .ignoresSafeArea(edges: edges)
+        }
+    }
+}
+
 /// A decorative scene inside the native empty state. Keep the title, explanation and
 /// actions outside the artwork so they reflow independently with Dynamic Type.
 struct EmptyScene: View {
