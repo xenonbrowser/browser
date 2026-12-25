@@ -75,6 +75,19 @@ gh workflow run testflight-public.yml --repo xenonbrowser/browser --ref main -f 
 `Config/Info.plist` declares `ITSAppUsesNonExemptEncryption` as `false`: the app's only encryption is the HTTPS that
 WebKit and the system provide. Review that value before adding any other cryptography.
 
+## A release that never got a Mac
+
+When GitHub drops a release's job without ever giving it a runner and nothing else failed, the CI runner retry workflow
+reruns the failed jobs of that release by itself, up to six attempts in all. Jobs that passed are not run again, and it
+sets the `release-freeze` status again, which the rerun's last job lifts. The same holds for a rebuild. Leave the run
+alone while attempts remain.
+
+Step in when:
+
+- the sixth attempt found no Mac either. Dispatch the same version again from the same commit once Macs are free.
+- a job started and then failed, or was cancelled on its runner. That is never retried. Fix the cause first.
+- someone cancelled the release. It stays cancelled until you dispatch it again.
+
 ## The paid Mac
 
 Releases and rebuilds archive on `xcode-27-xlarge`, GitHub's paid larger Mac, so they do not wait behind main's CI
@@ -86,7 +99,7 @@ for a free one. No other job uses a paid GitHub runner. TestFlight Internal buil
 - The organization's Actions budget stops usage at its limit. Once it runs out, GitHub blocks the Publish to
   TestFlight job until the owner raises the budget or the next billing month starts. A job blocked before it
   starts uploads nothing, and the release creates no tag. Dispatch the release again instead of rerunning its failed
-  jobs: the first run has already lifted the `release-freeze` status, and only a new run sets it again.
+  jobs by hand: the first run has already lifted the `release-freeze` status, and a rerun by hand does not set it again.
 
 Read the budget and whether it stops usage (`[60, true]` is $60 a month with a hard stop):
 

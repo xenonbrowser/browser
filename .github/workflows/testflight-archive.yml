@@ -63,6 +63,9 @@ jobs:
       - id: restore
         name: Restore the reserved pages before signing
         env:
+          # A rerun reads the release list to recheck the reservation. GitHub refuses that read when it is anonymous and
+          # the Mac's shared address has used up its hourly quota.
+          GITHUB_TOKEN: ${{ github.token }}
           ARCHIVE_RECEIPT: ${{ secrets.ARCHIVE_RECEIPT }}
           RESERVED_ATTEMPT: ${{ inputs.attempt }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}

@@ -1,12 +1,12 @@
 name: CI runner retry
 
-# GitHub can drop a main simulator shard after 15 minutes without a runner while its hosted Macs are short of
-# capacity (XEN-205). This reruns such a CI run's failed jobs on the same commit, up to the limit in
-# scripts/ci-runner-retry.mjs, so the shards that passed keep their result. The next push waits for it (XEN-509). A job
-# that ran and failed is never retried.
+# GitHub can drop a job after 15 minutes without a runner while its hosted Macs are short of capacity (XEN-205). This
+# reruns the failed jobs of such a main CI or Release run on the same commit, up to the limit in
+# scripts/ci-runner-retry.mjs, so the jobs that passed keep their result. The next push to main waits for a CI rerun
+# (XEN-509). A job that ran and failed is never retried.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Release]
     types: [completed]
     branches: [main]
 
@@ -22,11 +22,14 @@ jobs:
     permissions:
       contents: read
       actions: write # rerun the failed jobs
+      statuses: write # freeze workflow changes again for a release
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Rerun the failed jobs when GitHub never started a shard
+      - id: retry
+        name: Rerun the failed jobs when GitHub never started one
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -47,3 +50,12 @@ jobs:
           fi
           echo "::notice::GitHub never gave these jobs a runner: ${lost//$'\n'/, }. Rerunning attempt $ATTEMPT's failed jobs."
           gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs" >/dev/null
+          # When only the thaw was lost, the freeze still stands and the rerun may lift it before this job could set it.
+          if [ "$lost" != "Thaw Workflow Changes" ]; then echo "freeze=true" >> "$GITHUB_OUTPUT"; fi
+      # The failed attempt has already lifted the freeze, and a rerun does not repeat the freeze job, because it passed.
+      # Without this a workflow change could merge before the release makes its tag, and GitHub would refuse the tag. The
+      # rerun's last job lifts it again. The run's own name is "Release v1.2.3", so compare the workflow's path.
+      - name: Freeze workflow changes again for a release
+        if: steps.retry.outputs.freeze == 'true' && github.event.workflow.path == '.github/workflows/release.yml'
+        uses: MaudeCode/.github/actions/release-freeze@3edf72f036124f2172650edcebd6af23ef03c138
+        with: { mode: start }
