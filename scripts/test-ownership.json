@@ -426,6 +426,9 @@
       "XenonTests/BrowserSessionTests/testTheRestingAddressStaysInSightInTheStatusBand"
     ],
     "UI/BrowserNotices": [
+      "XenonTests/BrowserSessionTests/testEachNoticeIsReadOutOnceWithItsAction",
+      "XenonTests/BrowserSessionTests/testUndoCloseWaitsWhileVoiceOverRuns",
+      "XenonTests/BrowserSessionTests/testALockedPrivateTabReadsOutNothingUntilItOpens",
       "@held",
       "@crashReview",
       "@blockedPopUps",
@@ -464,6 +467,7 @@
     ],
     "UI/OpenLinksInApps": [
       "@link",
+      "XenonTests/BrowserSessionTests/testALinkNoAppOpensIsReadOutEachTimeItFails",
       "@settings"
     ],
     "UI/NewTabView": [

@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import XenonCore
 
@@ -31,7 +32,8 @@ struct BrowserNotices: View {
                     }
                     BrowserControl(dismissing: "Dismiss crash report", action: dismiss)
                 }
-                .noticeLifetime(.unexpectedClose, id: id, dismiss: dismiss)
+                .noticeLifetime(.unexpectedClose, id: id, says: "Xenon closed unexpectedly", action: "Send Report",
+                                dismiss: dismiss)
             } else {
                 pageNotice
                 if primary {
@@ -68,9 +70,10 @@ struct BrowserNotices: View {
         let current = reportedFix.flatMap { reports.report(forFix: $0) == nil ? nil : $0 }
         if let note = current ?? reports.nextFix, let item = reports.report(forFix: note) {
             let dismiss: @MainActor () -> Void = { if reportedFix == note { reportedFix = nil } }
+            let message = "You helped make Xenon better", action = "View fix"
             NoticePill(symbol: "checkmark.bubble.fill", trigger: item.id, dismiss: dismiss) {
-                Text("You helped make Xenon better").fixedSize(horizontal: false, vertical: true)
-                BrowserControl(title: "View fix", symbol: "doc.text.magnifyingglass") {
+                Text(message).fixedSize(horizontal: false, vertical: true)
+                BrowserControl(title: action, symbol: "doc.text.magnifyingglass") {
                     dismiss()
                     open(item.id)
                 }
@@ -81,7 +84,7 @@ struct BrowserNotices: View {
                 reports.acknowledgeFixes()
                 reportedFix = note
             }
-            .noticeLifetime(nil, id: note)
+            .noticeLifetime(nil, id: note, says: message, action: action)
         }
     }
 
@@ -89,10 +92,12 @@ struct BrowserNotices: View {
         if let id = tab.blockedPopUps.noticeID {
             let count = tab.blockedPopUps.count
             let dismiss: @MainActor () -> Void = { tab.dismissPopUp(id) }
+            let message = count == 1 ? "Pop-up blocked" : "\(count.formatted()) pop-ups blocked"
+            let action = count == 1 ? "Open" : "Show blocked pop-ups"
             NoticePill(symbol: "rectangle.on.rectangle", trigger: id, dismiss: dismiss) {
-                Text(count == 1 ? "Pop-up blocked" : "\(count.formatted()) pop-ups blocked")
+                Text(message)
                     .contentTransition(.numericText())
-                BrowserControl(title: count == 1 ? "Open" : "Show blocked pop-ups",
+                BrowserControl(title: action,
                                symbol: count == 1 ? "arrow.up.forward.square" : "list.bullet", feedback: .actionOwned) {
                     Task {
                         if await tab.openPopUp(id, fromNotice: true) { browser.haptics.play(.open) }
@@ -100,36 +105,42 @@ struct BrowserNotices: View {
                 }
                 BrowserControl(dismissing: "Dismiss pop-up", action: dismiss)
             }
-            .noticeLifetime(.popUps, id: id, dismiss: dismiss)
+            .noticeLifetime(.popUps, id: id, says: message, action: action, dismiss: dismiss)
         } else if tab.readerUnavailable {
             let dismiss: @MainActor () -> Void = { tab.readerUnavailable = false }
+            let message = "Reader isn’t available for this page."
             NoticePill(symbol: "doc.plaintext", dismiss: dismiss) {
-                Text("Reader isn’t available for this page.")
+                Text(message)
                 BrowserControl(dismissing: "Dismiss Reader notice", action: dismiss)
             }
-            .noticeLifetime(.reader, id: tab.id, dismiss: dismiss)
+            .noticeLifetime(.reader, id: tab.readerFailure, says: message, dismiss: dismiss)
         } else {
             switch tab.translation {
             case .translating(let request):
+                let message = "Translating page", action = "Cancel Translation"
                 NoticePill(symbol: nil) {
-                    Text("Translating page")
-                    BrowserControl(dismissing: "Cancel Translation", action: tab.toggleTranslation)
+                    Text(message)
+                    BrowserControl(dismissing: action, action: tab.toggleTranslation)
                 }
-                .noticeLifetime(.translating, id: request)
+                .noticeLifetime(.translating, id: request, says: message, action: action)
             case .translated(let request, showsNotice: true):
+                let message = "Page translated", action = "Show Original"
                 NoticePill(symbol: "checkmark", dismiss: tab.dismissTranslationNotice) {
-                    Text("Page translated")
-                    BrowserControl(title: "Show Original", symbol: "arrow.uturn.backward", action: tab.toggleTranslation)
+                    Text(message)
+                    BrowserControl(title: action, symbol: "arrow.uturn.backward", action: tab.toggleTranslation)
                     BrowserControl(dismissing: "Dismiss Translation notice", action: tab.dismissTranslationNotice)
                 }
-                .noticeLifetime(.translated, id: request, dismiss: tab.dismissTranslationNotice)
-            case .failed:
+                .noticeLifetime(.translated, id: request, says: message, action: action,
+                                dismiss: tab.dismissTranslationNotice)
+            case .failed(let request):
+                let message = "Couldn’t translate page", action = "Retry Translation"
                 NoticePill(symbol: "exclamationmark", dismiss: tab.dismissTranslationNotice) {
-                    Text("Couldn’t translate page")
-                    BrowserControl(title: "Retry Translation", symbol: "arrow.clockwise", feedback: .silent, action: tab.toggleTranslation)
+                    Text(message)
+                    BrowserControl(title: action, symbol: "arrow.clockwise", feedback: .silent, action: tab.toggleTranslation)
                     BrowserControl(dismissing: "Dismiss Translation notice", action: tab.dismissTranslationNotice)
                 }
-                .noticeLifetime(.translationFailed, id: tab.id, dismiss: tab.dismissTranslationNotice)
+                .noticeLifetime(.translationFailed, id: request, says: message, action: action,
+                                dismiss: tab.dismissTranslationNotice)
             default:
                 EmptyView()
             }
@@ -139,7 +150,7 @@ struct BrowserNotices: View {
     @ViewBuilder private var downloadNotice: some View {
         if let completed = downloads.completed {
             let dismiss: @MainActor () -> Void = { if downloads.completed == completed { downloads.completed = nil } }
-            NoticePill(symbol: "checkmark", badgeAction: ("Show Downloads", {
+            NoticePill(symbol: "checkmark", badgeAction: (Self.showDownloads, {
                 guard downloads.completed == completed else { return }
                 downloads.completed = nil
                 showSheet(.downloads, tab)
@@ -153,15 +164,21 @@ struct BrowserNotices: View {
                 }
                 BrowserControl(dismissing: "Dismiss", action: dismiss)
             }
-            .noticeLifetime(.downloadComplete, id: completed, dismiss: dismiss)
+            // A file can carry the name of a private page, so the announcement leaves it to the notice.
+            .noticeLifetime(.downloadComplete, id: downloads.completion, says: NoticeKind.downloadComplete.title,
+                            action: Self.showDownloads, dismiss: dismiss)
         } else if let item = downloads.transfers.last, item.id == slowTransfer || item.failure != nil {
-            NoticePill(symbol: "arrow.down", badgeAction: ("Show Downloads", { showSheet(.downloads, tab) }),
+            let kind = item.failure == nil ? NoticeKind.downloading : .downloadFailed
+            NoticePill(symbol: "arrow.down", badgeAction: (Self.showDownloads, { showSheet(.downloads, tab) }),
                        vanishes: item.finishing) {
                 TransferRow(downloads: downloads, item: item)
             }
-            .noticeLifetime(item.failure == nil ? .downloading : .downloadFailed, id: item.id)
+            .noticeLifetime(kind, id: item.id, says: item.failure == nil ? "Downloading" : kind.title,
+                            action: Self.showDownloads)
         }
     }
+
+    private static let showDownloads = "Show Downloads"
 }
 
 /// A save or removal can be undone over a page or inside the library.
@@ -182,31 +199,74 @@ struct LibraryNotice: View {
                     }
                     BrowserControl(dismissing: "Dismiss", action: dismiss)
                 }
-                .noticeLifetime(notice.kind, id: notice.id, dismiss: dismiss)
+                .noticeLifetime(notice.kind, id: notice.id, says: notice.kind.title, action: notice.action,
+                                dismiss: dismiss)
             }
         }
         .animation(noticeMotion, value: browser.notice?.id)
     }
 }
 
+/// Reads each notice out once, whichever of a profile's windows, panes and sheets show it.
+@MainActor @Observable
+final class NoticeAnnouncer {
+    /// VoiceOver and Switch Control take longer to reach a notice's button than its timer allows.
+    var waitsForAnswer = NoticeAnnouncer.assists
+    /// Tests replace this.
+    @ObservationIgnored var output: (String) -> Void = { text in
+        // Queued, so neither what VoiceOver says about the action itself nor the next notice cuts it off.
+        var announcement = AttributedString(text)
+        announcement.accessibilitySpeechAnnouncementPriority = .low
+        AccessibilityNotification.Announcement(announcement).post()
+    }
+    @ObservationIgnored private var announced = Set<AnyHashable>()
+    @ObservationIgnored private var changes: AnyCancellable?
+
+    private static var assists: Bool { UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning }
+
+    init() {
+        let center = NotificationCenter.default
+        changes = center.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)
+            .merge(with: center.publisher(for: UIAccessibility.switchControlStatusDidChangeNotification))
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.waitsForAnswer = Self.assists } }
+    }
+
+    func announce(_ event: AnyHashable, _ message: String, action: String?) {
+        guard announced.insert(event).inserted else { return }
+        output(action.map { message + (message.hasSuffix(".") ? " " : ". ") + $0 + " button" } ?? message)
+    }
+}
+
 extension View {
-    func noticeLifetime<ID: Hashable>(_ kind: NoticeKind?, id: ID,
+    /// `says` is what the notice is read out as, without anything a page supplied, and `action` its button.
+    /// Leave both out for a control that is always there.
+    func noticeLifetime<ID: Hashable>(_ kind: NoticeKind?, id: ID, says message: String?, action: String? = nil,
                                       dismiss: (@MainActor () -> Void)? = nil) -> some View {
-        modifier(NoticeLifetime(kind: kind, dismiss: dismiss)).id(kind).id(id)
+        modifier(NoticeLifetime(kind: kind, event: [AnyHashable(kind), AnyHashable(id)], message: message,
+                                action: action, dismiss: dismiss)).id(kind).id(id)
     }
 }
 
 /// Keep a timer attached to one event across layout changes. Progress can disappear without cancelling its work.
 private struct NoticeLifetime: ViewModifier {
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.scenePhase) private var scenePhase
     let kind: NoticeKind?
+    let event: [AnyHashable]
+    let message: String?
+    let action: String?
     let dismiss: (@MainActor () -> Void)?
     @AppStorage(NoticeKind.durationKey) private var standard = NoticeKind.defaultSeconds
     @AppStorage private var enabled: Bool
     @AppStorage private var seconds: Int
     @State private var expired = false
 
-    init(kind: NoticeKind?, dismiss: (@MainActor () -> Void)?) {
+    init(kind: NoticeKind?, event: [AnyHashable], message: String?, action: String?,
+         dismiss: (@MainActor () -> Void)?) {
         self.kind = kind
+        self.event = event
+        self.message = message
+        self.action = action
         self.dismiss = dismiss
         let setting = kind ?? .undoClose
         _enabled = AppStorage(wrappedValue: true, setting.key)
@@ -217,11 +277,12 @@ private struct NoticeLifetime: ViewModifier {
         if let kind {
             // BrowserTab has already applied any per-site override to the global pop-up switch.
             let visible = kind == .popUps || enabled
-            let duration = seconds == 0 ? standard : seconds
+            let duration = action != nil && browser.profile.announcer.waitsForAnswer ? nil
+                : seconds == 0 ? standard : seconds
             if visible && !expired {
-                content.task(id: duration) {
-                    guard NoticeKind.durations.contains(duration) else { return }
-                    do { try await Task.sleep(for: .seconds(duration)) } catch { return }
+                announced(content).task(id: duration) {
+                    guard let duration, NoticeKind.durations.contains(duration) else { return }
+                    do { try await browser.profile.clock.sleep(for: .seconds(duration)) } catch { return }
                     guard !Task.isCancelled else { return }
                     if let dismiss { dismiss() } else { expired = true }
                 }
@@ -229,7 +290,14 @@ private struct NoticeLifetime: ViewModifier {
                 Color.clear.frame(width: 0, height: 0).task { dismiss() }
             }
         } else {
-            content
+            announced(content)
+        }
+    }
+
+    /// VoiceOver says nothing for a window that is not in front, so a notice waits for it to come back.
+    private func announced(_ content: Content) -> some View {
+        content.onChange(of: scenePhase == .active, initial: true) { _, active in
+            if active, let message { browser.profile.announcer.announce(event, message, action: action) }
         }
     }
 }
@@ -363,6 +431,7 @@ struct UndoCloseButton: View {
         let last = includeRecent && count == 0 ? browser.recentlyClosed.first : nil
         let title = last != nil ? "Reopen last closed tab" : count == 1 ? "Undo close tab" : "Undo close \(count) tabs"
         let trigger = browser.undoTabs.first?.id ?? last?.id
+        let dismiss: @MainActor () -> Void = { if browser.undoTabs.first?.id == trigger { browser.dismissUndo() } }
         ZStack {
             if trigger != nil {
                 Button {
@@ -371,9 +440,7 @@ struct UndoCloseButton: View {
                     }
                     if let perform { perform(restore) } else { withAnimation(motion) { restore() } }
                 } label: {
-                    NoticePill(symbol: "arrow.uturn.backward", trigger: trigger, dismiss: {
-                        if browser.undoTabs.first?.id == trigger { browser.dismissUndo() }
-                    }) {
+                    NoticePill(symbol: "arrow.uturn.backward", trigger: trigger, dismiss: dismiss) {
                         Text(last != nil ? "Reopen Tab" : count > 1 ? "Undo Close \(count) Tabs" : "Undo Close")
                             .contentTransition(.numericText())
                             .padding(.trailing, 12)
@@ -382,9 +449,11 @@ struct UndoCloseButton: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(title)
                 .help(title)
-                .noticeLifetime(last == nil ? .undoClose : nil, id: trigger) {
-                    if browser.undoTabs.first?.id == trigger { browser.dismissUndo() }
-                }
+                // A swipe away has no VoiceOver or Switch Control equivalent, and its notice no longer leaves by itself.
+                .accessibilityActions { if last == nil { Button("Dismiss", action: dismiss) } }
+                .noticeLifetime(last == nil ? .undoClose : nil, id: trigger,
+                                says: last != nil ? nil : count == 1 ? "Tab closed" : "\(count) tabs closed",
+                                action: "Undo", dismiss: dismiss)
                 .transition(motion == nil ? .identity : .notice(from: edge))
             }
         }

@@ -118,7 +118,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var requestedFamily: String?
     private var fontChanges: AnyCancellable?
     private var fontLookup: Task<Void, Never>?
-    @Published var readerUnavailable = false
+    @Published var readerUnavailable = false { didSet { if readerUnavailable { readerFailure = UUID() } } }
+    /// One failed attempt, so the notice for the next one counts as new.
+    private(set) var readerFailure = UUID()
     @Published var offersVoiceDownload = false
     private var changingReader = false
     private var manuallyChangedReader = false
@@ -174,7 +176,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var zoom: Double? { didSet { if zoom != oldValue { applyZoom() } } }
     var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
     enum TranslationState: Equatable {
-        case original, translating(UUID), translated(UUID, showsNotice: Bool), failed
+        case original, translating(UUID), translated(UUID, showsNotice: Bool), failed(UUID)
 
         var request: UUID? {
             switch self {
@@ -230,7 +232,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A site with no known app was taken by one.
     var onAppFound: ((URL) -> Void)?
     /// The question shown over the page: whether a link opens in another app.
-    @Published var linkPrompt: LinkPrompt?
+    @Published var linkPrompt: LinkPrompt? {
+        didSet { if linkPrompt?.failed == true, oldValue?.failed != true { linkFailure = UUID() } }
+    }
+    /// One failed link. The same address can fail again later.
+    private(set) var linkFailure = UUID()
     /// A page can keep trying indefinitely. Count attempts but bound the addresses retained in memory.
     struct BlockedPopUps {
         var recent: [(id: UUID, url: URL)] = []
@@ -1692,7 +1698,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             if #available(iOS 26.0, *), TranslationError.alreadyCancelled ~= error {
                 translation = .original
             } else {
-                translation = cancelled ? .original : .failed
+                translation = cancelled ? .original : .failed(request)
             }
             restoreOriginalText()
         }

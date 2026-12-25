@@ -113,6 +113,8 @@ final class BrowserStore: ObservableObject {
         let defaultBrowser: DefaultBrowser
         let id: UUID?
         let downloads: DownloadStore
+        /// Windows share the downloads, so they also share what has been read out about them.
+        let announcer = NoticeAnnouncer()
         let sync: ProfileSync
         fileprivate let articles: OfflineArticles
         private(set) var disposed = false
