@@ -1,0 +1,67 @@
+diff --git a/darkreader.js b/darkreader.js
+index 36389f7ca8454de13b0e47ccc51b00f5c4a8b8dd..146eb9580695f65c165701d3943bed535862b7ec 100644
+--- a/darkreader.js
++++ b/darkreader.js
+@@ -5594,6 +5594,13 @@
+     );
+     const overrides$1 = new WeakSet();
+     const overridesBySource = new WeakMap();
++    const overrideSourceKeys = new WeakMap();
++    function getSourceKey(sheet) {
++        const rules = sheet.cssRules;
++        return rules.length === 1 && rules[0] instanceof CSSStyleRule
++            ? `1:${rules[0].style.length}`
++            : `${rules.length}`;
++    }
+     const drSheetCheckResults = new WeakMap();
+     function canHaveAdoptedStyleSheets(node) {
+         return Array.isArray(node.adoptedStyleSheets);
+@@ -5710,6 +5717,7 @@
+                 const rules = sheet.cssRules;
+                 const override = createOverrideSheet();
+                 overridesBySource.set(sheet, override);
++                overrideSourceKeys.set(sheet, getSourceKey(sheet));
+                 iterateCSSRules(rules, (rule) =>
+                     sourceDeclarations.add(rule.style)
+                 );
+@@ -5745,7 +5753,14 @@
+                 const sheets = getAdoptedSheets(node).filter(
+                     (s) => !overrides$1.has(s) && !isDarkReaderSheet(s)
+                 );
+-                sheets.forEach((sheet) => overridesBySource.delete(sheet));
++                // Other roots can share a sheet. Adopting it does not change its rules, so keep its override.
++                sheets
++                    .filter(
++                        (sheet) =>
++                            overrideSourceKeys.get(sheet) !==
++                            getSourceKey(sheet)
++                    )
++                    .forEach((sheet) => overridesBySource.delete(sheet));
+                 callback(sheets);
+             });
+         }
+@@ -5773,17 +5788,22 @@
+                 canUseSheetProxy$1 = true;
+                 handleArrayChange(callback);
+             };
++            // Every root sharing the sheet hears this before the first one renders, so they share one new override.
++            const onAdoptedRulesChange = () => {
++                iterateSourceSheets((sheet) => overridesBySource.delete(sheet));
++                onAdoptedSheetsChange();
++            };
+             addSheetChangeEventListener(
+                 "__darkreader__adoptedStyleSheetsChange",
+                 onAdoptedSheetsChange
+             );
+             addSheetChangeEventListener(
+                 "__darkreader__adoptedStyleSheetChange",
+-                onAdoptedSheetsChange
++                onAdoptedRulesChange
+             );
+             addSheetChangeEventListener(
+                 "__darkreader__adoptedStyleDeclarationChange",
+-                onAdoptedSheetsChange
++                onAdoptedRulesChange
+             );
+             if (canUseSheetProxy$1) {
+                 return;

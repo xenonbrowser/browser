@@ -24,7 +24,8 @@ function lockError(file, name, spec, resolved) {
   const blocks = (s, indent) => (s ?? "").split(new RegExp("^ {" + indent + "}(?=\\S)", "m"));
   const importer = blocks(doc?.split(/^packages:/m)[0], 2).find(b => key(b.split("\n")[0]) === dirname(file));
   const dep = blocks(importer, 6).find(b => key(b.split("\n")[0]) === name);
-  const value = k => dep?.match(new RegExp("^        " + k + ": (.+)$", "m"))?.[1];
+  // pnpm adds the hash of a package's local patch to its version.
+  const value = k => dep?.match(new RegExp("^        " + k + ": (.+?)(?:\\(patch_hash=\\w+\\))?$", "m"))?.[1];
   if (value("specifier") !== spec || value("version") !== resolved) return "inconsistent pnpm lockfile";
   const entry = blocks(doc?.split(/^packages:/m)[1]?.split(/^snapshots:/m)[0], 2)
     .find(b => key(b.split("\n")[0]) === name + "@" + resolved);

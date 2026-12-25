@@ -40,8 +40,9 @@ There is no repository cron, bot installation or write token.
 - For a bundled package, list its files and licence in `scripts/third-party.json`, update
   `XenonApp/Resources/Acknowledgements.json` and `NOTICE.md` as needed and run `pnpm xcodegen generate`.
   The updater checks for project drift, builds for the simulator and runs `scripts/third-party.sh --check`
-  on the app. Dark Reader also runs the WebKit dark page cases in PageToolsTests. Never check in the
-  package script or licence. Filter subscriptions keep their existing runtime refresh path.
+  on the app. Dark Reader also runs the WebKit dark page cases in PageToolsTests. The install stops when
+  `patches/darkreader.patch` no longer fits the new version. Make the patch again with `pnpm patch darkreader`.
+  Never check in the package script or licence. Filter subscriptions keep their existing runtime refresh path.
 - Pin Swift revisions in both Package.swift and project.yml. Regenerate the project and resolve SwiftPM.
   The checker cross-checks both outputs. Cargo uses the locked version for each direct crate and
   checks the new lock checksum. The adblock update also moves its two source attributions.

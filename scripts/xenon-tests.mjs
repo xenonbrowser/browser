@@ -368,7 +368,7 @@ function testOwner(name) {
 }
 
 const converterInput = path => path.startsWith("Core/AdblockFFI/") || path === "rust-toolchain.toml";
-const packageInput = path => converterInput(path) || path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved";
+const packageInput = path => converterInput(path) || path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved" || path.startsWith("patches/");
 // What the icon and bundle script tests read, and what can change the compiled app icons.
 const bundleInput = path => path.startsWith("XenonApp/Resources/") || path === "project.yml" ||
   /^scripts\/(actool$|app-icon|third-party|check-filter-catalog)/.test(path);
@@ -394,6 +394,7 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
     if (path.startsWith("XenonApp/Resources/Assets.xcassets/")) add([artwork, ...holidays]);
     // The manifest also bundles other packages, so it keeps the smoke tests too.
     if (path === "scripts/third-party.json") add(filters);
+    if (path === "patches/darkreader.patch") add(darkPages);
     const app = /^XenonApp\/(.+)\.swift$/.exec(path)?.[1];
     const model = /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
     const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];

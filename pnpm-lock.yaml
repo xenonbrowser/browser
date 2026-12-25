@@ -171,6 +171,9 @@ overrides:
   consent-o-matic>webpack-cli: '-'
   consent-o-matic>zip-webpack-plugin: '-'
 
+patchedDependencies:
+  darkreader: c12cb2c2a4742e6de4de51b0453fee19f0a658cd3e481f9d7f4493f3f7ad48ee
+
 importers:
 
   .:
@@ -186,7 +189,7 @@ importers:
         version: https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d
       darkreader:
         specifier: 4.9.135
-        version: 4.9.135
+        version: 4.9.135(patch_hash=c12cb2c2a4742e6de4de51b0453fee19f0a658cd3e481f9d7f4493f3f7ad48ee)
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1
@@ -269,7 +272,7 @@ snapshots:
 
   consent-o-matic@https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d: {}
 
-  darkreader@4.9.135:
+  darkreader@4.9.135(patch_hash=c12cb2c2a4742e6de4de51b0453fee19f0a658cd3e481f9d7f4493f3f7ad48ee):
     dependencies:
       malevic: 0.20.3
     optionalDependencies:
