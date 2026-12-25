@@ -798,7 +798,7 @@ private extension XenonTheme {
                 }
                 Spacer()
                 if detail != nil {
-                    Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    DisclosureChevron()
                 }
                 if selected == true {
                     Image(systemName: "checkmark").foregroundStyle(.tint).fontWeight(.semibold)
@@ -1343,16 +1343,10 @@ struct MyReportsView: View {
             NavigationLink {
                 MyReportsView(reports: reports, reportID: item.id)
             } label: {
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        identity(item).fixedSize()
-                        Spacer(minLength: 8)
-                        badge(item).fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        identity(item)
-                        badge(item)
-                    }
+                AdaptiveStack(alignment: .leading, columnSpacing: 8) { row in
+                    identity(item).fixedSize(horizontal: row, vertical: row)
+                    if row { Spacer(minLength: 8) }
+                    badge(item).fixedSize(horizontal: row, vertical: row)
                 }
                 .padding(.vertical, 4)
             }

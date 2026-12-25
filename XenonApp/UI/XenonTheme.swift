@@ -1449,7 +1449,50 @@ struct BrowserIconButtonStyle: ButtonStyle {
     }
 }
 
+/// The arrow at the end of a row that opens another page, on rows that aren't a navigation link in a list.
+struct DisclosureChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary).accessibilityHidden(true)
+    }
+}
+
+/// Lays its content out in a row, or in a column where the row doesn't fit the width.
+struct AdaptiveStack<Content: View>: View {
+    var alignment: HorizontalAlignment = .center
+    var rowSpacing: CGFloat?
+    let columnSpacing: CGFloat
+    /// Told whether it stands in the row, where it takes its ideal size to show that it doesn't fit.
+    @ViewBuilder let content: (_ row: Bool) -> Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: rowSpacing) { content(true) }
+            VStack(alignment: alignment, spacing: columnSpacing) { content(false) }
+        }
+    }
+}
+
+private struct XenonPanel: ViewModifier {
+    @Environment(\.browserTheme) private var theme
+    let radius: CGFloat
+    let material: Material?
+
+    func body(content: Content) -> some View {
+        if let material {
+            content.background(material, in: .rect(cornerRadius: radius))
+        } else {
+            content.background(theme.panel, in: .rect(cornerRadius: radius))
+        }
+    }
+}
+
 extension View {
+    /// The rounded panel behind a group of controls or a card. One over a website takes a `material` to stay legible.
+    func xenonPanel(radius: CGFloat = 22, material: Material? = nil) -> some View {
+        modifier(XenonPanel(radius: radius, material: material))
+    }
+
     func browserPalette(_ palette: XenonTheme) -> some View {
         environment(\.browserTheme, palette).tint(palette.tint)
     }

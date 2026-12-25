@@ -11,18 +11,12 @@ struct PageZoomPicker: View {
     var defaultZoom: Double?
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                label
-                Spacer(minLength: 0)
-                controls.fixedSize()
-            }
-            VStack(spacing: 4) {
-                label
-                controls
-            }
-            .frame(maxWidth: .infinity)
+        AdaptiveStack(columnSpacing: 4) { row in
+            label
+            if row { Spacer(minLength: 0) }
+            controls.fixedSize(horizontal: row, vertical: row)
         }
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var label: some View {

@@ -407,7 +407,7 @@ struct BrowserWalkthrough: View {
             }
             .padding(18)
             .frame(maxWidth: 350)
-            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .xenonPanel()
         case .profiles:
             let switchSample = {
                 withAnimation(motion) { sampleWork.toggle() }
@@ -421,12 +421,12 @@ struct BrowserWalkthrough: View {
             }
             .padding(16)
             .frame(maxWidth: 350)
-            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .xenonPanel()
         case .feedback:
             ReportStatusPanel(content: .preview)
                 .frame(maxWidth: 310, alignment: .leading)
                 .padding(18)
-                .background(theme.panel, in: .rect(cornerRadius: 22))
+                .xenonPanel()
         case .notifications:
             VStack(spacing: 16) {
                 Label(SettingsPage.notifications.title, systemImage: SettingsPage.notifications.symbol)
@@ -441,7 +441,7 @@ struct BrowserWalkthrough: View {
             }
             .padding(18)
             .frame(maxWidth: 350)
-            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .xenonPanel()
         case .fullPageScreenshot:
             let action = PageMenuItem.fullPageScreenshot
             if let section = PageMenuItem.sections.first(where: { $0.more.contains(action) }),
@@ -479,7 +479,7 @@ struct BrowserWalkthrough: View {
                 }
                 .padding(16)
                 .frame(maxWidth: 350)
-                .background(theme.panel, in: .rect(cornerRadius: 22))
+                .xenonPanel()
                 .allowsHitTesting(false)
             }
         case .unrecordedSites:
@@ -495,7 +495,7 @@ struct BrowserWalkthrough: View {
             .multilineTextAlignment(.leading)
             .padding(18)
             .frame(maxWidth: 350)
-            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .xenonPanel()
             .animation(motion, value: sampleUnrecorded)
         case .contextualButtons:
             VStack(spacing: 12) {
@@ -513,7 +513,7 @@ struct BrowserWalkthrough: View {
                 contextual.toggle
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                    .background(theme.panel, in: .rect(cornerRadius: 22))
+                    .xenonPanel()
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: 350)
@@ -538,14 +538,14 @@ struct BrowserWalkthrough: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(maxWidth: 350)
-            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .xenonPanel()
         case .readerAppearance:
             VStack(spacing: 8) {
                 ReaderAppearance.PaperPicker(showsSample: true)
             }
             .padding(10)
             .frame(maxWidth: 334)
-            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .xenonPanel()
         case .trackingLinks:
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 0) {
@@ -559,7 +559,7 @@ struct BrowserWalkthrough: View {
             .font(.system(size: 16, weight: .semibold, design: .rounded))
             .lineLimit(1).minimumScaleFactor(0.65)
             .padding(18)
-            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .xenonPanel()
             .shadow(color: theme.tint.opacity(0.22), radius: 14, y: 6)
             .frame(maxWidth: 270)
             .accessibilityHidden(true)
@@ -573,7 +573,7 @@ struct BrowserWalkthrough: View {
             let pill = recall.style == .addressPill
             BrowserControl.showToolbars(onRight: onRight, size: recall.size, host: pill ? "example.com" : nil) {}
                 .frame(maxWidth: pill ? .infinity : nil, minHeight: 52)
-                .background(pill ? theme.panel : Color.clear, in: .rect(cornerRadius: 22))
+                .background { Color.clear.xenonPanel().opacity(pill ? 1 : 0) }
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
                 .animation(motion, value: recall.style)
@@ -618,7 +618,7 @@ struct BrowserWalkthrough: View {
                     .multilineTextAlignment(.leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, control == .hiddenToolbars ? 8 : 16)
-                    .background(theme.panel, in: .rect(cornerRadius: 22))
+                    .xenonPanel()
                     .animation(motion, value: recall.style)
                 }
             case .welcome, .toolbars, .tabs, .menu, .moveButtons:
@@ -629,7 +629,7 @@ struct BrowserWalkthrough: View {
                     pickerRow("Hide Toolbars", ToolbarHidingPicker(layout: window.layout))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
-                        .background(theme.panel, in: .rect(cornerRadius: 22))
+                        .xenonPanel()
                 }
             case .feedback:
                 EmptyView()
@@ -639,7 +639,7 @@ struct BrowserWalkthrough: View {
                     Divider()
                     Toggle("Search Suggestions", isOn: $suggestions)
                 }
-                .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
+                .padding(16).xenonPanel()
                 let engine = browser.preferences.searchEngine
                 Text(engine.suggestionsTemplate == nil ? "\(engine.displayName) has no suggestion address, so nothing is sent as you type."
                      : "Suggestions send what you type to \(engine.displayName). They’re always off in private tabs.")
@@ -654,7 +654,7 @@ struct BrowserWalkthrough: View {
                     CookiePopupToggle()
                 }
                 .multilineTextAlignment(.leading)
-                .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
+                .padding(16).xenonPanel()
             case .finish:
                 if browser.defaultBrowser.eligible, browser.defaultBrowser.status != true {
                     Button(action: browser.openDefaultApps) {
@@ -679,11 +679,11 @@ struct BrowserWalkthrough: View {
                 Text("Settings → Tab Groups").font(.footnote)
             case .tabLayout:
                 pickerRow("Tab Layout", TabLayoutPicker())
-                    .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
+                    .padding(16).xenonPanel()
             case .lock:
                 PrivateLockToggle()
                     .multilineTextAlignment(.leading)
-                    .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
+                    .padding(16).xenonPanel()
             case .website, .links, .customize:
                 EmptyView()
             }
@@ -696,18 +696,12 @@ struct BrowserWalkthrough: View {
         let menu = picker.labelsHidden().pickerStyle(.menu)
             .accessibilityIdentifier(title)
             .frame(minHeight: 44)
-        return ViewThatFits(in: .horizontal) {
-            HStack {
-                label
-                Spacer(minLength: 8)
-                menu.fixedSize(horizontal: true, vertical: false)
-            }
-            VStack(spacing: 4) {
-                label
-                menu.fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity)
+        return AdaptiveStack(columnSpacing: 4) { row in
+            label
+            if row { Spacer(minLength: 8) }
+            menu.fixedSize(horizontal: row, vertical: !row)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var index: Int { steps.firstIndex(of: step) ?? 0 }
@@ -1041,7 +1035,7 @@ struct BrowserWalkthrough: View {
                 ForEach(tabs, id: \.self) { site in
                     Label(site, systemImage: "globe")
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(theme.panel, in: .rect(cornerRadius: 16))
+                        .xenonPanel(radius: 16)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(lesson.title)) } action: {
                             frames[site] = $0
                         }

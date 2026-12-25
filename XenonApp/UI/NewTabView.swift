@@ -348,7 +348,7 @@ struct NewTabView: View {
                     addFavorite
                         .foregroundStyle(theme.tint)
                         .frame(width: 60, height: 60)
-                        .background(theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                        .xenonPanel(radius: 14)
                         .background { SnowCap(radius: 14) }
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
@@ -403,7 +403,7 @@ struct NewTabView: View {
         .environment(\.groupedStartCards, true)
         .background { SnowCap(radius: 22) }
         .background {
-            RoundedRectangle(cornerRadius: 22).fill(theme.panel)
+            Color.clear.xenonPanel()
                 .shadow(color: theme.secondary.opacity(0.055), radius: 8, y: 4)
         }
     }

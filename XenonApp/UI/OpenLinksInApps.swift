@@ -166,7 +166,7 @@ struct PagePromptCard: View {
         }
         .padding(16)
         .frame(maxWidth: 420)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .xenonPanel(material: .regularMaterial)
         .shadow(color: .black.opacity(0.13), radius: 8, y: 2)
         .padding(12)
     }
