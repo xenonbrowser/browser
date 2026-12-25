@@ -121,8 +121,8 @@ struct BrowserWalkthrough: View {
                 : atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in Settings → Toolbars."
                 : "Drag the handle to move the buttons. Hold it to customize the toolbar. Move Aside in the page menu tucks the address away."
         case .bangs:
-            "Type a bang, a shortcut like !w, before a search to send it straight to another site."
-                + (browser.preferences.searchEngine.resolvesBangs ? " Kagi’s own bangs work too." : "")
+            "Type a bang, a shortcut like \(BangShortcut.inText("w")), before or after a search to send it straight to another site."
+                + (browser.preferences.searchEngine == .kagi ? " Kagi’s own bangs work too." : "")
         case .groups:
             "Tab groups keep sets of tabs on separate pages in the tab overview. In the Tabs menu, Search Tabs finds a tab by title or address."
         case .tabLayout:
@@ -376,8 +376,38 @@ struct BrowserWalkthrough: View {
             .accessibilityHidden(true)
     }
 
+    private func bangText(_ key: String) -> Text {
+        Text(verbatim: BangShortcut.inText(key)).fontWeight(.bold).foregroundStyle(theme.tint)
+    }
+
+    /// A typed search in a field like the address bar's, and the site it opens.
+    private func bangSample(_ typed: LocalizedStringKey, opens site: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(typed).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(theme.paper, in: .rect(cornerRadius: 22))
+            Label(site, systemImage: "arrow.turn.down.right")
+                .font(.subheadline.weight(.semibold))
+                .padding(.leading, 14)
+        }
+        .multilineTextAlignment(.leading)
+        .accessibilityElement(children: .combine)
+    }
+
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .bangs:
+            VStack(alignment: .leading, spacing: 18) {
+                bangSample("\(bangText("w")) northern lights", opens: "Wikipedia")
+                bangSample("dune \(bangText("imdb"))", opens: "IMDb")
+            }
+            .padding(18)
+            .frame(maxWidth: 350)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
         case .profiles:
             let switchSample = {
                 withAnimation(motion) { sampleWork.toggle() }
@@ -639,7 +669,7 @@ struct BrowserWalkthrough: View {
                 .floatingBrowserControl(in: Circle())
             case .bangs:
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(BangShortcut.defaults.filter { ["g", "ddg", "b", "w"].contains($0.key) }) { bang in
+                    ForEach(BangShortcut.defaults.filter { ["g", "ddg", "w", "gh"].contains($0.key) }) { bang in
                         Text(verbatim: "!\(bang.key) \(bang.name)")
                     }
                 }

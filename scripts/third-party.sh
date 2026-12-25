@@ -67,6 +67,12 @@ merged_rules() {
     }
 }
 
+# Puts a file prepared in $work into the app, or compares the app's copy with it.
+bundle() {
+    if [ "$action" = --copy ]; then mv "$work/$1" "$destination/$1"; else cmp "$work/$1" "$destination/$1"; fi
+}
+
+action=$1
 index=0
 while package=$(manifest "packages.$index.package" 2>/dev/null); do
     root=node_modules/$package
@@ -93,11 +99,14 @@ while package=$(manifest "packages.$index.package" 2>/dev/null); do
     [ "$n" -gt 0 ] || missing "$root files"
     if rules=$(manifest "packages.$index.rules" 2>/dev/null); then
         merged_rules
-        if [ "$1" = --copy ]; then
-            mv "$work/Rules.json" "$destination/Rules.json"
-        else
-            cmp "$work/Rules.json" "$destination/Rules.json"
-        fi
+        bundle Rules.json
+    fi
+    if bangs=$(manifest "packages.$index.bangs" 2>/dev/null); then
+        /usr/bin/osascript -l JavaScript "$(dirname "$0")/third-party-bangs.js" "$root/$bangs" >"$work/Bangs.json" || {
+            echo "error: $root/$bangs has no usable bang list" >&2
+            exit 1
+        }
+        bundle Bangs.json
     fi
     index=$((index + 1))
 done

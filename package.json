@@ -23,6 +23,7 @@
     "@mozilla/readability": "0.6.0",
     "consent-o-matic": "github:cavi-au/Consent-O-Matic#8ca8500d26434c586039e126ad091e1bfccd205d",
     "darkreader": "4.9.135",
+    "kagi-bangs": "github:kagisearch/bangs#58f96cf1cd26b8b492b5d41e417adc5bbeacdb58",
     "playwright-core": "1.64.1",
     "public-suffix-list": "github:publicsuffix/list#52389f110536e0a394bb64e93ed532183506f2da",
     "spdx-license-list": "6.12.0"

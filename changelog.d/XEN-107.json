@@ -1,0 +1,5 @@
+{"entries": [
+  {"category": "Added", "summary": "More than 10,000 bangs, from Kagi’s open list. Type one before or after your search, such as “!npm react” or “react !npm”, to search that site directly with any search engine."},
+  {"category": "Changed", "summary": "Bangs that Xenon knows now open their site directly when you search with Kagi. All others still go to Kagi, including ones you made there."},
+  {"category": "Changed", "summary": "The !b bang now opens Bing. Use !brave for Brave Search and !am for Apple Maps."}
+]}

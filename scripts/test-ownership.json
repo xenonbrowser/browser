@@ -62,7 +62,7 @@
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsOverSettings",
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs",
       "XenonUITests/SettingsUITests/testAlwaysFollowHelpFitsBesideOtherInfoButtons",
-      "XenonUITests/SettingsUITests/testReportHighlightReplaysWhenFollowingIsAvailable",
+      "@reportHighlight",
       "XenonUITests/SettingsUITests/testFeedbackFollowChoiceIsVoluntary",
       "XenonUITests/SettingsUITests/testFollowedFeedbackOpensVerifiedHistory",
       "XenonUITests/SettingsUITests/testAlwaysFollowSettingOffersSkipAfterRelaunch",
@@ -159,6 +159,8 @@
     "moreMarkup": "XenonUITests/PageToolsUITests/testMoreToolbarButtonsOpensMarkup",
     "readingVoice": "XenonUITests/SettingsUITests/testListenVoiceCanFollowSystemSpeech",
     "toolbarPractice": "XenonUITests/SettingsUITests/testUpgradeHighlightsOfferIsolatedToolbarPractice",
+    "profilesHighlight": "XenonUITests/SettingsUITests/testProfilesHighlightPracticesWithSampleProfiles",
+    "reportHighlight": "XenonUITests/SettingsUITests/testReportHighlightShowsWhenFollowingIsAvailable",
     "replayHighlights": "XenonUITests/SettingsUITests/testAboutReplaysThisReleasesHighlights",
     "toolbarHighlight": "XenonUITests/SettingsUITests/testToolbarHighlightKeepsChosenActionInMore",
     "screenshotHighlight": "XenonUITests/SettingsUITests/testScreenshotHighlightShowsThePageMenuRoute",
@@ -523,6 +525,8 @@
       "@contextualHighlight",
       "@unrecordedHighlight",
       "@screenshotHighlight",
+      "@profilesHighlight",
+      "@reportHighlight",
       "@notificationsHighlight",
       "XenonUITests/SettingsUITests/testSkippedWalkthroughStaysClosedAfterRelaunch",
       "XenonUITests/SettingsUITests/testWelcomeCookieChoiceCarriesIntoPrivacySettings",
@@ -698,6 +702,9 @@
     "AddressResolution": [
       "@suggestions"
     ],
+    "BangTable": [
+      "@suggestions"
+    ],
     "PublicSuffixList": [
       "@signals",
       "@navigation"
@@ -720,6 +727,8 @@
       "@contextualHighlight",
       "@unrecordedHighlight",
       "@screenshotHighlight",
+      "@profilesHighlight",
+      "@reportHighlight",
       "@notificationsHighlight",
       "XenonUITests/SettingsUITests/testHighlightsPageBySwipeAndSideTap"
     ],

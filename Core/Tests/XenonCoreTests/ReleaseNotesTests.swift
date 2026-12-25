@@ -40,6 +40,9 @@ struct ReleaseNotesTests {
         let profiles = history.update(ReleaseNotes.highlights, running: "1.7.1", last: "1.7.0", usedBefore: true)
         #expect(profiles.contains { $0.id == "window-profiles" })
         #expect(profiles.contains { $0.id == "follow-feedback" })
+        #expect(!profiles.contains { $0.id == "bangs" })
+        history.dismiss()
+        #expect(history.update(ReleaseNotes.highlights, running: "1.10.0", last: "1.9.1", usedBefore: true).map(\.id) == ["bangs"])
     }
     #endif
 

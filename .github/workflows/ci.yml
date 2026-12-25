@@ -144,6 +144,7 @@ jobs:
             patches/**
             scripts/third-party.json
             scripts/third-party.sh
+            scripts/third-party-bangs.js
 
   # Two runs at once would ask for more Macs than GitHub gives this repository, and hold up a TestFlight upload.
   turn:

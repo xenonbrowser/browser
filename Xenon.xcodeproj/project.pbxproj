@@ -180,6 +180,7 @@
 		EF0CF296A9BCB23848123BAD /* BrowserRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25FCD085985EA18B3A45C380 /* BrowserRootView.swift */; };
 		F199A5774F6FA0F3F62A6B6B /* FlipIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 27AE1FE178235B2EB4C4DA92 /* FlipIcon.icon */; };
 		F2E8477B1E3FF2A8C0302C49 /* AlpineIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 98F9DF623A70BAF4E54040AC /* AlpineIcon.icon */; };
+		F45987DD010D5D952480AEC4 /* BangTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CFC57EAAB123C2F65F49000 /* BangTable.swift */; };
 		F5C901627F0F298C7B1B5893 /* PrideIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = FBC6E4C3D398601A28451824 /* PrideIcon.icon */; };
 		F9C155780494DD1413B7B752 /* FeedbackIntakeClient in Frameworks */ = {isa = PBXBuildFile; productRef = BBA80F6310DD76B2CAB5A139 /* FeedbackIntakeClient */; };
 		FD25B6A6487766581A47745D /* BrowserProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3BEFF3253BD8D12ADCF9B67 /* BrowserProfiles.swift */; };
@@ -329,6 +330,7 @@
 		384A44A89838233C09F30968 /* SessionCookieRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionCookieRulesTests.swift; sourceTree = "<group>"; };
 		3BA3478936030A35E2C9D686 /* SupportStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportStore.swift; sourceTree = "<group>"; };
 		3CF3BDFE200B156D2CD0E0D6 /* XenonTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XenonTheme.swift; sourceTree = "<group>"; };
+		3CFC57EAAB123C2F65F49000 /* BangTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BangTable.swift; sourceTree = "<group>"; };
 		3E609CE533210797FF5BF9C1 /* DefaultBrowserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultBrowserTests.swift; sourceTree = "<group>"; };
 		3E9B8B8B142632B1F4CCA613 /* PageColour.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageColour.swift; sourceTree = "<group>"; };
 		4379111C200A4DA1249ABE55 /* SiteSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteSettingsTests.swift; sourceTree = "<group>"; };
@@ -694,6 +696,7 @@
 				78E34B494B2F7CDD6B8B2A08 /* AppIcons.swift */,
 				FA6408C0564F12A5DC9283F1 /* AppLinks.swift */,
 				1404B1FD3EEAAD184F90799F /* AsyncResource.swift */,
+				3CFC57EAAB123C2F65F49000 /* BangTable.swift */,
 				D58FE8D72F9883C19460758A /* BoundedFetch.swift */,
 				19B91FD139B3E04380D14BF6 /* BrowserLayout.swift */,
 				FC0B44CC2A2D5D88C2D13C5A /* BrowserMenus.swift */,
@@ -1060,6 +1063,7 @@
 			);
 			inputPaths = (
 				"$(SRCROOT)/scripts/third-party.sh",
+				"$(SRCROOT)/scripts/third-party-bangs.js",
 				"$(SRCROOT)/scripts/third-party.json",
 				"$(SRCROOT)/package.json",
 				"$(SRCROOT)/node_modules/@mozilla/readability/package.json",
@@ -1291,6 +1295,10 @@
 				"$(SRCROOT)/node_modules/consent-o-matic/rules/yahoo_popup.json",
 				"$(SRCROOT)/node_modules/consent-o-matic/rules/yle.fi.json",
 				"$(SRCROOT)/node_modules/consent-o-matic/rules/asus.json",
+				"$(SRCROOT)/node_modules/kagi-bangs/package.json",
+				"$(SRCROOT)/node_modules/kagi-bangs/LICENSE",
+				"$(SRCROOT)/node_modules/kagi-bangs/data/bangs.json",
+				"$(SRCROOT)/node_modules/kagi-bangs/data/kagi_bangs.json",
 			);
 			name = "Bundle third-party resources";
 			outputFileListPaths = (
@@ -1340,6 +1348,8 @@
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ConsentOMatic/GDPRConfig.js",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ConsentOMatic/LICENSE",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ConsentOMatic/Rules.json",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/KagiBangs/LICENSE",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/KagiBangs/Bangs.json",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -1508,6 +1518,7 @@
 				5346F0CCF0102CD4C2218F9E /* AppIcons.swift in Sources */,
 				DF12AF482DD8B1C323B0DB7A /* AppLinks.swift in Sources */,
 				DF20DE7E27965CD64AFED52F /* AsyncResource.swift in Sources */,
+				F45987DD010D5D952480AEC4 /* BangTable.swift in Sources */,
 				A33FBBD7EEEB16AE2FEFEFB2 /* BoundedFetch.swift in Sources */,
 				2C69046A5D29904ECBEE0373 /* BrowserLayout.swift in Sources */,
 				72774F5D4676B2B05C70EEC0 /* BrowserMenus.swift in Sources */,

@@ -983,6 +983,7 @@ final class BrowserStore: ObservableObject {
             + recentlyClosed.prefix(cards).map(\.url) + readingList.prefix(cards).map(\.url)
             + bookmarks.prefix(cards).map(\.url))
         startPageReady = true
+        BangTable.preload()
         // The library's lists open onto their first rows, which then show kept icons on their first frame.
         for list in [BrowserSheet.history, .bookmarks, .reading, .recentlyClosed] {
             await warmIcons(for: Array(pages(in: list).prefix(SiteIcons.batch)))
