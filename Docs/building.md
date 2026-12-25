@@ -132,8 +132,9 @@ would make up about half of the download. Release builds replace them with small
 iOS 26 and later draw:
 
 - `pnpm app-icons` exports `<IconId>Small.appiconset` for each alternate, in light, dark and tinted at 120, 152, 167
-  and 180 px, from the full squares `actool` draws. Each set records the hash of its `.icon`, and
-  `pnpm app-icons --check` fails when a set is missing or out of date. Only outdated sets are exported again.
+  and 180 px, from the full squares `actool` draws. Each set records the hash of its `.icon`, as
+  each Settings preview does. `pnpm app-icons --check` fails when a set is missing, out of date or belongs to no icon,
+  and when `AppIconDev.icon` no longer matches `AppIcon.icon`. Only outdated small sets are exported again.
 - `project.yml` points `ASSETCATALOG_EXEC` at `scripts/actool`. It runs the real `actool`, then
   `scripts/app-icon-bitmaps.m` compiles the small sets twice, with the 120 and 180 px sizes for iPhone and the 152 and
   167 px sizes for iPad, and puts those bitmaps under the alternates' names. `actool` would give every device all four
