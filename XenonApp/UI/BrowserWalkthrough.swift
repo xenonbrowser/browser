@@ -868,13 +868,10 @@ struct BrowserWalkthrough: View {
                     buttonContents
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Move buttons")
                         .accessibilityAction(named: "Customize Toolbar", practiceCustomization)
-                        .accessibilityValue((right ? "Right edge, " : "Left edge, ") + fraction.formatted(.percent) + " down")
-                        .accessibilityAdjustableAction { adjustment in
-                            place(right, at: min(1, max(0, fraction + (adjustment == .increment ? -0.1 : 0.1))))
-                        }
-                        .accessibilityAction(named: "Move to the other edge") { place(!right, at: fraction) }
+                        .modifier(ToolbarHandleAccessibility(onRight: right, fraction: fraction,
+                                                             move: { place(right, at: $0) },
+                                                             switchEdge: { place(!right, at: fraction) }))
                         .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
                             .updating($dragging) { _, held, _ in held = true }
                             .onChanged { value in

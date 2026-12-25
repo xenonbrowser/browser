@@ -1032,7 +1032,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Finish walkthrough"].isHittable)
     }
 
-    func testWalkthroughPowerFeaturesPageOnFromYoureSet() {
+    func testWalkthroughPowerFeaturesPageOnFromYoureSet() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES"])
         let dots = app.otherElements["Step 1 of 7"]
@@ -1059,8 +1059,11 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(handle.appears())
         let origin = handle.frame
         let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: -200, dy: -36)))
+        // Short of the top, where the handle rests between two whole percentages.
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: -200, dy: -20)))
         handle.waitForFrame { $0.midX < center && $0.midY < origin.midY }
+        let place = try XCTUnwrap(handle.value as? String)
+        XCTAssertNotNil(place.wholeMatch(of: /Left edge, \d+% down/), "The practice handle must read like the toolbar's: \(place)")
 
         func swipe(from title: String, to destination: String) {
             app.staticTexts[title].dragPageLeft()

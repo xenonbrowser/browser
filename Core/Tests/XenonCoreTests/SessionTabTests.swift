@@ -740,6 +740,23 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.recentlyClosed.isEmpty)
     }
 
+    /// The toolbar, its editor and the page menu offer the same action by the same name and picture.
+    func testToolbarButtonsShareTheirPageMenuItemsNameAndSymbol() {
+        let pairs: [(ToolbarButton, PageMenuItem)] = [
+            (.share, .share), (.bookmarks, .bookmarks), (.history, .history), (.reader, .reader), (.find, .find),
+            (.addBookmark, .bookmark), (.addReadingList, .readingList), (.translate, .translate),
+            (.darkPage, .darkPage), (.desktopSite, .desktopSite), (.contentBlockers, .contentBlockers),
+            (.hideToolbars, .hideToolbar), (.favorites, .favorites), (.downloads, .downloads),
+            (.siteSettings, .shields), (.moveAside, .moveAside), (.pageZoom, .zoom),
+            (.fullPageScreenshot, .fullPageScreenshot), (.printPage, .printPage), (.exportPDF, .exportPDF),
+            (.markup, .markup), (.listen, .listen)
+        ]
+        for (button, item) in pairs {
+            XCTAssertEqual(button.title, item.title)
+            XCTAssertEqual(button.symbol, item.symbol, button.title)
+        }
+    }
+
     func testHapticStrengthScalesControlsAndPullStagesWithoutReplaying() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

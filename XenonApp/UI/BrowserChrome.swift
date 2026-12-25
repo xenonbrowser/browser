@@ -207,43 +207,64 @@ extension ToolbarButton {
             }
     }
 
-    var title: String {
+    private enum Definition { case menu(PageMenuItem), own(title: String, symbol: String) }
+
+    /// An action the page menu also offers takes its name and symbol from there.
+    private var definition: Definition {
         switch self {
-        case .backForward: "Back and Forward"
-        case .handle: "Handle"
-        case .share: "Share"
-        case .tabs: "Show Tabs"
-        case .profiles: "Switch Profile"
-        case .search: "Search"
-        case .bookmarks: "Bookmarks"
-        case .newTab: "New Tab"
-        case .reload: "Reload"
-        case .history: "History"
-        case .reader: "Reader"
-        case .find: "Find on Page"
-        case .addBookmark: "Add Bookmark"
-        case .addReadingList: "Add to Reading List"
-        case .newPrivateTab: "New Private Tab"
-        case .closeTab: "Close Tab"
-        case .copyLink: "Copy Link"
-        case .translate: "Translate"
-        case .darkPage: "Dark Page"
-        case .desktopSite: "Desktop Website"
-        case .contentBlockers: "Content Blockers"
-        case .hideToolbars: "Hide Toolbars"
-        case .settings: "Settings"
-        case .pageMenu: "Page Menu"
-        case .favorites: "Favorites"
-        case .downloads: "Downloads"
-        case .siteSettings: "Website Settings"
-        case .pageZoom: PageMenuItem.zoom.title
-        case .fullPageScreenshot: PageMenuItem.fullPageScreenshot.title
-        case .printPage: PageMenuItem.printPage.title
-        case .exportPDF: PageMenuItem.exportPDF.title
-        case .markup: PageMenuItem.markup.title
-        case .listen: PageMenuItem.listen.title
-        case .feedback: "Send Feedback"
-        case .moveAside: PageMenuItem.moveAside.title
+        case .backForward: .own(title: "Back and Forward", symbol: "chevron.left.forwardslash.chevron.right")
+        case .handle: .own(title: "Handle", symbol: "minus")
+        case .share: .menu(.share)
+        case .tabs: .own(title: "Show Tabs", symbol: "square.on.square")
+        case .profiles: .own(title: "Switch Profile", symbol: SettingsPage.profiles.symbol)
+        case .search: .own(title: "Search", symbol: "magnifyingglass")
+        case .bookmarks: .menu(.bookmarks)
+        case .newTab: .own(title: "New Tab", symbol: "plus")
+        case .reload: .own(title: "Reload", symbol: "arrow.clockwise")
+        case .history: .menu(.history)
+        case .reader: .menu(.reader)
+        case .find: .menu(.find)
+        case .addBookmark: .menu(.bookmark)
+        case .addReadingList: .menu(.readingList)
+        case .newPrivateTab: .own(title: "New Private Tab", symbol: "hand.raised")
+        case .closeTab: .own(title: "Close Tab", symbol: "xmark")
+        case .copyLink: .own(title: "Copy Link", symbol: "link")
+        case .translate: .menu(.translate)
+        case .darkPage: .menu(.darkPage)
+        case .desktopSite: .menu(.desktopSite)
+        case .contentBlockers: .menu(.contentBlockers)
+        case .hideToolbars: .menu(.hideToolbar)
+        case .settings: .own(title: "Settings", symbol: "gearshape")
+        case .pageMenu: .own(title: "Page Menu", symbol: "slider.horizontal.3")
+        case .favorites: .menu(.favorites)
+        case .downloads: .menu(.downloads)
+        case .siteSettings: .menu(.shields)
+        case .moveAside: .menu(.moveAside)
+        case .feedback: .own(title: "Send Feedback", symbol: "exclamationmark.bubble")
+        case .pageZoom: .menu(.zoom)
+        case .fullPageScreenshot: .menu(.fullPageScreenshot)
+        case .printPage: .menu(.printPage)
+        case .exportPDF: .menu(.exportPDF)
+        case .markup: .menu(.markup)
+        case .listen: .menu(.listen)
+        }
+    }
+
+    var menuItem: PageMenuItem? {
+        if case .menu(let item) = definition { item } else { nil }
+    }
+
+    var title: String {
+        switch definition {
+        case .menu(let item): item.title
+        case .own(let title, _): title
+        }
+    }
+
+    var symbol: String {
+        switch definition {
+        case .menu(let item): item.symbol
+        case .own(_, let symbol): symbol
         }
     }
 
@@ -257,46 +278,6 @@ extension ToolbarButton {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .backForward: "chevron.left.forwardslash.chevron.right"
-        case .handle: "minus"
-        case .share: "square.and.arrow.up"
-        case .tabs: "square.on.square"
-        case .profiles: SettingsPage.profiles.symbol
-        case .search: "magnifyingglass"
-        case .bookmarks: "book"
-        case .newTab: "plus"
-        case .reload: "arrow.clockwise"
-        case .history: "clock"
-        case .reader: "doc.plaintext"
-        case .find: "doc.text.magnifyingglass"
-        case .addBookmark: "bookmark"
-        case .addReadingList: "eyeglasses"
-        case .newPrivateTab: "hand.raised"
-        case .closeTab: "xmark"
-        case .copyLink: "link"
-        case .translate: "translate"
-        case .darkPage: "moon"
-        case .desktopSite: "desktopcomputer"
-        case .contentBlockers: "shield.slash"
-        case .hideToolbars: "arrow.down.right.and.arrow.up.left"
-        case .settings: "gearshape"
-        case .pageMenu: "slider.horizontal.3"
-        case .favorites: "star"
-        case .downloads: "arrow.down.circle"
-        case .siteSettings: "globe"
-        case .pageZoom: PageMenuItem.zoom.symbol
-        case .fullPageScreenshot: PageMenuItem.fullPageScreenshot.symbol
-        case .printPage: PageMenuItem.printPage.symbol
-        case .exportPDF: PageMenuItem.exportPDF.symbol
-        case .markup: PageMenuItem.markup.symbol
-        case .listen: PageMenuItem.listen.symbol
-        case .feedback: "exclamationmark.bubble"
-        case .moveAside: PageMenuItem.moveAside.symbol
-        }
-    }
-
     /// Buttons that act on a loaded page and wait for one.
     var needsPage: Bool {
         [.share, .reload, .reader, .find, .addBookmark, .addReadingList, .copyLink, .translate, .darkPage,
@@ -304,7 +285,18 @@ extension ToolbarButton {
     }
 }
 
+extension BrowserTab {
+    /// Reload, or Stop while the page loads, for the toolbar and the address field.
+    var reloadControl: (title: String, symbol: String, action: () -> Void) {
+        isLoading ? ("Stop loading", "xmark", reloadOrStop)
+            : (ToolbarButton.reload.title, ToolbarButton.reload.symbol, reloadOrStop)
+    }
+}
+
 extension PageMenuItem {
+    /// The toolbar button for the same action, whose action the menu runs.
+    var toolbarButton: ToolbarButton? { ToolbarButton.allCases.first { $0.menuItem == self } }
+
     var title: String {
         switch self {
         case .reader: "Reader"
@@ -360,7 +352,7 @@ extension PageMenuItem {
         case .darkPage: "moon"
         case .contentBlockers: "shield.slash"
         case .connection: "lock"
-        case .shields: ToolbarButton.siteSettings.symbol
+        case .shields: "globe"
         case .report: "exclamationmark.bubble"
         case .favorites: "star"
         case .downloads: "arrow.down.circle"
@@ -892,7 +884,7 @@ struct BrowserChrome: View {
 
     /// What VoiceOver can do to the buttons' place from a control with no handle to adjust.
     @ViewBuilder private var moveActions: some View {
-        Button("Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
+        Button("Move to the other edge", action: switchEdge)
         Button("Move up") { fraction = max(fraction - 0.1, 0) }
         Button("Move down") { fraction = min(fraction + 0.1, 1) }
         Button(asideTitle) { tab.controlsAside.toggle() }
@@ -947,31 +939,25 @@ struct BrowserChrome: View {
             .toolbarHold(customize)
             .help("Tap to hide the toolbars. Drag to move the buttons. Hold to customize.")
             .accessibilityElement()
-            .accessibilityLabel("Move buttons")
+            .modifier(ToolbarHandleAccessibility(onRight: placement.controls.onRight, fraction: fraction,
+                                                 aside: tab.controlsAside, move: { fraction = $0 },
+                                                 switchEdge: switchEdge))
             .accessibilityHint("Hides the toolbars. Swipe up or down to move the buttons along the edge.")
             .accessibilityAction { tab.controls = .away }
-            .accessibilityValue(handleValue)
-            .accessibilityAdjustableAction { direction in
-                fraction = min(max(fraction + (direction == .increment ? -0.1 : 0.1), 0), 1)
-            }
-            .accessibilityAction(named: "Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
             .accessibilityAction(named: asideTitle) {
                 tab.controlsAside.toggle()
             }
     }
 
-    /// Where the handle's buttons stand, as VoiceOver reads it.
-    private var handleValue: String {
-        let edge = (placement.controls.onRight ? "Right edge" : "Left edge")
-        let height = fraction.formatted(.percent.precision(.fractionLength(0))) + " down"
-        return [edge, height, tab.controlsAside ? "Moved aside" : nil].compactMap { $0 }.joined(separator: ", ")
+    private func switchEdge() {
+        if pinnedRight == nil { storedRight.toggle() }
     }
 
     @ViewBuilder private func contextualButton(_ action: ContextualButton, onToolbar: Bool) -> some View {
         switch action {
         case .hideReader, .putBack, .showOriginal:
             if let toggle = action.replacedButton {
-                Button(action.title, systemImage: action.symbol, action: toolbarAction(toggle))
+                actionButton(toggle, title: action.title, symbol: action.symbol)
                     .help(action.title)
             }
         case .readerAppearance:
@@ -1051,9 +1037,8 @@ struct BrowserChrome: View {
         case .listen where speech.tabID == tab.id:
             contextualButton(.pauseResume, onToolbar: true)
         default:
-            Button(button == .reload && tab.isLoading ? "Stop loading" : button.title,
-                   systemImage: button == .reload && tab.isLoading ? "xmark" : button.symbol,
-                   action: toolbarAction(button))
+            let reload = button == .reload ? tab.reloadControl : nil
+            actionButton(button, title: reload?.title, symbol: reload?.symbol)
                 .disabled(!canPerform(button))
                 .help(button.title)
         }
@@ -1092,10 +1077,16 @@ struct BrowserChrome: View {
         }
     }
 
+    /// A button for the toolbar or a menu. The name and symbol can say what the action does right now.
+    private func actionButton(_ button: ToolbarButton, title: String? = nil, symbol: String? = nil) -> some View {
+        Button(title ?? button.title, systemImage: symbol ?? button.symbol, action: toolbarAction(button))
+    }
+
     private func toolbarAction(_ button: ToolbarButton) -> () -> Void {
         browser.haptics.toolbarAction(button) { perform(button) }
     }
 
+    /// Every action the toolbar and the page menu share runs here.
     private func perform(_ button: ToolbarButton) {
         switch button {
         case .search: browser.perform(.focusAddress, in: tab)
@@ -1104,7 +1095,7 @@ struct BrowserChrome: View {
         case .newTab: browser.newTab(isPrivate: tab.isPrivate)
         case .newPrivateTab: browser.newTab(isPrivate: true)
         case .closeTab: browser.close(tab)
-        case .reload: browser.perform(.reload, in: tab)
+        case .reload: tab.reloadControl.action()
         case .reader: tab.toggleReader(haptics: browser.haptics)
         case .find: browser.perform(.find, in: tab)
         case .addBookmark: browser.toggleBookmark(for: tab)
@@ -1166,6 +1157,7 @@ struct BrowserChrome: View {
         case .bookmarks, .history, .readingListOpen, .favorites, .downloads, .hideToolbar, .tabActions, .moveAside:
             true
         case .fullPageScreenshot: tab.canCaptureScreenshot
+        case .printPage: tab.url != nil && UIPrintInteractionController.isPrintingAvailable
         case .kagiTranslate, .kagiSummary: tab.url != nil && browser.preferences.searchEngine == .kagi
         default: tab.url != nil
         }
@@ -1174,35 +1166,25 @@ struct BrowserChrome: View {
     /// One page menu entry. Entries about the page show only while one is loaded.
     @ViewBuilder private func menuItem(_ item: PageMenuItem) -> some View {
         switch (item, tab.url) {
-        case (.bookmarks, _):
-            Button(item.title, systemImage: item.symbol, action: toolbarAction(.bookmarks))
-        case (.history, _):
-            Button(item.title, systemImage: item.symbol, action: toolbarAction(.history))
         case (.readingListOpen, _):
             Button(item.title, systemImage: item.symbol, action: browser.haptics.action { showSheet(.reading, tab) })
-        case (.favorites, _):
-            Button(item.title, systemImage: item.symbol, action: toolbarAction(.favorites))
-        case (.downloads, _):
-            Button(item.title, systemImage: item.symbol, action: toolbarAction(.downloads))
-        case (.shields, .some):
-            Button(item.title, systemImage: item.symbol, action: toolbarAction(.siteSettings))
         case (.report, .some):
             Button(item.title, systemImage: item.symbol, action: openPageFeedback)
-        case (.hideToolbar, _):
-            Button(item.title, systemImage: item.symbol, action: toolbarAction(.hideToolbars))
         case (.moveAside, _):
-            Button(asideTitle, systemImage: item.symbol, action: toolbarAction(.moveAside))
+            actionButton(.moveAside, title: asideTitle)
         case (.tabActions, _):
             Menu(item.title, systemImage: item.symbol) {
-                Button("New Tab", systemImage: "plus") { browser.newTab() }.keyboardShortcut("t")
-                Button("New Private Tab", systemImage: "hand.raised") { browser.newTab(isPrivate: true) }
+                // Unlike the toolbar's New Tab, which stays in private browsing, this one is always regular.
+                Button(ToolbarButton.newTab.title, systemImage: ToolbarButton.newTab.symbol) { browser.newTab() }
+                    .keyboardShortcut("t")
+                actionButton(.newPrivateTab)
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                 if supportsMultipleWindows {
                     Button("New Window", systemImage: "plus.rectangle.on.rectangle") {
                         openWindow(id: XenonApp.windowID)
                     }
                 }
-                Button("Close Tab", systemImage: "xmark") { browser.close(tab) }.keyboardShortcut("w")
+                actionButton(.closeTab).keyboardShortcut("w")
                 if !tab.isPrivate, !browser.undoTabs.isEmpty || !browser.recentlyClosed.isEmpty {
                     command(.reopenClosedTab, symbol: "arrow.uturn.backward")
                 }
@@ -1214,9 +1196,7 @@ struct BrowserChrome: View {
                     Button(browser.splitTab == nil ? "Open Split View" : "Close Split View",
                            systemImage: "rectangle.split.2x1", action: browser.toggleSplitView)
                 }
-                if tab.url != nil {
-                    Button("Copy Link", systemImage: "link") { UIPasteboard.general.url = tab.shareableURL }
-                }
+                if tab.url != nil { actionButton(.copyLink) }
                 if tab.canGoForward { command(.forward, symbol: "chevron.forward") }
             }
         case (.reader, .some):
@@ -1224,42 +1204,27 @@ struct BrowserChrome: View {
                 contextualButton(.readerAppearance, onToolbar: false)
                 contextualButton(.hideReader, onToolbar: false)
             } else {
-                Button("Show Reader", systemImage: item.symbol, action: toolbarAction(.reader))
+                actionButton(.reader, title: "Show Reader")
             }
         case (.listen, .some):
             if speech.tabID == tab.id {
                 contextualButton(.pauseResume, onToolbar: false)
                 contextualButton(.stopListening, onToolbar: false)
             } else {
-                Button(item.title, systemImage: item.symbol, action: toolbarAction(.listen))
+                actionButton(.listen)
             }
         case (.share, .some):
             SharePageButton(tab: tab)
-        case (.printPage, .some):
-            if UIPrintInteractionController.isPrintingAvailable {
-                Button(item.title, systemImage: item.symbol, action: toolbarAction(.printPage))
-            }
-        case (.fullPageScreenshot, .some):
-            if offers(item) {
-                Button(item.title, systemImage: item.symbol, action: toolbarAction(.fullPageScreenshot))
-            }
-        case (.exportPDF, .some):
-            Button(item.title, systemImage: item.symbol, action: toolbarAction(.exportPDF))
-        case (.markup, .some):
-            Button(item.title, systemImage: item.symbol, action: toolbarAction(.markup))
         case (.favorite, let url?):
             toggle(browser.isFavorite(url), add: item.title, remove: "Remove from Favorites", symbol: item.symbol) {
                 browser.toggleFavorite(for: tab)
             }
         case (.bookmark, let url?):
-            toggle(browser.isBookmarked(url), add: item.title, remove: "Remove Bookmark", symbol: item.symbol) {
-                browser.toggleBookmark(for: tab)
-            }
+            toggle(browser.isBookmarked(url), add: item.title, remove: "Remove Bookmark", symbol: item.symbol,
+                   action: toolbarAction(.addBookmark))
         case (.readingList, let url?):
             toggle(browser.isInReadingList(url), add: item.title, remove: "Remove from Reading List",
-                   symbol: item.symbol) { browser.toggleReadingList(for: tab) }
-        case (.find, .some):
-            command(.find, title: item.title, symbol: item.symbol)
+                   symbol: item.symbol, action: toolbarAction(.addReadingList))
         case (.zoom, .some):
             Picker(selection: Binding { tab.effectiveZoom } set: { tab.zoom = $0 }) {
                 ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag($0) }
@@ -1277,7 +1242,7 @@ struct BrowserChrome: View {
             case .failed: "Retry Translation"
             case .original: "Translate to " + name
             }
-            Button(title, systemImage: item.symbol, action: tab.toggleTranslation)
+            actionButton(.translate, title: title)
         // Kagi's page tools open beside the page, in the same kind of tab, while Kagi is the search engine.
         case (.kagiTranslate, let url?), (.kagiSummary, let url?):
             if browser.preferences.searchEngine == .kagi,
@@ -1285,25 +1250,23 @@ struct BrowserChrome: View {
                 Button(item.title, systemImage: item.symbol) { browser.newTab(isPrivate: tab.isPrivate, url: tool) }
             }
         case (.darkPage, .some):
-            Button(tab.isDarkPage ? "Turn Off Dark Page" : "Turn On Dark Page", systemImage: item.symbol,
-                   action: tab.toggleDarkPage)
+            actionButton(.darkPage, title: tab.isDarkPage ? "Turn Off Dark Page" : "Turn On Dark Page")
         case (.contentBlockers, let url?):
             let blocking = browser.shieldsAreEnabled(for: url)
-            Button(blocking ? "Turn Off Content Blockers" : "Turn On Content Blockers",
-                   systemImage: blocking ? "shield.slash" : "shield") { browser.toggleShields(for: tab) }
+            actionButton(.contentBlockers, title: blocking ? "Turn Off Content Blockers" : "Turn On Content Blockers",
+                         symbol: blocking ? nil : "shield")
         case (.connection, .some):
             Button(tab.connection.title, systemImage: tab.connection.symbol) { tab.showsConnection = true }
         case (.desktopSite, .some):
-            Button(tab.isDesktopSite ? "Request Mobile Website" : item.title, systemImage: item.symbol,
-                   action: tab.toggleDesktopSite)
+            actionButton(.desktopSite, title: tab.isDesktopSite ? "Request Mobile Website" : nil)
         default:
-            EmptyView()
+            if offers(item), let button = item.toolbarButton { actionButton(button) }
         }
     }
 
     /// A menu item that runs a command a hardware keyboard also has, by the same code.
-    private func command(_ command: BrowserCommand, title: String? = nil, symbol: String) -> some View {
-        Button(title ?? command.title, systemImage: symbol) { browser.perform(command, in: tab) }
+    private func command(_ command: BrowserCommand, symbol: String) -> some View {
+        Button(command.title, systemImage: symbol) { browser.perform(command, in: tab) }
     }
 
     /// A menu item that adds the page to a list, or removes it once it is there.
@@ -1319,11 +1282,11 @@ private struct SharePageButton: View {
 
     var body: some View {
         if browser.defaultBrowser.eligible, tab.continuationURL != nil {
-            Button("Share", systemImage: "square.and.arrow.up", action: tab.shareWebPage)
+            Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareWebPage)
         } else {
             // A failed or still loading page can share its address without a rendered document.
             ShareLink(item: tab.shareableURL ?? URL(filePath: "/")) {
-                Label("Share", systemImage: "square.and.arrow.up")
+                Label(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol)
             }
             .disabled(tab.url == nil)
         }
@@ -1385,8 +1348,8 @@ struct AddressField<Leading: View>: View {
                     if isEditing && !text.isEmpty {
                         BrowserControl(dismissing: "Clear address", symbol: "xmark.circle.fill") { text = "" }
                     } else if !isEditing && tab.url != nil {
-                        BrowserControl(title: tab.isLoading ? "Stop loading" : "Reload",
-                                       symbol: tab.isLoading ? "xmark" : "arrow.clockwise", feedback: .silent, action: tab.reloadOrStop)
+                        let reload = tab.reloadControl
+                        BrowserControl(title: reload.title, symbol: reload.symbol, feedback: .silent, action: reload.action)
                     }
                 }
                 .frame(width: 44)
