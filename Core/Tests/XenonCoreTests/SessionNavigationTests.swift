@@ -861,12 +861,28 @@ extension BrowserSessionTests {
         browser.open(signed)
         let tab = try XCTUnwrap(browser.selectedTab)
         XCTAssertTrue(tab.url == page && tab.editableAddress == page.absoluteString)
-        if DiagnosticLog.isEnabled {
-            let line = DiagnosticLog.redacted(signed, isPrivate: false)
-            XCTAssertTrue(line.contains("ordinary") && !line.contains(marker))
-            XCTAssertEqual(DiagnosticLog.redacted(signed, isPrivate: true), "<private>")
-        }
         await browser.noteLeaving().value
+    }
+
+    func testDiagnosticTraceLeavesOutSessionTokensAndPrivateAddresses() throws {
+        let page = try XCTUnwrap(SearchEngine.kagi.searchURL(for: "ordinary"))
+        let signed = Kagi.signedIn(page, token: "secret-token")
+        XCTAssertTrue(signed.absoluteString.contains("secret-token"))
+        XCTAssertEqual(DiagnosticLog.redacted(signed, isPrivate: false), page.absoluteString)
+        XCTAssertEqual(DiagnosticLog.redacted(signed, isPrivate: true), "<private>")
+        let other = try XCTUnwrap(URL(string: "https://example.test/path?token=theirs#part"))
+        XCTAssertEqual(DiagnosticLog.redacted(other, isPrivate: false), other.absoluteString)
+        for isPrivate in [false, true] { XCTAssertEqual(DiagnosticLog.redacted(nil, isPrivate: isPrivate), "nil") }
+    }
+
+    func testDiagnosticTraceKeepsItsNewest400Entries() {
+        DiagnosticLog.clear()
+        defer { DiagnosticLog.clear() }
+        for number in 1...402 { DiagnosticLog.record("entry \(number).") }
+        XCTAssertEqual(DiagnosticLog.count, 400)
+        let kept = DiagnosticLog.text.split(separator: "\n").filter { $0.contains("entry ") }
+        XCTAssertEqual(kept.count, 400)
+        XCTAssertTrue(kept.first?.hasSuffix("entry 3.") == true && kept.last?.hasSuffix("entry 402.") == true)
     }
 
     func testSessionSettingStaysOutOfPublicAndSavedAddresses() async throws {
@@ -909,7 +925,6 @@ extension BrowserSessionTests {
         draft.open(mode: .pageProblem, pageContext: XenonPageContext(url: page, isPrivate: false))
         draft.siteSharing = .fullURL
         XCTAssertTrue(draft.reportBody.contains("ordinary") && !draft.reportBody.contains(marker))
-        XCTAssertFalse(DiagnosticLog.redacted(signed, isPrivate: false).contains(marker))
         let removed = await browser.setKagiSession(nil)
         XCTAssertTrue(removed)
         let cleared = await fixture.browser(kagi: isolated).kagiToken

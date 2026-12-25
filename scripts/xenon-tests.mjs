@@ -238,6 +238,8 @@ const owners = {
     session + "/testDownloadInventoriesAndAppearanceStayWithTheirProfile",
     session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity", ...systemCopies,
     hosted + "/BrowserRetentionTests/testProfilesKeepSameOriginSignInsAndStorageAcrossReconnection"],
+  "Browser/DiagnosticLog": ["LeavesOutSessionTokensAndPrivateAddresses", "KeepsItsNewest400Entries"]
+    .map(name => session + "/testDiagnosticTrace" + name),
   "Browser/SystemLibrary": [session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity", ...systemCopies],
   // A History row with no tab open creates the web view, so WebKit launches its page process at the load.
   "Browser/BrowserTab": [...shared, ...addressNavigation, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
