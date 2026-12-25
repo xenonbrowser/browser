@@ -12,7 +12,7 @@ import {
   publishedReleases, wantsBuild, loadFallbackReleases, manifestFor
 } from "./changelog.mjs";
 import {
-  SITE_ORIGIN, source, copyDesign, bimiLogo, template, pages, syncLaunched, applyLaunch, SYNC_INVENTORY, SYNC_DOCS,
+  SITE_ORIGIN, source, copyDesign, bimiLogo, template, pages, syncLaunched, applyLaunch, SYNC_INVENTORY, SYNC_DOCS, renderSyncComparison,
   SUPPORT_EMAIL, renderSyncClients, loadSyncClients, esc, wrapLayout, normalizeIntakeOrigin, requireIntakeAllowed,
   renderLayout, renderContributionPage, ERROR_PAGES, renderErrorPage, splitPage
 } from "./pages.mjs";
@@ -60,6 +60,7 @@ export function build(output, options = {}) {
     if (page.launch && !launched) continue;
     const raw = applyLaunch(template(file), launched)
       .replaceAll("{{syncInventory}}", SYNC_INVENTORY)
+      .replace("{{syncComparison}}", renderSyncComparison)
       .replaceAll("{{syncDocs}}", SYNC_DOCS)
       .replace("{{syncClients}}", () => renderSyncClients(options.syncClients ?? loadSyncClients(), env))
       .replaceAll("{{supportEmail}}", SUPPORT_EMAIL)

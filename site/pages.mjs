@@ -84,8 +84,14 @@ export const syncLaunched = (env) => env.XENON_SYNC_LAUNCH === "1";
 export const applyLaunch = (html, launched) =>
   html.replace(/<!--(pre)?launch-->\n?([\s\S]*?)<!--\/\1launch-->\n?/gu, (_, pre, body) => (Boolean(pre) !== launched ? body : ""));
 
-// One wording for what a Xenon Account syncs, shared by /sync and the privacy policy.
-export const SYNC_INVENTORY = "bookmarks, open tabs, settings, sync rules, restore points and tabs you send between devices";
+// What a Xenon Account syncs, shared by the comparison on /sync and the sentence in the privacy policy. A self-hosted
+// server syncs all of it and history too.
+const SYNC_COLLECTIONS = ["bookmarks", "open tabs", "tab groups", "restore points", "tabs you send"];
+export const SYNC_INVENTORY = new Intl.ListFormat("en-GB").format(SYNC_COLLECTIONS);
+const syncMark = (yes) => `<td><svg class="ic" viewBox="0 0 24 24" width="20" height="20" role="img" aria-label="${yes ? "Yes" : "No"}"><path d="${yes ? "m5 12.5 4.5 4.5L19 7.5" : "M7 12h10"}"/></svg></td>`;
+export const renderSyncComparison = () => [...SYNC_COLLECTIONS.map((name) => [name, true]), ["browsing history", false]]
+  .map(([name, account]) => `            <tr><th scope="row">${name[0].toUpperCase()}${name.slice(1)}</th>${syncMark(account)}${syncMark(true)}</tr>`)
+  .join("\n");
 
 // The canonical self-hosting guide and operator documentation live with the server, so commands and storage options
 // never drift here.

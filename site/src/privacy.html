@@ -5,7 +5,7 @@
       <time datetime="2026-12-24">Updated 24 December 2026</time>
 <!--/prelaunch-->
 <!--launch-->
-      <p class="lead">Xenon Browser needs no account and has no advertising or analytics. Xenon Sync is optional. It encrypts what you sync on your devices, and <a href="#sync">Xenon Sync and Xenon Accounts</a> lists what its service can still see.</p>
+      <p class="lead">Xenon Browser needs no account and has no advertising or analytics. <a href="#sync">Xenon Sync</a> is optional and encrypted.</p>
       <time datetime="2026-12-24">Updated 24 December 2026</time>
 <!--/launch-->
     </section>
@@ -32,19 +32,61 @@
       </section>
 
 <!--launch-->
-      <section aria-labelledby="sync">
+      <section class="answers" aria-labelledby="sync">
         <h2 id="sync">Xenon Sync and Xenon Accounts</h2>
-        <p>Xenon Sync is optional and separate from browsing. A Xenon Account syncs {{syncInventory}}. Everything you sync is encrypted on your devices before it leaves them, and the service stores only data it cannot read. Only your connected browsers and your <a href="/sync#recovery">recovery kit</a> can unlock it.</p>
-        <ul>
-          <li><strong>Sign-in.</strong> A Xenon Account uses passkeys, never a password. The service keeps each passkey’s public key and a hash of its credential ID.</li>
-          <li><strong>Optional email.</strong> If you add an email address for sign-in codes, the service keeps only a keyed fingerprint of it. Resend receives your address and code and keeps messages and delivery logs in the US for 30 days. It can keep a bounced or reported address on a suppression list until removed.</li>
-          <li><strong>What the service can see.</strong> Encryption hides content, not activity. The service sees when each device connects and writes, how many changes and bytes it sends, which device approved another, and the size and dates of restore points. It never sees bookmark titles, addresses, tab contents or device names, and keeps no readable copy of your email address.</li>
-          <li><strong>Providers.</strong> Convex runs the account service in the US. Vercel serves the account portal and status page. Both providers process connection details, including IP addresses. The <a href="https://github.com/xenonbrowser/sync/blob/main/PRIVACY.md">Xenon Sync privacy policy</a> lists the records and provider retention periods.</li>
-          <li><strong>Aggregate reporting.</strong> The service counts what it does as daily totals, such as accounts created, with no account, device, address or time finer than the day. It can send those totals to PostHog, rounded down to tens, and sends nothing while it has fewer than 10 accounts. PostHog keeps these events in the US for 12 months.</li>
-          <li><strong>Deletion.</strong> Deleting your account stops every sign-in and device at once, then erases the account’s records. Daily backups include encrypted files and expire after 7 days. The service keeps random IDs for 35 days to prevent a restore from undoing deletions.</li>
-        </ul>
-        <p>Feedback reports, optional diagnostics, App Store purchases and website tips are separate from Xenon Accounts. None of them needs an account or is linked to one.</p>
-        <p>A <a href="/sync#self-host">self-hosted Xenon Sync server</a> keeps your synced data under its operator’s control and never contacts the Xenon Account service.</p>
+        <p>Sync is optional. A Xenon Account syncs {{syncInventory}}. A <a href="/sync#self-host">self-hosted server</a> can also sync history.</p>
+        <p>What you sync is encrypted on your devices first. Only your connected browsers and your <a href="/sync#recovery">recovery kit</a> can unlock it.</p>
+        <div class="split">
+          <div>
+            <h3>The service can’t read</h3>
+            <ul>
+              <li>Anything you sync</li>
+              <li>Your device names</li>
+              <li>Your recovery kit</li>
+            </ul>
+          </div>
+          <div>
+            <h3>The service can read</h3>
+            <ul>
+              <li>Your account name and picture, if you set them</li>
+              <li>When each device last connected and last sent a change</li>
+              <li>How many changes and bytes each device sends</li>
+              <li>Which device approved another</li>
+              <li>The size, bookmark count and dates of restore points</li>
+            </ul>
+          </div>
+        </div>
+        <h3>Who else is involved</h3>
+        <table class="facts">
+          <thead><tr><th scope="col">Who</th><th scope="col">What they get</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Apple, Google or GitHub</th><td>That you signed in and when, if you use one.</td></tr>
+            <tr><th scope="row">Resend</th><td>Your address and the codes, if you use email codes. Kept in the US for 30 days. An address that bounces can stay longer.</td></tr>
+            <tr><th scope="row">Sites you bookmarked</th><td>Your IP address, if you check for dead links. Your browser asks each site itself, and Xenon isn’t told the addresses or the answers.</td></tr>
+            <tr><th scope="row">Convex</th><td>Your IP address and encrypted data. It runs the account service in the US.</td></tr>
+            <tr><th scope="row">Vercel, Cloudflare</th><td>Your IP address, when you open the account site or the status page.</td></tr>
+            <tr><th scope="row">PostHog</th><td>Daily totals for the whole service, rounded down to tens, and nothing about you. Kept in the US for 12 months.</td></tr>
+          </tbody>
+        </table>
+        <details id="sync-sign-in">
+          <summary>What does the service keep about my sign-in?</summary>
+          <p><strong>Passkey.</strong> Its public key and credential ID. There’s no password.</p>
+          <p><strong>Apple, Google or GitHub.</strong> The provider’s name and your account ID there. GitHub also sends your public profile and email addresses, which the service discards.</p>
+          <p><strong>Email code.</strong> A keyed fingerprint of your address, never the address itself.</p>
+        </details>
+        <details id="sync-session">
+          <summary>How long do I stay signed in?</summary>
+          <p>An hour after a passkey, Apple, Google or GitHub sign-in, renewed while the page is visible for up to 12 hours. After an email code, 15 minutes. Signing out ends it at once.</p>
+        </details>
+        <details id="sync-vault">
+          <summary>What does the Vault page show?</summary>
+          <p>Your bookmarks, open tabs and device names, after you approve it in the Xenon Sync extension. The extension unlocks them for the page in your browser, and the service still can’t read them. The Vault locks after 15 minutes without use, and after an hour at most.</p>
+        </details>
+        <details id="sync-deletion">
+          <summary>What’s left after I delete my account?</summary>
+          <p>Every sign-in and device stops at once, and your records are erased. One random internal ID stays, and it points to nothing. Daily backups expire after 7 days. The service keeps other random IDs for 35 days, or longer while erasing is unfinished, so that restoring a backup can’t undo your deletion.</p>
+        </details>
+        <p>Feedback reports, purchases and tips are never linked to a Xenon Account. The <a href="https://github.com/xenonbrowser/sync/blob/main/PRIVACY.md">Xenon Sync privacy policy</a> lists every record.</p>
       </section>
 
 <!--/launch-->
@@ -76,7 +118,7 @@
         <h2 id="site">This website</h2>
         <p>This site sets no cookies, uses no analytics or tracking, and loads scripts, styles, and images only from xenonbrowser.com. Our hosting provider handles requests for pages and files. The <a href="#feedback">feedback section</a> explains what the support form sends.</p>
 <!--launch-->
-        <p>This site has no sign-in. You sign in to a Xenon Account only at account.xenonbrowser.com, a separate site whose session ends after 15 minutes or when you sign out.</p>
+        <p>This site has no sign-in. You sign in to a Xenon Account only at account.xenonbrowser.com, a separate site.</p>
 <!--/launch-->
       </section>
 

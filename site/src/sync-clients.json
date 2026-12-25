@@ -2,9 +2,8 @@
   "$comment": "Xenon Sync apps and extensions for /sync. status is pending, verified or rejected. A listing is public only when verified, with an https url, and with its kind enabled by XENON_SYNC_DESKTOP=1 or XENON_SYNC_PHONE=1. syncs and setup hold the verified capabilities and steps.",
   "clients": [
     { "id": "chrome", "kind": "desktop", "name": "Chrome", "status": "pending", "url": null, "syncs": [], "setup": [] },
-    { "id": "edge", "kind": "desktop", "name": "Microsoft Edge", "status": "pending", "url": null, "syncs": [], "setup": [] },
     { "id": "firefox", "kind": "desktop", "name": "Firefox", "status": "pending", "url": null, "syncs": [], "setup": [] },
-    { "id": "safari", "kind": "desktop", "name": "Safari", "status": "pending", "url": null, "syncs": [], "setup": [] },
+    { "id": "opera", "kind": "desktop", "name": "Opera", "status": "pending", "url": null, "syncs": [], "setup": [] },
     { "id": "xenon", "kind": "phone", "name": "Xenon Browser", "status": "pending", "url": null, "syncs": [], "setup": [] }
   ]
 }
