@@ -1460,15 +1460,8 @@ private struct TabCard: View {
     @ViewBuilder private var favicon: some View {
         if tab.isPrivate {
             Image(systemName: "hand.raised").foregroundStyle(.secondary)
-        } else if tab.url == nil {
-            theme.mark
-        } else if let url = tab.faviconURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFit()
-            } placeholder: { Image(systemName: "globe") }
         } else {
-            Image(systemName: tab.url == nil ? "square.on.square" : "globe")
-                .foregroundStyle(.secondary)
+            tab.previewIcon(size: iconSize, theme: theme)
         }
     }
 }

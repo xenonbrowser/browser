@@ -479,6 +479,7 @@
       "XenonUITests/AddressUITests/testPrivateAddressSuggestionsOmitRegularVisits"
     ],
     "UI/TabOverview": [
+      "XenonTests/SiteIconLifecycleTests/testTheTabOverviewReadsAKeptIconWithoutAskingTheSite",
       "@manageProfiles",
       "@quickProfiles",
       "@held",
@@ -536,6 +537,7 @@
       "XenonTests/BrowserSessionTests/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"
     ],
     "UI/XenonTheme": [
+      "XenonTests/SiteIconLifecycleTests",
       "@holidays",
       "@artwork",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
