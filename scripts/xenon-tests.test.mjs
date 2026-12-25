@@ -370,38 +370,38 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
   writeFileSync(git, readFileSync(git, "utf8").replace('case "$1" in', `case "$1" in
     merge-base) exit 128 ;;
     ls-files) printf 'XenonApp/Unmapped.swift\\0' ;;
-    diff) case "$*" in *"HEAD^1"*) printf '%s\\0' "$CHANGE" ;; *) exit 128 ;; esac ;;`));
+    diff) case "$*" in *landed*) printf '%s\\0' "$CHANGE" ;; *) exit 128 ;; esac ;;`));
   const cli = (change, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
     { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), CHANGE: change,
       STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", DEVELOPER_DIR: "", XENON_DUO_XCODE: "newer",
-      GITHUB_STEP_SUMMARY: "" } });
+      GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: "merge_group" } });
   const edited = "UITests/FormsUITests.swift", method = "XenonUITests/FormsUITests/testFirst";
   // The fixture has no simulators to boot, so the early start leaves the iPad to xcodebuild and never asks for an iPhone.
-  cli(edited, "ci-warm", "HEAD^1");
+  cli(edited, "ci-warm", "landed");
   assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")),
     { "name=iPad Pro 11-inch (M5),OS=latest": null });
-  cli(edited, "ci-affected", "HEAD^1", cwd);
+  cli(edited, "ci-affected", "landed", cwd);
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + method);
   // A release adds the tests main left failing, each on the device it failed on, unless they are gone.
   process.env.FAILED_TESTS = JSON.stringify([{ id: "XenonUITests/FormsUITests/testSecond", phone: true },
     { id: "XenonUITests/FormsUITests/testRenamed", phone: true }, { id: "XenonUITests/Forms [old/testSecond", phone: true }]);
   t.after(() => delete process.env.FAILED_TESTS);
-  cli(edited, "ci-affected", "HEAD^1", cwd);
+  cli(edited, "ci-affected", "landed", cwd);
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/FormsUITests/testSecond");
   assert.match(readFileSync(join(cwd, "actions"), "utf8"), /iPad.*\n.*iPhone.*\n$/);
   delete process.env.FAILED_TESTS;
-  assert.equal(cli(edited, "selects-duo", "HEAD^1"), "duo=false\n");
+  assert.equal(cli(edited, "selects-duo", "landed"), "duo=false\n");
   // A test that folds the Duo also keeps its iPad run. The Duo has a Mac of its own, with an Xcode that can fold it.
   for (const file of ["actions", "toolchains"]) rmSync(join(cwd, file));
   writeFileSync(join(cwd, "UITests/FormsUITests.swift"), suite("old", "unfold"));
-  assert.equal(cli(edited, "selects-duo", "HEAD^1"), "duo=true\n");
+  assert.equal(cli(edited, "selects-duo", "landed"), "duo=true\n");
   process.env.XENON_IOS = "27.2";
   t.after(() => delete process.env.XENON_IOS);
-  cli(edited, "ci-affected", "HEAD^1", cwd);
+  cli(edited, "ci-affected", "landed", cwd);
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/FormsUITests/testFold");
-  cli(edited, "ci-warm", "HEAD^1", "duo");
+  cli(edited, "ci-warm", "landed", "duo");
   assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")), { "name=iPhone Duo,OS=latest": null });
-  cli(edited, "ci-duo", "HEAD^1", cwd);
+  cli(edited, "ci-duo", "landed", cwd);
   assert.deepEqual(readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n"),
     ["-only-testing:XenonUITests/FormsUITests/testFold", "-only-testing:XenonUITests/FormsUITests/testCover"]);
   assert.match(readFileSync(join(cwd, "actions"), "utf8"), /^[^\n]*iPad[^\n]*,OS=27\.2\n[^\n]*iPhone Duo,OS=latest\n$/);
@@ -409,11 +409,11 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
   // On the Duo, a test that fails and then skips its retry has not recovered.
   Object.assign(process.env, { FAILED_ID: "testCover", RETRY_SKIPS: "yes" });
   t.after(() => { for (const key of ["FAILED_ID", "RETRY_SKIPS"]) delete process.env[key]; });
-  assert.throws(() => cli(edited, "ci-duo", "HEAD^1", cwd), /No test executed for XenonUITests\/FormsUITests\/testCover/);
+  assert.throws(() => cli(edited, "ci-duo", "landed", cwd), /No test executed for XenonUITests\/FormsUITests\/testCover/);
   assert.match(readFileSync(join(cwd, "toolchains"), "utf8"), /newer\nnewer\n$/);
   for (const key of ["FAILED_ID", "RETRY_SKIPS"]) delete process.env[key];
   rmSync(join(cwd, "selectors"));
-  cli("Core/Sources/XenonCore/CertificateSummary.swift", "ci-affected", "HEAD^1", cwd);
+  cli("Core/Sources/XenonCore/CertificateSummary.swift", "ci-affected", "landed", cwd);
   assert.equal(existsSync(join(cwd, "selectors")), false);
   assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/xenon-results/assignment.json"), "utf8")).pad, []);
 });
@@ -988,8 +988,9 @@ test("a UI test is left out only when main's recording proves it ran none of the
     execFileSync("zip", ["-q", "map.zip", "ui-coverage.json"], { cwd });
     rmSync(join(cwd, ".coverage-cache"), { recursive: true, force: true });
   };
+  let event = "";
   const run = (online, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
-    { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), ONLINE: online } });
+    { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), ONLINE: online, GITHUB_EVENT_NAME: event } });
   const selected = (lines, online = "yes") => {
     if (lines) writeFileSync(join(cwd, path), lines.join("\n"));
     else rmSync(join(cwd, path));
@@ -1013,12 +1014,16 @@ test("a UI test is left out only when main's recording proves it ran none of the
   assert.deepEqual(selected(main.with(7, "func filter(_ all: Bool) {")), every, "a test the change edits");
   record({ ...map, commit: "0".repeat(40) });
   assert.deepEqual(selected(main.with(7, "func filter(_ all: Bool) {")), every, "a recorded commit git cannot fetch");
-  // The queue leaves out the same tests. A release names an older commit and keeps them all.
+  // The queue leaves out the same tests, for the pull request ahead in the queue too. A release keeps them all.
   record(map);
+  const landed = git("rev-parse", "HEAD");
   commit(main.with(3, "    show()"));
+  repo.commit("next in the queue", { "UITests/Notes.md": "" });
   writeFileSync(join(cwd, "xcrun"), "#!/bin/sh\nexit 1", { mode: 0o755 });
-  assert.match(run("yes", "ci-warm", "HEAD^1"), /Left out 1 UI tests/);
-  assert.doesNotMatch(run("yes", "ci-warm", git("rev-parse", "HEAD^1")), /Left out/);
+  event = "workflow_dispatch";
+  assert.doesNotMatch(run("yes", "ci-warm", landed), /Left out/);
+  event = "merge_group";
+  assert.match(run("yes", "ci-warm", landed), /Left out 1 UI tests/);
   // Main's recording holds only the unfolded run of a test that folds the Duo, so it proves nothing.
   for (const [call, duo] of [["old", "false"], ["simulatorHinge", "true"]]) {
     commit(main, call);
@@ -1099,10 +1104,10 @@ test("a step that fails leaves no job behind, and its job never reaches this mac
 // keeps the built version. GitHub's Macs drop the other platforms' runtimes, and a copy that macOS mounts meanwhile, even
 // when the first list fails.
 for (const [name, inputs, shard, expected] of [
-  ["the merge queue", { base: "HEAD^1", background: false }, 0,
-    ["removed old", "ci-warm HEAD^1", "warmed", "ci-affected HEAD^1"]],
-  ["the merge queue's Duo run", { base: "HEAD^1", background: false }, "duo",
-    ["removed old", "ci-warm HEAD^1 duo", "warmed", "ci-duo HEAD^1"]],
+  ["the merge queue", { base: "landed", background: false }, 0,
+    ["removed old", "ci-warm landed", "warmed", "ci-affected landed"]],
+  ["the merge queue's Duo run", { base: "landed", background: false }, "duo",
+    ["removed old", "ci-warm landed duo", "warmed", "ci-duo landed"]],
   ["a release's full regression", { base: "", background: false }, 1, ["removed old", "ci-shard 1 3"]],
   ["a release's Duo run", { base: "", background: false }, "duo", ["removed old", "ci-duo"]],
   ["main", { base: "", background: true }, 1, ["removed tv", "removed tv-copy", "ci-shard 1 5"]],

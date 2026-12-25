@@ -84,6 +84,25 @@ test("every shared CI action is pinned to the same commit", () => {
   assert.deepEqual([...new Set(pins)], [pins[0]]);
 });
 
+// GitHub can merge the pull requests ahead of a queued one on its result alone, so its checks compare with the router's
+// base, the commit on main. HEAD^1 and merge_group.base_sha leave out the pull requests ahead (XEN-725).
+test("every merge queue check covers the pull requests ahead in the queue, and only the queue compares the app's size", () => {
+  const [ci, verify] = ["ci", "ios-verify"].map((name) => readFileSync(`.github/workflows/${name}.yml`, "utf8"));
+  const run = (file, pattern, context) => new Function(...Object.keys(context), `return ${file.match(pattern)[1]}`)(...Object.values(context));
+  const steps = { suites: { outputs: { base: "landed" } } };
+  const changes = { outputs: { base: run(ci, /^    outputs:\n(?: {6}.*\n)*? {6}base: \$\{\{ (.*) \}\}$/mu, { steps }) } };
+  assert.equal(run(ci, /^ {10}BASE: \$\{\{ (.*) \}\}\n {8}run: \|\n.* selects-duo "\$BASE"\)$/mu, { steps }), "landed");
+  for (const [event_name, released, base, depth, sized] of [
+    ["merge_group", undefined, "landed", "0", true], ["push", undefined, "", "1", false], ["workflow_dispatch", "older", "older", "0", false],
+  ]) {
+    const github = { event_name };
+    const inputs = { base: released ?? run(ci, /^ {4}uses: \.\/\.github\/workflows\/ios-verify\.yml\n(?: {4}.*\n)*? {6}base: \$\{\{ (.*) \}\}$/mu, { github, needs: { changes } }) };
+    assert.equal(inputs.base, base, event_name);
+    assert.equal(run(verify, /^ {10}fetch-depth: \$\{\{ (.*) \}\}$/mu, { inputs }), depth, event_name);
+    assert.equal(run(verify, /^ {6}- name: Compare the app's size with the recorded one\n {8}if: (.*)$/mu, { github, inputs, matrix: { shard: 0 } }), sized, event_name);
+  }
+});
+
 // The iOS suite also covers tests, tools and generated files, which nobody using the app can see change.
 const unshipped = ["Core/Tests/**", "UITests/**", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/check-filter-catalog.mjs", "scripts/*.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m"];
 

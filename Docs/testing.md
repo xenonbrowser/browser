@@ -135,6 +135,14 @@ iPhone, in the same job (`ios / build and affected tests`, XEN-501 and XEN-503).
 [iPhone Duo test](#iphone-duo-tests) gets a second job beside it (`ios / iPhone Duo tests`). It then squashes the PR into `main`.
 Building and testing after every push would spend GetMac minutes on commits that a later push replaces.
 
+The queue tests up to three PRs at once and can merge up to three together. Each PR has its own run, on a commit that
+also holds the PRs ahead of it. A run compares that commit with `main`, so it runs the tests for all of them, and the
+app size covers them together. When the last run of a batch passes, the queue merges the whole batch, even if a run
+ahead of it failed or has not finished (`HEADGREEN`, XEN-725). A flaky failure ahead therefore no longer throws away
+the runs behind it. A real failure also fails the runs behind it. The queue then drops the PR that broke and tests the
+others again. Never compare a queue run with `HEAD^1` or `merge_group.base_sha`. Both are the PR ahead, which would
+merge untested.
+
 To keep the job short, it boots the simulators the selected tests need while the app builds, and it restores the
 compiled ad blocker and icon catalog from caches that `main` writes. The icon and bundle script tests run only when a
 PR touches `XenonApp/Resources/`, `project.yml` or those scripts. `main` always runs them (XEN-508).
@@ -174,7 +182,7 @@ workflow reruns only the missing shards on the same commit, up to six attempts i
 (XEN-509). It does the same for a [release](releasing.md#a-release-that-never-got-a-mac). A job that ran and failed is
 never retried. The next push waits for the missing shards before it asks for Macs, for up to five hours, so the two
 never compete.
-The merge queue runs one GetMac job per PR, and a second one for a PR that selects an iPhone Duo test. Simulator builds target arm64
+The merge queue runs one GetMac job per PR, and a second one when the PR or one ahead of it selects an iPhone Duo test. Simulator builds target arm64
 on Apple silicon. No simulator job gets signing credentials.
 
 On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection

@@ -57,5 +57,5 @@ jobs:
       # rerun's last job lifts it again. The run's own name is "Release v1.2.3", so compare the workflow's path.
       - name: Freeze workflow changes again for a release
         if: steps.retry.outputs.freeze == 'true' && github.event.workflow.path == '.github/workflows/release.yml'
-        uses: MaudeCode/.github/actions/release-freeze@3edf72f036124f2172650edcebd6af23ef03c138
+        uses: MaudeCode/.github/actions/release-freeze@220f25fc995a4804fc70ab1e0573d8b0d850746e
         with: { mode: start }

@@ -339,7 +339,7 @@ export function changedPlan(from) {
   const listed = plan(changed, methods);
   // Only a checkout and the merge queue leave tests out. Main still runs everything after them, but nothing runs after
   // a release.
-  if (from && from !== "HEAD^1") return listed;
+  if (from && process.env.GITHUB_EVENT_NAME !== "merge_group") return listed;
   let maps, unaffected;
   // Main records no run on the Duo, and a run that never folded proves nothing about one that does.
   const folding = duoTests(uiSources());

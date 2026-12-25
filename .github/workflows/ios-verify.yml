@@ -69,9 +69,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-          # The queue squashes a PR into one commit. Its parent is the tested base.
-          # A release names an older base, so it fetches the history (0) as well.
-          fetch-depth: ${{ inputs.base == 'HEAD^1' && '2' || inputs.base != '' && '0' || '1' }}
+          # A base can be several commits older, so it needs the history (0).
+          fetch-depth: ${{ inputs.base != '' && '0' || '1' }}
           persist-credentials: false
       # GetMac's image has 30 simulator runtimes, and macOS builds a missing dyld cache for half of them as soon as the
       # machine boots. That took all four cores for minutes and held the first simulator boot for up to four (XEN-508).
@@ -211,9 +210,9 @@ jobs:
         with:
           path: .build/icon-catalog
           key: ${{ steps.icons.outputs.cache-primary-key }}
-      # Only the queue compares one PR with its base. A release's base is several PRs older, and its archive is checked.
+      # Only the queue compares its PRs with main. A release's base is older, and its archive is checked.
       - name: Compare the app's size with the recorded one
-        if: inputs.base == 'HEAD^1' && matrix.shard == 0
+        if: github.event_name == 'merge_group' && matrix.shard == 0
         env:
           BASE: ${{ inputs.base }}
         run: >-

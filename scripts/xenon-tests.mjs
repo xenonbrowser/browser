@@ -38,7 +38,7 @@ function recordCoverage(profiles, products, reports) {
 async function main([mode, ...args]) {
   if (mode === "changed-inputs") {
     const [base] = args;
-    // Run every check if the PR base is unavailable in the shallow checkout.
+    // Run every check if the base is missing or not in the checkout.
     let paths;
     try {
       if (base) paths = changedPaths(gitIn(process.cwd()), base, "HEAD");

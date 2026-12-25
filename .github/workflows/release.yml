@@ -54,7 +54,7 @@ jobs:
       notes-markdown: ${{ steps.notes.outputs.markdown }}
     steps:
       - id: check
-        uses: MaudeCode/.github/actions/release-preflight@3edf72f036124f2172650edcebd6af23ef03c138
+        uses: MaudeCode/.github/actions/release-preflight@220f25fc995a4804fc70ab1e0573d8b0d850746e
         with:
           rebuild: ${{ inputs.rebuild }}
           tag: ${{ inputs.tag }}
@@ -102,7 +102,7 @@ jobs:
     timeout-minutes: 5
     permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
     steps:
-      - uses: MaudeCode/.github/actions/release-freeze@3edf72f036124f2172650edcebd6af23ef03c138
+      - uses: MaudeCode/.github/actions/release-freeze@220f25fc995a4804fc70ab1e0573d8b0d850746e
         with: { mode: start }
 
   ios:
@@ -154,7 +154,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - if: ${{ !inputs.rebuild }}
-        uses: MaudeCode/.github/actions/release-tag@3edf72f036124f2172650edcebd6af23ef03c138
+        uses: MaudeCode/.github/actions/release-tag@220f25fc995a4804fc70ab1e0573d8b0d850746e
         with:
           tag: ${{ needs.preflight.outputs.tag }}
           sha: ${{ needs.preflight.outputs.sha }}
@@ -176,5 +176,5 @@ jobs:
     timeout-minutes: 5
     permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
     steps:
-      - uses: MaudeCode/.github/actions/release-freeze@3edf72f036124f2172650edcebd6af23ef03c138
+      - uses: MaudeCode/.github/actions/release-freeze@220f25fc995a4804fc70ab1e0573d8b0d850746e
         with: { mode: end }
