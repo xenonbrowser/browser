@@ -2980,6 +2980,27 @@ import UserNotifications
 @testable import Xenon
 
 extension FeedbackTests {
+    /// A report is checked in the background after the first unlock. What withdraws it needs the device unlocked.
+    func testOnlyTheReportReaderIsReadableWhileTheDeviceIsLocked() throws {
+        let receipts = DeviceReceipts()
+        for (kind, accessibility) in [("reader", kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+                                      ("revoke", kSecAttrAccessibleWhenUnlockedThisDeviceOnly)] {
+            let key = kind + "." + UUID().uuidString
+            defer { try? receipts.remove(key) }
+            XCTAssertNil(try receipts.read(key))
+            try receipts.insertIfAbsent(Data("first".utf8), for: key)
+            try receipts.insertIfAbsent(Data("second".utf8), for: key)
+            XCTAssertEqual(try receipts.read(key), Data("first".utf8), "A saved receipt is never replaced")
+            let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "xenon.feedback.v1",
+                                          kSecAttrAccount: key, kSecReturnAttributes: true]
+            var found: CFTypeRef?
+            XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, &found), errSecSuccess)
+            XCTAssertEqual((found as? [String: Any])?[kSecAttrAccessible as String] as? String, accessibility as String, kind)
+            try receipts.remove(key)
+            XCTAssertNil(try receipts.read(key))
+        }
+    }
+
     @MainActor
     func testFollowedReportRequestsStandardNotificationPresentation() async throws {
         try await following([negotiate] + registration + [accepted]) { _, _, launch in

@@ -589,6 +589,27 @@
   "core": {
     "Acknowledgements": [],
     "AppIcons": [],
+    "AsyncResource": [
+      "@signals",
+      "@navigation",
+      "XenonTests/BrowserSessionTests/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint",
+      "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
+    ],
+    "BoundedFetch": [
+      "@darkPages",
+      "XenonTests/DownloadStoreTests",
+      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
+    ],
+    "BundledJSON": [
+      "@link",
+      "@filters",
+      "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon",
+      "XenonUITests/SettingsUITests/testAcknowledgementsCreditAComponentWithItsLicence"
+    ],
+    "KeychainItem": [
+      "XenonTests/BrowserSessionTests/testTheKagiSessionTokenStaysInThisDevicesKeychain",
+      "XenonTests/FeedbackTests/testOnlyTheReportReaderIsReadableWhileTheDeviceIsLocked"
+    ],
     "CertificateSummary": [],
     "DefaultBrowser": [],
     "FeedbackRelay": [
@@ -711,6 +732,7 @@
   },
   "packageSuites": [
     "AdultSiteListTests",
+    "BoundedFetchTests",
     "BrowserLayoutTests",
     "BrowserMenusTests",
     "CertificateSummaryTests",

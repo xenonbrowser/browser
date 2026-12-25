@@ -131,7 +131,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
     @Published private(set) var isDarkPage = false
     /// Each displayed tab owns its anonymous stylesheet transport, including private windows.
-    private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.ephemeral
+    private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.xenonEphemeral()
     var stylesheetPolicy = DarkPages.allowsStylesheet
     private var darkPages: DarkPages?
     private var cookieAnswers: WKUserScript?
