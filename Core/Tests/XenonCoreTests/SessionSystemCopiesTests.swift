@@ -223,6 +223,53 @@ extension BrowserSessionTests {
         XCTAssertTrue(try BrowserEntry.ReadingChange.pending(in: copies.incoming).isEmpty)
     }
 
+    /// A widget drawn while the device was locked could not read its list, and an unchanged library writes nothing new.
+    func testActivationRedrawsAWidgetThatCouldNotReadItsUnchangedList() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        let browser = fixture.launch(systemLibrary: copies.library())
+        await browser.finishRestoration()
+        browser.toggleBookmark("Clinic", URL(string: "https://clinic.example/")!)
+        await browser.profile.indexing?.value
+        let file = BrowserEntry.widgetFile(in: copies.incoming)
+        let snapshot = try Data(contentsOf: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        XCTAssertThrowsError(try BrowserEntry.widgetPages(in: copies.incoming))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        let drawn = copies.reloads
+        browser.activate()
+        await browser.profile.importing?.value
+        XCTAssertEqual(copies.reloads, drawn + 1)
+        XCTAssertEqual(try Data(contentsOf: file), snapshot)
+        let pages = try BrowserEntry.widgetPages(in: copies.incoming)
+        XCTAssertEqual(pages["bookmark"]?.map(\.title), ["Clinic"])
+        XCTAssertEqual(pages["reading"]?.count, 0, "An empty list stays empty")
+    }
+
+    func testActivationSavesTheCopiesLockedStorageRefused() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        let browser = fixture.launch(systemLibrary: copies.library())
+        await browser.finishRestoration()
+        await browser.profile.indexing?.value
+        var titles: [String] = []
+        for adapter in [SystemCopies.Adapter.widget, .spotlight] {
+            copies.fail(adapter)
+            browser.toggleBookmark("\(adapter)", URL(string: "https://\(adapter).example/")!)
+            await browser.profile.indexing?.value
+            XCTAssertEqual(adapter == .widget ? copies.widgetTitles : copies.indexedTitles, titles, "\(adapter)")
+            copies.fail(nil)
+            browser.activate()
+            await browser.profile.indexing?.value
+            await browser.profile.importing?.value
+            titles = (titles + ["\(adapter)"]).sorted()
+            XCTAssertEqual(copies.widgetTitles, titles, "\(adapter)")
+            XCTAssertEqual(copies.indexedTitles, titles, "\(adapter)")
+        }
+    }
+
     func testALatePublishCannotRestoreWithdrawnCopies() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -337,7 +384,7 @@ private final class SystemCopies: Sendable {
 
     let incoming: URL
     private let markers: URL
-    private let state = OSAllocatedUnfairLock(initialState: (failing: Adapter?.none, indexed: [String: String]()))
+    private let state = OSAllocatedUnfairLock(initialState: (failing: Adapter?.none, indexed: [String: String](), reloads: 0))
 
     init(_ fixture: BrowserFixture) throws {
         incoming = fixture.directory.appending(path: "Incoming", directoryHint: .isDirectory)
@@ -348,7 +395,8 @@ private final class SystemCopies: Sendable {
 
     /// A launch's actor. Each relaunch shares the files and index with the last.
     func library() -> SystemLibrary {
-        SystemLibrary(incoming: { [incoming] in incoming }, reload: {}, searchIndex: { Index(copies: self) },
+        SystemLibrary(incoming: { [incoming] in incoming }, reload: { [state] in state.withLock { $0.reloads += 1 } },
+                      searchIndex: { Index(copies: self) },
                       writeWidget: { [state] data, file in
                           if state.withLock({ $0.failing == .widget }) { throw CocoaError(.fileWriteNoPermission) }
                           try SystemLibrary.writeWidget(data, to: file)
@@ -374,6 +422,8 @@ private final class SystemCopies: Sendable {
         let pages = (try? BrowserEntry.widgetPages(in: incoming)) ?? [:]
         return ["bookmark", "reading"].flatMap { pages[$0] ?? [] }.map(\.title).sorted()
     }
+
+    var reloads: Int { state.withLock { $0.reloads } }
 
     var indexedTitles: [String] { state.withLock { $0.indexed.values.sorted() } }
 }

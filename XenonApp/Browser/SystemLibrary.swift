@@ -19,9 +19,9 @@ actor SystemLibrary {
         var favorites: [QuickLink] = []
     }
 
-    /// Locking the original profile hides it in Xenon at once. Its widget and Spotlight copies
-    /// are only `withdrawn` once both removals succeed; until then they stay `withdrawing`.
-    enum Copies: Sendable { case exported, withdrawing, withdrawn }
+    /// Whether the widget and Spotlight copies caught up with the library, or with the lock that hides it. They stay
+    /// `exporting` or `withdrawing` until both succeed. Storage refuses the widget's while the device is locked.
+    enum Copies: Sendable { case exporting, exported, withdrawing, withdrawn }
 
     private let incoming: @Sendable () throws -> URL
     private let reload: @Sendable () -> Void
@@ -57,7 +57,7 @@ actor SystemLibrary {
     private var hidden: Bool?
 
     var copies: Copies {
-        guard hidden ?? (withdrawnSince != nil) else { return .exported }
+        guard hidden ?? (withdrawnSince != nil) else { return confirmed ? .exported : .exporting }
         return confirmed ? .withdrawn : .withdrawing
     }
 
@@ -125,6 +125,9 @@ actor SystemLibrary {
         }
         return discarded
     }
+
+    /// A widget drawn while the device was locked could not read its list, and keeps saying so after the unlock.
+    func redrawWidget() { reload() }
 
     func remove(_ files: [URL]) {
         for file in files { try? FileManager.default.removeItem(at: file) }
@@ -203,7 +206,7 @@ actor SystemLibrary {
         defer { draining = nil }
         while let library = pending {
             pending = nil
-            var removed = true
+            var saved = true
             do {
                 if try Self.publishWidget(in: incoming(), bookmarks: library.bookmarks, reading: library.reading,
                                           favorites: library.favorites, write: writeWidget) {
@@ -211,7 +214,7 @@ actor SystemLibrary {
                 }
             } catch {
                 // Protected data can be unavailable until the next unlock.
-                removed = false
+                saved = false
             }
             if let index = searchIndex() {
                 let domain = "SavedPages"
@@ -232,10 +235,10 @@ actor SystemLibrary {
                     if !items.isEmpty { try await index.indexSearchableItems(items) }
                 } catch {
                     // The next library change, activation or launch reconciles the entire domain.
-                    removed = false
+                    saved = false
                 }
             }
-            if pending == nil, hidden == true { confirmed = removed && markerSaved }
+            if pending == nil { confirmed = saved && (hidden != true || markerSaved) }
         }
     }
 }
