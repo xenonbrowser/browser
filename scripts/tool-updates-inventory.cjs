@@ -116,16 +116,18 @@ function inventory() {
       if (pin.startsWith("./")) continue;
       const [target, current, extra] = pin.split("@");
       const repo = target.split("/").slice(0, 2).join("/");
-      if (!actions.has(pin)) actions.set(pin, { kind: "action", target, repo, current, files: [],
-        source: "https://github.com/" + repo, error: extra === undefined && sha.test(current) && /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?$/.test(target) ? undefined : "unsupported action pin " + pin });
-      const files = actions.get(pin).files;
-      if (!files.includes(file)) files.push(file);
+      // A repository's actions share its code, so they move together.
+      const key = repo + "@" + current;
+      if (!actions.has(key)) actions.set(key, { kind: "action", repo, current, files: [], source: "https://github.com/" + repo });
+      const action = actions.get(key);
+      if (extra !== undefined || !sha.test(current) || !/^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?$/.test(target)) action.error ??= "unsupported action pin " + pin;
+      if (!action.files.includes(file)) action.files.push(file);
     }
     for (const [, value] of contents.matchAll(/^\s*xcode-version:\s*['"]?([\d.]+)/gm)) xcode.add(value);
   }
   for (const action of actions.values()) {
-    const split = [...actions.values()].filter(a => a.target === action.target).length > 1;
-    add({ ...action, id: "action:" + action.target + (split ? "@" + action.current : "") });
+    const split = [...actions.values()].filter(a => a.repo === action.repo).length > 1;
+    add({ ...action, id: "action:" + action.repo + (split ? "@" + action.current : "") });
   }
   if (xcode.size) add({ id: "xcode", source: "https://developer.apple.com/xcode/", current: [...xcode].join(","),
     error: xcode.size > 1 ? "inconsistent Xcode pins" : undefined });

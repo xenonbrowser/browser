@@ -47,11 +47,11 @@ function regenerate(row, run) {
     }
     run("cargo", "update", "--manifest-path", files[0], "-p", name, "--precise", candidate);
   } else if (kind === "action") {
-    const pin = row.target + "@" + current;
     for (const file of files) {
       writeFileSync(file, read(file).split("\n").map(line => {
-        if (line.match(/^\s*(?:-\s*)?uses:\s*['"]?([^\s'"]+)/)?.[1] !== pin) return line;
-        return line.replace(pin, row.target + "@" + candidate).replace(/ # v?\d+\.\d+\.\d+$/, "");
+        const [target, pinned] = line.match(/^\s*(?:-\s*)?uses:\s*['"]?([^\s'"]+)/)?.[1].split("@") ?? [];
+        if (pinned !== current || !(target + "/").startsWith(row.repo + "/")) return line;
+        return line.replace("@" + current, "@" + candidate).replace(/ # v?\d+\.\d+\.\d+$/, "");
       }).join("\n"));
     }
   } else if (kind === "binary") {
@@ -93,7 +93,7 @@ function propose(row, publish, ticket, reviewedPatch) {
   try {
     regenerate(row, run);
     const updated = inventory()
-      .find(p => p.current === candidate && (kind === "action" ? p.target === row.target : p.id === id));
+      .find(p => p.current === candidate && (kind === "action" ? p.repo === row.repo : p.id === id));
     if (!updated || updated.error) throw Error(updated?.error || "regeneration did not resolve " + candidate);
     if (row.bundled?.length && read(project) !== original.get(project)) throw Error("generated project drift");
     if (kind === "cargo") {

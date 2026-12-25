@@ -83,7 +83,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - id: suites
-        uses: MaudeCode/.github/actions/ci-suites@6507f50b3d818c2e593a92ce76ec54940a0a8171
+        uses: MaudeCode/.github/actions/ci-suites@3edf72f036124f2172650edcebd6af23ef03c138
       - id: select
         name: Run regression on main and leave iOS on pull requests to the merge queue
         env:
@@ -116,7 +116,7 @@ jobs:
       # them with the iOS suite's paths.
       - name: Check the release note
         if: github.event_name == 'pull_request' && steps.suites.outputs.base != ''
-        uses: MaudeCode/.github/actions/release-notes@94f95784980893e3fd9f1080b7ca96f1fef1f5ac
+        uses: MaudeCode/.github/actions/release-notes@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           mode: check
           base: ${{ steps.suites.outputs.base }}
@@ -228,7 +228,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: MaudeCode/.github/actions/ci-gate@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+      - uses: MaudeCode/.github/actions/ci-gate@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           needs: ${{ toJSON(needs) }}
           selected: ${{ needs.changes.outputs.suites }}

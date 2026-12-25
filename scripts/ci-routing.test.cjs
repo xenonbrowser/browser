@@ -74,6 +74,14 @@ test("every tracked path is routed by a rule", () => {
   assert.deepEqual(unrouted, [], "Add a rule for each path to .github/ci-suites.json");
 });
 
+// They share one library, so actions from different commits can disagree about the same release (XEN-684).
+test("every shared CI action is pinned to the same commit", () => {
+  const pins = filesUnder(".github").filter((path) => /\.ya?ml$/u.test(path)).flatMap((path) =>
+    [...readFileSync(path, "utf8").matchAll(/^\s*(?:-\s*)?uses:\s*['"]?MaudeCode\/\.github\/[^\s@]+@([^\s'"]+)/gmu)].map(([, commit]) => commit));
+  assert.match(pins[0], /^[0-9a-f]{40}$/u);
+  assert.deepEqual([...new Set(pins)], [pins[0]]);
+});
+
 // The iOS suite also covers tests, tools and generated files, which nobody using the app can see change.
 const unshipped = ["Core/Tests/**", "UITests/**", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/check-filter-catalog.mjs", "scripts/*.test.mjs", "scripts/check-responsiveness.mjs", "scripts/actool", "scripts/app-icons.cjs", "scripts/app-icon-bitmaps.m"];
 

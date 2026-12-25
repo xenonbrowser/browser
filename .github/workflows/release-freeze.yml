@@ -20,5 +20,5 @@ jobs:
     timeout-minutes: 5
     permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
     steps:
-      - uses: MaudeCode/.github/actions/release-freeze@6507f50b3d818c2e593a92ce76ec54940a0a8171
+      - uses: MaudeCode/.github/actions/release-freeze@3edf72f036124f2172650edcebd6af23ef03c138
         with: { mode: pull-request }

@@ -37,10 +37,10 @@ jobs:
           fi
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
       - id: build
-        uses: MaudeCode/.github/actions/ios-release-build@718a14062b526a77077ab99b8f20a4a731addc6a
+        uses: MaudeCode/.github/actions/ios-release-build@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           tag: ${{ inputs.tag }}
-      - uses: MaudeCode/.github/actions/ios-testflight-public@2718c17fcbc5904efc1663b334c49e7384b3594d
+      - uses: MaudeCode/.github/actions/ios-testflight-public@3edf72f036124f2172650edcebd6af23ef03c138
         with:
           bundle-id: dev.kil.xenon
           group: Public
