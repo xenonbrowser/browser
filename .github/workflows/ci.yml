@@ -174,11 +174,12 @@ jobs:
       - uses: ./.github/actions/setup-ci
       - name: Check dependency pins and vendored assets offline
         run: node scripts/tool-updates.cjs --verify
+      # Every script test but the two that need a Mac, which ios-verify.yml runs. Node expands the pattern.
       - name: Test the tooling scripts
         run: |
           node --test --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/routing.xml" \
-            scripts/ci-routing.test.cjs scripts/release-notes.test.mjs scripts/archive-notes.test.mjs scripts/distribution.test.mjs scripts/testflight-internal.test.mjs scripts/xenon-tests.test.mjs scripts/design-update.test.mjs scripts/feedback-evidence.test.mjs scripts/tool-updates.test.cjs scripts/ci-runner-retry.test.mjs scripts/release-tests.test.mjs scripts/app-size.test.mjs
+            'scripts/!(third-party|app-icon-bitmaps).test.{mjs,cjs}'
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/routing.xml"
 
   rust:
