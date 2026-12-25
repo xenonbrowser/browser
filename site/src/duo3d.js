@@ -130,13 +130,16 @@
     gl.compileShader(sh);
     return sh;
   }
-  const prog = gl.createProgram();
-  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
-  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
-  gl.linkProgram(prog);
-  gl.useProgram(prog);
+  function link() {
+    const prog = gl.createProgram();
+    const shaders = [compile(gl.VERTEX_SHADER, VS), compile(gl.FRAGMENT_SHADER, FS)];
+    if (!shaders.every((sh) => gl.getShaderParameter(sh, gl.COMPILE_STATUS))) return null;
+    shaders.forEach((sh) => gl.attachShader(prog, sh));
+    gl.linkProgram(prog);
+    return gl.getProgramParameter(prog, gl.LINK_STATUS) ? prog : null;
+  }
 
-  const loc = {
+  const locate = (prog) => ({
     aPos: gl.getAttribLocation(prog, "aPos"),
     aNorm: gl.getAttribLocation(prog, "aNorm"),
     aUV: gl.getAttribLocation(prog, "aUV"),
@@ -151,7 +154,7 @@
     uCreaseAO: gl.getUniformLocation(prog, "uCreaseAO"),
     uCreaseSide: gl.getUniformLocation(prog, "uCreaseSide"),
     uTex: gl.getUniformLocation(prog, "uTex"),
-  };
+  });
 
   // --- Geometry builders ---
   function roundedRect(x0, x1, y0, y1, rTL, rTR, rBR, rBL, segs = 12) {
@@ -169,20 +172,27 @@
     return pts;
   }
 
+  // Meshes keep their data, so a restored context can upload them again.
+  const meshes = [];
   function makeMesh(pos, norm, uv, idx) {
-    const pb = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, pb);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
-    const nb = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, nb);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(norm), gl.STATIC_DRAW);
-    const ub = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, ub);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.STATIC_DRAW);
-    const ib = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
-    return { pb, nb, ub, ib, count: idx.length };
+    const mesh = {
+      pos: new Float32Array(pos), norm: new Float32Array(norm), uv: new Float32Array(uv), idx: new Uint16Array(idx),
+      count: idx.length,
+    };
+    meshes.push(mesh);
+    return mesh;
+  }
+  function upload(mesh) {
+    const buffer = (target, data) => {
+      const b = gl.createBuffer();
+      gl.bindBuffer(target, b);
+      gl.bufferData(target, data, gl.STATIC_DRAW);
+      return b;
+    };
+    mesh.pb = buffer(gl.ARRAY_BUFFER, mesh.pos);
+    mesh.nb = buffer(gl.ARRAY_BUFFER, mesh.norm);
+    mesh.ub = buffer(gl.ARRAY_BUFFER, mesh.uv);
+    mesh.ib = buffer(gl.ELEMENT_ARRAY_BUFFER, mesh.idx);
   }
 
   // Flat textured or solid rounded plate at fixed Z, facing +Z (flip=false) or -Z (flip=true).
@@ -385,14 +395,17 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     return t;
   }
-  const texInner = makeTexture();
-  const texOuter = makeTexture();
+  let loc, texInner, texOuter;
+  let near = false; // The screens load once the stage comes near the viewport.
+  let textureRequest = 0;
   const darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
 
-  function loadImage(tex, url) {
+  function loadImage(tex, url, request) {
     const img = new Image();
     img.decoding = "async";
     img.onload = () => {
+      // A newer theme or a restored context has asked for its own screens since.
+      if (request !== textureRequest) return;
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       needsDraw = true;
@@ -401,11 +414,12 @@
     img.src = url;
   }
   function loadThemeTextures() {
+    if (!near || !loc) return;
     const suffix = darkMQ.matches ? "dark" : "light";
-    loadImage(texInner, `/shots/duo-split-${suffix}.webp`);
-    loadImage(texOuter, `/shots/duo-page-${suffix}.webp`);
+    const request = ++textureRequest;
+    loadImage(texInner, `/shots/duo-split-${suffix}.webp`, request);
+    loadImage(texOuter, `/shots/duo-page-${suffix}.webp`, request);
   }
-  loadThemeTextures();
   if (darkMQ.addEventListener) darkMQ.addEventListener("change", loadThemeTextures);
 
   // --- Open / Closed posture & critically-damped fold animation ---
@@ -478,9 +492,9 @@
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
-      gl.viewport(0, 0, w, h);
       needsDraw = true;
     }
+    gl.viewport(0, 0, w, h);
   }
 
   let rafId = 0;
@@ -597,11 +611,41 @@
   }
 
   function schedule() {
-    if (!rafId) rafId = requestAnimationFrame(render);
+    if (loc && !rafId) rafId = requestAnimationFrame(render);
   }
 
-  // Mark stage as WebGL-enhanced so the static fallback hides cleanly.
-  stage.classList.add("has-webgl");
+  // Everything the context owns, made at the start and again after the browser restores a lost context. Without it the
+  // stage keeps its static picture.
+  function start() {
+    const prog = link();
+    if (!prog) return;
+    gl.useProgram(prog);
+    loc = locate(prog);
+    meshes.forEach(upload);
+    texInner = makeTexture();
+    texOuter = makeTexture();
+    stage.classList.add("has-webgl");
+    loadThemeTextures();
+    schedule();
+  }
+  // Mobile Safari drops contexts in background tabs. Preventing the default lets the browser restore this one.
+  canvas.addEventListener("webglcontextlost", (event) => {
+    event.preventDefault();
+    stage.classList.remove("has-webgl");
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+    lastTime = 0;
+    loc = null;
+    textureRequest++;
+  });
+  canvas.addEventListener("webglcontextrestored", start);
   window.addEventListener("resize", () => { needsDraw = true; schedule(); });
+  new IntersectionObserver((entries, observer) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return;
+    observer.disconnect();
+    near = true;
+    loadThemeTextures();
+  }, { rootMargin: "600px 0px" }).observe(stage);
   setPose("open");
+  start();
 })();

@@ -536,6 +536,95 @@ test("the header brand returns to the top without scrolling through the page und
   }), 0);
 });
 
+// A resize makes the viewer draw. This callback runs after the viewer's in the same frame, while its pixels are readable.
+const duoPicture = (page) => page.evaluate(() => new Promise((resolve) => {
+  dispatchEvent(new Event("resize"));
+  requestAnimationFrame(() => resolve(document.querySelector(".duo3d-canvas").toDataURL()));
+}));
+// Load events reach requests for one image in order, so the viewer has its screens once these have loaded.
+const duoScreensLoaded = (page, theme) => page.evaluate((suffix) => Promise.all(["split", "page"].map((name) =>
+  new Promise((resolve, reject) => Object.assign(new Image(), {
+    onload: resolve, onerror: reject, src: `/shots/duo-${name}-${suffix}.webp`,
+  })))), theme);
+async function openDuo(t) {
+  const page = await openPage(t, output, "/", { colorScheme: "light", reducedMotion: "reduce" });
+  await scrollInto(page, ".duo-stage");
+  await duoScreensLoaded(page, "light");
+  return page;
+}
+
+for (const [stage, source] of [
+  ["compile", "broken"],
+  // The vertex shader hands over a vec3 under this name.
+  ["link", "precision mediump float; varying vec2 vNorm; void main() { gl_FragColor = vec4(vNorm, 0.0, 1.0); }"],
+]) {
+  test(`the iPhone Duo picture stays when the 3D viewer's shaders fail to ${stage}`, async (t) => {
+    const page = await openPage(t, output, "/", {
+      init: `{
+        const { shaderSource } = WebGLRenderingContext.prototype;
+        WebGLRenderingContext.prototype.shaderSource = function (shader, source) {
+          shaderSource.call(this, shader, source.includes("gl_FragColor") ? ${JSON.stringify(source)} : source);
+        };
+      }`,
+    });
+    assert.ok(await page.locator(".duo3d-fallback").isVisible());
+    assert.ok(await page.locator(".duo3d-canvas").isHidden());
+  });
+}
+
+test("the iPhone Duo viewer gives way to its picture when WebGL is lost and draws again when it returns", async (t) => {
+  const page = await openDuo(t);
+  const drawn = await duoPicture(page);
+  const fallback = page.locator(".duo3d-fallback");
+  assert.ok(await fallback.isHidden());
+  await page.evaluate(() => {
+    window.contextLoss = document.querySelector(".duo3d-canvas").getContext("webgl").getExtension("WEBGL_lose_context");
+    window.contextLoss.loseContext();
+  });
+  await fallback.waitFor();
+  await page.evaluate(() => window.contextLoss.restoreContext());
+  await fallback.waitFor({ state: "hidden" });
+  await duoScreensLoaded(page, "light");
+  assert.ok(await duoPicture(page) === drawn, "The viewer draws the same phone again");
+});
+
+test("a late screen from the previous theme does not replace the iPhone Duo viewer's current one", async (t) => {
+  const page = await openDuo(t);
+  const light = await duoPicture(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(/\/duo-(?:split|page)-dark/u, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const dark = Promise.all(["split", "page"].map((name) => page.waitForRequest(`**/shots/duo-${name}-dark.webp`)));
+  await page.emulateMedia({ colorScheme: "dark" });
+  await dark;
+  // The page hears of a theme change after emulateMedia() returns. This listener runs after the viewer's.
+  await page.evaluate(() => {
+    window.lightAgain = new Promise((resolve) => {
+      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", resolve, { once: true });
+    }).then(() => true);
+  });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.evaluate(() => window.lightAgain);
+  await duoScreensLoaded(page, "light");
+  const late = duoScreensLoaded(page, "dark");
+  release();
+  await late;
+  assert.ok(await duoPicture(page) === light, "The light screens stay");
+});
+
+test("the iPhone Duo viewer fetches its screens only as it comes near", async (t) => {
+  const requests = [];
+  const page = await openPage(t, output, "/", { requests, colorScheme: "light" });
+  // The hero shows the cover screen too, so only the inner one tells the viewer's requests apart.
+  assert.deepEqual(requests.filter((path) => path.startsWith("/shots/duo-split-")), []);
+  const asked = page.waitForRequest("**/shots/duo-split-*.webp");
+  await page.locator(".duo-stage").scrollIntoViewIfNeeded();
+  assert.equal((await asked).url(), "https://site.test/shots/duo-split-light.webp");
+});
+
 test("before launch no tag is advertised as the latest App Store release", () => {
   assert.ok(pages.includes("changelog.html"));
   assert.ok(pages.includes("changelog/0.2.0/index.html"));
