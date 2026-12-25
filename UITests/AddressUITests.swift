@@ -317,6 +317,10 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(detailsToggle.exists)
         detailsToggle.tap()
         XCTAssertTrue(app.staticTexts[url.host ?? "127.0.0.1"].appears())
+        let copyDetails = app.buttons["PageErrorCopyDetails"]
+        XCTAssertTrue(copyDetails.appears())
+        copyDetails.tap()
+        XCTAssertTrue(app.buttons["Copied"].appears())
 
         let stage = app.buttons["PageErrorStage"]
         if stage.exists {

@@ -154,6 +154,11 @@ public struct PageError: Sendable, Equatable {
         return rows
     }
 
+    /// Plain-text summary of sanitized error details for clipboard export.
+    public var formattedDetails: String {
+        details.map { "\($0.label): \($0.value)" }.joined(separator: "\n")
+    }
+
     /// Classify a WebKit / Foundation navigation error into a sanitized `PageError`.
     public static func classify(
         domain: String,

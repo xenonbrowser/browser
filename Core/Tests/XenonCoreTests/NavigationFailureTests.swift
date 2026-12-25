@@ -105,6 +105,9 @@ struct NavigationFailureTests {
         #expect(!error.rawMessage.contains("hunter2"))
         #expect(error.searchQuery == "kagi.com")
         #expect(!error.details.contains { $0.value.contains(secret) || $0.value.contains("hunter2") })
+        #expect(error.formattedDetails == "Error: NSURLErrorCannotFindHost\nCode: -1003\nHost: kagi.com")
+        #expect(!error.formattedDetails.contains(secret))
+        #expect(!error.formattedDetails.contains("hunter2"))
 
         // Host:port and schemeless path/query inputs stay searchable via the sanitized host without leaking paths.
         let hostPort = PageError.classify(

@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Redesigned TLS, offline, DNS, timeout, crashed-tab and general error pages with matching split-glass artwork, clearer recovery actions and copyable error details."
+    }
+  ]
+}

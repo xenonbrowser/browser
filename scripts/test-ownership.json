@@ -484,6 +484,7 @@
     "UI/PageErrorView": [
       "XenonTests/SupportStoreTests/testErrorPagesTakeThePanesThemeAndCertificateWarningsStayAmber",
       "XenonTests/SupportStoreTests/testIonDriftObstaclesStandOutInEveryTheme",
+      "XenonTests/SupportStoreTests/testErrorPageActionsCoverCloseTabFallbackAndDistinctPrimaryControls",
       "XenonUITests/AddressUITests/testErrorMessageStaysClearOfTheSideToolbar",
       "XenonUITests/AddressUITests/testEditingAFailedDestinationKeepsTheAttemptedAddress"
     ],

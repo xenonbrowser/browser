@@ -93,6 +93,50 @@ final class SupportStoreTests: XCTestCase {
         }
     }
 
+    func testErrorPageActionsCoverCloseTabFallbackAndDistinctPrimaryControls() throws {
+        let page = try XCTUnwrap(URL(string: "https://self-signed.badssl.com/"))
+        let tls = PageError.classify(
+            domain: NSURLErrorDomain,
+            code: NSURLErrorServerCertificateUntrusted,
+            localizedDescription: "Untrusted certificate",
+            destination: page
+        )
+        let tlsWithHistory = PageErrorActions.resolve(error: tls, canRetry: true, canGoBack: true, hasReadingList: false)
+        XCTAssertEqual(tlsWithHistory, PageErrorActions(primary: .goBack, secondary: [.retry, .editAddress]))
+
+        let tlsFreshTab = PageErrorActions.resolve(error: tls, canRetry: true, canGoBack: false, hasReadingList: false)
+        XCTAssertEqual(tlsFreshTab, PageErrorActions(primary: .closeTab, secondary: [.retry, .editAddress]))
+        XCTAssertEqual(PageErrorActionKind.closeTab.feedback, .actionOwned)
+
+        let offline = PageError.classify(
+            domain: NSURLErrorDomain,
+            code: NSURLErrorNotConnectedToInternet,
+            localizedDescription: "Offline",
+            destination: page
+        )
+        let offlineWithList = PageErrorActions.resolve(error: offline, canRetry: true, canGoBack: true, hasReadingList: true)
+        XCTAssertEqual(offlineWithList, PageErrorActions(primary: .retry, secondary: [.readingList, .editAddress, .goBack]))
+
+        let badURL = PageError.classify(
+            domain: NSURLErrorDomain,
+            code: NSURLErrorBadURL,
+            localizedDescription: "Bad URL",
+            destination: nil,
+            addressInput: nil
+        )
+        let nonSearchableDNS = PageErrorActions.resolve(error: badURL, canRetry: false, canGoBack: false, hasReadingList: false)
+        XCTAssertEqual(nonSearchableDNS, PageErrorActions(primary: .editAddress, secondary: []))
+
+        let blockedPort = PageError.classify(
+            domain: "WebKitErrorDomain",
+            code: 103,
+            localizedDescription: "Restricted port",
+            destination: URL(string: "http://example.com:25/")
+        )
+        let blockedActions = PageErrorActions.resolve(error: blockedPort, canRetry: false, canGoBack: true, hasReadingList: false)
+        XCTAssertEqual(blockedActions, PageErrorActions(primary: .editAddress, secondary: [.goBack]))
+    }
+
     /// The sRGB bytes a window of `size` shows for `view`, four to a pixel at two pixels a point.
     private func pixels(showing view: some View, size: CGSize, style: UIUserInterfaceStyle) throws -> [UInt8] {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
