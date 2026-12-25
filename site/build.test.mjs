@@ -446,6 +446,33 @@ test("custom 404 and 500 error pages are emitted at the site root with noindex a
   assert.doesNotMatch(read("500.html"), /::vercel:/u);
 });
 
+test("search engines and link previews get one address for every public page, with Xenon Sync only after launch", () => {
+  const publicPages = ["/", "/changelog", "/changelog/0.1.0", "/changelog/0.2.0", "/contribute", "/faq", "/privacy", "/support"];
+  for (const [root, expected] of [[output, publicPages], [launchOutput, [...publicPages, "/sync"]]]) {
+    const found = [];
+    for (const file of collectHtml(root)) {
+      const html = readFrom(root, file);
+      const values = (pattern) => Array.from(html.matchAll(pattern), ([, value]) => value);
+      assert.deepEqual(values(/<meta property="og:type" content="([^"]*)">/gu), ["website"], file);
+      const [image] = values(/<meta property="og:image" content="https:\/\/xenonbrowser\.com\/([^"]+)">/gu);
+      assert.ok(existsSync(join(root, image)), `${file} ${image}`);
+      const canonical = values(/<link rel="canonical" href="([^"]*)">/gu);
+      assert.deepEqual(values(/<meta property="og:url" content="([^"]*)">/gu), canonical, file);
+      if (/^(?:404|500)\.html$/u.test(file)) {
+        assert.deepEqual(canonical, [], file);
+        continue;
+      }
+      const path = "/" + file.replace(/(?:^|\/)index\.html$|\.html$/u, "");
+      assert.deepEqual(canonical, [`https://xenonbrowser.com${path}`], file);
+      found.push(path);
+    }
+    assert.deepEqual(found.sort(), expected);
+    const listed = Array.from(readFrom(root, "sitemap.xml").matchAll(/<loc>([^<]*)<\/loc>/gu), ([, url]) => url);
+    assert.deepEqual(listed.sort(), expected.map((path) => `https://xenonbrowser.com${path}`));
+    assert.match(readFrom(root, "robots.txt"), /^User-agent: \*\nAllow: \/\n\nSitemap: https:\/\/xenonbrowser\.com\/sitemap\.xml\n$/u);
+  }
+});
+
 // Observers report in the order they were made, so the page's own have heard of the last scroll once this resolves.
 const observersReport = (page, selector) => page.evaluate((target) => new Promise((resolve) =>
   new IntersectionObserver(() => resolve()).observe(document.querySelector(target))), selector);
@@ -1126,7 +1153,7 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies th
   assert.match(currentHtml, /href="https:\/\/github\.com\/xenonbrowser\/browser\/releases\/tag\/v1\.4\.0-rc\.1"/u);
   assert.match(currentHtml, /<link rel="stylesheet" href="\/style\.css">/u);
   assert.match(currentHtml, /<img src="\/icon\.png"/u);
-  assert.doesNotMatch(currentHtml, /<link rel="(?:icon|apple-touch-icon)" href="\/icon\.png">/u);
+  assert.doesNotMatch(currentHtml, /<link rel="(?:icon|apple-touch-icon)"/u);
   assert.doesNotMatch(currentHtml, /<link rel="preload"/u);
   assert.match(currentHtml, /<script src="\/site\.js" defer>/u);
   assert.match(currentHtml, /class="cl-back" href="\/changelog"/u);

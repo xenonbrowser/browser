@@ -14,8 +14,9 @@ On Linux, add `--with-deps` to `playwright-core install` so Chromium's system li
 
 Everything in `src/` that is not a page is served as it is:
 
-- `icon.png` is the app icon, rendered at 360 px by Icon Composer's `ictool` (`--platform iOS --rendition Default`).
-  Replace it when the icon changes.
+- `icon.png` (102 px, for the header, footer and browser tab) and `apple-touch-icon.png` (180 px, for home screens and
+  favorites) are the app icon. When the icon changes, render it at 360 px with Icon Composer's `ictool` (`--platform iOS
+  --rendition Default`), convert it from Display P3 to sRGB and scale it down to both.
 - `shots/` holds light and dark captures (`*-light.webp`, `*-dark.webp`, and the looping `reading-*.mp4` and `tabs-*.mp4` clips) of the
   app on iPhone 18 Pro, iPad and iPhone Duo simulators, switched automatically with `prefers-color-scheme`.
   The iPad frame in `src/style.css` is an iPad Pro 11-inch (M5). Use that simulator for new iPad captures. The current
@@ -24,11 +25,15 @@ Everything in `src/` that is not a page is served as it is:
   Choose readable sites, dismiss overlays and inspect every visible tab preview and the entire clip for popups.
   Capture Website Settings fully expanded. Check the sheet meets the device frame along both sides and the bottom.
   Update posters, reduced-motion fallbacks, alt text, video labels and footer attribution with each capture change.
-  The repository README's `Docs/Images/` are drawn from these captures and `icon.png` by the program attached to
+  The repository README's `Docs/Images/` are drawn from these captures and the 360 px icon render by the program attached to
   XEN-527. Redraw them, and update the photo credits in `NOTICE.md`, when the captures or the icon change.
-- `og-image.png` is the 1200×630 Open Graph preview card for link shares.
+- `og-image.jpg` is the 1200×630 Open Graph preview card for link shares, saved from a lossless original as JPEG at
+  quality 90 without chroma subsampling. `vercel.json` redirects its old address, `/og-image.png`.
 
-`build.mjs` also writes `/bimi.svg`, the logo mail apps can show beside messages from xenonbrowser.com, from the design
+`build.mjs` gives every page except the error pages its canonical address and lists those addresses in `/sitemap.xml`,
+which `/robots.txt` names. A page the build leaves out, such as `/sync` before launch, is absent from both.
+
+It also writes `/bimi.svg`, the logo mail apps can show beside messages from xenonbrowser.com, from the design
 package's X. The domain's `default._bimi` DNS record names that address, so never move or rename it. Mail apps accept
 only SVG Tiny PS and ignore the file otherwise. After a design update that changes the X, check the built file with the
 [BIMI Group's schema](https://bimigroup.org/resources/SVG_PS-latest.rnc.txt) (`jing -c <schema> bimi.svg`).
