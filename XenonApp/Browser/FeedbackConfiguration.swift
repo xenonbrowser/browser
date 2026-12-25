@@ -60,7 +60,7 @@ struct FeedbackConfiguration {
             #if DEBUG && targetEnvironment(simulator)
             // The simulator's keychain outlives the app and each test.
             // Only this isolated, in-process preview uses disposable keys.
-            receipts = PreviewReceipts()
+            receipts = InMemoryFeedbackReceiptStore()
             #endif
             defaults = UserDefaults(suiteName: "xenon.preview." + previewID)!
             directory = directory.appending(path: "Preview-" + previewID)
@@ -311,19 +311,5 @@ actor FeedbackPreview: DeviceAttestation {
         return ["version": 1, "keyId": "preview", "enc": sender.encapsulatedKey.base64EncodedString(),
                 "ciphertext": try sender.seal(message).base64EncodedString()]
     }
-}
-#endif
-
-#if DEBUG && targetEnvironment(simulator)
-import os
-
-private final class PreviewReceipts: FeedbackReceiptStore {
-    private let values = OSAllocatedUnfairLock(initialState: [String: Data]())
-
-    func read(_ key: String) throws -> Data? { values.withLock { $0[key] } }
-    func insertIfAbsent(_ data: Data, for key: String) throws {
-        values.withLock { if $0[key] == nil { $0[key] = data } }
-    }
-    func remove(_ key: String) throws { values.withLock { $0[key] = nil } }
 }
 #endif

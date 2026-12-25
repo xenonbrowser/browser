@@ -5,38 +5,30 @@ import Testing
 @Suite("Site icons")
 struct SiteIconsTests {
     private let icon = Data([1, 2, 3])
-
-    /// A store over a directory of its own, gone when `test` ends.
-    private func withStore(_ test: (SiteIconStore) throws -> Void) rethrows {
-        let directory = FileManager.default.temporaryDirectory.appending(path: "XenonTests.\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try test(SiteIconStore(directory: directory))
-    }
+    private let storage = TestStorage()
 
     @Test func anIconIsKeptForItsSiteAloneUntilTheIconsAreCleared() {
-        withStore { store in
-            store.keep(icon, for: "example.com:8080")
-            #expect(store.data(for: "example.com:8080") == icon)
-            #expect(store.data(for: "example.com") == nil)
-            // A name with a path in it stays a file in the store's own directory.
-            store.keep(icon, for: "../outside")
-            #expect(store.data(for: "../outside") == icon)
-            #expect(!FileManager.default.fileExists(atPath: store.directory.deletingLastPathComponent().appending(path: "outside").path))
-            store.clear()
-            #expect(store.data(for: "example.com:8080") == nil)
-        }
+        let store = SiteIconStore(directory: storage.directory)
+        store.keep(icon, for: "example.com:8080")
+        #expect(store.data(for: "example.com:8080") == icon)
+        #expect(store.data(for: "example.com") == nil)
+        // A name with a path in it stays a file in the store's own directory.
+        store.keep(icon, for: "../outside")
+        #expect(store.data(for: "../outside") == icon)
+        #expect(!FileManager.default.fileExists(atPath: store.directory.deletingLastPathComponent().appending(path: "outside").path))
+        store.clear()
+        #expect(store.data(for: "example.com:8080") == nil)
     }
 
     @Test func aFailedWriteKeepsNothingAndTheNextOneSucceeds() throws {
-        try withStore { store in
-            // A file where the directory belongs refuses the write on every host, whoever runs the tests.
-            try Data().write(to: store.directory)
-            store.keep(icon, for: "example.com")
-            #expect(store.data(for: "example.com") == nil)
-            store.clear()
-            store.keep(icon, for: "example.com")
-            #expect(store.data(for: "example.com") == icon)
-        }
+        let store = SiteIconStore(directory: storage.directory)
+        // A file where the directory belongs refuses the write on every host, whoever runs the tests.
+        try Data().write(to: store.directory)
+        store.keep(icon, for: "example.com")
+        #expect(store.data(for: "example.com") == nil)
+        store.clear()
+        store.keep(icon, for: "example.com")
+        #expect(store.data(for: "example.com") == icon)
     }
 }
 
@@ -86,8 +78,7 @@ final class SiteIconLifecycleTests: XCTestCase {
 
     /// A cache over icons kept on the device for `sites`. Asking a site for one fails the test.
     private func icons(keeping sites: [String]) -> SiteIcons {
-        let directory = FileManager.default.temporaryDirectory.appending(path: "XenonTests.\(UUID().uuidString)")
-        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let directory = makeTemporaryDirectory()
         let kept = SiteIconStore(directory: directory)
         for site in sites { kept.keep(LocalPageFixture.pixel, for: site) }
         return SiteIcons(directory: directory) { url in

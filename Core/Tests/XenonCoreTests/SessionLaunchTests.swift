@@ -547,14 +547,10 @@ extension BrowserSessionTests {
 
     // Only the heading's glyphs use magenta. Count ink, not the document's background or its load state.
     private func containsRunHeading(_ image: UIImage) throws -> Bool {
-        let bitmap = try XCTUnwrap(CGContext(data: nil, width: 256, height: 256, bitsPerComponent: 8,
-                                             bytesPerRow: 1024, space: CGColorSpaceCreateDeviceRGB(),
-                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        bitmap.draw(try XCTUnwrap(image.cgImage), in: CGRect(x: 0, y: 0, width: 256, height: 256))
-        let rgba = try XCTUnwrap(bitmap.data).assumingMemoryBound(to: UInt8.self)
-        return stride(from: 0, to: 256 * 1024, by: 4).count {
-            rgba[$0] > 200 && rgba[$0 + 1] < 70 && rgba[$0 + 2] > 200
-        } > 20
+        let picture = try XCTUnwrap(image.cgImage)
+        return try pixels(width: 256, height: 256) {
+            $0.draw(picture, in: CGRect(x: 0, y: 0, width: 256, height: 256))
+        }.count { $0.red > 200 && $0.green < 70 && $0.blue > 200 } > 20
     }
 
     func testNativeDeadlineRetiresCoverWithoutAWebKitReplyAndOpensThePageOnceItsRulesArrive() async throws {

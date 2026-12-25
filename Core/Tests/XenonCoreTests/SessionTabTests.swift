@@ -155,17 +155,12 @@ extension BrowserSessionTests {
 
     /// The colours down the middle column, one bit each for red, green and blue, with adjacent equal rows merged.
     private func bands(of image: CGImage) throws -> [Int] {
-        let strip = try XCTUnwrap(CGContext(data: nil, width: 1, height: image.height, bitsPerComponent: 8,
-                                            bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
-                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        strip.draw(image, in: CGRect(x: -image.width / 2, y: 0, width: image.width, height: image.height))
-        let pixels = try XCTUnwrap(strip.data).assumingMemoryBound(to: UInt8.self)
-        var bands: [Int] = []
-        for row in 0..<image.height {
-            let rgb = (0..<3).reduce(0) { ($0 << 1) | (pixels[row * 4 + $1] > 128 ? 1 : 0) }
+        try pixels(height: image.height) {
+            $0.draw(image, in: CGRect(x: -image.width / 2, y: 0, width: image.width, height: image.height))
+        }.reduce(into: []) { bands, pixel in
+            let rgb = (pixel.red > 128 ? 4 : 0) | (pixel.green > 128 ? 2 : 0) | (pixel.blue > 128 ? 1 : 0)
             if bands.last != rgb { bands.append(rgb) }
         }
-        return bands
     }
 
     func testPrivateLockCancelsPendingScreenshotEvenAfterUnlock() async throws {

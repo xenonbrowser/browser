@@ -33,10 +33,7 @@ final class AddressUITests: BrowserUITests {
 
         awaitFixtureResponse(for: "/next") { redirect.signal() }
         XCTAssertTrue(app.webViews.staticTexts["Next page"].appears())
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = "Address after the page redirects"
-        picture.lifetime = .keepAlways
-        add(picture)
+        attachScreenshot(named: "Address after the page redirects")
         XCTAssertEqual(address.value as? String, "wikipedia.org")
         XCTAssertTrue(app.keyboards.firstMatch.isHittable)
         address.typeText("x")
@@ -58,10 +55,7 @@ final class AddressUITests: BrowserUITests {
         address.typeText(url.absoluteString)
         waitForAddress(address, toEqual: url.absoluteString)
         address.waitForRest()
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = "Long address while editing"
-        picture.lifetime = .keepAlways
-        add(picture)
+        attachScreenshot(named: "Long address while editing")
         XCTAssertGreaterThan(address.frame.height, singleLine, "The address must grow to show wrapped text")
 
         address.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.38)).tap()
@@ -135,10 +129,7 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(app.navigationBars["Blocked Pop-ups"].appears(), "The list needs its own page inside Connection")
         let invoice = app.buttons.matching(NSPredicate(format: "label CONTAINS '/invoice'")).firstMatch
         XCTAssertTrue(invoice.appears())
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = "Blocked pop-ups in Connection"
-        picture.lifetime = .keepAlways
-        add(picture)
+        attachScreenshot(named: "Blocked pop-ups in Connection")
         XCTAssertEqual(local.count("/invoice"), 0)
         awaitFixtureResponse(for: "/invoice", createsPage: true) { invoice.tap() }
         XCTAssertTrue(app.webViews.staticTexts["Selected invoice"].appears())
@@ -180,10 +171,7 @@ final class AddressUITests: BrowserUITests {
         fill(short, thenType: " w")
         // A second search in a row, which wraps.
         fill(long, thenType: "x")
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = "Typing after a filled search that wraps"
-        picture.lifetime = .keepAlways
-        add(picture)
+        attachScreenshot(named: "Typing after a filled search that wraps")
         // A completed ending is selected, and the search is shorter than the address.
         app.buttons["Clear address"].firstMatch.tap()
         address.typeText("wikip")

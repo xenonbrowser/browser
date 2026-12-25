@@ -773,10 +773,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     private func captureHighlight(_ name: String) {
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = name
-        image.lifetime = .keepAlways
-        add(image)
+        attachScreenshot(named: name)
     }
 
     func testHighlightsPageBySwipeAndSideTap() {
@@ -1145,10 +1142,7 @@ final class SettingsUITests: BrowserUITests {
         search.tap()
         XCTAssertTrue(app.buttons["DuckDuckGo"].appears(within: controlTimeout))
 
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "Xenon iPad settings"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        attachScreenshot(named: "Xenon iPad settings")
 
         // About opens the legal notices and the licence the app ships with.
         app.navigationBars.buttons.firstMatch.tap()
@@ -1176,10 +1170,7 @@ final class SettingsUITests: BrowserUITests {
         revealSettingsControl(details)
         XCTAssertTrue(details.isHittable)
 
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "Xenon iPad website settings"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        attachScreenshot(named: "Xenon iPad website settings")
 
         // Opening Page Problem feedback from a Private tab allows URL sharing but never a page screenshot.
         let reportButton = app.buttons["Report a Problem with This Page"]
