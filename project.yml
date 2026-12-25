@@ -101,6 +101,8 @@ targets:
     sources:
       - path: Config/Integrations/BrowserEntry.swift
       - path: Config/Integrations/Controls.swift
+      # Only so the hosted tests can run the share actions. Release leaves it to the extensions.
+      - path: Config/Integrations/ActionController.swift
       - path: XenonApp
         excludes:
           - AGENTS.md
@@ -159,8 +161,13 @@ targets:
       configs:
         Debug:
           APP_ENTITLEMENTS_FILE: Config/Development.entitlements
+          # Test builds are unsigned, and the simulator refuses its keychain to an app with no identifier. A signed
+          # build leaves this empty, and Xcode links the real entitlements.
+          LD_ENTITLEMENTS_SECTION: $(UNSIGNED_ENTITLEMENTS_$(CODE_SIGNING_ALLOWED))
+          UNSIGNED_ENTITLEMENTS_NO: $(SRCROOT)/Config/UnsignedSimulator.entitlements
         Release:
           APP_ENTITLEMENTS_FILE: Config/Xenon.entitlements
+          EXCLUDED_SOURCE_FILE_NAMES: ActionController.swift
           SHRINK_APP_ICONS: YES
           # Report following and fix alerts, for TestFlight and the App Store alike. The push
           # values match Xenon.entitlements; Config/Dev.xcconfig turns all of them off.

@@ -609,6 +609,75 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertTrue(choices(store).isDisjoint(with: ["AlloyIcon", "OpalIcon"]))
     }
 
+    /// Sends the store the product's latest transaction as StoreKit does while Xenon runs, with no refresh of its own.
+    private func announce(_ id: String, to store: SupportStore) async throws -> StoreKit.Transaction {
+        try await AppStore.sync()
+        let latest = await StoreKit.Transaction.latest(for: id)
+        let result = try XCTUnwrap(latest)
+        await store.follow(AsyncStream { updates in
+            updates.yield(result)
+            updates.finish()
+        })
+        return try result.payloadValue
+    }
+
+    func testARenewalWhileRunningExtendsAccess() async throws {
+        let session = try session()
+        let store = SupportStore()
+        _ = try await session.buyProduct(identifier: monthly)
+        try await AppStore.sync()
+        await store.refresh()
+        let firstEnd = try XCTUnwrap(store.accessUntil)
+        try session.forceRenewalOfSubscription(productIdentifier: monthly)
+        let renewal = try await announce(monthly, to: store)
+        XCTAssertEqual(store.accessUntil, renewal.expirationDate)
+        XCTAssertGreaterThan(try XCTUnwrap(store.accessUntil), firstEnd)
+    }
+
+    func testARefundWhileRunningRemovesAccess() async throws {
+        let session = try session()
+        let store = SupportStore()
+        let purchase = try await session.buyProduct(identifier: annual)
+        try await AppStore.sync()
+        await store.refresh()
+        XCTAssertTrue(store.active)
+        try session.refundTransaction(identifier: UInt(purchase.id))
+        let refund = try await announce(annual, to: store)
+        XCTAssertNotNil(refund.revocationDate)
+        XCTAssertFalse(store.active)
+        XCTAssertEqual(themes(store), ["Default"])
+    }
+
+    func testAnApprovalWhileRunningUnlocksThePurchaseAndClearsTheWait() async throws {
+        let session = try session()
+        let store = SupportStore()
+        await store.load()
+        let plan = try XCTUnwrap(store.plans.first { $0.id == monthly })
+        await store.purchase(plan) { _ in .pending }
+        XCTAssertEqual(store.message, "Waiting for approval.")
+        _ = try await session.buyProduct(identifier: monthly)
+        XCTAssertFalse(store.active)
+        _ = try await announce(monthly, to: store)
+        XCTAssertTrue(store.active)
+        XCTAssertNil(store.message)
+    }
+
+    func testAnUnavailableCatalogOffersNothingUntilTheNextLoad() async throws {
+        _ = try session()
+        let failures: [([String]) async throws -> [Product]] = [
+            { _ in [] }, { _ in throw StoreKitError.networkError(URLError(.notConnectedToInternet)) },
+        ]
+        for failure in failures {
+            let store = SupportStore()
+            await store.load(using: failure)
+            XCTAssertTrue(store.plans.isEmpty && store.tips.isEmpty)
+            XCTAssertFalse(store.loading, "Support Xenon must stop waiting")
+            await store.load()
+            XCTAssertEqual(store.plans.map(\.id), [monthly, annual])
+            XCTAssertEqual(store.tips.count, 5)
+        }
+    }
+
     func testCancelledFailedAndPendingPurchasesStayFree() async throws {
         _ = try session()
         let store = SupportStore()

@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0027D13D2C41A7210AA7EE0B /* PublicSuffixList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3701DB538EE9EFB9D0636360 /* PublicSuffixList.swift */; };
+		00D0914428805638F6D7CD58 /* ActionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 479C1EC457628614B2A7D825 /* ActionController.swift */; };
 		01542CB47AC84A0C16A72B23 /* BrowserWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0BF90D70F2B3D9492BD8EE9 /* BrowserWebView.swift */; };
 		0348C10C2925EA8A36D60D51 /* FeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0E0A5BA4BAA292F9476C109 /* FeedbackTests.swift */; };
 		05E1253C7643A606F7B8A8FE /* SiteIconsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0FD4D0818E35B51B006455 /* SiteIconsTests.swift */; };
@@ -1390,6 +1391,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				00D0914428805638F6D7CD58 /* ActionController.swift in Sources */,
 				B1BC051B4F384FFA486AA1C9 /* AddressSuggestionsPage.swift in Sources */,
 				331D197E37592474DA76FC52 /* AppLinks.swift in Sources */,
 				20430B7CFF449D17CC585E8B /* BrowserChrome.swift in Sources */,
@@ -1761,6 +1763,7 @@
 				CODE_SIGN_ENTITLEMENTS = "$(APP_ENTITLEMENTS_FILE)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				EXCLUDED_SOURCE_FILE_NAMES = ActionController.swift;
 				INFOPLIST_FILE = Config/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1867,6 +1870,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				INFOPLIST_FILE = Config/Info.plist;
+				LD_ENTITLEMENTS_SECTION = "$(UNSIGNED_ENTITLEMENTS_$(CODE_SIGNING_ALLOWED))";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1878,6 +1882,7 @@
 				SHRINK_APP_ICONS = NO;
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				UNSIGNED_ENTITLEMENTS_NO = "$(SRCROOT)/Config/UnsignedSimulator.entitlements";
 			};
 			name = Debug;
 		};

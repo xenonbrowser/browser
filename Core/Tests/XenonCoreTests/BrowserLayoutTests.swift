@@ -457,6 +457,28 @@ struct BrowserLayoutTests {
         #expect(BrowserLayout.legacyBottom(obscured: 80, pinsItsBottom: false) == (band: 0, inset: 80))
     }
 
+    /// The pane's web view is only framed before iOS 26, so this runs where `loadedPane(framedOnly:)` cannot.
+    @Test func aFramedPageStandsBetweenTheStatusBandAndTheControls() {
+        let pane = CGRect(x: 0, y: 0, width: 834, height: 1194)
+        // A page with a tab bar of its own ends above the controls, and the strip under it is covered.
+        let pinned = BrowserLayout.legacyPage(bounds: pane, band: 82, obscured: 76, pinsItsBottom: true)
+        #expect(pinned.frame == CGRect(x: 0, y: 82, width: 834, height: 1036))
+        #expect(pinned.cover == CGRect(x: 0, y: 1118, width: 834, height: 76))
+        #expect(pinned.inset == 0)
+        // Any other page runs behind the controls, and its end scrolls up clear of them.
+        let plain = BrowserLayout.legacyPage(bounds: pane, band: 0, obscured: 76, pinsItsBottom: false)
+        #expect(plain.frame == pane)
+        #expect(plain.cover.height == 0)
+        #expect(plain.inset == 76)
+        // One point more than the band and the controls take is the shortest window that ends its page above them.
+        func height(_ window: CGFloat) -> CGFloat {
+            BrowserLayout.legacyPage(bounds: CGRect(x: 0, y: 0, width: 834, height: window), band: 82, obscured: 76,
+                                     pinsItsBottom: true).frame.height
+        }
+        #expect(height(159) == 1)
+        #expect(height(158) == 76)
+    }
+
     @Test func pinnedBarsUseTheVisibleHeightUntilScrollingStops() {
         let page = CGRect(x: 0, y: 0, width: 1024, height: 768)
         let keyboard = CGRect(x: 0, y: 756, width: 1158, height: 428)

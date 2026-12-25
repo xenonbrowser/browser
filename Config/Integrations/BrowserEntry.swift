@@ -91,9 +91,9 @@ enum BrowserEntry {
         return folder
     }
 
-    static func submit(_ page: URL, action: Action) throws -> URL {
+    static func submit(_ page: URL, action: Action, in directory: URL) throws -> URL {
         guard web(page) else { throw URLError(.badURL) }
-        let file = try directory().appending(path: UUID().uuidString).appendingPathExtension(action.rawValue)
+        let file = directory.appending(path: UUID().uuidString).appendingPathExtension(action.rawValue)
         let data = try JSONEncoder().encode(Receipt(action: action, page: page))
         try data.write(to: file, options: [.atomic, .completeFileProtection])
         return file

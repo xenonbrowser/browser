@@ -106,15 +106,7 @@ final class SupportStore {
     private var expiry: Task<Void, Never>?
 
     func start() {
-        Task {
-            for await result in Transaction.updates {
-                if case .verified(let transaction) = result {
-                    await deliver(transaction)
-                } else {
-                    await refresh()
-                }
-            }
-        }
+        Task { await follow(Transaction.updates) }
         Task {
             // Entering and leaving billing grace need not produce a new transaction.
             for await _ in Product.SubscriptionInfo.Status.updates {
@@ -128,12 +120,23 @@ final class SupportStore {
         }
     }
 
-    func load() async {
+    /// Renewals, refunds, approvals and purchases made elsewhere arrive here while Xenon runs.
+    func follow(_ updates: some AsyncSequence<VerificationResult<Transaction>, Never>) async {
+        for await result in updates {
+            if case .verified(let transaction) = result {
+                await deliver(transaction)
+            } else {
+                await refresh()
+            }
+        }
+    }
+
+    func load(using fetch: ([String]) async throws -> [Product] = { try await Product.products(for: $0) }) async {
         guard !loading else { return }
         loading = true
         defer { loading = false }
         let products = AppStore.canMakePayments
-            ? (try? await Product.products(for: Self.subscriptions + Self.consumables)) ?? []
+            ? (try? await fetch(Self.subscriptions + Self.consumables)) ?? []
             : []
         plans = Self.subscriptions.compactMap { id in products.first { $0.id == id && $0.type == .autoRenewable } }
         tips = Self.consumables.compactMap { id in products.first { $0.id == id && $0.type == .consumable } }

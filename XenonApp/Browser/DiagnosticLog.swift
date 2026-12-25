@@ -3,12 +3,17 @@ import OSLog
 import UIKit
 import XenonCore
 
-/// Bounded in-memory diagnostic trace compiled only into `Xenon Dev` (`Config/Dev.xcconfig`) builds.
-/// Compiled out completely in TestFlight and App Store release builds.
+/// Bounded in-memory diagnostic trace that only `Xenon Dev` (`Config/Dev.xcconfig`) builds show or attach to a report.
+/// Debug builds compile it too, so the hosted tests check its redaction. TestFlight and App Store builds leave it out.
 @MainActor
 enum DiagnosticLog {
     #if XENON_DEV
     static let isEnabled = true
+    #else
+    static let isEnabled = false
+    #endif
+
+    #if XENON_DEV || DEBUG
     private static let logger = Logger(subsystem: "dev.kil.xenon.dev", category: "diag")
     private static let start = Date()
     private static let maxEntries = 400
@@ -57,7 +62,6 @@ enum DiagnosticLog {
         return (header + entries).joined(separator: "\n")
     }
     #else
-    static let isEnabled = false
     static var count: Int { 0 }
     static var text: String { "" }
 

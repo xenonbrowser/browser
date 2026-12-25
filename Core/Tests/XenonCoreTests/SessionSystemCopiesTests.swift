@@ -1,6 +1,7 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import CoreSpotlight
 import Foundation
+import UIKit
 import XCTest
 import os
 @testable import Xenon
@@ -32,6 +33,95 @@ extension BrowserSessionTests {
             XCTAssertEqual(BrowserEntry.web(in: text)?.absoluteString, shared)
         }
         XCTAssertNil(BrowserEntry.web(in: "call a@example.com"))
+    }
+
+    func testShareActionsSaveTheSharedLinkInAReceipt() async throws {
+        let page = try XCTUnwrap(URL(string: "https://share.example/page"))
+        for kind in [BrowserEntry.Action.bookmark, .reading] {
+            for source in SharedLink.allCases {
+                let sheet = try ShareAction(kind, sharing: source.items(page))
+                defer { sheet.remove() }
+                sheet.loadViewIfNeeded()
+                await fulfillment(of: [sheet.shared.ended], timeout: 15)
+                XCTAssertNil(sheet.shared.refusal, "\(kind) \(source)")
+                let receipts = try sheet.receipts().map(BrowserEntry.read)
+                XCTAssertEqual(receipts.map(\.page), [page], "\(kind) \(source)")
+                XCTAssertEqual(receipts.map(\.action), [kind], "\(source)")
+            }
+        }
+    }
+
+    func testShareActionsRefuseAnythingButOneWebLink() async throws {
+        let page = try XCTUnwrap(URL(string: "https://share.example/page"))
+        let mail = try XCTUnwrap(URL(string: "mailto:a@example.com"))
+        let link = { NSItemProvider(object: page as NSURL) }
+        let refused: [(String, BrowserEntry.Action?, [NSItemProvider])] = [
+            ("nothing", .bookmark, []), ("two links", .bookmark, [link(), link()]),
+            ("text with no link", .bookmark, [NSItemProvider(object: "call a@example.com" as NSString)]),
+            ("an email address", .bookmark, [NSItemProvider(object: mail as NSURL)]),
+            ("an extension with no action", nil, [link()]),
+        ]
+        for (name, kind, items) in refused {
+            let sheet = try ShareAction(kind, sharing: items)
+            defer { sheet.remove() }
+            sheet.loadViewIfNeeded()
+            await fulfillment(of: [sheet.shared.ended], timeout: 15)
+            XCTAssertEqual((sheet.shared.refusal as? URLError)?.code, .badURL, name)
+            XCTAssertEqual(sheet.receipts(), [], name)
+        }
+    }
+
+    func testAShareWithNoLinkSaysSoBeforeItCloses() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let sheet = try ShareAction(.reading, sharing: [NSItemProvider(object: "no link here" as NSString)])
+        defer { sheet.remove() }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = sheet
+        defer { window.isHidden = true; window.rootViewController = nil }
+        window.isHidden = false
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { sheet.presentedViewController is UIAlertController }
+        }, object: nil)
+        await fulfillment(of: [shown], timeout: 15)
+        let alert = try XCTUnwrap(sheet.presentedViewController as? UIAlertController)
+        XCTAssertEqual(alert.title, "Couldn’t save link")
+        XCTAssertEqual(alert.message, "There’s no web link in what you shared.")
+        XCTAssertEqual(alert.actions.map(\.title), ["OK"])
+        XCTAssertNil(sheet.shared.refusal, "The share sheet stays until the message is read")
+    }
+
+    func testClosingTheShareSheetDiscardsAReceiptXenonNeverOpened() async throws {
+        // With no window of its own yet, the action keeps its receipt until it can hand it to Xenon.
+        let page = try XCTUnwrap(URL(string: "https://share.example/page"))
+        let sheet = try ShareAction(.open, sharing: [NSItemProvider(object: page as NSURL)])
+        defer { sheet.remove() }
+        func receipts(_ count: Int) -> XCTestExpectation {
+            XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                MainActor.assumeIsolated { sheet.receipts().count == count }
+            }, object: nil)
+        }
+        sheet.loadViewIfNeeded()
+        await fulfillment(of: [receipts(1)], timeout: 15)
+        sheet.viewDidDisappear(false)
+        await fulfillment(of: [receipts(0)], timeout: 15)
+    }
+
+    func testControlCenterButtonsOpenTheirDestinationAndNoOther() async throws {
+        // With no window to receive it, an entry waits where the next one to open finds it.
+        let scenes = BrowserScene.activeScenes.allObjects
+        let waiting = BrowserApplication.deferredEntry
+        BrowserScene.activeScenes.removeAllObjects()
+        defer {
+            scenes.forEach(BrowserScene.activeScenes.add)
+            BrowserApplication.deferredEntry = waiting
+        }
+        for (destination, address) in [("search", "xenon://search"), ("private", "xenon://private"),
+                                       ("favorites", "xenon://favorites"), ("open/receipt", nil)] {
+            BrowserApplication.deferredEntry = nil
+            _ = try await BrowserControlIntent(destination).perform()
+            XCTAssertEqual(BrowserApplication.deferredEntry?.0.absoluteString, address, destination)
+            XCTAssertNil(BrowserApplication.deferredEntry?.1, destination)
+        }
     }
 
     /// Locking the original profile hides it at once; each exported copy stays reported until its removal succeeds.
@@ -147,6 +237,78 @@ extension BrowserSessionTests {
         XCTAssertEqual(copies.widgetTitles, [])
         XCTAssertEqual(copies.indexedTitles, [])
     }
+}
+
+/// The ways apps share one page: its address, its address beside a title, and text alone, which Messages sends as data.
+private enum SharedLink: CaseIterable {
+    case address, titled, text, message
+
+    func items(_ page: URL) -> [NSItemProvider] {
+        let text = "look \(page.absoluteString) ok"
+        switch self {
+        case .address: return [NSItemProvider(object: page as NSURL)]
+        case .titled: return [NSItemProvider(object: "An article" as NSString), NSItemProvider(object: page as NSURL)]
+        case .text: return [NSItemProvider(object: text as NSString)]
+        case .message:
+            let provider = NSItemProvider()
+            provider.registerDataRepresentation(forTypeIdentifier: "public.plain-text", visibility: .all) { done in
+                done(Data(text.utf8), nil)
+                return nil
+            }
+            return [provider]
+        }
+    }
+}
+
+/// A share sheet action as iOS runs it in `OpenLink`, `SaveBookmark` or `SaveReading`.
+private final class ShareAction: ActionController {
+    final class Context: NSExtensionContext, @unchecked Sendable {
+        let ended = XCTestExpectation(description: "The action finished or refused the share")
+        private let item = NSExtensionItem()
+        private let error = OSAllocatedUnfairLock(initialState: (any Error)?.none)
+        var refusal: (any Error)? { error.withLock { $0 } }
+
+        init(_ attachments: [NSItemProvider]) {
+            super.init()
+            item.attachments = attachments
+        }
+
+        override var inputItems: [Any] { [item] }
+
+        override func completeRequest(returningItems items: [Any]?, completionHandler: ((Bool) -> Void)? = nil) {
+            ended.fulfill()
+        }
+
+        override func cancelRequest(withError error: any Error) {
+            self.error.withLock { $0 = error }
+            ended.fulfill()
+        }
+    }
+
+    let shared: Context
+    private let kind: BrowserEntry.Action?
+
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "XenonTests." + UUID().uuidString)
+
+    init(_ kind: BrowserEntry.Action?, sharing attachments: [NSItemProvider]) throws {
+        self.kind = kind
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        shared = Context(attachments)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var action: BrowserEntry.Action? { kind }
+    override var extensionContext: NSExtensionContext? { shared }
+
+    override var incoming: @Sendable () throws -> URL { { [folder] in folder } }
+
+    func receipts() -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [])) ?? []
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: folder) }
 }
 
 /// The original profile's widget file, Spotlight domain and withdrawal marker, any one of which can be made to fail.
