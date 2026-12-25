@@ -13,13 +13,13 @@ import { git } from "./lib/cli.mjs";
 export const WHATS_NEW_LIMIT = 4000;
 
 // What an archive is made from: every path that only the app's own suites test, and the files CI has no test for. The
-// tooling suite covers the scripts that run the tests. Tests and local tools never reach the archive.
+// tooling suite covers the scripts that only run locally or in CI. Tests and checks never reach the archive.
 const APP_PATHS = [
   ...routes.rules.filter(({ suites }) => suites.includes("ios") && !suites.includes("tooling")).flatMap(({ paths }) => paths),
   "LICENSE",
   "changelog.d/**",
 ].map((path) => ":(glob)" + path).concat(
-  ["UITests/**", "Core/Tests/**", "**/*.test.*", "scripts/app-icons.cjs", "scripts/check-responsiveness.mjs"]
+  ["UITests/**", "Core/Tests/**", "**/*.test.*", "scripts/check-responsiveness.mjs"]
     .map((path) => ":(exclude,glob)" + path)
 );
 
