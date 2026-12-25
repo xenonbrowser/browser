@@ -212,6 +212,43 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertGreaterThanOrEqual(heading.frame.minY, 82, "The title runs into the status band")
     }
 
+    func testAnEmptyTabListSaysWhatPrivateTabsAreFor() {
+        configure(["-xenon.tabs.opens": "Tab List"])
+        app.buttons["Tabs"].firstMatch.tap()
+        let side = app.buttons["Show private tabs"]
+        XCTAssertTrue(side.appears())
+        side.tap()
+        let purpose = "Private tabs stay out of your history, and their cookies go when you close them."
+        XCTAssertTrue(app.staticTexts[purpose].appears())
+        attachScreen()
+    }
+
+    func testClosingTheLastTabInTheListOffersItBack() {
+        configure(["-xenon.tabs.opens": "Tab List", "-xenon.notifications.undoClose.seconds": "-1"])
+        // A private page behind the list has no Undo of its own.
+        _ = openBlankPrivateTab()
+        app.buttons["Tabs"].firstMatch.tap()
+        let side = app.buttons["Show regular tabs"]
+        XCTAssertTrue(side.appears())
+        side.tap()
+        let row = app.cells.buttons["Start Page"].firstMatch
+        XCTAssertTrue(row.appears())
+        row.waitForRest()
+        row.swipeLeft()
+        // A full swipe can already close a narrow row.
+        let delete = app.buttons["Delete"].firstMatch
+        if delete.exists { delete.tap() }
+        XCTAssertTrue(row.disappears())
+        let empty = app.staticTexts["No Tabs"].firstMatch
+        XCTAssertTrue(settles { empty.exists && empty.isHittable }, "The emptied list is blank")
+        // Without firstMatch, the tap fails if the list and its empty state both offer the tab back.
+        let undo = app.buttons["Undo close tab"]
+        XCTAssertTrue(undo.appears())
+        attachScreen()
+        undo.tap()
+        XCTAssertTrue(empty.disappears())
+    }
+
     func testALongPressOnNewTabOffersToCloseThePagesTabs() {
         let card = openBlankPrivateTab()
         closeTabsFromShortcut(privateTab: true)

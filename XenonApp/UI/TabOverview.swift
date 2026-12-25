@@ -255,21 +255,9 @@ struct TabOverview: View {
                 } else if tabs.isEmpty && set == page && !tools.query.isEmpty {
                     ContentUnavailableView.search(text: tools.query)
                 } else if tabs.isEmpty {
-                    // A page with no tabs says so; the private one says what it is for.
-                    ContentUnavailableView {
-                        EmptyScene(symbol: set.isPrivate ? "hand.raised.fill" : nil)
-                        Text(set.isPrivate ? "Private Browsing" : "No Tabs").font(.title2.bold())
-                    } description: {
-                        if set.isPrivate {
-                            Text("Private tabs stay out of your history, and their cookies go when you close them.")
-                        }
-                    } actions: {
-                        if !set.isPrivate && set == page {
-                            undoButton(shape, includeRecent: true)
-                                .padding(.top, 12)
-                        }
+                    EmptyTabs(isPrivate: set.isPrivate) {
+                        if !set.isPrivate && set == page { undoButton(shape, includeRecent: true) }
                     }
-                    .transition(motion == nil ? .opacity : XenonTheme.rise)
                 }
             }
             .animation(motion, value: tabs.isEmpty)
@@ -1259,12 +1247,36 @@ private struct TabRows: View {
     }
 }
 
+/// A page with no tabs says so; the private one says what it is for.
+private struct EmptyTabs<Undo: View>: View {
+    @Environment(\.browserAnimation) private var motion
+    let isPrivate: Bool
+    @ViewBuilder let undo: Undo
+
+    var body: some View {
+        ContentUnavailableView {
+            EmptyScene(symbol: isPrivate ? "hand.raised.fill" : nil)
+            Text(isPrivate ? "Private Browsing" : "No Tabs").font(.title2.bold())
+        } description: {
+            if isPrivate {
+                // The scene draws behind the text, where a secondary color is hard to read.
+                Text("Private tabs stay out of your history, and their cookies go when you close them.")
+                    .foregroundStyle(Color.primary)
+            }
+        } actions: {
+            undo.padding(.top, 12)
+        }
+        .transition(motion == nil ? .opacity : XenonTheme.rise)
+    }
+}
+
 /// The open tabs as a plain list, for a Tabs button set to open one.
 struct TabList: View {
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
     private var theme: XenonTheme { showsPrivate ? privateTheme : regularTheme }
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
     @State var page: TabSet
     @State private var tools = TabTools()
     let close: () -> Void
@@ -1272,8 +1284,17 @@ struct TabList: View {
     private var showsPrivate: Bool { page.isPrivate }
     private func switchGroup(_ id: UUID?) { page = TabSet(isPrivate: false, group: id) }
     private var tabs: [BrowserTab] { browser.listedTabs(in: page, matching: tools.query) }
+    private var locked: Bool { showsPrivate && browser.privateIsLocked }
+
+    private func undoButton(includeRecent: Bool = false) -> some View {
+        UndoCloseButton(includeRecent: includeRecent) { restore in
+            restore()
+            close()
+        }
+    }
 
     var body: some View {
+        let empty = tabs.isEmpty && tools.query.isEmpty && !locked
         NavigationStack {
             TabRows(tabs: tabs, tools: $tools, close: close)
             .safeAreaInset(edge: .top) { TabSearch(tools: $tools) }
@@ -1281,15 +1302,18 @@ struct TabList: View {
                 theme.tabBackdrop(isPrivate: showsPrivate)
             }
             .overlay {
-                if showsPrivate, browser.privateIsLocked { PrivateLock() }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if !showsPrivate {
-                    UndoCloseButton { restore in
-                        restore()
-                        close()
+                ZStack {
+                    if empty {
+                        EmptyTabs(isPrivate: showsPrivate) {
+                            if !showsPrivate { undoButton(includeRecent: true) }
+                        }
                     }
                 }
+                .animation(motion, value: empty)
+            }
+            .overlay { if locked { PrivateLock() } }
+            .safeAreaInset(edge: .bottom) {
+                if !showsPrivate && !empty { undoButton() }
             }
             .modifier(TabDialogs(tools: $tools, page: page, tabs: tabs, finish: close, show: switchGroup))
             .navigationTitle(showsPrivate ? "Private Tabs" : browser.groups.first { $0.id == page.group }?.name ?? "Tabs")
