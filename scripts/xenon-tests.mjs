@@ -89,7 +89,7 @@ const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" 
 const reportJourneys = ["testFollowedFixOpensItsInstalledEntry", "testInstalledFixMovesItsOpenedReportToArchived", "testInstalledFixNoticeOpensTheChangeWithoutAlerts",
   "testStillHappeningSendsANewReportAboutAFixWithoutANote", "testStillHappeningReplacesSettingsWithTheFilledReport",
   "testReportNotificationChoicesStayIndependent", "testReportNotificationOpensDetailsFromMyReports",
-  "testReportNotificationOpensDetailsOverSettings",
+  "testReportNotificationOpensDetailsOverSettings", "testReportNotificationOpensDetailsWithNoOpenTabs",
   "testAlwaysFollowHelpFitsBesideOtherInfoButtons", "testReportHighlightReplaysWhenFollowingIsAvailable", "testFeedbackFollowChoiceIsVoluntary", "testFollowedFeedbackOpensVerifiedHistory",
   "testAlwaysFollowSettingOffersSkipAfterRelaunch", "testPrivateGeneralFeedbackDoesNotOfferFollowing",
   "testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"].map(name => journey("Settings", name));
@@ -244,7 +244,7 @@ const owners = {
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt"),
     ...siteLocation, ...serverSignIn],
   "Browser/BrowserWebView": [...shared, viewport, ...hostPill, returningProfile],
-  "UI/BrowserRootView": chrome,
+  "UI/BrowserRootView": [...chrome, journey("Settings", "testReportNotificationOpensDetailsWithNoOpenTabs")],
   "UI/BrowserChrome": [...chrome, typing, wrappedAddress, ...addressNavigation, session + "/testTheRestingAddressStaysInSightInTheStatusBand"],
   "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
     journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail"),
