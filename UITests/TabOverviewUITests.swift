@@ -265,8 +265,8 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(row.disappears())
         let empty = app.staticTexts["No Tabs"].firstMatch
         XCTAssertTrue(settles { empty.exists && empty.isHittable }, "The emptied list is blank")
-        // With no tab left the overview stands behind the list and offers the tab too. The list's button is in front.
-        let reopen = app.buttons.matching(identifier: "Reopen last closed tab").element(boundBy: 1)
+        // With no tab left the overview behind the list offers the tab too. A tap can only reach the list's button.
+        let reopen = app.buttons["Reopen last closed tab"].firstMatch
         XCTAssertTrue(settles { reopen.exists && reopen.isHittable }, "The list stopped offering the tab with its notice")
         attachScreenshot()
         reopen.tap()
