@@ -47,6 +47,11 @@ struct TabOverview: View {
 
     private var showsPrivate: Bool { page?.isPrivate == true }
 
+    /// The band, where the title fits in it.
+    private var titleBand: CGRect? {
+        BrowserLayout.headingBand(band, accessibilityText: typeSize.isAccessibilitySize)
+    }
+
     /// The tabs on a page, and none of the private page while it is locked.
     private func tabs(on set: TabSet?) -> [BrowserTab] {
         guard let set else { return [] }
@@ -213,6 +218,7 @@ struct TabOverview: View {
         // A long group name wraps at large text sizes instead of running off the screen.
         let heading = title.map {
             Text($0).font(.largeTitle.bold()).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                .minimumScaleFactor(titleBand == nil ? 1 : 0.72)
                 .accessibilityAddTraits(.isHeader)
         }
         return Group {
@@ -221,7 +227,7 @@ struct TabOverview: View {
                 Color.clear
             } else if stacked {
                 VStack(alignment: .leading, spacing: 8) {
-                    if band == nil { heading.padding(.horizontal, 34) }
+                    if titleBand == nil { heading.padding(.horizontal, 34) }
                     let canClose = set == page && tools.selection == nil && !tools.sorting
                         && tools.search == nil && !tools.closable(tabs).isEmpty
                     TabStack(tabs: tabs, shape: shape, selected: browser.selectedTabID,
@@ -269,9 +275,9 @@ struct TabOverview: View {
             .animation(motion, value: tabs.isEmpty)
         }
         .overlay(alignment: .topLeading) {
-            if let band {
-                heading.frame(width: band.width - 40, height: band.height, alignment: .leading)
-                    .offset(x: band.minX + 20, y: band.minY)
+            if let titleBand {
+                heading.frame(width: max(0, titleBand.width - 40), height: titleBand.height, alignment: .leading)
+                    .offset(x: titleBand.minX + 20, y: titleBand.minY)
             }
         }
     }
@@ -297,7 +303,7 @@ struct TabOverview: View {
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if band == nil { heading }
+                    if titleBand == nil { heading }
                     LazyVGrid(columns: columns, spacing: 22) {
                         ForEach(tabs) { card($0, shape) }
                     }

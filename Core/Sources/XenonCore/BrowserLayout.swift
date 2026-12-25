@@ -38,6 +38,13 @@ public struct BrowserLayout {
         return CGRect(x: lane.0, y: 14 - safeTop, width: lane.1 - lane.0, height: safeTop - 14)
     }
 
+    /// The status `band` when a page's title fits in it. The band holds one line of ordinary text, so an
+    /// accessibility text size stands in the page below it.
+    public static func headingBand(_ band: CGRect?, accessibilityText: Bool) -> CGRect? {
+        guard let band, band.height >= 44, !accessibilityText else { return nil }
+        return band
+    }
+
     /// How far into a pane its window's close, minimize and resize buttons reach along the row of an address at the
     /// top. `regions` are what the system draws over the window, in the pane's coordinates.
     public static func windowControlsReach(_ regions: [CGRect], pane: CGSize) -> CGFloat {

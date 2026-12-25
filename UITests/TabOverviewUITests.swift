@@ -199,6 +199,19 @@ final class TabOverviewUITests: BrowserUITests {
                       "Close at \(frames.close) leaves its tile at \(frames.card)")
     }
 
+    /// The Duo's status band is 82 points tall and holds one line of ordinary text.
+    func testALargePageTitleStandsBelowTheClockOnTheDuoCover() throws {
+        configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
+        try requireDuoCover()
+        _ = openBlankPrivateTab()
+        app.buttons["Tabs"].firstMatch.tap()
+        let heading = app.staticTexts["Private"].firstMatch
+        XCTAssertTrue(heading.appears())
+        heading.waitForRest()
+        attachScreen()
+        XCTAssertGreaterThanOrEqual(heading.frame.minY, 82, "The title runs into the status band")
+    }
+
     func testALongPressOnNewTabOffersToCloseThePagesTabs() {
         let card = openBlankPrivateTab()
         closeTabsFromShortcut(privateTab: true)

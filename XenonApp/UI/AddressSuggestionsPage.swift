@@ -63,8 +63,8 @@ struct AddressSuggestionsPage: View {
         let searches = searches(leadingWithTyped: address == nil, provider: remote.rows(for: requestURL))
         let sky = onStartPage && artwork && address == nil && !sites.isEmpty
         // The Duo leaves space for the heading beside the clock. Keep the tappable tiles below it.
-        let inBand = sky && controlsEdge == .bottom && !typeSize.isAccessibilitySize
-            && statusLane.map { $0.minX == 0 && $0.height >= 44 } == true
+        let inBand = sky && controlsEdge == .bottom
+            && BrowserLayout.headingBand(statusLane, accessibilityText: typeSize.isAccessibilitySize)?.minX == 0
         let heading = Text("Sites").font(.title2.bold()).kerning(-0.4)
             .foregroundStyle(sky && !scrolled ? .white : theme.ink)
             .shadow(color: .black.opacity(sky && !scrolled ? 0.4 : 0), radius: 4)
