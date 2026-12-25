@@ -201,6 +201,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A native start page has no WebKit snapshot. Keep its position in memory only, without
     /// publishing a browser update for every scroll frame.
     var startPageOffset: CGFloat = 0
+    /// The snow on the start page while its tab is out of view.
+    var snowpack: Snowpack?
     /// Whether the first cover has retired. WebKit can still be drawing the document underneath.
     @Published private(set) var hasDrawn = false
     /// The page as it was when the app was last left, which the pane shows from a cold start until the page is back.
