@@ -12,6 +12,7 @@ The defaults are iPad Pro 11-inch (M5) and iPhone 18 Pro. Only set `XENON_IPAD` 
 | Need | Command |
 | --- | --- |
 | One package behavior | `xcrun swift test --filter BrowserMenusTests/settingsSearchFinds` |
+| Ad filter converter (Rust) | `cargo test --locked --manifest-path Core/AdblockFFI/Cargo.toml` |
 | Responsiveness checks and package tests | `pnpm test:fast` |
 | The affected selection the merge queue runs | `pnpm test` (also `pnpm test:affected`) |
 | One hosted method | `pnpm test:focus XenonTests/BrowserSessionTests/testLaunchDoesNotReadTheLibraryOnMain` |
@@ -107,7 +108,7 @@ printed for reused results. CI must pass on the current commit.
 
 ## CI
 
-CI (`.github/workflows/ci.yml`) runs on every pull request, in the merge queue, on every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (a simulator build, the affected tests and Swift package tests for package changes in the [merge queue](#merge-queue), full verification on `main`), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires.
+CI (`.github/workflows/ci.yml`) runs on every pull request, in the merge queue, on every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (a simulator build, the affected tests and Swift package tests for package changes in the [merge queue](#merge-queue), full verification on `main`), the ad filter converter in `Core/AdblockFFI/` and `rust-toolchain.toml` also run the `rust` suite (`cargo test`, on pull requests too), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires.
 
 ## Merge queue
 
