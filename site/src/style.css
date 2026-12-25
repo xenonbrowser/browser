@@ -6,7 +6,11 @@
 @import url("/vendor/xenon-design/styles/tokens.css");
 @import url("/vendor/xenon-design/styles/themes.css");
 
-:root { color-scheme: dark; }
+:root {
+  color-scheme: dark;
+  /* The main button inside the app previews: the brand blue, dark enough for white text. */
+  --preview-accent: hsl(from var(--xn-brand-glint) h s 45%);
+}
 
 * { box-sizing: border-box; }
 
@@ -135,7 +139,10 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
   font-size: 0.96rem;
   font-weight: 600;
   color: var(--xn-color-accent-text);
-  background: linear-gradient(135deg, #e8f6ff 0%, #9fd8ff 52%, #b5c4ff 100%);
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--xn-brand-glint-bright) 45%, white) 0%,
+    var(--xn-brand-glint) 52%,
+    color-mix(in srgb, var(--xn-brand-glint-bright) 70%, var(--xn-brand-violet)) 100%);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.85),
     0 0.45rem 1.8rem rgb(104 196 255 / 0.34),
@@ -439,12 +446,12 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
 .lp-btn:focus-visible,
 .lp-close:focus-visible { outline: 2px solid var(--xn-brand-glint-bright); outline-offset: 2px; }
 .lp-btn.lp-primary {
-  background: #0a84ff;
+  background: var(--preview-accent);
   border-color: rgb(142 204 255 / 0.35);
   color: #ffffff;
   box-shadow: 0 0.25rem 0.9rem rgb(10 132 255 / 0.42);
 }
-.lp-btn.lp-primary:hover { background: #1e90ff; }
+.lp-btn.lp-primary:hover { background: hsl(from var(--preview-accent) h s 50%); }
 .lp-reply {
   display: none;
   align-items: center;
@@ -487,8 +494,6 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
   .lp-close:hover { background: rgb(15 23 42 / 0.14); }
   .lp-btn { background: rgb(15 23 42 / 0.08); border-color: transparent; color: var(--xn-color-text); }
   .lp-btn:hover { background: rgb(15 23 42 / 0.14); }
-  .lp-btn.lp-primary { background: #007aff; color: #ffffff; }
-  .lp-btn.lp-primary:hover { background: #006be0; }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .link-prompt:hover { transform: translateY(-4px); }
@@ -688,7 +693,7 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
   font: 600 0.78rem/1.2 system-ui, -apple-system, sans-serif;
   cursor: pointer;
 }
-.cz-btn.cz-primary { background: #0a84ff; border-color: transparent; color: #fff; }
+.cz-btn.cz-primary { background: var(--preview-accent); border-color: transparent; color: #fff; }
 .cz-done {
   display: none;
   align-items: center;
@@ -1099,6 +1104,10 @@ main p { color: var(--xn-brand-haze); }
   margin-top: 1.75rem;
 }
 .pledge-emblem-wrap {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1106,6 +1115,7 @@ main p { color: var(--xn-brand-haze); }
   justify-self: center;
   max-width: 100%;
 }
+.sr-only,
 .xe-radio,
 .error-status {
   position: absolute;
@@ -1198,6 +1208,7 @@ main p { color: var(--xn-brand-haze); }
   pointer-events: none;
 }
 .emblem-warp,
+.tip-hero::before,
 .tip-emblem::before {
   position: absolute;
   background: url("/vendor/xenon-design/assets/warp.svg") center / contain no-repeat;
@@ -1311,12 +1322,15 @@ main p { color: var(--xn-brand-haze); }
   line-height: 1.5;
   color: var(--xn-brand-glint-bright);
   text-shadow: 0 0 1.2rem rgb(104 208 255 / 0.35);
+  /* Hidden from screen readers too, once it has faded. */
+  visibility: hidden;
   opacity: 0;
   translate: 0 0.55rem;
   scale: 0.96;
   filter: blur(4px);
   pointer-events: none;
   transition:
+    visibility 0s 220ms,
     opacity 220ms ease,
     translate 320ms cubic-bezier(0.22, 1, 0.36, 1),
     scale 320ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -1393,12 +1407,14 @@ main p { color: var(--xn-brand-haze); }
 #xe-8:checked ~ .xe-fact .f-8,
 #xe-9:checked ~ .xe-fact .f-9,
 #xe-10:checked ~ .xe-fact .f-10 {
+  visibility: visible;
   opacity: 1;
   translate: 0 0;
   scale: 1;
   filter: blur(0);
   pointer-events: auto;
   transition:
+    visibility 0s,
     opacity 360ms ease 120ms,
     translate 480ms cubic-bezier(0.22, 1.24, 0.36, 1) 120ms,
     scale 480ms cubic-bezier(0.22, 1.24, 0.36, 1) 120ms,
@@ -1624,12 +1640,23 @@ main:has(.error-routes) { padding-top: 0; }
   width: 9.25rem;
   pointer-events: none;
 }
-/* When the logo is visible, center the rays on its square instead of the viewport. */
+/* When the logo is visible, center the rays on its square instead of the viewport. One container query decides both,
+   so this page draws its rays here and not in the body's background, which no container query reaches. */
+body:has(.tip-emblem) { --subpage-burst: none; isolation: isolate; }
+.field:has(.tip-hero) { position: relative; }
+.tip-hero::before {
+  content: "";
+  z-index: -1;
+  top: calc(10rem - var(--xn-marketing-burst-reach) / 2);
+  right: calc(var(--xn-marketing-burst-focus) - var(--xn-marketing-burst-reach) / 2);
+  width: var(--xn-marketing-burst-reach);
+  aspect-ratio: 1;
+  /* Fades in below the header as the top cap does over the other pages' rays. */
+  mask-image: linear-gradient(transparent calc(50% - 8rem), rgb(0 0 0 / 0.52) calc(50% - 1.5rem), black calc(50% + 6rem));
+}
 @media (height > 28rem) {
-  @media (width > 56rem) {
-    body:has(.tip-emblem) { --subpage-burst: none; isolation: isolate; }
-  }
   @container (width > 56rem) {
+    .tip-hero::before { content: none; }
     .tip-emblem { display: grid; isolation: auto; }
     .tip-emblem::before {
       content: "";
@@ -2037,8 +2064,8 @@ body:has(.cl-hero) .field::before {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(ellipse 12rem 6rem at center, #75caff40, transparent),
-    radial-gradient(ellipse 38rem 13rem at center, #5265fa4d, transparent),
+    radial-gradient(ellipse 12rem 6rem at center, color-mix(in srgb, var(--xn-brand-glint) 25%, transparent), transparent),
+    radial-gradient(ellipse 38rem 13rem at center, color-mix(in srgb, color-mix(in hsl, var(--xn-brand-violet) 60%, var(--xn-brand-glint)) 24%, transparent), transparent),
     url("/vendor/xenon-design/assets/warp.svg") center / clamp(48rem, 95vw, 88rem) auto no-repeat;
   mask-image: linear-gradient(transparent, black 42%, transparent 100%);
 }
@@ -2112,10 +2139,10 @@ body:has(.cl-hero) .field::before {
   color: var(--xn-brand-haze);
   font-size: 0.82rem;
 }
-[data-kind] { --note-accent: #9cdcfe; }
-[data-kind="changed"] { --note-accent: #c9b2ff; }
-[data-kind="fixed"] { --note-accent: #86e8d8; }
-[data-kind="security"] { --note-accent: #ffcb91; }
+[data-kind] { --note-accent: var(--xn-brand-glint); }
+[data-kind="changed"] { --note-accent: color-mix(in srgb, var(--xn-brand-violet) 50%, white); }
+[data-kind="fixed"] { --note-accent: color-mix(in srgb, var(--xn-color-success) 65%, var(--xn-brand-glint)); }
+[data-kind="security"] { --note-accent: var(--xn-color-warning); }
 .cl-counts span::before {
   content: "";
   display: inline-block;
@@ -2159,7 +2186,7 @@ body:has(.cl-hero) .field::before {
   padding: 0 0.6rem;
   color: inherit;
   font: inherit;
-  background: #14265a;
+  background: var(--xn-color-surface-subtle);
   border: 1px solid rgb(156 204 255 / 0.5);
   border-radius: 0.6rem;
 }
@@ -2169,7 +2196,7 @@ body:has(.cl-hero) .field::before {
   width: min(21rem, 90vw);
   padding: 1rem;
   color: var(--xn-brand-ice);
-  background: #14265a;
+  background: var(--xn-color-surface-subtle);
   border: 1px solid rgb(156 204 255 / 0.35);
   border-radius: 1rem;
   box-shadow: 0 1rem 3rem #030c28a8;

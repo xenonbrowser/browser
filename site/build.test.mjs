@@ -7,7 +7,7 @@ import { deflateRawSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { defineDesignCheckConfig, launchPinnedBrowser, runBrowserAudit, runSourceAudit, VIEWPORT_MATRIX } from "@xenonbrowser/design/check";
 
-import { build, buildAppBundle, normalizeIntakeOrigin, parseReleaseBody, siteChanged, wantsBuild } from "./build.mjs";
+import { build, buildAppBundle, fetchReleases, normalizeIntakeOrigin, parseReleaseBody, publishedReleases, siteChanged, splitPage, wantsBuild } from "./build.mjs";
 import { message as supportMessage, send as sendSupportReport } from "./src/support.js";
 
 function collectHtml(root, dir = root) {
@@ -446,6 +446,33 @@ test("custom 404 and 500 error pages are emitted at the site root with noindex a
   assert.doesNotMatch(read("500.html"), /::vercel:/u);
 });
 
+test("search engines and link previews get one address for every public page, with Xenon Sync only after launch", () => {
+  const publicPages = ["/", "/changelog", "/changelog/0.1.0", "/changelog/0.2.0", "/contribute", "/faq", "/privacy", "/support"];
+  for (const [root, expected] of [[output, publicPages], [launchOutput, [...publicPages, "/sync"]]]) {
+    const found = [];
+    for (const file of collectHtml(root)) {
+      const html = readFrom(root, file);
+      const values = (pattern) => Array.from(html.matchAll(pattern), ([, value]) => value);
+      assert.deepEqual(values(/<meta property="og:type" content="([^"]*)">/gu), ["website"], file);
+      const [image] = values(/<meta property="og:image" content="https:\/\/xenonbrowser\.com\/([^"]+)">/gu);
+      assert.ok(existsSync(join(root, image)), `${file} ${image}`);
+      const canonical = values(/<link rel="canonical" href="([^"]*)">/gu);
+      assert.deepEqual(values(/<meta property="og:url" content="([^"]*)">/gu), canonical, file);
+      if (/^(?:404|500)\.html$/u.test(file)) {
+        assert.deepEqual(canonical, [], file);
+        continue;
+      }
+      const path = "/" + file.replace(/(?:^|\/)index\.html$|\.html$/u, "");
+      assert.deepEqual(canonical, [`https://xenonbrowser.com${path}`], file);
+      found.push(path);
+    }
+    assert.deepEqual(found.sort(), expected);
+    const listed = Array.from(readFrom(root, "sitemap.xml").matchAll(/<loc>([^<]*)<\/loc>/gu), ([, url]) => url);
+    assert.deepEqual(listed.sort(), expected.map((path) => `https://xenonbrowser.com${path}`));
+    assert.match(readFrom(root, "robots.txt"), /^User-agent: \*\nAllow: \/\n\nSitemap: https:\/\/xenonbrowser\.com\/sitemap\.xml\n$/u);
+  }
+});
+
 // Observers report in the order they were made, so the page's own have heard of the last scroll once this resolves.
 const observersReport = (page, selector) => page.evaluate((target) => new Promise((resolve) =>
   new IntersectionObserver(() => resolve()).observe(document.querySelector(target))), selector);
@@ -500,6 +527,64 @@ test("the Element 54 emblem changes without spinning or sliding under Reduce Mot
       .filter((property) => /^(?:transform|translate|rotate|scale)$/u.test(property))];
   }));
   assert.deepEqual(changes, Array(10).fill(["0deg"]));
+});
+
+test("screen readers get the Element 54 facts as one named choice and only the fact on show", async (t) => {
+  const page = await openPage(t, output, "/");
+  const facts = page.getByRole("group", { name: "Element 54 facts" });
+  const names = await facts.getByRole("radio").evaluateAll((radios) => radios.map((radio) => radio.getAttribute("aria-label")));
+  assert.deepEqual(names, ["Xenon emblem idle", ...Array.from({ length: 10 }, (_, index) => `Xenon fact ${index + 1} of 10`)]);
+  assert.equal(await facts.getByRole("paragraph").count(), 0, "No fact is read before one is chosen");
+  for (const [number, text] of [[3, /IMAX projectors/u], [10, /neutron stars/u]]) {
+    await facts.getByRole("radio", { name: `Xenon fact ${number} of 10`, exact: true }).focus();
+    await page.keyboard.press("Space");
+    await facts.getByRole("paragraph").filter({ hasText: text }).waitFor();
+    // The previous fact leaves once it has faded.
+    await page.waitForFunction(() => [...document.querySelectorAll(".xe-fact-item")].every((item) => !item.getAnimations().length));
+    assert.match((await facts.getByRole("paragraph").allTextContents()).join("|"), new RegExp(`^[^|]*${text.source}[^|]*$`, "u"));
+  }
+});
+
+// Large text narrows the layout, which container queries measure, but not the viewport that media queries measure.
+const largeText = (page) => page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+
+const topicsSettle = (page, open) => page.waitForFunction((expected) => document.querySelector(".topics").open === expected, open);
+
+test("the FAQ topics fold and open with the page's layout, not the window's width", async (t) => {
+  const page = await openPage(t, output, "/faq", { viewport: { width: 1200, height: 800 } });
+  await topicsSettle(page, true);
+  await page.setViewportSize({ width: 700, height: 800 });
+  await topicsSettle(page, false);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await topicsSettle(page, true);
+  await largeText(page);
+  await topicsSettle(page, false);
+  await page.locator(".topics summary").click();
+  await page.locator(".topics").getByRole("link", { name: "Saved pages" }).click();
+  await topicsSettle(page, false);
+});
+
+test("a resize that keeps the FAQ's layout keeps the topics as the reader left them", async (t) => {
+  const page = await openPage(t, output, "/faq", { viewport: { width: 1200, height: 800 } });
+  await topicsSettle(page, true);
+  await page.locator(".topics summary").click();
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await observersReport(page, ".faq");
+  assert.equal(await page.locator(".topics").evaluate((details) => details.open), false);
+});
+
+test("the contribution page draws its rays once, behind the logo when it shows and beside the heading when it does not", async (t) => {
+  const page = await openPage(t, output, "/contribute", { viewport: { width: 1200, height: 800 } });
+  const rays = () => page.evaluate(() => [...document.querySelectorAll("*")].flatMap((element) => ["", "::before", "::after"]
+    .map((pseudo) => [element, getComputedStyle(element, pseudo)])
+    .filter(([, style]) => style.backgroundImage.includes("warp.svg") && style.display !== "none" && style.content !== "none")
+    .filter(([box]) => box.checkVisibility()).map(([box]) => box.classList.contains("tip-emblem") ? "logo" : "heading")));
+  assert.deepEqual(await rays(), ["logo"]);
+  await largeText(page);
+  assert.deepEqual(await rays(), ["heading"]);
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await page.setViewportSize({ width: 1200, height: 400 });
+  assert.deepEqual(await rays(), ["heading"]);
 });
 
 test("hovering moves nothing under Reduce Motion", async (t) => {
@@ -916,6 +1001,37 @@ test("Vercel's ignored build step builds a lockfile-only commit and skips an app
   assert.equal(siteChanged(join(repo, "site")), false);
 });
 
+// The ignored build step builds when either read throws. An error page read as a list would skip a build the site needs.
+test("release reads fail on an error answer or after fifteen seconds", async (t) => {
+  let status = 200;
+  let timedOut = false;
+  const limits = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    limits.push(ms);
+    return timedOut ? AbortSignal.abort(new DOMException("The operation timed out", "TimeoutError")) : new AbortController().signal;
+  });
+  t.mock.method(globalThis, "fetch", async (url, { signal } = {}) => {
+    signal?.throwIfAborted();
+    return Response.json(new URL(url).hostname === "api.github.com" ? [] : { releases: [] }, { status });
+  });
+  for (const read of [fetchReleases, publishedReleases]) {
+    [status, timedOut] = [200, false];
+    assert.deepEqual(await read(), []);
+    status = 503;
+    await assert.rejects(read(), /returned 503/u);
+    [status, timedOut] = [200, true];
+    await assert.rejects(read(), { name: "TimeoutError" });
+  }
+  assert.deepEqual(limits, Array(6).fill(15_000));
+});
+
+test("a page template splits at its marker with either line ending and names the file when the marker is missing", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    assert.deepEqual(splitPage(["<h1>Hi</h1>", "<!--main-->", "<p>Body</p>", ""].join(newline), "faq.html"), ["<h1>Hi</h1>", "<p>Body</p>"]);
+  }
+  assert.throws(() => splitPage("<h1>Hi</h1>\n<p>Body</p>\n", "faq.html"), /faq\.html.*<!--main-->/u);
+});
+
 test("the deployed changelog stays current when another build revises an existing version", () => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-release-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
@@ -1042,7 +1158,7 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies th
   assert.match(currentHtml, /href="https:\/\/github\.com\/xenonbrowser\/browser\/releases\/tag\/v1\.4\.0-rc\.1"/u);
   assert.match(currentHtml, /<link rel="stylesheet" href="\/style\.css">/u);
   assert.match(currentHtml, /<img src="\/icon\.png"/u);
-  assert.doesNotMatch(currentHtml, /<link rel="(?:icon|apple-touch-icon)" href="\/icon\.png">/u);
+  assert.doesNotMatch(currentHtml, /<link rel="(?:icon|apple-touch-icon)"/u);
   assert.doesNotMatch(currentHtml, /<link rel="preload"/u);
   assert.match(currentHtml, /<script src="\/site\.js" defer>/u);
   assert.match(currentHtml, /class="cl-back" href="\/changelog"/u);
@@ -1243,35 +1359,75 @@ for (const [how, submit] of [
   });
 }
 
-test("only authentic Apple distribution notifications request reconciliation on main", async t => {
+// Signs `body` as App Store Connect does and delivers it. `github` answers the dispatch, and `calls` collects it.
+async function appleWebhook(t, github = () => new Response(null, { status: 204 })) {
   const { createHmac } = await import("node:crypto");
   const { default: webhook } = await import("./api/apple.mjs");
   const env = process.env;
-  process.env = { ...env };
+  process.env = { ...env, APPLE_WEBHOOK_SECRET: "synthetic-test-secret", CHANGELOG_DISPATCH_TOKEN: "synthetic-dispatch" };
   t.after(() => { process.env = env; });
-  process.env.APPLE_WEBHOOK_SECRET = "synthetic-test-secret";
-  process.env.CHANGELOG_DISPATCH_TOKEN = "synthetic-dispatch";
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    calls.push([url, JSON.parse(options.body)]);
-    return new Response(null, { status: 204 });
+    calls.push([url, JSON.parse(options.body), options.headers]);
+    return github(options);
   });
-  const send = (type, instance, tampered = false) => {
-    const body = JSON.stringify({ data: { type, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
-    const digest = createHmac("sha256", process.env.APPLE_WEBHOOK_SECRET).update(body).digest("hex");
+  const deliver = (body, { sent = body, digest = (hex) => hex, headers = {} } = {}) => {
+    const signature = createHmac("sha256", process.env.APPLE_WEBHOOK_SECRET).update(body).digest("hex");
     return webhook.fetch(new Request("https://example.com/api/apple", {
-      method: "POST", headers: { "x-apple-signature": "hmacsha256=" + digest }, body: tampered ? body + " " : body,
+      method: "POST", headers: { "x-apple-signature": "hmacsha256=" + digest(signature), ...headers }, body: sent, duplex: "half",
     }));
   };
-  assert.equal((await send("appStoreVersionAppVersionStateUpdated", "appStoreVersions", true)).status, 401);
-  assert.equal((await send("other", "appStoreVersions")).status, 204);
+  return { calls, deliver };
+}
+const appleEvent = (type, instance) =>
+  JSON.stringify({ data: { type, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
+const STORE_EVENT = appleEvent("appStoreVersionAppVersionStateUpdated", "appStoreVersions");
+
+test("only authentic Apple distribution notifications request reconciliation on main", async t => {
+  const { calls, deliver } = await appleWebhook(t);
+  assert.equal((await deliver(STORE_EVENT, { sent: STORE_EVENT + " " })).status, 401);
+  assert.equal((await deliver(appleEvent("other", "appStoreVersions"))).status, 204);
   assert.equal(calls.length, 0);
-  for (const [event, instance] of [["appStoreVersionAppVersionStateUpdated", "appStoreVersions"],
-    ["buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails"]]) {
-    assert.equal((await send(event, instance)).status, 202);
-    assert.deepEqual(calls.pop(), ["https://api.github.com/repos/xenonbrowser/browser/actions/workflows/distribution.yml/dispatches",
-      { ref: "main", inputs: { dry_run: false } }]);
+  const beta = appleEvent("buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails");
+  for (const [body, digest] of [[STORE_EVENT], [beta], [STORE_EVENT, (hex) => hex.toUpperCase()]]) {
+    assert.equal((await deliver(body, { digest })).status, 202);
+    const [url, dispatch, headers] = calls.pop();
+    assert.equal(url, "https://api.github.com/repos/xenonbrowser/browser/actions/workflows/distribution.yml/dispatches");
+    assert.deepEqual(dispatch, { ref: "main", inputs: { dry_run: false } });
+    // GitHub refuses a request without a User-Agent.
+    assert.equal(headers["User-Agent"], "xenonbrowser-site-webhook");
+    assert.equal(headers.Accept, "application/vnd.github+json");
   }
+});
+
+test("an Apple notification over 64 KB is refused before its signature is checked", async t => {
+  const { calls, deliver } = await appleWebhook(t);
+  const limit = 64 * 1024;
+  assert.equal((await deliver(STORE_EVENT.padEnd(limit))).status, 202);
+  assert.equal(calls.length, 1);
+  assert.equal((await deliver(STORE_EVENT.padEnd(limit + 1))).status, 413);
+  assert.equal((await deliver(STORE_EVENT, { headers: { "content-length": String(limit + 1) } })).status, 413);
+
+  // A sender that never ends its body and declares no length is cut off at the limit.
+  let pulled = 0;
+  const endless = new ReadableStream({ pull(controller) { pulled += 1024; controller.enqueue(new Uint8Array(1024)); } });
+  assert.equal((await deliver(STORE_EVENT, { sent: endless })).status, 413);
+  assert.ok(pulled < 2 * limit, `${pulled} bytes read`);
+  assert.equal(calls.length, 1);
+});
+
+test("a GitHub dispatch that does not answer within ten seconds reports a failed delivery", async t => {
+  const limits = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    limits.push(ms);
+    return AbortSignal.abort(new DOMException("The operation timed out", "TimeoutError"));
+  });
+  const { deliver } = await appleWebhook(t, ({ signal }) => {
+    signal?.throwIfAborted();
+    return new Response(null, { status: 204 });
+  });
+  assert.equal((await deliver(STORE_EVENT)).status, 502);
+  assert.deepEqual(limits, [10_000]);
 });
 
 test("entry anchors survive channel regrouping in hosted and offline pages without changing legacy links", t => {

@@ -465,6 +465,7 @@ function renderChangelogIndex(releases, { hasMore = false } = {}) {
 ${entries || '<p class="cl-empty">No releases published yet.</p>'}${moreLink}
     </div>`;
   return {
+    path: "/changelog",
     title: "Changelog · Xenon Browser",
     description: "Release notes and version history for Xenon Browser on iPhone, iPad, and iPhone Duo.",
     hero,
@@ -511,13 +512,13 @@ function renderReleasePage(release, index, releases) {
   return {
     title: `Xenon ${release.version} · Changelog · Xenon Browser`,
     description: `What's new in Xenon Browser ${release.version}${release.dateLabel ? ` (${release.dateLabel})` : ""}.`,
-    canonical: `${SITE_ORIGIN}${release.url}`,
+    path: release.url,
     hero,
     content,
   };
 }
 
-function wrapLayout(layout, { title, description, hero, content, current, canonical, noindex = false }) {
+function wrapLayout(layout, { title, description, hero, content, current, path, noindex = false }) {
   // The global beta invitation is unrelated to a particular release.
   if (current === "changelog") layout = layout.replace(/<a\b[^>]*href="https:\/\/testflight\.apple\.com[^"]*"[^>]*>[\s\S]*?<\/a>/gu, "");
   let html = layout
@@ -529,7 +530,10 @@ function wrapLayout(layout, { title, description, hero, content, current, canoni
   // Changelogs already use a dark palette, including when opened from the app bundle.
   if (current === "changelog") headExtras.push('  <meta name="darkreader-lock">');
   if (noindex) headExtras.push('  <meta name="robots" content="noindex">');
-  if (canonical) headExtras.push(`  <link rel="canonical" href="${esc(canonical)}">`);
+  if (path) {
+    const address = esc(SITE_ORIGIN + path);
+    headExtras.push(`  <link rel="canonical" href="${address}">`, `  <meta property="og:url" content="${address}">`);
+  }
   if (headExtras.length) {
     html = html.replace(
       '  <link rel="stylesheet" href="/style.css">',
@@ -540,6 +544,13 @@ function wrapLayout(layout, { title, description, hero, content, current, canoni
   return html;
 }
 
+/** Reads JSON, failing on an error status and after 15 seconds, so a stalled server cannot hold a deployment. */
+async function fetchJson(url, headers) {
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error(`${url} returned ${response.status}`);
+  return response.json();
+}
+
 export async function fetchReleases() {
   const headers = {
     Accept: "application/vnd.github+json",
@@ -548,12 +559,15 @@ export async function fetchReleases() {
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
   const releases = [];
   for (let page = 1; ; page++) {
-    const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, { headers });
-    if (!response.ok) throw new Error(`GitHub releases API returned ${response.status}`);
-    const batch = await response.json();
+    const batch = await fetchJson(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, headers);
     releases.push(...batch);
     if (batch.length < 100) return releases;
   }
+}
+
+/** The releases in the changelog xenonbrowser.com serves now. */
+export async function publishedReleases() {
+  return (await fetchJson(`${SITE_ORIGIN}/changelog/index.json`)).releases;
 }
 
 /**
@@ -675,6 +689,7 @@ function renderContributionPage(env) {
   }
   return {
     title: "Support Xenon · Xenon Browser",
+    path: "/contribute",
     current: "contribute",
     description: "Leave a voluntary tip for using Xenon Browser through Stripe.",
     hero: `    <section class="wrap hero plain tip-hero">
@@ -791,6 +806,13 @@ ${stats}
   };
 }
 
+/** A page template's hero and content, which its <!--main--> line separates. */
+export function splitPage(html, file) {
+  const parts = html.split(/<!--main-->\r?\n/u).map((part) => part.trimEnd());
+  if (parts.length !== 2) throw new Error(`${file} needs exactly one <!--main--> line between its hero and its content`);
+  return parts;
+}
+
 export function build(output, options = {}) {
   rmSync(output, { recursive: true, force: true });
   // Everything in src/ except HTML templates and the raw releases.json and sync-clients.json is served as it is.
@@ -807,9 +829,14 @@ export function build(output, options = {}) {
   if (intakeOrigin) requireIntakeAllowed(intakeOrigin);
   const contributions = renderContributionPage(env);
   const layout = renderLayout(Boolean(contributions), launched);
-  if (contributions) {
-    writeFileSync(join(output, "contribute.html"), wrapLayout(layout, contributions));
-  }
+  // A page's `path` is its public address. Error pages have none, and /changelog/latest shares its version's.
+  const paths = new Set();
+  const writePage = (file, page) => {
+    if (page.path) paths.add(page.path);
+    mkdirSync(dirname(join(output, file)), { recursive: true });
+    writeFileSync(join(output, file), wrapLayout(layout, page));
+  };
+  if (contributions) writePage("contribute.html", contributions);
   for (const [file, page] of Object.entries(pages)) {
     if (page.launch && !launched) continue;
     const raw = applyLaunch(template(file), launched)
@@ -821,34 +848,29 @@ export function build(output, options = {}) {
       .replaceAll("{{websiteTips}}", contributions
         ? '<p><a href="/contribute">Website tips</a> use Stripe. They are separate from Apple purchases and don’t unlock anything in the app.</p>'
         : "");
-    const [hero, content] = raw.split("<!--main-->\n").map((part) => part.trimEnd());
-    writeFileSync(join(output, file), wrapLayout(layout, { ...page, hero, content }));
+    const [hero, content] = splitPage(raw, file);
+    writePage(file, { ...page, path: file === "index.html" ? "/" : `/${page.current}`, hero, content });
   }
   for (const spec of ERROR_PAGES) {
-    writeFileSync(join(output, spec.file), wrapLayout(layout, renderErrorPage(spec)));
+    writePage(spec.file, renderErrorPage(spec));
   }
 
   const releases = normalizeReleases(options.releases ?? loadFallbackReleases(), sourceLinks(options.sources));
-  const indexPage = renderChangelogIndex(releases);
-  writeFileSync(join(output, "changelog.html"), wrapLayout(layout, { ...indexPage, current: "changelog" }));
+  writePage("changelog.html", { ...renderChangelogIndex(releases), current: "changelog" });
+  for (const [i, release] of releases.entries()) {
+    const page = { ...renderReleasePage(release, i, releases), current: "changelog" };
+    writePage(`changelog/${release.version}/index.html`, page);
+    if (release.latest) writePage("changelog/latest/index.html", page);
+  }
+  mkdirSync(join(output, "changelog"), { recursive: true });
+  writeFileSync(join(output, "changelog/index.json"), JSON.stringify(manifestFor(releases), null, 2) + "\n");
 
-  const changelogDir = join(output, "changelog");
-  mkdirSync(changelogDir, { recursive: true });
-  for (let i = 0; i < releases.length; i++) {
-    const rel = releases[i];
-    const page = renderReleasePage(rel, i, releases);
-    const versionDir = join(changelogDir, rel.version);
-    mkdirSync(versionDir, { recursive: true });
-    writeFileSync(join(versionDir, "index.html"), wrapLayout(layout, { ...page, current: "changelog" }));
-  }
-  const latest = releases.findIndex(r => r.latest);
-  if (latest >= 0) {
-    const latestPage = renderReleasePage(releases[latest], latest, releases);
-    const latestDir = join(changelogDir, "latest");
-    mkdirSync(latestDir, { recursive: true });
-    writeFileSync(join(latestDir, "index.html"), wrapLayout(layout, { ...latestPage, current: "changelog" }));
-  }
-  writeFileSync(join(changelogDir, "index.json"), JSON.stringify(manifestFor(releases), null, 2) + "\n");
+  writeFileSync(join(output, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${Array.from(paths, (path) => `  <url><loc>${esc(SITE_ORIGIN + path)}</loc></url>`).join("\n")}
+</urlset>
+`);
+  writeFileSync(join(output, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`);
 }
 
 function manifestFor(releases) {
@@ -881,7 +903,7 @@ function stylesheetAssets(css) {
 
 function prepareAppBundleHtml(html, localPaths) {
   return html
-    .replace(/\s*<link rel="(?:icon|apple-touch-icon)" href="\/icon\.png">\n?/gu, "\n")
+    .replace(/\s*<link rel="(?:icon|apple-touch-icon)" href="[^"]*">\n?/gu, "\n")
     .replace(/\s*<link rel="preload" href="\/vendor\/xenon-design\/assets\/fonts\/Unbounded\.woff2"[^>]*>\n?/gu, "\n")
     // Root-relative links inherit the bundle scheme. The explicit full-history link is already HTTPS.
     .replace(/(<a\b[^>]*\bhref=")(\/[^"]*)"/gu, (link, prefix, path) =>
@@ -979,8 +1001,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     try {
       const changed = siteChanged(fileURLToPath(new URL(".", import.meta.url)));
       if (!changed) {
-        const served = await (await fetch(`${SITE_ORIGIN}/changelog/index.json`)).json();
-        const published = served.releases;
+        const published = await publishedReleases();
         wanted = wantsBuild({ changed, releases: await fetchReleases(), published });
       }
     } catch (err) {
