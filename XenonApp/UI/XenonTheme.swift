@@ -1576,6 +1576,15 @@ extension View {
         environment(\.browserTheme, palette).tint(palette.tint)
     }
 
+    /// The hinge angles of an iPhone Duo in degrees, as it opens or closes.
+    @ViewBuilder func onHingeAngle(_ action: @escaping (_ old: Double?, _ new: Double?) -> Void) -> some View {
+        if #available(iOS 27.1, *) {
+            onHingeChange { action($0.hinge?.angle.degrees, $1.hinge?.angle.degrees) }
+        } else {
+            self
+        }
+    }
+
     /// Xenon draws its own controls, so the status cluster keeps to its corner instead of a side rail.
     @ViewBuilder func statusClusterInCorner() -> some View {
         if #available(iOS 27.1, *) {

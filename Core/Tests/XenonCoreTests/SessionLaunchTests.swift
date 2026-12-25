@@ -918,36 +918,101 @@ extension BrowserSessionTests {
         await browser.noteLeaving().value
     }
 
-    func testBackgroundSuspensionGraceExpiresSoLaterForegroundCrashShowsRecovery() async throws {
-        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Idle</title>".utf8)) }
-        let pageURL = try local.url("/idle")
-        let clock = CoverClock()
-        let tab = BrowserTab(clock: clock, websiteDataStore: .nonPersistent())
-        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
-        await completedNavigation(of: tab) {
-            tab.load(pageURL)
-            _ = tab.displayWebView()
-        }
+    func testFoldingReloadsAPageWhoseProcessEndedOnceWithoutAnotherVisit() async throws {
+        let (browser, tab, local) = try await foldingPage()
+        defer { withExtendedLifetime(local) {} }
         let view = try XCTUnwrap(tab.loadedWebView)
-        XCTAssertEqual(local.count("/idle"), 1)
 
-        var backgrounded = true
-        tab.isSceneBackgrounded = { backgrounded }
-        tab.noteBackgrounding()
+        // The scene stays active while the page moves between the displays.
+        browser.noteHinge(from: 0, to: 20)
+        guard await completedNavigation(of: tab, action: { tab.webViewWebContentProcessDidTerminate(view) }) else { return }
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(local.count("/page"), 2)
+        XCTAssertEqual(browser.history.first(where: { $0.url == tab.url })?.visitCount, 1)
 
-        let graceArmed = clock.expectSleep("Foreground return grace window armed")
-        let graceEnded = clock.expectFinish("Foreground return grace window elapsed")
-        backgrounded = false
-        tab.resumeAfterForeground()
-        await fulfillment(of: [graceArmed], timeout: 15)
-        clock.advance()
-        await fulfillment(of: [graceEnded], timeout: 15)
-        await Task.yield()
-
+        browser.noteHinge(from: 20, to: 180)
         tab.webViewWebContentProcessDidTerminate(view)
-        XCTAssertNotNil(tab.lastError, "A crash after the return grace window must present recovery instead of reloading")
+        XCTAssertNil(tab.pageError)
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertEqual(tab.pageError?.kind, .crashed, "A page that ends again before it reloads must not loop")
         XCTAssertTrue(tab.canRetryFailedNavigation)
-        XCTAssertEqual(local.count("/idle"), 1)
+        await browser.noteLeaving().value
+    }
+
+    func testFoldingNeverSendsAFormAgain() async throws {
+        let (browser, tab, local) = try await foldingPage()
+        defer { withExtendedLifetime(local) {} }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        guard await completedNavigation(of: tab, action: {
+            view.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil)
+        }) else { return }
+        XCTAssertEqual(local.count("/sent"), 1)
+
+        browser.noteHinge(from: 0, to: 20)
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertEqual(tab.pageError?.kind, .crashed)
+        XCTAssertFalse(view.isLoading)
+        XCTAssertEqual(local.count("/sent"), 1)
+        await browser.noteLeaving().value
+    }
+
+    func testAHingeAtRestLeavesAStoppedPageOnItsError() async throws {
+        let (browser, tab, local) = try await foldingPage()
+        defer { withExtendedLifetime(local) {} }
+        // Half open on a table, the hinge still reports small changes.
+        for (old, new) in [(90.0, 94.0), (94.0, 89.0), (89.0, 93.0)] { browser.noteHinge(from: old, to: new) }
+        tab.webViewWebContentProcessDidTerminate(try XCTUnwrap(tab.loadedWebView))
+        XCTAssertEqual(tab.pageError?.kind, .crashed)
+        XCTAssertEqual(local.count("/page"), 1)
+        await browser.noteLeaving().value
+    }
+
+    private func foldingPage() async throws -> (BrowserStore, BrowserTab, LocalPageFixture) {
+        let fixture = try BrowserFixture()
+        addTeardownBlock { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            ("text/html", Data("<title>\(path)</title><form method='post' action='/sent'></form>".utf8))
+        }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = browser.newTab(url: try local.url("/page"))
+        await completedNavigation(of: tab) { _ = tab.displayWebView() }
+        XCTAssertEqual(local.count("/page"), 1)
+        return (browser, tab, local)
+    }
+
+    func testProcessLossGraceExpiresSoLaterForegroundCrashShowsRecovery() async throws {
+        for folding in [false, true] {
+            let local = try LocalPageFixture { _ in ("text/html", Data("<title>Idle</title>".utf8)) }
+            let pageURL = try local.url("/idle")
+            let clock = CoverClock()
+            let tab = BrowserTab(clock: clock, websiteDataStore: .nonPersistent())
+            tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+            await completedNavigation(of: tab) {
+                tab.load(pageURL)
+                _ = tab.displayWebView()
+            }
+            let view = try XCTUnwrap(tab.loadedWebView)
+            XCTAssertEqual(local.count("/idle"), 1)
+
+            var backgrounded = !folding
+            tab.isSceneBackgrounded = { backgrounded }
+            if !folding { tab.noteBackgrounding() }
+
+            let graceArmed = clock.expectSleep("Grace window armed, folding: \(folding)")
+            let graceEnded = clock.expectFinish("Grace window elapsed, folding: \(folding)")
+            backgrounded = false
+            if folding { tab.noteFolding() } else { tab.resumeAfterForeground() }
+            await fulfillment(of: [graceArmed], timeout: 15)
+            clock.advance()
+            await fulfillment(of: [graceEnded], timeout: 15)
+            await Task.yield()
+
+            tab.webViewWebContentProcessDidTerminate(view)
+            XCTAssertNotNil(tab.lastError, "A crash after the grace window must present recovery instead of reloading")
+            XCTAssertTrue(tab.canRetryFailedNavigation)
+            XCTAssertEqual(local.count("/idle"), 1)
+        }
     }
 
     func testCancelledImportLeavesFoldersAndBookmarksUntouched() async throws {

@@ -240,6 +240,7 @@ const owners = {
   "Browser/SystemLibrary": [session + "/testOnlyOriginalProfileHandlesUnscopedSystemActivity", ...systemCopies],
   // A History row with no tab open creates the web view, so WebKit launches its page process at the load.
   "Browser/BrowserTab": [...shared, ...addressNavigation, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
+    session + "/testFoldingReloadsAPageWhoseProcessEndedOnceWithoutAnotherVisit", session + "/testFoldingNeverSendsAFormAgain",
     session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
     journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt"),
     ...siteLocation, ...serverSignIn],

@@ -2231,6 +2231,18 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    /// Where the hinge of an iPhone Duo last counted as moved, in degrees.
+    private var hingeAngle: Double?
+
+    /// The scene stays active while the device opens or closes. A hinge at rest reports small changes too.
+    func noteHinge(from old: Double?, to new: Double?) {
+        guard let new, let last = hingeAngle ?? old else { return hingeAngle = new }
+        guard abs(new - last) >= 10 else { return hingeAngle = last }
+        hingeAngle = new
+        DiagnosticLog.record("hinge \(Int(last)) -> \(Int(new))")
+        for tab in [selectedTab, splitTab].compactMap({ $0 }) { tab.noteFolding() }
+    }
+
     private func resumeDisplayedTabs() {
         guard !isBackgrounded else { return }
         for tab in [selectedTab, splitTab].compactMap({ $0 }) where !isLocked(tab) {

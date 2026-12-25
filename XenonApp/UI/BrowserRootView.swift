@@ -144,6 +144,7 @@ struct BrowserRootView: View {
                 browser.activate()
             }
         }
+        .onHingeAngle(browser.noteHinge)
         .task(id: refreshReports ? pendingReport : nil) {
             guard refreshReports, let request = pendingReport, let reports = feedbackStore.reports else { return }
             // A running app already holds the archive. Reading it again would wait behind a refresh.
