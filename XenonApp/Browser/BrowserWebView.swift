@@ -55,7 +55,7 @@ struct BrowserWebView: UIViewRepresentable {
         coordinator.tab.cancelScreenshot()
         DiagnosticLog.record("tab[\(coordinator.tab.shortID)] BrowserWebView.dismantleUIView")
         guard let webView = coordinator.tab.loadedWebView else { return }
-        coordinator.tab.capturePagePreview()
+        coordinator.tab.snapshots.capturePagePreview()
         if webView.scrollView.delegate === coordinator { webView.scrollView.delegate = nil }
     }
 

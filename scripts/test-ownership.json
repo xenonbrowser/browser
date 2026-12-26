@@ -294,6 +294,10 @@
       "@uiSmoke",
       "@returningProfile"
     ],
+    "Browser/PageScripts": [
+      "@hostedSmoke",
+      "@reader"
+    ],
     "Browser/PageOutput": [
       "@connectionShare",
       "@screenshot",
@@ -456,6 +460,49 @@
       "XenonTests/BrowserSessionTests/testReloadingAFormsAnswerThatWasCutShortNeverSendsTheFormAgain",
       "XenonTests/BrowserSessionTests/testBackNeverAsksForASignInResultAgain",
       "XenonTests/BrowserSessionTests/testAPageThatStoppedRunningStillShowsThatItsConnectionDropped"
+    ],
+    "Browser/BrowserTabHost": [
+      "@shared",
+      "@link"
+    ],
+    "Browser/TabController": [
+      "@shared",
+      "@reader",
+      "@blockedPopUps"
+    ],
+    "Browser/TabWebView": [
+      "@viewport",
+      "XenonTests/BrowserSessionTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
+    ],
+    "Browser/BundledChangelogSchemeHandler": [
+      "@replayHighlights",
+      "@sampleNotes"
+    ],
+    "Browser/TabPopUpController": [
+      "@blockedPopUps",
+      "XenonTests/BrowserSessionTests/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
+      "XenonTests/BrowserSessionTests/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
+      "XenonUITests/XenonUITests/testAutomaticPopUpWaitsForOpenInPrivateTab",
+      "XenonUITests/XenonUITests/testTappedLinksAndSignInWindowsOpenWithoutAPrompt"
+    ],
+    "Browser/TabPageDialogs": [
+      "@siteLocation",
+      "@serverSignIn"
+    ],
+    "Browser/TabSnapshotController": [
+      "@tabs",
+      "@pageAttachment",
+      "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection",
+      "XenonTests/BrowserSessionTests/testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed",
+      "XenonTests/BrowserSessionTests/testInterruptedFirstNavigationRetiresItsCover",
+      "XenonTests/BrowserSessionTests/testNativeDeadlineRetiresCoverWithoutAbortingAnActiveLoad"
+    ],
+    "Browser/TabReaderController": [
+      "@reader"
+    ],
+    "Browser/TabTranslationController": [
+      "XenonUITests/PageToolsUITests/testShowOriginalRestoresATranslatedPageFromTheSideToolbar",
+      "XenonUITests/PageToolsUITests/testTranslationFailureLeavesThePageAndFormAvailable"
     ],
     "Browser/BrowserWebView": [
       "@shared",
@@ -834,6 +881,10 @@
     ],
     "NavigationFailure": [],
     "PageColour": [],
+    "PageScripts": [
+      "@hostedSmoke",
+      "@reader"
+    ],
     "PageTools": [
       "@reader"
     ],

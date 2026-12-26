@@ -186,7 +186,7 @@ final class PrivacyController {
         if privateIsLocked {
             for tab in browser.tabManager.tabs where tab.isPrivate {
                 tab.endPageInteraction()
-                tab.clearPagePreview()
+                tab.snapshots.clearPagePreview()
             }
         }
     }
@@ -343,7 +343,7 @@ final class PrivacyController {
 
     func setAutomaticReader(_ enabled: Bool, for tab: BrowserTab) {
         if tab.isPrivate {
-            tab.setPrivateReader(enabled)
+            tab.reader.setPrivateReader(enabled)
         } else {
             updateSite(for: tab.url) { $0.reader = enabled ? true : nil }
         }
@@ -351,7 +351,7 @@ final class PrivacyController {
 
     func setPopUpBanners(_ value: Bool?, for tab: BrowserTab) {
         if tab.isPrivate {
-            tab.setPrivatePopUpBanners(value)
+            tab.popUps.setPrivatePopUpBanners(value)
         } else {
             updateSite(for: tab.url) { $0.popUpBanners = value }
         }
@@ -369,8 +369,8 @@ final class PrivacyController {
         var settings = profile.siteSettings[host] ?? SiteSettings()
         if let tab, tab.isPrivate {
             settings.darkPage = tab.darkPageOverride(for: url)
-            settings.reader = tab.usesAutomaticReader ? true : nil
-            settings.popUpBanners = tab.popUpBannerOverride
+            settings.reader = tab.reader.usesAutomaticReader ? true : nil
+            settings.popUpBanners = tab.popUps.popUpBannerOverride
             settings.location = nil
         }
         return settings != SiteSettings() || profile.shieldExceptions.contains(host)
@@ -381,8 +381,8 @@ final class PrivacyController {
         guard let host = DomainName.normalize(tab.url?.host) else { return }
         if tab.isPrivate {
             tab.setDarkPageOverride(nil, for: tab.url)
-            tab.setPrivateReader(false)
-            tab.setPrivatePopUpBanners(nil)
+            tab.reader.setPrivateReader(false)
+            tab.popUps.setPrivatePopUpBanners(nil)
             updateSite(for: tab.url) { $0 = SiteSettings(darkPage: $0.darkPage, reader: $0.reader, popUpBanners: $0.popUpBanners, location: $0.location) }
         } else {
             forgetSite(host)
