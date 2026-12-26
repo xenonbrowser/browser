@@ -194,7 +194,8 @@
     ],
     "browserLayout": [
       "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
-      "XenonTests/BrowserSessionTests/testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference"
+      "XenonTests/BrowserSessionTests/testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference",
+      "XenonTests/BrowserSessionTests/testControlsSlideForAChoiceButNotForANewWindowSize"
     ],
     "chrome": [
       "@shared",
@@ -470,12 +471,21 @@
       "@chrome",
       "@browserLayout",
       "@coveredPage",
+      "@addressNavigation",
+      "XenonTests/BrowserSessionTests/testTheToolbarHandleIsNamedForWhatItDoes"
+    ],
+    "UI/AddressField": [
+      "@address",
+      "@coveredPage",
       "@typing",
       "@filledSearch",
       "@wrappedAddress",
       "@addressNavigation",
-      "XenonTests/BrowserSessionTests/testTheRestingAddressStaysInSightInTheStatusBand",
-      "XenonTests/BrowserSessionTests/testTheToolbarHandleIsNamedForWhatItDoes"
+      "XenonTests/BrowserSessionTests/testTheRestingAddressStaysInSightInTheStatusBand"
+    ],
+    "UI/PageTranslation": [
+      "XenonUITests/PageToolsUITests/testShowOriginalRestoresATranslatedPageFromTheSideToolbar",
+      "XenonUITests/PageToolsUITests/testTranslationFailureLeavesThePageAndFormAvailable"
     ],
     "UI/BrowserNotices": [
       "XenonTests/BrowserSessionTests/testEachNoticeIsReadOutOnceWithItsAction",
@@ -557,6 +567,10 @@
       "XenonUITests/StartPageUITests/testReturningFromTheNextTabKeepsTheStartPagePosition",
       "@typing"
     ],
+    "UI/FavoriteEditor": [
+      "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible",
+      "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
+    ],
     "UI/PageErrorView": [
       "XenonTests/SupportStoreTests/testErrorPagesTakeThePanesThemeAndCertificateWarningsStayAmber",
       "XenonTests/SupportStoreTests/testIonDriftObstaclesStandOutInEveryTheme",
@@ -581,15 +595,25 @@
     ],
     "UI/TabOverview": [
       "XenonTests/SiteIconLifecycleTests/testTheTabOverviewReadsAKeptIconWithoutAskingTheSite",
-      "@manageProfiles",
-      "@quickProfiles",
       "@held",
       "@tabs",
       "XenonUITests/TabOverviewUITests/testTabActionsCanSelectAndCloseAStackCard",
       "XenonUITests/TabOverviewUITests/testStackBrowsesSidewaysAndClosesTheCenteredTabUpward",
-      "@address",
-      "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
-      "@toolbarPractice"
+      "@address"
+    ],
+    "UI/TabMenus": [
+      "@manageProfiles",
+      "@quickProfiles",
+      "@tabs",
+      "XenonUITests/TabOverviewUITests/testTabActionsCanSelectAndCloseAStackCard",
+      "XenonUITests/TabOverviewUITests/testConfirmingAPullInPrivateClosesOnlyThePrivateStack"
+    ],
+    "UI/TabSearch": [
+      "@tabs",
+      "XenonUITests/TabOverviewUITests/testTabSearchKeepsAMatchReadableAndTappableAboveTheKeyboard",
+      "XenonUITests/TabOverviewUITests/testClosingTheLastTabInTheListOffersItBack",
+      "XenonUITests/TabOverviewUITests/testStackBrowsesSidewaysAndClosesTheCenteredTabUpward",
+      "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage"
     ],
     "UI/LibraryView": [
       "@library",
@@ -607,11 +631,17 @@
       "XenonUITests/EdgeToolbarUITests/testKeepAnExtraButtonInMoreFromTheHandle",
       "XenonUITests/EdgeToolbarUITests/testToolbarTrayScrollsFromAButtonWithoutAddingIt"
     ],
-    "UI/BrowserWalkthrough": [
+    "UI/OnboardingWalkthrough": [
       "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
       "XenonUITests/SettingsUITests/testWalkthroughPowerFeaturesPageOnFromYoureSet",
       "XenonUITests/SettingsUITests/testWalkthroughTabLayoutCarriesIntoSettings",
       "XenonUITests/SettingsUITests/testWalkthroughReplaysFromAboutAndEditsLiveSettings",
+      "XenonUITests/SettingsUITests/testSkippedWalkthroughStaysClosedAfterRelaunch",
+      "XenonUITests/SettingsUITests/testWelcomeCookieChoiceCarriesIntoPrivacySettings",
+      "XenonUITests/SettingsUITests/testTestFlightWelcomeExplainsFeedbackWithoutASecondTip",
+      "XenonUITests/EdgeToolbarUITests/testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch"
+    ],
+    "UI/WhatsNewSheet": [
       "@resizeHighlight",
       "@toolbarHighlight",
       "@contextualHighlight",
@@ -620,13 +650,21 @@
       "@profilesHighlight",
       "@reportHighlight",
       "@notificationsHighlight",
-      "XenonUITests/SettingsUITests/testSkippedWalkthroughStaysClosedAfterRelaunch",
-      "XenonUITests/SettingsUITests/testWelcomeCookieChoiceCarriesIntoPrivacySettings",
-      "XenonUITests/SettingsUITests/testHighlightsPageBySwipeAndSideTap"
+      "XenonUITests/SettingsUITests/testHighlightsPageBySwipeAndSideTap",
+      "XenonTests/BrowserSessionTests/testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights"
     ],
-    "UI/WalkthroughParts": [
+    "UI/PracticeBrowser": [
       "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
-      "@toolbarHighlight",
+      "XenonUITests/SettingsUITests/testWalkthroughPowerFeaturesPageOnFromYoureSet",
+      "@toolbarPractice"
+    ],
+    "UI/WalkthroughPages": [
+      "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
+      "XenonUITests/SettingsUITests/testWalkthroughPowerFeaturesPageOnFromYoureSet",
+      "XenonUITests/EdgeToolbarUITests/testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch",
+      "@resizeHighlight",
+      "XenonUITests/SettingsUITests/testHighlightsPageBySwipeAndSideTap",
+      "XenonTests/BrowserSessionTests/testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights",
       "@accounts"
     ],
     "UI/ShieldsPanel": [
@@ -914,7 +952,10 @@
     "Browser/BrowserTab",
     "UI/BrowserRootView",
     "UI/BrowserChrome",
+    "UI/AddressField",
     "UI/TabOverview",
+    "UI/TabMenus",
+    "UI/TabSearch",
     "UI/AddressSuggestionsPage",
     "UI/ToolbarEditor",
     "BrowserLayout",

@@ -1,4 +1,3 @@
-import Darwin
 import FeedbackIntakeClient
 import SwiftUI
 import XenonCore
@@ -16,9 +15,10 @@ struct BrowserRootView: View {
     /// How often the tab overview has been asked for. One asked for while the last still fades out starts
     /// afresh: brought back as it left, it would stand over the page unseen and take every touch.
     @State private var overviewShowings = 0
-    /// Whether the app has been open a moment. Until then nothing animates: the controls are in their places
-    /// when the app opens, not on their way there.
-    @State private var hasOpened = false
+    private struct WindowMetrics: Equatable { var window, workspace: CGSize, bottom: CGFloat }
+    /// The window's measurements once they have had a moment to settle. Until then nothing animates: when the app
+    /// opens, or a Duo does, the controls are in their places, not on their way there.
+    @State private var settledMetrics: WindowMetrics?
     @State private var sheet: BrowserSheet.Presentation?
     /// A report alert's tap: one report's details, or My Reports for a bundled alert.
     private enum ReportRequest: Equatable { case list, item(UUID), details(UUID) }
@@ -33,15 +33,6 @@ struct BrowserRootView: View {
             browser.canShowReports
     }
     private var showsSettings: Bool { settings.isPresented }
-    @State private var opensFeedbackAfterShields = false
-    @State private var feedbackPresentation: XenonFeedbackMode?
-    private struct StillHappening: Identifiable {
-        let id = UUID()
-        let report: FollowedReport
-    }
-    /// The followed report that the general feedback sheet starts from.
-    @State private var stillHappening: StillHappening?
-    @State private var pageFeedbackTab: BrowserTab?
     @State private var feedbackStore = FeedbackConfiguration.shared.composer()
     @State private var viewportSize = CGSize.zero
     @State private var hasActiveFold = false
@@ -50,9 +41,7 @@ struct BrowserRootView: View {
     @State private var windowLayout = ToolbarLayout.compact
     @State private var display = ToolbarLayout.compact
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
     private var layouts = LayoutPreferences()
-    @AppStorage(ToolbarOptions.rightKey) private var pillOnRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var buttonsAtBottom = false
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
     @AppStorage(ToolbarOptions.hideStatusBarKey) private var hidesStatusBar = false
@@ -76,7 +65,7 @@ struct BrowserRootView: View {
             }
         }
         .fullScreenCover(isPresented: Bindable(browser).showsWalkthrough) {
-            BrowserWalkthrough(includesFeedback: !browser.profile.feedbackTipSeen)
+            OnboardingWalkthrough(teachesFeedback: !browser.profile.feedbackTipSeen)
         }
         .environment(\.browserWindow, browserWindow)
         .onChange(of: browserWindow, initial: true) { settings.window = browserWindow }
@@ -116,28 +105,17 @@ struct BrowserRootView: View {
                 open(entry)
             }
         }
-        .onChange(of: browser.libraryDestination, initial: true) { _, destination in
+        // A library page asked for from outside waits for a report to close.
+        .onChange(of: sheet?.feedback == nil ? browser.libraryDestination : nil, initial: true) { _, destination in
             guard let destination, let tab = browser.tabManager.selectedTab else { return }
             browser.libraryDestination = nil
             sheet = .init(destination: destination, tab: tab)
-        }
-        .transaction { if !hasOpened { $0.disablesAnimations = true } }
-        .task {
-            // ponytail: the system moves the status cluster and the window's edges over the first frames and
-            // says nothing when it is done; a second covers it. A signal from the system is the upgrade.
-            try? await Task.sleep(for: .seconds(1))
-            hasOpened = true
         }
         .onChange(of: scenePhase, initial: true) { was, phase in
             if was == .active, phase != .active { browser.tabManager.noteLeaving() }
             if phase == .background {
                 browser.noteBackgrounding()
                 if let sheet, [.feedback, .crashReport].contains(sheet.destination), sheet.tab.map(browser.privacy.isLocked) == true { self.sheet = nil }
-                if let tab = pageFeedbackTab, browser.privacy.isLocked(tab) {
-                    feedbackPresentation = nil
-                    opensFeedbackAfterShields = false
-                    pageFeedbackTab = nil
-                }
             } else if phase == .active {
                 browser.returnToForeground()
                 browser.activate()
@@ -169,7 +147,7 @@ struct BrowserRootView: View {
             browser.requestedReportFix = nil
             guard refreshReports, let reports = feedbackStore.reports, let note = reports.fix(for: id) else { return }
             reports.acknowledgeFixes()
-            feedbackPresentation = nil
+            sheet = nil
             revealPage()
             browser.showReleaseNotes(focusing: note)
         }
@@ -179,8 +157,10 @@ struct BrowserRootView: View {
             guard refreshReports else { return }
             // Settings is also reachable from an empty tab overview, which stays.
             dismissCovers()
-            stillHappening = StillHappening(report: report)
-            feedbackPresentation = .general
+            var next = BrowserSheet.Presentation(destination: .feedback, tab: nil, feedback: .stillHappening(report))
+            // My Reports can also open from a report’s confirmation. Start over in the sheet that is up.
+            if let sheet { next.id = sheet.id }
+            sheet = next
         }
         .onChange(of: refreshReports ? feedbackStore.reports?.reportedNotes : nil) { _, _ in
             for tab in browser.tabManager.tabs where tab.url == ReleaseNotes.page(BrowserStore.version) {
@@ -232,7 +212,7 @@ struct BrowserRootView: View {
                 sheet = .init(destination: .feedback, tab: tab)
             } else {
                 // Settings is also reachable from an empty tab overview.
-                feedbackPresentation = .general
+                sheet = .init(destination: .feedback, tab: nil, feedback: .general)
             }
         }
     }
@@ -247,14 +227,14 @@ struct BrowserRootView: View {
     private func dismissCovers() {
         browser.showsWalkthrough = false
         settings.isPresented = false
-        sheet = nil
+        // A link from another app must not throw away a report someone is writing.
+        if sheet?.feedback == nil { sheet = nil }
     }
 
     /// My Reports, or one report's details. With no tab in front, it opens over the empty tab overview, which stays.
     private func showReports(_ id: UUID? = nil) {
         let tab = browser.tabManager.selectedTab
         if tab == nil { dismissCovers() } else { revealPage() }
-        feedbackPresentation = nil
         sheet = .init(destination: .report, tab: tab, reportID: id)
     }
 
@@ -279,25 +259,33 @@ struct BrowserRootView: View {
 
     private func sheetContent(_ presentation: BrowserSheet.Presentation) -> some View {
         let tab = presentation.tab
+        // General feedback has no tab to take a palette from, so it keeps that of the Settings it opened from.
+        let isPrivate = tab?.isPrivate ?? (presentation.feedback == .general && settings.fromPrivate)
         // The tab list chooses its own palette when switching groups.
-        let palette = tab?.isPrivate == true && presentation.destination != .tabs ? privateTheme : regularTheme
+        let palette = isPrivate && presentation.destination != .tabs ? privateTheme : regularTheme
         return Group {
             switch presentation.destination {
             case .highlights:
-                BrowserWalkthrough(highlights: browser.profile.updates.highlights)
+                WhatsNewSheet(highlights: browser.profile.updates.highlights)
                     .background { HighlightEntrance().allowsHitTesting(false) }
             case .feedbackIntro:
-                BrowserWalkthrough(feedbackOnly: true)
+                FeedbackTip()
                     .sheetSurface(palette)
                     .presentationDetents([.height(420), .large])
             case .feedback, .crashReport:
-                feedbackSheet(for: tab, crashReport: presentation.destination == .crashReport)
+                FeedbackModalView(store: feedbackStore, tab: tab,
+                                  initialMode: presentation.destination == .crashReport ? .general : presentation.feedback?.mode,
+                                  crashReport: presentation.destination == .crashReport,
+                                  fromPrivate: tab?.isPrivate ?? settings.fromPrivate,
+                                  stillHappening: presentation.feedback?.report) { page in
+                    XenonDiagnosticsSnapshot(of: page, in: browser, window: browserWindow, folded: hasActiveFold, layouts: layouts)
+                }
+                .id(presentation.report)
             case .shields:
                 if let tab, browser.tabManager.tabs.contains(where: { $0 === tab }) {
                     SiteSettingsPanel(tab: tab) {
-                        pageFeedbackTab = tab
-                        opensFeedbackAfterShields = true
                         sheet = nil
+                        presentPageFeedback(for: tab)
                     }
                     .sheetSurface(palette)
                     .presentationDetents([.medium, .large])
@@ -335,12 +323,12 @@ struct BrowserRootView: View {
     }
 
     private var presentsOverPages: Bool {
-        showsSettings || showsDownload || sheet != nil || feedbackPresentation != nil || browser.showsWalkthrough
+        showsSettings || showsDownload || sheet != nil || browser.showsWalkthrough
     }
 
     private var openReportedFix: ((UUID) -> Void)? {
         guard refreshReports, !browser.showsWalkthrough, !showsSettings, !showsTabOverview,
-              sheet == nil, feedbackPresentation == nil, pendingReport == nil,
+              sheet == nil, pendingReport == nil,
               browser.profile.updates.highlights.isEmpty, let tab = browser.tabManager.selectedTab else { return nil }
         return { id in
             guard refreshReports, browser.tabManager.selectedTab === tab,
@@ -351,14 +339,14 @@ struct BrowserRootView: View {
 
     private var offersHighlights: Bool {
         // Let the browser appear first. Startup suppresses the sheet's bottom-up transition.
-        hasOpened && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
-            sheet == nil && feedbackPresentation == nil && !pageControls.values.contains(where: \.editingAddress)
+        settledMetrics != nil && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
+            sheet == nil && !pageControls.values.contains(where: \.editingAddress)
     }
 
     // Use both panes' live preferences so an introduction never interrupts address entry.
     private var feedbackIntroTab: UUID? {
         guard browser.profile.updates.highlights.isEmpty, browser.profile.isTestFlight, !browser.profile.feedbackTipSeen, browser.tabManager.startPageReady,
-              !browser.profile.needsWalkthrough, !showsTabOverview, !showsSettings, sheet == nil, feedbackPresentation == nil,
+              !browser.profile.needsWalkthrough, !showsTabOverview, !showsSettings, sheet == nil,
               let id = browser.tabManager.selectedTabID, pageControls[id]?.offersFeedbackIntro == true,
               !pageControls.values.contains(where: \.editingAddress) else { return nil }
         return id
@@ -373,8 +361,13 @@ struct BrowserRootView: View {
 
     private var workspace: some View {
         GeometryReader { proxy in
+            // A window takes its new bottom inset and sizes one after the other, in any order. A keyboard's inset is
+            // left out: the controls move with it.
+            let bottom = proxy.safeAreaInsets.bottom
+            let metrics = WindowMetrics(window: viewportSize, workspace: windowSize(in: proxy),
+                                        bottom: BrowserLayout.hasKeyboard(safeBottom: bottom) ? settledMetrics?.bottom ?? bottom : bottom)
             let splitTab = browser.tabManager.splitTab
-            let layout = BrowserLayout(size: proxy.size, division: division(in: proxy), split: splitTab != nil)
+            let layout = BrowserLayout(size: proxy.size, division: Self.division(in: proxy), split: splitTab != nil)
             // A single website can span the fold. Keep its interactive chrome in
             // one usable region, and divide the website only for an explicit split.
             let primaryFrame = splitTab == nil ? CGRect(origin: .zero, size: proxy.size) : layout.primary
@@ -468,26 +461,7 @@ struct BrowserRootView: View {
             }
             .fullScreenCover(item: presentation(highlights: true), onDismiss: browser.dismissHighlights,
                              content: sheetContent)
-            .sheet(item: presentation(highlights: false), onDismiss: {
-                if opensFeedbackAfterShields {
-                    opensFeedbackAfterShields = false
-                    if let tab = pageFeedbackTab { presentPageFeedback(for: tab) }
-                }
-            }, content: sheetContent)
-            .sheet(isPresented: Binding(
-                get: { feedbackPresentation != nil },
-                set: { if !$0 { feedbackPresentation = nil } }
-            ), onDismiss: {
-                pageFeedbackTab = nil
-                stillHappening = nil
-            }) {
-                let mode = feedbackPresentation ?? .general
-                let tab = mode == .pageProblem ? pageFeedbackTab : nil
-                feedbackSheet(for: tab, mode: mode, stillHappening: stillHappening?.report)
-                    // My Reports can also open from this sheet’s confirmation. Start over with the new report.
-                    .id(stillHappening?.id)
-                    .browserPalette((tab?.isPrivate ?? (stillHappening == nil && settings.fromPrivate)) ? privateTheme : regularTheme)
-            }
+            .sheet(item: presentation(highlights: false), content: sheetContent)
             .environment(\.showSheet) { destination, tab in
                 sheet = .init(destination: destination, tab: tab)
             }
@@ -496,11 +470,13 @@ struct BrowserRootView: View {
             .opensDownload($openedDownload, covers: $showsDownload)
             .onChange(of: browser.tabManager.tabs.map(\.id)) { _, ids in
                 if let sheet, sheet.destination != .tabs, let tab = sheet.tab, !ids.contains(tab.id) { self.sheet = nil }
-                if let tab = pageFeedbackTab, !ids.contains(tab.id) {
-                    pageFeedbackTab = nil
-                    opensFeedbackAfterShields = false
-                    feedbackPresentation = nil
-                }
+            }
+            .transaction { if settledMetrics != metrics { $0.disablesAnimations = true } }
+            .task(id: metrics) {
+                // ponytail: the system moves the status cluster and the window's edges over the first frames and
+                // says nothing when it is done; a second covers it. A signal from the system is the upgrade.
+                guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+                settledMetrics = metrics
             }
         }
         .background {
@@ -511,6 +487,10 @@ struct BrowserRootView: View {
                     guard #available(iOS 27.1, *) else { return [] }
                     return proxy.reservedRegions(kind: .occlusion).map(\.frame)
                 } action: { occlusions = $0 }
+                .onGeometryChange(for: Bool.self) { Self.division(in: $0) != nil } action: { folded in
+                    hasActiveFold = folded
+                    if folded { deviceFolds = true }
+                }
                 .ignoresSafeArea()
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -545,110 +525,27 @@ struct BrowserRootView: View {
         return regions
     }
 
-    private func division(in proxy: GeometryProxy) -> CGRect? {
-        if #available(iOS 27.1, *) {
-            let region = proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).first?.frame
-            let folded = region != nil
-            if folded != hasActiveFold {
-                DispatchQueue.main.async {
-                    hasActiveFold = folded
-                    if folded { deviceFolds = true }
-                }
-            }
-            return region
-        }
-        return nil
-    }
-
-    private func diagnosticsSnapshot(for tab: BrowserTab?) -> XenonDiagnosticsSnapshot {
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        let device = UIDevice.current
-        let osVersion = "\(device.systemName) \(device.systemVersion)"
-        let hiding = layouts.hiding(windowLayout).wrappedValue
-        let foldLabel = hasActiveFold ? "duo-fold" : windowLayout.rawValue
-        let splitLabel = browser.tabManager.splitTab != nil ? "split" : "single"
-        let viewport = "\(Int(viewportSize.width.rounded()))x\(Int(viewportSize.height.rounded())) (\(foldLabel), \(splitLabel))"
-        // Classic Browser places its own controls, so the places saved for Xenon's would describe another window.
-        let controls = switch style {
-        case .classic: "Browser Layout: \(style.rawValue)"
-        case .xenon: "Toolbar: \(buttonsAtBottom ? "Bottom" : pillOnRight ? "Right" : "Left"), "
-            + "Address: \(layouts.address(windowLayout).wrappedValue)"
-        }
-        let layoutSummary = "\(controls), Hide: \(hiding), Appearance: \(appearance)"
-
-        var siteShields: Bool?
-        var siteOverrides: String?
-        var activeModes: [String] = []
-        var lastError: String?
-
-        if let tab {
-            if !tab.isPrivate, let url = tab.url {
-                siteShields = browser.privacy.shieldsAreEnabled(for: url)
-                siteOverrides = browser.privacy.site(for: url).diagnosticSummary
-            }
-            if tab.isDarkPage { activeModes.append("Dark Page") }
-            if tab.isReader { activeModes.append("Reader") }
-            if tab.isTranslated { activeModes.append("Translated") }
-            if tab.isDesktopSite { activeModes.append("Desktop") }
-            if tab.isPrivate { activeModes.append("Private") }
-            lastError = tab.lastError
-        }
-
-        let devTail: String? = DiagnosticLog.isEnabled ? String(DiagnosticLog.text.suffix(4_000)) : nil
-
-        return XenonDiagnosticsSnapshot(
-            appVersion: BrowserStore.version,
-            buildNumber: build,
-            osVersion: osVersion,
-            deviceModel: Self.hardwareIdentifier(),
-            viewportSummary: viewport,
-            // A name the user typed stays out of the report.
-            searchEngineName: browser.profile.preferences.searchEngine.isBuiltIn ? browser.profile.preferences.searchEngine.displayName : "Custom",
-            privacy: browser.profile.preferences.privacy,
-            filterListVersions: browser.profile.filterLists.compiledVersions(),
-            privacyError: browser.privacy.privacyError,
-            layoutSummary: layoutSummary,
-            siteShieldsEnabled: siteShields,
-            siteOverridesSummary: siteOverrides,
-            activePageModes: activeModes,
-            lastPageError: lastError,
-            devDiagnosticLogTail: devTail
-        )
-    }
-
-    private func feedbackSheet(for tab: BrowserTab?, mode: XenonFeedbackMode? = nil, crashReport: Bool = false,
-                               stillHappening: FollowedReport? = nil) -> some View {
-        FeedbackModalView(store: feedbackStore, tab: tab, initialMode: crashReport ? .general : mode,
-                          crashReport: crashReport, fromPrivate: tab?.isPrivate ?? settings.fromPrivate,
-                          stillHappening: stillHappening, snapshotProvider: diagnosticsSnapshot)
+    private nonisolated static func division(in proxy: GeometryProxy) -> CGRect? {
+        guard #available(iOS 27.1, *) else { return nil }
+        return proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).first?.frame
     }
 
     private func presentPageFeedback(for tab: BrowserTab) {
         guard !browser.privacy.isLocked(tab), browser.tabManager.tabs.contains(where: { $0 === tab }) else { return }
-        pageFeedbackTab = tab
-        feedbackPresentation = .pageProblem
-    }
-
-    private static func hardwareIdentifier() -> String {
-        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
-            return simulated
-        }
-        var systemInfo = utsname()
-        uname(&systemInfo)
-        return withUnsafePointer(to: &systemInfo.machine) { ptr in
-            ptr.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMELEN)) {
-                String(cString: $0)
-            }
-        }
+        sheet = .init(destination: .feedback, tab: tab, feedback: .pageProblem)
     }
 
     private func overviewHeaderPadding(in proxy: GeometryProxy) -> CGFloat {
         guard let windowScene, windowScene.traitCollection.userInterfaceIdiom == .phone else { return 0 }
+        let top = proxy.safeAreaInsets.top
+        return BrowserLayout.overviewTop(in: windowSize(in: proxy), screen: windowScene.screen.bounds.size, safeTop: top) - top
+    }
+
+    /// The window around the safe area, which a keyboard leaves as it is.
+    private func windowSize(in proxy: GeometryProxy) -> CGSize {
         let insets = proxy.safeAreaInsets
-        let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing,
-                          height: proxy.size.height + insets.top + insets.bottom)
-        return BrowserLayout.overviewTop(in: size, screen: windowScene.screen.bounds.size,
-                                         safeTop: insets.top) - insets.top
+        return CGSize(width: (proxy.size.width + insets.leading + insets.trailing).rounded(),
+                      height: (proxy.size.height + insets.top + insets.bottom).rounded())
     }
 
     /// The free status band above a pane that touches the top of the window, in the pane's coordinates.
@@ -878,11 +775,26 @@ struct BrowserWindow: Equatable {
 
 enum BrowserSheet: String, Identifiable {
     struct Presentation: Identifiable {
-        let id = UUID()
+        /// Kept to change what the sheet shows without closing it.
+        var id = UUID()
+        /// New for every report, so one never starts with another’s draft.
+        let report = UUID()
         let destination: BrowserSheet
-        /// Only a followed report can open without one, over an empty tab overview.
+        /// Only a followed report and general feedback can open without one, over an empty tab overview.
         let tab: BrowserTab?
         var reportID: UUID?
+        /// What a feedback sheet starts from. Without it, the sheet asks.
+        var feedback: Feedback?
+    }
+
+    enum Feedback: Equatable {
+        case general, pageProblem, stillHappening(FollowedReport)
+
+        var mode: XenonFeedbackMode { self == .pageProblem ? .pageProblem : .general }
+        /// The followed report whose fix didn't help.
+        var report: FollowedReport? {
+            if case .stillHappening(let report) = self { report } else { nil }
+        }
     }
 
     case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, report, tabs, startPage, feedback, crashReport, feedbackIntro, highlights

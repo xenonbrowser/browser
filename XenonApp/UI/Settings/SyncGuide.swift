@@ -27,7 +27,7 @@ struct SyncGuide: View {
     let sync: SyncModel
     let start: Start
 
-    @State private var page: Page
+    @State private var position: WalkthroughPosition<Page>
     @State private var returning: Bool
     @State private var onServer = false
     @State private var choosesServer = false
@@ -44,9 +44,11 @@ struct SyncGuide: View {
 
     init(sync: SyncModel, start: Start) {
         (self.sync, self.start) = (sync, start)
-        _page = State(initialValue: start == .new ? .meet : .account)
+        _position = State(initialValue: WalkthroughPosition(page: start == .new ? .meet : .account))
         _returning = State(initialValue: start == .returning)
     }
+
+    private var page: Page { position.page }
 
     private var step: Step {
         switch sync.stage {
@@ -63,13 +65,13 @@ struct SyncGuide: View {
 
     var body: some View {
         GeometryReader { space in
-            let compact = Axis.walkthrough(in: space.size) == .horizontal
+            let compact = space.size.standsLessonBesideArtwork()
             ZStack {
                 switch step {
                 case .tour:
                     // The keyboard comes and goes under one field here. Turning the page for it would lose the field.
                     let whole = CGSize(width: space.size.width, height: space.size.height + space.safeAreaInsets.bottom)
-                    tour(space, compact: Axis.walkthrough(in: whole) == .horizontal)
+                    tour(space, compact: whole.standsLessonBesideArtwork())
                 default: later(step, space, compact: compact)
                 }
             }
@@ -179,24 +181,9 @@ struct SyncGuide: View {
 
     private func tour(_ space: GeometryProxy, compact: Bool) -> some View {
         VStack(spacing: 0) {
-            GeometryReader { viewport in
-                ScrollView(.horizontal) {
-                    HStack(spacing: 0) {
-                        ForEach(Page.allCases, id: \.self) { item in
-                            tourPage(item, size: viewport.size, compact: compact, top: space.safeAreaInsets.top)
-                                .frame(width: viewport.size.width, height: viewport.size.height)
-                                .accessibilityHidden(item != page)
-                        }
-                    }
-                    .scrollTargetLayout()
-                }
-                .scrollIndicators(.hidden)
-                .scrollTargetBehavior(.paging)
-                .scrollPosition(id: Binding<Page?>(get: { page }, set: { if let target = $0 { page = target } }))
-                // A fold or a rotation moves every page. Rebuild the pager at its new width and keep the page.
-                .id(viewport.size.width)
+            WalkthroughPager(position: $position, pages: Page.allCases, rebuilds: true, move: move) { item, size in
+                tourPage(item, size: size, compact: compact, top: space.safeAreaInsets.top)
             }
-            .ignoresSafeArea(.container, edges: .horizontal)
             VStack(spacing: 0) {
                 if page != .account {
                     Button(SettingsPage.Control.haveAccount) {
@@ -205,7 +192,7 @@ struct SyncGuide: View {
                     }
                     .buttonStyle(SyncGuideButton(rank: .quiet))
                 }
-                WalkthroughNavigation(index: page.rawValue, count: Page.allCases.count, hidesBack: page == .meet, finish: nil, move: move) {}
+                WalkthroughNavigation(page: page, pages: Page.allCases, hasEarlier: page != .meet, finish: nil, move: move)
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 12)
@@ -220,21 +207,20 @@ struct SyncGuide: View {
     }
 
     private func show(_ target: Page) {
-        withAnimation(motion) { page = target }
+        withAnimation(motion) { position.page = target }
         browser.haptics.play(.tap)
     }
 
     private func tourPage(_ item: Page, size: CGSize, compact: Bool, top: CGFloat) -> some View {
         WalkthroughPage(size: size, compact: compact, top: top,
-                        artHeight: artHeight(item == .meet ? 0.44 : 0.27, of: size.height, most: item == .meet ? 330 : 240)) { art in
+                        artHeight: artHeight(item == .meet ? 0.44 : 0.27, of: size.height, most: item == .meet ? 330 : 240),
+                        missed: UIApplication.shared.hideKeyboard) { art in
             switch item {
             case .meet: SyncDevicesDemo(room: art)
             case .privacy: WalkthroughSymbol(name: onServer ? "lock.fill" : "bookmark.fill").animation(motion, value: onServer)
             case .plan: Image("SyncIcon").resizable().scaledToFit().frame(width: 96, height: 96).accessibilityHidden(true)
             case .account: WalkthroughSymbol(name: "person.badge.key")
             }
-        } behind: {
-            Color.clear.contentShape(Rectangle()).onTapGesture(perform: UIApplication.shared.hideKeyboard).accessibilityHidden(true)
         } lesson: {
             lesson {
                 switch item {
@@ -321,9 +307,6 @@ struct SyncGuide: View {
     private func lesson(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(spacing: 16, content: content)
             .multilineTextAlignment(.center)
-            .frame(maxWidth: 440)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 12)
     }
 
     /// Large text needs the height more than the artwork does.
@@ -333,10 +316,9 @@ struct SyncGuide: View {
 
     private func later(_ step: Step, _ space: GeometryProxy, compact: Bool) -> some View {
         WalkthroughPage(size: space.size, compact: compact, top: space.safeAreaInsets.top,
-                        artHeight: artHeight(step == .ask || step == .check || step == .recover ? 0.18 : 0.29, of: space.size.height)) { _ in
+                        artHeight: artHeight(step == .ask || step == .check || step == .recover ? 0.18 : 0.29, of: space.size.height),
+                        missed: UIApplication.shared.hideKeyboard) { _ in
             WalkthroughSymbol(name: symbol(step))
-        } behind: {
-            Color.clear.contentShape(Rectangle()).onTapGesture(perform: UIApplication.shared.hideKeyboard).accessibilityHidden(true)
         } lesson: {
             lesson {
                 switch step {
