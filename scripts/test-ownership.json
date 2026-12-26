@@ -735,6 +735,9 @@
       "@feedbackImages",
       "@crashReview"
     ],
+    "IonDriftGame": [
+      "XenonTests/SupportStoreTests/testIonDriftObstaclesStandOutInEveryTheme"
+    ],
     "NavigationFailure": [],
     "PageColour": [],
     "PageTools": [
