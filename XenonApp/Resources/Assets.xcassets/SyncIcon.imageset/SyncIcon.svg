@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="31" height="31" viewBox="0 0 1024 1024">
+  <defs>
+    <clipPath id="ico-clip"><rect width="1024" height="1024" rx="228" ry="228"/></clipPath>
+    <linearGradient id="ico-bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#132157"/>
+      <stop offset="100%" stop-color="#050715"/>
+    </linearGradient>
+    <filter id="ico-symbolShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="24" flood-color="#04081c" flood-opacity="0.64"/>
+    </filter>
+    <radialGradient id="ico-warpCore" cx="50%" cy="50%" r="54%">
+      <stop offset="0%" stop-color="#66D4FF" stop-opacity="0.50"/>
+      <stop offset="38%" stop-color="#7CC8FF" stop-opacity="0.21"/>
+      <stop offset="72%" stop-color="#8B6BFF" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ico-warpCornerA" cx="18%" cy="18%" r="60%">
+      <stop offset="0%" stop-color="#7CC8FF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ico-warpCornerB" cx="84%" cy="84%" r="62%">
+      <stop offset="0%" stop-color="#8B6BFF" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ico-starHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="40%" stop-color="#7CC8FF" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#7CC8FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ico-topFacetL" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#E8F7FF"/>
+    </linearGradient>
+    <linearGradient id="ico-topFacetR" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#F8FDFF"/><stop offset="100%" stop-color="#D0ECFF"/>
+    </linearGradient>
+    <linearGradient id="ico-sideUpperL" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#E2F4FF"/><stop offset="100%" stop-color="#A2D6FF"/>
+    </linearGradient>
+    <linearGradient id="ico-sideLowerL" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#AEDBFF"/><stop offset="100%" stop-color="#72B0F8"/>
+    </linearGradient>
+    <linearGradient id="ico-sideUpperR" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#C2E8FF"/><stop offset="100%" stop-color="#76BFFF"/>
+    </linearGradient>
+    <linearGradient id="ico-sideLowerR" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#80C4FC"/><stop offset="100%" stop-color="#528EE6"/>
+    </linearGradient>
+    <linearGradient id="ico-botFacetL" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#74ACFA"/><stop offset="100%" stop-color="#4A7ED2"/>
+    </linearGradient>
+    <linearGradient id="ico-botFacetR" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#5E96EA"/><stop offset="100%" stop-color="#3766BE"/>
+    </linearGradient>
+    <linearGradient id="ico-backLight" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#A68BFF"/>
+      <stop offset="55%" stop-color="#84B8FF"/>
+      <stop offset="100%" stop-color="#ACE0FF"/>
+    </linearGradient>
+    <linearGradient id="ico-backShade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6A4BE0"/>
+      <stop offset="55%" stop-color="#4A7CE0"/>
+      <stop offset="100%" stop-color="#4E8EE8"/>
+    </linearGradient>
+    <linearGradient id="ico-frontLight" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#C8ECFF"/>
+      <stop offset="44%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#D8F3FF"/>
+    </linearGradient>
+    <linearGradient id="ico-frontShade" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5FA8FA"/>
+      <stop offset="48%" stop-color="#8FD4FF"/>
+      <stop offset="100%" stop-color="#4F8CE4"/>
+    </linearGradient>
+    <filter id="ico-frontShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#050920" flood-opacity="0.72"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#ico-clip)">
+    <rect width="1024" height="1024" fill="url(#ico-bg)"/>
+    <rect width="1024" height="1024" fill="url(#ico-warpCornerA)"/>
+    <rect width="1024" height="1024" fill="url(#ico-warpCornerB)"/>
+    <rect width="1024" height="1024" fill="url(#ico-warpCore)"/>
+    <g><polygon points="777.3,508.6 1299.2,505.4 1299.1,498.4" fill="#E8F7FF" fill-opacity="0.072"/><polygon points="852.8,544.5 1100.8,570.6 1101.3,565.6" fill="#7CC8FF" fill-opacity="0.204"/><polygon points="881.2,568.9 1127.3,613.4 1129.3,600.6" fill="#8B6BFF" fill-opacity="0.134"/><polygon points="857.3,592.5 1222.6,679.7 1223.5,676.0" fill="#7CC8FF" fill-opacity="0.166"/><polygon points="795.8,606.6 1092.7,710.6 1095.6,701.8" fill="#E8F7FF" fill-opacity="0.113"/><polygon points="805.5,636.3 1086.8,761.8 1091.3,751.1" fill="#7CC8FF" fill-opacity="0.244"/><polygon points="873.3,696.3 1176.0,857.5 1181.5,846.6" fill="#8B6BFF" fill-opacity="0.176"/><polygon points="850.8,711.7 1180.9,908.5 1182.8,905.3" fill="#7CC8FF" fill-opacity="0.135"/><polygon points="846.6,746.1 1031.8,880.0 1035.9,874.2" fill="#E8F7FF" fill-opacity="0.179"/><polygon points="787.9,739.4 1057.6,969.9 1065.7,960.0" fill="#7CC8FF" fill-opacity="0.113"/><polygon points="746.7,753.7 1063.5,1084.3 1067.9,1080.0" fill="#8B6BFF" fill-opacity="0.083"/><polygon points="756.4,796.1 919.9,994.9 928.7,987.3" fill="#7CC8FF" fill-opacity="0.219"/><polygon points="707.9,780.4 871.6,1010.8 877.4,1006.5" fill="#E8F7FF" fill-opacity="0.196"/><polygon points="654.1,751.3 822.9,1048.0 833.6,1041.7" fill="#7CC8FF" fill-opacity="0.247"/><polygon points="674.3,834.5 768.6,1036.0 779.9,1030.3" fill="#8B6BFF" fill-opacity="0.168"/><polygon points="654.1,863.9 778.0,1175.6 781.4,1174.3" fill="#7CC8FF" fill-opacity="0.199"/><polygon points="595.7,763.4 755.4,1254.0 762.0,1251.8" fill="#E8F7FF" fill-opacity="0.154"/><polygon points="595.3,859.2 677.1,1222.2 687.0,1219.8" fill="#7CC8FF" fill-opacity="0.155"/><polygon points="575.0,878.1 636.8,1268.9 647.3,1267.1" fill="#8B6BFF" fill-opacity="0.131"/><polygon points="553.2,919.4 573.0,1166.1 583.0,1165.1" fill="#7CC8FF" fill-opacity="0.064"/><polygon points="509.9,863.0 503.6,1190.6 512.3,1190.6" fill="#E8F7FF" fill-opacity="0.117"/><polygon points="494.8,791.7 463.8,1247.1 469.6,1247.5" fill="#7CC8FF" fill-opacity="0.206"/><polygon points="469.2,808.4 405.7,1217.2 414.7,1218.5" fill="#8B6BFF" fill-opacity="0.106"/><polygon points="436.7,816.1 335.8,1206.6 343.5,1208.6" fill="#7CC8FF" fill-opacity="0.207"/><polygon points="414.3,805.6 281.9,1193.5 287.8,1195.5" fill="#E8F7FF" fill-opacity="0.238"/><polygon points="378.2,826.0 212.8,1199.7 223.3,1204.1" fill="#7CC8FF" fill-opacity="0.225"/><polygon points="345.3,824.9 130.1,1222.0 135.8,1225.0" fill="#8B6BFF" fill-opacity="0.106"/><polygon points="373.3,749.3 162.8,1099.2 171.6,1104.4" fill="#7CC8FF" fill-opacity="0.066"/><polygon points="315.7,787.1 37.9,1166.7 47.1,1173.3" fill="#E8F7FF" fill-opacity="0.148"/><polygon points="297.3,766.4 117.4,969.7 127.1,977.9" fill="#7CC8FF" fill-opacity="0.064"/><polygon points="238.2,773.8 -69.3,1059.3 -60.9,1068.1" fill="#8B6BFF" fill-opacity="0.200"/><polygon points="224.5,760.7 -58.9,1002.1 -55.1,1006.4" fill="#7CC8FF" fill-opacity="0.072"/><polygon points="285.5,678.8 -54.7,926.5 -51.9,930.2" fill="#E8F7FF" fill-opacity="0.092"/><polygon points="237.2,683.0 -165.1,929.7 -161.7,935.1" fill="#7CC8FF" fill-opacity="0.190"/><polygon points="221.9,654.1 -73.0,795.0 -70.2,800.7" fill="#8B6BFF" fill-opacity="0.257"/><polygon points="251.8,613.8 -118.5,755.1 -116.0,761.3" fill="#7CC8FF" fill-opacity="0.226"/><polygon points="209.9,616.6 -260.7,775.3 -258.0,782.9" fill="#E8F7FF" fill-opacity="0.141"/><polygon points="225.7,581.8 -202.4,681.1 -200.1,690.5" fill="#7CC8FF" fill-opacity="0.163"/><polygon points="114.2,582.8 -91.0,613.1 -88.9,625.1" fill="#8B6BFF" fill-opacity="0.220"/><polygon points="224.0,541.5 -281.8,587.1 -280.5,599.3" fill="#7CC8FF" fill-opacity="0.270"/><polygon points="130.9,510.4 -260.8,506.7 -260.9,510.8" fill="#E8F7FF" fill-opacity="0.139"/><polygon points="225.3,484.6 -76.4,449.4 -77.6,461.8" fill="#7CC8FF" fill-opacity="0.112"/><polygon points="250.0,464.3 -96.0,399.5 -96.6,402.8" fill="#8B6BFF" fill-opacity="0.260"/><polygon points="139.2,414.4 -118.3,341.7 -120.8,351.6" fill="#7CC8FF" fill-opacity="0.163"/><polygon points="228.9,422.1 -231.8,273.1 -233.4,278.2" fill="#E8F7FF" fill-opacity="0.222"/><polygon points="244.1,403.1 -248.8,199.7 -250.9,205.0" fill="#7CC8FF" fill-opacity="0.255"/><polygon points="263.4,389.2 -44.6,234.2 -46.8,238.7" fill="#8B6BFF" fill-opacity="0.217"/><polygon points="184.0,318.8 -19.8,193.6 -24.4,201.3" fill="#7CC8FF" fill-opacity="0.237"/><polygon points="268.7,336.5 -106.7,61.5 -110.7,67.1" fill="#E8F7FF" fill-opacity="0.233"/><polygon points="197.0,251.6 -64.0,29.7 -70.1,37.1" fill="#7CC8FF" fill-opacity="0.269"/><polygon points="306.3,306.7 -53.0,-57.3 -58.5,-51.8" fill="#8B6BFF" fill-opacity="0.076"/><polygon points="327.1,292.4 84.1,-3.1 77.1,2.8" fill="#7CC8FF" fill-opacity="0.258"/><polygon points="312.8,248.1 87.3,-55.6 82.5,-51.9" fill="#E8F7FF" fill-opacity="0.074"/><polygon points="313.1,202.7 143.2,-71.2 134.4,-65.5" fill="#7CC8FF" fill-opacity="0.225"/><polygon points="333.2,172.1 206.4,-75.7 200.8,-72.7" fill="#8B6BFF" fill-opacity="0.156"/><polygon points="396.8,225.7 298.7,-32.3 289.0,-28.4" fill="#7CC8FF" fill-opacity="0.264"/><polygon points="428.2,236.4 297.7,-209.9 288.1,-207.0" fill="#E8F7FF" fill-opacity="0.082"/><polygon points="418.2,150.4 365.6,-66.3 358.8,-64.6" fill="#7CC8FF" fill-opacity="0.141"/><polygon points="463.1,231.1 373.3,-304.0 366.9,-302.9" fill="#8B6BFF" fill-opacity="0.140"/><polygon points="475.7,111.1 442.5,-301.0 434.3,-300.3" fill="#7CC8FF" fill-opacity="0.181"/><polygon points="508.1,166.5 509.3,-133.9 499.9,-133.8" fill="#E8F7FF" fill-opacity="0.180"/><polygon points="528.0,222.4 548.8,-99.7 542.8,-100.0" fill="#7CC8FF" fill-opacity="0.184"/><polygon points="560.0,193.8 616.5,-149.3 607.3,-150.7" fill="#8B6BFF" fill-opacity="0.130"/><polygon points="606.5,137.9 693.9,-186.0 683.4,-188.7" fill="#7CC8FF" fill-opacity="0.137"/><polygon points="623.1,183.3 738.9,-152.4 734.9,-153.8" fill="#E8F7FF" fill-opacity="0.160"/><polygon points="614.1,257.3 746.6,-65.4 741.4,-67.5" fill="#7CC8FF" fill-opacity="0.151"/><polygon points="696.1,162.4 844.2,-107.0 834.5,-112.1" fill="#8B6BFF" fill-opacity="0.243"/><polygon points="674.1,257.2 907.2,-103.2 901.7,-106.7" fill="#7CC8FF" fill-opacity="0.067"/><polygon points="740.4,209.5 963.8,-82.4 959.9,-85.4" fill="#E8F7FF" fill-opacity="0.183"/><polygon points="699.5,287.3 1024.7,-93.0 1015.4,-100.7" fill="#7CC8FF" fill-opacity="0.161"/><polygon points="733.2,282.0 1039.8,-29.5 1032.4,-36.6" fill="#8B6BFF" fill-opacity="0.125"/><polygon points="785.7,279.7 1131.7,-9.0 1126.8,-14.7" fill="#7CC8FF" fill-opacity="0.210"/><polygon points="751.6,329.1 1172.3,13.6 1166.9,6.4" fill="#E8F7FF" fill-opacity="0.146"/><polygon points="773.5,344.7 1023.6,191.0 1017.8,181.9" fill="#7CC8FF" fill-opacity="0.247"/><polygon points="754.1,391.4 1173.2,187.0 1169.7,180.0" fill="#8B6BFF" fill-opacity="0.067"/><polygon points="857.9,378.1 1104.9,289.2 1100.4,277.5" fill="#7CC8FF" fill-opacity="0.125"/><polygon points="898.7,396.8 1272.8,287.0 1271.8,283.9" fill="#E8F7FF" fill-opacity="0.267"/><polygon points="880.0,417.9 1210.9,335.4 1209.9,331.5" fill="#7CC8FF" fill-opacity="0.226"/><polygon points="781.8,474.3 1116.4,430.8 1115.5,424.4" fill="#8B6BFF" fill-opacity="0.160"/><polygon points="917.2,480.5 1238.9,462.1 1237.9,449.1" fill="#7CC8FF" fill-opacity="0.071"/></g>
+    <g>
+      <circle cx="748" cy="848" r="7.5" fill="url(#ico-starHalo)" opacity="0.45"/><circle cx="748" cy="848" r="2.7" fill="#FFFFFF" opacity="0.64"/>
+      <circle cx="186" cy="452" r="6.0" fill="url(#ico-starHalo)" opacity="0.36"/><circle cx="186" cy="452" r="2.1" fill="#FFFFFF" opacity="0.50"/>
+      <circle cx="294" cy="842" r="11.5" fill="url(#ico-starHalo)" opacity="0.52"/><circle cx="294" cy="842" r="3.3" fill="#FFFFFF" opacity="0.72"/>
+      <circle cx="304" cy="204" r="7.0" fill="url(#ico-starHalo)" opacity="0.42"/><circle cx="304" cy="204" r="2.5" fill="#FFFFFF" opacity="0.58"/>
+      <circle cx="808" cy="212" r="5.5" fill="url(#ico-starHalo)" opacity="0.34"/><circle cx="808" cy="212" r="1.9" fill="#FFFFFF" opacity="0.48"/>
+    </g>
+    <g filter="url(#ico-symbolShadow)">
+      <g transform="translate(512,512) rotate(-30)">
+        <path d="M -376.62 -54.39 L -370.01 -62.71 L -362.46 -70.88 L -354.01 -78.87 L -344.66 -86.67 L -334.45 -94.24 L -323.39 -101.58 L -311.52 -108.66 L -298.86 -115.47 L -285.46 -121.98 L -271.33 -128.19 L -256.52 -134.08 L -241.07 -139.63 L -225.01 -144.83 L -208.38 -149.66 L -191.23 -154.12 L -173.59 -158.19 L -155.52 -161.86 L -137.06 -165.12 L -118.26 -167.97 L -99.15 -170.39 L -79.8 -172.39 L -60.24 -173.95 L -40.53 -175.08 L -20.73 -175.76 L -0.86 -176 L 19 -175.8 L 38.81 -175.15 L 58.53 -174.07 L 78.1 -172.54 L 97.48 -170.58 L 116.61 -168.2 L 135.44 -165.39 L 153.93 -162.16 L 172.04 -158.52 L 189.71 -154.49 L 206.91 -150.06 L 223.58 -145.26 L 239.7 -140.1 L 255.21 -134.58 L 270.07 -128.72 L 284.26 -122.54 L 297.73 -116.04 L 310.45 -109.26 L 322.39 -102.2 L 333.52 -94.89 L 343.81 -87.33 L 353.23 -79.56 L 361.76 -71.59 L 421.93 1.19 L 384.34 -128.17 L 378.01 -87.86 L 368.26 -96.7 L 357.67 -105.16 L 346.28 -113.27 L 334.11 -121.01 L 321.19 -128.4 L 307.55 -135.43 L 293.22 -142.09 L 278.22 -148.38 L 262.59 -154.29 L 246.36 -159.83 L 229.57 -164.97 L 212.26 -169.71 L 194.46 -174.04 L 176.21 -177.95 L 157.55 -181.45 L 138.53 -184.51 L 119.2 -187.14 L 99.59 -189.33 L 79.76 -191.06 L 59.75 -192.35 L 39.6 -193.19 L 19.38 -193.57 L -0.88 -193.49 L -21.13 -192.95 L -41.31 -191.96 L -61.37 -190.51 L -81.28 -188.61 L -100.97 -186.26 L -120.41 -183.46 L -139.54 -180.22 L -158.31 -176.55 L -176.69 -172.46 L -194.62 -167.94 L -212.05 -163.01 L -228.95 -157.69 L -245.28 -151.97 L -260.98 -145.87 L -276.02 -139.41 L -290.36 -132.58 L -303.95 -125.42 L -316.76 -117.91 L -328.74 -110.09 L -339.86 -101.96 L -350.05 -93.52 L -359.26 -84.8 L -367.41 -75.78 L -374.33 -66.42 L -378.64 -55.86 Z" fill="url(#ico-backLight)"/>
+        <path d="M -376.62 -54.39 L -370.01 -62.71 L -362.46 -70.88 L -354.01 -78.87 L -344.66 -86.67 L -334.45 -94.24 L -323.39 -101.58 L -311.52 -108.66 L -298.86 -115.47 L -285.46 -121.98 L -271.33 -128.19 L -256.52 -134.08 L -241.07 -139.63 L -225.01 -144.83 L -208.38 -149.66 L -191.23 -154.12 L -173.59 -158.19 L -155.52 -161.86 L -137.06 -165.12 L -118.26 -167.97 L -99.15 -170.39 L -79.8 -172.39 L -60.24 -173.95 L -40.53 -175.08 L -20.73 -175.76 L -0.86 -176 L 19 -175.8 L 38.81 -175.15 L 58.53 -174.07 L 78.1 -172.54 L 97.48 -170.58 L 116.61 -168.2 L 135.44 -165.39 L 153.93 -162.16 L 172.04 -158.52 L 189.71 -154.49 L 206.91 -150.06 L 223.58 -145.26 L 239.7 -140.1 L 255.21 -134.58 L 270.07 -128.72 L 284.26 -122.54 L 297.73 -116.04 L 310.45 -109.26 L 322.39 -102.2 L 333.52 -94.89 L 343.81 -87.33 L 353.23 -79.56 L 361.76 -71.59 L 421.93 1.19 L 305.22 -48.91 L 345.51 -55.31 L 338.2 -62.42 L 329.94 -69.5 L 320.76 -76.51 L 310.67 -83.39 L 299.71 -90.12 L 287.91 -96.66 L 275.3 -102.98 L 261.92 -109.06 L 247.82 -114.86 L 233.03 -120.37 L 217.59 -125.56 L 201.56 -130.42 L 184.97 -134.94 L 167.87 -139.09 L 150.32 -142.87 L 132.35 -146.26 L 114.01 -149.25 L 95.36 -151.84 L 76.45 -154.02 L 57.32 -155.78 L 38.03 -157.12 L 18.62 -158.03 L -0.85 -158.51 L -20.32 -158.57 L -39.76 -158.19 L -59.11 -157.39 L -78.31 -156.17 L -97.33 -154.53 L -116.1 -152.48 L -134.59 -150.02 L -152.74 -147.16 L -170.5 -143.92 L -187.84 -140.3 L -204.71 -136.31 L -221.06 -131.97 L -236.86 -127.29 L -252.07 -122.29 L -266.64 -116.98 L -280.56 -111.38 L -293.78 -105.52 L -306.28 -99.4 L -318.04 -93.07 L -329.04 -86.53 L -339.27 -79.81 L -348.76 -72.95 L -357.52 -65.99 L -365.68 -59 L -374.6 -52.91 Z" fill="url(#ico-backShade)"/>
+      </g>
+    <g transform="translate(512,512) scale(0.96) rotate(-45)">
+      <path d="M 0 0 L 0.0 -344.0 C 16.7 -209.4 29.3 -122.7 76.0 -76.0 Z" fill="url(#ico-topFacetL)"/>
+      <path d="M 0 0 L 344.0 0.0 C 209.4 -16.7 122.7 -29.3 76.0 -76.0 Z" fill="url(#ico-topFacetR)"/>
+      <path d="M 0 0 L 0.0 -344.0 C -16.7 -209.4 -29.3 -122.7 -76.0 -76.0 Z" fill="url(#ico-sideUpperL)"/>
+      <path d="M 0 0 L -344.0 0.0 C -209.4 -16.7 -122.7 -29.3 -76.0 -76.0 Z" fill="url(#ico-sideLowerL)"/>
+      <path d="M 0 0 L 344.0 0.0 C 209.4 16.7 122.7 29.3 76.0 76.0 Z" fill="url(#ico-sideUpperR)"/>
+      <path d="M 0 0 L 0.0 344.0 C 16.7 209.4 29.3 122.7 76.0 76.0 Z" fill="url(#ico-sideLowerR)"/>
+      <path d="M 0 0 L -344.0 0.0 C -209.4 16.7 -122.7 29.3 -76.0 76.0 Z" fill="url(#ico-botFacetL)"/>
+      <path d="M 0 0 L 0.0 344.0 C -16.7 209.4 -29.3 122.7 -76.0 76.0 Z" fill="url(#ico-botFacetR)"/>
+    </g>
+      <g transform="translate(512,512) rotate(-30)" filter="url(#ico-frontShadow)">
+        <path d="M 376.62 54.39 L 370.01 62.71 L 362.46 70.88 L 354.01 78.87 L 344.66 86.67 L 334.45 94.24 L 323.39 101.58 L 311.52 108.66 L 298.86 115.47 L 285.46 121.98 L 271.33 128.19 L 256.52 134.08 L 241.07 139.63 L 225.01 144.83 L 208.38 149.66 L 191.23 154.12 L 173.59 158.19 L 155.52 161.86 L 137.06 165.12 L 118.26 167.97 L 99.15 170.39 L 79.8 172.39 L 60.24 173.95 L 40.53 175.08 L 20.73 175.76 L 0.86 176 L -19 175.8 L -38.81 175.15 L -58.53 174.07 L -78.1 172.54 L -97.48 170.58 L -116.61 168.2 L -135.44 165.39 L -153.93 162.16 L -172.04 158.52 L -189.71 154.49 L -206.91 150.06 L -223.58 145.26 L -239.7 140.1 L -255.21 134.58 L -270.07 128.72 L -284.26 122.54 L -297.73 116.04 L -310.45 109.26 L -322.39 102.2 L -333.52 94.89 L -343.81 87.33 L -353.23 79.56 L -361.76 71.59 L -429.01 -8.26 L -299.56 43.25 L -341.28 51.06 L -334.28 57.96 L -326.33 64.86 L -317.44 71.73 L -307.63 78.51 L -296.92 85.16 L -285.36 91.64 L -272.98 97.93 L -259.82 103.98 L -245.91 109.77 L -231.31 115.29 L -216.05 120.5 L -200.19 125.38 L -183.76 129.93 L -166.81 134.12 L -149.39 137.94 L -131.56 141.38 L -113.35 144.44 L -94.82 147.09 L -76.03 149.33 L -57.01 151.16 L -37.83 152.57 L -18.52 153.56 L 0.84 154.12 L 20.22 154.26 L 39.57 153.98 L 58.83 153.28 L 77.95 152.15 L 96.88 150.62 L 115.57 148.67 L 133.98 146.32 L 152.06 143.58 L 169.75 140.46 L 187.02 136.96 L 203.83 133.11 L 220.12 128.91 L 235.87 124.37 L 251.02 119.52 L 265.55 114.37 L 279.43 108.94 L 292.62 103.26 L 305.11 97.33 L 316.86 91.19 L 327.87 84.87 L 338.15 78.38 L 347.7 71.76 L 356.59 65.07 L 364.97 58.39 L 374.6 52.91 Z" fill="url(#ico-frontLight)"/>
+        <path d="M 376.62 54.39 L 370.01 62.71 L 362.46 70.88 L 354.01 78.87 L 344.66 86.67 L 334.45 94.24 L 323.39 101.58 L 311.52 108.66 L 298.86 115.47 L 285.46 121.98 L 271.33 128.19 L 256.52 134.08 L 241.07 139.63 L 225.01 144.83 L 208.38 149.66 L 191.23 154.12 L 173.59 158.19 L 155.52 161.86 L 137.06 165.12 L 118.26 167.97 L 99.15 170.39 L 79.8 172.39 L 60.24 173.95 L 40.53 175.08 L 20.73 175.76 L 0.86 176 L -19 175.8 L -38.81 175.15 L -58.53 174.07 L -78.1 172.54 L -97.48 170.58 L -116.61 168.2 L -135.44 165.39 L -153.93 162.16 L -172.04 158.52 L -189.71 154.49 L -206.91 150.06 L -223.58 145.26 L -239.7 140.1 L -255.21 134.58 L -270.07 128.72 L -284.26 122.54 L -297.73 116.04 L -310.45 109.26 L -322.39 102.2 L -333.52 94.89 L -343.81 87.33 L -353.23 79.56 L -361.76 71.59 L -429.01 -8.26 L -389.99 133.84 L -382.25 92.11 L -372.18 101.16 L -361.28 109.8 L -349.6 118.05 L -337.15 125.9 L -323.98 133.36 L -310.09 140.45 L -295.53 147.14 L -280.32 153.46 L -264.5 159.38 L -248.08 164.91 L -231.11 170.03 L -213.63 174.75 L -195.67 179.05 L -177.27 182.93 L -158.47 186.37 L -139.32 189.39 L -119.86 191.96 L -100.13 194.08 L -80.18 195.76 L -60.05 196.98 L -39.8 197.74 L -19.47 198.04 L 0.89 197.88 L 21.23 197.25 L 41.5 196.17 L 61.66 194.63 L 81.65 192.63 L 101.42 190.17 L 120.94 187.27 L 140.14 183.92 L 158.99 180.13 L 177.44 175.92 L 195.43 171.27 L 212.93 166.22 L 229.89 160.75 L 246.27 154.89 L 262.03 148.64 L 277.11 142.01 L 291.49 135.02 L 305.11 127.68 L 317.93 119.99 L 329.92 111.96 L 341.02 103.62 L 351.17 94.95 L 360.31 85.98 L 368.34 76.7 L 375.04 67.03 L 378.64 55.86 Z" fill="url(#ico-frontShade)"/>
+      </g>
+    </g>
+    <rect x="4" y="4" width="1016" height="1016" rx="224" ry="224" fill="none" stroke="#ccebff" stroke-opacity="0.22" stroke-width="8"/>
+  </g>
+</svg>

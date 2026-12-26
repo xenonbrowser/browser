@@ -6,7 +6,7 @@ import XenonCore
 
 /// The Xenon Account of the profile this window uses: signing in, joining and what a connected profile can do.
 struct SyncSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @EnvironmentObject private var profiles: BrowserProfiles
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
@@ -515,7 +515,7 @@ private struct SyncEmailFields: View {
 
 /// For a Xenon Sync server someone runs themselves.
 private struct SyncServerFields: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     let sync: SyncModel
     @State private var isShown = false
     @State private var address = ""
@@ -625,7 +625,7 @@ enum SyncDeparture: Identifiable {
 }
 
 private struct SyncDepartureDialog: ViewModifier {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Binding var leaving: SyncDeparture?
     let sync: SyncModel
 
@@ -713,7 +713,7 @@ private struct SyncKitPresenter: ViewModifier {
 
 private struct SyncKitSheet: View {
     @Environment(\.scenePhase) private var phase
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     let sync: SyncModel
     @State private var saving = false
 
@@ -757,7 +757,7 @@ private struct SyncKitEntry: View {
     enum Purpose { case check, recover(name: String) }
 
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     let sync: SyncModel
     let title: String
     let purpose: Purpose
@@ -852,7 +852,7 @@ private struct SyncExportButton: View {
 
 private struct SyncDevices: View {
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     let sync: SyncModel
     @State private var removing: SyncAccount.Overview.Device?
     @State private var renaming: SyncAccount.Overview.Device?

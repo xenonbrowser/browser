@@ -14,6 +14,9 @@ public enum SyncCrypto {
         case unsafeKeyDerivation
     }
 
+    /// libsodium must be set up before its first use. It picks the fastest code for the processor.
+    private static let sodium: Void = precondition(sodium_init() >= 0)
+
     // MARK: Text
 
     /// 32 random bytes as 43 characters: the form of every key, secret and proof.
@@ -71,6 +74,7 @@ public enum SyncCrypto {
         else { throw Failure.unsafeKeyDerivation }
         // libsodium runs one lane over a 16-byte salt, which is all that either Sync client has ever created.
         guard cost.p == 1, salt.count == crypto_pwhash_saltbytes() else { throw Failure.upgradeRequired }
+        _ = sodium
         var key = Data(count: 32)
         let password = Data(password.utf8)
         let status = key.withUnsafeMutableBytes { key in
@@ -133,7 +137,8 @@ public enum SyncCrypto {
     private static func withBytes<T>(_ a: Data, _ b: Data, _ c: Data, _ d: Data,
                                      _ body: (UnsafeBufferPointer<UInt8>, UnsafeBufferPointer<UInt8>,
                                               UnsafeBufferPointer<UInt8>, UnsafeBufferPointer<UInt8>) -> T) -> T {
-        a.withUnsafeBytes { a in b.withUnsafeBytes { b in c.withUnsafeBytes { c in d.withUnsafeBytes { d in
+        _ = sodium
+        return a.withUnsafeBytes { a in b.withUnsafeBytes { b in c.withUnsafeBytes { c in d.withUnsafeBytes { d in
             body(a.bindMemory(to: UInt8.self), b.bindMemory(to: UInt8.self),
                  c.bindMemory(to: UInt8.self), d.bindMemory(to: UInt8.self))
         } } } }

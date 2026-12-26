@@ -165,8 +165,8 @@ struct SettingsView: View {
     @ViewBuilder private func icon(_ page: SettingsPage) -> some View {
         if page == .browserTheme {
             regular.palette.swatch
-        } else if page == .appIcon {
-            Image(appIcon?.previewAsset ?? "AppIconPreview")
+        } else if page == .sync || page == .appIcon {
+            Image(page == .sync ? "SyncIcon" : appIcon?.previewAsset ?? "AppIconPreview")
                 .resizable().scaledToFit().frame(width: 31, height: 31).accessibilityHidden(true)
         } else {
             let tint: Color = switch page {
