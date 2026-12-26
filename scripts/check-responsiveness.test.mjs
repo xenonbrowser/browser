@@ -53,6 +53,17 @@ for (const [name, layout, violation, message] of [
   });
 }
 
+test("a window that reads its saved tabs or prepares its picture before controls are usable fails", () => {
+  const file = "XenonApp/Browser/TabManager.swift";
+  const source = readFileSync(join(root, file), "utf8");
+  const findings = late => check({ [file]: source.replace("func begin() {\n", start => start + late + "\n") })
+    .filter(finding => finding.startsWith(file)).map(finding => finding.replace(/^\S+ /, ""));
+  const message = "Defer image work and library decoding until controls are usable.";
+  assert.deepEqual(findings(""), []);
+  assert.deepEqual(findings("_ = BrowserStore.read(profile.defaults, [SavedTab].self, key: key)"), [message]);
+  assert.deepEqual(findings("_ = UIImage(contentsOfFile: path)"), [message]);
+});
+
 test("a loop over the bang table fails", () => {
   const file = "Core/Sources/XenonCore/BangTable.swift";
   const source = readFileSync(join(root, file), "utf8");
@@ -63,6 +74,6 @@ test("a loop over the bang table fails", () => {
 });
 
 test("a type the rules name that is gone asks for a review of them", t => {
-  const run = moved(t, "Profile", { rename: "Renamed", indent: "    " });
-  assert.deepEqual(run(), { status: 1, stderr: "Review the responsiveness rules for Profile\n" });
+  const run = moved(t, "ImportExportSettings", { rename: "Renamed", indent: "    " });
+  assert.deepEqual(run(), { status: 1, stderr: "Review the responsiveness rules for ImportExportSettings\n" });
 });

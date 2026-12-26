@@ -6,7 +6,7 @@ struct MyReportsView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @State private var forgetting: FollowedReport?
     @State private var savingMute: UUID?

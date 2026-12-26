@@ -12,7 +12,7 @@ struct StartPageMark: View {
     static let side: CGFloat = 80
     @Environment(\.browserTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.snowpack) private var snow
     @State private var progress = 1.0
     @State private var startAngle = 0.0
@@ -90,7 +90,7 @@ struct StartPageMark: View {
 /// The start page: the sections chosen for it, favorites as tiles and pages as cards, with the full lists a tap
 /// on a heading away. Nothing on it is pulled sideways.
 struct NewTabView: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.showSheet) private var show
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -162,23 +162,23 @@ struct NewTabView: View {
     @State private var edited: QuickLink?
 
     var body: some View {
-        let activity = browser.suggestedActivity(in: tab)
+        let activity = browser.library.suggestedActivity(in: tab)
         let visible = StartSection.named(sections).filter { section in
             switch section {
-            case .favorites: browser.showsFavorites(in: tab)
+            case .favorites: browser.privacy.showsFavorites(in: tab)
             case .recent: !activity.visits.isEmpty
             case .recentlyClosed: !activity.closed.isEmpty
-            case .bookmarks: !browser.bookmarks.isEmpty
-            case .readingList: !browser.readingList.isEmpty
+            case .bookmarks: !browser.profile.bookmarks.isEmpty
+            case .readingList: !browser.profile.readingList.isEmpty
             }
         }
-        let sparse = visible.allSatisfy { $0 == .favorites } && browser.shortcuts.count < 4
+        let sparse = visible.allSatisfy { $0 == .favorites } && browser.profile.shortcuts.count < 4
         let isPreview = previewInsets != nil
         // A short top inset in landscape must still leave room for the top of Gold's circle.
         let markTop = glow && backgroundTheme.collection == .gold ? max(14, 34 - contentTop) : 14
         let markCenter = contentTop + markTop + StartPageMark.side / 2
         // A launch draws the canvas alone until the page can show its final layout, then all of it at once.
-        let ready = browser.startPageReady
+        let ready = browser.tabManager.startPageReady
         viewport {
             VStack(alignment: .leading, spacing: Self.spacing) {
                 ZStack(alignment: .topTrailing) {
@@ -223,17 +223,17 @@ struct NewTabView: View {
                     }
                     // After an update, what changed leads the page until it is opened or closed. A private tab opens
                     // nothing in a regular one, so it makes no offer.
-                    if browser.owesNotes, !tab.isPrivate {
+                    if browser.profile.updates.owesNotes, !tab.isPrivate {
                         StartCard(title: "What’s New in Xenon \(BrowserStore.version)",
                                   url: ReleaseNotes.page(BrowserStore.version), icon: Image("AppIconPreview"),
-                                  fetches: false, dismiss: ("Close What’s New", { browser.owesNotes = false })) {
+                                  fetches: false, dismiss: ("Close What’s New", { browser[editing: \.updates.owesNotes] = false })) {
                             browser.showReleaseNotes(in: tab)
                         }
                         .padding(.top, 14)
-                    } else if !tab.isPrivate, !browser.hasPendingUpdate, browser.defaultBrowser.showsOffer {
+                    } else if !tab.isPrivate, !browser.hasPendingUpdate, browser.profile.defaultBrowser.showsOffer {
                         StartCard(title: "Make Xenon Your Default Browser", url: nil,
                                   detail: "Links from other apps open here", icon: Image("AppIconPreview"),
-                                  fetches: false, dismiss: ("Close Default Browser", browser.defaultBrowser.dismissOffer),
+                                  fetches: false, dismiss: ("Close Default Browser", browser.profile.defaultBrowser.dismissOffer),
                                   open: browser.openDefaultApps)
                             .padding(.top, 14)
                     }
@@ -258,7 +258,7 @@ struct NewTabView: View {
         // Startup stays immediate: the page appears in one step.
         .animation(nil, value: ready)
         .task(id: overview?.wrappedValue == false && !browser.hasPendingUpdate ? tab.id : nil) {
-            guard let overview, !overview.wrappedValue, browser.defaultBrowser.eligible else { return }
+            guard let overview, !overview.wrappedValue, browser.profile.defaultBrowser.eligible else { return }
             await browser.prepareDefaultBrowserOffer(in: tab) { !overview.wrappedValue }
         }
         .sheet(item: $edited) { FavoriteEditor(favorite: $0, tab: tab) }
@@ -266,7 +266,7 @@ struct NewTabView: View {
 
     @ViewBuilder
     private func viewport<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        let content = browser.startPageReady ? content() : nil
+        let content = browser.tabManager.startPageReady ? content() : nil
         if let insets = previewInsets {
             // A scroll view recomputes its safe area as the flying card crosses the status bar.
             // Lay out the same column once in page coordinates and let the card move it as a unit.
@@ -316,12 +316,12 @@ struct NewTabView: View {
     }
 
     @ViewBuilder
-    private func section(_ section: StartSection, visits: [HistoryEntry], closed: [BrowserStore.ClosedTab]) -> some View {
+    private func section(_ section: StartSection, visits: [HistoryEntry], closed: [TabManager.ClosedTab]) -> some View {
         switch section {
         case .favorites:
-            let addInHeading = browser.shortcuts.count >= 4
+            let addInHeading = browser.profile.shortcuts.count >= 4
             HStack {
-                StartHeading(section.title, styled: true, all: browser.shortcuts.isEmpty ? nil : { show(.favorites, tab) })
+                StartHeading(section.title, styled: true, all: browser.profile.shortcuts.isEmpty ? nil : { show(.favorites, tab) })
                 if addInHeading {
                     Spacer()
                     addFavorite.foregroundStyle(theme.tint)
@@ -339,7 +339,7 @@ struct NewTabView: View {
                 tile: tile, row: FavoriteIcon.side + rowSpacing)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading,
                       spacing: rowSpacing) {
-                ForEach(browser.shortcuts.prefix(shown)) { favorite in
+                ForEach(browser.profile.shortcuts.prefix(shown)) { favorite in
                     FavoriteTile(favorite: favorite, tab: tab, browser: browser, fetches: fetchesIcons,
                                  interactive: previewInsets == nil)
                         .equatable()
@@ -358,11 +358,11 @@ struct NewTabView: View {
         case .recentlyClosed:
             cards(section, closed, all: .recentlyClosed) { closed in
                 if let url = closed.url {
-                    card(closed.title, url) { browser.reopen(closed, in: tab) }
+                    card(closed.title, url) { browser.tabManager.reopen(closed, in: tab) }
                 }
             }
         case .readingList:
-            cards(section, browser.readingList, all: .reading) { page in
+            cards(section, browser.profile.readingList, all: .reading) { page in
                 ReadingLink(page: page, tab: tab, open: open) { action in
                     StartCard(title: page.title, url: page.url, fetches: fetchesIcons, open: action)
                         .overlay(alignment: .topTrailing) {
@@ -373,7 +373,7 @@ struct NewTabView: View {
                 }
             }
         case .bookmarks:
-            cards(section, browser.bookmarks, all: .bookmarks) { page in card(page.title, page.url, bookmark: page) { open(page.url) } }
+            cards(section, browser.profile.bookmarks, all: .bookmarks) { page in card(page.title, page.url, bookmark: page) { open(page.url) } }
         }
     }
 
@@ -424,7 +424,7 @@ struct NewTabView: View {
 /// added.
 struct FavoriteEditor: View {
     @Environment(\.browserAnimation) private var motion
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @State var favorite: QuickLink
     @State var bookmark: Bookmark? = nil
@@ -435,7 +435,7 @@ struct FavoriteEditor: View {
     /// Whether a chosen photo is still on its way, as one kept in iCloud can be for a while.
     @State private var photos = FavoritePhoto()
 
-    private var isNew: Bool { bookmark == nil && !browser.shortcuts.contains { $0.id == favorite.id } }
+    private var isNew: Bool { bookmark == nil && !browser.profile.shortcuts.contains { $0.id == favorite.id } }
 
     var body: some View {
         NavigationStack {
@@ -444,7 +444,7 @@ struct FavoriteEditor: View {
                     Section { fields }
                     Picker("Folder", selection: Binding(get: { bookmark?.path ?? [] }, set: { bookmark?.path = $0 })) {
                         Text("Bookmarks").tag(Bookmark.Path())
-                        ForEach(browser.folders, id: \.self) { path in
+                        ForEach(browser.profile.folders, id: \.self) { path in
                             Text(path.map(\.label).joined(separator: " › ")).tag(path)
                         }
                     }
@@ -473,7 +473,7 @@ struct FavoriteEditor: View {
                 }
                 if !isNew, bookmark == nil {
                     Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
-                        browser.removeShortcut(favorite)
+                        browser.library.removeShortcut(favorite)
                         dismiss()
                     }
                     .labelStyle(.titleAndIcon)
@@ -491,7 +491,7 @@ struct FavoriteEditor: View {
         }
         .presentationDetents(isNew && offers.isEmpty ? [.medium, .large] : [.large])
         .onAppear {
-            if isNew, let tab { offers = browser.favoriteOffers(in: tab) }
+            if isNew, let tab { offers = browser.library.favoriteOffers(in: tab) }
         }
         .onReceive(browser.profile.folderRenamed) { renamed in
             if let path = bookmark?.path { bookmark?.path = renamed(path) }
@@ -524,9 +524,9 @@ struct FavoriteEditor: View {
             guard let destination else { return }
             page.title = kept.title
             page.url = destination
-            browser.keepBookmark(page)
+            browser.library.keepBookmark(page)
         } else {
-            browser.keepShortcut(kept)
+            browser.library.keepShortcut(kept)
         }
         dismiss()
     }
@@ -534,7 +534,7 @@ struct FavoriteEditor: View {
     private var destination: URL? {
         guard let resolved = BrowserAddressResolver(savedLink: true).resolveDetailed(favorite.address), resolved.kind == .direct,
               resolved.url.isHTTPOrHTTPS,
-              !browser.bookmarks.contains(where: { $0.id != bookmark?.id && $0.url == resolved.url }) else { return nil }
+              !browser.profile.bookmarks.contains(where: { $0.id != bookmark?.id && $0.url == resolved.url }) else { return nil }
         return resolved.url
     }
 
@@ -816,8 +816,8 @@ private struct FavoriteTile: View, @MainActor Equatable {
                 }
                 .dropDestination(for: String.self) { items, _ in
                     guard let source = items.first.flatMap(UUID.init(uuidString:)),
-                          let index = browser.shortcuts.firstIndex(where: { $0.id == favorite.id }) else { return false }
-                    browser.moveFavorite(source, to: index)
+                          let index = browser.profile.shortcuts.firstIndex(where: { $0.id == favorite.id }) else { return false }
+                    browser.library.moveFavorite(source, to: index)
                     return true
                 }
         } else {

@@ -16,7 +16,7 @@ struct SettingsView: View {
         var action: Action?
     }
 
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
     @Environment(\.christmasWeek) private var christmasWeek
@@ -150,7 +150,7 @@ struct SettingsView: View {
                 HStack {
                     rowLabel(Self.defaultBrowserTitle, symbol: "globe")
                     Spacer()
-                    if browser.defaultBrowser.status == true {
+                    if browser.profile.defaultBrowser.status == true {
                         Image(systemName: "checkmark").accessibilityLabel("Xenon is the default")
                     }
                     Image(systemName: "arrow.up.right").foregroundStyle(.secondary).accessibilityHidden(true)
@@ -178,12 +178,12 @@ struct SettingsView: View {
     }
 
     private var showsDefaultBrowser: Bool {
-        browser.defaultBrowser.eligible && SettingsPage.matcher(for: query)(Self.defaultBrowserTitle)
+        browser.profile.defaultBrowser.eligible && SettingsPage.matcher(for: query)(Self.defaultBrowserTitle)
     }
 
     /// The controls a search names, each a way to the page that holds it.
     @ViewBuilder private var results: some View {
-        let matches = SettingsPage.search(query, hasHighlights: !browser.profile.replayHighlights.isEmpty,
+        let matches = SettingsPage.search(query, hasHighlights: !browser.profile.updates.replayHighlights.isEmpty,
                                           christmasWeek: christmasWeek, following: reports?.visible == true)
         if matches.isEmpty && !showsDefaultBrowser {
             ContentUnavailableView {
@@ -211,7 +211,7 @@ struct SettingsView: View {
         switch page {
         case .browserTheme: regular.rawValue
         case .appIcon: appIcon?.title ?? "Xenon"
-        case .search: browser.preferences.searchEngine.displayName
+        case .search: browser.profile.preferences.searchEngine.displayName
         default: nil
         }
     }
@@ -254,7 +254,7 @@ struct SettingsView: View {
         switch page {
         case .search:
             SearchSettings { url in
-                browser.newTab(url: url)
+                browser.tabManager.newTab(url: url)
                 onShowPage()
             }
         case .profiles: ProfileSettings()
@@ -327,7 +327,7 @@ struct SettingsView: View {
     }
 
     private var libraryTab: BrowserTab? {
-        guard let tab = browser.selectedTab, !browser.isLocked(tab) else { return nil }
+        guard let tab = browser.tabManager.selectedTab, !browser.privacy.isLocked(tab) else { return nil }
         return tab
     }
 

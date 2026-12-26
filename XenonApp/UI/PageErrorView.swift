@@ -6,7 +6,7 @@ import XenonCore
 /// Native Xenon error page over a theme-aware ground, tailored per failure kind via one shared split-glass
 /// artwork renderer and an opt-in Ion Drift mini-game on Offline and Timed Out states.
 struct PageErrorView: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.showSheet) private var show
     @Environment(\.colorScheme) private var scheme
     @Environment(\.browserTheme) private var theme
@@ -348,7 +348,7 @@ struct PageErrorView: View {
             error: error,
             canRetry: tab.canRetryFailedNavigation,
             canGoBack: tab.canGoBack,
-            hasReadingList: !browser.readingList.isEmpty
+            hasReadingList: !browser.profile.readingList.isEmpty
         )
     }
 
@@ -407,7 +407,7 @@ struct PageErrorView: View {
         case .goBack:
             tab.goBack()
         case .closeTab:
-            browser.close(tab)
+            browser.tabManager.close(tab)
         case .search:
             if let query = error.searchQuery {
                 browser.search(query, in: tab)

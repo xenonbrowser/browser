@@ -56,7 +56,7 @@ struct PagePromptLayout: Layout {
 /// Both the window's incoming-link alert and the page's decision card
 /// must authenticate the same destination before handing off the address.
 struct ProfilePromptActions: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @EnvironmentObject private var scene: BrowserScene
     let prompt: BrowserStore.ProfilePrompt
 
@@ -80,7 +80,7 @@ struct ProfilePromptActions: View {
 /// A question belonging to the current page, at the opposite edge from the address.
 struct PagePromptCard: View {
     @ObservedObject var tab: BrowserTab
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var chosen: String?
     /// The link being opened, so that a second tap does not open it twice.
     @State private var opening: URL?
@@ -120,8 +120,8 @@ struct PagePromptCard: View {
                     Button("Always Open") { open(prompt, in: app, always: true) }
                         .accessibilityHint("Opens these links in \(app?.name ?? "the app") from now on")
                     Button("Never") {
-                        if browser.linkRules.canAnswer(prompt) {
-                            browser.linkRules.remember(opens: false, in: app, for: prompt)
+                        if browser.profile.linkRules.canAnswer(prompt) {
+                            browser[editing: \.linkRules].remember(opens: false, in: app, for: prompt)
                         }
                         tab.linkPrompt = nil
                     }
@@ -190,7 +190,7 @@ struct PagePromptCard: View {
         opening = prompt.url
         Task {
             defer { opening = nil }
-            guard tab.linkPrompt == prompt, browser.linkRules.canAnswer(prompt) else { return }
+            guard tab.linkPrompt == prompt, browser.profile.linkRules.canAnswer(prompt) else { return }
             let opened = await browser.open(prompt, in: app, always: always) { tab.linkPrompt == prompt }
             guard tab.linkPrompt == prompt else { return }
             if opened { tab.linkPrompt = nil } else { tab.linkPrompt?.failed = true }
@@ -200,40 +200,40 @@ struct PagePromptCard: View {
 
 /// Settings: which links leave Xenon for another app.
 struct OpenLinksSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var confirmsReset = false
 
     var body: some View {
         Form {
             Section {
-                ForEach(browser.linkRules.sites.keys.sorted(), id: \.self) { site in
-                    let rule = browser.linkRules.sites[site]
-                    answer(site, choice: Binding { browser.linkRules.sites[site]?.choice ?? .ask }
-                           set: { browser.linkRules.setSiteChoice($0, for: site) },
+                ForEach(browser.profile.linkRules.sites.keys.sorted(), id: \.self) { site in
+                    let rule = browser.profile.linkRules.sites[site]
+                    answer(site, choice: Binding { browser.profile.linkRules.sites[site]?.choice ?? .ask }
+                           set: { browser[editing: \.linkRules].setSiteChoice($0, for: site) },
                            yes: "Open in \(rule?.app ?? "App")", no: "Open in Xenon")
                 }
                 .onDelete { rows in
-                    let sites = browser.linkRules.sites.keys.sorted()
-                    rows.forEach { browser.linkRules.sites[sites[$0]] = nil }
+                    let sites = browser.profile.linkRules.sites.keys.sorted()
+                    rows.forEach { browser[editing: \.linkRules].sites[sites[$0]] = nil }
                 }
-                others($browser.linkRules.otherSites)
+                others(Bindable(browser)[editing: \.linkRules].otherSites)
                 NavigationLink("Your Apps") { YourApps().settingsPage("Your Apps") }
             } header: {
                 SettingHelpLabel(title: "Site Links",
                                  explanation: "Ask lets you decide before opening web links in an app. Allow skips the prompt. Deny keeps links in Xenon. Saved site choices override Other links.")
             }
             Section {
-                ForEach(browser.linkRules.schemes.keys.sorted(), id: \.self) { scheme in
+                ForEach(browser.profile.linkRules.schemes.keys.sorted(), id: \.self) { scheme in
                     answer("\(scheme)://",
-                           choice: Binding { browser.linkRules.schemes[scheme] ?? .ask }
-                               set: { browser.linkRules.setSchemeChoice($0, for: scheme) },
+                           choice: Binding { browser.profile.linkRules.schemes[scheme] ?? .ask }
+                               set: { browser[editing: \.linkRules].setSchemeChoice($0, for: scheme) },
                            yes: "Allow", no: "Deny")
                 }
                 .onDelete { rows in
-                    let schemes = browser.linkRules.schemes.keys.sorted()
-                    rows.forEach { browser.linkRules.schemes[schemes[$0]] = nil }
+                    let schemes = browser.profile.linkRules.schemes.keys.sorted()
+                    rows.forEach { browser[editing: \.linkRules].schemes[schemes[$0]] = nil }
                 }
-                others($browser.linkRules.otherSchemes)
+                others(Bindable(browser)[editing: \.linkRules].otherSchemes)
             } header: {
                 SettingHelpLabel(title: "Pages Opening Apps",
                                  explanation: "Links such as mailto: can open another app. Ask checks with you first. Allow opens the app directly. Deny blocks the handoff. Saved choices override Other links.")
@@ -244,7 +244,7 @@ struct OpenLinksSettings: View {
         }
         .task { browser.findInstalledApps() }
         .alert("Reset all app link settings?", isPresented: $confirmsReset) {
-            Button("Reset All", role: .destructive) { browser.linkRules = LinkRules() }
+            Button("Reset All", role: .destructive) { browser[editing: \.linkRules] = LinkRules() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Saved site and scheme choices and apps you added will be removed.")
@@ -272,7 +272,7 @@ struct OpenLinksSettings: View {
 }
 
 private struct YourApps: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var search = ""
 
     var body: some View {
@@ -281,14 +281,14 @@ private struct YourApps: View {
                 // An app that only names a scheme, like Mail, has no site to be offered for.
                 ForEach(LinkApp.catalog.filter { !$0.sites.isEmpty && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }) { app in
                     let detected = browser.installedApps.contains(app.name)
-                    Toggle(isOn: Binding { browser.linkRules.offers(app, installed: browser.installedApps) } set: { on in
+                    Toggle(isOn: Binding { browser.profile.linkRules.offers(app, installed: browser.installedApps) } set: { on in
                         // The same as what iOS reports needs no note of its own.
-                        browser.linkRules.offered[app.name] = on == detected ? nil : on
+                        browser[editing: \.linkRules].offered[app.name] = on == detected ? nil : on
                     }) {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(app.name)
-                                Text(detected ? "Found" : browser.linkRules.offered[app.name] == true
+                                Text(detected ? "Found" : browser.profile.linkRules.offered[app.name] == true
                                      ? "Added by you" : "Not found")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)

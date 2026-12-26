@@ -209,7 +209,7 @@ final class SupportStoreTests: XCTestCase {
                 .getRed(&red, green: &green, blue: &blue, alpha: nil)
             let wanted = [red, green, blue]
             let bytes = try pixels(showing: PageErrorView(tab: tab, error: XCTUnwrap(tab.pageError)).browserPalette(theme)
-                .environmentObject(browser).defaultAppStorage(fixture.defaults),
+                .environment(browser).defaultAppStorage(fixture.defaults),
                 size: CGSize(width: 390, height: 700), style: .light)
             return stride(from: 0, to: bytes.count, by: 4).count { start in
                 (0..<3).allSatisfy { abs(CGFloat(bytes[start + $0]) - wanted[$0] * 255) <= 4 }
@@ -800,8 +800,8 @@ final class SupportStoreTests: XCTestCase {
                                             appearance: .init(theme: "Aurora", christmas: true))
         XenonTheme.Collection.aurora.apply(in: fixture.defaults, at: Date(timeIntervalSince1970: 0))
         let browser = fixture.launch(systemLibrary: SystemLibrary(incoming: { incoming }, reload: {}, searchIndex: { nil }))
-        await browser.finishRestoration()
-        browser.keepShortcut(QuickLink(title: "Clinic", address: "https://clinic.example/"))
+        await browser.tabManager.finishRestoration()
+        browser.library.keepShortcut(QuickLink(title: "Clinic", address: "https://clinic.example/"))
         await browser.profile.indexing?.value
         await browser.profile.widgetPainted()
         let launched = try BrowserEntry.widgetSnapshot(in: incoming)

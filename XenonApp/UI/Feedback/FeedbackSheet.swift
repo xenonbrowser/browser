@@ -11,7 +11,7 @@ struct FeedbackModalView: View {
     @Environment(\.bottomSheetRail) private var bottomRail
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserAnimation) private var motion
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserTheme) private var theme
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var temporaryReport: XenonFeedbackStore?
@@ -34,7 +34,7 @@ struct FeedbackModalView: View {
     var body: some View {
         // A different window can enable the private lock without this scene backgrounding.
         // Remove the entire report, including any pushed page, before dismissing its container.
-        if let tab, browser.isLocked(tab) {
+        if let tab, browser.privacy.isLocked(tab) {
             theme.canvas.ignoresSafeArea().onAppear { dismiss() }
         } else {
             presentation
@@ -112,7 +112,7 @@ struct FeedbackModalView: View {
             return
         }
         let page = choice == .pageProblem ? tab : nil
-        if let page, browser.isLocked(page) || !browser.tabs.contains(where: { $0 === page }) {
+        if let page, browser.privacy.isLocked(page) || !browser.tabManager.tabs.contains(where: { $0 === page }) {
             dismiss()
             return
         }
@@ -142,7 +142,7 @@ struct FeedbackModalView: View {
 
 /// Native iOS `Form` feedback composer for both Page Problem and General Feedback modes.
 struct FeedbackComposerView: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
     @Environment(\.bottomSheetRail) private var bottomRail
@@ -630,7 +630,7 @@ struct FeedbackComposerView: View {
             guard let document else { return unavailable = true }
             if let sourceTab, sourceTab.isPrivate {
                 // The tab may have locked while the copy was written. From here its lock hides the picture at once.
-                guard !browser.isLocked(sourceTab) else { return }
+                guard !browser.privacy.isLocked(sourceTab) else { return }
                 sourceTab.presentedDocument = document
             }
             document.editable = store.isEditable

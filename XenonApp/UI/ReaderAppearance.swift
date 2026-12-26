@@ -63,7 +63,7 @@ struct ReaderAppearance: View {
     }
 
     @AppStorage(faceKey) private var face = Face.serif.rawValue
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var choosingFont = false
     @AppStorage(scaleKey) private var scale = 100
     @Environment(\.browserAnimation) private var motion
@@ -133,7 +133,7 @@ struct ReaderAppearance: View {
 
     struct PaperPicker: View {
         @AppStorage(ReaderAppearance.paperKey) private var paper = Paper.auto
-        @EnvironmentObject private var browser: BrowserStore
+        @Environment(BrowserStore.self) private var browser
         @Environment(\.browserAnimation) private var motion
         var showsSample = false
 

@@ -207,7 +207,12 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     static var disconnected: [String: BrowserStore] = [:]
     /// Live scene delegates that connected in this launch and have not disconnected.
     static let activeScenes = NSHashTable<BrowserScene>.weakObjects()
-    @Published private(set) var browser: BrowserStore?
+    @Published private(set) var browser: BrowserStore? {
+        didSet {
+            oldValue?.endBlend = nil
+            browser?.endBlend = { [weak self] in self?.endBlend() }
+        }
+    }
     private var previousAppearance: UIView?
     private(set) var canBlendProfiles = false
     private(set) var sessionID: String?
@@ -340,8 +345,8 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         endBlend()
         canBlendProfiles = before !== next && entry == nil &&
             !profiles.identity(before.profile.id).locked && !profiles.identity(next.profile.id).locked &&
-            (before.tabs.isEmpty || before.selectedTab?.isPrivate == false) && before.splitTab?.isPrivate != true &&
-            next.selectedTab?.isPrivate == false && next.splitTab?.isPrivate != true
+            (before.tabManager.tabs.isEmpty || before.tabManager.selectedTab?.isPrivate == false) && before.tabManager.splitTab?.isPrivate != true &&
+            next.tabManager.selectedTab?.isPrivate == false && next.tabManager.splitTab?.isPrivate != true
         browser = next
     }
 
@@ -401,7 +406,7 @@ private struct BrowserSceneRoot: View {
                             }
                         }
                         .modifier(ProfileLockAppearance())
-                        .environmentObject(browser)
+                        .environment(browser)
                         .onAppear {
                             scene.lockVisible = true
                             browser.coverProfile()
@@ -424,8 +429,8 @@ private struct BrowserSceneRoot: View {
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             guard let url = activity.webpageURL, BrowserEntry.web(url) else { return }
             if let browser = scene.browser, let session = scene.sessionID,
-               browser.profile.ownsSystemActivity, !profiles.isLocked(session), !browser.alwaysOpenPrivateTabs,
-               let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
+               browser.profile.ownsSystemActivity, !profiles.isLocked(session), !browser.privacy.alwaysOpenPrivateTabs,
+               let existing = browser.tabManager.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
                 browser.handoffTab = existing.id
             } else { scene.receive(url) }
         }
@@ -500,15 +505,10 @@ private struct ProfileScene: View {
         let privatePalette = SupportStore.shared.privatePalette(matching: regular, selection: privateTheme)
         let visible = Appearance(profile: browser.profile.id, regular: regular, privateTheme: privateTheme,
                                  background: background, style: appearance.style)
-        // A cold profile replaces its temporary start tab when the saved session
-        // arrives. Only consecutive regular selections can share the same fade.
-        let selection = browser.$selectedTabID.map { [browser] id in
-            browser.splitTabID == nil && browser.tabs.contains { $0.id == id && !$0.isPrivate }
-        }.removeDuplicates(by: { $0 && $1 })
         // Keep each web view attached to its own store. Settings belongs to
         // the window, so its navigation and scroll position survive a switch.
         BrowserRootView(windowScene: windowScene, settings: settings)
-            .environmentObject(browser)
+            .environment(browser)
             .id(ObjectIdentifier(browser))
             .sheet(isPresented: $settings.isPresented, onDismiss: {
                 settings.action = afterSettings
@@ -519,11 +519,11 @@ private struct ProfileScene: View {
                              onShowReleaseNotes: { closeSettings(.releaseNotes) },
                              reports: settings.fromPrivate ? nil : FeedbackConfiguration.shared.reports,
                              onSendFeedback: { closeSettings(.feedback) })
-                    .environmentObject(browser)
+                    .environment(browser)
                     .environment(\.browserWindow, settings.window)
                     .browserPalette(settings.fromPrivate ? privatePalette : preview ?? regular.palette)
             }
-            .focusedSceneObject(browser)
+            .focusedSceneValue(browser)
             .preferredColorScheme(appearance.colorScheme)
             .browserPalette(preview ?? regular.palette)
             .environment(\.profileThemePreview, $themePreview)
@@ -535,8 +535,8 @@ private struct ProfileScene: View {
                 guard scene.browser === browser else { return }
                 if before.profile != after.profile {
                     themePreview = nil
-                    settings.fromPrivate = browser.selectedTab?.isPrivate == true
-                    settings.tabID = browser.selectedTab?.id
+                    settings.fromPrivate = browser.tabManager.selectedTab?.isPrivate == true
+                    settings.tabID = browser.tabManager.selectedTab?.id
                     guard scene.canBlendProfiles,
                           before.regular != after.regular || before.background != after.background ||
                           before.style != after.style else { return }
@@ -549,21 +549,19 @@ private struct ProfileScene: View {
             .onChange(of: phase, initial: true) {
                 if phase == .active { date = XenonTheme.Collection.appearanceDate } else { scene.endBlend() }
             }
-            .onReceive(selection.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
-                .dropFirst()) { _ in if scene.browser === browser { scene.endBlend() } }
             .onDisappear { if scene.browser === browser { scene.endBlend() } }
     }
 }
 
 /// The browser's commands for a hardware keyboard, run on the tab in front by the code the page menu runs.
 private struct BrowserCommands: Commands {
-    @FocusedObject private var browser: BrowserStore?
+    @FocusedValue(BrowserStore.self) private var browser
     @FocusedValue(\.browserTab) private var tab
 
     var body: some Commands {
         CommandMenu("Browse") {
             ForEach(BrowserCommand.allCases) { command in
-                Button(command.title) { if let tab { browser?.perform(command, in: tab) } }
+                Button(command.title) { if let tab { browser?.tabManager.perform(command, in: tab) } }
                     .keyboardShortcut(KeyEquivalent(command.shortcut.key),
                                       modifiers: command.shortcut.shift ? [.command, .shift] : .command)
                     .disabled(browser == nil || tab == nil)

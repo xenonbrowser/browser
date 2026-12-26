@@ -433,7 +433,7 @@ struct PageControls: PreferenceKey, Equatable {
 /// A pane's two floating controls: the address pill and the movable button pill.
 struct BrowserChrome: View {
     @Environment(\.layoutDirection) private var direction
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @Environment(\.openWindow) private var openWindow
     @Environment(\.browserAnimation) private var motion
@@ -706,7 +706,7 @@ struct BrowserChrome: View {
                 let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band - topInset)
                 PagePromptLayout(atBottom: !above, toolbar: rail, bar: false,
                                  noticeCenter: hidden ? size.width / 2 : address.midX) {
-                    BrowserNotices(tab: tab, downloads: browser.downloads)
+                    BrowserNotices(tab: tab, downloads: browser.profile.downloads)
                         .environment(\.noticeEdge, above ? .top : .bottom)
                 }
                 .clipped()
@@ -838,7 +838,7 @@ struct BrowserChrome: View {
         .popover(item: presents { $0.anchor == .address }, content: popoutContent)
         .onChange(of: tab.isReader) { if !tab.isReader, popout?.content == .reader { popout = nil } }
         // The zoom belongs to one site. Its own pages can rewrite their address as they are resized.
-        .onChange(of: BrowserStore.siteHost(tab.url?.host)) { if popout?.content == .pageZoom { popout = nil } }
+        .onChange(of: DomainName.normalize(tab.url?.host)) { if popout?.content == .pageZoom { popout = nil } }
         .onChange(of: tab.id) { popout = nil; handoffInset = nil }
         // Pulling the address toward the middle of the screen spreads the tabs out.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
@@ -1016,7 +1016,7 @@ struct BrowserChrome: View {
         case .share:
             SharePageButton(tab: tab).help(button.title)
         case .tabs:
-            let count = String(browser.siblings(of: tab).count)
+            let count = String(browser.tabManager.siblings(of: tab).count)
             Button(action: browser.haptics.toolbarAction(.tabs, perform: showTabs)) {
                 ToolbarButton.tabCount(count)
             }
@@ -1024,12 +1024,12 @@ struct BrowserChrome: View {
                 .accessibilityValue(count)
                 .dropDestination(for: URL.self) { urls, _ in
                     guard urls.count == 1, let url = urls.first, BrowserEntry.web(url) else { return false }
-                    browser.newTab(isPrivate: tab.isPrivate, url: url)
+                    browser.tabManager.newTab(isPrivate: tab.isPrivate, url: url)
                     return true
                 }
                 .dropDestination(for: String.self) { items, _ in
                     guard let value = items.first, let id = UUID(uuidString: value) else { return false }
-                    return browser.reorder(id, onto: tab.id)
+                    return browser.tabManager.reorder(id, onto: tab.id)
                 }
                 .help(button.title)
         case .profiles:
@@ -1067,9 +1067,9 @@ struct BrowserChrome: View {
     private func historyButton(backwards: Bool) -> some View {
         let title = backwards ? "Back" : "Forward"
         return Button(title, systemImage: backwards ? "chevron.backward" : "chevron.forward") {
-            if backwards { browser.goBack(from: tab) } else { browser.perform(.forward, in: tab) }
+            if backwards { browser.tabManager.goBack(from: tab) } else { browser.tabManager.perform(.forward, in: tab) }
         }
-        .disabled(backwards ? !browser.canGoBack(tab) : !tab.canGoForward)
+        .disabled(backwards ? !browser.tabManager.canGoBack(tab) : !tab.canGoForward)
         .help(title)
         .contextMenu { historyMenu(backwards: backwards) }
     }
@@ -1094,22 +1094,22 @@ struct BrowserChrome: View {
     /// Every action the toolbar and the page menu share runs here.
     private func perform(_ button: ToolbarButton) {
         switch button {
-        case .search: browser.perform(.focusAddress, in: tab)
+        case .search: browser.tabManager.perform(.focusAddress, in: tab)
         case .bookmarks: showSheet(.bookmarks, tab)
         case .history: showSheet(.history, tab)
-        case .newTab: browser.newTab(isPrivate: tab.isPrivate)
-        case .newPrivateTab: browser.newTab(isPrivate: true)
-        case .closeTab: browser.close(tab)
+        case .newTab: browser.tabManager.newTab(isPrivate: tab.isPrivate)
+        case .newPrivateTab: browser.tabManager.newTab(isPrivate: true)
+        case .closeTab: browser.tabManager.close(tab)
         case .reload: tab.reloadControl.action()
         case .reader: tab.toggleReader(haptics: browser.haptics)
-        case .find: browser.perform(.find, in: tab)
-        case .addBookmark: browser.toggleBookmark(for: tab)
-        case .addReadingList: browser.toggleReadingList(for: tab)
+        case .find: browser.tabManager.perform(.find, in: tab)
+        case .addBookmark: browser.library.toggleBookmark(for: tab)
+        case .addReadingList: browser.library.toggleReadingList(for: tab)
         case .copyLink: UIPasteboard.general.url = tab.shareableURL
         case .translate: tab.toggleTranslation()
         case .darkPage: tab.toggleDarkPage()
         case .desktopSite: tab.toggleDesktopSite()
-        case .contentBlockers: browser.toggleShields(for: tab)
+        case .contentBlockers: browser.privacy.toggleShields(for: tab)
         case .hideToolbars: tab.controls = .away
         case .settings: openSettings(nil)
         case .favorites: showSheet(.favorites, tab)
@@ -1176,7 +1176,7 @@ struct BrowserChrome: View {
             true
         case .fullPageScreenshot: tab.canCaptureScreenshot
         case .printPage: tab.url != nil && UIPrintInteractionController.isPrintingAvailable
-        case .kagiTranslate, .kagiSummary: tab.url != nil && browser.preferences.searchEngine == .kagi
+        case .kagiTranslate, .kagiSummary: tab.url != nil && browser.profile.preferences.searchEngine == .kagi
         default: tab.url != nil
         }
     }
@@ -1193,7 +1193,7 @@ struct BrowserChrome: View {
         case (.tabActions, _):
             Menu(item.title, systemImage: item.symbol) {
                 // Unlike the toolbar's New Tab, which stays in private browsing, this one is always regular.
-                Button(ToolbarButton.newTab.title, systemImage: ToolbarButton.newTab.symbol) { browser.newTab() }
+                Button(ToolbarButton.newTab.title, systemImage: ToolbarButton.newTab.symbol) { browser.tabManager.newTab() }
                     .keyboardShortcut("t")
                 actionButton(.newPrivateTab)
                     .keyboardShortcut("n", modifiers: [.command, .shift])
@@ -1203,16 +1203,16 @@ struct BrowserChrome: View {
                     }
                 }
                 actionButton(.closeTab).keyboardShortcut("w")
-                if !tab.isPrivate, !browser.undoTabs.isEmpty || !browser.recentlyClosed.isEmpty {
+                if !tab.isPrivate, !browser.tabManager.undoTabs.isEmpty || !browser.tabManager.recentlyClosed.isEmpty {
                     command(.reopenClosedTab, symbol: "arrow.uturn.backward")
                 }
-                if browser.siblings(of: tab).count > 1 {
+                if browser.tabManager.siblings(of: tab).count > 1 {
                     command(.nextTab, symbol: "chevron.forward.square")
                     command(.previousTab, symbol: "chevron.backward.square")
                 }
                 if supportsSplit {
-                    Button(browser.splitTab == nil ? "Open Split View" : "Close Split View",
-                           systemImage: "rectangle.split.2x1", action: browser.toggleSplitView)
+                    Button(browser.tabManager.splitTab == nil ? "Open Split View" : "Close Split View",
+                           systemImage: "rectangle.split.2x1", action: browser.tabManager.toggleSplitView)
                 }
                 if tab.url != nil { actionButton(.copyLink) }
                 if tab.canGoForward { command(.forward, symbol: "chevron.forward") }
@@ -1234,14 +1234,14 @@ struct BrowserChrome: View {
         case (.share, .some):
             SharePageButton(tab: tab)
         case (.favorite, let url?):
-            toggle(browser.isFavorite(url), add: item.title, remove: "Remove from Favorites", symbol: item.symbol) {
-                browser.toggleFavorite(for: tab)
+            toggle(browser.library.isFavorite(url), add: item.title, remove: "Remove from Favorites", symbol: item.symbol) {
+                browser.library.toggleFavorite(for: tab)
             }
         case (.bookmark, let url?):
-            toggle(browser.isBookmarked(url), add: item.title, remove: "Remove Bookmark", symbol: item.symbol,
+            toggle(browser.library.isBookmarked(url), add: item.title, remove: "Remove Bookmark", symbol: item.symbol,
                    action: toolbarAction(.addBookmark))
         case (.readingList, let url?):
-            toggle(browser.isInReadingList(url), add: item.title, remove: "Remove from Reading List",
+            toggle(browser.library.isInReadingList(url), add: item.title, remove: "Remove from Reading List",
                    symbol: item.symbol, action: toolbarAction(.addReadingList))
         case (.zoom, .some):
             Picker(selection: Binding { tab.effectiveZoom } set: { tab.zoom = $0 }) {
@@ -1263,14 +1263,14 @@ struct BrowserChrome: View {
             actionButton(.translate, title: title)
         // Kagi's page tools open beside the page, in the same kind of tab, while Kagi is the search engine.
         case (.kagiTranslate, let url?), (.kagiSummary, let url?):
-            if browser.preferences.searchEngine == .kagi,
+            if browser.profile.preferences.searchEngine == .kagi,
                let tool = item == .kagiSummary ? Kagi.summary(of: url) : Kagi.translation(of: url) {
-                Button(item.title, systemImage: item.symbol) { browser.newTab(isPrivate: tab.isPrivate, url: tool) }
+                Button(item.title, systemImage: item.symbol) { browser.tabManager.newTab(isPrivate: tab.isPrivate, url: tool) }
             }
         case (.darkPage, .some):
             actionButton(.darkPage, title: tab.isDarkPage ? "Turn Off Dark Page" : "Turn On Dark Page")
         case (.contentBlockers, let url?):
-            let blocking = browser.shieldsAreEnabled(for: url)
+            let blocking = browser.privacy.shieldsAreEnabled(for: url)
             actionButton(.contentBlockers, title: blocking ? "Turn Off Content Blockers" : "Turn On Content Blockers",
                          symbol: blocking ? nil : "shield")
         case (.connection, .some):
@@ -1284,7 +1284,7 @@ struct BrowserChrome: View {
 
     /// A menu item that runs a command a hardware keyboard also has, by the same code.
     private func command(_ command: BrowserCommand, symbol: String) -> some View {
-        Button(command.title, systemImage: symbol) { browser.perform(command, in: tab) }
+        Button(command.title, systemImage: symbol) { browser.tabManager.perform(command, in: tab) }
     }
 
     /// A menu item that adds the page to a list, or removes it once it is there.
@@ -1295,13 +1295,13 @@ struct BrowserChrome: View {
 }
 
 private struct SharePageButton: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @ObservedObject var tab: BrowserTab
     /// Set where the button is gone before the share sheet opens. A `ShareLink` presents from itself.
     var closesItsMenu = false
 
     var body: some View {
-        if browser.defaultBrowser.eligible, tab.continuationURL != nil {
+        if browser.profile.defaultBrowser.eligible, tab.continuationURL != nil {
             Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareWebPage)
         } else if closesItsMenu {
             Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareAddress)
@@ -1320,7 +1320,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     @Environment(\.tabOverviewPresented) private var overview
     @Environment(\.layoutDirection) private var direction
     @Environment(\.browserAnimation) private var motion
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @ObservedObject var tab: BrowserTab
     @Binding var isEditing: Bool
     /// What the user typed, without an ending Xenon filled in.
@@ -1396,16 +1396,16 @@ struct AddressField<Leading: View, Tools: View>: View {
         // A sideways swipe moves between tabs, and past the last one opens a new tab.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
             let offset = drag.translation
-            let tabs = browser.siblings(of: tab)
-            guard !isEditing, browser.selectedTabID == tab.id,
+            let tabs = browser.tabManager.siblings(of: tab)
+            guard !isEditing, browser.tabManager.selectedTabID == tab.id,
                   abs(offset.width) >= 50, abs(offset.width) > 2 * abs(offset.height),
                   let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
             let movesBack = (offset.width > 0) == (direction == .leftToRight)
             let adjacent = index + (movesBack ? -1 : 1)
             if tabs.indices.contains(adjacent) {
-                browser.select(tabs[adjacent])
+                browser.tabManager.select(tabs[adjacent])
             } else if adjacent == tabs.count {
-                browser.newTab(isPrivate: tab.isPrivate)
+                browser.tabManager.newTab(isPrivate: tab.isPrivate)
             }
         })
         .onChange(of: displayedAddress, initial: true) { _, value in
@@ -1431,7 +1431,7 @@ struct AddressField<Leading: View, Tools: View>: View {
             tab.editingAddress = editing
             if !editing { isFocused = false }
             if editing { tab.controls = .shown }
-            browser.endSuggestions(in: tab)
+            browser.library.endSuggestions(in: tab)
             completionURL = nil
             typed = ""
             text = editing ? tab.editableAddress : displayedAddress
@@ -1478,7 +1478,7 @@ struct AddressField<Leading: View, Tools: View>: View {
         FillingField(text: $text, filled: $filled, selection: $selection, editing: isEditing,
                      startPrompt: onStartPage, edited: edited, submit: submit) { prefix in
             guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
-            let work = browser.suggestions(for: prefix, in: tab)
+            let work = browser.library.suggestions(for: prefix, in: tab)
             let result = await work.value
             guard !Task.isCancelled, !work.isCancelled, isEditing, isFocused, typed == prefix,
                   let match = result.completion else { return nil }

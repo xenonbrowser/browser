@@ -25,21 +25,21 @@ final class DownloadStoreTests: XCTestCase {
         let profiles = BrowserProfiles(original: original.profile, support: fixture.directory)
         let id = profiles.create(name: "Download")
         let other = try XCTUnwrap(profiles.assign(id, to: "single"))
-        await other.finishRestoration()
+        await other.tabManager.finishRestoration()
         let request = URLRequest(url: try local.url("/held"))
-        let view = try XCTUnwrap(other.selectedTab?.displayWebView())
-        let accepted = await other.downloads.begin(request, in: view)
+        let view = try XCTUnwrap(other.tabManager.selectedTab?.displayWebView())
+        let accepted = await other.profile.downloads.begin(request, in: view)
         XCTAssertTrue(accepted)
         await fulfillment(of: [started], timeout: 10)
-        let session = other.downloads.sessionID
-        XCTAssertFalse(other.downloads.transfers.isEmpty)
+        let session = other.profile.downloads.sessionID
+        XCTAssertFalse(other.profile.downloads.transfers.isEmpty)
         XCTAssertTrue(profiles.assign(nil, to: "single") === original)
         let removed = await profiles.delete(id, from: "single")
         XCTAssertNotEqual(removed, .refused)
         // This test still holds the profile's web view, so cleanup keeps owning the cancelled session.
-        XCTAssertTrue(profiles.downloads(for: session) === other.downloads)
-        XCTAssertTrue(other.downloads.transfers.isEmpty)
-        XCTAssertTrue(original.downloads.files.isEmpty)
+        XCTAssertTrue(profiles.downloads(for: session) === other.profile.downloads)
+        XCTAssertTrue(other.profile.downloads.transfers.isEmpty)
+        XCTAssertTrue(original.profile.downloads.files.isEmpty)
     }
 
     /// A process can stop after saving the removal marker and before disposing the profile's background session.
@@ -90,8 +90,8 @@ final class DownloadStoreTests: XCTestCase {
         }
         let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let page = try local.url("/article")
         await completedNavigation(of: tab) { tab.load(page) }
@@ -120,8 +120,8 @@ final class DownloadStoreTests: XCTestCase {
         }
         let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let page = try local.url("/trip")
         await completedNavigation(of: tab) { tab.load(page) }
@@ -342,9 +342,9 @@ final class DownloadStoreTests: XCTestCase {
             downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"),
                                       profileID: profile, journal: fixture.defaults)
             browser = fixture.launch(downloads: downloads, data: data)
-            await browser.finishRestoration()
-            await browser.prepareContentRules()
-            tab = try XCTUnwrap(browser.selectedTab)
+            await browser.tabManager.finishRestoration()
+            await browser.privacy.prepareContentRules()
+            tab = try XCTUnwrap(browser.tabManager.selectedTab)
             page = try local.url("/files")
             let window = try test.showing(tab.displayWebView())
             self.window = window

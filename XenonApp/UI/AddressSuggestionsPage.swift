@@ -9,7 +9,7 @@ private let suggestionSession = URLSession(configuration: .xenonEphemeral())
 /// on the same ground, so a start page is seen to narrow to the matches. Over a website with no start page behind
 /// the field, the website shows through blurred.
 struct AddressSuggestionsPage: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @ObservedObject var tab: BrowserTab
     let typed: String
     /// Whether a start page stands behind the field.
@@ -39,17 +39,17 @@ struct AddressSuggestionsPage: View {
     private var start: String { typed.trimmingCharacters(in: .whitespaces) }
 
     private var providerURL: URL? {
-        AddressSuggestions.ProviderResults.request(for: typed, engine: browser.preferences.searchEngine,
+        AddressSuggestions.ProviderResults.request(for: typed, engine: browser.profile.preferences.searchEngine,
                                                    enabled: searchSuggestions, isPrivate: tab.isPrivate)
     }
 
     var body: some View {
-        let engine = browser.preferences.searchEngine
+        let engine = browser.profile.preferences.searchEngine
         let requestURL = providerURL
         let resolved = BrowserAddressResolver(searchEngine: engine).resolveDetailed(typed)
         // An address typed in full is opened as it stands, so it is not also offered as a search.
         let address = resolved?.kind == .direct ? resolved?.url : nil
-        let edit = Edit(typed: typed, revision: browser.suggestionRevision)
+        let edit = Edit(typed: typed, revision: browser.library.suggestionRevision)
         // Keep this tab's matches through typing, but never show a removed bookmark or cleared visit.
         let local = ranked?.revision == edit.revision ? ranked?.results : nil
         let sites = local?.sites.filter { $0.url != address } ?? []
@@ -88,7 +88,7 @@ struct AddressSuggestionsPage: View {
                         if let url = other.shownAddress, let host = other.displayHost {
                             LibraryRow(title: other.title, url: url, detail: host, accessory: "square.on.square",
                                        accessoryTitle: "Switch to Tab", suggestion: true) { _ in
-                                choose { browser.select(other) }
+                                choose { browser.tabManager.select(other) }
                             }
                             .frame(minHeight: 56)
                             .accessibilityLabel(other.title + ", " + host + ", Switch to Tab")
@@ -117,7 +117,7 @@ struct AddressSuggestionsPage: View {
                             .accessibilityLabel(search.query + ", Search")
                             if search.past {
                                 BrowserControl(title: "Remove recalled search " + search.query, symbol: "minus.circle") {
-                                    browser.removePastSearch(search.query)
+                                    browser.library.removePastSearch(search.query)
                                 }
                                 .foregroundStyle(.secondary)
                             }
@@ -191,7 +191,7 @@ struct AddressSuggestionsPage: View {
         }
         .task(id: edit) {
             guard !Task.isCancelled else { return }
-            let work = browser.suggestions(for: typed, in: tab)
+            let work = browser.library.suggestions(for: typed, in: tab)
             let results = await work.value
             guard !work.isCancelled, !Task.isCancelled else { return }
             ranked = (edit.revision, results)
@@ -239,7 +239,7 @@ struct AddressSuggestionsPage: View {
     /// What was typed, then searches made before, then the search engine's.
     private func searches(leadingWithTyped: Bool, provider: [String]) -> [(query: String, past: Bool)] {
         let recalled = pastSearches
-            ? AddressSuggestions.matches(typed, in: browser.suggestedActivity(in: tab).searches, limit: 2) { [$0] } : []
+            ? AddressSuggestions.matches(typed, in: browser.library.suggestedActivity(in: tab).searches, limit: 2) { [$0] } : []
         var found = leadingWithTyped ? [(query: start, past: false)] : []
         for query in recalled + provider where query.caseInsensitiveCompare(start) != .orderedSame
             && !found.contains(where: { $0.query.caseInsensitiveCompare(query) == .orderedSame }) {
@@ -250,7 +250,7 @@ struct AddressSuggestionsPage: View {
 
     private var matchingTabs: [BrowserTab] {
         guard openTabs else { return [] }
-        return AddressSuggestions.matches(typed, in: browser.suggestedTabs(in: tab), limit: 3) {
+        return AddressSuggestions.matches(typed, in: browser.library.suggestedTabs(in: tab), limit: 3) {
             [$0.title, $0.displayHost ?? "", $0.url?.absoluteString ?? ""]
         }
     }

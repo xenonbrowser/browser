@@ -356,6 +356,35 @@
       "@shared",
       "@profilePages"
     ],
+    "Browser/TabManager": [
+      "@shared",
+      "@profilePages",
+      "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection"
+    ],
+    "Browser/LibraryStore": [
+      "@launch",
+      "@suggestions",
+      "@library",
+      "XenonTests/BrowserSessionTests/testWindowsShareLiveLibraryEditsAndPreferences",
+      "XenonTests/BrowserRetentionTests/testHistoryClearRevokesAnotherWindowsPendingRemovalUndo"
+    ],
+    "Browser/PrivacyController": [
+      "@filters",
+      "@privateTabs",
+      "@siteLocation",
+      "@website",
+      "XenonTests/BrowserSessionTests/testPrivateLockChangeReachesEveryWindowWithoutSharingTheUnlock",
+      "XenonTests/BrowserSessionTests/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
+      "XenonTests/BrowserSessionTests/testHistoryLockHidesHistoryInOtherWindowsAtOnce"
+    ],
+    "Browser/OfflineArticleStore": [
+      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
+    ],
+    "Browser/UpdateNotices": [
+      "XenonTests/BrowserSessionTests/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
+      "XenonTests/BrowserSessionTests/testDefaultBrowserOfferWaitsForHighlightDismissal",
+      "@replayHighlights"
+    ],
     "UI/ProfileSettings": [
       "@websiteProfile",
       "@manageProfiles",
@@ -840,6 +869,7 @@
   "phoneOwners": [
     "XenonApp",
     "Browser/BrowserStore",
+    "Browser/TabManager",
     "Browser/BrowserWebView",
     "Browser/BrowserTab",
     "UI/BrowserRootView",

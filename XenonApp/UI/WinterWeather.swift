@@ -816,7 +816,7 @@ struct Snowfall: View {
 
 /// A mounted start page sleeps between flights. Nothing ticks while the sleigh is offscreen.
 struct SleighRide: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     static let key = "xenon.appearance.sleigh"
     @AppStorage(SleighRide.key) private var enabled = true
     @Environment(\.regularCollection) private var regular

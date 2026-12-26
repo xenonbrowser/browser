@@ -17,7 +17,7 @@ extension ReleaseNotes.Installed {
 extension BrowserStore {
     /// Settings also opens from an empty regular group, with no selected tab.
     var canShowReports: Bool {
-        selectedTab?.isPrivate != true && splitTab?.isPrivate != true
+        tabManager.selectedTab?.isPrivate != true && tabManager.splitTab?.isPrivate != true
     }
 }
 
