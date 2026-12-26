@@ -793,7 +793,7 @@ private struct SyncKitEntry: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 BrowserControl(title: title, symbol: "checkmark", feedback: .actionOwned) {
-                    let confirm = { [haptics = browser.haptics] in haptics.play(.tap) }
+                    let confirm: @MainActor () -> Void = { [haptics = browser.haptics] in haptics.play(.tap) }
                     switch purpose {
                     case .check: sync.confirmKit(text, finally: confirm)
                     case .recover(let name): sync.recover(with: text, name: name, finally: confirm)
