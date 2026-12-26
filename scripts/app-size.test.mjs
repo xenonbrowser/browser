@@ -14,11 +14,14 @@ test("a size within 3% of the recorded one passes, and past half of that it warn
   for (const measured of [{ filesMB: 40.6, codeMB: 60.9 }, { filesMB: 39.4, codeMB: 59.1 }]) {
     assert.deepEqual(check(measured, size(), size()), { problems: [], warnings: [], next: size(), needsApproval: [] });
   }
-  const grown = check({ filesMB: 41, codeMB: 58.5 }, size(), size());
+  const grown = check({ filesMB: 41, codeMB: 61.5 }, size(), size());
   assert.deepEqual([grown.problems, grown.next], [[], size()]);
   assert.equal(grown.warnings.length, 2);
   assert.match(grown.warnings[0], /^filesMB is 41\.0, 2\.5% above the recorded 40\./);
-  assert.match(grown.warnings[1], /^codeMB is 58\.5, 2\.5% below the recorded 60\./);
+  assert.match(grown.warnings[1], /^codeMB is 61\.5, 2\.5% above the recorded 60\./);
+  // A small downward code drift does not fail past 3%, so it emits no pre-failure warning.
+  const shrunk = check({ filesMB: 40, codeMB: 58.5 }, size(), size());
+  assert.deepEqual(shrunk, { problems: [], warnings: [], next: size(), needsApproval: [] });
 });
 
 test("the 3% and 10% limits themselves pass, and one byte more than 3% fails", () => {
@@ -35,7 +38,6 @@ for (const [name, measured, problem, recorded] of [
   ["file growth", { filesMB: 41.34, codeMB: 60 }, /^filesMB is 41\.3, 3\.4% above the recorded 40/, { filesMB: 41.3 }],
   ["code growth", { filesMB: 40, codeMB: 62 }, /^codeMB is 62\.0, 3\.3% above the recorded 60/, { codeMB: 62 }],
   ["a file saving", { filesMB: 38, codeMB: 60 }, /^filesMB is 38\.0, 5\.0% below the recorded 40/, { filesMB: 38 }],
-  ["a code saving", { filesMB: 40, codeMB: 57 }, /^codeMB is 57\.0, 5\.0% below the recorded 60/, { codeMB: 57 }],
 ]) {
   test(`${name} over 3% fails with the size to record, and passes once recorded`, () => {
     const failed = check(measured, size(), size());
@@ -45,6 +47,15 @@ for (const [name, measured, problem, recorded] of [
     assert.deepEqual(check(measured, failed.next, size()).problems, []);
   });
 }
+
+test("a code saving over 3% warns with the lower size without failing the merge queue", () => {
+  const saved = check({ filesMB: 40, codeMB: 57 }, size(), size());
+  assert.deepEqual(saved.problems, []);
+  assert.deepEqual(saved.needsApproval, []);
+  assert.deepEqual(saved.next, size({ codeMB: 57 }));
+  assert.equal(saved.warnings.length, 1);
+  assert.match(saved.warnings[0], /^codeMB is 57\.0, 5\.0% below the recorded 60\. Record 57 in \.github\/app-size\.json/);
+});
 
 test("a recorded rise over 10% needs an approved value the base does not have", () => {
   const measured = { filesMB: 45, codeMB: 60 };

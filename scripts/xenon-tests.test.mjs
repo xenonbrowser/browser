@@ -68,6 +68,38 @@ test("a closure as a parameter's default value leaves its helper an ordinary mem
   assert.deepEqual(changedMethods("FormsUITests", source, source.replace("open()", "close()")), [suite + "/testOther"]);
 });
 
+test("computed helper properties and multi-line attributed helpers stay isolated to their callers", () => {
+  const suite = "XenonUITests/FormsUITests";
+  const before = `final class FormsUITests: BrowserUITests {
+    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
+    @MainActor
+    private func openBanner() {
+        _ = springboard.firstMatch
+    }
+
+    @MainActor
+    func testBanner() {
+        openBanner()
+    }
+
+    func testOther() {
+        open()
+    }
+}`;
+  // Adding a multi-line computed property used by one helper selects only that helper's test, not the whole class.
+  const addedProp = before.replace(
+    `    @MainActor\n    private func openBanner() {\n        _ = springboard.firstMatch`,
+    `    private var reportBanner: XCUIElement {\n        springboard.descendants(matching: .any).firstMatch\n    }\n\n    @MainActor\n    private func openBanner() {\n        _ = reportBanner`
+  );
+  assert.deepEqual(changedMethods("FormsUITests", before, addedProp), [suite + "/testBanner"]);
+  assert.deepEqual(changedMethods("FormsUITests", addedProp, addedProp.replace(".any", ".other")), [suite + "/testBanner"]);
+  // A stored property or a computed property referenced from setUp still expands the whole class.
+  assert.equal(changedMethods("FormsUITests", before, before.replace("    private var", "    private var flag = false\n    private var")), undefined);
+  const usedInSetUp = addedProp.replace("    private var springboard", "    override func setUp() { _ = reportBanner }\n    private var springboard");
+  assert.equal(changedMethods("FormsUITests", usedInSetUp, usedInSetUp.replace(".any", ".other")), undefined);
+});
+
 test("hosted fixtures and session edits stay out of unrelated UI journeys", () => {
   const path = "Core/Tests/XenonCoreTests/SessionLaunchTests.swift";
   const id = "XenonTests/BrowserSessionTests/testAWindowsStartPageWaitsForItsOwnSavedTabs";
@@ -1145,6 +1177,12 @@ test("a UI test is left out only when main's recording proves it ran none of the
     commit(main.with(7, "func filter(_ all: Bool) {"), call);
     assert.match(run("yes", "selects-devices", "HEAD^1"), new RegExp("^duo=" + duo + "$", "m"));
   }
+  // A fixture edit that cannot be narrowed warns loudly while keeping selects-devices stdout clean.
+  writeFileSync(join(cwd, uiTest), body("old").replace("    func ", "    let shared = true\n    func "));
+  const expanded = spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "affected", "--dry-run"],
+    { cwd, encoding: "utf8", env: { ...standInEnv(cwd), ONLINE: "no", GITHUB_ACTIONS: "true" } });
+  assert.equal(expanded.status, 0, expanded.stderr);
+  assert.match(expanded.stderr, /::warning::UITests\/LibraryUITests\.swift could not be narrowed to individual test methods and expanded to XenonUITests\/LibraryUITests/);
 });
 
 test("default validation reuses a clean success and invalidates it on changed inputs and failure", t => {

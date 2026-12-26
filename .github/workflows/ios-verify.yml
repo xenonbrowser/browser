@@ -46,7 +46,9 @@ jobs:
       || inputs.regression && format('simulator {0} of {1}', matrix.shard, inputs.background && 5 || 3)
       || 'build and affected tests' }}
     strategy:
-      fail-fast: false
+      # In the merge queue, cancel sibling GetMac runners as soon as one shard fails so they do not burn minutes on a
+      # failed entry. Main and manual regressions still finish every shard for coverage and health reports.
+      fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
         # An iPhone Duo folds only on iOS 27.3 with Xcode 27.3. GitHub's image has that Xcode, so main's last Mac also
         # runs the Duo tests. On GetMac only the golden-gate image has it. In four trials of the whole queue job there,

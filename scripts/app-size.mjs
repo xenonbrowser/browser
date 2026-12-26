@@ -40,10 +40,16 @@ export function check(measured, recorded, base, { filesOnly = false } = {}) {
       `${change > 0 ? "above" : "below"} the recorded ${recorded[key]}.`;
     if (Math.abs(change) <= 0.03 + rounding) {
       // Changes that each pass add up, and the one that crosses the limit takes the blame for all of them.
-      if (Math.abs(change) > 0.015 + rounding) warnings.push(`${difference} A pull request that takes it past 3% fails.`);
+      if (Math.abs(change) > 0.015 + rounding && !(key === "codeMB" && change < 0)) {
+        warnings.push(`${difference} A pull request that takes it past 3% fails.`);
+      }
       continue;
     }
     next[key] = round(measured[key]);
+    if (key === "codeMB" && change < 0) {
+      warnings.push(`${difference} Record ${next[key]} in ${record} when convenient to lock in the saving.`);
+      continue;
+    }
     problems.push(`${difference} ` + (change > 0 ? "Fix the cause. Record the growth only if it is needed."
       : "Record the lower number to keep the saving."));
   }
