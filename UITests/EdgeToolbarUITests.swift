@@ -328,6 +328,34 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(slot.disappears())
     }
 
+    func testTestFlightFeedbackStaysLockedInBothToolbarEditors() {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "handle,tabs", "-xenon.pill.overflow": "feedback"])
+        let items = app.descendants(matching: .any)
+        XCTAssertTrue(app.buttons["Send Feedback"].appears())
+        let handle = items["Toolbar handle"].firstMatch
+        handle.waitForRest()
+        handle.press(forDuration: toolbarHold)
+        let settings = app.buttons["Toolbar Settings"]
+        XCTAssertTrue(settings.appears())
+        settings.waitForRest()
+        attachScreenshot(named: "TestFlight toolbar editor")
+        let slot = items["toolbar.slot.feedback"].firstMatch
+        XCTAssertTrue(slot.exists, "Editing must keep the reserved Send Feedback slot")
+        XCTAssertEqual(slot.label, "Send Feedback")
+        XCTAssertFalse(slot.isEnabled)
+        settings.tap()
+        let buttons = app.buttons["Toolbar Buttons"]
+        XCTAssertTrue(buttons.appears())
+        buttons.tap()
+        XCTAssertTrue(app.navigationBars["Toolbar Buttons"].appears())
+        attachScreenshot(named: "TestFlight toolbar settings")
+        // The live toolbar behind the sheet still has its enabled Send Feedback button.
+        let feedback = app.collectionViews.buttons["Send Feedback"].firstMatch
+        XCTAssertTrue(feedback.appears(), "Settings must list Send Feedback among the included buttons")
+        XCTAssertFalse(feedback.isEnabled, feedback.debugDescription)
+    }
+
     func testCustomizeToolbarFromTheHandle() {
         configure(["-xenon.pill.bottom": "NO"])
         // The launch's start page already shows every standard button at rest.

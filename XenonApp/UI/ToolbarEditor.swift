@@ -2,7 +2,8 @@ import SwiftUI
 import XenonCore
 
 /// Both lists are saved together for edits from the handle, Settings and What’s New.
-struct ToolbarButtonPreferences: DynamicProperty {
+@MainActor struct ToolbarButtonPreferences: DynamicProperty {
+    @Environment(BrowserStore.self) private var browser
     @AppStorage(ToolbarButton.key) private var stored: String?
     @AppStorage(ToolbarOptions.bottomKey) private var bottom = false
     @Environment(\.hasMultipleProfiles) private var multipleProfiles
@@ -17,10 +18,11 @@ struct ToolbarButtonPreferences: DynamicProperty {
     func resetToolbar() { stored = nil }
 
     var order: ToolbarButton.Order {
-        get { ToolbarButton.Order(stored ?? standard, overflow: overflow) }
+        get { ToolbarButton.Order(stored ?? standard, overflow: overflow, testFlight: browser.profile.isTestFlight) }
         nonmutating set {
-            if stored != newValue.toolbarValue { stored = newValue.toolbarValue }
-            if overflow != newValue.moreValue { overflow = newValue.moreValue }
+            let updated = newValue.saving(over: ToolbarButton.Order(stored ?? standard, overflow: overflow))
+            if stored != updated.toolbarValue { stored = updated.toolbarValue }
+            if overflow != updated.moreValue { overflow = updated.moreValue }
         }
     }
 
@@ -61,9 +63,9 @@ struct ToolbarEditor<Resting: View>: View {
     @State private var scroll: CGFloat = 0
     private let side = BrowserLayout.editingSlot
     private var saved: [ToolbarButton] { order.pinned }
-    private var buttons: [ToolbarButton] { layout?.shown.filter { $0 != .feedback } ?? saved }
+    private var buttons: [ToolbarButton] { layout?.shown.filter { $0 != order.locked } ?? saved }
     private var showsMore: Bool { layout?.hasMenu ?? !order.more.isEmpty }
-    private var slotCount: Int { buttons.count + (showsMore ? 1 : 0) }
+    private var slotCount: Int { buttons.count + (order.locked == nil ? 0 : 1) + (showsMore ? 1 : 0) }
 
     private func canPlace(_ item: ToolbarButton) -> Bool {
         saved.contains(item) || order.canPin(item)
@@ -168,7 +170,7 @@ struct ToolbarEditor<Resting: View>: View {
     }
 
     private var choices: [ToolbarButton] {
-        let available = ToolbarButton.overflow(ToolbarButton.allCases, excluding: buttons + order.more)
+        let available = ToolbarButton.overflow(order.choices, excluding: buttons + order.more)
         return editingMore ? order.more + available : available
     }
 
@@ -270,6 +272,11 @@ struct ToolbarEditor<Resting: View>: View {
                         .opacity(source == index ? 0 : 1)
                         .offset(y: target == nil ? 0 : CGFloat(position - index) * side)
                 }
+                if let locked = order.locked {
+                    glyph(locked)
+                        .lockedToolbarItem(locked.title)
+                        .accessibilityIdentifier("toolbar.slot." + locked.rawValue)
+                }
                 if showsMore {
                     BrowserControl(title: "Edit More", symbol: "ellipsis.circle") { editingMore = true }
                         .frame(width: side, height: side)
@@ -361,6 +368,17 @@ struct ToolbarEditor<Resting: View>: View {
         guard updated != order.pinnedValue else { return }
         order = order.replacingToolbar(updated)
         browser.haptics.play(.tap)
+    }
+}
+
+extension View {
+    func lockedToolbarItem(_ title: String) -> some View {
+        opacity(0.4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue("Required in TestFlight")
+            .accessibilityAddTraits(.isButton)
+            .disabled(true)
     }
 }
 

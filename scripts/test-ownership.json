@@ -110,6 +110,7 @@
     "toolbarZoom": "XenonUITests/ViewportUITests/testToolbarZoomStaysOpenOverThePageAndSavesForTheSite",
     "connectionShare": "XenonUITests/PageToolsUITests/testConnectionSharesThePageWhenThePageMenuHidesShare",
     "connectionZoom": "XenonUITests/ViewportUITests/testConnectionZoomReplacesTheTabsOwnZoom",
+    "lockedFeedback": "XenonUITests/EdgeToolbarUITests/testTestFlightFeedbackStaysLockedInBothToolbarEditors",
     "rail": "XenonUITests/EdgeToolbarUITests/testCustomizeToolbarFromTheHandle",
     "tabs": "XenonUITests/TabOverviewUITests/testTabOverviewSelectsAndClosesAPrivateTab",
     "address": [
@@ -544,6 +545,7 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/ToolbarSettings": [
+      "@lockedFeedback",
       "@search",
       "@overflow",
       "@contextual",
@@ -617,6 +619,7 @@
       "XenonTests/BrowserSessionTests/testAnOpenedDownloadCoversThePage"
     ],
     "UI/ToolbarEditor": [
+      "@lockedFeedback",
       "@quickProfiles",
       "@rail",
       "@search",

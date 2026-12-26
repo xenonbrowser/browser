@@ -338,6 +338,7 @@ struct ShownItemsEditor<Item: ShownItem, More: View>: View {
     let rest: String
     var styled = false
     var choices = Array(Item.allCases)
+    var locked: Item?
     var unlimited = false
     var canAdd: ((Item) -> Bool)?
     var usage: String?
@@ -358,6 +359,14 @@ struct ShownItemsEditor<Item: ShownItem, More: View>: View {
                 }
                 .onDelete { offsets in
                     save(Item.remove(offsets.map { shown[$0] }, from: shown))
+                }
+                if let locked {
+                    HStack {
+                        row(locked)
+                        Spacer()
+                        Label("TestFlight", systemImage: "lock.fill").font(.footnote)
+                    }
+                    .lockedToolbarItem(locked.title)
                 }
             } header: {
                 HStack {
@@ -414,12 +423,12 @@ private struct ToolbarButtonSettings: View {
         let order = toolbarButtons.order
         let shown = editingOverflow ? order.more : order.pinned
         let choices = editingOverflow
-            ? ToolbarButton.overflow(ToolbarButton.allCases, excluding: order.pinned)
-            : ToolbarButton.allCases.filter { $0 != .feedback && !order.more.contains($0) }
+            ? ToolbarButton.overflow(order.choices, excluding: order.pinned)
+            : order.choices.filter { !order.more.contains($0) }
 
         let used = order.pinned.reduce(0) { $0 + $1.weight }
         ShownItemsEditor(shown: shown, rest: "More Buttons", choices: choices,
-                         unlimited: editingOverflow, canAdd: order.canPin,
+                         locked: editingOverflow ? nil : order.locked, unlimited: editingOverflow, canAdd: order.canPin,
                          usage: editingOverflow ? nil : "\(used) of \(order.capacity)", save: { updated in
             toolbarButtons.order = editingOverflow
                 ? order.replacingMore(updated)
@@ -428,7 +437,7 @@ private struct ToolbarButtonSettings: View {
             Section {
                 if editingOverflow {
                     Button("Reset More Toolbar Buttons") {
-                        toolbarButtons.order = ToolbarButton.Order(order.toolbarValue)
+                        toolbarButtons.order = ToolbarButton.Order(order.toolbarValue, testFlight: order.locked != nil)
                     }
                     .disabled(order.more.isEmpty)
                 } else {
