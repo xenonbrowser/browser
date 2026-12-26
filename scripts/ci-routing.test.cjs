@@ -32,14 +32,14 @@ test("the ad filter converter and its toolchain need both their Rust tests and t
   }
 });
 
-test("the scripts Xenon runs in pages, the icon script and the notes each build bundles need both their tooling tests and the iOS job", () => {
-  for (const path of [...pageScripts, "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/app-icons.cjs"]) {
+test("the scripts Xenon runs in pages, the XcodeGen installer, the icon script and the notes each build bundles need both their tooling tests and the iOS job", () => {
+  for (const path of [...pageScripts, "scripts/pinned-releases.cjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/app-icons.cjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios", "tooling"], path);
   }
 });
 
 test("non-build CI, selection, health, responsiveness and size scripts run only the tooling suite", () => {
-  for (const path of ["scripts/ci-routing.test.cjs", "scripts/xenon-tests.mjs", "scripts/test-selection.mjs", "scripts/test-ownership.json", "scripts/sim-runner.mjs", "scripts/xcresult-health.mjs", "scripts/check-responsiveness.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs", "scripts/ui-test-coverage.mjs"]) {
+  for (const path of ["scripts/ci-routing.test.cjs", "scripts/xenon-tests.mjs", "scripts/test-selection.mjs", "scripts/test-ownership.json", "scripts/sim-runner.mjs", "scripts/xcresult-health.mjs", "scripts/check-responsiveness.mjs", "scripts/simslim.json", "scripts/app-size.mjs", "scripts/ui-test-coverage.mjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["tooling"], path);
   }
 });
