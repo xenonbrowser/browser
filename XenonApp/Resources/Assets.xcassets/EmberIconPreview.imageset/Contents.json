@@ -1,7 +1,7 @@
 {
   "images": [
     {
-      "filename": "EmberIconPreview-light.png",
+      "filename": "EmberIconPreview-light.heic",
       "idiom": "universal",
       "scale": "3x"
     },
@@ -12,7 +12,7 @@
           "value": "dark"
         }
       ],
-      "filename": "EmberIconPreview-dark.png",
+      "filename": "EmberIconPreview-dark.heic",
       "idiom": "universal",
       "scale": "3x"
     }

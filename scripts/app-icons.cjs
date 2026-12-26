@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `pnpm app-icons`: validates XenonApp/Resources/AppIcons.json against XenonApp/Resources/*.icon,
-// renders Light/Dark Settings preview imagesets with Xcode's Icon Composer `ictool`, exports the
+// renders Light/Dark Settings preview imagesets (HEIC) with Xcode's Icon Composer `ictool`, exports the
 // Home Screen bitmaps iOS 18 draws for each alternate (<IconId>Small.appiconset), removes stale sets,
 // and regenerates Xenon.xcodeproj.
 //
@@ -175,10 +175,10 @@ function previewContentsJson(setName, source) {
   return `${JSON.stringify(
     {
       images: [
-        { filename: `${setName}-light.png`, idiom: "universal", scale: "3x" },
+        { filename: `${setName}-light.heic`, idiom: "universal", scale: "3x" },
         {
           appearances: [{ appearance: "luminosity", value: "dark" }],
-          filename: `${setName}-dark.png`,
+          filename: `${setName}-dark.heic`,
           idiom: "universal",
           scale: "3x",
         },
@@ -192,39 +192,48 @@ function previewContentsJson(setName, source) {
 
 function syncPreviews(icons) {
   const ictool = findIctool();
+  const work = mkdtempSync(join(tmpdir(), "app-icon-previews-"));
 
-  for (const icon of icons) {
-    const setName = `${icon.id}Preview`;
-    const bundlePath = join(resourcesDir, `${icon.id}.icon`);
-    const dir = join(assetsDir, `${setName}.imageset`);
-    mkdirSync(dir, { recursive: true });
+  try {
+    for (const icon of icons) {
+      const setName = `${icon.id}Preview`;
+      const dir = join(assetsDir, `${setName}.imageset`);
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
 
-    for (const [rendition, suffix] of [
-      ["Default", "light"],
-      ["Dark", "dark"],
-    ]) {
-      execFileSync(
-        ictool,
-        [
-          bundlePath,
-          "--export-image",
-          "--output-file",
-          join(dir, `${setName}-${suffix}.png`),
-          "--platform",
-          "iOS",
-          "--rendition",
-          rendition,
-          "--width",
-          String(previewSize),
-          "--height",
-          String(previewSize),
-          "--scale",
-          "1",
-        ],
-        { stdio: "pipe" },
-      );
+      for (const [rendition, suffix] of [
+        ["Default", "light"],
+        ["Dark", "dark"],
+      ]) {
+        const render = join(work, `${setName}-${suffix}.png`);
+        execFileSync(
+          ictool,
+          [
+            join(resourcesDir, `${icon.id}.icon`),
+            "--export-image",
+            "--output-file",
+            render,
+            "--platform",
+            "iOS",
+            "--rendition",
+            rendition,
+            "--width",
+            String(previewSize),
+            "--height",
+            String(previewSize),
+            "--scale",
+            "1",
+          ],
+          { stdio: "pipe" },
+        );
+        // The format and quality AGENTS.md sets for artwork. A PNG preview is about seven times as large.
+        execFileSync("sips", ["-s", "format", "heic", "-s", "formatOptions", "90", render,
+          "--out", join(dir, `${setName}-${suffix}.heic`)], { stdio: "pipe" });
+      }
+      writeFileSync(join(dir, "Contents.json"), previewContentsJson(setName, artworkHash(icon.id)));
     }
-    writeFileSync(join(dir, "Contents.json"), previewContentsJson(setName, artworkHash(icon.id)));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
   }
 }
 
@@ -250,24 +259,25 @@ function artworkHash(iconId) {
 }
 
 // Why an icon's generated set cannot be used, or undefined when it is complete and current.
-function setProblem(iconId, set) {
+function setProblem(iconId, set, format) {
   const dir = join(assetsDir, set);
   const contents = join(dir, "Contents.json");
   if (!existsSync(contents)) return `missing ${dir}`;
-  let missing, source;
+  let missing, source, converted;
   try {
     const { images, info } = JSON.parse(readFileSync(contents, "utf8"));
     missing = images.find(({ filename }) => !existsSync(join(dir, filename)));
     source = info.source;
+    converted = images.every(({ filename }) => filename.endsWith(format));
   } catch (error) {
     return `malformed ${contents}: ${error.message}`;
   }
   if (missing) return `missing ${join(dir, missing.filename)}`;
-  if (source !== artworkHash(iconId)) return `${dir} is out of date`;
+  if (source !== artworkHash(iconId) || !converted) return `${dir} is out of date`;
 }
 
-const previewProblem = (iconId) => setProblem(iconId, `${iconId}Preview.imageset`);
-const smallSetProblem = (iconId) => setProblem(iconId, `${iconId}Small.appiconset`);
+const previewProblem = (iconId) => setProblem(iconId, `${iconId}Preview.imageset`, ".heic");
+const smallSetProblem = (iconId) => setProblem(iconId, `${iconId}Small.appiconset`, ".png");
 
 function syncSmallSets(icons) {
   const alternates = icons.filter((icon) => icon.primary !== true).map((icon) => icon.id);

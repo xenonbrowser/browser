@@ -1,7 +1,7 @@
 {
   "images": [
     {
-      "filename": "RippleIconPreview-light.png",
+      "filename": "RippleIconPreview-light.heic",
       "idiom": "universal",
       "scale": "3x"
     },
@@ -12,7 +12,7 @@
           "value": "dark"
         }
       ],
-      "filename": "RippleIconPreview-dark.png",
+      "filename": "RippleIconPreview-dark.heic",
       "idiom": "universal",
       "scale": "3x"
     }

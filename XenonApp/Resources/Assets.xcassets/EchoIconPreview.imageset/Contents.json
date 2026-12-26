@@ -1,7 +1,7 @@
 {
   "images": [
     {
-      "filename": "EchoIconPreview-light.png",
+      "filename": "EchoIconPreview-light.heic",
       "idiom": "universal",
       "scale": "3x"
     },
@@ -12,7 +12,7 @@
           "value": "dark"
         }
       ],
-      "filename": "EchoIconPreview-dark.png",
+      "filename": "EchoIconPreview-dark.heic",
       "idiom": "universal",
       "scale": "3x"
     }
