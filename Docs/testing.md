@@ -243,6 +243,27 @@ A PR whose build or tests fail leaves the queue without merging. Fix it,
 rerun the failed tests locally, push and queue it again. A job that never got a runner can be queued again as it is.
 A change to a workflow file cannot merge while a release runs, even if it was queued first.
 
+### Xcode compilation cache
+
+On pushes to `main` and in the merge queue, each Mac that builds the simulator app clones the checkout
+to `/private/tmp/xenon-ci/src` and uses `/private/tmp/xenon-ci/DerivedData`. Xcode resolves symlinks in
+compiler inputs, so the build needs a physical directory on each disposable Mac. The test runner and
+artifact uploads stay in the original workspace. The coverage reader strips the build's source root.
+Main instruments only Xenon and XenonCore, the modules the UI map reads. Dependencies and extensions
+therefore compile with the same flags on both hosts. A fixed Swift batch count keeps the groups of
+source files independent of the Mac's core count.
+
+Both hosts use GitHub's cache endpoint. Only shard 1 on a push to `main` saves a miss. The key covers the
+architecture, Xcode version and build, `Package.resolved` and `project.yml`. A prefix match can reuse
+other compilations from that toolchain. Xcode checks each task's inputs. Only `.build/compilation-cache`
+travels between runners. The upload is skipped if that directory exceeds 1 GiB, repository usage is
+unavailable or the projected total exceeds 9 GiB. Manual runs, release verification and the queue's
+package-only job skip this cache.
+
+To compare a warm queue job with a cold one, add the restore, checkout clone and simulator build step
+durations. Check the matched key, Xcode's `CompilationCacheMetrics` and the compiler's per-target cache
+remarks for package and extension hits. A GitHub cache match alone does not prove Xcode reused work.
+
 ### Incremental merge-queue selection
 
 The queue builds up to three entries at once. Each head includes all the PRs ahead of it. Changes imports

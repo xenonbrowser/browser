@@ -66,6 +66,7 @@ jobs:
     runs-on: ${{ inputs.background && 'xcode-27' || 'getmac-golden-gate-rc' }}
     timeout-minutes: ${{ inputs.regression && 120 || 90 }}
     env:
+      COMPILATION_CACHE_DIR: .build/compilation-cache
       XENON_QUEUE: ${{ inputs.queue }}
       PART: ${{ matrix.shard == 'handset' && 'handset' || inputs.handset && 'pad' || '' }}
     steps:
@@ -175,6 +176,36 @@ jobs:
           if ! grep -Fq "iOS $version (" <<< "$(xcrun simctl list runtimes available)"; then
             xcodebuild -downloadPlatform iOS -buildVersion "$version"
           fi
+      - name: Identify the Xcode build for the compilation cache
+        if: matrix.shard != 'checks' && inputs.ref == ''
+        id: compiler
+        shell: bash
+        run: |
+          version=$(xcodebuild -version | xargs | tr ' ' '-')
+          echo "prefix=xcode-v1-${{ runner.arch }}-$version-" >> "$GITHUB_OUTPUT"
+      # GitHub archives paths relative to the workspace. Keep that path portable, then clone the
+      # inputs before warm-up or SwiftPM writes to .build. A symlink alone resolves to the runner's path.
+      - name: Restore Xcode compilation results
+        if: matrix.shard != 'checks' && (github.event_name == 'merge_group' || (inputs.background && github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        id: compilation
+        env: *github-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.COMPILATION_CACHE_DIR }}
+          key: ${{ steps.compiler.outputs.prefix }}${{ hashFiles('Package.resolved') }}-${{ hashFiles('project.yml') }}
+          restore-keys: |
+            ${{ steps.compiler.outputs.prefix }}${{ hashFiles('Package.resolved') }}-
+            ${{ steps.compiler.outputs.prefix }}
+      - name: Give both Macs the same physical build paths
+        if: steps.compilation.outcome == 'success'
+        run: |
+          root=/private/tmp/xenon-ci
+          mkdir -m 700 "$root"
+          if [ -d "$COMPILATION_CACHE_DIR" ]; then mv "$COMPILATION_CACHE_DIR" "$root/cache"; fi
+          cp -cR "$GITHUB_WORKSPACE" "$root/src"
+          if [ -d "$root/cache" ]; then mv "$root/cache" "$root/src/$COMPILATION_CACHE_DIR"; fi
+          echo "XENON_BUILD_ROOT=$root/src" >> "$GITHUB_ENV"
+          ln -s "$root/DerivedData" "$RUNNER_TEMP/XenonDerivedData"
       # They boot and load their first pages beside the build, once the runtimes are gone.
       - name: Start the simulators the selected tests need
         if: inputs.base != '' && !inputs.background && matrix.shard != 'checks'
@@ -238,11 +269,58 @@ jobs:
       - name: Build the app and its tests for the simulator
         if: matrix.shard != 'checks'
         id: build
-        run: >-
-          xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
-          -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
-          -derivedDataPath "$RUNNER_TEMP/XenonDerivedData" ${{ inputs.background && '-enableCodeCoverage YES' || '' }}
-          SHRINK_APP_ICONS=YES SKIP_APP_ICON_CHECK=${{ (matrix.shard == 0 || matrix.shard == 1) && 'NO' || 'YES' }}
+        shell: bash
+        run: |
+          derived="$RUNNER_TEMP/XenonDerivedData"
+          flags=()
+          if [[ -n "${XENON_BUILD_ROOT:-}" ]]; then
+            cd "$XENON_BUILD_ROOT"
+            derived="${XENON_BUILD_ROOT%/*}/DerivedData"
+            # Xcode expands these build settings after selecting a target.
+            # shellcheck disable=SC2016
+            flags=(COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES
+              COMPILATION_CACHE_CAS_PATH="$PWD/$COMPILATION_CACHE_DIR"
+              'OTHER_SWIFT_FLAGS=$(inherited) -driver-batch-count 8' -showBuildTimingSummary)
+            # Only these modules contribute to the UI coverage map. Profiling dependencies and
+            # extensions would give them different compiler inputs from the merge queue.
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              # shellcheck disable=SC2016
+              flags+=('CLANG_COVERAGE_MAPPING=$(XENON_COVERAGE_$(PRODUCT_MODULE_NAME))'
+                XENON_COVERAGE_Xenon=YES XENON_COVERAGE_XenonCore=YES)
+            fi
+          elif [[ "${{ inputs.background }}" == true ]]; then
+            flags=(-enableCodeCoverage YES)
+          fi
+          xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            -derivedDataPath "$derived" "${flags[@]}" SHRINK_APP_ICONS=YES \
+            SKIP_APP_ICON_CHECK=${{ (matrix.shard == 0 || matrix.shard == 1) && 'NO' || 'YES' }}
+          if [[ -n "${XENON_BUILD_ROOT:-}" && "${{ steps.icons.outputs.cache-hit }}" != true ]]; then
+            cp -cR .build/icon-catalog/. "$GITHUB_WORKSPACE/.build/icon-catalog/"
+          fi
+      - name: Check the repository cache budget
+        if: steps.compilation.outcome == 'success' && inputs.background && matrix.shard == 1 && steps.compilation.outputs['cache-hit'] != 'true'
+        id: budget
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          size=$(du -Ask "$XENON_BUILD_ROOT/$COMPILATION_CACHE_DIR" | cut -f1)
+          [[ "$size" =~ ^[1-9][0-9]*$ ]] || { echo "::warning::No Xcode compilation results to save"; exit 0; }
+          used=$(gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage" --jq .active_caches_size_in_bytes || true)
+          echo "Compilation cache: $size KiB, repository usage: ${used:-unknown} bytes"
+          if [[ "$used" =~ ^[0-9]+$ ]] && (( size <= 1024**2 && used + size * 1024 <= 9 * 1024**3 )); then
+            mv "$XENON_BUILD_ROOT/$COMPILATION_CACHE_DIR" "$COMPILATION_CACHE_DIR"
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Skipping Xcode cache upload to leave space for other suites"
+          fi
+      - name: Save Xcode compilation results for the merge queue
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.background && matrix.shard == 1 && steps.budget.outputs.save == 'true' && steps.compilation.outputs['cache-hit'] != 'true'
+        env: *github-cache
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.COMPILATION_CACHE_DIR }}
+          key: ${{ steps.compilation.outputs.cache-primary-key }}
       # Every shard builds the same files, so one saves them.
       - name: Save the compiled ad blocker for the merge queue
         if: github.ref == 'refs/heads/main' && inputs.background && matrix.shard == 1 && steps.adblock.outputs.cache-hit != 'true'
