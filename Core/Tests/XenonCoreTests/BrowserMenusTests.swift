@@ -86,13 +86,6 @@ struct BrowserMenusTests {
         #expect(results.contains(SettingsPage.Match(page: .about, control: "Release Notes")))
     }
 
-    /// Until their launch, released builds must not lead anyone to Xenon Accounts.
-    @Test func searchNamesXenonSyncOnlyWhereItIsOffered() {
-        let export = SettingsPage.Match(page: .sync, control: "Export Account Data")
-        #expect(SettingsPage.search("export account", syncing: true) == [export])
-        #expect(!SettingsPage.search("account").contains { $0.page == .sync })
-    }
-
     /// Send Feedback lives on Feedback on every build. Following, and its alerts on the Notifications sub page,
     /// need report following.
     @Test func feedbackSearchOffersSendFeedbackWithoutFollowing() {

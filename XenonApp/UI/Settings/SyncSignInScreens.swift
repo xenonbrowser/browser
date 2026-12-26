@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import AuthenticationServices
 import SwiftUI
 import VisionKit
@@ -121,3 +122,4 @@ struct SyncScanner: UIViewControllerRepresentable {
         }
     }
 }
+#endif

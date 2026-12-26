@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import SwiftUI
 import UniformTypeIdentifiers
 import XenonCore
@@ -645,3 +646,4 @@ private struct SyncPrivacyDemo: View {
         .multilineTextAlignment(.leading)
     }
 }
+#endif

@@ -34,7 +34,9 @@ let package = Package(
                 .product(name: "CryptoExtras", package: "swift-crypto"),
                 .product(name: "Clibsodium", package: "swift-sodium")
             ],
-            path: "Core/Sources/XenonCore"
+            path: "Core/Sources/XenonCore",
+            // Config/Accounts.xcconfig does the same for the app, and Xenon Dev passes it to both.
+            swiftSettings: [.define("XENON_ACCOUNTS", .when(configuration: .debug))]
         ),
         .testTarget(
             name: "XenonCoreTests",

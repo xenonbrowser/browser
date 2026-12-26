@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import Foundation
 
 /// The same account on a server someone runs themselves (docs/protocol.md §7 in xenonbrowser/sync). Its dashboard
@@ -215,3 +216,4 @@ extension SyncAccount {
             ?? (try? Date(text, strategy: .iso8601)) ?? .distantPast
     }
 }
+#endif

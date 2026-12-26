@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import Clibsodium
 import CryptoKit
 import Foundation
@@ -285,3 +286,4 @@ public enum SyncCrypto {
         return data
     }
 }
+#endif

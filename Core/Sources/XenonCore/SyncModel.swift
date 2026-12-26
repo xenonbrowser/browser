@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import CryptoKit
 import Foundation
 import Observation
@@ -662,3 +663,4 @@ public final class SyncModel {
         }
     }
 }
+#endif

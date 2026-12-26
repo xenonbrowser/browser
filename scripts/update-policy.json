@@ -32,7 +32,7 @@
       "source": "https://github.com/xenonbrowser/design/blob/v0.3.1/src/assets/sync-icon.svg",
       "license": "Xenon artwork",
       "files": {
-        "SyncIcon.imageset/SyncIcon.svg": "566e1386f48659bb87ee85371f961b73bb816fa49ce99516857987d178409b45"
+        "../Accounts.xcassets/SyncIcon.imageset/SyncIcon.svg": "566e1386f48659bb87ee85371f961b73bb816fa49ce99516857987d178409b45"
       }
     }
   ]

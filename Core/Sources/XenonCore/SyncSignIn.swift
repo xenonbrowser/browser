@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import AuthenticationServices
 
 /// The two system screens a sign-in needs. Tests answer for the person.
@@ -72,3 +73,4 @@ public struct SyncPasskeyCredential: Equatable, Sendable {
         return ["id": id, "rawId": id, "type": "public-key", "clientExtensionResults": [String: Any](), "response": response]
     }
 }
+#endif

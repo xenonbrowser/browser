@@ -7,8 +7,17 @@ Browsing never needs an account. A profile without one sends nothing to the serv
 
 ## Availability
 
-`XENON_ACCOUNTS` in `project.yml` decides whether Settings shows Xenon Sync. It is on in Debug builds and Xenon Dev, and
-off in Release until the launch is approved.
+Xenon Accounts are compiled only into Debug builds and [Xenon Dev](building.md#xenon-dev) until the launch is approved.
+A TestFlight or App Store build holds none of the code, artwork or permission wording.
+
+- `Config/Accounts.xcconfig` holds the app's side: the `XENON_ACCOUNTS` compilation condition, two permission sentences
+  and the `Accounts.xcassets` catalog that Release leaves out. `Config/Dev.xcconfig` includes it.
+- `Package.swift` sets the same condition for `XenonCore` in Debug.
+
+The launch removes the condition, its `#if` blocks and that file. Where `DEBUG || XENON_DEV` also guards something, such
+as the simulated service, it stays.
+
+The released app already has the [associated domain](signing.md#associated-domains), which does nothing without the code.
 
 ## Where things live
 

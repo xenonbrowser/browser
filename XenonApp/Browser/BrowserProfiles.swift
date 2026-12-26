@@ -117,9 +117,12 @@ final class BrowserProfiles: ObservableObject {
     enum Cleanup { case erasing, failed }
     var cleanup: Cleanup? { catalog.removing.isEmpty ? nil : erasing == nil ? .failed : .erasing }
     @Published private var erasing: Task<Bool, Never>?
-    // Disposed sessions stay routable so late background events still complete. The account is the one that
-    // served the profile, so nothing it still waits for can store keys again.
-    private var retiring: [UUID: (downloads: DownloadStore, account: SyncAccount)] = [:]
+    // Disposed sessions stay routable so late background events still complete.
+    private var retiring: [UUID: DownloadStore] = [:]
+    #if XENON_ACCOUNTS
+    /// The accounts that served those profiles, so nothing they still wait for can store keys again.
+    private var leaving: [UUID: SyncAccount] = [:]
+    #endif
     private let credentials: (UUID) -> KagiSession
 
     init(original: BrowserStore.Profile, support: URL = .applicationSupportDirectory,
@@ -134,7 +137,9 @@ final class BrowserProfiles: ObservableObject {
         catalog = original.defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }
             ?? Catalog()
         original.hidesSystemActivity = identity(nil).locked
+        #if XENON_ACCOUNTS
         guardAccount(of: original)
+        #endif
         if !catalog.removing.isEmpty { retryRemovals() }
         #if DEBUG && targetEnvironment(simulator)
         seedPreferences()
@@ -337,16 +342,19 @@ final class BrowserProfiles: ObservableObject {
             filterLists: FilterLists(defaults: defaults, directory: root.appending(path: "FilterLists"),
                                      store: WKContentRuleListStore(url: root.appending(path: "Rules"))),
             downloads: DownloadStore(directory: root.appending(path: "Downloads"), profileID: id, journal: defaults),
-            readingDirectory: root.appending(path: "Reading"),
-            syncService: original.sync.hosted, syncAccount: original.sync.connect
+            readingDirectory: root.appending(path: "Reading")
         )
+        #if XENON_ACCOUNTS
+        profile.reachAccounts(on: original.sync.hosted, by: original.sync.connect)
         guardAccount(of: profile)
+        #endif
         loaded[id] = profile
         profile.isTestFlight = original.isTestFlight
         profile.downloads.reconnect()
         return profile
     }
 
+    #if XENON_ACCOUNTS
     /// An account connects to one profile here. Two would write the same bookmarks twice.
     private func guardAccount(of profile: BrowserStore.Profile) {
         profile.sync.otherOwner = { [weak self, id = profile.id] mark in
@@ -376,6 +384,15 @@ final class BrowserProfiles: ObservableObject {
         service.save(in: original.defaults)
         for profile in [original] + loaded.values { profile.sync.use(service) }
         objectWillChange.send()
+    }
+    #endif
+
+    /// The keys go now. The service hears of it when it can be reached, and otherwise still lists this device.
+    private func eraseAccount(of id: UUID) async -> Bool {
+        guard let tell = try? await (leaving[id] ?? original.sync.connect(original.sync.hosted, id.uuidString)).leave()
+        else { return false }
+        Task { await tell() }
+        return true
     }
     #endif
 
@@ -425,7 +442,7 @@ final class BrowserProfiles: ObservableObject {
 
     func downloads(for identifier: String) -> DownloadStore? {
         if original.downloads.sessionID == identifier { return original.downloads }
-        if let store = retiring.values.first(where: { $0.downloads.sessionID == identifier })?.downloads { return store }
+        if let store = retiring.values.first(where: { $0.sessionID == identifier }) { return store }
         // A removed profile owns its session until cleanup cancels the transfers.
         guard let id = catalog.ids.union(catalog.removing).first(where: { DownloadStore.identifier(for: $0) == identifier })
         else { return nil }
@@ -482,22 +499,28 @@ final class BrowserProfiles: ObservableObject {
         if retiring[id] == nil {
             // Reconnect even after a cold launch so dispose cancels system-owned downloads.
             let profile = owner(id)
-            retiring[id] = (profile.downloads, profile.sync.account)
+            retiring[id] = profile.downloads
+            #if XENON_ACCOUNTS
+            leaving[id] = profile.sync.account
+            #endif
             loaded[id] = nil
             await profile.dispose()
         }
         guard await erase(id) else { return }
         catalog.removing.remove(id)
         retiring[id] = nil
+        #if XENON_ACCOUNTS
+        leaving[id] = nil
+        #endif
     }
 
     private func erase(_ id: UUID) async -> Bool {
         let paths = [directory(support, id), directory(original.cachesDirectory, id)]
         original.defaults.removePersistentDomain(forName: suite(id))
-        let cleared = await credentials(id).erase()
-        // The keys go now. The service hears of it when it can be reached, and otherwise still lists this device.
-        let tell = try? await (retiring[id]?.account ?? original.sync.connect(original.sync.hosted, id.uuidString)).leave()
-        if let tell { Task { await tell() } }
+        var cleared = await credentials(id).erase()
+        #if XENON_ACCOUNTS
+        if await !eraseAccount(of: id) { cleared = false }
+        #endif
         let deleted = await Task.detached {
             do {
                 for path in paths where FileManager.default.fileExists(atPath: path.path) {
@@ -509,7 +532,7 @@ final class BrowserProfiles: ObservableObject {
         // WebKit can still have a live view when the scene is removed. Retry on
         // launch, retaining the tombstone and never reassigning this identifier.
         let released = (try? await WKWebsiteDataStore.remove(forIdentifier: id)) != nil
-        return cleared && tell != nil && deleted && released
+        return cleared && deleted && released
     }
 }
 

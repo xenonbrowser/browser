@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import Foundation
 
 /// A request to join that another device has to approve. It lives in memory: the service forgets it in minutes.
@@ -487,3 +488,4 @@ extension SyncAccount {
                        picture: picture.flatMap { $0.count <= 64 << 10 && $0.starts(with: [0xff, 0xd8, 0xff]) ? $0 : nil })
     }
 }
+#endif

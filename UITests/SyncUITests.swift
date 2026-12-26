@@ -135,12 +135,14 @@ final class SyncUITests: BrowserUITests {
                 hinge?.setValue(CGFloat.pi, forKey: "angle")
                 app.windows.firstMatch.waitForFrame { $0.width > folded }
             }
+            let footer = app.buttons["I Already Have an Account"].firstMatch
+            XCTAssertTrue(settles { footer.isHittable && footer.frame.minY > windowFrame.midY }, "The display did not finish unfolding")
             for last in ["You can set up your account now.", "Tide Times", "Add your other devices"] {
                 let end = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", last)).firstMatch
                 XCTAssertTrue(end.appears(), "Missing \(last)")
                 end.waitForRest()
                 attachScreenshot(named: last + (unfolded ? ", unfolded" : ""))
-                XCTAssertLessThanOrEqual(end.frame.maxY, app.buttons["I Already Have an Account"].firstMatch.frame.minY,
+                XCTAssertLessThanOrEqual(end.frame.maxY, footer.frame.minY,
                                          "\(last) is cut off\(unfolded ? " on the unfolded display" : "")")
                 if last != "Add your other devices" { press("Next") }
             }

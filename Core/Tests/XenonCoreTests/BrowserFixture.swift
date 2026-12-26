@@ -72,8 +72,9 @@ struct BrowserFixture {
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
             systemLibrary: systemLibrary, downloads: downloads, handLink: handLink, redirect: redirect,
-            syncAccount: syncAccount, authenticateOwner: authenticateOwner
+            authenticateOwner: authenticateOwner
         )
+        if sharing == nil { profile.reachAccounts(by: syncAccount) }
         return profile.connect(sceneID)
     }
 

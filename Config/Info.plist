@@ -41,8 +41,6 @@
 			</array>
 		</dict>
 	</array>
-	<key>XenonAccounts</key>
-	<string>$(XENON_ACCOUNTS)</string>
 	<key>XenonScheme</key>
 	<string>xenon$(APP_IDENTIFIER_SUFFIX)</string>
 	<key>NSAppTransportSecurity</key>
@@ -51,7 +49,7 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Allow sites you approve to use the camera for calls and scanning, and scan codes yourself in Xenon.</string>
+	<string>Allow sites you approve to use the camera for calls and scanning$(XENON_ACCOUNTS_CAMERA_USE).</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Allow sites you approve to use the microphone for calls and recording.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
@@ -165,7 +163,7 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Xenon uses Face ID to unlock your private tabs, history, and unrecorded sites when you turn on a lock, and to confirm sensitive changes.</string>
+	<string>Xenon uses Face ID to unlock your private tabs, history, and unrecorded sites when you turn on a lock$(XENON_ACCOUNTS_FACE_ID_USE).</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>XenonBrowserEntitlements</key>

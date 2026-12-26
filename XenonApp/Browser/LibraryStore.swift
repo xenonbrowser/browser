@@ -349,6 +349,7 @@ final class LibraryStore {
         keep(page, in: \.bookmarks, key: Keys.bookmarks, kind: .bookmarkSaved, action: "Undo bookmark", imported: imported)
     }
 
+    #if XENON_ACCOUNTS
     /// Every bookmark and folder of this profile, on this device only.
     func removeAllBookmarks() async {
         await profile.hydrateLibrary?.value
@@ -359,6 +360,7 @@ final class LibraryStore {
         browser.persist(profile.bookmarks, key: Keys.bookmarks)
         browser.persist(profile.folders, key: Keys.folders)
     }
+    #endif
 
     func removeBookmark(_ page: Bookmark) {
         remove(page.id, from: \.bookmarks, key: Keys.bookmarks, kind: .bookmarkRemoved)

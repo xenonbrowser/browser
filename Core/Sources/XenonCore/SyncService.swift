@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import Foundation
 
 /// Where a profile's account lives: Xenon's own service, or a Xenon Sync server someone runs.
@@ -44,9 +45,6 @@ public enum SyncService: Codable, Hashable, Sendable {
 
         public var callback: URL { URL(string: "https://\(relyingParty)/oauth/app")! }
     }
-
-    /// Whether this build shows Xenon Accounts at all (`XENON_ACCOUNTS`). Without it nothing here ever runs.
-    public static let isOffered = Bundle.main.object(forInfoDictionaryKey: "XenonAccounts") as? String == "YES"
 
     public enum AddressProblem: Error, Equatable {
         /// Plain HTTP, over which anyone on the network could read the sign-in.
@@ -99,3 +97,4 @@ public enum SyncService: Codable, Hashable, Sendable {
     private static func number(_ value: Any?) -> Double? { isFlag(value) ? nil : (value as? NSNumber)?.doubleValue }
     private static func flag(_ value: Any?) -> Bool? { isFlag(value) ? value as? Bool : nil }
 }
+#endif

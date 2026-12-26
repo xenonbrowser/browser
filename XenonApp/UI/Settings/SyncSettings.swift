@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import AuthenticationServices
 import CoreImage.CIFilterBuiltins
 import SwiftUI
@@ -971,3 +972,4 @@ struct SyncConfirmation: ViewModifier {
         return (inventory.passkeys.isEmpty ? [] : [.passkey]) + inventory.providers.map { .provider($0) }
     }
 }
+#endif

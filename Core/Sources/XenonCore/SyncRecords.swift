@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import Foundation
 
 /// The one paper copy of an account's key. Whoever holds it and can sign in to the account can read everything in it.
@@ -181,3 +182,4 @@ struct SyncLabel: Codable, Equatable, Sendable {
 
     private init(name: String, key: String) { (self.name, self.key) = (name, key) }
 }
+#endif

@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import CryptoKit
 import Foundation
 
@@ -145,3 +146,4 @@ private indirect enum JSONTree: Codable {
         }
     }
 }
+#endif

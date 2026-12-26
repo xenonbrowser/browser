@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import Foundation
 
 /// One profile's Xenon Account: who is signed in, this profile's keys as a device of the account, and every request
@@ -501,3 +502,4 @@ public actor SyncAccount {
 extension Date {
     init(milliseconds: Double) { self.init(timeIntervalSince1970: milliseconds / 1000) }
 }
+#endif

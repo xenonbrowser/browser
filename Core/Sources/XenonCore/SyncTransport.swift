@@ -1,3 +1,4 @@
+#if XENON_ACCOUNTS
 import Foundation
 
 /// Why something about a Xenon Account did not work. It never holds what a service wrote or what was sent, so it
@@ -110,3 +111,4 @@ public struct SyncTransport: Sendable {
 
 /// Any JSON object, for an answer without fields of interest.
 struct SyncAcknowledged: Decodable {}
+#endif
