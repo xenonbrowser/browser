@@ -3,8 +3,8 @@ name: CI
 # CI.md in MaudeCode/.github: the router selects the suites a change reaches from .github/ci-suites.json, each suite
 # runs in its own job (the ios suite through ios-verify.yml, which release.yml also runs), and CI Gate, the required
 # check, passes when every selected suite passed. Pull requests leave the ios suite to the merge queue, which builds
-# each one once on the commit that will land (XEN-501) and runs the tests that its changes and those of the pull requests
-# ahead of it select (XEN-503, XEN-725). Only main runs every test.
+# each one once on the commit that will land (XEN-501) with cumulative coverage unless every predecessor must pass
+# its own checks and the changes can safely be separated (XEN-788).
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -68,14 +68,15 @@ jobs:
       actions: read # a push compares with the last commit this workflow passed on
     outputs:
       suites: ${{ steps.select.outputs.suites }}
-      base: ${{ steps.suites.outputs.base }}
+      base: ${{ steps.suites.outputs.landingBase }}
+      queue: ${{ steps.devices.outputs.queue }}
       ios: ${{ steps.select.outputs.ios }}
-      tooling: ${{ steps.suites.outputs.tooling }}
+      tooling: ${{ steps.devices.outputs.tooling || steps.suites.outputs.tooling }}
       checks: ${{ steps.devices.outputs.package == 'true' || steps.devices.outputs.bundle == 'true' }}
       handset: ${{ steps.devices.outputs.handset }}
       duo: ${{ steps.devices.outputs.duo }}
-      rust: ${{ steps.suites.outputs.rust }}
-      site: ${{ steps.suites.outputs.site }}
+      rust: ${{ steps.devices.outputs.rust || steps.suites.outputs.rust }}
+      site: ${{ steps.devices.outputs.site || steps.suites.outputs.site }}
     steps:
       - name: Require an explicit request for branch regression
         if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && !inputs.branch_regression
@@ -87,15 +88,57 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      - id: policy
+        name: Verify the effective queue rule before allowing incremental checks
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ vars.XENON_QUEUE_MODE || 'shadow' }}
+        run: |
+          set -o pipefail
+          mode=shadow
+          if [ "$REQUESTED" = off ]; then
+            mode=off
+          elif [ "$REQUESTED" = incremental ] &&
+            gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" |
+              jq -e '[.[] | select(.type == "merge_queue")] |
+                length == 1 and .[0].ruleset_id == 29112483 and .[0].parameters.grouping_strategy == "ALLGREEN"' >/dev/null; then
+            mode=incremental
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
       - id: suites
-        uses: MaudeCode/.github/actions/ci-suites@220f25fc995a4804fc70ab1e0573d8b0d850746e
+        uses: MaudeCode/.github/actions/ci-suites@fb2e3002b0921785a463c2ceb1e20b6d176f731d
+        with:
+          incremental: ${{ steps.policy.outputs.mode == 'incremental' }}
+      # The selector imports only Node built-ins and the shared router. Resolve it from the same
+      # pinned checkout without installing the browser, site or their build dependencies.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: &queue github.event_name == 'merge_group' && steps.suites.outputs.landingBase != ''
+        with:
+          node-version-file: .node-version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: *queue
+        with:
+          repository: MaudeCode/.github
+          ref: fb2e3002b0921785a463c2ceb1e20b6d176f731d
+          path: node_modules/@maudecode/ci
+          persist-credentials: false
+      - id: devices
+        name: Select the device, package and bundle jobs for the queue
+        if: *queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_MODE: ${{ steps.policy.outputs.mode }}
+          ENTRY_BASE: ${{ steps.suites.outputs.entryBase }}
+          BASE: ${{ steps.suites.outputs.landingBase }}
+        run: node scripts/xenon-tests.mjs selects-devices "$BASE"
       - id: select
         name: Run regression on main and leave iOS on pull requests to the merge queue
         env:
           MAIN_PUSH: ${{ github.event_name == 'push' }}
           IS_PR: ${{ github.event_name == 'pull_request' }}
-          SUITES: ${{ steps.suites.outputs.suites }}
-          IOS: ${{ steps.suites.outputs.ios }}
+          SUITES: ${{ steps.devices.outputs.suites || steps.suites.outputs.suites }}
+          IOS: ${{ steps.devices.outputs.ios || steps.suites.outputs.ios }}
         run: |
           if [ "$MAIN_PUSH" = "true" ]; then
             # Even a notes-only main SHA can be selected for release.
@@ -116,25 +159,12 @@ jobs:
               echo "suites=$SUITES"
             } >> "$GITHUB_OUTPUT"
           fi
-      - if: github.event_name == 'merge_group' && steps.select.outputs.ios == 'true'
-        uses: ./.github/actions/setup-ci
-      - id: devices
-        name: Select the device, package and bundle jobs for the queue
-        if: github.event_name == 'merge_group' && steps.select.outputs.ios == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ steps.suites.outputs.base }}
-        run: |
-          selection=$(node scripts/xenon-tests.mjs selects-devices "$BASE")
-          echo "$selection"
-          tail -n 2 <<< "$selection" >> "$GITHUB_OUTPUT"
-          node scripts/xenon-tests.mjs changed-inputs "$BASE" >> "$GITHUB_OUTPUT"
       # A change to the shipped app adds its release note (RELEASES.md in MaudeCode/.github, "Release notes"). The
       # paths are what ships: tests, the generated project, documentation and CI need none. ci-routing.test.cjs compares
       # them with the iOS suite's paths.
       - name: Check the release note
         if: github.event_name == 'pull_request' && steps.suites.outputs.base != ''
-        uses: MaudeCode/.github/actions/release-notes@220f25fc995a4804fc70ab1e0573d8b0d850746e
+        uses: MaudeCode/.github/actions/release-notes@fb2e3002b0921785a463c2ceb1e20b6d176f731d
         with:
           mode: check
           base: ${{ steps.suites.outputs.base }}
@@ -176,13 +206,14 @@ jobs:
     uses: ./.github/workflows/ios-verify.yml
     with:
       # The merge queue runs the affected tests on GetMac. Main and manual runs test everything on GitHub's Macs.
-      # The queue can merge the PRs ahead of this one on its result alone, so the base is main, not the PR ahead (XEN-725).
+      # Size always uses the landing base. An unreadable queue base requires full coverage.
+      queue: ${{ needs.changes.outputs.queue }}
       base: ${{ github.event_name == 'merge_group' && needs.changes.outputs.base || '' }}
-      regression: ${{ github.event_name != 'merge_group' }}
+      regression: ${{ github.event_name != 'merge_group' || needs.changes.outputs.base == '' }}
       background: ${{ github.event_name != 'merge_group' }}
       checks: ${{ needs.changes.outputs.checks == 'true' }}
       handset: ${{ needs.changes.outputs.handset == 'true' }}
-      duo: ${{ needs.changes.outputs.duo == 'true' }}
+      duo: ${{ needs.changes.outputs.duo == 'true' || (github.event_name == 'merge_group' && needs.changes.outputs.base == '') }}
 
   tooling:
     name: tooling
@@ -212,7 +243,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: MaudeCode/.github/actions/ci-gate@220f25fc995a4804fc70ab1e0573d8b0d850746e
+      - uses: MaudeCode/.github/actions/ci-gate@fb2e3002b0921785a463c2ceb1e20b6d176f731d
         with:
           needs: ${{ toJSON(needs) }}
           selected: ${{ needs.changes.outputs.suites }}

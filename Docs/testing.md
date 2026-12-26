@@ -169,7 +169,7 @@ CI (`.github/workflows/ci.yml`) is a thin router and gate that runs on every pul
 ## Merge queue
 
 PR runs check the tooling, the site and the release note. They never build the app. GitHub's merge queue builds the
-app on GetMac, on the commit that will land, and runs the tests `pnpm test` selects for the PR (XEN-501 and XEN-503).
+app on GetMac for iOS changes and runs the [selected tests](#incremental-merge-queue-selection) on the combined commit.
 It then squashes the PR into `main`. The selection decides which jobs run side by side on separate Macs.
 
 - `ios / build and affected tests` always runs. It checks the built icons and app size and runs the iPad tests.
@@ -184,14 +184,6 @@ It then squashes the PR into `main`. The selection decides which jobs run side b
 `CI Gate` needs every job that started to pass. Merge-queue jobs use `fail-fast`, so a failure in one shard cancels the
 remaining GetMac runners immediately instead of burning minutes on an entry that will not land.
 Building and testing after every push would spend GetMac minutes on commits that a later push replaces.
-
-The queue tests up to three PRs at once and can merge up to three together. Each PR has its own run, on a commit that
-also holds the PRs ahead of it. A run compares that commit with `main`, so it runs the tests for all of them, and the
-app size covers them together. When the last run of a batch passes, the queue merges the whole batch, even if a run
-ahead of it failed or has not finished (`HEADGREEN`, XEN-725). A flaky failure ahead therefore no longer throws away
-the runs behind it. A real failure also fails the runs behind it. The queue then drops the PR that broke and tests the
-others again. Never compare a queue run with `HEAD^1` or `merge_group.base_sha`. Both are the PR ahead, which would
-merge untested.
 
 The queue warms simulators during the build. Local and CI test builds skip Xcode indexing. Every CI build
 shrinks the icons, but only the first Mac checks the compiled catalog. The queue restores the ad blocker from
@@ -219,6 +211,43 @@ gh api graphql -f pr="$(gh pr view <number> --json id -q .id)" -f head=<sha> -f 
 A PR whose build or tests fail leaves the queue without merging. Fix it,
 rerun the failed tests locally, push and queue it again. A job that never got a runner can be queued again as it is.
 A change to a workflow file cannot merge while a release runs, even if it was queued first.
+
+### Incremental merge-queue selection
+
+The queue builds up to three entries at once. Each head includes all the PRs ahead of it. Changes imports
+the pinned shared router directly from its checkout, without installing the app dependencies. The router's
+`landingBase` is the merge base with `origin/main`. App size, provenance and the Linux suites always use
+that cumulative comparison. Changes sends the chosen tests and package checks to the Macs so the warm-up,
+device jobs and tests agree even if a new coverage recording appears during the build.
+
+The repository variable `XENON_QUEUE_MODE` controls selection.
+
+- **`shadow` (default)** runs the cumulative selection. The Changes log compares it with a hypothetical
+  incremental run and lists omitted tests by device. Check the Mac jobs for warnings that incremental
+  selection would have missed a failure, including a failure that passed on retry.
+- **`incremental`** requires the effective merge queue rule on `main` to come from ruleset `29112483`
+  with `ALLGREEN`. Missing, ambiguous or unreadable proof leaves the run in shadow mode.
+- **`off`** runs cumulative checks without the comparison. Use this to roll back before changing the queue rule.
+
+Under `HEADGREEN` a passing successor can carry a failed predecessor, as in #462 → #466. Under
+`ALLGREEN` every predecessor must pass, so a flake can force the queue to rebuild the entries behind it.
+Before switching the ruleset, review completed shadow runs on stacked entries for missed failures.
+Keep shadow mode until that review finds none and the owner approves the ruleset change. Change the
+rule first, then enable incremental selection. A failed or cancelled run with incomplete results
+cannot establish that a comparison was clean.
+
+The shared router verifies the event head, checkout and first-parent chain before returning the immediate
+predecessor as `entryBase`. A single entry, a rebuild on main or uncertain ancestry uses `landingBase`.
+If there is no usable base, run full regression. For a verified stack the selector compares both diffs.
+
+- A non-overlapping entry with no iOS paths skips GetMac. Check the actual paths when replaying
+  #460 → #463 → #465. The last entry edited `ios-verify.yml`, which itself selects iOS. An equivalent
+  edit to the tooling workflow can skip the Macs.
+- Disjoint iOS features run their own affected tests on the combined build. Tests owned by both sides
+  survive coverage pruning, and shared launch, navigation, storage and privacy journeys run as guards.
+- Overlapping paths, ambiguous routing, shared infrastructure, project or dependency changes, global
+  fixtures and unresolved iOS ownership keep the cumulative selection. A smoke fallback alone never
+  proves a change is independent.
 
 ## Hosted regression
 

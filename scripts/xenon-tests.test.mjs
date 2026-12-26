@@ -590,12 +590,19 @@ test("session viewport helpers select only callers that run on each destination"
     func testUnrelated() { other() }
 }`;
   writeFileSync(join(cwd, "original"), source);
-  writeFileSync(join(cwd, path), source.replace("old()", "new()"));
+  const edited = source.replace("old()", "new()");
+  writeFileSync(join(cwd, path), edited);
+  const { commit, dispatch } = queueStack(t, { [path]: source });
+  commit("prior feature", { "XenonApp/Browser/BrowserHaptics.swift": "edit" });
+  commit("viewport helper", { [path]: edited });
+  const { selected, shadow } = dispatch("shadow").queue;
   for (const device of ["pad", "handset"]) {
     cli(path, "ci-affected", "landed", device, cwd);
     const expected = device === "pad" ? ["testShared", "testTablet"] : ["testShared"];
-    assert.deepEqual(readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n"),
-      expected.map(name => "-only-testing:XenonTests/SessionViewportTests/" + name));
+    const suite = "XenonTests/SessionViewportTests/";
+    const ids = expected.map(name => suite + name);
+    for (const plan of [selected, shadow]) assert.deepEqual(plan[device].filter(id => id.startsWith(suite)), ids);
+    assert.deepEqual(readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n"), ids.map(id => "-only-testing:" + id));
   }
 });
 
@@ -657,6 +664,122 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
   cli("Core/Sources/XenonCore/CertificateSummary.swift", "ci-affected", "landed", cwd);
   assert.equal(existsSync(join(cwd, "selectors")), false);
   assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/xenon-results/assignment.json"), "utf8")).pad, []);
+});
+
+function queueStack(t, files = {}) {
+  const { dir, git, commit } = makeTempRepo(t);
+  const landing = commit("main", { ...files, "UITests/BrowserUITests.swift": "", ".gitignore": ".build/\n.cache/\n" });
+  const scratch = join(dir, ".git");
+  writeFileSync(join(scratch, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  git("update-ref", "refs/remotes/origin/main", landing);
+  const event = join(scratch, "event.json"), output = join(scratch, "output");
+  const dispatch = (mode = "incremental", parent = git("rev-parse", "HEAD^1")) => {
+    const head = git("rev-parse", "HEAD");
+    writeFileSync(event, JSON.stringify({ merge_group: { head_sha: head, base_sha: parent, base_ref: "refs/heads/main" } }));
+    writeFileSync(output, "");
+    const log = execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "selects-devices", landing],
+      { cwd: dir, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(scratch, gitEnv), GITHUB_EVENT_NAME: "merge_group",
+        GITHUB_SHA: head, GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output, QUEUE_MODE: mode,
+        ENTRY_BASE: mode === "incremental" ? parent : landing, XENON_COVERAGE_CACHE: ".cache" } });
+    const values = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map(line => line.split(/=(.*)/s)));
+    return { log, ...values, queue: JSON.parse(values.queue || "{}") };
+  };
+  return { dir, commit, git, landing, dispatch };
+}
+
+test("stacked queue dispatch drops a predecessor's phone job but keeps entry and interaction checks", t => {
+  const { commit, dispatch } = queueStack(t);
+  commit("compact", { "XenonApp/UI/ToolbarEditor.swift": "edit" });
+  commit("haptics", { "XenonApp/Browser/BrowserHaptics.swift": "edit" });
+  const current = dispatch();
+  assert.match(current.log, /^handset=false$/m);
+  assert.ok(current.queue.selected.pad.some(id => id.endsWith("/testHapticStrengthPersistsWhenOpenedFromSearch")));
+  assert.ok(current.queue.selected.pad.some(id => id.endsWith("/testTabsCanCloseAPageWhileItsRendererIsWaiting")));
+  const shadow = dispatch("shadow");
+  assert.match(shadow.log, /^handset=true$/m);
+  assert.deepEqual(shadow.queue.shadow, current.queue.selected);
+  assert.match(shadow.log, /testShortEditingRailScrollsToTheLastButton/);
+});
+
+test("queue replay of #460 → #463 → #465 keeps iOS workflow verification but skips GetMac for a Linux-only successor", t => {
+  const { commit, dispatch, git } = queueStack(t);
+  // Decisive inputs from the historical diffs. #465 edited ios-verify.yml, which routes to iOS even today.
+  commit("#460", { "project.yml": "project", "XenonApp/Browser/BrowserTab.swift": "tab" });
+  const previous = commit("#463", { "Core/Sources/XenonCore/BrowserLayout.swift": "layout", "scripts/test-ownership.json": "changed" });
+  commit("#465", { ".github/workflows/ios-verify.yml": "uploads", "Docs/testing.md": "guide" });
+  assert.match(dispatch().log, /^handset=true$/m);
+  git("reset", "--hard", previous);
+  commit("Linux-only", { ".github/workflows/tooling-verify.yml": "uploads", "Docs/testing.md": "guide" });
+  const active = dispatch();
+  assert.match(active.log, /^handset=false$/m);
+  assert.deepEqual(JSON.parse(active.suites), ["tooling"]);
+  assert.equal(active.ios, "false");
+  const shadow = dispatch("shadow");
+  assert.equal(shadow.ios, "true");
+  assert.equal(shadow.package, "true");
+  assert.equal(shadow.queue.shadow.pad.length, 0);
+  git("reset", "--hard", previous);
+  assert.equal(dispatch().bundle, "true", "the shared project change in #460 still selects bundle checks on #463");
+});
+
+test("queue replay of failed #462 → #466 never relies on a failed or rebuilt predecessor", t => {
+  const { commit, dispatch, git, landing } = queueStack(t);
+  const failed = commit("#462", { "Core/Tests/XenonCoreTests/BrowserFixture.swift": "fixture", "XenonApp/UI/TabOverview.swift": "snapshot" });
+  const changes = { "scripts/test-selection.mjs": "helpers", ".github/workflows/ios-verify.yml": "fail-fast" };
+  commit("#466", changes);
+  assert.match(dispatch("shadow").log, /^handset=true$/m);
+  git("reset", "--hard", landing);
+  commit("#466 rebuilt", changes);
+  const rebuilt = dispatch("shadow", failed);
+  assert.equal(rebuilt.ios, "true");
+  assert.match(rebuilt.log, /^handset=false$/m);
+  assert.equal(rebuilt.queue.shadow, undefined);
+});
+
+test("a journey owned by both features survives a recording that would prune it from the entry", t => {
+  const path = "XenonApp/UI/LibraryView.swift";
+  const { dir, commit, landing, dispatch } = queueStack(t, { [path]: "history()\nfilter()\n" });
+  const shared = "XenonUITests/LibraryUITests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage";
+  const filter = "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery";
+  mkdirSync(join(dir, ".cache"));
+  writeFileSync(join(dir, ".cache/1.json"), JSON.stringify({ commit: landing, devices: [{ modelName: "iPad", tests: {
+    [shared]: { [path]: [[1, 1]] }, [filter]: { [path]: [[2, 2]] },
+  } }] }));
+  commit("library store", { "XenonApp/Browser/LibraryStore.swift": "store()" });
+  commit("filter", { [path]: "history()\ncloseFilter()\n" });
+  const { selected } = dispatch().queue;
+  assert.ok(selected.pad.includes(shared));
+  assert.ok(selected.pad.includes(filter));
+  assert.ok(!selected.pad.some(id => id.endsWith("/testWindowsShareLiveLibraryEditsAndPreferences")));
+});
+
+test("overlap and shared or unknown iOS inputs keep the cumulative plan on either side of a stack", t => {
+  const { commit, dispatch, git, landing } = queueStack(t);
+  const editor = "XenonApp/UI/ToolbarEditor.swift";
+  const overlap = "XenonApp/Browser/BrowserHaptics.swift";
+  for (const path of [overlap, "XenonApp/Browser/BrowserStore.swift", "XenonApp/Unknown.swift", "project.yml", "Package.resolved",
+    "UITests/BrowserUITests.swift", "Core/Tests/XenonCoreTests/BrowserFixture.swift", "scripts/test-ownership.json"]) {
+    git("reset", "--hard", landing);
+    commit("compact", { [editor]: "first", [overlap]: "first" });
+    commit("interacting edits", { [path]: "second", "XenonApp/Browser/OfflineArticleStore.swift": "edit" });
+    assert.deepEqual(dispatch().queue.selected, dispatch("off").queue.selected, path);
+  }
+  git("reset", "--hard", landing);
+  commit("shared predecessor", { [editor]: "first", "project.yml": "build" });
+  commit("feature", { "XenonApp/Browser/BrowserHaptics.swift": "edit" });
+  assert.equal(dispatch().queue.selected.handset.length, 5);
+});
+
+test("a shadow-only failure is reported even when a focused retry skips it", t => {
+  const cwd = simulatorFixture(t);
+  mkdirSync(join(cwd, "Build/Products"), { recursive: true });
+  writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
+  const selected = { pad: [focusMethod], handset: [], duo: [], pad273: [] };
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-affected", "landed", cwd],
+    { cwd, encoding: "utf8", env: { ...standInEnv(cwd), STALL_TEST: "none", FAILED_ID: focusMethod, RETRY_SKIPS: "true",
+      GITHUB_EVENT_NAME: "merge_group", GITHUB_STEP_SUMMARY: "", XENON_QUEUE: JSON.stringify({ selected, shadow: { ...selected, pad: [] } }) } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stderr.includes("::warning::Incremental selection would miss a failure on pad: " + focusMethod), result.stderr);
 });
 
 test("device replay keeps shared journeys on iPad in the queue and preserves release destinations", t => {

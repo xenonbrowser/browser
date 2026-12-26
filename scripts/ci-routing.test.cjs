@@ -1,7 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { readFileSync, writeFileSync } = require("node:fs");
 const { matchesGlob } = require("node:path").posix;
 const { select } = require("@maudecode/ci/lib/suites.js");
 const config = require("../.github/ci-suites.json");
@@ -95,23 +96,53 @@ test("every shared CI action is pinned to the same commit", () => {
   const pins = filesUnder(".github").filter((path) => /\.ya?ml$/u.test(path)).flatMap((path) =>
     [...readFileSync(path, "utf8").matchAll(/^\s*(?:-\s*)?uses:\s*['"]?MaudeCode\/\.github\/[^\s@]+@([^\s'"]+)/gmu)].map(([, commit]) => commit));
   assert.match(pins[0], /^[0-9a-f]{40}$/u);
+  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+  pins.push(ci.match(/repository: MaudeCode\/\.github\n +ref: (\w+)/u)?.[1]);
+  pins.push(require("../package.json").devDependencies["@maudecode/ci"].split("#")[1]);
   assert.deepEqual([...new Set(pins)], [pins[0]]);
 });
 
-// GitHub can merge the pull requests ahead of a queued one on its result alone, so its checks compare with the router's
-// base, the commit on main. HEAD^1 and merge_group.base_sha leave out the pull requests ahead (XEN-725).
-test("every merge queue check covers the pull requests ahead in the queue, and only the queue compares the app's size", () => {
+// Replay the #462 → #466 failure boundary. A successful successor under HEADGREEN
+// can carry a failed predecessor, so even an explicit opt-in cannot narrow the run.
+test("only an effective ALLGREEN rule lets Changes opt into entry routing", async t => {
+  const { standInShell } = await import("./test-helpers.mjs");
+  const { dir, run } = standInShell(t, ["jq"]);
+  const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+  const policy = workflow.split("      - id: policy\n")[1].split("      - id: suites\n")[0];
+  const script = policy.split("        run: |\n")[1];
+  const incremental = new Function("steps", "return " + workflow.match(/^          incremental: \$\{\{ (.*) \}\}$/mu)[1]);
+  writeFileSync(join(dir, "gh"), '#!/bin/sh\n[ "$*" = "api repos/example/browser/rules/branches/main" ] || exit 1\necho "$RULES"\n', { mode: 0o755 });
+  const rule = (strategy, id = 29112483) => ({ type: "merge_queue", ruleset_id: id, parameters: { grouping_strategy: strategy } });
+  const all = rule("ALLGREEN");
+  for (const [requested, rules, expected] of [
+    ["incremental", [all], "incremental"], ["incremental", [rule("HEADGREEN")], "shadow"],
+    ["incremental", [rule("ALLGREEN", 123)], "shadow"], ["incremental", [all, all], "shadow"],
+    ["incremental", [], "shadow"], ["incremental", null, "shadow"], ["shadow", [all], "shadow"], ["off", [all], "off"],
+  ]) {
+    const output = join(dir, "output");
+    writeFileSync(output, "");
+    await run(script, { cwd: dir, env: { GITHUB_REPOSITORY: "example/browser", GITHUB_OUTPUT: output,
+      REQUESTED: requested, RULES: JSON.stringify(rules) } });
+    const mode = readFileSync(output, "utf8").trim().split("=")[1];
+    assert.equal(mode, expected, JSON.stringify({ requested, rules }));
+    assert.equal(incremental({ policy: { outputs: { mode } } }), expected === "incremental");
+  }
+});
+
+test("queue dispatch sees both bases and only the queue measures app size against the landing base", () => {
   const [ci, verify] = ["ci", "ios-verify"].map((name) => readFileSync(`.github/workflows/${name}.yml`, "utf8"));
   const run = (file, pattern, context) => new Function(...Object.keys(context), `return ${file.match(pattern)[1]}`)(...Object.values(context));
-  const steps = { suites: { outputs: { base: "landed" } } };
+  const steps = { suites: { outputs: { landingBase: "landed", entryBase: "ahead" } } };
   const changes = { outputs: { base: run(ci, /^    outputs:\n(?: {6}.*\n)*? {6}base: \$\{\{ (.*) \}\}$/mu, { steps }) } };
-  assert.equal(run(ci, /^ {10}BASE: \$\{\{ (.*) \}\}\n {8}run: \|\n.* selects-devices "\$BASE"\)$/mu, { steps }), "landed");
+  assert.equal(run(ci, /^ {10}ENTRY_BASE: \$\{\{ (.*) \}\}$/mu, { steps }), "ahead");
+  assert.equal(run(ci, /^ {10}BASE: \$\{\{ (.*) \}\}\n {8}run: .* selects-devices "\$BASE"$/mu, { steps }), "landed");
   for (const [event_name, released, base, depth, sized] of [
     ["merge_group", undefined, "landed", "0", true], ["push", undefined, "", "1", false], ["workflow_dispatch", "older", "older", "0", false],
   ]) {
     const github = { event_name };
     const inputs = { base: released ?? run(ci, /^ {4}uses: \.\/\.github\/workflows\/ios-verify\.yml\n(?: {4}.*\n)*? {6}base: \$\{\{ (.*) \}\}$/mu, { github, needs: { changes } }) };
     assert.equal(inputs.base, base, event_name);
+    if (sized) assert.equal(run(verify, /BASE: \$\{\{ (.*) \}\}\n +run: >-\n +node scripts\/app-size\.mjs .*\n +--base "\$BASE"/u, { inputs }), "landed");
     assert.equal(run(verify, /^ {10}fetch-depth: \$\{\{ (.*) \}\}$/mu, { inputs }), depth, event_name);
     assert.equal(run(verify, /^ {6}fail-fast: \$\{\{ (.*) \}\}$/mu, { github }), event_name === "merge_group", event_name);
     assert.equal(run(verify, /^ {6}- name: Compare the app's size with the recorded one\n {8}if: (.*)$/mu, { github, inputs, matrix: { shard: 0 } }), sized, event_name);
@@ -130,7 +161,8 @@ test("the merge queue starts a Mac only for selected jobs and shares the iPhone 
   const format = (text, ...values) => text.replace(/\{(\d)\}/gu, (_, index) => values[index]);
   const run = (expression, context) => new Function("fromJSON", "format", ...Object.keys(context), `return ${expression}`)(JSON.parse, format, ...Object.values(context));
   const folded = (key) => verify.match(new RegExp(`^ +${key}: >-\\n +\\$\\{\\{ ([^]*?) \\}\\}$`, "mu"))[1];
-  const wired = (name, outputs) => run(ci.match(new RegExp(`^ {6}${name}: \\$\\{\\{ (needs\\..*) \\}\\}$`, "mu"))?.[1] ?? "false", { needs: { changes: { outputs } } });
+  const wired = (name, outputs) => run(ci.match(new RegExp(`^ {6}${name}: \\$\\{\\{ ((?:needs|github)\\..*) \\}\\}$`, "mu"))?.[1] ?? "false",
+    { github: { event_name: "merge_group" }, needs: { changes: { outputs: { base: "landed", ...outputs } } } });
   const jobs = (inputs) => run(folded("shard"), { inputs }).map((shard) =>
     [shard, run(folded("name"), { inputs, matrix: { shard } }), run(verify.match(/^ {4}runs-on: \$\{\{ (.*) \}\}$/mu)[1], { inputs, matrix: { shard } })]);
   const first = [0, "build and affected tests", "getmac-tahoe-rc"];
@@ -150,6 +182,9 @@ test("the merge queue starts a Mac only for selected jobs and shares the iPhone 
   assert.deepEqual(shards({ background: true, regression: true, handset: false, duo: false }), [1, 2, 3, 4, 5]);
   // Releases keep the iPhone on the last ordinary Mac and the newer runtime on its own Mac.
   assert.deepEqual(shards({ background: false, regression: true, handset: false, duo: true }), [1, 2, 3, "duo"]);
+  const missing = { base: "" };
+  assert.deepEqual(shards({ background: false, regression: wired("regression", missing),
+    handset: wired("handset", missing), duo: wired("duo", missing) }), [1, 2, 3, "duo"]);
   assert.deepEqual(shards({ background: false, regression: false, handset: false, duo: true }), [0, "duo"]);
 });
 

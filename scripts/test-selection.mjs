@@ -1,7 +1,7 @@
 // Which simulator tests a change runs, independent of Xcode.
 import { existsSync, globSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { gitIn, select } from "@maudecode/ci/lib/suites.js";
+import { gitIn, route, select, selectDiff } from "@maudecode/ci/lib/suites.js";
 import routes from "../.github/ci-suites.json" with { type: "json" };
 import ownership from "./test-ownership.json" with { type: "json" };
 import { recordedMaps, unaffectedBy } from "./ui-test-coverage.mjs";
@@ -182,6 +182,13 @@ function scriptCaller(path) {
     .find(file => new RegExp(`PageScripts\\.\\w+\\.call\\(\\s*"${name}"`).test(readFileSync(file, "utf8")));
 }
 
+function featureOwner(path) {
+  const app = /^XenonApp\/(.+)\.swift$/.exec(path)?.[1];
+  const feature = app ?? /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
+  const table = app ? owners : core;
+  return { feature, ids: feature && Object.hasOwn(table, feature) ? table[feature] : undefined };
+}
+
 // `unaffected` says whether a UI test of a changed file's list is known not to run the change (ui-test-coverage.mjs).
 export function plan(paths, methods = new Map(), {
   release = false, failed = [], unaffected = () => false, folding = duoTests(uiSources()), phoneEdits = methods,
@@ -209,17 +216,15 @@ export function plan(paths, methods = new Map(), {
     if (path === "scripts/third-party.json") add(groups.filters);
     if (path === "patches/darkreader.patch") add(groups.darkPages);
     add(integrations[/^Extensions\/(\w+)\.swift$/.exec(path)?.[1]] ?? []);
-    const app = /^XenonApp\/(.+)\.swift$/.exec(path)?.[1];
-    const model = /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
+    const { feature, ids } = featureOwner(path);
     const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
-    const feature = app ?? model;
     if (converterInput(path)) {
       add(groups.filters);
     } else if (Object.hasOwn(fileOwners, path)) {
       add(fileOwners[path]);
-    } else if (feature && Object.hasOwn(app ? owners : core, feature)) {
+    } else if (ids) {
       const affected = (ids, phone) => ids.filter(id => !id.startsWith(ui + "/") || !unaffected(entry.path, id, phone));
-      add(affected((app ? owners : core)[feature], false));
+      add(affected(ids, false));
       if (release) {
         if (releasePhoneOwners.has(feature)) onPhone(phoneSmoke);
         if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout", "PageTools"].includes(feature)) onPhone(groups.webFields);
@@ -426,13 +431,24 @@ export async function changedPlan(from, failed = []) {
     git(["diff", "--no-renames", "--name-only", "-z", base, "--"]),
     from ? "" : git(["ls-files", "--others", "--exclude-standard", "-z"]),
   ].join("").split("\0").filter(Boolean);
+  const { methods, options } = changedTestMethods(paths, git, base);
+  const changed = paths.map(testPath);
+  // Only a checkout and the merge queue leave tests out. Main still runs everything after them, but nothing runs after
+  // a release.
+  if (from && process.env.GITHUB_EVENT_NAME !== "merge_group") return plan(changed, methods, { ...options, release: true, failed });
+  return affectedPlan(changed, methods, options, git, base, () => recordedMaps(git));
+}
+
+const testPath = path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path;
+
+function changedTestMethods(paths, git, base, files = uiSources()) {
   const methods = new Map();
   const phoneEdits = new Map();
   for (const path of paths) {
     const name = testSuite(path);
     if (!name || !existsSync(path) || !git(["ls-tree", base, "--", path])) continue;
     const before = git(["show", base + ":" + path]), after = readFileSync(path, "utf8");
-    const ids = changedMethods(name, before, after, name === "BrowserUITests" ? uiSources() : []);
+    const ids = changedMethods(name, before, after, name === "BrowserUITests" ? files : []);
     if (isSession(name)) phoneEdits.set(path, after.includes("userInterfaceIdiom")
       ? changedMethods(name, before, after, [], "phone") : ids);
     if (ids) methods.set(path, ids);
@@ -442,23 +458,25 @@ export async function changedPlan(from, failed = []) {
       console.warn(`${prefix}${path} could not be narrowed to individual test methods and expanded to ${target} (the diff touched fixture layout, a skipping helper, or an unrecognized declaration).`);
     }
   }
-  const changed = paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path);
-  const folding = duoTests(uiSources());
-  const options = { folding, phoneEdits };
-  // Only a checkout and the merge queue leave tests out. Main still runs everything after them, but nothing runs after
-  // a release.
-  if (from && process.env.GITHUB_EVENT_NAME !== "merge_group") return plan(changed, methods, { ...options, release: true, failed });
+  return { methods, options: { folding: duoTests(files), phoneEdits } };
+}
+
+async function affectedPlan(changed, methods, options, git, base, recordings, previous) {
+  const { folding } = options;
   // Only request coverage when at least one test can use it. Main records no run on the Duo.
   let needsMaps = false;
   const listed = plan(changed, methods, { ...options, unaffected(_, id) {
     if (!folding.has(id)) needsMaps = true;
     return false;
   } });
-  if (!needsMaps) return listed;
-  const maps = await recordedMaps(git);
+  if (!needsMaps && !previous) return listed;
+  const maps = needsMaps ? await recordings() : [];
   const unaffected = unaffectedBy(maps, git, base);
   const selection = plan(changed, methods, { ...options, unaffected: (path, id, phone) =>
-    !folding.has(id) && unaffected(path, id, phone) });
+    !folding.has(id) && !previous?.[phone ? "handset" : "pad"].some(parent => matches(id, parent) || matches(parent, id)) &&
+    unaffected(path, id, phone) });
+  // Shared launch, navigation, storage and privacy journeys exercise both changes on the combined binary.
+  if (previous) selection.pad = compact(new Set([...selection.pad, ...groups.shared]));
   const left = [...listed.pad.filter(id => !selection.pad.includes(id)),
     ...listed.handset.filter(id => !selection.handset.includes(id)).map(id => id + " (iPhone)")];
   if (left.length) {
@@ -466,6 +484,75 @@ export async function changedPlan(from, failed = []) {
       [...new Set(maps.map(({ commit }) => commit.slice(0, 8)))].join(", ") + ":\n  " + left.join("\n  "));
   }
   return selection;
+}
+
+// Only narrow between resolved, feature-local edits. Shared app foundations, fixtures, build inputs,
+// routing changes and unrecognised paths stay cumulative, even if they have smoke coverage.
+function localOwner({ path, suites, rule }, methods) {
+  if (rule === null) return false;
+  if (!suites.includes("ios")) return !/^(?:scripts\/|\.github\/(?:ci-suites\.json|workflows\/ci\.yml))/.test(path);
+  if (methods.has(path)) return testSuite(path) !== "BrowserUITests";
+  const { ids } = featureOwner(path);
+  return ids?.length && !groups.shared.every(id => ids.includes(id));
+}
+
+const devices = ["pad", "handset", "duo", "pad273"];
+const pathsOf = diff => diff.paths.map(item => item.path);
+const ios = diff => diff.selected.includes("ios");
+
+export async function queuePlan(landingBase, entryBase, mode) {
+  const git = gitIn(process.cwd());
+  const batch = selectDiff(routes, git, landingBase, "HEAD");
+  if (batch.why && !batch.compared) throw new Error(batch.why);
+  const paths = pathsOf(batch);
+  const files = uiSources();
+  const { methods, options } = changedTestMethods(paths, git, landingBase, files);
+  let maps;
+  const selection = async (inputs, base, previous) => {
+    const tests = await affectedPlan(inputs.map(testPath), methods, options, git, base, () => maps ??= recordedMaps(git), previous);
+    const { pad, handset, duo, pad273, skipPad } = splitPad273(tests, files);
+    return { pad, handset, duo, pad273, skipPad, package: inputs.some(packageInput), bundle: inputs.some(bundleInput) };
+  };
+  const cumulative = await selection(paths, landingBase);
+  let candidate = cumulative, reason = "no verified predecessor";
+  // In shadow mode the action stays cumulative. Ask the same pinned router for a hypothetical
+  // entry, without ever using it as proof that a predecessor has to pass.
+  if (mode === "shadow") {
+    const trial = await route(routes, { git }, { eventName: "merge_group", incremental: true,
+      event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")), sha: process.env.GITHUB_SHA });
+    if (trial.landingBase === landingBase) entryBase = trial.entryBase;
+  }
+  let skipIOS = false;
+  if (entryBase && entryBase !== landingBase && mode !== "off" && ios(batch)) {
+    const entry = selectDiff(routes, git, entryBase, "HEAD");
+    const prior = selectDiff(routes, git, landingBase, entryBase);
+    const earlier = new Set(pathsOf(prior));
+    // Keep any suite added by the routing rules on main, even if the predecessor rewrote those rules.
+    if (batch.why || entry.why || prior.why || batch.paths.some(item => item.earlier) ||
+        entry.paths.some(({ path }) => earlier.has(path))) {
+      reason = "uncertain or overlapping diffs";
+    } else if (!ios(entry)) {
+      reason = "no iOS inputs";
+      skipIOS = true;
+      candidate = await selection([], entryBase);
+    } else if (![...prior.paths, ...entry.paths].every(item => localOwner(item, methods))) {
+      reason = "shared or unresolved input";
+    } else if (ios(prior)) {
+      reason = "entry and interaction guards";
+      candidate = await selection(pathsOf(entry), entryBase, plan([...earlier], methods, options));
+    } else {
+      reason = "no previous iOS inputs";
+    }
+  }
+  const active = mode === "incremental";
+  const suites = batch.selected.filter(name => !(active && skipIOS && name === "ios"));
+  const selected = active ? candidate : cumulative;
+  const shadow = mode === "shadow" && candidate !== cumulative ? candidate : undefined;
+  console.log("Queue selection " + JSON.stringify({ mode, landingBase, entryBase, reason, skipIOS,
+    skipped: Object.fromEntries(devices.map(device => [device, cumulative[device].filter(id =>
+      !candidate[device].some(parent => matches(id, parent)))])),
+    cumulative, incremental: candidate }));
+  return { suites, selected, shadow };
 }
 
 // A release also repeats the tests that main left failing (release-tests.mjs). One that was renamed or removed since

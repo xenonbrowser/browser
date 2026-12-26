@@ -89,7 +89,7 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
         run: echo "VERSION=${RELEASE_VERSION%%-*}" >> "$GITHUB_ENV"
       - id: number
-        uses: MaudeCode/.github/actions/ios-build-number@220f25fc995a4804fc70ab1e0573d8b0d850746e
+        uses: MaudeCode/.github/actions/ios-build-number@fb2e3002b0921785a463c2ceb1e20b6d176f731d
         with:
           bundle-id: ${{ env.BUNDLE_ID }}
           version: ${{ env.VERSION }}
