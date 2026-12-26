@@ -9,7 +9,7 @@ import os
 @testable import Xenon
 import XenonCore
 
-extension BrowserSessionTests {
+final class SessionDarkPageTests: BrowserSessionTestCase {
     /// Met once nothing covers the web view in its host any more.
     private func uncovered(_ view: WKWebView) -> XCTestExpectation {
         XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in

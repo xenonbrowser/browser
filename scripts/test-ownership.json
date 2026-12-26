@@ -33,21 +33,29 @@
     ],
     "topAddress": "XenonUITests/StartPageUITests/testTopAddressLeavesTheStartPageMarkClear",
     "resizeHighlight": "XenonUITests/SettingsUITests/testResizingKeepsTheSecondHighlightInView",
-    "phone": [
+    "sessions": [
       "XenonTests/BrowserSessionTests",
+      "XenonTests/SessionAppearanceTests",
+      "XenonTests/SessionCookieRulesTests",
+      "XenonTests/SessionDarkPageTests",
+      "XenonTests/SessionSystemCopiesTests",
+      "XenonTests/SessionViewportTests"
+    ],
+    "phone": [
+      "@sessions",
       "@address",
       "@phoneOnly"
     ],
     "systemCopies": [
-      "XenonTests/BrowserSessionTests/testLockRetriesEachFailedWithdrawalOnActivationAndExportsNothingNew",
-      "XenonTests/BrowserSessionTests/testWithdrawalSurvivesRelaunchAndDiscardsReadingChangesFromTheStaleWidget",
-      "XenonTests/BrowserSessionTests/testALatePublishCannotRestoreWithdrawnCopies",
-      "XenonTests/BrowserSessionTests/testActivationRedrawsAWidgetThatCouldNotReadItsUnchangedList",
-      "XenonTests/BrowserSessionTests/testActivationSavesTheCopiesLockedStorageRefused"
+      "XenonTests/SessionSystemCopiesTests/testLockRetriesEachFailedWithdrawalOnActivationAndExportsNothingNew",
+      "XenonTests/SessionSystemCopiesTests/testWithdrawalSurvivesRelaunchAndDiscardsReadingChangesFromTheStaleWidget",
+      "XenonTests/SessionSystemCopiesTests/testALatePublishCannotRestoreWithdrawnCopies",
+      "XenonTests/SessionSystemCopiesTests/testActivationRedrawsAWidgetThatCouldNotReadItsUnchangedList",
+      "XenonTests/SessionSystemCopiesTests/testActivationSavesTheCopiesLockedStorageRefused"
     ],
     "widgetTheme": [
-      "XenonTests/BrowserSessionTests/testAThemeChangeRepaintsTheWidgetAndKeepsItsPages",
-      "XenonTests/BrowserSessionTests/testTheWidgetFallsBackToDefaultWithoutLosingItsPages",
+      "XenonTests/SessionSystemCopiesTests/testAThemeChangeRepaintsTheWidgetAndKeepsItsPages",
+      "XenonTests/SessionSystemCopiesTests/testTheWidgetFallsBackToDefaultWithoutLosingItsPages",
       "XenonTests/SupportStoreTests/testTheWidgetChangesForChristmasWeekByItself",
       "XenonTests/SupportStoreTests/testTheWidgetKeepsAPaidThemeUntilStoreKitWithdrawsIt"
     ],
@@ -194,7 +202,7 @@
     ],
     "hostPill": [
       "XenonUITests/EdgeToolbarUITests/testHiddenToolbarsLeaveTheHostPillAboveASitesHeader",
-      "XenonTests/BrowserSessionTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
+      "XenonTests/SessionViewportTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
     ],
     "browserLayout": [
       "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
@@ -220,15 +228,15 @@
     ],
     "darkPageTour": "XenonUITests/SettingsUITests/testWelcomeDarkPagesChangeCarriesIntoWebsiteSettings",
     "darkPages": [
-      "XenonTests/BrowserSessionTests/testPrivateDarkPageFollowsAppearanceAfterCancelledNavigation",
-      "XenonTests/BrowserSessionTests/testDarkPageUpgradePreservesImplicitAndPrivateChoices",
-      "XenonTests/BrowserSessionTests/testDarkPageButtonKeepsItsChoiceForTheSite",
-      "XenonTests/BrowserSessionTests/testDarkPageDefaultsAndZoomFollowTheCurrentSite",
-      "XenonTests/BrowserSessionTests/testLiveSchemeObservationInEitherScriptOrder",
-      "XenonTests/BrowserSessionTests/testPrivateDarkPageReevaluatesLateStylesAndAppearance",
+      "XenonTests/SessionDarkPageTests/testPrivateDarkPageFollowsAppearanceAfterCancelledNavigation",
+      "XenonTests/SessionDarkPageTests/testDarkPageUpgradePreservesImplicitAndPrivateChoices",
+      "XenonTests/SessionDarkPageTests/testDarkPageButtonKeepsItsChoiceForTheSite",
+      "XenonTests/SessionDarkPageTests/testDarkPageDefaultsAndZoomFollowTheCurrentSite",
+      "XenonTests/SessionDarkPageTests/testLiveSchemeObservationInEitherScriptOrder",
+      "XenonTests/SessionDarkPageTests/testPrivateDarkPageReevaluatesLateStylesAndAppearance",
       "XenonTests/BrowserPrivacyTests/testTurningOffDarkPagesRemovesAnOutstandingPreload",
-      "XenonTests/BrowserSessionTests/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOn",
-      "XenonTests/BrowserSessionTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
+      "XenonTests/SessionViewportTests/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOn",
+      "XenonTests/SessionViewportTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
     ],
     "filters": [
       "XenonTests/BrowserPrivacyTests/testFreshInstallCompilesBundledFiltersOffline",
@@ -257,10 +265,10 @@
       "XenonUITests/PageToolsUITests/testWebsiteReaderOpensArticlesOnTheNextVisit"
     ],
     "shareActions": [
-      "XenonTests/BrowserSessionTests/testShareActionsSaveTheSharedLinkInAReceipt",
-      "XenonTests/BrowserSessionTests/testShareActionsRefuseAnythingButOneWebLink",
-      "XenonTests/BrowserSessionTests/testAShareWithNoLinkSaysSoBeforeItCloses",
-      "XenonTests/BrowserSessionTests/testClosingTheShareSheetDiscardsAReceiptXenonNeverOpened"
+      "XenonTests/SessionSystemCopiesTests/testShareActionsSaveTheSharedLinkInAReceipt",
+      "XenonTests/SessionSystemCopiesTests/testShareActionsRefuseAnythingButOneWebLink",
+      "XenonTests/SessionSystemCopiesTests/testAShareWithNoLinkSaysSoBeforeItCloses",
+      "XenonTests/SessionSystemCopiesTests/testClosingTheShareSheetDiscardsAReceiptXenonNeverOpened"
     ],
     "releasePhoneJourneys": [
       "@reportJourneys",
@@ -339,7 +347,7 @@
       "XenonTests/BrowserSessionTests/testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings"
     ],
     "Browser/CookieAnswers": [
-      "XenonTests/BrowserSessionTests/testNoBundledRuleAcceptsOptionalCookies",
+      "XenonTests/SessionCookieRulesTests/testNoBundledRuleAcceptsOptionalCookies",
       "XenonTests/BrowserSessionTests/testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies",
       "XenonTests/BrowserSessionTests/testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen",
       "XenonTests/BrowserSessionTests/testOneTrustSavesOnlyRequiredCookies",
@@ -479,7 +487,7 @@
     ],
     "Browser/TabWebView": [
       "@viewport",
-      "XenonTests/BrowserSessionTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
+      "XenonTests/SessionViewportTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
     ],
     "Browser/BundledChangelogSchemeHandler": [
       "@replayHighlights",
@@ -500,7 +508,7 @@
       "@tabs",
       "@pageAttachment",
       "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection",
-      "XenonTests/BrowserSessionTests/testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed",
+      "XenonTests/SessionDarkPageTests/testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed",
       "XenonTests/BrowserSessionTests/testInterruptedFirstNavigationRetiresItsCover",
       "XenonTests/BrowserSessionTests/testNativeDeadlineRetiresCoverWithoutAbortingAnActiveLoad"
     ],
@@ -843,9 +851,9 @@
       "@shareActions"
     ],
     "BrowserEntry": [
-      "XenonTests/BrowserSessionTests/testShareActionsAcceptOneWebLinkOrTextThatMayHoldOne",
-      "XenonTests/BrowserSessionTests/testEachEntryLinkIsOneRouteAndAnythingExtraRefusesIt",
-      "XenonTests/BrowserSessionTests/testExtensionsAgreeWithTheAppOnWebAddresses",
+      "XenonTests/SessionSystemCopiesTests/testShareActionsAcceptOneWebLinkOrTextThatMayHoldOne",
+      "XenonTests/SessionSystemCopiesTests/testEachEntryLinkIsOneRouteAndAnythingExtraRefusesIt",
+      "XenonTests/SessionSystemCopiesTests/testExtensionsAgreeWithTheAppOnWebAddresses",
       "XenonTests/BrowserSessionTests/testEveryEntryLinkReachesAProfileThatOpensIt",
       "@shareActions",
       "@systemCopies",
@@ -856,7 +864,7 @@
       "@widgetTheme"
     ],
     "Controls": [
-      "XenonTests/BrowserSessionTests/testControlCenterButtonsOpenTheirDestinationAndNoOther"
+      "XenonTests/SessionSystemCopiesTests/testControlCenterButtonsOpenTheirDestinationAndNoOther"
     ]
   },
   "core": {
@@ -1060,6 +1068,11 @@
     "DownloadStoreTests": "DownloadStoreTests",
     "FeedbackTests": "FeedbackTests",
     "PageToolsTests": "PageToolsTests",
+    "SessionAppearanceTests": "SessionAppearanceTests",
+    "SessionCookieRulesTests": "SessionCookieRulesTests",
+    "SessionDarkPageTests": "SessionDarkPageTests",
+    "SessionSystemCopiesTests": "SessionSystemCopiesTests",
+    "SessionViewportTests": "SessionViewportTests",
     "SupportStoreTests": "SupportStoreTests",
     "AppLinksTests": "LinkConsentTests",
     "SiteIconsTests": "SiteIconLifecycleTests",

@@ -115,28 +115,57 @@ function compact(ids) {
   return selected.filter(id => !selected.some(parent => id.startsWith(parent + "/")));
 }
 
-// A session extension shares its XCTestCase with unrelated files. If an
-// edit touches setup, expand only the extension when it is safe to enumerate.
-function sessionFallback(file) {
-  // The base class owns lifecycle and shared state for every extension.
-  if (file === "BrowserSessionTests") return [session];
+// An explicit selector must actually run (xcresult-health.verify). Both standard
+// destinations run iOS 27 or later. Leave unfamiliar conditions to XCTest.
+function hostedSelection(name, members, tests, device) {
+  if (!tests.length || members.layout.includes("XCTSkip")) return;
+  const gates = [], otherDevice = new Set();
+  const runtime = process.env.XENON_IOS || "latest";
+  for (const [key, body] of members.methods) {
+    if (!body.includes("XCTSkip")) continue;
+    // Only viewport edits always run on both devices. Omit a test on one
+    // device only for an unconditional first statement in the test itself.
+    const only = /^[^{]*\{\s*try XCTSkipUnless\(UIDevice\.current\.userInterfaceIdiom == \.(pad|phone),/.exec(body);
+    if (name === "SessionViewportTests" && key.startsWith("test") && only && only[1] !== device) otherDevice.add(key);
+    let unresolved = body.replaceAll("XCTSkipUnless(UIDevice.current.userInterfaceIdiom == ." + device + ",", "");
+    if (runtime === "latest" || Number.parseInt(runtime, 10) >= 26) {
+      unresolved = unresolved.replace(/guard #available\(iOS 26(?:\.0)?, \*\) else \{ throw XCTSkip\("[^"\n]*"\) \}/g, "");
+    }
+    if (unresolved.includes("XCTSkip")) gates.push(key);
+  }
+  const runnable = tests.filter(key => !otherDevice.has(key));
+  if (gates.length) {
+    const gated = callers(members, gates);
+    if (!gated || runnable.some(key => gated.has(key))) return;
+  }
+  return runnable.map(key => testOwner(name) + "/" + key);
+}
+
+// Only extensions need enumeration. An independent class already has a
+// selector that includes every sibling and lets XCTest handle runtime skips.
+function sessionFallback(file, device) {
+  if (file === "BrowserSessionTests") return groups.sessions;
+  if (hostedTests.has(file)) return [testOwner(file)];
   const path = "Core/Tests/XenonCoreTests/" + file + ".swift";
   if (!existsSync(path)) return [session];
   const source = readFileSync(path, "utf8");
-  const names = [...testMembers(source).methods.keys()].filter(key => key.startsWith("test"));
-  if (!names.length || names.length !== source.match(/\bfunc test/g)?.length || source.includes("XCTSkip")) return [session];
-  return names.map(name => session + "/" + name);
+  const members = testMembers(source);
+  const names = [...members.methods.keys()].filter(key => key.startsWith("test"));
+  if (names.length !== source.match(/\bfunc\s+test/g)?.length) return [session];
+  return hostedSelection(file, members, names, device) ?? [session];
 }
 
-const isSession = name => /^(BrowserSession|Session\w+)Tests$/.test(name);
+const isSession = name => hostedTests.has(name)
+  ? groups.sessions.includes(hosted + "/" + hostedTests.get(name))
+  : /^(BrowserSession|Session\w+)Tests$/.test(name);
 export function testSuite(path) {
   const name = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
   return hostedTests.has(name) || isSession(name) ? name : /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
 }
 
 export function testOwner(name) {
-  if (isSession(name)) return session;
-  return hostedTests.has(name) ? hosted + "/" + hostedTests.get(name) : ui + "/" + name;
+  if (hostedTests.has(name)) return hosted + "/" + hostedTests.get(name);
+  return isSession(name) ? session : ui + "/" + name;
 }
 
 const converterInput = path => path.startsWith("Core/AdblockFFI/") || path === "rust-toolchain.toml";
@@ -155,7 +184,7 @@ function scriptCaller(path) {
 
 // `unaffected` says whether a UI test of a changed file's list is known not to run the change (ui-test-coverage.mjs).
 export function plan(paths, methods = new Map(), {
-  release = false, failed = [], unaffected = () => false, folding = duoTests(uiSources()),
+  release = false, failed = [], unaffected = () => false, folding = duoTests(uiSources()), phoneEdits = methods,
 } = {}) {
   // Collect Duo candidates per path. A layout edit must not promote an unrelated profile edit in the same queue batch.
   const duoCandidates = new Set();
@@ -212,10 +241,12 @@ export function plan(paths, methods = new Map(), {
         duoCandidates.add(id);
       }
     } else if (suite && isSession(suite)) {
-      const ids = methods.get(path) ?? sessionFallback(suite);
+      const ids = methods.get(path) ?? sessionFallback(suite, "pad");
       add(ids);
       if (suite === "SessionViewportTests" || (release && ["SessionLaunchTests", "SessionTabTests"].includes(suite))) {
-        onPhone(ids.includes(session) ? [session] : methods.get(path) ?? phoneSmoke);
+        onPhone(phoneEdits.get(path) ?? sessionFallback(suite, "phone"));
+      } else if (suite === "BrowserSessionTests" && !methods.get(path)) {
+        onPhone([testOwner("SessionViewportTests")]);
       }
     } else if (["BrowserFixture", "StandInHost"].includes(suite)) {
       add(hostedSmoke);
@@ -292,7 +323,12 @@ function callers({ methods, layout }, changed) {
   return affected;
 }
 
-export function changedMethods(name, before, after, files = []) {
+export function changedMethods(name, before, after, files = [], device = "pad") {
+  // Base helpers can have callers in any subclass, outside this file.
+  if (name === "BrowserSessionTests") {
+    const base = source => source.split("final class BrowserSessionTests:", 1)[0];
+    if (base(before) !== base(after)) return;
+  }
   const first = testMembers(before), last = testMembers(after);
   if (first.layout !== last.layout) return;
   const changed = [...new Set([...first.methods.keys(), ...last.methods.keys()])]
@@ -301,10 +337,9 @@ export function changedMethods(name, before, after, files = []) {
   if (!affected?.size) return;
   // A method selected alone must execute. Keep the suite when the changed
   // hosted method can skip, even through a helper (e.g. a legacy viewport).
-  if ((isSession(name) || hostedTests.has(name)) && after.includes("XCTSkip")) {
-    const gates = [...last.methods].filter(([, body]) => body.includes("XCTSkip")).map(([key]) => key);
-    const gated = callers(last, gates);
-    if (!gates.length || !gated || [...affected].some(key => gated.has(key))) return;
+  if (hostedTests.has(name) || isSession(name)) {
+    const tests = [...last.methods.keys()].filter(key => key.startsWith("test") && affected.has(key));
+    return hostedSelection(name, last, tests, device);
   }
   const selected = new Set();
   const representatives = new Map();
@@ -392,11 +427,14 @@ export async function changedPlan(from, failed = []) {
     from ? "" : git(["ls-files", "--others", "--exclude-standard", "-z"]),
   ].join("").split("\0").filter(Boolean);
   const methods = new Map();
+  const phoneEdits = new Map();
   for (const path of paths) {
     const name = testSuite(path);
     if (!name || !existsSync(path) || !git(["ls-tree", base, "--", path])) continue;
-    const ids = changedMethods(name, git(["show", base + ":" + path]), readFileSync(path, "utf8"),
-      name === "BrowserUITests" ? uiSources() : []);
+    const before = git(["show", base + ":" + path]), after = readFileSync(path, "utf8");
+    const ids = changedMethods(name, before, after, name === "BrowserUITests" ? uiSources() : []);
+    if (isSession(name)) phoneEdits.set(path, after.includes("userInterfaceIdiom")
+      ? changedMethods(name, before, after, [], "phone") : ids);
     if (ids) methods.set(path, ids);
     else if (name !== "BrowserUITests") {
       const prefix = process.env.GITHUB_ACTIONS ? "::warning::" : "Warning: ";
@@ -406,19 +444,20 @@ export async function changedPlan(from, failed = []) {
   }
   const changed = paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path);
   const folding = duoTests(uiSources());
+  const options = { folding, phoneEdits };
   // Only a checkout and the merge queue leave tests out. Main still runs everything after them, but nothing runs after
   // a release.
-  if (from && process.env.GITHUB_EVENT_NAME !== "merge_group") return plan(changed, methods, { release: true, failed, folding });
+  if (from && process.env.GITHUB_EVENT_NAME !== "merge_group") return plan(changed, methods, { ...options, release: true, failed });
   // Only request coverage when at least one test can use it. Main records no run on the Duo.
   let needsMaps = false;
-  const listed = plan(changed, methods, { folding, unaffected(_, id) {
+  const listed = plan(changed, methods, { ...options, unaffected(_, id) {
     if (!folding.has(id)) needsMaps = true;
     return false;
   } });
   if (!needsMaps) return listed;
   const maps = await recordedMaps(git);
   const unaffected = unaffectedBy(maps, git, base);
-  const selection = plan(changed, methods, { folding, unaffected: (path, id, phone) =>
+  const selection = plan(changed, methods, { ...options, unaffected: (path, id, phone) =>
     !folding.has(id) && unaffected(path, id, phone) });
   const left = [...listed.pad.filter(id => !selection.pad.includes(id)),
     ...listed.handset.filter(id => !selection.handset.includes(id)).map(id => id + " (iPhone)")];

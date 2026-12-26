@@ -1715,7 +1715,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         // The transport has a synthetic HTTPS endpoint. WebKit checks the real loopback import.
         let child = try styles.url("/blocked.css").absoluteString
-        tab.stylesheetConfiguration.protocolClasses = [BrowserSessionTests.FixtureSheet.self]
+        tab.stylesheetConfiguration.protocolClasses = [SessionDarkPageTests.FixtureSheet.self]
         tab.standIn.stylesheetPolicy = { _, frame, view in
             try await DarkPages.allowsStylesheet(child, in: frame, of: view)
         }
