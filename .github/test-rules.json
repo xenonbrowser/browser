@@ -716,6 +716,19 @@
       ],
       "message": "test-audit ready: observe the loopback fetch with awaitFixtureResponse when triggering Save Offline before waiting for Available offline."
     },
+    "ready-covered-page": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "let (\\w+) = (?:page|app\\.webViews)\\b[^\\n]*(?:(?!\\n    \\})[\\s\\S])*?\\.typeKey\\(\"l\", modifierFlags: \\.command\\)(?:(?!\\n    \\}|endAddressEditing\\(|openAddress\\()[\\s\\S])*?\\.typeText\\((?:(?!\\n    \\}|endAddressEditing\\(|openAddress\\()[\\s\\S])*?\\b\\1\\.(?:exists|appears\\()"
+      ],
+      "message": "test-audit ready: call endAddressEditing before checking the page. Address suggestions hide it from the accessibility tree while an address is typed."
+    },
+    "ready-keyboard-paste": {
+      "paths": ["UITests"],
+      "patterns": ["\\.typeKey\\(\"v\", modifierFlags: \\.command\\)"],
+      "message": "test-audit ready: paste with the edit menu, which runs the same paste(_:). XCTest attaches a hardware keyboard with the key it sends, and a Command-V sent while the on-screen keyboard gives way is lost."
+    },
     "ready-relaunch-fixture-response": {
       "paths": ["UITests"],
       "multiline": true,

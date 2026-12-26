@@ -406,7 +406,9 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(settles { address.value(forKey: "hasKeyboardFocus") as? Bool == true })
         app.typeText("frt")
         XCTAssertTrue(settles { (address.value as? String)?.hasSuffix("frt") == true })
-        XCTAssertTrue(saved.exists, "Typing in the address leaves the page where it is")
+        // Suggestions hide the page from the accessibility tree until editing ends.
+        endAddressEditing()
+        XCTAssertTrue(saved.appears(), "Typing in the address leaves the page where it is")
     }
 
     /// Xenon's controls are not focused on the restored page, so the tab shortcuts must not depend on them having focus.
