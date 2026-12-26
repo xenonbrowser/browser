@@ -172,7 +172,7 @@ jobs:
         run: |
           version=$(xcrun --sdk iphonesimulator --show-sdk-version)
           echo "XENON_IOS=$version" >> "$GITHUB_ENV"
-          if ! grep -Fq "iOS $version (" <<< "$(xcrun simctl list runtimes)"; then
+          if ! grep -Fq "iOS $version (" <<< "$(xcrun simctl list runtimes available)"; then
             xcodebuild -downloadPlatform iOS -buildVersion "$version"
           fi
       # They boot and load their first pages beside the build, once the runtimes are gone.
@@ -285,6 +285,7 @@ jobs:
             sleep 1
           done
       - name: Run the simulator tests
+        id: simulators
         if: matrix.shard != 'checks'
         env:
           BASE: ${{ inputs.base }}
@@ -303,7 +304,7 @@ jobs:
           fi
       # Older release scripts omit Duo from ci-affected and ci-shard. Keep both reports with the same build.
       - name: Run the separate Duo command of an older release
-        if: inputs.legacyDuo && (matrix.shard == 0 || matrix.shard == 3)
+        if: ${{ !cancelled() && inputs.legacyDuo && (matrix.shard == 0 || matrix.shard == 3) && steps.build.outcome == 'success' && steps.simulators.outcome != 'skipped' }}
         env:
           BASE: ${{ inputs.base }}
           FAILED_TESTS: ${{ inputs.failed }}

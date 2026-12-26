@@ -1570,7 +1570,7 @@ test("a step that fails leaves no job behind, and its job never reaches this mac
 // Runs the workflow's own simulator steps in order, as Actions would, on stubbed tools. The runtime removal finishes
 // only once a later step waits for it, and the warm-up only once the step after the build does.
 // GitHub's Macs drop other platforms, including a copy macOS mounts meanwhile, even when the first list fails.
-for (const [name, inputs, shard, expected] of [
+for (const [name, inputs, shard, expected, outcome = "success"] of [
   ["the merge queue", { base: "landed", background: false }, 0,
     ["removed old", "ci-warm landed", "warmed", "ci-affected landed"]],
   ["the merge queue's iPad run", { base: "landed", background: false, handset: true }, 0,
@@ -1582,6 +1582,10 @@ for (const [name, inputs, shard, expected] of [
     ["removed old", "ci-warm landed", "warmed", "ci-affected landed", "ci-duo landed"]],
   ["a legacy release with full regression", { base: "", background: false, legacyDuo: true }, 3,
     ["removed old", "ci-shard 3 3", "ci-duo"]],
+  ["a legacy release after a failed test", { base: "", background: false, legacyDuo: true }, 3,
+    ["removed old", "ci-shard 3 3", "ci-duo"], "failure"],
+  ["main with an unavailable runtime", { base: "", background: true }, 2,
+    ["removed tv", "removed tv-copy", "-downloadPlatform iOS -buildVersion 27.3", "ci-shard 2 5"]],
   ["main with a missing runtime", { base: "", background: true }, 1,
     ["removed tv", "removed tv-copy", "-downloadPlatform iOS -buildVersion 27.3", "ci-shard 1 5"]],
   ["main's last Mac", { base: "", background: true }, 5,
@@ -1607,7 +1611,12 @@ for (const [name, inputs, shard, expected] of [
   case "$*" in
     *"runtime list"*) printf '{"kept":{"identifier":"kept","runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-27-3","build":"1"},"old":{"identifier":"old","runtimeIdentifier":"old","build":"1"}}' ;;
     *show-sdk-version) echo 27.3 ;;
-    *"list runtimes") [ "$SHARD" = 1 ] && [ "$TOTAL" = 5 ] || echo "iOS 27.3 (27.3 - 24C12)" ;;
+    *"list runtimes"*)
+      case "$SHARD/$TOTAL" in
+        1/5) ;;
+        2/5) if [ "$4" != available ]; then echo "iOS 27.3 (27.3 - 24C12) (unavailable, runtime profile not found)"; fi ;;
+        *) echo "iOS 27.3 (27.3 - 24C12)" ;;
+      esac ;;
     *"runtime delete"*) [ -n "$FOREGROUND" ] || ${hold("waiting")}; echo "removed \${@: -1}" >> "$RUNNER_TEMP/order" ;;
   esac`);
   stub("xcodebuild", `echo "$*" >> "$RUNNER_TEMP/order"`);
@@ -1624,7 +1633,12 @@ for (const [name, inputs, shard, expected] of [
     .filter(step => /runtime delete|runtimes-ready|downloadPlatform|xenon-tests\.mjs ci-/.test(step))
     .filter(step => {
       const condition = step.match(/^        if: (?:\$\{\{ )?(.*?)(?: \}\})?$/m)?.[1] ?? "true";
-      return new Function("inputs", "matrix", "return " + condition)(inputs, { shard });
+      // Actions adds success() to a step condition that lacks a status function.
+      const afterTests = step.includes("xenon-tests.mjs ci-duo");
+      if (afterTests && outcome !== "success" && !/\b(?:always|cancelled|failure|success)\(/.test(condition)) return false;
+      const results = { build: { outcome: "success" }, simulators: { outcome } };
+      return new Function("inputs", "matrix", "steps", "cancelled", "return " + condition)(
+        inputs, { shard }, results, () => outcome === "cancelled");
     });
   for (const [index, step] of steps.entries()) {
     const script = step.match(/^        run: \|\n((?:          .*\n|\n)+)/m)[1].replace(/^ {10}/gm, "");
