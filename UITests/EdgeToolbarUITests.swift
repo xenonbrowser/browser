@@ -622,9 +622,8 @@ final class EdgeToolbarUITests: BrowserUITests {
     func testFeedbackMarkupSavesTheSelectedAreaInTheAttachment() throws {
         XCUIDevice.shared.orientation = .portrait
         // PencilKit turns black ink white in dark mode, where it would not cover anything on a white page.
-        XCUIDevice.shared.appearance = .dark
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
-        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
+                   "-xenon.appearance.theme": "Dark"])
         _ = try launchOntoReadingFixture()
         reportCurrentPage()
         app.buttons["Attach Current Page Screenshot"].tap()
