@@ -517,7 +517,8 @@ export async function validate(selection, pad, handset, local) {
   local.reusedCount = Object.keys(passes).length;
   const build = pending.length ? buildLocalTests(source, local) : undefined;
   if (!pending.length && local.reusedCount) {
-    finishLocal(runDirectory(), { ...source, ...local, action: "reuse", selection: [], buildSeconds: 0, buildReused: false }, 0);
+    finishLocal(runDirectory(), { ...source, ...local, action: "reuse", selection: [], reusedPasses: passes,
+      buildSeconds: 0, buildReused: false }, 0);
   }
   for (const [ids, device] of pending) {
     const reports = [];

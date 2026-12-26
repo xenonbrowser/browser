@@ -397,7 +397,17 @@ test("local hosted preview counts extensions, nested helpers and Swift Testing d
 }
 struct StorageTests {
     @Test(arguments: [1, 2]) func saved(_ value: Int) {}
-}`);
+    #if SWIFT_PACKAGE
+    @Test func packageOnly() {}
+    #else
+    @Test func hostedOnly() {}
+    #endif
+}
+#if SWIFT_PACKAGE
+extension HostTests {
+    func testPackageFixture() {}
+}
+#endif`);
   writeFileSync(join(folder, "Extension.swift"), `extension HostTests {
     func testTwo() {}
 }`);
@@ -405,8 +415,8 @@ struct StorageTests {
     "XenonTests/HostTests", "XenonTests/HostTests/testOne", "XenonTests/StorageTests"],
     { cwd, encoding: "utf8", env: standInEnv(cwd) });
   assert.match(output, /XenonTests\/HostTests .*explicit focus/);
-  assert.match(output, /3 expanded methods \(0 UI\)/);
-  assert.equal(runRecords(cwd)[0].expandedMethodCount, 3);
+  assert.match(output, /4 expanded methods \(0 UI\)/);
+  assert.equal(runRecords(cwd)[0].expandedMethodCount, 4);
 });
 
 test("local affected preview names the fixture, blocks a whole class and leaves CI unrestricted", t => {
@@ -677,7 +687,10 @@ test("a clean review edit reuses only passing methods with intact evidence and m
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n").length, 2);
   assert.deepEqual(run("fixture", changed), ["testSecond"]);
   assert.deepEqual(run("fixture", changed), []);
-  assert.equal(runRecords(cwd).find(r => r.action === "reuse").reusedCount, 2);
+  const reused = runRecords(cwd).find(r => r.action === "reuse");
+  assert.deepEqual([reused.reusedCount, reused.selectedCount, reused.expandedMethodCount], [2, 0, 0]);
+  const receipt = JSON.parse(readFileSync(join(cwd, ".build/xenon-validation.json"), "utf8"));
+  assert.deepEqual(reused.reusedPasses, receipt.passes);
   assert.deepEqual(run("fixture", changed, "", "another-pad"), both);
 });
 

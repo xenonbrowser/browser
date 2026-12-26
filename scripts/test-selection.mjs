@@ -42,6 +42,26 @@ function sources(target) {
     .map(file => readFileSync(join(directory, file), "utf8"));
 }
 
+// XCTest builds without SWIFT_PACKAGE. A package guard can surround a file or just
+// one declaration in a shared suite. Keep both sides of unrelated build conditions.
+function hostedSource(source) {
+  if (!source.includes("SWIFT_PACKAGE")) return source;
+  const branches = [];
+  return source.split("\n").filter(line => {
+    const directive = /^\s*#(if|elseif|else|endif)\b\s*(.*)$/.exec(line.split("//", 1)[0].trimEnd());
+    if (!directive) return branches.every(branch => branch.active);
+    const [, kind, condition] = directive;
+    if (kind === "endif") branches.pop();
+    else {
+      if (kind === "if") branches.push({ taken: false });
+      const branch = branches.at(-1);
+      branch.active = !branch.taken && condition !== "SWIFT_PACKAGE";
+      if (condition === "!SWIFT_PACKAGE" || condition === "!SWIFT_PACKAGE && os(iOS)") branch.taken = true;
+    }
+    return false;
+  }).join("\n");
+}
+
 // Count declarations before Xcode starts. Swift Testing argument rows are one method.
 // Accumulate extensions under their declaring type, including the session tests.
 const inventory = new Map();
@@ -51,7 +71,8 @@ function methodCounts(target) {
   for (const source of sources(target)) {
     let suite;
     const declarations = /^(?:(?:[\w@]+ )*(?:class|struct|extension) (\w+)\b|[ \t]+(?:@\w+ )?(?:@Test\b|func\s+test\w*\s*\())/gm;
-    for (const [, name] of source.matchAll(declarations)) {
+    const active = target === hosted ? hostedSource(source) : source;
+    for (const [, name] of active.matchAll(declarations)) {
       if (name) suite = name;
       else if (suite) counts.set(suite, (counts.get(suite) ?? 0) + 1);
     }

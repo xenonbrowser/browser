@@ -168,7 +168,9 @@ reused selectors (`reusedCount`) belong to the command and are shared across its
 Count them once. Each simulator attempt records its own `selectedCount`, `expandedMethodCount`
 and `simulatorSeconds`, including time waiting for the wrapper to lease a device. The record
 includes `simlockLeaseId` when exposed and `broadReason` when supplied. A fully reused selection
-writes a single `reuse` record with no new result bundle.
+writes a single `reuse` record with zero newly selected methods and no new result bundle.
+Its `reusedPasses` map pairs each device and selector with the original commit, validation key
+and result bundle from the validation receipt.
 
 Failed UI tests attach browser state, orientation and whether a local fixture was active. The runner includes
 failure messages from individual Swift Testing argument cases. Use the bundle's activity log to distinguish launch, input, fixture response and rendering failures. A reported
