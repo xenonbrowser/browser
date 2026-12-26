@@ -72,7 +72,7 @@ export function buildLocalTests(source = checkout()) {
   const derivedData = resolve("DerivedData");
   run("xcodebuild", ["build-for-testing", "-project", "Xenon.xcodeproj", "-scheme", "Xenon",
     "-derivedDataPath", derivedData, "-destination", "generic/platform=iOS Simulator",
-    "-jobs", "3", "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO"]);
+    "-jobs", "3", "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO"]);
   const current = checkout();
   if (current.commit !== source.commit || current.dirty !== source.dirty) {
     throw new Error("Checkout changed during the build. Cannot attribute these binaries.");

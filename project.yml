@@ -85,7 +85,9 @@ targets:
       - name: Check alternate app icons
         script: |
           set -e
-          [ "$SHRINK_APP_ICONS" != YES ] || scripts/actool check "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          if [ "$SHRINK_APP_ICONS" = YES ] && [ "${SKIP_APP_ICON_CHECK:-NO}" != YES ]; then
+            scripts/actool check "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          fi
           touch "$SCRIPT_OUTPUT_FILE_0"
         inputFiles:
           - $(SRCROOT)/scripts/actool

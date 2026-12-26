@@ -1,10 +1,12 @@
 // Which app code each UI test runs, from the profile every launch keeps in BrowserUITests.swift (XEN-491).
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { REPO } from "../site/repository.mjs";
-import { gh } from "./lib/cli.mjs";
+
+const execute = promisify(execFile);
 
 // Join only neighbouring lines that ran. A line LLVM does not count, such as a stored property, stays unclaimed.
 function coveredLines(lcov, root) {
@@ -51,9 +53,10 @@ export function testCoverage(profiles, app) {
 // Main's newest map of each shard whose commit git can compare with. Shards count on their own because a shard that
 // never got a Mac or failed leaves no map. Without GitHub the saved copies still answer. Each names the artifact it came
 // from, because a file's date also depends on this machine's clock.
-export function recordedMaps(git, cache = process.env.XENON_COVERAGE_CACHE || join(homedir(), "Library/Caches/xenon-ui-coverage")) {
+export async function recordedMaps(git, cache = process.env.XENON_COVERAGE_CACHE || join(homedir(), "Library/Caches/xenon-ui-coverage")) {
   const artifacts = `repos/${REPO}/actions/artifacts`;
-  const get = path => gh(["api", path], { encoding: "buffer", timeout: 20_000, stdio: ["ignore", "pipe", "pipe"] });
+  const get = async path => (await execute("gh", ["api", path], { encoding: "buffer", timeout: 20_000, maxBuffer: 1 << 28 })).stdout;
+  const warn = error => console.warn("Could not refresh the UI test map: " + error.message.split("\n")[0]);
   const shards = [1, 2, 3, 4, 5], newest = new Map();
   const file = shard => join(cache, shard + ".json");
   const saved = shard => {
@@ -66,30 +69,33 @@ export function recordedMaps(git, cache = process.env.XENON_COVERAGE_CACHE || jo
     // GitHub lists the newest first and keeps a map for 30 days (ios-verify.yml).
     const oldest = Date.now() - 30 * 24 * 60 * 60 * 1000;
     for (let page = 1, more = true; more && newest.size < shards.length; page++) {
-      const listed = JSON.parse(get(`${artifacts}?per_page=100&page=${page}`)).artifacts;
+      const listed = JSON.parse(await get(`${artifacts}?per_page=100&page=${page}`)).artifacts;
       more = listed.length === 100 && Date.parse(listed.at(-1).created_at) > oldest;
       for (const { id, name, expired, workflow_run: run } of listed) {
         const shard = Number(/^xenon-coverage-(\d)-/.exec(name)?.[1]);
         // A fork can name its branch main, so match the repository too.
-        if (!shard || expired || run.head_branch !== "main" || run.head_repository_id !== run.repository_id) continue;
+        if (!shards.includes(shard) || expired || run.head_branch !== "main" || run.head_repository_id !== run.repository_id) continue;
         if (!newest.has(shard)) newest.set(shard, id);
       }
     }
-    for (const [shard, id] of newest) {
-      if (saved(shard)?.artifact === id) continue;
-      const scratch = mkdtempSync(join(cache, "download-"));
+    await Promise.all([...newest].map(async ([shard, id]) => {
+      if (saved(shard)?.artifact === id) return;
+      let scratch;
       try {
+        scratch = mkdtempSync(join(cache, "download-"));
         const zip = join(scratch, "map.zip"), map = join(scratch, "map.json");
-        writeFileSync(zip, get(`${artifacts}/${id}/zip`));
+        writeFileSync(zip, await get(`${artifacts}/${id}/zip`));
         const recorded = JSON.parse(execFileSync("unzip", ["-p", zip, "ui-coverage.json"], { maxBuffer: 64 * 1024 * 1024 }));
         writeFileSync(map, JSON.stringify({ ...recorded, artifact: id }));
         renameSync(map, file(shard));
+      } catch (error) {
+        warn(error);
       } finally {
-        rmSync(scratch, { recursive: true, force: true });
+        if (scratch) rmSync(scratch, { recursive: true, force: true });
       }
-    }
+    }));
   } catch (error) {
-    console.warn("Could not refresh the UI test map: " + error.message.split("\n")[0]);
+    warn(error);
   }
   return shards.flatMap(shard => {
     try {

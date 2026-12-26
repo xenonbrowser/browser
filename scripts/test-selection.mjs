@@ -362,7 +362,7 @@ export function withDuo(selection, files = uiSources()) {
 }
 
 // A checkout is compared with its merge base on main, uncommitted work included. CI names the base commit instead.
-export function changedPlan(from) {
+export async function changedPlan(from) {
   const git = gitIn(process.cwd());
   const base = from ?? git(["merge-base", "origin/main", "HEAD"]).trim();
   const paths = [
@@ -383,18 +383,19 @@ export function changedPlan(from) {
     }
   }
   const changed = paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path);
-  const listed = plan(changed, methods);
-  // Only a checkout and the merge queue leave tests out. Main still runs everything after them, but nothing runs after
-  // a release.
-  if (from && process.env.GITHUB_EVENT_NAME !== "merge_group") return listed;
-  let maps, unaffected;
+  // Only a checkout and the merge queue leave tests out. Ask for maps only when the plan has a candidate.
+  if (from && process.env.GITHUB_EVENT_NAME !== "merge_group") return plan(changed, methods);
   // Main records no run on the Duo, and a run that never folded proves nothing about one that does.
   const folding = duoTests(uiSources());
-  const selection = plan(changed, methods, (path, id, phone) => {
-    if (folding.has(id)) return false;
-    maps ??= recordedMaps(git);
-    return (unaffected ??= unaffectedBy(maps, git, base))(path, id, phone);
+  let needsMaps = false;
+  const listed = plan(changed, methods, (_, id) => {
+    if (!folding.has(id)) needsMaps = true;
+    return false;
   });
+  if (!needsMaps) return listed;
+  const maps = await recordedMaps(git);
+  const unaffected = unaffectedBy(maps, git, base);
+  const selection = plan(changed, methods, (path, id, phone) => !folding.has(id) && unaffected(path, id, phone));
   const left = [...listed.pad.filter(id => !selection.pad.includes(id)),
     ...listed.handset.filter(id => !selection.handset.includes(id)).map(id => id + " (iPhone)")];
   if (left.length) {

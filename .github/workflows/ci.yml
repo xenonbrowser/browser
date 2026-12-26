@@ -7,6 +7,7 @@ name: CI
 # ahead of it select (XEN-503, XEN-725). Only main runs every test.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
   push:
     branches: [main]
@@ -70,6 +71,7 @@ jobs:
       base: ${{ steps.suites.outputs.base }}
       ios: ${{ steps.select.outputs.ios }}
       tooling: ${{ steps.suites.outputs.tooling }}
+      checks: ${{ steps.devices.outputs.package == 'true' || steps.devices.outputs.bundle == 'true' }}
       handset: ${{ steps.devices.outputs.handset }}
       duo: ${{ steps.devices.outputs.duo }}
       rust: ${{ steps.suites.outputs.rust }}
@@ -117,7 +119,7 @@ jobs:
       - if: github.event_name == 'merge_group' && steps.select.outputs.ios == 'true'
         uses: ./.github/actions/setup-ci
       - id: devices
-        name: Check whether the changes select iPhone tests beside iPad ones, or a test that needs an iPhone Duo
+        name: Select the device, package and bundle jobs for the queue
         if: github.event_name == 'merge_group' && steps.select.outputs.ios == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,6 +128,7 @@ jobs:
           selection=$(node scripts/xenon-tests.mjs selects-devices "$BASE")
           echo "$selection"
           tail -n 2 <<< "$selection" >> "$GITHUB_OUTPUT"
+          node scripts/xenon-tests.mjs changed-inputs "$BASE" >> "$GITHUB_OUTPUT"
       # A change to the shipped app adds its release note (RELEASES.md in MaudeCode/.github, "Release notes"). The
       # paths are what ships: tests, the generated project, documentation and CI need none. ci-routing.test.cjs compares
       # them with the iOS suite's paths.
@@ -177,6 +180,7 @@ jobs:
       base: ${{ github.event_name == 'merge_group' && needs.changes.outputs.base || '' }}
       regression: ${{ github.event_name != 'merge_group' }}
       background: ${{ github.event_name != 'merge_group' }}
+      checks: ${{ needs.changes.outputs.checks == 'true' }}
       handset: ${{ needs.changes.outputs.handset == 'true' }}
       duo: ${{ needs.changes.outputs.duo == 'true' }}
 

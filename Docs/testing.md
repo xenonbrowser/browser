@@ -24,6 +24,11 @@ Only set `XENON_IPAD`, `XENON_IPHONE` or `XENON_DUO` to pin a device already lea
 | Inspect outcomes, skips, failures and slowest cases without launching anything | `pnpm test:health path/to/tests.xcresult` |
 | Rebuild and rerun failed methods on the original simulator model and runtime | `pnpm test:failed path/to/tests.xcresult` |
 
+Local builds copy an identical AdblockFFI framework from `~/.cache/xenon-adblock/<hash>/` across worktrees.
+Changes to the crate, headers, lockfile, build script, targets or toolchain start a fresh build. CI bypasses
+this local cache. Ordinary UI tests disable Christmas snowfall at launch. Tests that exercise Christmas
+enable it explicitly or use `usingSavedValuesFor` to let Settings change it.
+
 `test:focus` takes one or more Xcode identifiers. Quote Swift Testing signatures containing parentheses.
 For a package failure use `xcrun swift test --filter` with the failed test name. Verify it actually ran.
 Keep the first failure and the focused rerun as separate evidence. If the runner failed before identifying a
@@ -61,9 +66,10 @@ names the tests it left out and the recorded commits. A file keeps its whole lis
 - A changed line is different in the recorded commit, or that commit can't be fetched.
 
 A test missing from the recording always runs. So do app-hosted tests, [iPhone Duo tests](#iphone-duo-tests), tests the
-PR edits and the smoke tests for unmapped inputs. `pnpm test` downloads each shard's newest recording from `main` with
-`gh` and keeps it in `~/Library/Caches/xenon-ui-coverage`. Without GitHub it uses the saved copies, and without those it
-runs every listed test. The merge queue applies the same rule. Releases don't, because nothing tests the app after them.
+PR edits and the smoke tests for unmapped inputs. `pnpm test` finds each shard's newest recording on `main` and
+downloads missing maps in parallel with `gh`. If one download fails, its saved copy in
+`~/Library/Caches/xenon-ui-coverage` still counts and the others finish. With no map, every listed test runs.
+The merge queue applies the same rule. Releases don't, because nothing tests the app after them.
 
 ### iPhone Duo tests
 
@@ -125,18 +131,23 @@ printed for reused results. CI must pass on the current commit.
 
 ## CI
 
+Opening, reopening, pushing to or marking a pull request ready for review starts CI. Supersede cancels only
+older unfinished runs for that PR, including a draft run on the same commit.
+
 CI (`.github/workflows/ci.yml`) is a thin router and gate that runs on every pull request, in the merge queue, on every push to `main` and on manual dispatch, calling each suite's reusable workflow (`ios-verify.yml`, `tooling-verify.yml`, `rust-verify.yml`, `site-verify.yml`). It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (a simulator build, the affected tests and Swift package tests for package changes in the [merge queue](#merge-queue), full verification on `main`), the ad filter converter in `Core/AdblockFFI/`, `rust-toolchain.toml` and `rust-verify.yml` run the `rust` suite (`cargo test`, on pull requests too), `site/` and `site-verify.yml` run the `site` suite, non-build runner, selection, health, responsiveness and size scripts, `tooling-verify.yml`, the suites file, release workflows and the Git hook run the `tooling` suite on Linux (including `scripts/check-responsiveness.mjs`), `.github/workflows/ci.yml` runs all Linux suites (`tooling`, `rust`, `site`), test rule and duration configs run `tooling` and `site`, build-coupled scripts (`pinned-releases.cjs`, `release-notes.mjs`, `lib/cli.mjs`, `app-icons.cjs`) and the iOS verify workflow and its setup run the `ios` suite, and shared setup, `run-node-tests`, `package.json`, lockfiles and `.node-version` run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires.
 
 ## Merge queue
 
 PR runs check the tooling, the site and the release note. They never build the app. GitHub's merge queue builds the
 app on GetMac, on the commit that will land, and runs the tests `pnpm test` selects for the PR (XEN-501 and XEN-503).
-It then squashes the PR into `main`. The selection decides which jobs run side by side, each on its own Mac with its own
-build:
+It then squashes the PR into `main`. The selection decides which jobs run side by side on separate Macs.
 
-- `ios / build and affected tests` always runs. It has the package tests, the app size check and the iPad tests. It also
-  runs the iPhone tests when the PR selects no iPad test.
-- `ios / iPhone affected tests` runs the iPhone tests when the PR selects both iPad and iPhone tests (XEN-726).
+- `ios / build and affected tests` always runs. It checks the built icons and app size and runs the iPad tests.
+  It also runs the iPhone tests when the PR selects no iPad test.
+- `ios / iPhone affected tests` runs when the PR selects both iPad and iPhone tests (XEN-726). It runs any
+  selected Swift package and disposable bundle checks before building for the iPhone.
+- `ios / package and bundle checks` takes those checks when selected without a separate iPhone job.
+  It never builds the simulator app or starts a simulator.
 - `ios / iPhone Duo tests` runs when the PR selects an [iPhone Duo test](#iphone-duo-tests).
 
 `CI Gate` needs every job that started to pass. Merge-queue jobs use `fail-fast`, so a failure in one shard cancels the
@@ -151,9 +162,12 @@ the runs behind it. A real failure also fails the runs behind it. The queue then
 others again. Never compare a queue run with `HEAD^1` or `merge_group.base_sha`. Both are the PR ahead, which would
 merge untested.
 
-To keep the job short, it boots the simulators the selected tests need while the app builds, and it restores the
-compiled ad blocker and icon catalog from caches that `main` writes. The icon and bundle script tests run only when a
-PR touches `XenonApp/Resources/`, `project.yml` or those scripts. `main` always runs them (XEN-508).
+The queue warms simulators during the build. Local and CI test builds skip Xcode indexing. Every CI build
+shrinks the icons, but only the first Mac checks the compiled catalog. The queue restores the ad blocker from
+`main`. Both the queue and `main` save icon catalog and SwiftPM cache misses to GitHub. SwiftPM uses
+`.build/swiftpm` so a restore cannot replace the ad blocker, icon catalog or test results. The disposable
+bundle and icon tests run for changes to `XenonApp/Resources/`, `project.yml` or their scripts. On `main`,
+shard 2 always runs them and the package tests.
 
 A change that selects no simulator test is only built. The first job also compares the built app with its [recorded
 size](../AGENTS.md#app-size), as the first Mac on `main` does after its tests. Failed tests get the same focused

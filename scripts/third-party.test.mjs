@@ -196,3 +196,28 @@ test("rejects bundled rules that differ from the package's own list", (t) => {
     assert.match(result.stdout + result.stderr, /Rules\.json/);
   }
 });
+
+test("local worktrees reuse the same AdblockFFI build until a build input changes", t => {
+  const { cwd, write } = checkout(t);
+  const script = join(import.meta.dirname, "third-party.sh");
+  const stub = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\n" + body, { mode: 0o755 });
+  stub("cargo", 'echo "$*" >> "$HOME/builds"');
+  stub("rustc", "echo rustc");
+  stub("xcodebuild", `[ "$1" != -version ] || exit 0
+    while [ "$1" != -output ]; do shift; done
+    mkdir -p "$2" && cp Core/AdblockFFI/src/lib.rs "$2/Info.plist"`);
+  const build = (tree, source, CI = "false") => {
+    for (const file of ["rust-toolchain.toml", "Core/AdblockFFI/Cargo.toml", "Core/AdblockFFI/Cargo.lock"]) write(tree + "/" + file, file);
+    write(tree + "/Core/AdblockFFI/src/lib.rs", source);
+    const result = spawnSync(script, ["--build"], { cwd: join(cwd, tree), encoding: "utf8",
+      env: { ...standInEnv(cwd), HOME: cwd, CI, ADBLOCK_RESTORED: "" } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(join(cwd, tree, ".build/AdblockFFI.xcframework/Info.plist"), "utf8"), source);
+    return readFileSync(join(cwd, "builds"), "utf8").trim().split("\n").length;
+  };
+  assert.equal(build("one", "first"), 3);
+  write("one/.build/AdblockFFI.xcframework/Info.plist", "edited");
+  assert.equal(build("two", "first"), 3);
+  assert.equal(build("two", "changed"), 6);
+  assert.equal(build("three", "first", "true"), 9);
+});

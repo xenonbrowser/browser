@@ -154,6 +154,8 @@ class BrowserUITests: XCTestCase {
         "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",
         "-xenon.browserLayout": "Xenon", "-xenon.browserLayout.open": "Xenon",
         "-xenon.site.darkPages": "Off", "-xenon.private.darkPages": "",
+        // Keep seasonal snowfall out of unrelated launches, including during Christmas week.
+        "-xenon.appearance.christmas": "NO",
         "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",
         // Every contextual button shows. The test that edits the choice opts out and leaves its edit behind.
         "-xenon.toolbars.hiddenContextualButtons": "",
