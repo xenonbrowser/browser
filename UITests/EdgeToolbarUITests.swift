@@ -446,16 +446,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         return SystemView.quickLook.shows(openedScreenshot) { thumbnail.tap() }
     }
 
-    /// Quick Look opens a picture without its bars. A tap on the picture brings them.
-    private func showScreenshotControls() {
-        guard !app.navigationBars["Screenshot"].exists else { return }
-        openedScreenshot.tap()
-        XCTAssertTrue(app.navigationBars["Screenshot"].appears(), "A tap must bring Quick Look's controls")
-    }
-
     private func closeScreenshot() {
-        showScreenshotControls()
-        app.navigationBars["Screenshot"].buttons.firstMatch.tap()
+        app.navigationBars["Screenshot"].buttons["Done"].tap()
         XCTAssertTrue(openedScreenshot.disappears())
     }
 
@@ -638,17 +630,21 @@ final class EdgeToolbarUITests: BrowserUITests {
             return min(strip.red, strip.green, strip.blue) > 250
         }
         XCTAssertTrue(settles { blank() }, "The fixture must leave the middle of the page blank")
-        showScreenshotControls()
+        let controls = app.navigationBars["Screenshot"]
+        XCTAssertTrue(controls.appears(), "The picture must open with its controls")
+        openedScreenshot.tap()
+        XCTAssertTrue(controls.disappears(), "A tap must hide the controls")
+        openedScreenshot.tap()
+        XCTAssertTrue(controls.appears(), "Another tap must bring them back")
         let markup = app.switches["Markup"].firstMatch
         markup.tap()
-        let done = app.buttons["Done"].firstMatch
         let window = app.windows.firstMatch
         XCTAssertTrue(settles { !markup.exists || markup.value as? String == "1" }, "Markup must bring its pens")
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
-        XCTAssertTrue(done.appears(), "A drawn line must offer to save")
+        XCTAssertTrue(settles { !blank() }, "The pen must draw across the middle")
         attachScreenshot(named: "Marking up a feedback screenshot")
-        done.tap()
+        closeScreenshot()
         thumbnail.waitForRest()
         XCTAssertTrue(app.staticTexts["Screenshots 1/3"].exists)
         XCTAssertTrue(openScreenshot(thumbnail))

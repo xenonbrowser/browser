@@ -450,7 +450,15 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         let preview = QLPreviewController()
         preview.dataSource = self
         preview.delegate = self
-        show(preview, from: root)
+        guard file.pathExtension != UTType.pdf.preferredFilenameExtension else { return show(preview, from: root) }
+        // On its own, Quick Look opens a picture with its controls hidden. In a navigation bar it shows them, and a tap
+        // still hides them. Leaving saves the drawing, so the way out is Done.
+        let bar = UINavigationController(rootViewController: preview)
+        bar.modalPresentationStyle = .fullScreen
+        let done = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak bar] _ in bar?.dismiss(animated: true) })
+        done.accessibilityLabel = "Done"
+        preview.navigationItem.leftBarButtonItem = done
+        show(bar, from: root)
     }
 
     @MainActor func cancel() {
