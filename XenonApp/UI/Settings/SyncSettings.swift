@@ -355,13 +355,14 @@ struct SyncPhrase: View {
 
 struct SyncQRCode: View {
     let text: String
+    let side: CGFloat
     @State private var image: UIImage?
 
     var body: some View {
         Group {
             if let image { Image(uiImage: image).interpolation(.none).resizable().scaledToFit() } else { Color.clear }
         }
-        .frame(width: 200, height: 200)
+        .frame(width: side, height: side)
         // Scanners need dark modules on a light field in every theme.
         .padding(12).background(.white, in: .rect(cornerRadius: 12))
         .frame(maxWidth: .infinity)

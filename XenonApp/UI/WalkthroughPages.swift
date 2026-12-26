@@ -33,6 +33,12 @@ struct WalkthroughRoom {
         return room
     }
 
+    /// Whether the keyboard is up. A page then needs the height more than the controls below it do.
+    var isTyping: Bool { bottom > 120 }
+
+    /// Marks the field a page scrolls to once the keyboard is up.
+    static let field = "walkthrough.field"
+
     /// The width beside a lesson that its artwork takes.
     var artworkWidth: CGFloat { compact ? size.width * 0.36 : 0 }
 }
@@ -206,6 +212,7 @@ struct WalkthroughNavigation<Page: Hashable>: View {
 /// otherwise scroll.
 struct WalkthroughPage<Artwork: View, Lesson: View>: View {
     @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
     @Environment(\.layoutDirection) private var direction
     @Namespace private var space
     let size: CGSize
@@ -251,26 +258,34 @@ struct WalkthroughPage<Artwork: View, Lesson: View>: View {
                         .allowsHitTesting(false)
                 }
                 .background { sideTaps }
-            ScrollView {
-                lesson
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: measured == nil ? nil : lessonWidth, alignment: .center)
-                    .frame(maxWidth: 440)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 12)
-                    // Measure the intrinsic lesson, before the viewport fills any extra space.
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        lessonWidth > 0 ? ceil(proxy.size.height) : 0
-                    } action: { height in
-                        guard height > 0 else { return }
-                        lessonHeight = height
-                        measured?(height + (compact ? 48 : artHeight))
-                    }
-                    .frame(maxWidth: .infinity, minHeight: compact ? size.height - 48 : size.height + lift - height, alignment: .top)
-                    .background { sideTaps }
+            ScrollViewReader { reader in
+                ScrollView {
+                    lesson
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: measured == nil ? nil : lessonWidth, alignment: .center)
+                        .frame(maxWidth: 440)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 12)
+                        // Measure the intrinsic lesson, before the viewport fills any extra space.
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            lessonWidth > 0 ? ceil(proxy.size.height) : 0
+                        } action: { height in
+                            guard height > 0 else { return }
+                            lessonHeight = height
+                            measured?(height + (compact ? 48 : artHeight))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: compact ? size.height - 48 : size.height + lift - height, alignment: .top)
+                        .background { sideTaps }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                // A scroll view reaches into any safe area it touches, and lifted artwork stands in the one above.
+                .mask { Rectangle().padding(.bottom, -room.bottom) }
+                // The system stops as soon as the field clears the keyboard, which leaves it under Hide keyboard.
+                .onChange(of: room.bottom) { _, _ in
+                    if room.isTyping { withAnimation(motion) { reader.scrollTo(WalkthroughRoom.field, anchor: .bottom) } }
+                }
+                .padding(.top, compact ? 48 : 0)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .padding(.top, compact ? 48 : 0)
         }
         .padding(.top, -lift)
         .coordinateSpace(.named(space))

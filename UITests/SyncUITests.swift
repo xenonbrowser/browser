@@ -144,10 +144,18 @@ final class SyncUITests: BrowserUITests {
                 attachScreenshot(named: last + (unfolded ? ", unfolded" : ""))
                 XCTAssertLessThanOrEqual(end.frame.maxY, footer.frame.minY,
                                          "\(last) is cut off\(unfolded ? " on the unfolded display" : "")")
-                if last != "Add your other devices" { press("Next") }
+                press("Next")
             }
-            press("Back")
-            press("Back")
+            for other in ["I Already Have an Account", "I’m New Here"] {
+                let end = app.buttons["Use Your Own Server"].firstMatch
+                XCTAssertTrue(app.buttons[other].firstMatch.appears() && end.appears(), "Missing the ways to sign in")
+                end.waitForRest()
+                attachScreenshot(named: "Account, " + other + (unfolded ? ", unfolded" : ""))
+                XCTAssertLessThanOrEqual(end.frame.maxY, app.buttons["Back"].firstMatch.frame.minY,
+                                         "The ways to sign in are cut off\(unfolded ? " on the unfolded display" : "")")
+                press(other)
+            }
+            for _ in 0..<3 { press("Back") }
         }
     }
 
