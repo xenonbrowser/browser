@@ -440,10 +440,14 @@ final class EdgeToolbarUITests: BrowserUITests {
 
     private var openedScreenshot: XCUIElement { app.otherElements["QLPreviewControllerView"].firstMatch }
 
+    private var screenshotMarkup: XCUIElement { app.switches["Markup"].firstMatch }
+
     private func openScreenshot(_ thumbnail: XCUIElement) -> Bool {
         guard thumbnail.appears() else { return false }
         thumbnail.waitForRest()
+        // Quick Look shows its bars before the picture. It offers Markup, and answers taps, once the picture has loaded.
         return SystemView.quickLook.shows(openedScreenshot) { thumbnail.tap() }
+            && screenshotMarkup.appears(within: pageStartTimeout)
     }
 
     private func closeScreenshot() {
@@ -636,10 +640,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(controls.disappears(), "A tap must hide the controls")
         openedScreenshot.tap()
         XCTAssertTrue(controls.appears(), "Another tap must bring them back")
-        let markup = app.switches["Markup"].firstMatch
-        markup.tap()
+        screenshotMarkup.tap()
         let window = app.windows.firstMatch
-        XCTAssertTrue(settles { !markup.exists || markup.value as? String == "1" }, "Markup must bring its pens")
+        XCTAssertTrue(settles { !screenshotMarkup.exists || screenshotMarkup.value as? String == "1" }, "Markup must bring its pens")
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
         XCTAssertTrue(settles { !blank() }, "The pen must draw across the middle")
