@@ -20,7 +20,7 @@ struct TabSearch: View {
 
 /// Search and Tab List use the same actions, accessible titles and private icon treatment.
 struct TabRows: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     let tabs: [BrowserTab]
@@ -32,10 +32,10 @@ struct TabRows: View {
     var body: some View {
         List {
             ForEach(tabs) { tab in
-                let selected = tools.selection?.contains(tab.id) ?? (tab.id == browser.selectedTabID)
+                let selected = tools.selection?.contains(tab.id) ?? (tab.id == browser.tabManager.selectedTabID)
                 Button {
                     guard tools.shouldOpen(tab.id) else { return }
-                    browser.select(tab)
+                    browser.tabManager.select(tab)
                     close()
                 } label: {
                     HStack(spacing: 12) {
@@ -77,10 +77,10 @@ struct TabRows: View {
                 guard let index = indices.first else { return }
                 let target = destination > index ? destination - 1 : destination
                 guard tabs.indices.contains(target) else { return }
-                browser.reorder(tabs[index].id, onto: tabs[target].id)
+                browser.tabManager.reorder(tabs[index].id, onto: tabs[target].id)
             }
             .onDelete { [tabs] offsets in
-                if let index = offsets.first { browser.close(tabs[index], swiped: true) }
+                if let index = offsets.first { browser.tabManager.close(tabs[index], swiped: true) }
             }
         }
         .scrollContentBackground(.hidden)
@@ -131,7 +131,7 @@ struct TabList: View {
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
     private var theme: XenonTheme { showsPrivate ? privateTheme : regularTheme }
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     @State var page: TabSet
     @State private var tools = TabTools()
@@ -139,8 +139,8 @@ struct TabList: View {
 
     private var showsPrivate: Bool { page.isPrivate }
     private func switchGroup(_ id: UUID?) { page = TabSet(isPrivate: false, group: id) }
-    private var tabs: [BrowserTab] { browser.listedTabs(in: page, matching: tools.query) }
-    private var locked: Bool { showsPrivate && browser.privateIsLocked }
+    private var tabs: [BrowserTab] { browser.tabManager.listedTabs(in: page, matching: tools.query) }
+    private var locked: Bool { showsPrivate && browser.privacy.privateIsLocked }
 
     private func undoButton(includeRecent: Bool = false) -> some View {
         UndoCloseButton(includeRecent: includeRecent) { restore in
@@ -172,7 +172,7 @@ struct TabList: View {
                 if !showsPrivate && !empty { undoButton() }
             }
             .modifier(TabDialogs(tools: $tools, page: page, tabs: tabs, finish: close, show: switchGroup))
-            .navigationTitle(showsPrivate ? "Private Tabs" : browser.groups.first { $0.id == page.group }?.name ?? "Tabs")
+            .navigationTitle(showsPrivate ? "Private Tabs" : browser.tabManager.groups.first { $0.id == page.group }?.name ?? "Tabs")
             .navigationBarTitleDisplayMode(.inline)
             .statusClusterInCorner()
             .toolbar {
@@ -180,12 +180,12 @@ struct TabList: View {
                     TabOptions(tools: $tools, page: page, tabs: tabs, show: switchGroup)
                     BrowserControl(title: showsPrivate ? "Show regular tabs" : "Show private tabs",
                                    symbol: showsPrivate ? "hand.raised.fill" : "hand.raised") {
-                        page = TabSet(isPrivate: !showsPrivate, group: browser.currentGroup)
+                        page = TabSet(isPrivate: !showsPrivate, group: browser.tabManager.currentGroup)
                     }
                 }
                 ToolbarItemGroup(placement: .confirmationAction) {
                     BrowserControl(title: showsPrivate ? "New private tab" : "New tab", symbol: "plus", feedback: .actionOwned) {
-                        browser.newTab(in: page)
+                        browser.tabManager.newTab(in: page)
                         close()
                     }
                     BrowserControl(dismissing: "Close", action: close)

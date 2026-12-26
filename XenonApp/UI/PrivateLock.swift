@@ -9,7 +9,7 @@ struct PrivateLock: View {
     var title = "Private Browsing Is Locked"
     var unlock: (() async -> Void)?
     private var theme: XenonTheme { unlock == nil ? privateTheme : currentTheme }
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     /// The way out to the other tabs, where the lock covers a page and its controls.
     var showTabs: (() -> Void)?
 
@@ -32,7 +32,7 @@ struct PrivateLock: View {
             HStack(spacing: 16) {
                 BrowserControl(title: "Unlock with " + Self.method.name, symbol: Self.method.symbol, feedback: .silent) {
                     Task {
-                        if let unlock { await unlock() } else { await browser.unlockPrivate() }
+                        if let unlock { await unlock() } else { await browser.privacy.unlockPrivate() }
                     }
                 }
                 .frame(width: 52, height: 52)

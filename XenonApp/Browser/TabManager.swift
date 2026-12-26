@@ -1,0 +1,722 @@
+import Foundation
+import UIKit
+import WebKit
+import XenonCore
+
+/// One window's tabs, tab groups, split view and saved session.
+@MainActor @Observable
+final class TabManager {
+    @ObservationIgnored private unowned let browser: BrowserStore
+    private let profile: BrowserStore.Profile
+    private typealias Keys = BrowserStore.Keys
+
+    init(browser: BrowserStore) {
+        self.browser = browser
+        profile = browser.profile
+        let session = browser.session
+        recentlyClosed = profile.closedTabs(for: session.closed)
+        groups = profile.snapshots.pendingValue(forKey: session.groups)
+            ?? BrowserStore.read(profile.defaults, [TabGroup].self, key: session.groups) ?? []
+    }
+
+    /// Shows a start page at once and brings the saved tabs back behind it. Called once the window is complete,
+    /// because a new tab reads the window back.
+    func begin() {
+        let start = browser.makeTab()
+        tabs = [start]
+        selectedTabID = start.id
+        let session = browser.session
+        let source = BrowserStore.SnapshotReader(defaults: profile.defaults)
+        let pending: [SavedTab]? = profile.snapshots.pendingValue(forKey: session.tabs)
+        let request = launchPictureRequest
+        let generation = start.previewGeneration
+        let previews = start.previewsEnabled
+        restoreSession = Task { [browser] in
+            let (picture, saved) = await source.offPool { reader in
+                (previews ? reader.picture(for: session) : nil, pending ?? reader.tabs(key: session.tabs))
+            }
+            await browser.tabManager.restore(saved, replacing: start, picture: picture, request: request, generation: generation)
+        }
+        startPageReveal = Task { [browser] in await browser.tabManager.revealStartPage() }
+    }
+
+    private(set) var tabs: [BrowserTab] = [] { didSet { browser.library.invalidateSuggestions() } }
+    /// Only foreground tabs opened by a user action trigger motion and feedback in this window.
+    private(set) var tabOpenEvents = 0
+    /// One event per manual close, even when a single action closes a whole group.
+    private(set) var tabCloseEvents = 0
+    /// The tab in front. None when the last tab of the page that was up has been closed: the overview is up then.
+    var selectedTabID: UUID? {
+        didSet {
+            if selectedTabID == nil { splitTabID = nil }
+            if let oldValue, oldValue != selectedTabID {
+                let left = tabs.first { $0.id == oldValue }
+                left?.discardUnusedWebView()
+                left?.cancelHiddenPanel()
+            }
+            if selectedTabID != oldValue, !browser.isBackgrounded, let tab = selectedTab, !browser.privacy.isLocked(tab) {
+                tab.resumeAfterForeground()
+            }
+            updateBlend()
+        }
+    }
+
+    var splitTabID: UUID? {
+        didSet {
+            if let oldValue, oldValue != splitTabID { tabs.first { $0.id == oldValue }?.cancelHiddenPanel() }
+            if splitTabID != oldValue, !browser.isBackgrounded, let tab = splitTab, !browser.privacy.isLocked(tab) {
+                tab.resumeAfterForeground()
+            }
+            updateBlend()
+        }
+    }
+
+    @ObservationIgnored private var showsRegularTab = false
+
+    /// A cold profile replaces its temporary start tab when the saved session arrives. Only consecutive regular
+    /// tabs, each filling the window, can share the same fade between themes.
+    private func updateBlend() {
+        let previous = showsRegularTab
+        showsRegularTab = splitTabID == nil && selectedTab?.isPrivate == false
+        if !previous || !showsRegularTab { browser.endBlend?() }
+    }
+
+    /// Older snapshots contain bookmarks. Their id, title and URL decode without a position.
+    struct ClosedTab: Identifiable, Codable, Sendable {
+        let id: UUID
+        let title: String
+        let url: URL?
+        var group: UUID?
+        var position: Int?
+        var pinned: Bool?
+        var selected: Bool?
+    }
+
+    /// Whether the start page can draw its final layout: this window's saved tabs are back, the library is read
+    /// and the icons its tiles and cards show are in memory. Until then it draws its canvas alone, so a launch
+    /// never shows it half-built or ahead of the website that was in front.
+    private(set) var startPageReady = false
+    @ObservationIgnored private var startPageReveal: Task<Void, Never>?
+    private(set) var recentlyClosed: [ClosedTab]
+    /// One operation, including blank start pages. Only visited pages enter the persistent list.
+    private(set) var undoTabs: [ClosedTab] = []
+    private(set) var groups: [TabGroup]
+    /// The tab group the overview and new regular tabs use; `nil` is the ungrouped set.
+    private(set) var currentGroup: UUID?
+
+    @ObservationIgnored private(set) var restoreSession: Task<Void, Never>?
+    @ObservationIgnored private var lastSavedTabs: [SavedTab]?
+    @ObservationIgnored private var launchPictureRequest = UUID()
+
+    var selectedTab: BrowserTab? {
+        guard let selectedTabID else { return nil }
+        return tabs.first { $0.id == selectedTabID } ?? tabs.first
+    }
+
+    var splitTab: BrowserTab? {
+        guard let splitTabID else { return nil }
+        return tabs.first { $0.id == splitTabID }
+    }
+
+    private func restore(_ saved: [SavedTab], replacing start: BrowserTab,
+                         picture: (metadata: LaunchPicture, image: UIImage?)?, request: UUID, generation: Int) async {
+        let browser = browser
+        guard !browser.discarded else { return }
+        var restored: [BrowserTab] = []
+        for entry in saved {
+            restored.append(browser.makeTab(url: entry.url, title: entry.title, isPrivate: false,
+                                            group: entry.group, pinned: entry.pinned == true,
+                                            prefersBundled: true, restoring: true))
+            if restored.count.isMultiple(of: 16) { await Task.yield() }
+        }
+        guard !browser.discarded else { return }
+        let groupIDs = Set(groups.map(\.id))
+        for tab in restored where tab.group.map(groupIDs.contains) == false { tab.group = nil }
+        let untouched = tabs.count == 1 && selectedTab === start && start.url == nil
+            && !start.editingAddress && !start.wantsAddressFocus && start.group == nil && !start.isPinned
+        restoreSession = nil
+        if let front = zip(saved, restored).first(where: { $0.0.selected == true })?.1 ?? restored.first, untouched {
+            // Only the placeholder can receive preview invalidations before the restored tabs are published.
+            if let picture, launchPictureRequest == request, start.previewGeneration == generation,
+               front.url == picture.metadata.url, !front.isPrivate, front.previewsEnabled {
+                if let image = picture.image {
+                    front.showAtLaunch(image, scrolledTo: picture.metadata.top)
+                } else {
+                    front.restoreScroll(picture.metadata.top)
+                }
+            }
+            tabs = restored
+            selectedTabID = front.id
+            currentGroup = front.group
+        } else if !untouched {
+            tabs = orderedByPin(restored + tabs)
+            persistSession()
+        }
+    }
+
+    /// Controls never wait for this. Only the start page's content does, and only on the device: a site that
+    /// keeps no icon here is asked for one after the page is drawn.
+    private func revealStartPage() async {
+        await restoreSession?.value
+        await profile.hydrateLibrary?.value
+        let cards = BrowserLayout.mostStartCards
+        // Every favorite, and each section's cards up to the most a window holds.
+        await warmIcons(for: pages(in: .favorites) + profile.history.prefix(cards).map(\.url)
+            + recentlyClosed.prefix(cards).map(\.url) + profile.readingList.prefix(cards).map(\.url)
+            + profile.bookmarks.prefix(cards).map(\.url))
+        startPageReady = true
+        BangTable.preload()
+        // The library's lists open onto their first rows, which then show kept icons on their first frame.
+        for list in [BrowserSheet.history, .bookmarks, .reading, .recentlyClosed] {
+            await warmIcons(for: Array(pages(in: list).prefix(SiteIcons.batch)))
+        }
+    }
+
+    /// A library list's pages, first row to last. A favorite with an icon of its own shows no site's.
+    private func pages(in list: BrowserSheet) -> [URL?] {
+        switch list {
+        case .favorites: profile.shortcuts.map { $0.icon == nil ? BrowserAddressResolver.resolveSaved($0.address) : nil }
+        case .history: profile.history.map(\.url)
+        case .reading: profile.readingList.map(\.url)
+        case .recentlyClosed: recentlyClosed.map(\.url)
+        // The list opens on the bookmarks outside any folder.
+        case .bookmarks: (profile.bookmarks.filter { $0.path.isEmpty } + profile.bookmarks.filter { !$0.path.isEmpty }).map(\.url)
+        default: []
+        }
+    }
+
+    /// Brings into memory what rows and tiles for `pages` show: their sites' kept icons and the favorites'
+    /// chosen pictures. Nothing here asks a site.
+    private func warmIcons(for pages: [URL?]) async {
+        async let pictures: Void = profile.siteIcons.prepare(profile.shortcuts.compactMap {
+            if case .picture(let source) = $0.icon { source } else { nil }
+        })
+        await profile.siteIcons.warm(pages.compactMap { $0.flatMap(AddressSuggestions.site(of:)) })
+        await pictures
+    }
+
+    /// A library list on screen brings in the icons of all its rows, a batch at a time, until it closes.
+    func warmIcons(in list: BrowserSheet) async {
+        await warmIcons(for: pages(in: list))
+    }
+
+    func finishRestoration() async {
+        await readSavedState()
+        await AdultSiteList.loading.value
+        await startPageReveal?.value
+    }
+
+    /// The saved tabs, the library and the sync token, without the icons the start page then waits for.
+    func readSavedState() async {
+        await restoreSession?.value
+        await profile.hydrateLibrary?.value
+        await profile.loadToken?.value
+    }
+
+    @discardableResult
+    func newTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil, routed: Bool = false) -> BrowserTab {
+        if select, !isPrivate, !routed, browser.requestProfile(for: url ?? BrowserEntry.link("new"), newTab: url != nil) {
+            return selectedTab ?? insertTab()
+        }
+        let tab = insertTab(isPrivate: isPrivate, select: select, url: url)
+        if select && !browser.privacy.isLocked(tab) {
+            tabOpenEvents += 1
+            browser.haptics.play(.open)
+        }
+        return tab
+    }
+
+    /// Automatic pages, once selected, behave like any other tab but do not announce a user action.
+    @discardableResult
+    func insertTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil,
+                   prefersBundled: Bool = false, unlockIfLocked: Bool = false) -> BrowserTab {
+        if select, !undoTabs.isEmpty { dismissUndo() }
+        let tab = browser.makeTab(url: url, isPrivate: isPrivate, group: currentGroup, prefersBundled: prefersBundled)
+        if isPrivate, select, browser.privacy.privateIsLocked, url == nil || unlockIfLocked {
+            browser.privacy.unlock(tab)
+        }
+        tabs.append(tab)
+        if select {
+            selectedTabID = tab.id
+            tab.wantsAddressFocus = url == nil
+            // Let WebKit start its content process alongside the keyboard, before the first
+            // address is submitted. A restored tab still waits until its page is displayed.
+            if url == nil, !browser.privacy.isLocked(tab) { tab.prewarm() }
+        }
+        persistSession()
+        return tab
+    }
+
+    /// Opens a link behind the page it is on.
+    func openInBackground(_ url: URL, from tab: BrowserTab) {
+        guard !browser.retired, !browser.covered, tabs.contains(where: { $0 === tab }), !browser.privacy.isLocked(tab) else { return }
+        let child = browser.makeTab(url: url, isPrivate: tab.isPrivate, group: tab.group)
+        child.linkSourceID = tab.id
+        tabs.append(child)
+        persistSession()
+    }
+
+    /// The page for a window a site opened, shown in place of the tab that asked for it.
+    func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView? {
+        guard !browser.retired, !browser.covered, tabs.contains(where: { $0 === tab }) else { return nil }
+        let child = browser.makeTab(isPrivate: tab.isPrivate, group: tab.group)
+        if tab.isPrivate, !browser.privacy.isLocked(tab), browser.privacy.privateIsLocked { browser.privacy.unlock(child) }
+        let view = child.openWindow(configuration, from: tab.id, url: url, prompt: prompt)
+        tabs.append(child)
+        if splitTabID == tab.id { splitTabID = child.id }
+        else if selectedTabID == tab.id { select(child) }
+        persistSession()
+        return view
+    }
+
+    /// A new tab on `set`'s page of the tab overview, whichever page the selected tab is on.
+    @discardableResult
+    func newTab(in set: TabSet) -> BrowserTab {
+        if !set.isPrivate { currentGroup = set.group }
+        return newTab(isPrivate: set.isPrivate)
+    }
+
+    func select(_ tab: BrowserTab) {
+        guard tabs.contains(where: { $0.id == tab.id }) else { return }
+        if splitTabID == tab.id { splitTabID = selectedTabID }
+        selectedTabID = tab.id
+        if !tab.isPrivate {
+            currentGroup = tab.group
+            persistSession()
+        }
+    }
+
+    /// The tabs `tab` shares its overview page and swipe order with, itself included.
+    func siblings(of tab: BrowserTab) -> [BrowserTab] { tabs.filter { $0.set == tab.set } }
+
+    /// The live tab a tapped link opened `tab` from, while `tab` has no page of its own to go back to.
+    /// A pinned, locked or regrouped tab, or a source that has closed or locked, has none.
+    func linkSource(of tab: BrowserTab) -> BrowserTab? {
+        guard !browser.retired, !tab.canGoBack, !tab.isPinned, let id = tab.linkSourceID, !browser.privacy.isLocked(tab),
+              tabs.contains(where: { $0 === tab }) else { return nil }
+        return tabs.first { $0.id == id && $0.set == tab.set && !browser.privacy.isLocked($0) }
+    }
+
+    /// Whether the toolbar's Back has somewhere to go: the page's history, then the tab its link came from.
+    func canGoBack(_ tab: BrowserTab) -> Bool { tab.canGoBack || linkSource(of: tab) != nil }
+
+    /// The toolbar's Back. With no page to go back to, a tab a link opened closes and its source takes its place.
+    func goBack(from tab: BrowserTab) {
+        if tab.canGoBack { return perform(.back, in: tab) }
+        guard let source = linkSource(of: tab) else { return }
+        close([tab.id], includingPinned: false, returningTo: source.id)
+    }
+
+    /// Run a command the page menu and a hardware keyboard share, on `tab`.
+    func perform(_ command: BrowserCommand, in tab: BrowserTab) {
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        switch command {
+        case .focusAddress: tab.wantsAddressFocus = true
+        case .find: if tab.url != nil { tab.findOnPage() }
+        case .reload: if tab.url != nil { tab.reloadOrStop() }
+        case .back: if tab.canGoBack { tab.goBack() }
+        case .forward: if tab.canGoForward { tab.goForward() }
+        case .reopenClosedTab:
+            // The tabs just closed come back first, then the page closed most recently.
+            guard !tab.isPrivate else { return }
+            if !undoTabs.isEmpty { undoClose() } else if let last = recentlyClosed.first { reopen(last) }
+        case .nextTab, .previousTab:
+            // Each pane goes round on its own, passing over the tab the other pane shows.
+            let inSplit = tab.id == splitTabID
+            let other = inSplit ? selectedTabID : splitTabID
+            let peers = siblings(of: tab).filter { $0.id != other }
+            guard let index = peers.firstIndex(where: { $0.id == tab.id }),
+                  let next = BrowserCommand.adjacent(to: index, of: peers.count, forward: command == .nextTab)
+            else { return }
+            if inSplit { splitTabID = peers[next].id } else { select(peers[next]) }
+        }
+    }
+
+    func tabs(inGroup group: UUID?) -> [BrowserTab] { tabs.filter { !$0.isPrivate && $0.group == group } }
+
+    /// The tabs a tab view lists: one side at a time, and none of the private side while it is locked, so
+    /// their titles reach neither the screen nor VoiceOver.
+    func listedTabs(private showsPrivate: Bool) -> [BrowserTab] {
+        listedTabs(in: TabSet(isPrivate: showsPrivate, group: currentGroup))
+    }
+
+    func listedTabs(in set: TabSet, matching text: String = "") -> [BrowserTab] {
+        if set.isPrivate && browser.privacy.privateIsLocked { return [] }
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty { return tabs.filter { $0.set == set } }
+        let names = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0.name) })
+        return tabs.filter { tab in
+            tab.isPrivate == set.isPrivate && set.includes(tab.set, query: query, title: tab.title,
+                                                        host: tab.url?.host, groupName: tab.group.flatMap { names[$0] })
+        }
+    }
+
+    private func orderedByPin(_ items: [BrowserTab]) -> [BrowserTab] {
+        items.filter(\.isPinned) + items.filter { !$0.isPinned }
+    }
+
+    func togglePin(_ tab: BrowserTab) {
+        guard !browser.retired, !tab.isPrivate, tabs.contains(where: { $0.id == tab.id }) else { return }
+        tab.isPinned.toggle()
+        tabs = orderedByPin(tabs)
+        persistSession()
+        browser.haptics.play(.pin)
+    }
+
+    /// A drop and an accessibility move both target another tab, never a filtered offset.
+    @discardableResult
+    func reorder(_ id: UUID, onto target: UUID) -> Bool {
+        if !tabs.contains(where: { $0.id == id }) {
+            guard !browser.retired, let anchor = tabs.first(where: { $0.id == target }), !browser.privacy.isLocked(anchor),
+                  let source = profile.windows.allObjects.first(where: { $0.tabManager.tabs.contains { $0.id == id } }),
+                  let tab = source.tabManager.tabs.first(where: { $0.id == id }), !source.privacy.isLocked(tab),
+                  tab.isPrivate == anchor.isPrivate, !source.retired else { return false }
+            source.tabManager.close([id], includingPinned: true, transferring: true)
+            tab.group = anchor.group
+            browser.bind(tab)
+            tabs = orderedByPin(tabs + [tab])
+            select(tab)
+            // The tab it was dropped on can be the only one open in a window whose private side is locked.
+            if browser.privacy.isLocked(tab) { tab.endPageInteraction() }
+            persistSession()
+            return true
+        }
+        guard id != target, let from = tabs.firstIndex(where: { $0.id == id }),
+              let to = tabs.firstIndex(where: { $0.id == target }),
+              tabs[from].set == tabs[to].set, tabs[from].isPinned == tabs[to].isPinned,
+              !browser.privacy.isLocked(tabs[from]) else { return false }
+        var reordered = tabs
+        reordered.insert(reordered.remove(at: from), at: to)
+        tabs = reordered
+        persistSession()
+        return true
+    }
+
+    func newGroup(named name: String) {
+        let group = TabGroup(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !group.name.isEmpty else { return }
+        groups.append(group)
+        browser.persist(groups, key: browser.session.groups)
+        // A new group starts with a start page.
+        currentGroup = group.id
+        insertTab().wantsAddressFocus = false
+    }
+
+    /// Switch the overview to a group. One with no tabs has none in front.
+    func show(group: UUID?) {
+        currentGroup = group
+        if let tab = tabs(inGroup: group).first { select(tab) } else { selectedTabID = nil }
+    }
+
+    func renameGroup(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = groups.firstIndex(where: { $0.id == id }) else { return }
+        groups[index].name = trimmed
+        browser.persist(groups, key: browser.session.groups)
+    }
+
+    func moveGroup(_ id: UUID, by offset: Int) {
+        guard let index = groups.firstIndex(where: { $0.id == id }),
+              groups.indices.contains(index + offset) else { return }
+        var ordered = groups
+        ordered.insert(ordered.remove(at: index), at: index + offset)
+        groups = ordered
+        browser.persist(groups, key: browser.session.groups)
+    }
+
+    func deleteGroup(_ id: UUID, closingTabs: Bool = false) {
+        guard groups.contains(where: { $0.id == id }) else { return }
+        let members = tabs(inGroup: id)
+        groups.removeAll { $0.id == id }
+        browser.persist(groups, key: browser.session.groups)
+        if currentGroup == id { currentGroup = nil }
+        // Move first so both the successor and any recovered pages belong to the main set.
+        transfer(members, to: nil)
+        if closingTabs { close(Set(members.map(\.id))) }
+        if selectedTabID == nil && currentGroup == nil { show(group: nil) }
+        persistSession()
+    }
+
+    private func transfer(_ members: [BrowserTab], to group: UUID?) {
+        let ids = Set(members.map(\.id))
+        for tab in members { tab.group = group }
+        tabs = orderedByPin(tabs.filter { !ids.contains($0.id) } + members)
+    }
+
+    func move(_ ids: Set<UUID>, toGroup group: UUID?) {
+        guard group == nil || groups.contains(where: { $0.id == group }) else { return }
+        let moving = tabs.filter { ids.contains($0.id) && !$0.isPrivate && $0.group != group }
+        guard !moving.isEmpty else { return }
+        let departed = Set(moving.map(\.id))
+        let next = selectedTabID.flatMap { departed.contains($0) ? nextTab(closing: $0, excluding: departed) : selectedTab }
+        transfer(moving, to: group)
+        if selectedTabID != next?.id { selectedTabID = next?.id }
+        if splitTabID == selectedTabID || splitTabID.map(departed.contains) == true { splitTabID = nil }
+        persistSession()
+    }
+
+    func close(_ ids: Set<UUID>) {
+        close(ids, includingPinned: false)
+    }
+
+    /// `openerID` takes the closed tab's place in its pane. Only a page closing its own window is `scripted`:
+    /// that close is neither remembered nor announced.
+    func close(_ requested: Set<UUID>, includingPinned: Bool, swiped: Bool = false,
+               returningTo openerID: UUID? = nil, scripted: Bool = false, transferring: Bool = false) {
+        let ids = includingPinned ? requested : requested.subtracting(tabs.filter(\.isPinned).map(\.id))
+        guard let closing = tabs.first(where: { ids.contains($0.id) }) else { return }
+        let remaining = tabs.filter { !ids.contains($0.id) }
+        if !transferring, !scripted {
+            rememberClosedTabs(ids)
+            browser.haptics.play(swiped || tabs.count - remaining.count > 1 ? .swipeOrBulkClose : .close)
+            tabCloseEvents += 1
+        }
+        let opener = remaining.first { $0.id == openerID && $0.set == closing.set }
+        let successor = selectedTabID.flatMap { selected in
+            ids.contains(selected) ? opener ?? nextTab(closing: selected, excluding: ids) : selectedTab
+        }
+        let nextSplit = splitTabID.flatMap { id -> UUID? in
+            let companion = ids.contains(id) ? opener?.id : id
+            return successor == nil || companion == successor?.id ? nil : companion
+        }
+
+        for tab in tabs where ids.contains(tab.id) {
+            if transferring { tab.cancelPanel() } else { tab.endPageInteraction() }
+            tab.clearPagePreview()
+        }
+        browser.privacy.forgetClosed(ids)
+        tabs = remaining
+        if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }
+        if selectedTabID != successor?.id { selectedTabID = successor?.id }
+        if splitTabID != nextSplit { splitTabID = nextSplit }
+        persistSession()
+    }
+
+    private func rememberClosedTabs(_ ids: Set<UUID>) {
+        var positions: [TabSet: Int] = [:]
+        undoTabs = tabs.compactMap { tab in
+            guard !tab.isPrivate else { return nil }
+            let position = positions[tab.set, default: 0]
+            positions[tab.set] = position + 1
+            guard ids.contains(tab.id), tab.canKeepPage else { return nil }
+            return ClosedTab(id: tab.id, title: tab.title, url: tab.url.map(Kagi.withoutToken),
+                             group: tab.group, position: position, pinned: tab.isPinned,
+                             selected: tab.id == selectedTabID)
+        }
+        let recents = undoTabs.reversed().filter { $0.url != nil && !browser.privacy.isUnrecorded($0.url) }
+        if !recents.isEmpty {
+            recentlyClosed = Array((recents + recentlyClosed).prefix(10))
+            browser.persist(recentlyClosed, key: browser.session.closed)
+        }
+    }
+
+    func close(_ tab: BrowserTab, swiped: Bool = false) {
+        close([tab.id], includingPinned: true, swiped: swiped)
+    }
+
+    /// Keep the next tab on this overview page in front, or the previous one if it's the last.
+    private func nextTab(closing selected: UUID, excluding closed: Set<UUID>) -> BrowserTab? {
+        guard let index = tabs.firstIndex(where: { $0.id == selected }) else { return nil }
+        let survives = { (index: Int) in !closed.contains(self.tabs[index].id) }
+        if let next = TabSet.successor(closing: index, in: tabs.map(\.set), survives: survives) {
+            return tabs[next]
+        }
+        guard tabs[index].isPrivate, let lastPrivate = tabs.lastIndex(where: \.isPrivate) else { return nil }
+        // The closing private side hands back to the nearest surviving regular tab.
+        let next = tabs.indices.dropFirst(lastPrivate + 1).first(where: survives)
+            ?? tabs.indices.prefix(lastPrivate).last(where: survives)
+        return next.map { tabs[$0] }
+    }
+
+    func removeClosed(_ ids: Set<UUID>) {
+        undoTabs.removeAll { ids.contains($0.id) }
+        recentlyClosed.removeAll { ids.contains($0.id) }
+        browser.persist(recentlyClosed, key: browser.session.closed)
+    }
+
+    /// Drops closed tabs whose site is no longer recorded. Returns what is left when any were.
+    func forgetUnrecorded() -> [ClosedTab]? {
+        let kept = recentlyClosed.filter { !browser.privacy.isUnrecorded($0.url) }
+        guard kept.count != recentlyClosed.count else { return nil }
+        recentlyClosed = kept
+        return kept
+    }
+
+    func clearClosed() {
+        let changed = !recentlyClosed.isEmpty || !undoTabs.isEmpty
+        undoTabs.removeAll()
+        removeClosed(Set(recentlyClosed.map(\.id)))
+        if changed { browser.haptics.play(.discard) }
+    }
+
+    func reopen(_ closed: ClosedTab, in tab: BrowserTab? = nil) {
+        guard tab?.isPrivate != true, let saved = recentlyClosed.first(where: { $0.id == closed.id }) else { return }
+        reopen([saved])
+    }
+
+    func undoClose() { reopen(undoTabs) }
+
+    func dismissUndo() { undoTabs.removeAll() }
+
+    private func reopen(_ entries: [ClosedTab]) {
+        guard !entries.isEmpty else { return }
+        var restored = tabs
+        var front: BrowserTab?
+        for entry in entries {
+            let group = groups.first { $0.id == entry.group }?.id
+            let tab = browser.makeTab(url: entry.url, title: entry.title, group: group,
+                                      pinned: entry.pinned == true, prefersBundled: true)
+            let members = restored.indices.filter { restored[$0].set == tab.set }
+            let position = entry.position ?? members.count
+            restored.insert(tab, at: members.indices.contains(position) ? members[position] : restored.endIndex)
+            if front == nil || entry.selected == true { front = tab }
+        }
+        tabs = orderedByPin(restored)
+        removeClosed(Set(entries.map(\.id)))
+        if let front { select(front) }
+        persistSession()
+        browser.haptics.play(.reopen)
+    }
+
+    func resumeDisplayedTabs() {
+        guard !browser.isBackgrounded else { return }
+        for tab in [selectedTab, splitTab].compactMap({ $0 }) where !browser.privacy.isLocked(tab) {
+            tab.resumeAfterForeground()
+        }
+    }
+
+    func toggleSplitView() {
+        if splitTabID != nil {
+            splitTabID = nil
+            return
+        }
+        if let alternative = tabs.first(where: { $0.id != selectedTabID }) {
+            splitTabID = alternative.id
+        } else {
+            splitTabID = newTab(select: false).id
+        }
+    }
+
+    func openInSplitView(_ tab: BrowserTab) {
+        guard selectedTab != nil else { return select(tab) }
+        if tab.id == selectedTabID {
+            splitTabID = newTab(select: false).id
+        } else {
+            splitTabID = tab.id
+        }
+    }
+
+    /// Keep, for the next cold start, which tab is in front and a picture of its page to show until that page
+    /// has loaded again. A private tab leaves none, and neither does a tab with Tab Previews off.
+    @discardableResult
+    func noteLeaving() -> Task<Void, Never> {
+        guard !browser.retired else { return Task {} }
+        profile.resignedActive(browser)
+        persistSession()
+        cancelLaunchPicture()
+        profile.forgetPicture(for: browser.session)
+        let save = protectChanges()
+        guard !browser.covered, let tab = selectedTab, !tab.isPrivate, tab.canKeepPage,
+              let url = tab.url, let webView = tab.loadedWebView else { return save }
+        let scroll = webView.scrollView
+        let picture = LaunchPicture(url: url, top: scroll.contentOffset.y + scroll.contentInset.top)
+        let request = launchPictureRequest
+        let generation = tab.previewGeneration
+        tab.capturePagePreview { [weak self, weak tab] image in
+            guard let self, let tab, let image, launchPictureRequest == request,
+                  selectedTab === tab, tab.url == url, tab.canKeepPage else { return }
+            let file = browser.session.file
+            profile.snapshots.updatePicture { [weak self, weak tab] in
+                try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                guard let data = image.jpegData(compressionQuality: 0.8),
+                      (try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+                else { return }
+                await MainActor.run { [weak self, weak tab] in
+                    guard let self, let tab, launchPictureRequest == request, selectedTab === tab,
+                          tab.url == url, tab.canKeepPage, tab.previewsEnabled,
+                          tab.previewGeneration == generation else { return }
+                    browser.persist(picture, key: browser.session.picture)
+                }
+            }
+            protectChanges()
+        }
+        return save
+    }
+
+    /// A picture still being taken is dropped when it arrives.
+    func cancelLaunchPicture() { launchPictureRequest = UUID() }
+
+    /// Keep the process eligible to finish work after the scene resigns. Never wait for WebKit.
+    @discardableResult
+    func protectChanges() -> Task<Void, Never> {
+        let application = UIApplication.shared
+        var identifier = UIBackgroundTaskIdentifier.invalid
+        let finish: @MainActor @Sendable () -> Void = {
+            if identifier != .invalid {
+                application.endBackgroundTask(identifier)
+                identifier = .invalid
+            }
+        }
+        identifier = application.beginBackgroundTask(withName: "Save browsing session", expirationHandler: finish)
+        return Task { [restoreSession, profile] in
+            await restoreSession?.value
+            await profile.hydrateLibrary?.value
+            await profile.snapshots.finish()
+            finish()
+        }
+    }
+
+    fileprivate struct LaunchPicture: Codable, Sendable {
+        let url: URL
+        let top: Double
+    }
+
+    func persistSession() {
+        guard restoreSession == nil else { return }
+        let saved = tabs.compactMap { tab -> SavedTab? in
+            guard !tab.isPrivate, tab.canKeepPage else { return nil }
+            return SavedTab(title: tab.title, url: tab.url, group: tab.group, pinned: tab.isPinned ? true : nil,
+                            selected: tab.id == selectedTabID ? true : nil)
+        }
+        guard saved != lastSavedTabs else { return }
+        lastSavedTabs = saved
+        browser.persist(saved, key: browser.session.tabs)
+    }
+
+    fileprivate struct SavedTab: Codable, Equatable, Sendable {
+        let title: String
+        let url: URL?
+        var group: UUID?
+        var pinned: Bool?
+        /// Set on the tab in front, which a cold start opens on.
+        var selected: Bool?
+    }
+
+    /// Bind the old keys atomically on the main actor before either scene starts its
+    /// asynchronous restore. Keeping the original slot avoids copying a large session.
+    struct Session: Sendable {
+        let tabs: String
+        let groups: String
+        let closed: String
+        let picture: String
+        let file: URL
+
+        init(id: String, original: String?, directory: URL) {
+            let suffix = original == id ? "" : "." + id
+            tabs = Keys.session + suffix
+            groups = Keys.groups + suffix
+            closed = Keys.recentlyClosed + suffix
+            picture = Keys.launchPicture + suffix
+            file = directory.appending(component: "LaunchPicture\(suffix).jpg")
+        }
+    }
+}
+
+private extension BrowserStore.SnapshotReader {
+    func tabs(key: String) -> [TabManager.SavedTab] { BrowserStore.read(defaults, [TabManager.SavedTab].self, key: key) ?? [] }
+
+    func picture(for session: TabManager.Session) -> (metadata: TabManager.LaunchPicture, image: UIImage?)? {
+        guard let metadata = BrowserStore.read(defaults, TabManager.LaunchPicture.self, key: session.picture) else { return nil }
+        return (metadata, UIImage(contentsOfFile: session.file.path)?.preparingForDisplay())
+    }
+}

@@ -4,7 +4,7 @@ import XenonCore
 /// The short tour that opens on first launch and from Settings → About.
 /// Controls edit the live profile, so replay never restores factory defaults.
 struct OnboardingWalkthrough: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     @Environment(\.dismiss) private var dismiss
@@ -116,7 +116,7 @@ struct OnboardingWalkthrough: View {
                 : "Drag the handle to move the buttons. Hold it to customize the toolbar. Move Aside in the page menu tucks the address away."
         case .bangs:
             "Type a bang, a shortcut like \(BangShortcut.inText("w")), before or after a search to send it straight to another site."
-                + (browser.preferences.searchEngine == .kagi ? " Kagi’s own bangs work too." : "")
+                + (browser.profile.preferences.searchEngine == .kagi ? " Kagi’s own bangs work too." : "")
         case .groups:
             "Tab groups keep sets of tabs on separate pages in the tab overview. In the Tabs menu, Search Tabs finds a tab by title or address."
         case .tabLayout:
@@ -231,28 +231,28 @@ struct OnboardingWalkthrough: View {
                     .xenonPanel()
             case .search:
                 VStack(spacing: 12) {
-                    WalkthroughPickerRow("Search Engine", enginePicker($browser.preferences))
+                    WalkthroughPickerRow("Search Engine", enginePicker(Bindable(browser)[editing: \.preferences]))
                     Divider()
                     Toggle("Search Suggestions", isOn: $suggestions)
                 }
                 .padding(16).xenonPanel()
-                let engine = browser.preferences.searchEngine
+                let engine = browser.profile.preferences.searchEngine
                 Text(engine.suggestionsTemplate == nil ? "\(engine.displayName) has no suggestion address, so nothing is sent as you type."
                      : "Suggestions send what you type to \(engine.displayName). They’re always off in private tabs.")
                     .font(.footnote)
-                if browser.preferences.searchEngine == .kagi {
+                if browser.profile.preferences.searchEngine == .kagi {
                     Text("Kagi requires a paid account. Sign in from Settings → Search.").font(.footnote)
                 }
             case .privacy:
                 VStack(spacing: 12) {
-                    blockerToggle($browser.preferences.privacy.shieldLevel)
+                    blockerToggle(Bindable(browser)[editing: \.preferences].privacy.shieldLevel)
                     Divider()
                     CookiePopupToggle()
                 }
                 .multilineTextAlignment(.leading)
                 .padding(16).xenonPanel()
             case .finish:
-                if browser.defaultBrowser.eligible, browser.defaultBrowser.status != true {
+                if browser.profile.defaultBrowser.eligible, browser.profile.defaultBrowser.status != true {
                     Button(action: browser.openDefaultApps) {
                         Label("Make Xenon Your Default Browser", systemImage: "arrow.up.right")
                     }

@@ -2,7 +2,7 @@ import SwiftUI
 import XenonCore
 
 struct AboutSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var replaysHighlights = false
     @State private var replaysWalkthrough = false
     /// Opens what changed in this version, in a tab behind Settings.
@@ -17,12 +17,12 @@ struct AboutSettings: View {
             Section {
                 LabeledContent("Engine", value: "Apple WebKit")
                 LabeledContent("Version", value: BrowserStore.version)
-                if !browser.profile.replayHighlights.isEmpty {
+                if !browser.profile.updates.replayHighlights.isEmpty {
                     Button { replaysHighlights = true } label: {
                         Label(SettingsPage.Control.whatsNew, systemImage: "sparkles")
                     }
                     .fullScreenCover(isPresented: $replaysHighlights) {
-                        WhatsNewSheet(highlights: browser.profile.replayHighlights)
+                        WhatsNewSheet(highlights: browser.profile.updates.replayHighlights)
                     }
                 }
                 Button(action: showNotes) { Label(SettingsPage.Control.releaseNotes, systemImage: "doc.text") }

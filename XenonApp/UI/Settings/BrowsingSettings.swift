@@ -15,7 +15,7 @@ func enginePicker(_ preferences: Binding<BrowserPreferences>) -> some View {
 }
 
 struct SearchSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
     @AppStorage(ToolbarOptions.pastSearchesKey) private var pastSearches = true
     @AppStorage(ToolbarOptions.openTabsKey) private var openTabs = true
@@ -33,9 +33,9 @@ struct SearchSettings: View {
     var body: some View {
         Form {
             engines
-            if browser.preferences.searchEngine == .kagi { kagi }
+            if browser.profile.preferences.searchEngine == .kagi { kagi }
             Section {
-                let engine = browser.preferences.searchEngine
+                let engine = browser.profile.preferences.searchEngine
                 settingToggle(SettingsPage.Control.searchSuggestions, isOn: $suggestions, engine.suggestionsTemplate == nil
                     ? "\(engine.displayName) has no suggestion address, so Xenon sends it nothing until you press Go."
                     : "Sends what you type to \(engine.displayName) for suggestions before you press Go. Private tabs never send it.")
@@ -50,7 +50,7 @@ struct SearchSettings: View {
                     "Uses the regular keyboard in the address field. Web shortcuts such as the period key may move.")
             }
         }
-        .animation(motion, value: browser.preferences.customSearchEngines)
+        .animation(motion, value: browser.profile.preferences.customSearchEngines)
         .sheet(item: $editing) { SearchEngineEditor(subject: $0).browserPalette(theme) }
     }
 }
@@ -60,7 +60,7 @@ private extension SearchSettings {
     var engines: some View {
         Section {
             ForEach(SearchEngine.builtIn, content: row)
-            ForEach(browser.preferences.customSearchEngines) { engine in
+            ForEach(browser.profile.preferences.customSearchEngines) { engine in
                 HStack(spacing: 8) {
                     row(engine)
                     BrowserControl(title: "Edit " + engine.displayName, symbol: "pencil") {
@@ -69,7 +69,7 @@ private extension SearchSettings {
                 }
             }
             .onDelete {
-                browser.preferences.customSearchEngines.remove(atOffsets: $0)
+                browser.profile.preferences.customSearchEngines.remove(atOffsets: $0)
                 browser.haptics.play(.discard)
             }
         } header: {
@@ -83,8 +83,8 @@ private extension SearchSettings {
     }
 
     func row(_ engine: SearchEngine) -> some View {
-        let selected = engine == browser.preferences.searchEngine
-        return Button(action: browser.haptics.action { browser.preferences.searchEngine = engine }) {
+        let selected = engine == browser.profile.preferences.searchEngine
+        return Button(action: browser.haptics.action { browser[editing: \.preferences].searchEngine = engine }) {
             HStack {
                 Text(engine.displayName).foregroundStyle(theme.ink)
                 Spacer(minLength: 8)
@@ -102,7 +102,7 @@ private extension SearchSettings {
     /// Kagi's account pages and the Session Link that signs private tabs in.
     @ViewBuilder var kagi: some View {
         Section {
-            if browser.kagiToken == nil {
+            if browser.profile.kagiToken == nil {
                 HStack {
                     SecureField("Paste Your Session Link", text: $sessionLink)
                         .textInputAutocapitalization(.never)
@@ -152,7 +152,7 @@ private struct SearchEngineEditor: View {
         var engine: SearchEngine?
     }
 
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserAnimation) private var motion
     private let original: SearchEngine?
@@ -224,10 +224,10 @@ private struct SearchEngineEditor: View {
             checked = true
             return
         }
-        if let place = browser.preferences.customSearchEngines.firstIndex(where: { $0.id == engine.id }) {
-            browser.preferences.customSearchEngines[place] = engine
+        if let place = browser.profile.preferences.customSearchEngines.firstIndex(where: { $0.id == engine.id }) {
+            browser[editing: \.preferences].customSearchEngines[place] = engine
         } else {
-            browser.preferences.searchEngine = engine
+            browser[editing: \.preferences].searchEngine = engine
         }
         browser.haptics.play(.tap)
         dismiss()
@@ -235,7 +235,7 @@ private struct SearchEngineEditor: View {
 }
 
 struct ImportExportSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var importing = false
     @State private var exporting = false
     @State private var document: BookmarksDocument?
@@ -249,12 +249,12 @@ struct ImportExportSettings: View {
                 Button(SettingsPage.Control.exportBookmarks) {
                     transfer = Task {
                         defer { transfer = nil }
-                        let snapshot = await browser.exportBookmarks()
+                        let snapshot = await browser.library.exportBookmarks()
                         guard !Task.isCancelled else { return }
                         document = BookmarksDocument(data: snapshot.data, count: snapshot.count)
                         exporting = true
                     }
-                }.disabled(browser.bookmarks.isEmpty && browser.folders.isEmpty)
+                }.disabled(browser.profile.bookmarks.isEmpty && browser.profile.folders.isEmpty)
             } footer: {
                 if let result { Text(result) }
             }
@@ -269,7 +269,7 @@ struct ImportExportSettings: View {
                 defer { transfer = nil }
                 do {
                     let found = try await BookmarkFile.load(picked.get())
-                    let added = try await browser.importBookmarks(found.pages, folders: found.folders)
+                    let added = try await browser.library.importBookmarks(found.pages, folders: found.folders)
                     result = "Added \(added) of \(found.pages.count) bookmarks. The rest were already saved."
                 } catch {
                     if !Task.isCancelled, (error as? CocoaError)?.code != .userCancelled {
@@ -311,13 +311,13 @@ private struct BookmarksDocument: FileDocument {
 }
 
 struct TabGroupSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var edit = GroupEdit()
 
     var body: some View {
         Form {
-            ForEach(browser.groups) { group in
-                let count = browser.tabs(inGroup: group.id).count
+            ForEach(browser.tabManager.groups) { group in
+                let count = browser.tabManager.tabs(inGroup: group.id).count
                 HStack {
                     LabeledContent(group.name, value: count == 1 ? "1 Tab" : "\(count) Tabs")
                     Menu("Group options for \(group.name)", systemImage: "ellipsis") {
@@ -327,17 +327,17 @@ struct TabGroupSettings: View {
                     .help("Group options")
                 }
             }
-            .onMove { [groups = browser.groups] indices, destination in
+            .onMove { [groups = browser.tabManager.groups] indices, destination in
                 guard let index = indices.first else { return }
-                browser.moveGroup(groups[index].id, by: destination - index - (destination > index ? 1 : 0))
+                browser.tabManager.moveGroup(groups[index].id, by: destination - index - (destination > index ? 1 : 0))
             }
-            .onDelete { [groups = browser.groups] offsets in
+            .onDelete { [groups = browser.tabManager.groups] offsets in
                 if let index = offsets.first { edit.deleting = groups[index] }
             }
         }
         .modifier(GroupDialogs(edit: $edit))
         .overlay {
-            if browser.groups.isEmpty {
+            if browser.tabManager.groups.isEmpty {
                 ContentUnavailableView {
                     EmptyScene(symbol: "square.on.square.fill")
                     Text("No tab groups")
@@ -550,7 +550,7 @@ struct SystemAlertToggle: View {
 
 struct WebsiteSettings: View {
     @AppStorage(BrowserTab.popUpBannersKey) private var popUpBanners = true
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserWindow) private var window
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
     private var layouts = LayoutPreferences()
@@ -579,13 +579,13 @@ struct WebsiteSettings: View {
                     .settingHelp(SettingsPage.Control.popUpBanner,
                                  "Turning this off hides the banner. Xenon still blocks pop-ups. Tap the connection icon in the address bar to see them.")
             }
-            if !browser.siteSettings.isEmpty {
+            if !browser.profile.siteSettings.isEmpty {
                 Section {
-                    ForEach(browser.siteSettings.keys.sorted(), id: \.self) { host in
-                        LabeledContent(host, value: browser.siteSettings[host]?.userSummary ?? "")
+                    ForEach(browser.profile.siteSettings.keys.sorted(), id: \.self) { host in
+                        LabeledContent(host, value: browser.profile.siteSettings[host]?.userSummary ?? "")
                     }
                     .onDelete { offsets in
-                        offsets.map { browser.siteSettings.keys.sorted()[$0] }.forEach(browser.forgetSite)
+                        offsets.map { browser.profile.siteSettings.keys.sorted()[$0] }.forEach(browser.privacy.forgetSite)
                     }
                 } header: {
                     Text(SettingsPage.Control.websites)
@@ -605,7 +605,7 @@ private extension AVSpeechSynthesisVoice {
 }
 
 struct FeatureSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @AppStorage(BrowserWebView.linkPreviewsKey) private var linkPreviews = true
     @AppStorage(BrowserTab.previewSettingKey) private var tabPreviews = true
     @AppStorage(BrowserRootView.startPageAfterKey) private var startPageAfter = 0
@@ -711,7 +711,7 @@ struct FeatureSettings: View {
         .onChange(of: readingVoice) { stopPreview() }
         .onDisappear(perform: stopPreview)
         .onChange(of: tabPreviews) { _, enabled in
-            if !enabled { browser.tabs.forEach { $0.clearPagePreview() } }
+            if !enabled { browser.tabManager.tabs.forEach { $0.clearPagePreview() } }
         }
         .task {
             let supported = await Self.translationLanguages()

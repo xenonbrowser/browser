@@ -56,7 +56,7 @@ extension HiddenToolbarPreferences {
 }
 
 struct ToolbarSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     private var layouts = LayoutPreferences()
     private var recall = HiddenToolbarPreferences()
@@ -153,7 +153,7 @@ struct ToolbarSettings: View {
 /// The toolbars as a window of the layout shows them, laid out by the rule the browser uses: where the address
 /// and the buttons stand, in what order, with or without the handle, and which chosen buttons do not fit.
 private struct ToolbarPreview: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     let window: CGSize

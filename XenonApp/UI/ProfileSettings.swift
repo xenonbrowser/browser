@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import XenonCore
 
 struct ProfileSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @EnvironmentObject private var profiles: BrowserProfiles
     @EnvironmentObject private var scene: BrowserScene
     @Environment(\.scenePhase) private var phase
@@ -100,7 +100,7 @@ struct ProfileSettings: View {
 
 struct WebsiteProfilePicker: View {
     @EnvironmentObject private var profiles: BrowserProfiles
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     let host: String
 
@@ -162,7 +162,7 @@ struct ProfileRow: View {
 }
 
 private struct ProfileEditor: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @EnvironmentObject private var profiles: BrowserProfiles
     @EnvironmentObject private var scene: BrowserScene
     @Environment(\.dismiss) private var dismiss

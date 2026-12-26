@@ -139,7 +139,7 @@ struct SheetSearchField: View {
 }
 
 struct BrowserControl: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.isEnabled) private var enabled
     @Environment(\.browserAnimation) private var motion
     let title: String

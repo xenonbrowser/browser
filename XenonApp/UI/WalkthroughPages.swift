@@ -12,7 +12,7 @@ struct WalkthroughPosition<Page: Hashable> {
 
 /// Pages side by side, turned with a swipe. A single page stays still.
 struct WalkthroughPager<Page: Hashable, Content: View>: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Binding var position: WalkthroughPosition<Page>
     let pages: [Page]
     /// Builds the pages again at each new width. Without it they keep their state and settle on the page in view.

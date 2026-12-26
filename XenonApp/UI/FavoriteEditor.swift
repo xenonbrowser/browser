@@ -8,7 +8,7 @@ import XenonCore
 /// added.
 struct FavoriteEditor: View {
     @Environment(\.browserAnimation) private var motion
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @State var favorite: QuickLink
     @State var bookmark: Bookmark? = nil
@@ -19,7 +19,7 @@ struct FavoriteEditor: View {
     /// Whether a chosen photo is still on its way, as one kept in iCloud can be for a while.
     @State private var photos = FavoritePhoto()
 
-    private var isNew: Bool { bookmark == nil && !browser.shortcuts.contains { $0.id == favorite.id } }
+    private var isNew: Bool { bookmark == nil && !browser.profile.shortcuts.contains { $0.id == favorite.id } }
 
     var body: some View {
         NavigationStack {
@@ -28,7 +28,7 @@ struct FavoriteEditor: View {
                     Section { fields }
                     Picker("Folder", selection: Binding(get: { bookmark?.path ?? [] }, set: { bookmark?.path = $0 })) {
                         Text("Bookmarks").tag(Bookmark.Path())
-                        ForEach(browser.folders, id: \.self) { path in
+                        ForEach(browser.profile.folders, id: \.self) { path in
                             Text(path.map(\.label).joined(separator: " › ")).tag(path)
                         }
                     }
@@ -57,7 +57,7 @@ struct FavoriteEditor: View {
                 }
                 if !isNew, bookmark == nil {
                     Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
-                        browser.removeShortcut(favorite)
+                        browser.library.removeShortcut(favorite)
                         dismiss()
                     }
                     .labelStyle(.titleAndIcon)
@@ -75,7 +75,7 @@ struct FavoriteEditor: View {
         }
         .presentationDetents(isNew && offers.isEmpty ? [.medium, .large] : [.large])
         .onAppear {
-            if isNew, let tab { offers = browser.favoriteOffers(in: tab) }
+            if isNew, let tab { offers = browser.library.favoriteOffers(in: tab) }
         }
         .onReceive(browser.profile.folderRenamed) { renamed in
             if let path = bookmark?.path { bookmark?.path = renamed(path) }
@@ -108,9 +108,9 @@ struct FavoriteEditor: View {
             guard let destination else { return }
             page.title = kept.title
             page.url = destination
-            browser.keepBookmark(page)
+            browser.library.keepBookmark(page)
         } else {
-            browser.keepShortcut(kept)
+            browser.library.keepShortcut(kept)
         }
         dismiss()
     }
@@ -118,7 +118,7 @@ struct FavoriteEditor: View {
     private var destination: URL? {
         guard let resolved = BrowserAddressResolver(savedLink: true).resolveDetailed(favorite.address), resolved.kind == .direct,
               resolved.url.isHTTPOrHTTPS,
-              !browser.bookmarks.contains(where: { $0.id != bookmark?.id && $0.url == resolved.url }) else { return nil }
+              !browser.profile.bookmarks.contains(where: { $0.id != bookmark?.id && $0.url == resolved.url }) else { return nil }
         return resolved.url
     }
 

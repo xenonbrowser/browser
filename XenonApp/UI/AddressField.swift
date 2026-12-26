@@ -6,7 +6,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     @Environment(\.tabOverviewPresented) private var overview
     @Environment(\.layoutDirection) private var direction
     @Environment(\.browserAnimation) private var motion
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @ObservedObject var tab: BrowserTab
     @Binding var isEditing: Bool
     /// What the user typed, without an ending Xenon filled in.
@@ -82,16 +82,16 @@ struct AddressField<Leading: View, Tools: View>: View {
         // A sideways swipe moves between tabs, and past the last one opens a new tab.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
             let offset = drag.translation
-            let tabs = browser.siblings(of: tab)
-            guard !isEditing, browser.selectedTabID == tab.id,
+            let tabs = browser.tabManager.siblings(of: tab)
+            guard !isEditing, browser.tabManager.selectedTabID == tab.id,
                   abs(offset.width) >= 50, abs(offset.width) > 2 * abs(offset.height),
                   let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
             let movesBack = (offset.width > 0) == (direction == .leftToRight)
             let adjacent = index + (movesBack ? -1 : 1)
             if tabs.indices.contains(adjacent) {
-                browser.select(tabs[adjacent])
+                browser.tabManager.select(tabs[adjacent])
             } else if adjacent == tabs.count {
-                browser.newTab(isPrivate: tab.isPrivate)
+                browser.tabManager.newTab(isPrivate: tab.isPrivate)
             }
         })
         .onChange(of: displayedAddress, initial: true) { _, value in
@@ -117,7 +117,7 @@ struct AddressField<Leading: View, Tools: View>: View {
             tab.editingAddress = editing
             if !editing { isFocused = false }
             if editing { tab.controls = .shown }
-            browser.endSuggestions(in: tab)
+            browser.library.endSuggestions(in: tab)
             completionURL = nil
             typed = ""
             text = editing ? tab.editableAddress : displayedAddress
@@ -164,7 +164,7 @@ struct AddressField<Leading: View, Tools: View>: View {
         FillingField(text: $text, filled: $filled, selection: $selection, editing: isEditing,
                      startPrompt: onStartPage, edited: edited, submit: submit) { prefix in
             guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
-            let work = browser.suggestions(for: prefix, in: tab)
+            let work = browser.library.suggestions(for: prefix, in: tab)
             let result = await work.value
             guard !Task.isCancelled, !work.isCancelled, isEditing, isFocused, typed == prefix,
                   let match = result.completion else { return nil }

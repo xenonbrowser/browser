@@ -46,31 +46,31 @@ struct GroupEdit {
 }
 
 struct GroupActions: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     let group: TabGroup
     @Binding var edit: GroupEdit
     var perform: (@escaping () -> Void) -> Void = { $0() }
 
     var body: some View {
         Button("Rename Tab Group", systemImage: "pencil") { perform { edit.edit(group) } }
-        if browser.groups.first?.id != group.id {
-            Button("Move Group Earlier", systemImage: "arrow.up") { perform { browser.moveGroup(group.id, by: -1) } }
+        if browser.tabManager.groups.first?.id != group.id {
+            Button("Move Group Earlier", systemImage: "arrow.up") { perform { browser.tabManager.moveGroup(group.id, by: -1) } }
         }
-        if browser.groups.last?.id != group.id {
-            Button("Move Group Later", systemImage: "arrow.down") { perform { browser.moveGroup(group.id, by: 1) } }
+        if browser.tabManager.groups.last?.id != group.id {
+            Button("Move Group Later", systemImage: "arrow.down") { perform { browser.tabManager.moveGroup(group.id, by: 1) } }
         }
         Button("Delete Tab Group", systemImage: "trash", role: .destructive) { perform { edit.deleting = group } }
     }
 }
 
 struct GroupDialogs: ViewModifier {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Binding var edit: GroupEdit
     var show: (UUID?) -> Void = { _ in }
 
     func body(content: Content) -> some View {
         let group = edit.deleting
-        let members = group.map { browser.tabs(inGroup: $0.id) } ?? []
+        let members = group.map { browser.tabManager.tabs(inGroup: $0.id) } ?? []
         let count = members.count
         let eligible = members.filter { !$0.isPinned }.count
         let title = "Delete “\(group?.name ?? "")” (\(count == 1 ? "1 tab" : "\(count) tabs"))?"
@@ -80,10 +80,10 @@ struct GroupDialogs: ViewModifier {
                 Button("Cancel", role: .cancel) {}
                 Button(edit.renaming == nil ? "Create" : "Rename") {
                     if let id = edit.renaming {
-                        browser.renameGroup(id, to: edit.name)
+                        browser.tabManager.renameGroup(id, to: edit.name)
                     } else {
-                        browser.newGroup(named: edit.name)
-                        show(browser.currentGroup)
+                        browser.tabManager.newGroup(named: edit.name)
+                        show(browser.tabManager.currentGroup)
                     }
                 }
                 .disabled(edit.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -92,12 +92,12 @@ struct GroupDialogs: ViewModifier {
                 if !$0 { edit.deleting = nil }
             }, titleVisibility: .visible, presenting: group) { target in
                 Button(count == 0 ? "Delete Empty Group" : "Keep Tabs in Main List") {
-                    browser.deleteGroup(target.id)
+                    browser.tabManager.deleteGroup(target.id)
                     show(nil)
                 }
                 if eligible > 0 {
                     Button(eligible == 1 ? "Close 1 Tab" : "Close \(eligible) Tabs", role: .destructive) {
-                        browser.deleteGroup(target.id, closingTabs: true)
+                        browser.tabManager.deleteGroup(target.id, closingTabs: true)
                         show(nil)
                     }
                 }
@@ -109,27 +109,27 @@ struct GroupDialogs: ViewModifier {
 }
 
 private struct MoveTabs: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     let ids: Set<UUID>
     var finish: () -> Void = {}
 
     var body: some View {
         Menu("Move to Tab Group", systemImage: "square.on.square") {
             Button("Tabs") { move(to: nil) }
-            ForEach(browser.groups) { group in
+            ForEach(browser.tabManager.groups) { group in
                 Button(group.name) { move(to: group.id) }
             }
         }
     }
 
     private func move(to group: UUID?) {
-        browser.move(ids, toGroup: group)
+        browser.tabManager.move(ids, toGroup: group)
         finish()
     }
 }
 
 struct TabOptions: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Binding var tools: TabTools
     let page: TabSet
     let tabs: [BrowserTab]
@@ -141,7 +141,7 @@ struct TabOptions: View {
     @State private var presented = false
     @State private var pending: (() -> Void)?
 
-    private var unlocked: Bool { !page.isPrivate || !browser.privateIsLocked }
+    private var unlocked: Bool { !page.isPrivate || !browser.privacy.privateIsLocked }
 
     var body: some View {
         if let openSettings, let layout, tools.selection == nil {
@@ -181,7 +181,7 @@ struct TabOptions: View {
                     Section(selected.count == 1 ? "1 Tab Selected" : "\(selected.count) Tabs Selected") {
                         Button(eligible.count == 1 ? "Close 1 Tab" : "Close \(eligible.count) Tabs",
                                systemImage: "xmark", role: .destructive) {
-                            browser.close(eligible)
+                            browser.tabManager.close(eligible)
                             tools.selection = nil
                         }
                         .disabled(eligible.isEmpty)
@@ -226,7 +226,7 @@ struct TabOptions: View {
 
     @ViewBuilder private var submenus: some View {
         if BrowserApplication.profiles.hasAlternatives {
-            ProfileMenu(page: unlocked && browser.selectedTab?.isPrivate == page.isPrivate ? browser.selectedTab : nil, perform: choose)
+            ProfileMenu(page: unlocked && browser.tabManager.selectedTab?.isPrivate == page.isPrivate ? browser.tabManager.selectedTab : nil, perform: choose)
         }
         if unlocked {
             Menu(PageMenuItem.tabActions.title, systemImage: PageMenuItem.tabActions.symbol) {
@@ -249,17 +249,17 @@ struct TabOptions: View {
         }
         Menu("Tab Groups", systemImage: "square.on.square") {
             Button("New Tab Group", systemImage: "plus.square.on.square") { choose { tools.group.edit() } }
-            Picker("Tab Groups", selection: Binding { page.isPrivate ? browser.currentGroup : page.group } set: { id in
+            Picker("Tab Groups", selection: Binding { page.isPrivate ? browser.tabManager.currentGroup : page.group } set: { id in
                 choose {
-                    browser.show(group: id)
+                    browser.tabManager.show(group: id)
                     show(id)
                 }
             }) {
                 Text("Tabs").tag(UUID?.none)
-                ForEach(browser.groups) { Text($0.name).tag($0.id as UUID?) }
+                ForEach(browser.tabManager.groups) { Text($0.name).tag($0.id as UUID?) }
             }
             .pickerStyle(.inline)
-            if let group = browser.groups.first(where: { $0.id == page.group }) {
+            if let group = browser.tabManager.groups.first(where: { $0.id == page.group }) {
                 GroupActions(group: group, edit: $tools.group, perform: choose)
             }
         }
@@ -326,7 +326,7 @@ struct TabOptions: View {
 
 struct TabDialogs: ViewModifier {
     @Environment(\.browserAnimation) private var motion
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Binding var tools: TabTools
     let page: TabSet
     let tabs: [BrowserTab]
@@ -335,13 +335,13 @@ struct TabDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         let title = tools.closeTitle(tabs, page)
-        let confirm = Button(title, role: .destructive) { browser.close(tools.closable(tabs)) }
+        let confirm = Button(title, role: .destructive) { browser.tabManager.close(tools.closable(tabs)) }
         content
             .animation(motion, value: tools.search != nil)
             .animation(motion, value: tools.selection)
             .animation(motion, value: tools.sorting)
             .onChange(of: page) { tools = TabTools() }
-            .onChange(of: browser.privateIsLocked) { if page.isPrivate { tools = TabTools() } }
+            .onChange(of: browser.privacy.privateIsLocked) { if page.isPrivate { tools = TabTools() } }
             .onChange(of: tools.query) { if tools.selection != nil { tools.selection = [] } }
             .onChange(of: tabs.map(\.id)) { if tools.pulledToClose { tools.pulledToClose = false } }
             .sheet(isPresented: $tools.showsClosed) {
@@ -365,7 +365,7 @@ struct TabDialogs: ViewModifier {
 }
 
 struct TabActions: ViewModifier {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     let tab: BrowserTab
     let sorting: Bool
     var supportsSplit = false
@@ -384,24 +384,24 @@ struct TabActions: ViewModifier {
                     }
                     .dropDestination(for: String.self) { items, _ in
                         guard let value = items.first, let id = UUID(uuidString: value) else { return false }
-                        return browser.reorder(id, onto: tab.id)
+                        return browser.tabManager.reorder(id, onto: tab.id)
                     }
             } else {
                 content.contextMenu {
                     if !tab.isPrivate {
                         MoveTabs(ids: [tab.id])
                         Button(tab.isPinned ? "Unpin Tab" : "Pin Tab", systemImage: tab.isPinned ? "pin.slash" : "pin") {
-                            browser.togglePin(tab)
+                            browser.tabManager.togglePin(tab)
                         }
                     }
                     if supportsSplit {
                         Button("Open in Split View", systemImage: "rectangle.split.2x1") {
-                            browser.openInSplitView(tab)
+                            browser.tabManager.openInSplitView(tab)
                             finish()
                         }
                     }
                     moves
-                    Button("Close Tab", systemImage: "xmark") { browser.close(tab) }
+                    Button("Close Tab", systemImage: "xmark") { browser.tabManager.close(tab) }
                 }
             }
         }
@@ -409,13 +409,13 @@ struct TabActions: ViewModifier {
     }
 
     @ViewBuilder private var moves: some View {
-        let peers = browser.siblings(of: tab).filter { $0.isPinned == tab.isPinned }
+        let peers = browser.tabManager.siblings(of: tab).filter { $0.isPinned == tab.isPinned }
         if let index = peers.firstIndex(where: { $0.id == tab.id }) {
             if index > 0 {
-                Button("Move Earlier", systemImage: "arrow.up") { browser.reorder(tab.id, onto: peers[index - 1].id) }
+                Button("Move Earlier", systemImage: "arrow.up") { browser.tabManager.reorder(tab.id, onto: peers[index - 1].id) }
             }
             if index + 1 < peers.count {
-                Button("Move Later", systemImage: "arrow.down") { browser.reorder(tab.id, onto: peers[index + 1].id) }
+                Button("Move Later", systemImage: "arrow.down") { browser.tabManager.reorder(tab.id, onto: peers[index + 1].id) }
             }
         }
     }
@@ -426,7 +426,7 @@ struct TabActions: ViewModifier {
 struct ProfileMenu: View {
     @EnvironmentObject private var scene: BrowserScene
     @EnvironmentObject private var profiles: BrowserProfiles
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     var page: BrowserTab?
     var link: URL?
     var perform: (@escaping () -> Void) -> Void = { $0() }
@@ -451,7 +451,7 @@ struct ProfileMenu: View {
                     Button("Profile settings", systemImage: ToolbarButton.settings.symbol,
                            action: browser.haptics.toolbarAction(.settings, perform: menuSettings))
                 }
-                if let page, !browser.isLocked(page), let url = page.continuationURL { openMenu(url) }
+                if let page, !browser.privacy.isLocked(page), let url = page.continuationURL { openMenu(url) }
             } label: {
                 Label { Text(current.name) } icon: { ProfileIcon(item: current, size: 22) }
             }

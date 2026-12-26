@@ -1,0 +1,608 @@
+import Foundation
+import UIKit
+import WebKit
+import XenonCore
+
+/// Edits to the library a profile's windows share, with the undo and the suggestions each window offers.
+@MainActor @Observable
+final class LibraryStore {
+    @ObservationIgnored private unowned let browser: BrowserStore
+    private let profile: BrowserStore.Profile
+    private typealias Keys = BrowserStore.Keys
+
+    init(browser: BrowserStore) {
+        self.browser = browser
+        profile = browser.profile
+    }
+
+    struct Notice: Identifiable {
+        let id: UUID
+        let section: StartSection
+        let kind: NoticeKind
+        let action: String
+        let perform: (LibraryStore) -> Void
+    }
+
+    var notice: Notice?
+    @ObservationIgnored private var undo: (key: String, id: UUID)?
+
+    /// Leaves the visible notice in place, with nothing behind it.
+    func revokeUndo() { undo = nil }
+
+    func invalidateUndo(for key: String) {
+        guard undo?.key == key else { return }
+        undo = nil
+        notice = nil
+    }
+
+    /// Dismissing the visible notice alone cannot revoke an already captured action.
+    private func offerUndo(for key: String, kind: NoticeKind, action: String,
+                           perform: @escaping (LibraryStore) -> Void) {
+        guard kind.enabled(in: profile.defaults) else {
+            undo = nil
+            notice = nil
+            return
+        }
+        let id = UUID()
+        undo = (key, id)
+        let section: StartSection = switch key {
+        case Keys.shortcuts: .favorites
+        case Keys.readingList: .readingList
+        case Keys.history: .recent
+        default: .bookmarks
+        }
+        notice = Notice(id: id, section: section, kind: kind, action: action) { store in
+            guard store.undo?.id == id else { return }
+            store.undo = nil
+            perform(store)
+        }
+    }
+
+    /// Keep just the changed item. Undo must not roll back an unrelated visit or reorder.
+    private func keep<Item: Identifiable & Equatable & Encodable & Sendable>(
+        _ item: Item, in list: ReferenceWritableKeyPath<BrowserStore.Profile, [Item]>, key: String,
+        first: Bool = true, kind: NoticeKind, action: String, imported: Bool = false
+    ) {
+        guard !browser.retired else { return }
+        let old = profile[keyPath: list].first { $0.id == item.id }
+        if let index = profile[keyPath: list].firstIndex(where: { $0.id == item.id }) {
+            profile[keyPath: list][index] = item
+        } else {
+            profile[keyPath: list].insert(item, at: first ? 0 : profile[keyPath: list].count)
+        }
+        browser.persist(profile[keyPath: list], key: key)
+        if !imported, old != item { browser.haptics.play(.libraryChange) }
+        offerUndo(for: key, kind: old == nil ? kind : .changesSaved, action: action) { store in
+            guard let index = store.profile[keyPath: list].firstIndex(of: item) else { return }
+            if let old {
+                guard !store.hasNewerCopy(of: old, in: store.profile[keyPath: list]) else { return }
+                store.profile[keyPath: list][index] = old
+            } else { store.profile[keyPath: list].remove(at: index) }
+            store.browser.persist(store.profile[keyPath: list], key: key)
+            store.browser.haptics.play(.libraryChange)
+        }
+    }
+
+    private func remove<Item: Identifiable & Encodable & Sendable>(
+        _ id: Item.ID, from list: ReferenceWritableKeyPath<BrowserStore.Profile, [Item]>, key: String, kind: NoticeKind
+    ) {
+        guard !browser.retired, let index = profile[keyPath: list].firstIndex(where: { $0.id == id }) else { return }
+        let item = profile[keyPath: list].remove(at: index)
+        browser.persist(profile[keyPath: list], key: key)
+        browser.haptics.play(.libraryChange)
+        offerUndo(for: key, kind: kind, action: "Undo removal") { store in
+            guard !store.profile[keyPath: list].contains(where: { $0.id == id }),
+                  !store.hasNewerCopy(of: item, in: store.profile[keyPath: list]) else { return }
+            store.profile[keyPath: list].insert(item, at: min(index, store.profile[keyPath: list].count))
+            store.browser.persist(store.profile[keyPath: list], key: key)
+            store.browser.haptics.play(.libraryChange)
+        }
+    }
+
+    /// A different window can save the same destination under a new identity.
+    private func hasNewerCopy<Item>(of item: Item, in list: [Item]) -> Bool {
+        if let page = item as? Bookmark, let pages = list as? [Bookmark] {
+            return pages.contains { $0.id != page.id && $0.url.absoluteString == page.url.absoluteString }
+        }
+        if let link = item as? QuickLink, let url = BrowserAddressResolver.resolveSaved(link.address),
+           let saved = favorite(at: url) { return saved.id != link.id }
+        return false
+    }
+
+    func moveFavorite(_ id: UUID, to index: Int) {
+        guard !browser.retired else { return }
+        guard profile.shortcuts.indices.contains(index), let source = profile.shortcuts.firstIndex(where: { $0.id == id }),
+              source != index else { return }
+        let item = profile.shortcuts.remove(at: source)
+        profile.shortcuts.insert(item, at: index)
+        browser.persist(profile.shortcuts, key: Keys.shortcuts)
+    }
+
+    private func favorite(at url: URL) -> QuickLink? {
+        profile.shortcuts.first { BrowserAddressResolver.resolveSaved($0.address)?.absoluteString == url.absoluteString }
+    }
+
+    func isFavorite(_ url: URL) -> Bool { favorite(at: url) != nil }
+
+    /// Saves or removes the page `tab` shows, by its title and address. The start page has neither to save.
+    private func togglePage(of tab: BrowserTab, _ toggle: (String, URL) -> Void) {
+        if let url = tab.url { toggle(tab.title, url) }
+    }
+
+    func toggleFavorite(for tab: BrowserTab) { togglePage(of: tab, toggleFavorite(_:_:)) }
+
+    func toggleFavorite(_ title: String, _ url: URL) {
+        if let favorite = favorite(at: url) { removeShortcut(favorite) }
+        else { addShortcut(name: title, address: url.absoluteString) }
+    }
+
+    /// Keeps a favorite: where it stands, or last when it is new.
+    func keepShortcut(_ shortcut: QuickLink) {
+        keep(shortcut, in: \.shortcuts, key: Keys.shortcuts, first: false,
+             kind: .favoriteAdded, action: "Undo favorite")
+    }
+
+    /// Pages a new favorite can be filled in from, under the heading each comes from: what is open, the sites
+    /// visited most, then bookmarks. A page is offered once, leaving out pages already in Favorites.
+    func favoriteOffers(in tab: BrowserTab) -> [FavoriteOffers] {
+        var taken = Set(profile.shortcuts.compactMap { BrowserAddressResolver.resolveSaved($0.address)?.absoluteString })
+        func fresh(_ title: String, _ pages: [Bookmark]) -> FavoriteOffers {
+            FavoriteOffers(title: title, pages: pages.filter { taken.insert($0.url.absoluteString).inserted })
+        }
+        let open = suggestedTabs(in: tab).compactMap { tab in tab.url.map { Bookmark(title: tab.title, url: $0) } }
+        let most = AddressSuggestions.mostVisited(suggestedActivity(in: tab).visits, limit: 8)
+            .map { Bookmark(title: $0.name, url: $0.url) }
+        let offers = [fresh("Open Tabs", open), fresh("Visited Most", most),
+                      fresh("Bookmarks", Array(profile.bookmarks.prefix(20)))]
+        return offers.filter { !$0.pages.isEmpty }
+    }
+
+    func removeShortcut(_ shortcut: QuickLink) {
+        remove(shortcut.id, from: \.shortcuts, key: Keys.shortcuts, kind: .favoriteRemoved)
+    }
+
+    func isInReadingList(_ url: URL) -> Bool {
+        profile.readingList.contains { $0.url.absoluteString == url.absoluteString }
+    }
+
+    func toggleReadingList(for tab: BrowserTab) { togglePage(of: tab, toggleReadingList(_:_:)) }
+
+    func toggleReadingList(_ title: String, _ url: URL) {
+        if let page = profile.readingList.first(where: { $0.url.absoluteString == url.absoluteString }) {
+            removeReading(page)
+        } else {
+            keepReading(Bookmark(title: title, url: url))
+        }
+    }
+
+    private func keepReading(_ page: Bookmark, imported: Bool = false) {
+        keep(page, in: \.readingList, key: Keys.readingList,
+             kind: .readingAdded, action: "Undo reading list save", imported: imported)
+    }
+
+    func removeReading(_ page: Bookmark) {
+        profile.articles.removeCopy(page, for: browser)
+        remove(page.id, from: \.readingList, key: Keys.readingList, kind: .readingRemoved)
+    }
+
+    func applyReadingChanges(_ changes: [BrowserEntry.ReadingChange]) {
+        for change in changes {
+            guard let page = profile.readingList.first(where: { $0.id == change.id }),
+                  (page.readAt != nil) != change.read else { continue }
+            markRead(page, read: change.read)
+        }
+    }
+
+    func markRead(_ page: Bookmark, read: Bool) {
+        guard !browser.retired else { return }
+        guard let index = profile.readingList.firstIndex(where: { $0.id == page.id }) else { return }
+        profile.readingList[index].readAt = read ? Date() : nil
+        browser.persist(profile.readingList, key: Keys.readingList)
+    }
+
+    func addShortcut(name: String, address: String) {
+        keepShortcut(QuickLink(title: name, address: address))
+    }
+
+    @ObservationIgnored private var localResults: [UUID: (typed: String, work: Task<AddressSuggestions.LocalResults, Never>)] = [:]
+    private(set) var suggestionRevision = 0
+
+    func invalidateSuggestions() {
+        for result in localResults.values { result.work.cancel() }
+        localResults.removeAll()
+        suggestionRevision += 1
+    }
+
+    func suggestions(for typed: String, in tab: BrowserTab) -> Task<AddressSuggestions.LocalResults, Never> {
+        if let cached = localResults[tab.id], cached.typed == typed { return cached.work }
+        endSuggestions(in: tab)
+        let sites = profile.unrecordedSites
+        let excludeAdult = browser.privacy.excludeAdultSites
+        let favorites = browser.privacy.showsFavorites(in: tab) ? profile.shortcuts : []
+        let work = AddressSuggestions.LocalResults.rank(typed, visited: suggestedActivity(in: tab).visits,
+                                                        bookmarks: profile.bookmarks, favorites: favorites) {
+            PrivacyController.isUnrecorded($0.host, manual: sites, excludeAdultSites: excludeAdult)
+        }
+        localResults[tab.id] = (typed, work)
+        return work
+    }
+
+    func endSuggestions(in tab: BrowserTab) { localResults.removeValue(forKey: tab.id)?.work.cancel() }
+
+    /// Regular activity is never suggested to a private tab. Bookmarks and favorites are explicitly saved.
+    /// Locked History stays out of suggestions, Start Page Recent, past searches, and favorite offers until unlocked.
+    func suggestedActivity(in tab: BrowserTab) -> (visits: [HistoryEntry], closed: [TabManager.ClosedTab], searches: [String]) {
+        guard !tab.isPrivate else { return ([], [], []) }
+        let locked = browser.privacy.historyLocked
+        return (locked ? [] : profile.history, browser.tabManager.recentlyClosed, locked ? [] : profile.pastSearches)
+    }
+
+    func suggestedTabs(in tab: BrowserTab) -> [BrowserTab] {
+        browser.tabManager.tabs.filter {
+            $0.id != tab.id && $0.isPrivate == tab.isPrivate && $0.url != nil
+                && !browser.privacy.isLocked($0) && !browser.privacy.isUnrecorded($0.url)
+        }
+    }
+
+    func rememberSearch(_ query: String, in tab: BrowserTab) {
+        guard !browser.retired else { return }
+        guard !tab.isPrivate else { return }
+        profile.pastSearches.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
+        profile.pastSearches = Array(([query] + profile.pastSearches).prefix(30))
+        browser.persist(profile.pastSearches, key: Keys.searches)
+    }
+
+    func removePastSearch(_ query: String) {
+        guard !browser.retired else { return }
+        profile.pastSearches.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
+        browser.persist(profile.pastSearches, key: Keys.searches)
+    }
+
+    func importSharedPages() {
+        guard !browser.retired, let systemLibrary = profile.systemLibrary, profile.importing == nil else { return }
+        profile.importing = Task { [browser, profile] in
+            defer { profile.importing = nil }
+            await profile.hydrateLibrary?.value
+            let items = await systemLibrary.savedPages()
+            let changes = await systemLibrary.readingChanges()
+            guard !browser.retired else { return }
+            for (_, item) in items {
+                let url = Kagi.withoutToken(item.page)
+                let title = url.host ?? url.absoluteString
+                switch item.action {
+                case .bookmark where !isBookmarked(url): keepBookmark(Bookmark(title: title, url: url), imported: true)
+                case .reading where !isInReadingList(url): keepReading(Bookmark(title: title, url: url), imported: true)
+                default: break
+                }
+            }
+            applyReadingChanges(changes.map(\.1))
+            await profile.snapshots.finish()
+            await profile.indexing?.value
+            await systemLibrary.remove(items.map(\.0) + changes.map(\.0))
+            await systemLibrary.redrawWidget()
+        }
+    }
+
+    func saveFolder(_ name: String, under parent: Bookmark.Path, replacing old: Bookmark.Path?) {
+        guard !browser.retired else { return }
+        let path = parent + [Bookmark.Folder(name)]
+        guard parent.isEmpty || profile.folders.contains(parent), !profile.folders.contains(path), path.count <= 64 else { return }
+        if let old {
+            guard profile.folders.contains(old), old.dropLast().elementsEqual(parent) else { return }
+            func renamed(_ current: Bookmark.Path) -> Bookmark.Path {
+                current.starts(with: old) ? path + current.dropFirst(old.count) : current
+            }
+            profile.folders = profile.folders.map(renamed)
+            profile.bookmarks = profile.bookmarks.map { page in
+                var copy = page
+                copy.path = renamed(page.path)
+                return copy
+            }
+            for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.bookmarks) }
+            profile.folderRenamed.send(renamed)
+            browser.persist(profile.bookmarks, key: Keys.bookmarks)
+        } else {
+            profile.folders.append(path)
+        }
+        browser.persist(profile.folders, key: Keys.folders)
+        browser.haptics.play(.libraryChange)
+    }
+
+    @discardableResult
+    func importBookmarks(_ imported: [Bookmark], folders importedFolders: [Bookmark.Path] = []) async throws -> Int {
+        let browser = browser
+        await profile.hydrateLibrary?.value
+        try Task.checkCancellation()
+        let merged = await profile.preparedBookmarks(imported, folders: importedFolders)
+        try Task.checkCancellation()
+        guard !browser.retired else { throw CancellationError() }
+        let count = merged.pages.count - profile.bookmarks.count
+        profile.folders = merged.folders
+        profile.bookmarks = merged.pages
+        browser.persist(profile.folders, key: Keys.folders)
+        browser.persist(profile.bookmarks, key: Keys.bookmarks)
+        return count
+    }
+
+    func exportBookmarks() async -> (data: Data, count: Int) {
+        await profile.hydrateLibrary?.value
+        let pages = profile.bookmarks
+        return (await BookmarkFile.export(pages, folders: profile.folders), pages.count)
+    }
+
+    func isBookmarked(_ url: URL) -> Bool {
+        profile.bookmarks.contains { $0.url.absoluteString == url.absoluteString }
+    }
+
+    func toggleBookmark(for tab: BrowserTab) { togglePage(of: tab, toggleBookmark(_:_:)) }
+
+    func toggleBookmark(_ title: String, _ url: URL) {
+        if let page = profile.bookmarks.first(where: { $0.url.absoluteString == url.absoluteString }) {
+            removeBookmark(page)
+        } else {
+            keepBookmark(Bookmark(title: title, url: url))
+        }
+    }
+
+    func keepBookmark(_ page: Bookmark, imported: Bool = false) {
+        guard page.path.isEmpty || profile.folders.contains(page.path) else { return }
+        keep(page, in: \.bookmarks, key: Keys.bookmarks, kind: .bookmarkSaved, action: "Undo bookmark", imported: imported)
+    }
+
+    func removeBookmark(_ page: Bookmark) {
+        remove(page.id, from: \.bookmarks, key: Keys.bookmarks, kind: .bookmarkRemoved)
+    }
+
+    func clearHistory(in range: Range<Date>, only id: UUID? = nil) {
+        guard !browser.retired else { return }
+        profile.invalidateHistory()
+        if profile.hydrateLibrary != nil, id == nil { profile.removedDates.append(range) }
+        let old = profile.history.first { $0.id == id }
+        var removedVisits = false
+        profile.history = profile.history.compactMap { entry in
+            if let id, entry.id != id { return entry }
+            let remaining = entry.excluding(range)
+            if remaining?.visitCount != entry.visitCount { removedVisits = true }
+            return remaining
+        }.sorted { $0.lastVisitedAt > $1.lastVisitedAt }
+        notice = nil
+        if let old {
+            let remaining = old.excluding(range)
+            offerUndo(for: Keys.history, kind: .visitRemoved, action: "Undo removal") { store in
+                guard store.profile.history.first(where: { $0.id == old.id }) == remaining,
+                      !store.profile.history.contains(where: { $0.id != old.id && historyKey($0.url) == historyKey(old.url) })
+                else { return }
+                store.profile.history.removeAll { $0.id == old.id }
+                store.profile.history.append(old)
+                store.profile.history.sort { $0.lastVisitedAt > $1.lastVisitedAt }
+                store.browser.persist(store.profile.history, key: Keys.history)
+                store.browser.haptics.play(.libraryChange)
+            }
+        }
+        browser.persist(profile.history, key: Keys.history)
+        browser.tabManager.protectChanges()
+        if removedVisits { browser.haptics.play(.discard) }
+    }
+
+    func clearHistory() {
+        guard !browser.retired else { return }
+        if removeHistory() { browser.haptics.play(.discard) }
+    }
+
+    func clearHistoryAndWebsiteData() async {
+        let browser = browser
+        var changed = removeHistory()
+        // WebKit doesn't report a removal count. Only check for records if history was empty.
+        if !changed { changed = !(await websiteData()).isEmpty }
+        await clearWebsiteData()
+        if changed { browser.haptics.play(.discard) }
+    }
+
+    private func removeHistory() -> Bool {
+        guard !browser.retired else { return false }
+        let changed = !profile.history.isEmpty || !profile.pastSearches.isEmpty
+        notice = nil
+        profile.invalidateHistory()
+        if profile.hydrateLibrary != nil { profile.clearedHistory = true }
+        profile.history.removeAll()
+        browser.persist(profile.history, key: Keys.history)
+        profile.pastSearches.removeAll()
+        browser.persist(profile.pastSearches, key: Keys.searches)
+        profile.siteIcons.clear()
+        browser.tabManager.protectChanges()
+        return changed
+    }
+
+    func websiteData() async -> [WKWebsiteDataRecord] {
+        await profile.websiteDataStore.records()
+    }
+
+    func clearWebsiteData(for records: [WKWebsiteDataRecord]? = nil) async {
+        guard !browser.retired else { return }
+        if let records {
+            await profile.websiteDataStore.remove(records)
+        } else {
+            await profile.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        }
+    }
+
+    func recordNavigation(tab: BrowserTab, url: URL, title: String, countsAsVisit: Bool) {
+        guard !browser.retired, !tab.isPrivate, browser.tabManager.tabs.contains(where: { $0.id == tab.id }) else { return }
+        browser.tabManager.persistSession()
+        let url = Kagi.withoutToken(url)
+        guard tab.canKeepPage, countsAsVisit, url.isHTTPOrHTTPS else { return }
+
+        if profile.support.unlockAppearance(for: url) {
+            tab.offeredTheme = .t3
+        }
+
+        guard !browser.privacy.isUnrecorded(url) else { return }
+        let key = historyKey(url)
+        if let index = profile.history.firstIndex(where: { historyKey($0.url) == key }) {
+            profile.history[index].recordVisit(title: title)
+            let entry = profile.history.remove(at: index)
+            profile.history.insert(entry, at: 0)
+        } else {
+            profile.history.insert(HistoryEntry(title: title, url: url), at: 0)
+            if profile.history.count > 1_000 { profile.history.removeLast(profile.history.count - 1_000) }
+        }
+        browser.persist(profile.history, key: Keys.history)
+    }
+}
+
+extension BrowserStore.Profile {
+    private typealias Keys = BrowserStore.Keys
+
+    fileprivate struct Library: Sendable {
+        let bookmarks: [Bookmark]
+        let folders: [Bookmark.Path]
+        let reading: [Bookmark]
+        let history: [HistoryEntry]
+        let shortcuts: [QuickLink]
+    }
+
+    /// Reads the saved library away from the main actor and merges it with what is already on screen.
+    func readLibrary() {
+        hydrateLibrary = Task {
+            let library = await BrowserStore.SnapshotReader(defaults: defaults).offPool { $0.library() }
+            await hydrate(library)
+        }
+    }
+
+    private func hydrate(_ saved: Library) async {
+        // Apply changes made on the start page before publishing the saved library. Recheck the
+        // revision after each suspension so a concurrent edit can never be replaced.
+        let merged = bookmarks.isEmpty && folders.isEmpty
+            ? (pages: saved.bookmarks, folders: saved.folders)
+            : await preparedBookmarks(saved.bookmarks, folders: saved.folders)
+        guard !disposed else { return }
+        bookmarks = merged.pages
+        folders = merged.folders
+        if readingList.isEmpty {
+            readingList = saved.reading
+        } else {
+            let kept = Set(readingList.map(\.url))
+            readingList += saved.reading.filter { !kept.contains($0.url) }
+        }
+        if shortcuts.isEmpty {
+            shortcuts = saved.shortcuts
+        } else {
+            let favorites = Set(shortcuts.map(\.address))
+            shortcuts = saved.shortcuts.filter { !favorites.contains($0.address) } + shortcuts
+        }
+        if flag(PrivacyController.excludeAdultSitesKey) || purgedAdultSites {
+            await AdultSiteList.loading.value
+        }
+        guard !disposed else { return }
+        let purgeAdult = flag(PrivacyController.excludeAdultSitesKey) || purgedAdultSites
+        if !clearedHistory {
+            var previous = saved.history
+            if !removedHosts.isEmpty || purgeAdult {
+                previous.removeAll {
+                    PrivacyController.isUnrecorded($0.url.host, manual: removedHosts, excludeAdultSites: purgeAdult)
+                }
+                if previous.count != saved.history.count { pendingLibraryWrites.insert(Keys.history) }
+            }
+            for range in removedDates { previous = previous.compactMap { $0.excluding(range) } }
+            if !removedDates.isEmpty { previous.sort { $0.lastVisitedAt > $1.lastVisitedAt } }
+            let liveHistory = (!removedHosts.isEmpty || purgeAdult)
+                ? history.filter { !PrivacyController.isUnrecorded($0.url.host, manual: removedHosts, excludeAdultSites: purgeAdult) }
+                : history
+            if liveHistory.count != history.count { pendingLibraryWrites.insert(Keys.history) }
+            if !liveHistory.isEmpty {
+                var byPage = Dictionary(previous.map { (historyKey($0.url), $0) }, uniquingKeysWith: { first, _ in first })
+                let new = liveHistory.map { entry in
+                    guard var existing = byPage.removeValue(forKey: historyKey(entry.url)) else { return entry }
+                    existing.includeVisits(from: entry)
+                    return existing
+                }
+                previous = new + previous.filter { byPage[historyKey($0.url)] != nil }
+            }
+            history = Array(previous.prefix(1_000))
+        } else if purgeAdult {
+            let before = history.count
+            history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
+            if history.count != before { pendingLibraryWrites.insert(Keys.history) }
+        }
+        if purgeAdult {
+            purgeClosedTabs()
+            invalidateSuggestions()
+        }
+        hydrateLibrary = nil
+        refreshSystemLibrary()
+        removedDates.removeAll()
+        removedHosts.removeAll()
+        purgedAdultSites = false
+        for key in pendingLibraryWrites {
+            switch key {
+            case Keys.bookmarks: save(bookmarks, key: key)
+            case Keys.folders: save(folders, key: key)
+            case Keys.readingList: save(readingList, key: key)
+            case Keys.shortcuts: save(shortcuts, key: key)
+            case Keys.history: save(history, key: key)
+            default: break
+            }
+        }
+        pendingLibraryWrites.removeAll()
+    }
+
+    fileprivate func preparedBookmarks(_ pages: [Bookmark], folders paths: [Bookmark.Path]) async
+        -> (pages: [Bookmark], folders: [Bookmark.Path]) {
+        while true {
+            let revision = libraryRevision
+            let merged = await BookmarkFile.merging(pages, folders: paths, into: bookmarks, folders: folders)
+            if libraryRevision == revision || Task.isCancelled { return merged }
+        }
+    }
+
+    // Hydration belongs to the profile even when the window that started it has retired.
+    func save<T: Encodable & Sendable>(_ value: T, key: String) {
+        if hydrateLibrary != nil, [Keys.bookmarks, Keys.folders, Keys.readingList, Keys.shortcuts, Keys.history].contains(key),
+           !(key == Keys.history && clearedHistory) {
+            pendingLibraryWrites.insert(key)
+            return
+        }
+        snapshots.save(value, key: key)
+        if [Keys.bookmarks, Keys.readingList, Keys.shortcuts].contains(key) { refreshSystemLibrary() }
+    }
+}
+
+private extension BrowserStore.SnapshotReader {
+    func library() -> BrowserStore.Profile.Library {
+        let shortcuts = defaults.object(forKey: BrowserStore.Keys.shortcuts) == nil
+            ? [QuickLink(title: "Xenon", address: "https://xenonbrowser.com",
+                         icon: UIImage(named: "AppIconPreview")?.pngData().map(QuickLink.Icon.picture))]
+            : BrowserStore.read(defaults, [QuickLink].self, key: BrowserStore.Keys.shortcuts) ?? []
+        return .init(bookmarks: BrowserStore.read(defaults, [Bookmark].self, key: BrowserStore.Keys.bookmarks) ?? [],
+                     folders: BrowserStore.read(defaults, [Bookmark.Path].self, key: BrowserStore.Keys.folders) ?? [],
+                     reading: BrowserStore.read(defaults, [Bookmark].self, key: BrowserStore.Keys.readingList) ?? [],
+                     history: BrowserStore.read(defaults, [HistoryEntry].self, key: BrowserStore.Keys.history) ?? [],
+                     shortcuts: shortcuts)
+    }
+}
+
+/// The address a page's visits are counted under: any part of the page is the same page.
+private func historyKey(_ url: URL) -> String {
+    var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    components?.fragment = nil
+    return components?.string ?? url.absoluteString
+}
+
+/// Pages offered as favorites, under the heading they come from.
+struct FavoriteOffers: Identifiable {
+    let title: String
+    let pages: [Bookmark]
+    var id: String { title }
+}
+
+extension WKWebsiteDataStore {
+    /// Every kind of data each site has stored, as Website Data and the Connection panel list it.
+    func records() async -> [WKWebsiteDataRecord] {
+        await dataRecords(ofTypes: Self.allWebsiteDataTypes())
+    }
+
+    /// Removes all of these sites' data, the one path Website Data and the Connection panel share.
+    func remove(_ records: [WKWebsiteDataRecord]) async {
+        await removeData(ofTypes: Self.allWebsiteDataTypes(), for: records)
+    }
+}

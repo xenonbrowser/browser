@@ -18,7 +18,7 @@ extension ReleaseNotes.Installed {
 extension BrowserStore {
     /// Settings also opens from an empty regular group, with no selected tab.
     var canShowReports: Bool {
-        selectedTab?.isPrivate != true && splitTab?.isPrivate != true
+        tabManager.selectedTab?.isPrivate != true && tabManager.splitTab?.isPrivate != true
     }
 }
 
@@ -208,7 +208,7 @@ extension XenonDiagnosticsSnapshot {
         let device = UIDevice.current, defaults = browser.profile.defaults
         let style = layouts.style(on: window.display)
         let side = defaults.object(forKey: ToolbarOptions.rightKey) as? Bool ?? true ? "Right" : "Left"
-        let shape = "\(folded ? "duo-fold" : window.layout.rawValue), \(browser.splitTab != nil ? "split" : "single")"
+        let shape = "\(folded ? "duo-fold" : window.layout.rawValue), \(browser.tabManager.splitTab != nil ? "split" : "single")"
         // Classic Browser places its own controls, so the places saved for Xenon's would describe another window.
         let controls = switch style {
         case .classic: "Browser Layout: \(style.rawValue)"
@@ -222,8 +222,8 @@ extension XenonDiagnosticsSnapshot {
         var activeModes: [String] = []
         if let tab {
             if !tab.isPrivate, let url = tab.url {
-                siteShields = browser.shieldsAreEnabled(for: url)
-                siteOverrides = browser.site(for: url).diagnosticSummary
+                siteShields = browser.privacy.shieldsAreEnabled(for: url)
+                siteOverrides = browser.privacy.site(for: url).diagnosticSummary
             }
             if tab.isDarkPage { activeModes.append("Dark Page") }
             if tab.isReader { activeModes.append("Reader") }
@@ -239,10 +239,10 @@ extension XenonDiagnosticsSnapshot {
             deviceModel: Self.hardwareIdentifier(),
             viewportSummary: "\(Int(window.size.width.rounded()))x\(Int(window.size.height.rounded())) (\(shape))",
             // A name the user typed stays out of the report.
-            searchEngineName: browser.preferences.searchEngine.isBuiltIn ? browser.preferences.searchEngine.displayName : "Custom",
-            privacy: browser.preferences.privacy,
-            filterListVersions: browser.filterLists.compiledVersions(),
-            privacyError: browser.privacyError,
+            searchEngineName: browser.profile.preferences.searchEngine.isBuiltIn ? browser.profile.preferences.searchEngine.displayName : "Custom",
+            privacy: browser.profile.preferences.privacy,
+            filterListVersions: browser.profile.filterLists.compiledVersions(),
+            privacyError: browser.privacy.privacyError,
             layoutSummary: "\(controls), Hide: \(layouts.hiding(window.layout).wrappedValue), Appearance: \(appearance)",
             siteShieldsEnabled: siteShields,
             siteOverridesSummary: siteOverrides,

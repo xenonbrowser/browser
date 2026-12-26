@@ -13,8 +13,8 @@ final class BrowserPrivacyTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let tab = browser.newTab()
+        await browser.privacy.prepareContentRules()
+        let tab = browser.tabManager.newTab()
         let view = tab.displayWebView()
         let url = try XCTUnwrap(SearchEngine.google.searchURL(for: "example"))
         let signals = """
@@ -43,14 +43,14 @@ final class BrowserPrivacyTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let first = browser.newTab()
+        await browser.privacy.prepareContentRules()
+        let first = browser.tabManager.newTab()
         let firstView = first.displayWebView()
         let url = try XCTUnwrap(SearchEngine.google.searchURL(for: "first"))
         await completedNavigation(of: first) {
             firstView.loadHTMLString("<script>document.cookie = 'fixture=present; path=/'</script>", baseURL: url)
         }
-        let next = browser.newTab()
+        let next = browser.tabManager.newTab()
         let nextView = next.displayWebView()
         let second = try XCTUnwrap(SearchEngine.google.searchURL(for: "second"))
         await completedNavigation(of: next) {
@@ -91,16 +91,16 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let url = try XCTUnwrap(URL(string: "https://news.example.test/article?fbclid=abc"))
-        browser.preferences.privacy.stripTrackingParameters = false
+        browser.profile.preferences.privacy.stripTrackingParameters = false
         browser.open(url)
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         XCTAssertEqual(tab.shareableURL, url)
-        browser.preferences.privacy.stripTrackingParameters = true
+        browser.profile.preferences.privacy.stripTrackingParameters = true
         XCTAssertEqual(tab.shareableURL?.absoluteString, "https://news.example.test/article")
         XCTAssertEqual(tab.url, url)
-        browser.toggleShields(for: tab, feedback: .silent)
+        browser.privacy.toggleShields(for: tab, feedback: .silent)
         XCTAssertEqual(tab.shareableURL, url)
-        XCTAssertEqual(browser.newTab(select: false, url: url).url, url)
+        XCTAssertEqual(browser.tabManager.newTab(select: false, url: url).url, url)
     }
 
     func testAFailedPageSharesTheDestinationItCouldNotOpen() throws {
@@ -120,7 +120,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        let tab = browser.newTab()
+        let tab = browser.tabManager.newTab()
         let view = tab.displayWebView()
         let capture = NavigationCapture()
         view.navigationDelegate = capture
@@ -163,12 +163,12 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let excepted = try XCTUnwrap(URL(string: "http://bücher.example/"))
         let other = try XCTUnwrap(URL(string: "http://other.example/"))
-        try fixture.write([try XCTUnwrap(BrowserStore.siteHost(excepted.host))], key: "browser.shieldExceptions.v1")
+        try fixture.write([try XCTUnwrap(DomainName.normalize(excepted.host))], key: "browser.shieldExceptions.v1")
         let local = try LocalPageFixture { _ in ("text/javascript", Data()) }
         let thirdParty = try local.url("/widget.js")
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let view = browser.newTab().displayWebView()
+        await browser.privacy.prepareContentRules()
+        let view = browser.tabManager.newTab().displayWebView()
         for (site, applied) in [(excepted, []), (other, [thirdParty])] {
             let page = AppliedRules()
             view.navigationDelegate = page
@@ -207,8 +207,8 @@ final class BrowserPrivacyTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let tab = browser.newTab(isPrivate: true)
+        await browser.privacy.prepareContentRules()
+        let tab = browser.tabManager.newTab(isPrivate: true)
         let view = tab.displayWebView()
         let html = """
         <script>
@@ -231,18 +231,18 @@ final class BrowserPrivacyTests: XCTestCase {
         let browser = await fixture.browser()
         let host = "video.example"
         // Leaving an empty start page discards its view. This request belongs to a live site.
-        let tab = browser.newTab(isPrivate: true, url: URL(string: "https://video.example/call"))
+        let tab = browser.tabManager.newTab(isPrivate: true, url: URL(string: "https://video.example/call"))
         let view = tab.displayWebView()
         XCTAssertEqual(tab.permission(in: view, host: host), .prompt)
         XCTAssertEqual(tab.permission(in: view, host: ""), .deny)
-        browser.newTab()
+        browser.tabManager.newTab()
         XCTAssertEqual(tab.permission(in: view, host: host), .deny)
-        browser.openInSplitView(tab)
+        browser.tabManager.openInSplitView(tab)
         XCTAssertEqual(tab.permission(in: view, host: host), .prompt)
-        fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
+        fixture.defaults.set(true, forKey: PrivacyController.privateLockKey)
         XCTAssertEqual(tab.permission(in: view, host: host), .deny)
-        browser.close(tab)
-        fixture.defaults.set(false, forKey: BrowserStore.privateLockKey)
+        browser.tabManager.close(tab)
+        fixture.defaults.set(false, forKey: PrivacyController.privateLockKey)
         XCTAssertEqual(tab.permission(in: view, host: host), .deny)
     }
 
@@ -251,9 +251,9 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let allowed = URL(string: "https://www.maps.example/")!, declined = URL(string: "https://ads.maps.example/")!
-        browser.updateSite(for: allowed) { $0.location = true }
-        browser.updateSite(for: declined) { $0.location = false }
-        let regular = browser.newTab(url: allowed), view = regular.displayWebView()
+        browser.privacy.updateSite(for: allowed) { $0.location = true }
+        browser.privacy.updateSite(for: declined) { $0.location = false }
+        let regular = browser.tabManager.newTab(url: allowed), view = regular.displayWebView()
         await completedNavigation(of: regular) { view.loadHTMLString("Maps", baseURL: allowed) }
         var decision = await regular.locationPermission(in: view, host: "www.maps.example")
         XCTAssertEqual(decision, .grant)
@@ -262,17 +262,17 @@ final class BrowserPrivacyTests: XCTestCase {
         decision = await regular.locationPermission(in: view, host: "video.example")
         XCTAssertEqual(decision, .prompt)
 
-        let secret = browser.newTab(isPrivate: true, url: allowed), secretView = secret.displayWebView()
+        let secret = browser.tabManager.newTab(isPrivate: true, url: allowed), secretView = secret.displayWebView()
         decision = await regular.locationPermission(in: view, host: "www.maps.example")
         XCTAssertEqual(decision, .deny, "A hidden tab")
         for host in ["www.maps.example", "ads.maps.example"] {
             decision = await secret.locationPermission(in: secretView, host: host)
             XCTAssertEqual(decision, .prompt, "A private tab must not learn a regular tab's choice")
         }
-        XCTAssertFalse(browser.siteHasOwnSettings(allowed, in: secret))
-        browser.resetSite(for: secret)
-        XCTAssertEqual(browser.site(for: allowed).location, true, "Resetting a private tab's site keeps the regular choice")
-        browser.select(regular)
+        XCTAssertFalse(browser.privacy.siteHasOwnSettings(allowed, in: secret))
+        browser.privacy.resetSite(for: secret)
+        XCTAssertEqual(browser.privacy.site(for: allowed).location, true, "Resetting a private tab's site keeps the regular choice")
+        browser.tabManager.select(regular)
         browser.noteBackgrounding()
         decision = await regular.locationPermission(in: view, host: "www.maps.example")
         XCTAssertEqual(decision, .deny, "A backgrounded window")
@@ -284,8 +284,8 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let source = URL(string: "https://source.example/")!, allowed = URL(string: "https://maps.example/")!
-        browser.updateSite(for: allowed) { $0.location = true }
-        let tab = browser.newTab(url: source), view = tab.displayWebView()
+        browser.privacy.updateSite(for: allowed) { $0.location = true }
+        let tab = browser.tabManager.newTab(url: source), view = tab.displayWebView()
         await completedNavigation(of: tab) { view.loadHTMLString("Source", baseURL: source) }
         let next = try XCTUnwrap(view.loadHTMLString("Maps", baseURL: allowed))
         tab.webView(view, didStartProvisionalNavigation: next)
@@ -301,7 +301,7 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let page = URL(string: "https://maps.example/")!
-        let tab = browser.newTab(url: page), view = tab.displayWebView()
+        let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
         await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
         var reloads = 0
         tab.siteSettings = { _ in SiteSettings(location: false) }
@@ -333,7 +333,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let browser = await fixture.browser()
         let page = URL(string: "https://maps.example/")!
         for isPrivate in [false, true] {
-            let tab = browser.newTab(isPrivate: isPrivate, url: page), view = tab.displayWebView()
+            let tab = browser.tabManager.newTab(isPrivate: isPrivate, url: page), view = tab.displayWebView()
             let window = try showing(view)
             defer { window.isHidden = true }
             await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
@@ -351,7 +351,7 @@ final class BrowserPrivacyTests: XCTestCase {
                 let answer = await decision
                 XCTAssertEqual(answer, .deny)
             }
-            XCTAssertEqual(browser.siteSettings, [:])
+            XCTAssertEqual(browser.profile.siteSettings, [:])
         }
     }
 
@@ -360,7 +360,7 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let page = URL(string: "http://router.example:8080/")!
-        let tab = browser.newTab(url: page), view = tab.displayWebView()
+        let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true }
         await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
@@ -388,7 +388,7 @@ final class BrowserPrivacyTests: XCTestCase {
             XCTAssertEqual(answers.dispositions, [.performDefaultHandling], method)
             await promptLeaves(root)
         }
-        browser.newTab()
+        browser.tabManager.newTab()
         XCTAssertEqual(challenge(tab, in: view, signInSpace(method: basic)).dispositions, [.performDefaultHandling])
         XCTAssertNil(root.presentedViewController, "A hidden tab")
     }
@@ -401,15 +401,15 @@ final class BrowserPrivacyTests: XCTestCase {
         let page = URL(string: "http://router.example:8080/")!
         let leaving: [(String, @MainActor (BrowserTab, WKWebView) -> Void)] = [
             ("navigated", { tab, view in tab.webView(view, didStartProvisionalNavigation: view.loadHTMLString("Next", baseURL: nil)) }),
-            ("left for another tab", { _, _ in browser.newTab(isPrivate: true) }),
-            ("closed", { tab, _ in browser.close(tab) }),
+            ("left for another tab", { _, _ in browser.tabManager.newTab(isPrivate: true) }),
+            ("closed", { tab, _ in browser.tabManager.close(tab) }),
             ("locked", { _, _ in
-                fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
+                fixture.defaults.set(true, forKey: PrivacyController.privateLockKey)
                 browser.noteBackgrounding()
             })
         ]
         for (name, leave) in leaving {
-            let tab = browser.newTab(isPrivate: true, url: page), view = tab.displayWebView()
+            let tab = browser.tabManager.newTab(isPrivate: true, url: page), view = tab.displayWebView()
             let window = try showing(view)
             defer { window.isHidden = true }
             await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
@@ -430,15 +430,15 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let page = URL(string: "http://router.example:8080/")!
-        let tab = browser.newTab(url: page), view = tab.displayWebView()
+        let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true }
         await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
-        browser.newTab()
-        browser.openInSplitView(tab)
+        browser.tabManager.newTab()
+        browser.tabManager.openInSplitView(tab)
         let answers = challenge(tab, in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
         XCTAssertTrue(window.rootViewController?.presentedViewController is UIAlertController)
-        browser.select(tab)
+        browser.tabManager.select(tab)
         await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
         XCTAssertEqual(answers.dispositions, [])
         tab.cancelPanel()
@@ -451,8 +451,8 @@ final class BrowserPrivacyTests: XCTestCase {
         let server = try LocalPageFixture(credentials: "reader:synthetic", refusal: ("application/octet-stream", Data())) { _ in nil }
         let page = try server.url("/settings")
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let tab = browser.newTab(isPrivate: true, url: page)
+        await browser.privacy.prepareContentRules()
+        let tab = browser.tabManager.newTab(isPrivate: true, url: page)
         let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
         tab.downloads = downloads
         let window = try showing(tab.displayWebView())
@@ -533,7 +533,7 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let started = expectation(description: "Preload reached the server")
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
@@ -546,7 +546,7 @@ final class BrowserPrivacyTests: XCTestCase {
         }
         let sheet = try styles.url("/parent.css")
         let local = try LocalPageFixture { _ in ("text/html", Data("<link rel=stylesheet href='\(sheet)'>".utf8)) }
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let url = try local.url()
         await completedNavigation(of: tab) { tab.load(url) }
@@ -592,7 +592,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let blocked = try await view.callAsyncJavaScript(readStylesheet, contentWorld: .defaultClient)
         XCTAssertEqual(blocked as? Bool, false)
         XCTAssertEqual(cdn.count("/blocked.css"), 0)
-        await completedNavigation(of: tab) { browser.toggleShields(for: tab) }
+        await completedNavigation(of: tab) { browser.privacy.toggleShields(for: tab) }
         let exempt = try await view.callAsyncJavaScript(readStylesheet, contentWorld: .defaultClient)
         XCTAssertEqual(exempt as? Bool, true)
         XCTAssertGreaterThan(cdn.count("/blocked.css"), 0)
@@ -619,24 +619,24 @@ final class BrowserPrivacyTests: XCTestCase {
         })
         let first = await fixture.browser(filterLists: lists)
         let second = fixture.launch(sceneID: "second", sharing: first)
-        await second.finishRestoration()
-        await first.prepareContentRules()
-        await second.prepareContentRules()
-        let existing = try XCTUnwrap(second.selectedTab)
+        await second.tabManager.finishRestoration()
+        await first.privacy.prepareContentRules()
+        await second.privacy.prepareContentRules()
+        let existing = try XCTUnwrap(second.tabManager.selectedTab)
         let before = try local.url("/before")
         await completedNavigation(of: existing) { existing.load(before); _ = existing.displayWebView() }
         XCTAssertEqual(local.count("/new.png?slot=/before"), 1)
         XCTAssertEqual(local.count("/old.png?slot=/before"), 0)
-        await first.refreshFilters()
-        await second.refreshFilters()
+        await first.privacy.refreshFilters()
+        await second.privacy.refreshFilters()
         XCTAssertEqual(downloads, 1)
-        for (path, tab) in [("/existing", existing), ("/fresh", second.newTab(select: false))] {
+        for (path, tab) in [("/existing", existing), ("/fresh", second.tabManager.newTab(select: false))] {
             let url = try local.url(path)
             await completedNavigation(of: tab) { tab.load(url); _ = tab.displayWebView() }
             XCTAssertEqual(local.count("/old.png?slot=" + path), 1)
             XCTAssertEqual(local.count("/new.png?slot=" + path), 0)
         }
-        await second.noteLeaving().value
+        await second.tabManager.noteLeaving().value
     }
 
     func testLinkListCleansOpenedLinksAndKeepsItsLastWorkingEdition() async throws {
@@ -656,17 +656,17 @@ final class BrowserPrivacyTests: XCTestCase {
         })
         let browser = await fixture.browser(filterLists: lists)
         let link = try XCTUnwrap(URL(string: "https://example.test/?first=1&second=2&gclid=3"))
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         await lists.linkRulesTask?.value
-        XCTAssertEqual(browser.cleanLink(link, isPrivate: false).query, "second=2")
+        XCTAssertEqual(browser.privacy.cleanLink(link, isPrivate: false).query, "second=2")
         XCTAssertFalse(lists.sources.contains { $0.id == "adguard-links" }, "Settings offers no second switch")
 
         await lists.refresh()
-        XCTAssertEqual(browser.cleanLink(link, isPrivate: false).query, "first=1")
+        XCTAssertEqual(browser.privacy.cleanLink(link, isPrivate: false).query, "first=1")
         instant.addTimeInterval(86_401)
         remote = Data("<html>Sign in to this network</html>".utf8)
         await lists.refresh()
-        XCTAssertEqual(browser.cleanLink(link, isPrivate: false).query, "first=1")
+        XCTAssertEqual(browser.privacy.cleanLink(link, isPrivate: false).query, "first=1")
 
         let reopened = FilterLists(defaults: fixture.defaults, directory: fetched, bundled: [:], store: fixture.ruleStore)
         await reopened.load(compiling: false)
@@ -678,14 +678,14 @@ final class BrowserPrivacyTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        XCTAssertNil(browser.privacyError)
+        await browser.privacy.prepareContentRules()
+        XCTAssertNil(browser.privacy.privacyError)
 
         var privacyResults = 0
-        let observer = browser.$privacyError.dropFirst().sink { _ in privacyResults += 1 }
-        browser.preferences.searchEngine = .brave
-        await browser.prepareContentRules()
-        await browser.noteLeaving().value
+        let observer = onNextChange(of: browser.privacy.privacyError) { privacyResults += 1 }
+        browser.profile.preferences.searchEngine = .brave
+        await browser.privacy.prepareContentRules()
+        await browser.tabManager.noteLeaving().value
 
         XCTAssertEqual(privacyResults, 0)
         XCTAssertEqual(try fixture.read(BrowserPreferences.self, key: "browser.preferences.v1").searchEngine, .brave)
@@ -696,20 +696,20 @@ final class BrowserPrivacyTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let source = try XCTUnwrap(browser.selectedTab)
+        await browser.privacy.prepareContentRules()
+        let source = try XCTUnwrap(browser.tabManager.selectedTab)
         let blank = try XCTUnwrap(URL(string: "about:blank"))
         let view = try XCTUnwrap(source.onOpenWindow?(source.displayWebView().configuration, blank, nil))
-        let popup = try XCTUnwrap(browser.selectedTab)
+        let popup = try XCTUnwrap(browser.tabManager.selectedTab)
         XCTAssertEqual(popup.url, blank)
         var loads = 0
         let observer = view.publisher(for: \.isLoading, options: [.new]).sink { if $0 { loads += 1 } }
         defer { observer.cancel() }
         var impacts: [BrowserHaptics.Impact] = []
         browser.haptics.output = { impacts.append($0) }
-        browser.haptics.toolbarAction(.contentBlockers) { browser.toggleShields(for: popup) }()
-        await browser.prepareContentRules()
-        XCTAssertTrue(browser.shieldExceptions.isEmpty)
+        browser.haptics.toolbarAction(.contentBlockers) { browser.privacy.toggleShields(for: popup) }()
+        await browser.privacy.prepareContentRules()
+        XCTAssertTrue(browser.profile.shieldExceptions.isEmpty)
         XCTAssertEqual(loads, 0)
         XCTAssertEqual(impacts.count, 0, "A hostless page cannot change blocking")
     }
@@ -719,36 +719,36 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let other = fixture.launch(sceneID: "other", sharing: browser)
-        await other.finishRestoration()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        await other.tabManager.finishRestoration()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let site = try XCTUnwrap(URL(string: "https://example.test/"))
         tab.url = site
         var local: [BrowserHaptics.Impact] = [], remote: [BrowserHaptics.Impact] = []
         browser.haptics.output = { local.append($0) }
         other.haptics.output = { remote.append($0) }
-        let toggle = browser.haptics.toolbarAction(.contentBlockers) { browser.toggleShields(for: tab) }
+        let toggle = browser.haptics.toolbarAction(.contentBlockers) { browser.privacy.toggleShields(for: tab) }
         toggle()
-        XCTAssertEqual(browser.shieldExceptions, ["example.test"])
+        XCTAssertEqual(browser.profile.shieldExceptions, ["example.test"])
         XCTAssertEqual(local.count, 1)
         tab.url = try XCTUnwrap(URL(string: "https://sub.example.test/"))
         toggle()
-        XCTAssertFalse(browser.shieldsAreEnabled(for: tab.url))
+        XCTAssertFalse(browser.privacy.shieldsAreEnabled(for: tab.url))
         XCTAssertEqual(local.count, 1, "The parent exception still applies")
-        browser.resetSite(for: tab)
-        XCTAssertEqual(browser.shieldExceptions, ["example.test"])
+        browser.privacy.resetSite(for: tab)
+        XCTAssertEqual(browser.profile.shieldExceptions, ["example.test"])
         tab.url = site
         fixture.defaults.set("Strong", forKey: BrowserHaptics.Strength.key)
-        browser.toggleShields(for: tab) // Page menu
-        XCTAssertTrue(browser.shieldExceptions.isEmpty)
+        browser.privacy.toggleShields(for: tab) // Page menu
+        XCTAssertTrue(browser.profile.shieldExceptions.isEmpty)
         XCTAssertEqual(local.count, 2)
         XCTAssertGreaterThan(try XCTUnwrap(local.last).intensity, try XCTUnwrap(local.first).intensity)
         fixture.defaults.set("Off", forKey: BrowserHaptics.Strength.key)
         toggle()
-        XCTAssertEqual(browser.shieldExceptions, ["example.test"])
+        XCTAssertEqual(browser.profile.shieldExceptions, ["example.test"])
         XCTAssertEqual(local.count, 2)
         XCTAssertTrue(remote.isEmpty)
-        await browser.noteLeaving().value
-        await other.noteLeaving().value
+        await browser.tabManager.noteLeaving().value
+        await other.tabManager.noteLeaving().value
     }
 
     /// A tab holds an address submitted before its blocking rules arrive, so it reads ready to load only once
@@ -780,8 +780,8 @@ final class BrowserPrivacyTests: XCTestCase {
             return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
         })
         let browser = await fixture.browser(filterLists: filters)
-        defer { browser.noteLeaving() }
-        let opened = browser.newTab(isPrivate: true)
+        defer { browser.tabManager.noteLeaving() }
+        let opened = browser.tabManager.newTab(isPrivate: true)
         tab = opened
         // Its page process and page scripts are ready, so only the rules can hold the address.
         let started = expectation(description: "The new tab's page process answered and its page scripts were read")
@@ -801,7 +801,7 @@ final class BrowserPrivacyTests: XCTestCase {
             XCTAssertTrue(profiles.assign(nil, to: "single") === browser)
             browser.returnToForeground()
         }
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         await profiles.remove(other)
         XCTAssertNil(switchDuringLookup)
         XCTAssertTrue(compiled)
@@ -824,7 +824,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        let tab = browser.newTab()
+        let tab = browser.tabManager.newTab()
         let view = tab.displayWebView()
         let capture = NavigationCapture()
         view.navigationDelegate = capture
@@ -867,34 +867,34 @@ final class BrowserPrivacyTests: XCTestCase {
         let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
                                   bundled: ["easylist": bundled], store: fixture.ruleStore)
         let browser = await fixture.browser(filterLists: filters)
-        defer { browser.noteLeaving() }
-        await browser.prepareContentRules()
+        defer { browser.tabManager.noteLeaving() }
+        await browser.privacy.prepareContentRules()
         XCTAssertEqual(filters.compiledVersions(), ["easylist": "1"])
 
-        let front = try XCTUnwrap(browser.selectedTab)
+        let front = try XCTUnwrap(browser.tabManager.selectedTab)
         await completedNavigation(of: front) { _ = front.displayWebView() }
         XCTAssertEqual(local.count("/allowed.png?slot=front"), 1)
         XCTAssertEqual(local.count("/blocked.png?slot=front"), 0)
 
-        await completedNavigation(of: front) { browser.toggleShields(for: front) }
+        await completedNavigation(of: front) { browser.privacy.toggleShields(for: front) }
         XCTAssertEqual(local.count("/allowed.png?slot=front"), 2)
         XCTAssertEqual(local.count("/blocked.png?slot=front"), 1)
 
-        let lazy = try XCTUnwrap(browser.tabs.first { $0.url == lazyURL })
+        let lazy = try XCTUnwrap(browser.tabManager.tabs.first { $0.url == lazyURL })
         XCTAssertNil(lazy.loadedWebView)
-        browser.openInSplitView(lazy)
+        browser.tabManager.openInSplitView(lazy)
         await completedNavigation(of: lazy) { _ = lazy.displayWebView() }
         XCTAssertEqual(local.count("/allowed.png?slot=lazy"), 1)
         XCTAssertEqual(local.count("/blocked.png?slot=lazy"), 1)
 
-        await completedNavigation(of: front) { browser.toggleShields(for: front) }
-        let privateTab = browser.newTab(isPrivate: true, url: try local.url("/private"))
+        await completedNavigation(of: front) { browser.privacy.toggleShields(for: front) }
+        let privateTab = browser.tabManager.newTab(isPrivate: true, url: try local.url("/private"))
         await completedNavigation(of: privateTab) { _ = privateTab.displayWebView() }
         XCTAssertEqual(local.count("/allowed.png?slot=private"), 1)
         XCTAssertEqual(local.count("/blocked.png?slot=private"), 0)
 
-        fixture.defaults.set(false, forKey: BrowserStore.privateBlockingKey)
-        await completedNavigation(of: privateTab) { browser.refreshPrivacy() }
+        fixture.defaults.set(false, forKey: PrivacyController.privateBlockingKey)
+        await completedNavigation(of: privateTab) { browser.privacy.refreshPrivacy() }
         XCTAssertEqual(local.count("/allowed.png?slot=private"), 2)
         XCTAssertEqual(local.count("/blocked.png?slot=private"), 1)
     }
@@ -906,33 +906,33 @@ final class BrowserPrivacyTests: XCTestCase {
         let url = try local.url()
         var ownerResults = [false, true]
         let browser = await fixture.browser(authenticateOwner: { _ in ownerResults.removeFirst() })
-        await browser.prepareContentRules()
-        await browser.setPrivateLock(true)
-        browser.updateSite(for: url) { $0.desktop = true }
-        let tab = browser.newTab(isPrivate: true, url: url)
+        await browser.privacy.prepareContentRules()
+        await browser.privacy.setPrivateLock(true)
+        browser.privacy.updateSite(for: url) { $0.desktop = true }
+        let tab = browser.tabManager.newTab(isPrivate: true, url: url)
         await completedNavigation(of: tab) { _ = tab.displayWebView() }
         let view = try XCTUnwrap(tab.loadedWebView)
         var loads = 0
         let observer = view.publisher(for: \.isLoading, options: [.new]).sink { if $0 { loads += 1 } }
         defer { observer.cancel() }
 
-        fixture.defaults.set(false, forKey: BrowserStore.privateBlockingKey)
-        browser.refreshPrivacy()
+        fixture.defaults.set(false, forKey: PrivacyController.privateBlockingKey)
+        browser.privacy.refreshPrivacy()
         // Relock before the queued rules update can run on the main actor.
         browser.noteBackgrounding()
-        XCTAssertTrue(browser.isLocked(tab))
-        await browser.prepareContentRules()
+        XCTAssertTrue(browser.privacy.isLocked(tab))
+        await browser.privacy.prepareContentRules()
         XCTAssertEqual(loads, 0, "A queued privacy refresh must respect the current lock")
-        browser.newTab(url: url)
-        browser.forgetSite(try XCTUnwrap(url.host))
-        XCTAssertNil(browser.site(for: url).desktop)
+        browser.tabManager.newTab(url: url)
+        browser.privacy.forgetSite(try XCTUnwrap(url.host))
+        XCTAssertNil(browser.privacy.site(for: url).desktop)
         XCTAssertEqual(loads, 0, "Forgetting desktop mode must not reload a locked page")
-        await browser.unlockPrivate()
+        await browser.privacy.unlockPrivate()
         XCTAssertEqual(loads, 0, "A failed unlock must leave the reload pending")
 
         let sent = local.nextResponse(for: "/")
-        await browser.unlockPrivate()
-        XCTAssertFalse(browser.isLocked(tab))
+        await browser.privacy.unlockPrivate()
+        XCTAssertFalse(browser.privacy.isLocked(tab))
         guard loads == 1 else { return XCTFail("Expected one reload after unlock, got \(loads)") }
         await fulfillment(of: [sent], timeout: 15)
         XCTAssertEqual(local.count("/"), 2)
@@ -943,18 +943,18 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let local = try LocalPageFixture { _ in ("text/html", Data("<title>Private</title>".utf8)) }
         let browser = await fixture.browser(authenticateOwner: { _ in true })
-        await browser.prepareContentRules()
-        await browser.setPrivateLock(true)
+        await browser.privacy.prepareContentRules()
+        await browser.privacy.setPrivateLock(true)
         let original = try local.url("/original")
-        let desktopOnly = browser.newTab(isPrivate: true, url: original)
-        let privacy = browser.newTab(isPrivate: true, url: original)
+        let desktopOnly = browser.tabManager.newTab(isPrivate: true, url: original)
+        let privacy = browser.tabManager.newTab(isPrivate: true, url: original)
         for tab in [desktopOnly, privacy] {
             await completedNavigation(of: tab) { _ = tab.displayWebView() }
         }
         browser.noteBackgrounding()
-        browser.refreshPrivacy()
-        await browser.prepareContentRules()
-        browser.updateSite(for: original) { $0.desktop = true }
+        browser.privacy.refreshPrivacy()
+        await browser.privacy.prepareContentRules()
+        browser.privacy.updateSite(for: original) { $0.desktop = true }
 
         // Both pages navigate while hidden. Only the privacy refresh still applies.
         let replacement = try local.url("/replacement")
@@ -963,7 +963,7 @@ final class BrowserPrivacyTests: XCTestCase {
         }
         let desktopView = try XCTUnwrap(desktopOnly.loadedWebView)
         let privacyView = try XCTUnwrap(privacy.loadedWebView)
-        await browser.unlockPrivate()
+        await browser.privacy.unlockPrivate()
         XCTAssertFalse(desktopView.isLoading, "An old desktop change must not reload the replacement page")
         XCTAssertTrue(privacyView.isLoading, "The privacy refresh applies across documents")
     }
@@ -982,17 +982,17 @@ final class BrowserPrivacyTests: XCTestCase {
             return ("text/html", Data("<title>Private</title>".utf8))
         }
         let browser = await fixture.browser(authenticateOwner: { _ in true })
-        await browser.prepareContentRules()
-        await browser.setPrivateLock(true)
+        await browser.privacy.prepareContentRules()
+        await browser.privacy.setPrivateLock(true)
         let url = try local.url("/page")
-        let tab = browser.newTab(isPrivate: true, url: url)
+        let tab = browser.tabManager.newTab(isPrivate: true, url: url)
         let view = tab.displayWebView()
         await fulfillment(of: [requested], timeout: 15)
         browser.noteBackgrounding()
-        browser.updateSite(for: url) { $0.desktop = true }
+        browser.privacy.updateSite(for: url) { $0.desktop = true }
         await completedNavigation(of: tab) { release.leave() }
         XCTAssertEqual(local.count("/page"), 1)
-        await browser.unlockPrivate()
+        await browser.privacy.unlockPrivate()
         XCTAssertTrue(view.isLoading, "Committing the captured navigation must keep its desktop reload")
     }
 
@@ -1001,19 +1001,19 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let local = try LocalPageFixture { _ in ("text/html", Data("<title>Private</title>".utf8)) }
         let browser = await fixture.browser(authenticateOwner: { _ in true })
-        await browser.prepareContentRules()
-        await browser.setPrivateLock(true)
-        let tab = browser.newTab(isPrivate: true, url: try local.url())
+        await browser.privacy.prepareContentRules()
+        await browser.privacy.setPrivateLock(true)
+        let tab = browser.tabManager.newTab(isPrivate: true, url: try local.url())
         await completedNavigation(of: tab) { _ = tab.displayWebView() }
         browser.noteBackgrounding()
-        browser.refreshPrivacy()
-        await browser.prepareContentRules()
+        browser.privacy.refreshPrivacy()
+        await browser.privacy.prepareContentRules()
         let next = try local.url("/next")
         await completedNavigation(of: tab) { tab.load(next) }
         let view = try XCTUnwrap(tab.loadedWebView)
         tab.webViewWebContentProcessDidTerminate(view)
         XCTAssertTrue(tab.canRetryFailedNavigation)
-        await browser.unlockPrivate()
+        await browser.privacy.unlockPrivate()
         XCTAssertTrue(tab.canRetryFailedNavigation, "Only Retry should reopen the failed destination")
         XCTAssertFalse(view.isLoading)
     }
@@ -1024,45 +1024,45 @@ final class BrowserPrivacyTests: XCTestCase {
         let local = try LocalPageFixture { _ in ("text/html", Data("<title>Secret</title>".utf8)) }
         let secretURL = try local.url("/secret")
         let browser = await fixture.browser(authenticateOwner: { _ in true })
-        await browser.prepareContentRules()
-        await browser.setPrivateLock(true)
-        let regular = try XCTUnwrap(browser.selectedTab)
-        let secret = browser.newTab(isPrivate: true, url: secretURL)
+        await browser.privacy.prepareContentRules()
+        await browser.privacy.setPrivateLock(true)
+        let regular = try XCTUnwrap(browser.tabManager.selectedTab)
+        let secret = browser.tabManager.newTab(isPrivate: true, url: secretURL)
         await completedNavigation(of: secret) { _ = secret.displayWebView() }
         let secretView = try XCTUnwrap(secret.loadedWebView)
 
         // Hide the unlocked private tab, lose its WebContent process to queue deferred recovery,
         // then background to relock private browsing and select it before a filter refresh runs.
-        browser.select(regular)
+        browser.tabManager.select(regular)
         secret.webViewWebContentProcessDidTerminate(secretView)
         XCTAssertNil(secret.lastError)
         XCTAssertEqual(local.count("/secret"), 1)
 
         browser.noteBackgrounding()
         browser.returnToForeground()
-        browser.select(secret)
-        XCTAssertTrue(browser.isLocked(secret))
+        browser.tabManager.select(secret)
+        XCTAssertTrue(browser.privacy.isLocked(secret))
 
-        fixture.defaults.set(false, forKey: BrowserStore.privateBlockingKey)
-        browser.refreshPrivacy()
-        await browser.prepareContentRules()
+        fixture.defaults.set(false, forKey: PrivacyController.privateBlockingKey)
+        browser.privacy.refreshPrivacy()
+        await browser.privacy.prepareContentRules()
         XCTAssertEqual(local.count("/secret"), 1, "A locked private tab must not load during a filter refresh")
         XCTAssertFalse(secretView.isLoading)
 
-        await completedNavigation(of: secret) { Task { await browser.unlockPrivate() } }
-        XCTAssertFalse(browser.isLocked(secret))
+        await completedNavigation(of: secret) { Task { await browser.privacy.unlockPrivate() } }
+        XCTAssertFalse(browser.privacy.isLocked(secret))
         XCTAssertNil(secret.lastError)
         XCTAssertEqual(local.count("/secret"), 2)
-        await browser.noteLeaving().value
+        await browser.tabManager.noteLeaving().value
     }
 
     func testIonDriftBestScorePersistsForRegularTabsOnly() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        let regular = browser.newTab(isPrivate: false)
-        let privateTab = browser.newTab(isPrivate: true)
-        let otherPrivateTab = browser.newTab(isPrivate: true)
+        let regular = browser.tabManager.newTab(isPrivate: false)
+        let privateTab = browser.tabManager.newTab(isPrivate: true)
+        let otherPrivateTab = browser.tabManager.newTab(isPrivate: true)
 
         regular.recordIonDriftBestScore(25)
         XCTAssertEqual(regular.ionDriftBestScore, 25)
@@ -1103,13 +1103,13 @@ final class BrowserPrivacyTests: XCTestCase {
             return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
         })
         let browser = await fixture.browser(filterLists: lists)
-        defer { browser.noteLeaving() }
-        let page = browser.newTab(isPrivate: true)
+        defer { browser.tabManager.noteLeaving() }
+        let page = browser.tabManager.newTab(isPrivate: true)
         let started = expectation(description: "The page's process answered and its page scripts were read")
         let process = page.$pageProcessReady.combineLatest(page.$pageScriptsReady).first { $0 && $1 }
             .sink { _ in started.fulfill() }
         defer { process.cancel() }
-        let launch = Task { await browser.prepareContentRules() }
+        let launch = Task { await browser.privacy.prepareContentRules() }
         await fulfillment(of: [started, compiling], timeout: 15)
         XCTAssertTrue(page.readyToLoad, "The first page must open while the replacement rules compile")
         XCTAssertEqual(browser.profile.activeFilters.map(\.identifier), [older])
@@ -1134,8 +1134,8 @@ final class BrowserPrivacyTests: XCTestCase {
                 return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
             })
             let browser = await fixture.browser(filterLists: lists)
-            defer { browser.noteLeaving() }
-            await browser.prepareContentRules()
+            defer { browser.tabManager.noteLeaving() }
+            await browser.privacy.prepareContentRules()
             XCTAssertEqual(lists.failed.contains("easylist"), rejecting)
             return browser.profile.activeFilters.map(\.identifier)
         }
@@ -1212,7 +1212,7 @@ final class BrowserPrivacyTests: XCTestCase {
             return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
         })
         let browser = await fixture.browser(filterLists: filters)
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let ad = try XCTUnwrap(browser.profile.filters.first { $0.sources == ["easylist"] }?.list)
         let tracker = try XCTUnwrap(browser.profile.filters.first {
             Set($0.sources) == ["easylist", "easyprivacy"]
@@ -1230,9 +1230,9 @@ final class BrowserPrivacyTests: XCTestCase {
         if afterRejection {
             gate.continuation.finish()
             let source = try XCTUnwrap(filters.sources.first { $0.id == "easylist" })
-            await browser.setFilter(source, enabled: false)
+            await browser.privacy.setFilter(source, enabled: false)
         } else {
-            browser.preferences.privacy.blockAds = false
+            browser.profile.preferences.privacy.blockAds = false
             // The edit must reach the profile before the rebuild gets an actor turn.
             checkOptOut()
         }
@@ -1247,14 +1247,14 @@ final class BrowserPrivacyTests: XCTestCase {
 
     func testCategoryEnabledDuringWarmLookupBlocksWithoutRefresh() async throws {
         try await checkWarmLookup(adsEnabled: false) { browser in
-            browser.preferences.privacy.blockAds = true
+            browser.profile.preferences.privacy.blockAds = true
         }
     }
 
     func testLateCacheHitKeepsNewerOptionalRulesAndFailures() async throws {
         try await checkWarmLookup(adsEnabled: true) { browser in
-            let source = try XCTUnwrap(browser.filterLists.sources.first { $0.id == "adguard-base" })
-            await browser.setFilter(source, enabled: true)
+            let source = try XCTUnwrap(browser.profile.filterLists.sources.first { $0.id == "adguard-base" })
+            await browser.privacy.setFilter(source, enabled: true)
         }
     }
 
@@ -1280,17 +1280,17 @@ final class BrowserPrivacyTests: XCTestCase {
             return list
         })
         let browser = await fixture.browser(filterLists: lists)
-        browser.preferences.privacy.blockAds = adsEnabled
-        let cached = await lists.load(settings: browser.preferences.privacy)
+        browser.profile.preferences.privacy.blockAds = adsEnabled
+        let cached = await lists.load(settings: browser.profile.preferences.privacy)
         XCTAssertEqual(cached.count, 1)
         try edition("1", rule: "/ad.png$image").write(to: ads)
-        let launch = Task { await browser.refreshFilters() }
+        let launch = Task { await browser.privacy.refreshFilters() }
         await fulfillment(of: [started], timeout: 15)
         try await change(browser)
         reply.continuation.finish()
         await launch.value
         XCTAssertFalse(lists.failed.contains("easylist"))
-        try await checkBlockedImage(adsEnabled ? "optional" : "ad", in: [browser.newTab()])
+        try await checkBlockedImage(adsEnabled ? "optional" : "ad", in: [browser.tabManager.newTab()])
     }
 
     func testUnchangedRefreshDuringCleanupKeepsCommittedRules() async throws {
@@ -1316,16 +1316,16 @@ final class BrowserPrivacyTests: XCTestCase {
             }
         })
         let browser = await fixture.browser(filterLists: lists)
-        await browser.prepareContentRules()
-        let existing = browser.newTab()
+        await browser.privacy.prepareContentRules()
+        let existing = browser.tabManager.newTab()
         _ = existing.displayWebView()
         let source = try XCTUnwrap(lists.sources.first { $0.id == "adguard-base" })
-        let enabling = Task { await browser.setFilter(source, enabled: true) }
+        let enabling = Task { await browser.privacy.setFilter(source, enabled: true) }
         await fulfillment(of: [removing], timeout: 15)
         fixture.defaults.removeObject(forKey: "xenon.filters.checked")
-        await browser.refreshFilters()
+        await browser.privacy.refreshFilters()
         await enabling.value
-        try await checkBlockedImage("optional", in: [existing, browser.newTab()])
+        try await checkBlockedImage("optional", in: [existing, browser.tabManager.newTab()])
     }
 
     func testCancelledSaveKeepsReenabledTrackerProtectionWhenReplacementFails() async throws {
@@ -1383,30 +1383,30 @@ final class BrowserPrivacyTests: XCTestCase {
             return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
         })
         let browser = await fixture.browser(filterLists: lists)
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let ads = try XCTUnwrap(lists.sources.first { $0.id == "adguard-base" })
         let privacy = try XCTUnwrap(lists.sources.first { $0.id == "easyprivacy" })
         let tracker = try XCTUnwrap(browser.profile.filters.first { $0.sources == [privacy.id] }?.list)
         XCTAssertTrue(browser.profile.activeFilters.contains(tracker))
-        let enabling = Task { await browser.setFilter(ads, enabled: true) }
+        let enabling = Task { await browser.privacy.setFilter(ads, enabled: true) }
         await fulfillment(of: [fetching], timeout: 15)
         if category {
             let failure = lists.$failed.first { $0.contains(ads.id) }.sink { _ in ready.fulfill() }
             let edit = saved.sink {
                 XCTAssertFalse(browser.profile.activeFilters.contains(tracker))
                 reject.value = true
-                browser.preferences.privacy.blockTrackers = true
+                browser.profile.preferences.privacy.blockTrackers = true
                 XCTAssertTrue(browser.profile.activeFilters.contains(tracker))
             }
             defer { failure.cancel(); edit.cancel() }
-            browser.preferences.privacy.blockTrackers = false
+            browser.profile.preferences.privacy.blockTrackers = false
             await fulfillment(of: [ready], timeout: 15)
         } else {
-            let disabling = Task { await browser.setFilter(privacy, enabled: false) }
+            let disabling = Task { await browser.privacy.setFilter(privacy, enabled: false) }
             await fulfillment(of: [ready], timeout: 15)
             XCTAssertFalse(browser.profile.activeFilters.contains(tracker))
             reject.value = true
-            await browser.setFilter(privacy, enabled: true)
+            await browser.privacy.setFilter(privacy, enabled: true)
             await disabling.value
             XCTAssertTrue(lists.failed.contains(privacy.id))
         }
@@ -1453,12 +1453,12 @@ final class BrowserPrivacyTests: XCTestCase {
             return data
         })
         let browser = await fixture.browser(filterLists: lists)
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let source = try XCTUnwrap(lists.sources.first { $0.id == "adguard-base" })
         XCTAssertFalse(lists.isEnabled(source))
-        let enabling = Task { await browser.setFilter(source, enabled: true) }
+        let enabling = Task { await browser.privacy.setFilter(source, enabled: true) }
         await fulfillment(of: [started], timeout: 15)
-        let tab = browser.newTab()
+        let tab = browser.tabManager.newTab()
         let waiting = try local.url("/waiting")
         await completedNavigation(of: tab) { tab.load(waiting); _ = tab.displayWebView() }
         XCTAssertEqual(local.count("/optional.png?slot=/waiting"), 1)
@@ -1470,7 +1470,7 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(local.count("/optional.png?slot=/enabled"), 0)
         let reopened = FilterLists(defaults: fixture.defaults, directory: directory, bundled: [:], store: fixture.ruleStore)
         XCTAssertTrue(reopened.isEnabled(source))
-        await browser.setFilter(source, enabled: false)
+        await browser.privacy.setFilter(source, enabled: false)
         let disabled = try local.url("/disabled")
         await completedNavigation(of: tab) { tab.load(disabled) }
         XCTAssertEqual(local.count("/optional.png?slot=/disabled"), 1)
@@ -1493,9 +1493,9 @@ final class BrowserPrivacyTests: XCTestCase {
         let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
                                 bundled: ["easylist": blocks, "ubo-filters": exceptions], store: fixture.ruleStore)
         let browser = await fixture.browser(filterLists: lists)
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         XCTAssertEqual(lists.compiledVersions(), ["easylist": "1", "ubo-filters": "1"])
-        let tab = browser.newTab()
+        let tab = browser.tabManager.newTab()
 
         func load(_ path: String) async throws -> [String] {
             let url = try local.url(path)
@@ -1507,7 +1507,7 @@ final class BrowserPrivacyTests: XCTestCase {
         }
         let together = try await load("/together")
         XCTAssertEqual(together, ["ad.png", "ad"])
-        await browser.setFilter(try XCTUnwrap(lists.sources.first { $0.id == "ubo-filters" }), enabled: false)
+        await browser.privacy.setFilter(try XCTUnwrap(lists.sources.first { $0.id == "ubo-filters" }), enabled: false)
         let alone = try await load("/alone")
         XCTAssertEqual(alone, ["needed.png", "ad.png", "needed", "ad"])
     }
@@ -1615,8 +1615,8 @@ final class BrowserPrivacyTests: XCTestCase {
             return ("text/html", Data("<img src='/fallback.png'><img src='/partial.png'><img src='/tracker.png'>".utf8))
         }
         let browser = await fixture.browser(filterLists: lists)
-        await browser.prepareContentRules()
-        let tab = browser.newTab()
+        await browser.privacy.prepareContentRules()
+        let tab = browser.tabManager.newTab()
         let url = try local.url("/cold")
         await completedNavigation(of: tab) { tab.load(url); _ = tab.displayWebView() }
         XCTAssertEqual(local.count("/partial.png"), 1)
@@ -1711,8 +1711,8 @@ final class BrowserPrivacyTests: XCTestCase {
                                   bundled: ["easylist": bundled], store: fixture.ruleStore)
         fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser(filterLists: filters)
-        await browser.prepareContentRules()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         // The transport has a synthetic HTTPS endpoint. WebKit checks the real loopback import.
         let child = try styles.url("/blocked.css").absoluteString
         tab.stylesheetConfiguration.protocolClasses = [BrowserSessionTests.FixtureSheet.self]

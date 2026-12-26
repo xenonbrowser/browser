@@ -7,7 +7,7 @@ struct TabOverview: View {
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
     private var theme: XenonTheme { showsPrivate ? privateTheme : regularTheme }
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     @Environment(\.dynamicTypeSize) private var typeSize
     let supportsSplit: Bool
@@ -34,7 +34,7 @@ struct TabOverview: View {
     @AppStorage(ToolbarOptions.tabLayoutKey) private var layout = ToolbarOptions.tabLayouts[0]
     private var stacked: Bool { layout != ToolbarOptions.tabLayouts[1] }
 
-    private var current: TabSet { page ?? TabSet(isPrivate: false, group: browser.currentGroup) }
+    private var current: TabSet { page ?? TabSet(isPrivate: false, group: browser.tabManager.currentGroup) }
 
     private func switchGroup(_ id: UUID?) { show(TabSet(isPrivate: false, group: id)) }
 
@@ -42,7 +42,7 @@ struct TabOverview: View {
 
     private var pages: [TabSet] {
         [TabSet(isPrivate: true, group: nil), TabSet(isPrivate: false, group: nil)]
-            + browser.groups.map { TabSet(isPrivate: false, group: $0.id) }
+            + browser.tabManager.groups.map { TabSet(isPrivate: false, group: $0.id) }
     }
 
     private var showsPrivate: Bool { page?.isPrivate == true }
@@ -55,7 +55,7 @@ struct TabOverview: View {
     /// The tabs on a page, and none of the private page while it is locked.
     private func tabs(on set: TabSet?) -> [BrowserTab] {
         guard let set else { return [] }
-        let listed = browser.listedTabs(in: set, matching: set == page ? tools.query : "")
+        let listed = browser.tabManager.listedTabs(in: set, matching: set == page ? tools.query : "")
         guard let openingFrom = cards.openingFrom else { return listed }
         return listed.filter { openingFrom.contains($0.id) }
     }
@@ -74,7 +74,7 @@ struct TabOverview: View {
             }
             let shape = shapeFor(showsPrivate)
             Group {
-                if tools.search != nil && !(showsPrivate && browser.privateIsLocked) {
+                if tools.search != nil && !(showsPrivate && browser.privacy.privateIsLocked) {
                     // The keyboard can leave less height than one preview. Reuse the list's
                     // readable rows, with the controls beside the field in a short, wide pane.
                     let compact = proxy.size.height < 260 && proxy.size.width >= 540
@@ -121,7 +121,7 @@ struct TabOverview: View {
             .overlay(alignment: .topLeading) {
                 ZStack {
                     // Private Browsing can lock while the overview is up, as the app comes back from the background.
-                    if let flying, !browser.isLocked(flying) {
+                    if let flying, !browser.privacy.isLocked(flying) {
                         TabPreview(tab: flying, shape: shapeFor(flying.isPrivate))
                             .browserPalette(flying.isPrivate ? privateTheme : regularTheme)
                             .transition(.identity)
@@ -133,7 +133,7 @@ struct TabOverview: View {
             }
             // Pinching the overview open goes back to the page.
             .simultaneousGesture(MagnifyGesture().onEnded {
-                if $0.magnification > 1.25, let tab = browser.selectedTab { leave(for: tab, shape) }
+                if $0.magnification > 1.25, let tab = browser.tabManager.selectedTab { leave(for: tab, shape) }
             })
         }
         .browserPalette(theme)
@@ -171,7 +171,7 @@ struct TabOverview: View {
     /// where it is not.
     private func leave(for tab: BrowserTab?, _ shape: PageShape, from source: CGRect? = nil) {
         arriving = false
-        guard motion != nil, browser.splitTab == nil, let tab, !browser.isLocked(tab), tab.lastError == nil,
+        guard motion != nil, browser.tabManager.splitTab == nil, let tab, !browser.privacy.isLocked(tab), tab.lastError == nil,
               source != nil || tab.url == nil || tab.cachedPreview != nil,
               let frame = source ?? cards.frames[tab.id], frame.intersects(shape.screen) else { return close() }
         flying = tab
@@ -186,7 +186,7 @@ struct TabOverview: View {
     /// restored tab appears twice, once in the stack and again as the expanding page.
     private func open(from source: CGRect?, _ shape: PageShape, action: () -> BrowserTab?) {
         guard cards.openingFrom == nil else { return }
-        cards.openingFrom = Set(browser.tabs.map(\.id))
+        cards.openingFrom = Set(browser.tabManager.tabs.map(\.id))
         guard let tab = action() else {
             cards.openingFrom = nil
             return
@@ -195,14 +195,14 @@ struct TabOverview: View {
     }
 
     private func openTab(in set: TabSet, _ shape: PageShape) {
-        open(from: cards.newButton, shape) { browser.newTab(in: set) }
+        open(from: cards.newButton, shape) { browser.tabManager.newTab(in: set) }
     }
 
     private func undoButton(_ shape: PageShape, includeRecent: Bool = false) -> some View {
         UndoCloseButton(includeRecent: includeRecent) { restore in
             open(from: cards.undoButton, shape) {
                 restore()
-                return browser.selectedTab
+                return browser.tabManager.selectedTab
             }
         }
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(Self.space)) }) { frame in
@@ -214,7 +214,7 @@ struct TabOverview: View {
 
     private func panel(_ set: TabSet, _ shape: PageShape) -> some View {
         let tabs = tabs(on: set)
-        let title = !tools.query.isEmpty && set == page ? nil : set.isPrivate ? "Private" : browser.groups.first { $0.id == set.group }?.name
+        let title = !tools.query.isEmpty && set == page ? nil : set.isPrivate ? "Private" : browser.tabManager.groups.first { $0.id == set.group }?.name
         // A long group name wraps at large text sizes instead of running off the screen.
         let heading = title.map {
             Text($0).font(.largeTitle.bold()).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
@@ -222,7 +222,7 @@ struct TabOverview: View {
                 .accessibilityAddTraits(.isHeader)
         }
         return Group {
-            if set.isPrivate && browser.privateIsLocked {
+            if set.isPrivate && browser.privacy.privateIsLocked {
                 // Remove the whole stack immediately, without animating private cards out behind the lock.
                 Color.clear
             } else if stacked {
@@ -230,7 +230,7 @@ struct TabOverview: View {
                     if titleBand == nil { heading.padding(.horizontal, 34) }
                     let canClose = set == page && tools.selection == nil && !tools.sorting
                         && tools.search == nil && !tools.closable(tabs).isEmpty
-                    TabStack(tabs: tabs, shape: shape, selected: browser.selectedTabID,
+                    TabStack(tabs: tabs, shape: shape, selected: browser.tabManager.selectedTabID,
                              closeAll: canClose ? { tools.pulledToClose = true } : nil) { tab, focused, departing in
                         card(tab, shape, focused: focused, departing: departing)
                     }
@@ -250,7 +250,7 @@ struct TabOverview: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
             ZStack {
-                if set.isPrivate, browser.privateIsLocked {
+                if set.isPrivate, browser.privacy.privateIsLocked {
                     PrivateLock()
                 } else if tabs.isEmpty && set == page && !tools.query.isEmpty {
                     ContentUnavailableView.search(text: tools.query)
@@ -309,7 +309,7 @@ struct TabOverview: View {
                 .padding(.top, 16)
                 .padding(.bottom, 106)
             }
-            .onAppear { if let id = browser.selectedTabID { reader.scrollTo(id, anchor: .center) } }
+            .onAppear { if let id = browser.tabManager.selectedTabID { reader.scrollTo(id, anchor: .center) } }
         }
     }
 
@@ -325,7 +325,7 @@ struct TabOverview: View {
             if arriving { arrive(at: frame) } else if zoom == 0 { card = frame }
         } select: {
             if tools.shouldOpen(tab.id) {
-                browser.select(tab)
+                browser.tabManager.select(tab)
                 leave(for: tab, shape)
             }
         }
@@ -333,10 +333,10 @@ struct TabOverview: View {
 
     private func bar(_ shape: PageShape) -> some View {
         // Beside Private stands the group that is up, or the one to go back to.
-        let regular = page.flatMap { $0.isPrivate ? nil : $0 } ?? TabSet(isPrivate: false, group: browser.currentGroup)
-        let members = browser.tabs(inGroup: regular.group)
+        let regular = page.flatMap { $0.isPrivate ? nil : $0 } ?? TabSet(isPrivate: false, group: browser.tabManager.currentGroup)
+        let members = browser.tabManager.tabs(inGroup: regular.group)
         let count = cards.openingFrom.map { ids in members.count { ids.contains($0.id) } } ?? members.count
-        let group = browser.groups.first { $0.id == regular.group }?.name
+        let group = browser.tabManager.groups.first { $0.id == regular.group }?.name
         let visible = tabs(on: page)
         let closeAll = tools.closeTitle(visible, current)
         let menuAction = tools.closable(visible).isEmpty ? nil : UIAction(
@@ -361,9 +361,9 @@ struct TabOverview: View {
                 openTab(in: page ?? regular, shape)
             }
             // With no tab in front there is no page menu to carry the keyboard's New Tab and New Private Tab.
-            .keyboardShortcut(browser.selectedTab == nil ? KeyboardShortcut("t") : nil)
+            .keyboardShortcut(browser.tabManager.selectedTab == nil ? KeyboardShortcut("t") : nil)
             .background {
-                if browser.selectedTab == nil {
+                if browser.tabManager.selectedTab == nil {
                     Button("New Private Tab") {
                         openTab(in: pages[0], shape)
                     }
@@ -454,7 +454,7 @@ private struct TabStack<Card: View>: View {
     @State private var departing: UUID?
     @State private var centered: (id: UUID, index: Int)?
     @State private var drag: CGFloat = 0
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var stretchImpact = BrowserLayout.PullStage.resting
 
     private var snap: Animation? { motion == nil ? nil : .snappy(duration: 0.18, extraBounce: 0) }
@@ -753,7 +753,7 @@ private struct PageBounds: PreferenceKey {
 
 private struct TabCard: View {
     private var theme: XenonTheme { shape.theme }
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @ObservedObject var tab: BrowserTab
     let shape: PageShape
     let stacked: Bool
@@ -787,7 +787,7 @@ private struct TabCard: View {
         grip = UnitPoint(x: start.x / size.width, y: start.y / size.height)
         guard ended else { return swipe = offset }
         guard offset < -travel * 0.4 || speed < -600 else { return withAnimation(motion) { swipe = 0 } }
-        guard let motion else { return browser.close(tab, swiped: true) }
+        guard let motion else { return browser.tabManager.close(tab, swiped: true) }
 
         // Closing can clear the preview and change the start page's toolbar gutter. Keep the
         // page intact until it clears the display, continuing at the finger's release speed.
@@ -799,7 +799,7 @@ private struct TabCard: View {
         withAnimation(.timingCurve(1.0 / 3, slope / 3, 2.0 / 3, 2.0 / 3, duration: duration)) {
             exitOffset = -distance
         } completion: {
-            browser.close(tab, swiped: true)
+            browser.tabManager.close(tab, swiped: true)
         }
     }
 
@@ -840,7 +840,7 @@ private struct TabCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel(tab.spokenTitle)
         .accessibilityValue(tab.isPinned ? "Pinned" : "")
-        .accessibilityAddTraits(marked ?? (tab.id == browser.selectedTabID) ? .isSelected : [])
+        .accessibilityAddTraits(marked ?? (tab.id == browser.tabManager.selectedTabID) ? .isSelected : [])
         .help(title)
         .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
         .gesture(TabPan(axis: stacked ? .vertical : .horizontal, enabled: marked == nil && !sorting, action: swiped))
@@ -895,7 +895,7 @@ private struct TabCard: View {
     private var closeButton: some View {
         let closeTitle = (tab.isPrivate ? "Close private tab, " : "Close ") + title
         return Button {
-            browser.close(tab)
+            browser.tabManager.close(tab)
         } label: {
             Image(systemName: "xmark")
                 .font(.caption2.weight(.heavy))

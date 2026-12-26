@@ -4,7 +4,7 @@ import SwiftUI
 import XenonCore
 
 struct LibraryView: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
@@ -44,7 +44,7 @@ extension View {
 
 /// A tile and its library row act on the same saved identity and the presenting pane.
 private struct PageActions: ViewModifier {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     let title: String
     let url: URL?
     let tab: BrowserTab?
@@ -89,10 +89,10 @@ private struct PageActions: ViewModifier {
 
     @ViewBuilder private func linkActions(_ url: URL) -> some View {
         Button("Open in New Tab", systemImage: "plus.square.on.square") {
-            browser.newTab(isPrivate: tab?.isPrivate == true || browser.alwaysOpenPrivateTabs, url: url)
+            browser.tabManager.newTab(isPrivate: tab?.isPrivate == true || browser.privacy.alwaysOpenPrivateTabs, url: url)
             finish()
         }
-        let shareable = browser.cleanLink(Kagi.withoutToken(url), isPrivate: tab?.isPrivate ?? false)
+        let shareable = browser.privacy.cleanLink(Kagi.withoutToken(url), isPrivate: tab?.isPrivate ?? false)
         Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = shareable }
         ShareLink(item: shareable)
     }
@@ -111,57 +111,57 @@ private struct PageActions: ViewModifier {
             }
             Divider()
             if favorite == nil {
-                let saved = browser.isFavorite(url)
+                let saved = browser.library.isFavorite(url)
                 Button(saved ? "Remove from Favorites" : "Add to Favorites",
-                       systemImage: saved ? "star.slash" : "star") { browser.toggleFavorite(title, url) }
+                       systemImage: saved ? "star.slash" : "star") { browser.library.toggleFavorite(title, url) }
             }
-            if !browser.isBookmarked(url) {
-                Button("Add Bookmark", systemImage: "bookmark") { browser.toggleBookmark(title, url) }
+            if !browser.library.isBookmarked(url) {
+                Button("Add Bookmark", systemImage: "bookmark") { browser.library.toggleBookmark(title, url) }
             }
-            if !browser.isInReadingList(url) {
-                Button("Add to Reading List", systemImage: "eyeglasses") { browser.toggleReadingList(title, url) }
+            if !browser.library.isInReadingList(url) {
+                Button("Add to Reading List", systemImage: "eyeglasses") { browser.library.toggleReadingList(title, url) }
             }
         }
         if let reading {
             let read = reading.readAt != nil
             Button(read ? "Mark Unread" : "Mark Read", systemImage: read ? "circle" : "checkmark.circle") {
-                browser.markRead(reading, read: !read)
+                browser.library.markRead(reading, read: !read)
             }
             if reading.offlineCopy != nil {
-                Button("Remove Offline Copy", systemImage: "minus.circle") { browser.removeCopy(reading) }
+                Button("Remove Offline Copy", systemImage: "minus.circle") { browser.profile.articles.removeCopy(reading, for: browser) }
             } else {
-                Button(browser.failedArticles.contains(reading.id) ? "Retry Offline Save" : "Save Offline",
-                       systemImage: "arrow.down.circle") { Task { await browser.saveOffline(reading) } }
-                    .disabled(browser.savingArticles.contains(reading.id))
+                Button(browser.profile.articles.failed.contains(reading.id) ? "Retry Offline Save" : "Save Offline",
+                       systemImage: "arrow.down.circle") { Task { await browser.profile.articles.save(reading, for: browser) } }
+                    .disabled(browser.profile.articles.saving.contains(reading.id))
             }
             Button("Remove from Reading List", systemImage: "trash", role: .destructive) {
-                browser.removeReading(reading)
+                browser.library.removeReading(reading)
             }
         }
         if let bookmark {
             Button("Edit Bookmark", systemImage: "pencil") { editing = true }
             Button("Remove Bookmark", systemImage: "bookmark.slash", role: .destructive) {
-                browser.removeBookmark(bookmark)
+                browser.library.removeBookmark(bookmark)
             }
         }
         if let favorite {
             Button("Edit Favorite", systemImage: "pencil") { editing = true }
             moves(favorite)
             Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
-                browser.removeShortcut(favorite)
+                browser.library.removeShortcut(favorite)
             }
         }
     }
 
-    private func position(_ item: QuickLink) -> Int? { browser.shortcuts.firstIndex { $0.id == item.id } }
+    private func position(_ item: QuickLink) -> Int? { browser.profile.shortcuts.firstIndex { $0.id == item.id } }
 
     @ViewBuilder private func moves(_ item: QuickLink) -> some View {
         if let index = position(item) {
             if index > 0 {
-                Button("Move Earlier", systemImage: "arrow.up") { browser.moveFavorite(item.id, to: index - 1) }
+                Button("Move Earlier", systemImage: "arrow.up") { browser.library.moveFavorite(item.id, to: index - 1) }
             }
-            if index + 1 < browser.shortcuts.count {
-                Button("Move Later", systemImage: "arrow.down") { browser.moveFavorite(item.id, to: index + 1) }
+            if index + 1 < browser.profile.shortcuts.count {
+                Button("Move Later", systemImage: "arrow.down") { browser.library.moveFavorite(item.id, to: index + 1) }
             }
         }
     }
@@ -169,7 +169,7 @@ private struct PageActions: ViewModifier {
 
 /// Both the start card and the list row read the copy without starting a navigation.
 struct ReadingLink<Content: View>: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     let page: Bookmark
     let tab: BrowserTab?
     var finish: () -> Void = {}
@@ -198,7 +198,7 @@ struct ReadingLink<Content: View>: View {
                     BrowserControl(dismissing: "Close offline article") { showing = false }
                 }
                 .task {
-                    article = await browser.offlineText(page)
+                    article = await browser.profile.articles.text(page, for: browser)
                     if article == nil { showing = false }
                 }
             }
@@ -207,7 +207,7 @@ struct ReadingLink<Content: View>: View {
 }
 
 private struct HistoryRange: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @State var start: Date
     @State var end: Date
@@ -228,9 +228,9 @@ private struct HistoryRange: View {
                 "Clear visits from \(start.formatted(date: .abbreviated, time: .omitted)) through \(end.formatted(date: .abbreviated, time: .omitted))?",
                                 isPresented: $confirming, titleVisibility: .visible) {
                 Button("Confirm Clear", role: .destructive) {
-                    if all { browser.clearHistory() }
+                    if all { browser.library.clearHistory() }
                     else if let upper = Calendar.current.dateInterval(of: .day, for: end)?.end {
-                        browser.clearHistory(in: Calendar.current.startOfDay(for: start)..<upper)
+                        browser.library.clearHistory(in: Calendar.current.startOfDay(for: start)..<upper)
                     }
                     dismiss()
                 }
@@ -240,7 +240,7 @@ private struct HistoryRange: View {
 }
 
 struct LibraryList: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     let kind: BrowserSheet
     @Environment(\.browserTheme) private var theme
     var tab: BrowserTab?
@@ -265,7 +265,7 @@ struct LibraryList: View {
     private var trimmed: String { folderName.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var children: [Bookmark.Path] {
-        browser.folders.filter { $0.dropLast().elementsEqual(folder) }
+        browser.profile.folders.filter { $0.dropLast().elementsEqual(folder) }
     }
 
     @ViewBuilder private var folderRows: some View {
@@ -294,7 +294,7 @@ struct LibraryList: View {
 
     @ViewBuilder private var historyRows: some View {
         let calendar = Calendar.current
-        let visits = browser.history.filter { matches($0.title, $0.url.absoluteString) }.flatMap { visit in
+        let visits = browser.profile.history.filter { matches($0.title, $0.url.absoluteString) }.flatMap { visit in
             visit.days.keys.map { date in
                 var row = visit
                 row.lastVisitedAt = date
@@ -311,7 +311,7 @@ struct LibraryList: View {
                         .swipeActions {
                             delete {
                                 if let day = calendar.dateInterval(of: .day, for: date) {
-                                    browser.clearHistory(in: day.start..<day.end, only: visit.id)
+                                    browser.library.clearHistory(in: day.start..<day.end, only: visit.id)
                                 }
                             }
                         }
@@ -322,13 +322,13 @@ struct LibraryList: View {
     }
 
     private func status(_ page: Bookmark) -> String {
-        if browser.savingArticles.contains(page.id) { return "Saving…" }
-        if browser.failedArticles.contains(page.id) { return "Save failed · Hold to retry" }
+        if browser.profile.articles.saving.contains(page.id) { return "Saving…" }
+        if browser.profile.articles.failed.contains(page.id) { return "Save failed · Hold to retry" }
         return page.offlineCopy == nil ? "Online only" : "Available offline"
     }
 
     @ViewBuilder private var readingRows: some View {
-        let pages = browser.readingList.filter {
+        let pages = browser.profile.readingList.filter {
             (read == nil || read == ($0.readAt != nil)) && matches($0.title, $0.url.absoluteString)
         }
         ForEach(pages) { page in
@@ -337,14 +337,14 @@ struct LibraryList: View {
                 LibraryRow(title: Text(page.title), detail: page.url.host ?? page.url.absoluteString,
                            symbol: page.offlineCopy == nil ? "eyeglasses" : "arrow.down.circle.fill",
                            url: page.url, status: "\(state) · \(status(page))", action: action)
-                    .accessibilityIdentifier(browser.parsedArticles.contains(page.id) ? "Save.ready" : "")
+                    .accessibilityIdentifier(browser.profile.articles.parsed.contains(page.id) ? "Save.ready" : "")
             }
-            .swipeActions { delete { browser.removeReading(page) } }
+            .swipeActions { delete { browser.library.removeReading(page) } }
         }
         if pages.isEmpty { empty(read == nil ? "No reading list" : "No matching articles", "eyeglasses") }
     }
 
-    private var locked: Bool { kind == .history && browser.historyLocked }
+    private var locked: Bool { kind == .history && browser.privacy.historyLocked }
 
     var body: some View {
         GeometryReader { space in
@@ -356,16 +356,16 @@ struct LibraryList: View {
                     libraryPicker(selection)
                 }
                 if locked {
-                    PrivateLock(title: "History Is Locked", unlock: browser.unlockHistory)
+                    PrivateLock(title: "History Is Locked", unlock: browser.privacy.unlockHistory)
                         .transition(.opacity)
                 } else {
                     pages
                         .id(kind)
                         .transition(.opacity)
                         .safeAreaInset(edge: .bottom) {
-                            if browser.notice != nil { LibraryNotice().padding(12).transition(XenonTheme.rise) }
+                            if browser.library.notice != nil { LibraryNotice().padding(12).transition(XenonTheme.rise) }
                         }
-                        .animation(motion, value: browser.notice?.id)
+                        .animation(motion, value: browser.library.notice?.id)
                     if filtering {
                         filterEditor(compact: compact)
                             .padding(.horizontal, 12)
@@ -389,21 +389,21 @@ struct LibraryList: View {
         }
         // Rows further down have their kept icons by the time they scroll into view. No row waits for this.
         .task(id: kind) {
-            if !locked { await browser.warmIcons(in: kind) }
+            if !locked { await browser.tabManager.warmIcons(in: kind) }
         }
         .sheet(isPresented: $clearing) {
-            let latest = browser.history.first?.lastVisitedAt ?? Date()
+            let latest = browser.profile.history.first?.lastVisitedAt ?? Date()
             HistoryRange(start: latest, end: latest)
         }
         .alert(renaming == nil ? "New Folder" : "Rename Folder", isPresented: $naming) {
             TextField("Folder name", text: $folderName)
             Button("Cancel", role: .cancel) {}
-            Button("Save") { browser.saveFolder(trimmed, under: folder, replacing: renaming) }
+            Button("Save") { browser.library.saveFolder(trimmed, under: folder, replacing: renaming) }
                 .disabled(trimmed.isEmpty || children.contains(folder + [Bookmark.Folder(trimmed)]))
         }
         .confirmationDialog("Clear all recently closed tabs?",
                             isPresented: $confirmsClear, titleVisibility: .visible) {
-            Button("Clear All", role: .destructive, action: browser.clearClosed)
+            Button("Clear All", role: .destructive, action: browser.tabManager.clearClosed)
         }
         .toolbar { actions.sheetRail(embedded) }
     }
@@ -453,28 +453,28 @@ struct LibraryList: View {
     @ViewBuilder private var rows: some View {
         switch kind {
         case .recentlyClosed:
-            let entries = browser.recentlyClosed
+            let entries = browser.tabManager.recentlyClosed
             ForEach(entries) { entry in
                 let row = LibraryRow(title: Text(entry.title), detail: entry.url?.host ?? entry.url?.absoluteString,
                                      symbol: "arrow.uturn.backward", url: entry.url) {
-                    browser.reopen(entry)
+                    browser.tabManager.reopen(entry)
                     recovered()
                 }
                 if let url = entry.url, let tab {
                     row.pageActions(entry.title, url, tab: tab, finish: finish)
                 } else { row }
             }
-            .onDelete { offsets in browser.removeClosed(Set(offsets.map { entries[$0].id })) }
+            .onDelete { offsets in browser.tabManager.removeClosed(Set(offsets.map { entries[$0].id })) }
             if entries.isEmpty { empty("No recently closed tabs", "arrow.uturn.backward.circle.fill") }
         case .history: historyRows
         case .reading: readingRows
         case .favorites:
-            let favorites = browser.shortcuts.filter { matches($0.title, $0.address) }
+            let favorites = browser.profile.shortcuts.filter { matches($0.title, $0.address) }
             ForEach(favorites) { item in
                 if let url = BrowserAddressResolver.resolveSaved(item.address) {
                     LibraryRow(title: item.title, url: url, symbol: "star", favorite: item, open: open)
                         .favoriteActions(item, tab: tab, finish: finish)
-                        .swipeActions { delete { browser.removeShortcut(item) } }
+                        .swipeActions { delete { browser.library.removeShortcut(item) } }
                         .moveDisabled(!sorting)
                 }
             }
@@ -482,20 +482,20 @@ struct LibraryList: View {
                 guard let source = offsets.first else { return }
                 let target = destination > source ? destination - 1 : destination
                 guard favorites.indices.contains(target),
-                      let index = browser.shortcuts.firstIndex(where: { $0.id == favorites[target].id }) else { return }
-                browser.moveFavorite(favorites[source].id, to: index)
+                      let index = browser.profile.shortcuts.firstIndex(where: { $0.id == favorites[target].id }) else { return }
+                browser.library.moveFavorite(favorites[source].id, to: index)
             }
             if favorites.isEmpty { empty("No favorites", "star.fill") }
         default:
             folderRows
-            let pages = browser.bookmarks.filter {
+            let pages = browser.profile.bookmarks.filter {
                 (query.isEmpty ? $0.path == folder : $0.path.starts(with: folder)) &&
                     matches($0.title, $0.url.absoluteString)
             }
             ForEach(pages) { page in
                 LibraryRow(title: page.title, url: page.url, open: open)
                     .pageActions(page.title, page.url, tab: tab, bookmark: page, finish: finish)
-                    .swipeActions { delete { browser.removeBookmark(page) } }
+                    .swipeActions { delete { browser.library.removeBookmark(page) } }
             }
             if pages.isEmpty, !query.isEmpty || children.isEmpty { empty("No bookmarks", "bookmark.fill") }
         }
@@ -503,13 +503,13 @@ struct LibraryList: View {
 
     @ToolbarContentBuilder private var actions: some ToolbarContent {
         let placement: ToolbarItemPlacement = embedded && bottomRail ? .bottomBar : .primaryAction
-        if kind == .favorites && (sorting || browser.shortcuts.count > 1) {
+        if kind == .favorites && (sorting || browser.profile.shortcuts.count > 1) {
             ToolbarItem(placement: placement) {
                 BrowserControl(title: sorting ? "Done Reordering" : "Reorder Favorites",
                                symbol: sorting ? "checkmark" : "arrow.up.arrow.down") { sorting.toggle() }
             }
         }
-        if kind == .history && !locked && !browser.history.isEmpty {
+        if kind == .history && !locked && !browser.profile.history.isEmpty {
             ToolbarItem(placement: placement) {
                 BrowserControl(confirming: "Clear history") { clearing = true }
             }
@@ -524,7 +524,7 @@ struct LibraryList: View {
             }
         }
         if kind == .recentlyClosed {
-            if !browser.recentlyClosed.isEmpty {
+            if !browser.tabManager.recentlyClosed.isEmpty {
                 ToolbarItem(placement: placement) {
                     BrowserControl(confirming: "Clear All") { confirmsClear = true }
                 }
@@ -665,11 +665,11 @@ private struct TransferProgress: ProgressViewStyle {
 
 /// Downloads in flight and the files already saved. A file opens in a preview and can be shared from it.
 struct DownloadsList: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var previewed: URL?
 
     var body: some View {
-        DownloadRows(downloads: browser.downloads, previewed: $previewed)
+        DownloadRows(downloads: browser.profile.downloads, previewed: $previewed)
             .opensDownload($previewed)
     }
 

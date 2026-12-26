@@ -7,7 +7,7 @@ struct PracticeBrowser: View {
     /// The gesture or control a lesson lets you try.
     enum Lesson { case welcome, toolbars, tabs, menu, moveButtons }
 
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     @Environment(\.layoutDirection) private var direction

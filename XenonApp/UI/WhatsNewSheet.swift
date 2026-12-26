@@ -3,7 +3,7 @@ import XenonCore
 
 /// The highlights of an update, over the page it opened on or replayed from Settings → About.
 struct WhatsNewSheet: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     @Environment(\.dismiss) private var dismiss
@@ -127,7 +127,7 @@ struct WhatsNewSheet: View {
                             }
                         }
                     case .trackingLinks:
-                        PrivacyControls.trackingToggle($browser.preferences.privacy.stripTrackingParameters)
+                        PrivacyControls.trackingToggle(Bindable(browser)[editing: \.preferences].privacy.stripTrackingParameters)
                     }
                 }
                 .multilineTextAlignment(.leading)
