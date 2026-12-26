@@ -97,7 +97,8 @@ final class SupportStore {
     private func savePreview(_ on: Bool, forKey key: String) {
         guard Self.canPreview else { return }
         defaults.set(on, forKey: key)
-        if !on { Task { await restoreFreeIconIfNeeded() } }
+        // Until StoreKit answers, a real purchase may still own the icon. Its answer checks the icon by itself.
+        if !on, resolved { Task { await restoreFreeIconIfNeeded() } }
     }
     #endif
 

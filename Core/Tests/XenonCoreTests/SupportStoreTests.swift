@@ -592,7 +592,8 @@ final class SupportStoreTests: XCTestCase {
     }
 
     func testOnlyXenonDevCanPreviewSupporterThemes() async throws {
-        _ = try session()
+        let purchases = try session()
+        XCTAssertTrue(purchases.allTransactions().isEmpty)
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let supporter = "xenon.dev.previewSupporter", tips = "xenon.dev.previewTips"
@@ -639,6 +640,16 @@ final class SupportStoreTests: XCTestCase {
         await tipIconsLoad(in: locked)
         XCTAssertTrue(themes(locked).isSuperset(of: rewards), "Turning the preview on must unlock every tip theme")
         XCTAssertTrue(SupportStore(defaults: fixture.defaults).previewTips, "The switch must keep its setting")
+
+        _ = try await purchases.buyProduct(identifier: "dev.kil.xenon.tip.4999")
+        try await AppStore.sync()
+        let earned = IconHost(showing: "DiamondIcon")
+        let tipper = SupportStore(defaults: fixture.defaults, application: { earned })
+        tipper.previewTips = false
+        await tipper.refresh()
+        XCTAssertEqual(themes(tipper), rewards.union(["Default"]))
+        XCTAssertEqual(earned.alternateIconName, "DiamondIcon",
+                       "Turning the preview off before StoreKit answers must keep a real tip's icon")
         #else
         await tipped.loadTipIcons()
         XCTAssertEqual(themes(tipped), ["Default"], "A saved preview flag must have no effect in the regular app")

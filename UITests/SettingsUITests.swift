@@ -52,9 +52,12 @@ final class SettingsUITests: BrowserUITests {
         #if XENON_DEV
         revealSettingsControl(preview)
         guard preview.exists else { return XCTFail("Xenon Dev needs a persistent Supporter preview") }
-        preview.setSwitch(on: true)
         revealSettingsControl(tips)
         guard tips.exists else { return XCTFail("Xenon Dev needs a persistent tip preview") }
+        // A reused simulator keeps what an earlier run saved.
+        preview.setSwitch(on: false)
+        tips.setSwitch(on: false)
+        preview.setSwitch(on: true)
         XCTAssertEqual(tips.value as? String, "0", "The Supporter switch must leave the tip preview off")
         tips.setSwitch(on: true)
         captureHighlight("DevApps Supporter and tip previews")
