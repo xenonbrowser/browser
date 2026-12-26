@@ -110,7 +110,8 @@ and none with Haptic Strength off. Explain any nonstandard omission in the PR.
 Keep each What’s New page to a short heading, one brief benefit and a visual or interactive example. Leave detailed instructions and Settings paths out of the showcase.
 
 When a change touches any item below, review the corresponding step in
-[BrowserWalkthrough.swift](UI/BrowserWalkthrough.swift) against the running app, even when the change lives in
+[OnboardingWalkthrough.swift](UI/OnboardingWalkthrough.swift), or a highlight in
+[WhatsNewSheet.swift](UI/WhatsNewSheet.swift), against the running app, even when the change lives in
 Core, configuration, a shared control or artwork. Update the tour, its tests and this map in the same PR when a
 gesture, label, icon, location, default, eligibility rule or behavior changes.
 

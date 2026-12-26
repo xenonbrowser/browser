@@ -1,0 +1,255 @@
+import SwiftUI
+
+// What the first-launch tour, the feedback tip and What’s New lay out alike. Each owns its own pages and copy.
+
+/// The page in view, and any swipe or animation on its way to another.
+struct WalkthroughPosition<Page: Hashable> {
+    var page: Page
+    /// The page a swipe began on, until the swipe comes to rest.
+    var swipeStart: Page?
+    var paging = false
+}
+
+/// Pages side by side, turned with a swipe. A single page stays still.
+struct WalkthroughPager<Page: Hashable, Content: View>: View {
+    @Environment(BrowserStore.self) private var browser
+    @Binding var position: WalkthroughPosition<Page>
+    let pages: [Page]
+    /// Builds the pages again at each new width. Without it they keep their state and settle on the page in view.
+    var rebuilds = false
+    let move: (Int) -> Void
+    @ViewBuilder let content: (Page, CGSize) -> Content
+
+    var body: some View {
+        GeometryReader { viewport in
+            if pages.count == 1, let only = pages.first {
+                content(only, viewport.size)
+                    .frame(width: viewport.size.width, height: viewport.size.height)
+            } else {
+                ScrollViewReader { pager in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 0) {
+                            ForEach(pages, id: \.self) { item in
+                                content(item, viewport.size)
+                                    .frame(width: viewport.size.width, height: viewport.size.height)
+                                    // Scroll position can name a page before its controls reach their tap targets.
+                                    .accessibilityHidden(item != position.page || position.paging)
+                            }
+                        }
+                        .scrollTargetLayout()
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollTargetBehavior(.paging)
+                    .scrollPosition(id: Binding<Page?>(get: { position.page }, set: { if let target = $0 { position.page = target } }),
+                                    anchor: rebuilds ? .center : nil)
+                    .onScrollPhaseChange { _, phase in
+                        position.paging = phase != .idle
+                        if phase == .interacting { position.swipeStart = position.page }
+                        if phase == .idle, let start = position.swipeStart {
+                            if position.page != start { browser.haptics.play(.tap) }
+                            position.swipeStart = nil
+                        }
+                    }
+                    .accessibilityScrollAction { edge in
+                        if edge == .leading { move(-1) }
+                        if edge == .trailing { move(1) }
+                    }
+                    .onAppear {
+                        guard rebuilds else { return }
+                        position.swipeStart = nil
+                        position.paging = false
+                        pager.settle(on: position.page)
+                    }
+                    .onChange(of: viewport.size) { _, _ in
+                        if !rebuilds { pager.settle(on: position.page) }
+                    }
+                }
+                // A split window expanding on Duo invalidates every horizontal offset.
+                // Rebuild the scroll container at its new width, keeping selection with its owner.
+                .id(rebuilds ? viewport.size.width : 0)
+            }
+        }
+        // Page by the screen width. Landscape safe-area insets would otherwise
+        // leave part of the neighbouring illustration inside the scroll view.
+        .ignoresSafeArea(.container, edges: .horizontal)
+    }
+}
+
+/// Back, a dot for each page and Next, which finishes on the last one.
+struct WalkthroughNavigation<Page: Hashable>: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.layoutDirection) private var direction
+    let page: Page
+    let pages: [Page]
+    /// Whether there is a page to go back to, which can lie before the first dot.
+    let hasEarlier: Bool
+    let finish: String
+    var spacing: CGFloat?
+    let move: (Int) -> Void
+
+    var body: some View {
+        let index = pages.firstIndex(of: page) ?? 0
+        let final = page == pages.last
+        HStack(spacing: spacing) {
+            BrowserControl(title: "Back", symbol: "chevron.backward", feedback: .actionOwned) { move(-1) }
+                .floatingBrowserControl(in: Circle())
+                .padding(6)
+                .opacity(hasEarlier ? 1 : 0)
+                .disabled(!hasEarlier)
+                .accessibilityHidden(!hasEarlier)
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                ForEach(pages, id: \.self) { item in
+                    Capsule().fill(item == page ? theme.tint : theme.ink.opacity(0.25))
+                        .frame(width: item == page ? 20 : 7, height: 7)
+                        .frame(maxWidth: 26, minHeight: 44)
+                }
+            }
+            .animation(motion, value: page)
+            .contentShape(Rectangle())
+            .overlay {
+                GeometryReader { area in
+                    Color.clear.contentShape(Rectangle()).onTapGesture { point in
+                        let x = direction == .rightToLeft ? area.size.width - point.x : point.x
+                        move(Int(x * CGFloat(pages.count) / area.size.width) - index)
+                    }
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Step \(index + 1) of \(pages.count)")
+            .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
+            Spacer(minLength: 0)
+            BrowserControl(title: final ? finish : "Next",
+                           symbol: final ? "checkmark" : "arrow.forward",
+                           feedback: final ? .automatic : .actionOwned) {
+                if final { dismiss() } else { move(1) }
+            }
+            .foregroundStyle(.white)
+            .padding(6)
+            .background(theme.badgeGradient(isPrivate: false), in: Circle())
+        }
+    }
+}
+
+/// A lesson below its artwork, or beside it in a short, wide window.
+struct WalkthroughPage<Artwork: View, Lesson: View>: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.layoutDirection) private var direction
+    @Namespace private var space
+    let size: CGSize
+    let compact: Bool
+    /// The safe area above the page, which the artwork's background fills.
+    let top: CGFloat
+    let artHeight: CGFloat
+    /// Turns the page from a tap near either side.
+    var move: ((Int) -> Void)?
+    /// Receives the height that fits the whole page.
+    var measured: ((CGFloat) -> Void)?
+    @ViewBuilder let artwork: (CGSize) -> Artwork
+    @ViewBuilder let lesson: Lesson
+
+    var body: some View {
+        let width = compact ? size.width * 0.36 : size.width
+        // Measure at the final text width, even when the pager first proposes a
+        // narrow size during presentation. A transient wrap must not size the sheet.
+        let column = compact ? size.width - width : size.width
+        let lessonWidth = min(440, max(0, column - 44))
+        let height = compact ? size.height : artHeight
+        let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        layout {
+            artwork(CGSize(width: width, height: height))
+                .frame(width: width, height: height)
+                .background {
+                    theme.horizon(markSize: StartPageMark.side, centerY: height / 2 + top)
+                        .frame(width: width, height: height + top + 26)
+                        .mask(LinearGradient(colors: [.black, .black, compact ? .clear : .black],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .offset(y: (26 - top) / 2)
+                        .allowsHitTesting(false)
+                }
+                .background { sideTaps }
+            ScrollView {
+                lesson
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: measured == nil ? nil : lessonWidth, alignment: .center)
+                    .frame(maxWidth: 440)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 12)
+                    // Measure the intrinsic lesson, before the viewport fills any extra space.
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        guard lessonWidth > 0 else { return 0 }
+                        return ceil(proxy.size.height + (compact ? 48 : artHeight))
+                    } action: { height in
+                        if height > 0 { measured?(height) }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: compact ? size.height - 48 : size.height - height, alignment: .top)
+                    .background { sideTaps }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .padding(.top, compact ? 48 : 0)
+        }
+        .coordinateSpace(.named(space))
+    }
+
+    @ViewBuilder private var sideTaps: some View {
+        if let move {
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .named(space)) { point in
+                    let x = direction == .rightToLeft ? size.width - point.x : point.x
+                    if x < size.width / 4 { move(-1) }
+                    if x > size.width * 0.75 { move(1) }
+                }
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension CGSize {
+    /// Whether a lesson stands beside its artwork, because the space is wide and shorter than `height`.
+    func standsLessonBesideArtwork(under height: CGFloat = 470) -> Bool {
+        self.height < height && width > 540
+    }
+}
+
+struct WalkthroughHeading: View {
+    @Environment(\.browserTheme) private var theme
+    let title: String
+    let detail: String
+    var size = Font.TextStyle.largeTitle
+
+    var body: some View {
+        Text(title)
+            .font(.system(size, design: .rounded, weight: .bold))
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+        Text(detail)
+            .font(.body).lineSpacing(3)
+            .foregroundStyle(theme.ink.opacity(0.8))
+    }
+}
+
+struct WalkthroughPickerRow<Choices: View>: View {
+    let title: String
+    let picker: Choices
+
+    init(_ title: String, _ picker: Choices) {
+        self.title = title
+        self.picker = picker
+    }
+
+    var body: some View {
+        let label = Text(title).accessibilityHidden(true)
+        let menu = picker.labelsHidden().pickerStyle(.menu)
+            .accessibilityIdentifier(title)
+            .frame(minHeight: 44)
+        AdaptiveStack(columnSpacing: 4) { row in
+            label
+            if row { Spacer(minLength: 8) }
+            menu.fixedSize(horizontal: row, vertical: !row)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}

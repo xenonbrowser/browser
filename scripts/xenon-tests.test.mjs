@@ -77,7 +77,7 @@ test("hosted fixtures and session edits stay out of unrelated UI journeys", () =
   assert.deepEqual(selected.handset, [id]);
   assert.ok(selected.swift);
   assert.equal(plan(["UITests/LibraryUITests.swift"]).swift, undefined);
-  assert.equal(plan(["XenonApp/UI/BrowserWalkthrough.swift"]).swift, undefined);
+  assert.equal(plan(["XenonApp/UI/OnboardingWalkthrough.swift"]).swift, undefined);
   assert.ok(plan(["Package.resolved"]).swift);
 });
 
@@ -553,7 +553,7 @@ test("each extension source runs the hosted tests of what it shares with the app
 });
 
 test("profile navigation follows the switcher and settings entry points", () => {
-  const paths = ["BrowserChrome", "TabOverview", "ProfileSettings", "Settings/SettingsView"].map(name => "XenonApp/UI/" + name + ".swift");
+  const paths = ["BrowserChrome", "TabMenus", "ProfileSettings", "Settings/SettingsView"].map(name => "XenonApp/UI/" + name + ".swift");
   const gear = "XenonUITests/EdgeToolbarUITests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar";
   const manage = "XenonUITests/SettingsUITests/testManageProfilesFromSettings";
   for (const path of paths) {

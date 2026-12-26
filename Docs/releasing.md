@@ -137,8 +137,8 @@ Highlight(id: "toolbar-size", after: "1.6.2", title: "Resize the edge tab",
 ```
 
 Preview and control references are Swift enum cases. The compiler checks each reference and the exhaustive
-renderers in [BrowserWalkthrough.swift](../XenonApp/UI/BrowserWalkthrough.swift). Add a preview to `preview(_:active:)`
-or a Settings control to the highlight branch of `lesson`. Draw decorative previews locally with the shared theme,
+renderers in [WhatsNewSheet.swift](../XenonApp/UI/WhatsNewSheet.swift). Add a preview to `preview(_:active:)`
+or a Settings control to `lesson`. Draw decorative previews locally with the shared theme,
 without loading sites or reading tabs. Invalid version intervals, empty copy and duplicate IDs are filtered before
 presentation. The first supported entry wins.
 
