@@ -215,6 +215,7 @@
     ],
     "darkPageTour": "XenonUITests/SettingsUITests/testWelcomeDarkPagesChangeCarriesIntoWebsiteSettings",
     "darkPages": [
+      "XenonTests/BrowserSessionTests/testPrivateDarkPageFollowsAppearanceAfterCancelledNavigation",
       "XenonTests/BrowserSessionTests/testDarkPageUpgradePreservesImplicitAndPrivateChoices",
       "XenonTests/BrowserSessionTests/testDarkPageButtonKeepsItsChoiceForTheSite",
       "XenonTests/BrowserSessionTests/testDarkPageDefaultsAndZoomFollowTheCurrentSite",
@@ -627,6 +628,7 @@
       "XenonUITests/SettingsUITests/testHighlightsPageBySwipeAndSideTap"
     ],
     "UI/ShieldsPanel": [
+      "XenonTests/BrowserSessionTests/testOpenSitePanelTracksDarkPageDefaultsFromAnotherWindow",
       "@filters",
       "@siteLocation",
       "@websiteProfile",

@@ -595,7 +595,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                self.refreshDarkPreference()
+                self.applyDarkPagesSetting(ifChanged: true)
                 self.refreshPopUpBanner()
                 self.refreshReaderAppearance()
                 if let view = self.loadedWebView, self.cookieAnswers != nil, !self.answersCookies {
@@ -604,7 +604,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 }
             }
         webView.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: WKWebView, _: UITraitCollection) in
-            Task { @MainActor in self?.refreshDarkPreference() }
+            Task { @MainActor in self?.applyDarkPagesSetting(ifChanged: true) }
         }
         webView.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
             [weak self] (_: WKWebView, _: UITraitCollection) in self?.refreshReaderAppearance()
@@ -1581,32 +1581,38 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             applyDarkPagesSetting()
         } else {
             rememberDarkPage(page, choice)
+            // Site notifications follow the address, which may already name the next site.
+            if page != url { applyDarkPagesSetting(ifChanged: true) }
         }
     }
 
     func inheritedDarkPage(for page: URL?) -> DarkPageMode {
-        if isPrivate {
-            if let mode = defaults.string(forKey: Self.privateDarkPagesKey).flatMap(DarkPageMode.init(rawValue:)) {
-                return mode
-            }
-            if let saved = siteSettings(page).darkPage { return saved ? .on : .off }
-        }
-        return defaults.string(forKey: Self.darkPagesKey).flatMap(DarkPageMode.init(rawValue:)) ?? .off
+        inheritedDarkPage(for: page,
+                          regular: defaults.string(forKey: Self.darkPagesKey).flatMap(DarkPageMode.init(rawValue:)) ?? .off,
+                          privateMode: defaults.string(forKey: Self.privateDarkPagesKey).flatMap(DarkPageMode.init(rawValue:)))
+    }
+
+    func inheritedDarkPage(for page: URL?, regular: DarkPageMode, privateMode: DarkPageMode?) -> DarkPageMode {
+        guard isPrivate else { return regular }
+        // A site excluded before the private switch became a picker must stay excluded.
+        // Only an explicit change for this site in this tab can override that exclusion.
+        let saved = siteSettings(page).darkPage
+        if saved == false { return .off }
+        return privateMode ?? (saved == true ? .on : regular)
     }
 
     private func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {
         darkPageOverride(for: page) ?? inheritedDarkPage(for: page).enabled(darkAppearance: view.traitCollection.userInterfaceStyle == .dark)
     }
 
-    private func refreshDarkPreference() {
-        guard let view = loadedWebView, wantsDarkPage(url, in: view) != lastDarkPreference else { return }
-        applyDarkPagesSetting()
-    }
-
-    private func applyDarkPagesSetting() {
+    private func applyDarkPagesSetting(ifChanged: Bool = false) {
         guard let view = loadedWebView else { return }
-        lastDarkPreference = wantsDarkPage(url, in: view)
-        setDarkPage(lastDarkPreference)
+        // The address can already name a download or a provisional load. Its own
+        // preference is staged separately and becomes live only at commit.
+        let wanted = wantsDarkPage(displayedPage ?? url, in: view)
+        guard !ifChanged || wanted != lastDarkPreference else { return }
+        lastDarkPreference = wanted
+        setDarkPage(wanted)
     }
 
     private func setDarkPage(_ enabled: Bool) {

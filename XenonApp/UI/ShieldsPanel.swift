@@ -89,6 +89,8 @@ struct SiteSettingsPanel: View {
     var onReportProblem: (() -> Void)?
     @State private var showsDetails = false
     @State private var resumeRecording: String?
+    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = DarkPageMode.off
+    @AppStorage(BrowserTab.privateDarkPagesKey) private var privateDarkPages: DarkPageMode?
     @AppStorage(BrowserTab.popUpBannersKey) private var popUpBanners = true
     private var layouts = LayoutPreferences()
 
@@ -170,7 +172,8 @@ struct SiteSettingsPanel: View {
                     siteChoice("Dark Page", symbol: "moon", selection: Binding {
                         tab.darkPageOverride(for: tab.url)
                     } set: { tab.setDarkPageOverride($0, for: tab.url) },
-                    unset: inherited(tab.inheritedDarkPage(for: tab.url).title))
+                    unset: inherited(tab.inheritedDarkPage(for: tab.url, regular: darkPages,
+                                                           privateMode: privateDarkPages).title))
                     SiteZoomPicker(tab: tab)
                     siteChoice("Move Buttons Clear of Camera", symbol: "camera.metering.none", selection: binding(\.clearCamera),
                                unset: inherited(layouts.clearsCamera(window.layout).wrappedValue ? "On" : "Off"))

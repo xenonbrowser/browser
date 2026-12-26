@@ -225,7 +225,7 @@ struct PrivateBrowsingSettings: View {
             Section {
                 darkPagePicker($darkPages, privateTabs: true)
                     .settingHelp(SettingsPage.Control.privateDarkPages, picker: true,
-                        "Use Website Settings follows your usual choices, including individual sites. Match Appearance follows Xenon’s light or dark appearance. Changes for one site in a private tab last until you close it.")
+                        "Use Website Settings follows your usual choices. Sites you turned off stay off in every mode. You can turn Dark Page on for one site until you close its private tab.")
             }
             Section {
                 PrivateLockToggle()

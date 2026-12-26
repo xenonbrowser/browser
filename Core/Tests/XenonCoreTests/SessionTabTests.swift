@@ -1316,6 +1316,34 @@ extension BrowserSessionTests {
         return window
     }
 
+    func testOpenSitePanelTracksDarkPageDefaultsFromAnotherWindow() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        let tab = browser.tabManager.newTab(isPrivate: true)
+        tab.url = URL(string: "https://article.example/")
+        let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
+        let stop = try publishAccessibility()
+        defer { stop() }
+        let panel = SiteSettingsPanel(tab: tab).environmentObject(profiles)
+        let window = try showingInFront(panel, of: browser, fixture)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        window.overrideUserInterfaceStyle = .dark
+        func expectValue(_ value: String) async {
+            let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                self.accessible("Dark Page", in: window)?.accessibilityValue == value
+                    || self.accessible(value, in: window) != nil
+            }, object: nil)
+            await fulfillment(of: [shown], timeout: 10)
+        }
+        await expectValue("Default (Always On)")
+        fixture.defaults.set("Match System", forKey: BrowserTab.darkPagesKey)
+        await expectValue("Default (Match Appearance)")
+        fixture.defaults.set("On", forKey: BrowserTab.privateDarkPagesKey)
+        await expectValue("Default (Always On)")
+    }
+
     func testEachNoticeIsReadOutOnceWithItsAction() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
