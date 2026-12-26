@@ -436,6 +436,27 @@ extension BrowserSessionTests {
         await fulfillment(of: [deleted], timeout: 5)
     }
 
+    /// Quick Look moves Share from the top to the toolbar once an editable picture has loaded.
+    func testOpeningPictureNeverShowsShareWhereItWillNotStay() async throws {
+        let root = UIViewController()
+        let window = try hosting(root)
+        defer {
+            root.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).pngData { $0.fill(CGRect(x: 0, y: 0, width: 60, height: 60)) }
+        try PageDocument(data: picture, type: .png).preview(from: root)
+        let preview = try XCTUnwrap((root.presentedViewController as? UINavigationController)?.topViewController)
+        var shownEarly = false
+        for _ in 0..<900 where (preview.toolbarItems ?? []).isEmpty {
+            shownEarly = shownEarly || preview.navigationItem.rightBarButtonItems?.contains { !$0.isHidden } == true
+            await ScreenRefreshes.wait(1)
+        }
+        XCTAssertFalse((preview.toolbarItems ?? []).isEmpty, "The loaded picture must offer its tools")
+        XCTAssertFalse(shownEarly, "Share must first appear where it stays")
+    }
+
     private func checkLockedOutput(markup: Bool, opened: Bool = true) async throws {
         try await withPageOutput(markup: markup, opened: opened) { browser, tab, data, root, output in
             // Two in-flight PDF generations can finish after the first viewer is already visible.

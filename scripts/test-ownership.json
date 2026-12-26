@@ -308,6 +308,7 @@
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkupThatIsStillOpening",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesExport",
       "XenonTests/BrowserSessionTests/testClosingAnOpenedAttachmentDeletesItsCopy",
+      "XenonTests/BrowserSessionTests/testOpeningPictureNeverShowsShareWhereItWillNotStay",
       "XenonTests/BrowserSessionTests/testMarkupSavedFromQuickLooksFileQueueOffersTheEditedPDF"
     ],
     "UI/ReaderAppearance": [
