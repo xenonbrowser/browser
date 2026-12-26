@@ -67,8 +67,11 @@ final class SettingsUITests: BrowserUITests {
         aurora.tap()
         XCTAssertTrue(settles { aurora.isSelected })
         captureHighlight("Supporter theme available in Xenon Dev")
+        // The gallery builds the tip themes only once they are near the visible part.
+        app.scrollViews.containing(.button, identifier: "Aurora").firstMatch.swipeUp()
         let diamond = app.buttons["Diamond"].firstMatch
         XCTAssertTrue(diamond.appears())
+        diamond.waitForRest()
         XCTAssertNotEqual(diamond.value as? String, "Locked")
         diamond.tap()
         XCTAssertTrue(settles { diamond.isSelected })
