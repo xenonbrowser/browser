@@ -102,6 +102,18 @@ struct SyncModelTests {
         #expect(before.store.data == nil)
     }
 
+    /// The app can end after Disconnect erased the keys and before it dropped the mark.
+    @Test func anInterruptedDisconnectFreesTheAccount() async throws {
+        let first = profile("personal")
+        await connect(first, as: "alex")
+        _ = try await first.model.account.leave()
+        #expect(first.model.isMarked)
+        let relaunched = profile("personal", store: first.store, defaults: first.defaults)
+        await relaunched.model.load()
+        #expect(relaunched.model.stage == .signedOut)
+        #expect(!relaunched.model.isMarked)
+    }
+
     @Test func aClosedProfileKeepsNothingFromALateAnswer() async throws {
         let work = profile("work"), gate = SyncGate()
         await work.model.load()
@@ -129,16 +141,19 @@ struct SyncModelTests {
         let request = try #require(personal.model.requests.first)
 
         personal.model.authorize = { _ in false }
-        personal.model.answer(request, approving: true)
+        var confirmations = 0
+        personal.model.answer(request, approving: true) { confirmations += 1 }
         await personal.model.task?.value
+        #expect(confirmations == 0)
         #expect(try await other.collectPairing() == .waiting)
         #expect(personal.model.requests == [request] && personal.model.problem == nil)
 
         personal.model.authorize = { _ in true }
         personal.model.approve(scanned: "xenon-pair:1:other:other:other")
         #expect(personal.model.problem != nil && personal.model.work == nil)
-        personal.model.approve(scanned: try #require(offer.code))
+        personal.model.approve(scanned: try #require(offer.code)) { confirmations += 1 }
         await personal.model.task?.value
+        #expect(confirmations == 1)
         let phrase = try #require(personal.model.sharedPhrase)
         #expect(try await other.collectPairing() == .approved(phrase: phrase))
     }

@@ -63,7 +63,7 @@ struct SyncSettings: View {
     @ViewBuilder private var signedOut: some View {
         if !entering {
             Section {
-                Button("Sign In or Create Account", systemImage: "person.badge.plus") { entering = true }
+                Button(SettingsPage.Control.signInOrCreateAccount, systemImage: "person.badge.plus") { entering = true }
                     .accessibilityIdentifier("Sign in or create account")
             }
         }
@@ -166,16 +166,16 @@ struct SyncSettings: View {
             if sync.server == nil {
                 NavigationLink { SyncDevices(sync: sync) } label: {
                     LabeledContent { Text(sync.overview.map { "\($0.devices.count)" } ?? "") } label: {
-                        Label("Devices", systemImage: "laptopcomputer.and.iphone")
+                        Label(SettingsPage.Control.devices, systemImage: "laptopcomputer.and.iphone")
                     }
                 }
                 NavigationLink { SyncKitPage(sync: sync) } label: {
-                    LabeledContent { Text(sync.overview?.kit.title ?? "") } label: { Label("Recovery Kit", systemImage: "doc.text") }
+                    LabeledContent { Text(sync.overview?.kit.title ?? "") } label: { Label(SettingsPage.Control.recoveryKit, systemImage: "doc.text") }
                 }
                 manage
                 SyncExportButton(sync: sync)
             }
-            Button("Disconnect", systemImage: "xmark.circle", role: .destructive) { leaving = .disconnect }.listItemTint(.red)
+            Button(SettingsPage.Control.disconnect, systemImage: "xmark.circle", role: .destructive) { leaving = .disconnect }.listItemTint(.red)
                 .accessibilityIdentifier("Disconnect account")
                 .disabled(sync.work == .leaving)
         }
@@ -184,7 +184,7 @@ struct SyncSettings: View {
     private var accountName: String { sync.profile?.name ?? "Account" }
 
     private var manage: some View {
-        NavigationLink { SyncManagement(sync: sync) } label: { Label("Sign-In & Data", systemImage: "person.badge.key") }
+        NavigationLink { SyncManagement(sync: sync) } label: { Label(SettingsPage.Control.signInAndData, systemImage: "person.badge.key") }
     }
 
     @ViewBuilder private var notices: some View {
@@ -221,9 +221,13 @@ struct SyncSettings: View {
                         if let name = request.name { Text(name).font(.headline) }
                         SyncPhrase(phrase: request.phrase)
                         HStack {
-                            BrowserControl(title: "Approve", symbol: "checkmark", feedback: .actionOwned) { sync.answer(request, approving: true) }
+                            BrowserControl(title: "Approve", symbol: "checkmark", feedback: .actionOwned) {
+                                sync.answer(request, approving: true) { [haptics = browser.haptics] in haptics.play(.tap) }
+                            }
                                 .foregroundStyle(theme.tint)
-                            BrowserControl(confirming: "Decline", symbol: "xmark") { sync.answer(request, approving: false) }
+                            BrowserControl(title: "Decline", symbol: "xmark", feedback: .actionOwned) {
+                                sync.answer(request, approving: false) { [haptics = browser.haptics] in haptics.play(.discard) }
+                            }
                                 .foregroundStyle(.red)
                         }
                     }
@@ -408,6 +412,7 @@ private struct SyncQRCode: View {
 
 private struct SyncScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(BrowserStore.self) private var browser
     let sync: SyncModel
     @State private var failed = false
 
@@ -421,7 +426,7 @@ private struct SyncScannerSheet: View {
                     } description: { Text("Compare the words on both devices instead.") }
                 } else {
                     SyncScanner(found: { code in
-                        sync.approve(scanned: code)
+                        sync.approve(scanned: code) { [haptics = browser.haptics] in haptics.play(.tap) }
                         dismiss()
                     }, failed: { failed = true }).ignoresSafeArea(edges: .bottom)
                 }
@@ -541,7 +546,7 @@ private struct SyncServerFields: View {
                     start { sync.askAnotherDevice(of: $0, email: email, name: UIDevice.current.name) }
                 }
                 .disabled(address.isEmpty || email.isEmpty)
-            } label: { Text("Use Your Own Server") }
+            } label: { Text(SettingsPage.Control.useYourOwnServer) }
             .textInputAutocapitalization(.never).autocorrectionDisabled()
         }
         .disabled(sync.work != nil)
@@ -601,9 +606,9 @@ enum SyncDeparture: Identifiable {
     }
     var action: String {
         switch self {
-        case .disconnect: "Disconnect"
-        case .startOver: "Erase Account Data"
-        case .delete: "Delete Account"
+        case .disconnect: SettingsPage.Control.disconnect
+        case .startOver: SettingsPage.Control.eraseAccountData
+        case .delete: SettingsPage.Control.deleteAccount
         }
     }
     @MainActor func message(_ sync: SyncModel) -> String {
@@ -680,7 +685,7 @@ private struct SyncKitPage: View {
                 LabeledContent {
                     Text(sync.overview?.kit.title ?? "")
                 } label: {
-                    SettingHelpLabel(title: "Recovery Kit", explanation: "Without any of your devices, only this kit opens your data. Nobody can make you another one.")
+                    SettingHelpLabel(title: SettingsPage.Control.recoveryKit, explanation: "Without any of your devices, only this kit opens your data. Nobody can make you another one.")
                 }
                 if sync.overview?.kit == .unconfirmed {
                     NavigationLink { SyncKitEntry(sync: sync, title: "Check Saved Kit", purpose: .check) } label: {
@@ -690,7 +695,7 @@ private struct SyncKitPage: View {
                 Button("Make New Kit", systemImage: "doc.badge.plus") { replacing = true }.disabled(sync.work != nil)
             }
         }
-        .settingsPage("Recovery Kit")
+        .settingsPage(SettingsPage.Control.recoveryKit)
         .confirmationDialog("Make a new recovery kit?", isPresented: $replacing, titleVisibility: .visible) {
             Button("Make New Kit") { sync.replaceKit() }
         } message: { Text("The present kit stops working.") }
@@ -742,7 +747,7 @@ private struct SyncKitSheet: View {
                     }
                 }
             }
-            .settingsPage("Recovery Kit")
+            .settingsPage(SettingsPage.Control.recoveryKit)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { BrowserControl(dismissing: "Check later") { sync.putKitAway() } }
             }
@@ -788,9 +793,10 @@ private struct SyncKitEntry: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 BrowserControl(title: title, symbol: "checkmark", feedback: .actionOwned) {
+                    let confirm = { [haptics = browser.haptics] in haptics.play(.tap) }
                     switch purpose {
-                    case .check: sync.confirmKit(text)
-                    case .recover(let name): sync.recover(with: text, name: name)
+                    case .check: sync.confirmKit(text, finally: confirm)
+                    case .recover(let name): sync.recover(with: text, name: name, finally: confirm)
                     }
                 }
                 .disabled(text.isEmpty || sync.work != nil)
@@ -813,10 +819,7 @@ private struct SyncKitEntry: View {
             }
         }
         .onChange(of: sync.overview?.kit) { _, kit in
-            if case .check = purpose, kit == .confirmed {
-                browser.haptics.play(.tap)
-                dismiss()
-            }
+            if case .check = purpose, kit == .confirmed { dismiss() }
         }
         .onChange(of: sync.stage) { dismiss() }
         .onDisappear { text = "" }
@@ -838,7 +841,7 @@ private struct SyncExportButton: View {
     @State private var asking = false
 
     var body: some View {
-        Button("Export Account Data", systemImage: "square.and.arrow.up") { asking = true }
+        Button(SettingsPage.Control.exportAccountData, systemImage: "square.and.arrow.up") { asking = true }
             .disabled(sync.work != nil)
             .confirmationDialog("Export account data?", isPresented: $asking, titleVisibility: .visible) {
                 Button("Export") { sync.export { file = SyncFile(data: $0) } }
@@ -885,7 +888,7 @@ private struct SyncDevices: View {
             }
             .disabled(sync.work != nil)
         }
-        .settingsPage("Devices")
+        .settingsPage(SettingsPage.Control.devices)
         .alert("Rename Device", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { device in
             TextField("Name", text: $name)
             Button("Rename") { sync.rename(device.id, to: name) }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -934,8 +937,8 @@ private struct SyncManagement: View {
                     if let overview = sync.overview {
                         LabeledContent("Devices", value: "\(overview.devices.count) of \(inventory.deviceLimit)")
                     }
-                    Button("Erase Account Data", systemImage: "eraser", role: .destructive) { leaving = .startOver }.listItemTint(.red)
-                    Button("Delete Account", systemImage: "trash", role: .destructive) { leaving = .delete }.listItemTint(.red)
+                    Button(SettingsPage.Control.eraseAccountData, systemImage: "eraser", role: .destructive) { leaving = .startOver }.listItemTint(.red)
+                    Button(SettingsPage.Control.deleteAccount, systemImage: "trash", role: .destructive) { leaving = .delete }.listItemTint(.red)
                 }
                 .disabled(sync.work != nil)
             } else {
@@ -948,7 +951,7 @@ private struct SyncManagement: View {
             }
         }
         .animation(motion, value: sync.inventory)
-        .settingsPage("Sign-In & Data")
+        .settingsPage(SettingsPage.Control.signInAndData)
         .task { await sync.loadInventory() }
         .syncDeparture($leaving, sync: sync)
         .modifier(SyncConfirmation(sync: sync))

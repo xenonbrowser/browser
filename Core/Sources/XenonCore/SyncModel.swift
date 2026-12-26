@@ -145,8 +145,10 @@ public final class SyncModel {
         let revision = revision
         do {
             let connected = try await account.isConnected
-            let server = try await account.server
+            let server = try await account.server, hasKeys = try await account.hasKeys
             guard revision == self.revision else { return }
+            // The app ended after it erased the keys and before it dropped the mark.
+            if !hasKeys { defaults.removeObject(forKey: Self.markKey) }
             self.server = server
             stage = connected ? .connected : .signedOut
         } catch { if revision == self.revision { stage = .locked } }
@@ -363,7 +365,14 @@ public final class SyncModel {
     }
 
     public func setUp(name: String) { join { [self] _ in try await account.setUp(name: name) } }
-    public func recover(with kit: String, name: String) { join { [self] _ in try await account.recover(with: kit, name: name) } }
+    /// Runs `finally` once the kit opened the account.
+    public func recover(with kit: String, name: String, finally: @escaping @MainActor () -> Void = {}) {
+        join { [self] _ in
+            let made = try await account.recover(with: kit, name: name)
+            finally()
+            return made
+        }
+    }
 
     public func askAnotherDevice(name: String) {
         run(.joining) { [self] in
@@ -454,7 +463,8 @@ public final class SyncModel {
 
     // MARK: Connected
 
-    public func answer(_ request: SyncAccount.PairingRequest, approving: Bool) {
+    /// Runs `finally` once the answer counts.
+    public func answer(_ request: SyncAccount.PairingRequest, approving: Bool, finally: @escaping @MainActor () -> Void = {}) {
         run(.changing) { [self] in
             let revision = revision
             if approving { try await ask("Let another device into this Xenon Account") }
@@ -463,17 +473,18 @@ public final class SyncModel {
             try still(revision)
             requests.removeAll { $0.id == request.id }
             if !counted { throw SyncProblem.refused(status: 404, code: "answered") }
+            finally()
             if approving { sharedPhrase = try await account.keyPhrase }
         }
     }
 
     /// Lets in the device whose code was scanned. A code holds the request's key, so nobody has to compare it.
-    public func approve(scanned code: String) {
+    public func approve(scanned code: String, finally: @escaping @MainActor () -> Void = {}) {
         guard let request = requests.first(where: { $0.matches(scanned: code) }) else {
             problem = .refused(status: 404, code: "answered")
             return
         }
-        answer(request, approving: true)
+        answer(request, approving: true, finally: finally)
     }
 
     public func putPhraseAway() { sharedPhrase = nil }
@@ -482,12 +493,14 @@ public final class SyncModel {
         guard await authorize(reason) else { throw CancellationError() }
     }
 
-    public func confirmKit(_ text: String) {
+    /// Runs `finally` once the saved copy opened the account.
+    public func confirmKit(_ text: String, finally: @escaping @MainActor () -> Void = {}) {
         run(.checking) { [self] in
             let revision = revision
             try await account.confirmKit(text)
             try still(revision)
             kit = nil
+            finally()
             overview = try await account.overview()
         }
     }

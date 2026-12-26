@@ -185,7 +185,15 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     /// The names of the controls on the pages. Settings and its search both read them here, so they always agree.
     /// A control named for its page uses the page's title.
     public enum Control {
-        public static let xenonAccount = "Xenon Account"
+        public static let signInOrCreateAccount = "Sign In or Create Account"
+        public static let useYourOwnServer = "Use Your Own Server"
+        public static let devices = "Devices"
+        public static let recoveryKit = "Recovery Kit"
+        public static let signInAndData = "Sign-In & Data"
+        public static let exportAccountData = "Export Account Data"
+        public static let eraseAccountData = "Erase Account Data"
+        public static let deleteAccount = "Delete Account"
+        public static let disconnect = "Disconnect"
         public static let searchEngine = "Search Engine"
         public static let searchSuggestions = "Search Suggestions"
         public static let pastSearches = "Past Searches"
@@ -270,7 +278,11 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                         (Control.excludeAdultSites, ["adult", "nsfw", "unrecorded", "history"]),
                         (Control.lockHistory, ["history", "face id", "touch id", "passcode"]),
                         (Control.websiteData, ["cookies", "storage"]), (Control.clearHistoryAndWebsiteData, [])]
-        case .sync: [(Control.xenonAccount, ["account", "sign in", "log in", "passkey", "recovery kit", "devices", "encryption"])]
+        case .sync: [(Control.signInOrCreateAccount, ["log in", "passkey", "apple", "google", "github", "email", "encryption"]),
+                     (Control.useYourOwnServer, ["self-hosted"]), (Control.devices, ["account", "approve", "pair", "qr code"]),
+                     (Control.recoveryKit, ["account", "backup"]), (Control.signInAndData, ["account", "passkey", "email", "sign-in methods"]),
+                     (Control.exportAccountData, ["download"]), (Control.eraseAccountData, ["reset"]), (Control.deleteAccount, ["close"]),
+                     (Control.disconnect, ["account", "sign out"])]
         case .profiles: [(title, ["account", "switch", "lock", "add profile"])]
         case .privateBrowsing: [(Control.privateTheme, ["appearance", "private colors"]),
                                 (Control.alwaysOpenPrivateTabs, ["private", "links", "widgets", "bookmarks"]),
