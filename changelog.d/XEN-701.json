@@ -1,1 +1,1 @@
-{"skip": "Splits the tab overview, toolbar, start page and walkthrough code into smaller files and opens every feedback sheet the same way. Nothing people see or do changes."}
+{"entries":[{"category":"Fixed","summary":"The toolbars are already in place when you open or close iPhone Duo, instead of sliding there."}]}

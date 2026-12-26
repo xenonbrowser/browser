@@ -15,9 +15,9 @@ struct BrowserRootView: View {
     /// How often the tab overview has been asked for. One asked for while the last still fades out starts
     /// afresh: brought back as it left, it would stand over the page unseen and take every touch.
     @State private var overviewShowings = 0
-    /// Whether the app has been open a moment. Until then nothing animates: the controls are in their places
-    /// when the app opens, not on their way there.
-    @State private var hasOpened = false
+    /// The window's sizes once they have had a moment to settle. Until then nothing animates: when the app opens, or
+    /// a Duo does, the controls are in their places, not on their way there.
+    @State private var settledSizes: [CGSize]?
     @State private var sheet: BrowserSheet.Presentation?
     /// A report alert's tap: one report's details, or My Reports for a bundled alert.
     private enum ReportRequest: Equatable { case list, item(UUID), details(UUID) }
@@ -109,13 +109,6 @@ struct BrowserRootView: View {
             guard let destination, let tab = browser.tabManager.selectedTab else { return }
             browser.libraryDestination = nil
             sheet = .init(destination: destination, tab: tab)
-        }
-        .transaction { if !hasOpened { $0.disablesAnimations = true } }
-        .task {
-            // ponytail: the system moves the status cluster and the window's edges over the first frames and
-            // says nothing when it is done; a second covers it. A signal from the system is the upgrade.
-            try? await Task.sleep(for: .seconds(1))
-            hasOpened = true
         }
         .onChange(of: scenePhase, initial: true) { was, phase in
             if was == .active, phase != .active { browser.tabManager.noteLeaving() }
@@ -345,7 +338,7 @@ struct BrowserRootView: View {
 
     private var offersHighlights: Bool {
         // Let the browser appear first. Startup suppresses the sheet's bottom-up transition.
-        hasOpened && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
+        settledSizes != nil && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
             sheet == nil && !pageControls.values.contains(where: \.editingAddress)
     }
 
@@ -367,6 +360,8 @@ struct BrowserRootView: View {
 
     private var workspace: some View {
         GeometryReader { proxy in
+            // The window and the space in it take a new size one after the other, in either order.
+            let sizes = [viewportSize, windowSize(in: proxy)]
             let splitTab = browser.tabManager.splitTab
             let layout = BrowserLayout(size: proxy.size, division: Self.division(in: proxy), split: splitTab != nil)
             // A single website can span the fold. Keep its interactive chrome in
@@ -472,6 +467,13 @@ struct BrowserRootView: View {
             .onChange(of: browser.tabManager.tabs.map(\.id)) { _, ids in
                 if let sheet, sheet.destination != .tabs, let tab = sheet.tab, !ids.contains(tab.id) { self.sheet = nil }
             }
+            .transaction { if settledSizes != sizes { $0.disablesAnimations = true } }
+            .task(id: sizes) {
+                // ponytail: the system moves the status cluster and the window's edges over the first frames and
+                // says nothing when it is done; a second covers it. A signal from the system is the upgrade.
+                guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+                settledSizes = sizes
+            }
         }
         .background {
             // From iOS 27.3 a view hears only of the regions that overlap it, so the status band's are asked for by
@@ -531,11 +533,15 @@ struct BrowserRootView: View {
 
     private func overviewHeaderPadding(in proxy: GeometryProxy) -> CGFloat {
         guard let windowScene, windowScene.traitCollection.userInterfaceIdiom == .phone else { return 0 }
+        let top = proxy.safeAreaInsets.top
+        return BrowserLayout.overviewTop(in: windowSize(in: proxy), screen: windowScene.screen.bounds.size, safeTop: top) - top
+    }
+
+    /// The window around the safe area, which a keyboard leaves as it is.
+    private func windowSize(in proxy: GeometryProxy) -> CGSize {
         let insets = proxy.safeAreaInsets
-        let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing,
-                          height: proxy.size.height + insets.top + insets.bottom)
-        return BrowserLayout.overviewTop(in: size, screen: windowScene.screen.bounds.size,
-                                         safeTop: insets.top) - insets.top
+        return CGSize(width: (proxy.size.width + insets.leading + insets.trailing).rounded(),
+                      height: (proxy.size.height + insets.top + insets.bottom).rounded())
     }
 
     /// The free status band above a pane that touches the top of the window, in the pane's coordinates.

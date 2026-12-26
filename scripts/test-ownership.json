@@ -194,7 +194,8 @@
     ],
     "browserLayout": [
       "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
-      "XenonTests/BrowserSessionTests/testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference"
+      "XenonTests/BrowserSessionTests/testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference",
+      "XenonTests/BrowserSessionTests/testControlsSlideForAChoiceButNotForANewWindowSize"
     ],
     "chrome": [
       "@shared",
