@@ -66,7 +66,10 @@ struct SyncGuide: View {
             let compact = Axis.walkthrough(in: space.size) == .horizontal
             ZStack {
                 switch step {
-                case .tour: tour(space, compact: compact)
+                case .tour:
+                    // The keyboard comes and goes under one field here. Turning the page for it would lose the field.
+                    let whole = CGSize(width: space.size.width, height: space.size.height + space.safeAreaInsets.bottom)
+                    tour(space, compact: Axis.walkthrough(in: whole) == .horizontal)
                 default: later(step, space, compact: compact)
                 }
             }
@@ -85,8 +88,9 @@ struct SyncGuide: View {
                 .floatingBrowserControl(in: Circle())
                 .padding(12)
         }
+        .hidesKeyboard()
         .foregroundStyle(theme.ink)
-        .background { theme.startCanvas(sparse: true).ignoresSafeArea() }
+        .background { ground }
         .statusClusterInCorner()
         .syncSignIn(sync)
         .modifier(SyncConfirmation(sync: sync))
@@ -129,6 +133,13 @@ struct SyncGuide: View {
     private var deviceName: String {
         let device = UIDevice.current.name
         return profiles.hasAlternatives ? "\(device) (\(profiles.identity(browser.profile.id).name))" : device
+    }
+
+    /// The guide's last lines stand on the landscape. The winter town is too busy to read them on at full strength.
+    private var ground: some View {
+        theme.canvas
+            .overlay { theme.startCanvas(sparse: true).opacity(theme.collection == .christmas ? 0.35 : 1) }
+            .ignoresSafeArea()
     }
 
     // MARK: Closing
@@ -222,7 +233,9 @@ struct SyncGuide: View {
             case .plan: Image("SyncIcon").resizable().scaledToFit().frame(width: 96, height: 96).accessibilityHidden(true)
             case .account: WalkthroughSymbol(name: "person.badge.key")
             }
-        } behind: {} lesson: {
+        } behind: {
+            Color.clear.contentShape(Rectangle()).onTapGesture(perform: UIApplication.shared.hideKeyboard).accessibilityHidden(true)
+        } lesson: {
             lesson {
                 switch item {
                 case .meet:
@@ -261,6 +274,7 @@ struct SyncGuide: View {
                 Text(title).font(.headline)
                 Text(detail).font(.subheadline).foregroundStyle(theme.ink.opacity(0.8))
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .multilineTextAlignment(.leading)
         .accessibilityElement(children: .combine)
@@ -321,7 +335,9 @@ struct SyncGuide: View {
         WalkthroughPage(size: space.size, compact: compact, top: space.safeAreaInsets.top,
                         artHeight: artHeight(step == .ask || step == .check || step == .recover ? 0.18 : 0.29, of: space.size.height)) { _ in
             WalkthroughSymbol(name: symbol(step))
-        } behind: {} lesson: {
+        } behind: {
+            Color.clear.contentShape(Rectangle()).onTapGesture(perform: UIApplication.shared.hideKeyboard).accessibilityHidden(true)
+        } lesson: {
             lesson {
                 switch step {
                 case .preparing: preparing
@@ -402,7 +418,7 @@ struct SyncGuide: View {
 
     @ViewBuilder private var ask: some View {
         if case .waiting(let offer, let isFull) = sync.stage {
-            WalkthroughHeading(title: "Approve this device", detail: "On a device that already uses Xenon Sync, open Settings, then Xenon Sync. Scan this code there, or approve the request with the same words.")
+            WalkthroughHeading(title: "Approve this device", detail: "On a device that already uses Xenon Sync, open Settings, then Xenon Sync. Scan this code there, or approve the request with the same letters and numbers.")
             if isFull {
                 SyncWarning("This account has no room for another device. Remove one, and this request goes on.").padding(16).xenonPanel()
             }
@@ -418,7 +434,7 @@ struct SyncGuide: View {
 
     @ViewBuilder private var compare: some View {
         if case .comparing(let phrase) = sync.stage {
-            WalkthroughHeading(title: "Do the words match?", detail: "Your other device should show exactly these words. Different words mean that someone else answered.")
+            WalkthroughHeading(title: "Do they match?", detail: "Your other device should show exactly these letters and numbers. If they differ, someone else answered.")
             SyncMessages(sync: sync, inForm: false)
             SyncPhrase(phrase: phrase, alignment: .center).padding(18).xenonPanel()
             VStack(spacing: 10) {

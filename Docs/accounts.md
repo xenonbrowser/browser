@@ -35,7 +35,7 @@ off in Release until the launch is approved.
 - **Every page of the guide can be left.** Closing says what stays behind, and an account made a moment ago can be deleted
   from there.
 - **A saved kit proves itself.** After Save to Files the app reads the file back and opens the account with it. Only a kit
-  that was copied, or a file that can't be read, has to be checked by hand.
+  that was copied, or a file that can't be read, has to be opened or pasted. A complete kit is checked at once.
 - **Say only what works.** The guide says that bookmarks start syncing in an update. The change that syncs them removes
   that line, and the launch waits for it.
 - **The device owner approves** another device, new keys, a new kit, a device's removal and an export.

@@ -55,6 +55,8 @@ final class SyncUITests: BrowserUITests {
         press("Save to Files")
         let save = app.buttons["Save"].firstMatch
         XCTAssertTrue(save.appears(within: 2 * uiTimeout))
+        // The system's page takes no tap until it has settled and read its folder.
+        save.waitForRest()
         save.tap()
         // An earlier run may have left its file on this simulator.
         let replace = app.buttons["Replace"].firstMatch
@@ -68,6 +70,25 @@ final class SyncUITests: BrowserUITests {
         disconnect.tap()
         app.buttons["Disconnect, Keep Bookmarks Here"].tap()
         XCTAssertTrue(app.buttons["Set Up Xenon Sync"].appears())
+    }
+
+    /// A pasted kit is checked as soon as it is complete, so nobody has to get past the keyboard to a button.
+    func testPastedKitFinishesWithoutLoweringTheKeyboard() {
+        openAccountOfWork()
+        press("I Already Have an Account")
+        press("I’m New Here")
+        signIn("Create with Passkey", as: "New Person")
+        press("Show the Kit")
+        let shown = app.staticTexts["Recovery kit text"]
+        XCTAssertTrue(shown.appears())
+        let kit = shown.label.trimmingCharacters(in: .newlines)
+        press("Copy for a Password Manager")
+        let entry = app.descendants(matching: .any)["Recovery kit"].firstMatch
+        XCTAssertTrue(entry.appears(), "Copying the kit leads on to checking it")
+        entry.tap()
+        XCTAssertTrue(app.buttons["Hide keyboard"].appears(), "The keyboard can be lowered at any time")
+        entry.typeText(kit)
+        XCTAssertTrue(app.staticTexts["You’re all set"].appears())
     }
 
     /// Someone who changes their mind takes the new account back from where they are.

@@ -166,7 +166,7 @@ struct SyncSettings: View {
                 SyncPhrase(phrase: phrase)
                 Button("Done", systemImage: "checkmark") { sync.putPhraseAway() }
             } header: {
-                SettingHelpLabel(title: "Compare with the New Device", explanation: "The new device shows the same words. If they differ, choose They Don’t Match there and remove the device here.")
+                SettingHelpLabel(title: "Compare with the New Device", explanation: "The new device shows the same letters and numbers. If they differ, choose They Don’t Match there and remove the device here.")
             }
         }
         if !sync.requests.isEmpty {
@@ -192,7 +192,7 @@ struct SyncSettings: View {
                     Button("Scan Its Code", systemImage: "qrcode.viewfinder") { scanning = true }
                 }
             } header: {
-                SettingHelpLabel(title: "Asks to Join", explanation: "Approve only a device you hold, and only if it shows these words. It can then read everything in the account.")
+                SettingHelpLabel(title: "Asks to Join", explanation: "Approve only a device you hold, and only if it shows these letters and numbers. It can then read everything in the account.")
             }
             .disabled(sync.work != nil)
         }
@@ -297,7 +297,7 @@ private extension SyncModel.Ending {
         switch self {
         case .denied: "The other device declined."
         case .expired: "The request ended. Ask again."
-        case .mismatch: "The words didn’t match, so this device didn’t join. Ask again."
+        case .mismatch: "The letters didn’t match, so this device didn’t join. Ask again."
         }
     }
 }
@@ -339,7 +339,7 @@ private extension SyncProblem {
     }
 }
 
-/// The words two devices compare.
+/// The letters and numbers two devices compare.
 struct SyncPhrase: View {
     let phrase: String
     var alignment = Alignment.leading
@@ -348,7 +348,7 @@ struct SyncPhrase: View {
         Text(phrase).font(.title3.weight(.semibold).monospaced()).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: alignment)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel("Words to compare: " + phrase)
+            .accessibilityLabel("Letters to compare: " + phrase)
     }
 }
 
@@ -388,7 +388,7 @@ private struct SyncScannerSheet: View {
                     ContentUnavailableView {
                         EmptyScene(symbol: "camera")
                         Text("Camera Unavailable")
-                    } description: { Text("Compare the words on both devices instead.") }
+                    } description: { Text("Compare the letters on both devices instead.") }
                 } else {
                     SyncScanner(found: { code in
                         sync.approve(scanned: code) { [haptics = browser.haptics] in haptics.play(.tap) }
@@ -707,6 +707,7 @@ private struct SyncKitEntry: View {
             }
         }
         .settingsPage("Check Saved Kit")
+        .hidesKeyboard()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 BrowserControl(title: "Check", symbol: "checkmark", feedback: .actionOwned, action: check)
@@ -721,12 +722,13 @@ private struct SyncKitEntry: View {
     private func check() { sync.confirmKit(text) { [haptics = browser.haptics] in haptics.play(.tap) } }
 }
 
-/// A saved kit, from its file or typed. A file goes to `submit` at once.
+/// A saved kit, from its file or pasted. A complete one goes to `submit` at once.
 struct SyncKitFields: View {
     @Binding var text: String
     let submit: () -> Void
     @State private var opening = false
     @State private var unreadable = false
+    @FocusState private var typing: Bool
 
     var body: some View {
         Button("Open File", systemImage: "folder") { opening = true }
@@ -745,6 +747,12 @@ struct SyncKitFields: View {
             .font(.callout.monospaced()).multilineTextAlignment(.leading)
             .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
             .accessibilityLabel("Recovery kit")
+            .focused($typing)
+            .onChange(of: text) { old, new in
+                guard let kit = RecoveryKit(new), kit != RecoveryKit(old) else { return }
+                typing = false
+                submit()
+            }
     }
 
     static func read(_ url: URL) async -> String? {
@@ -887,6 +895,7 @@ private struct SyncManagement: View {
         }
         .animation(motion, value: sync.inventory)
         .settingsPage(SettingsPage.Control.signInAndData)
+        .hidesKeyboard()
         .task { await sync.loadInventory() }
         .syncDeparture($leaving, sync: sync)
         .modifier(SyncConfirmation(sync: sync))

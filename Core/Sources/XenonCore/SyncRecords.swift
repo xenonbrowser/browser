@@ -25,8 +25,9 @@ public struct RecoveryKit: Equatable, Sendable {
         (self.service, self.accountId, self.generation, self.kitId, self.code) = (service, accountId, generation, kitId, code)
     }
 
-    /// Nil unless every line is there.
-    init?(_ text: String) {
+    /// Nil unless every line is there. A page asks this at each keystroke, so text far too long for a kit isn't read.
+    public init?(_ text: String) {
+        guard text.utf8.count <= 10 * 1024 else { return nil }
         func field(_ name: String, _ value: String) -> String? {
             let line = try! Regex("(?im)^\\s*\(name):\\s*(\(value))\\s*$")
             return text.firstMatch(of: line)?.output[1].substring.map(String.init)
