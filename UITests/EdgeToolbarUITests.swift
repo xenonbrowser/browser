@@ -656,6 +656,28 @@ final class EdgeToolbarUITests: BrowserUITests {
         attachScreenshot(named: "Reopened markup")
     }
 
+    func testFeedbackMarkupLeavesTheDuoRailToItsColorPicker() throws {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        _ = try launchOntoReadingFixture()
+        try requireDuoCover()
+        reportCurrentPage()
+        app.buttons["Attach Current Page Screenshot"].tap()
+        app.buttons["Current View"].firstMatch.tap()
+        XCTAssertTrue(openScreenshot(app.buttons["View screenshot"].firstMatch))
+        let controls = app.navigationBars["Screenshot"]
+        let title = controls.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Screenshot'")).firstMatch
+        let done = controls.buttons["Done"]
+        // In the side rail, Quick Look's buttons covered the Close of the color picker that Markup opens below them.
+        XCTAssertEqual(done.frame.midY, title.frame.midY, accuracy: 8)
+        screenshotMarkup.tap()
+        // The pens add Undo and more to the bar.
+        XCTAssertTrue(controls.buttons["More"].appears())
+        for button in controls.buttons.allElementsBoundByIndex {
+            XCTAssertEqual(button.frame.midY, title.frame.midY, accuracy: 8, button.label)
+        }
+        attachScreenshot(named: "Marking up on a Duo")
+    }
+
     func testPrivateLockClosesAnOpenFeedbackScreenshot() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",

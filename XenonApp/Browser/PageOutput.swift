@@ -369,9 +369,16 @@ private extension UIScrollView {
     var hidesContent: Bool { contentSize.height > bounds.height + Self.panelSlack }
 }
 
+/// Markup's color picker opens inside Quick Look's view, below its bars. In an iPhone Duo's side rail those covered the
+/// picker's Close button, so they stay at the top and bottom.
+private class DocumentPreview: QLPreviewController {
+    @available(iOS 27.1, *)
+    override var preferredVerticalBarBehavior: UIVerticalBarBehavior { .disabled }
+}
+
 /// Quick Look offers Share at the top until an editable picture has loaded, then sets new buttons with Markup, at the
-/// bottom on an iPhone. On an iPhone Duo, Share slid the length of the rail. Without the first one, nothing moves.
-private final class PicturePreview: QLPreviewController {
+/// bottom on an iPhone. Without the first Share, nothing moves.
+private final class PicturePreview: DocumentPreview {
     var onGone: (@MainActor () -> Void)?
 
     deinit {
@@ -474,7 +481,7 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         let picture = file.pathExtension != UTType.pdf.preferredFilenameExtension
         let editor = picture && editable ? PicturePreview() : nil
         editor?.onGone = { [weak self] in self?.finish() }
-        let preview = editor ?? QLPreviewController()
+        let preview = editor ?? DocumentPreview()
         preview.dataSource = self
         preview.delegate = self
         guard picture else { return show(preview, from: root) }
