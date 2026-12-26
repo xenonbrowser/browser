@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { runDestinations } from "./sim-runner.mjs";
 import { changedMethods, plan, regressionShards, withDuo } from "./test-selection.mjs";
 import { cases, failedSelection, recurring, verify } from "./xcresult-health.mjs";
-import { makeTempRepo, standInEnv, standInShell } from "./test-helpers.mjs";
+import { gitEnv, makeTempRepo, standInEnv, standInShell } from "./test-helpers.mjs";
 
 // No test reads this machine's saved recordings.
 process.env.XENON_COVERAGE_CACHE = ".coverage-cache";
@@ -200,15 +200,18 @@ test("parallel validation starts both destinations and preserves both failures b
 // The pool charges "test" for a build slot until XCTest exits. Exercise the
 // actual CLI arguments without an Apple toolchain or an allocated simulator.
 const focusMethod = "XenonUITests/SettingsUITests/testSettingsSurface";
-function simulatorFixture(t) {
-  const cwd = mkdtempSync(join(tmpdir(), "xenon-run-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+function simulatorFixture(t, repo) {
+  const cwd = repo?.dir ?? mkdtempSync(join(tmpdir(), "xenon-run-"));
+  if (!repo) t.after(() => rmSync(cwd, { recursive: true, force: true }));
   for (const folder of ["scripts", "UITests"]) mkdirSync(join(cwd, folder));
   writeFileSync(join(cwd, "scripts/check-responsiveness.mjs"), "");
   const command = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
   command("scripts/third-party.sh", '[ "$1" = --build ]');
   command("gh", "exit 1");
-  command("git", `case "$1" in
+  command("test-pool", 'echo "${POOL:-null}"');
+  // Apple's git shim would try to use the synthetic toolchain paths under test.
+  if (repo) command("git", 'unset DEVELOPER_DIR SDKROOT; PATH=${PATH#*:}; exec git "$@"');
+  else command("git", `case "$1" in
     rev-parse) cat head ;;
     show) cat original ;;
     ls-tree) if [ -f original ]; then printf '100644 blob %s\\tUITests/FormsUITests.swift\\0' "$(cat head)"; fi ;;
@@ -218,12 +221,13 @@ function simulatorFixture(t) {
   esac`);
   writeFileSync(join(cwd, "head"), "built");
   command("xcodebuild", `
-    if [ "$1" = -version ]; then echo fixture; exit 0; fi
+    if [ "$1" = -version ]; then echo "\${XCODE:-fixture}"; exit 0; fi
     action=$1
     artifact=implicit
     : > selectors
     while [ "$#" -gt 0 ]; do
       case "$1" in
+        -jobs) echo "$2" >> jobs ;;
         -derivedDataPath) output=$2 ;;
         -destination) destination=$2 ;;
         -xctestrun) artifact=$2 ;;
@@ -237,9 +241,19 @@ function simulatorFixture(t) {
     echo "$action $destination" >> actions
     echo "\${DEVELOPER_DIR:-selected}" >> toolchains
     if [ "$action" = build-for-testing ]; then
-      mkdir -p "$output/Build/Products"
-      echo "$output/Build/Products/Fresh.xctestrun" > product
-      touch "$(cat product)"
+      products="$output/Build/Products"
+      mkdir -p "$products"
+      cd "$products"
+      mkdir -p Debug-iphonesimulator/Xenon.app/PlugIns/XenonTests.xctest \
+        Debug-iphonesimulator/XenonUITests-Runner.app/PlugIns/XenonUITests.xctest
+      echo run > Fresh.xctestrun
+      echo app > Debug-iphonesimulator/Xenon.app/Xenon
+      echo unit > Debug-iphonesimulator/Xenon.app/PlugIns/XenonTests.xctest/XenonTests
+      echo runner > Debug-iphonesimulator/XenonUITests-Runner.app/XenonUITests-Runner
+      echo ui > Debug-iphonesimulator/XenonUITests-Runner.app/PlugIns/XenonUITests.xctest/XenonUITests
+      cd - >/dev/null
+      echo "$products/Fresh.xctestrun" > product
+      if [ -f mutate ]; then echo changed >> project.yml; fi
     else
       mkdir "$bundle"
       echo "$artifact" >> consumed
@@ -268,7 +282,7 @@ function simulatorFixture(t) {
   `);
   // Return one synthetic case under each requested selector.
   writeFileSync(join(cwd, "xcrun"), `#!${process.execPath}
-    if (process.argv[2] === "swift") require("node:fs").writeFileSync("swift-ran", "yes");
+    if (process.argv[2] === "swift") require("node:fs").writeFileSync("swift-ran", process.argv.at(-1));
     if (process.argv.at(-1) === "previous.xcresult") {
       console.log(JSON.stringify({ devices: [{ deviceId: "original" }], testNodes: [
         { nodeType: "Test Case", result: "Failed", nodeIdentifierURL: "test://com.apple.xcode/Xenon/${focusMethod}" },
@@ -354,6 +368,89 @@ for (const [mode, args, devices] of [
   assert.deepEqual(records.map(r => r.xctestrun), devices.map(() => product));
   assert.deepEqual(records.map(r => r.commit), devices.map(() => "built"));
   assert.deepEqual(records.map(r => r.checkout.commit).sort(), ["built", "newer"].slice(0, devices.length));
+});
+
+function localBuild(t) {
+  const repo = makeTempRepo(t);
+  const cwd = simulatorFixture(t, repo);
+  repo.commit("inputs", { ".gitignore": "/*\n!/UITests/\n!/project.yml\n", "project.yml": "first" });
+  repo.git("branch", "origin/main");
+  const env = { ...standInEnv(cwd, gitEnv), XENON_IPAD: "pad", XENON_IPHONE: "phone", XENON_BUILD_JOBS: "",
+    TEST_POOL_HOST: "local", POOL: '{"pressure":1,"jobs":[],"external":[]}' };
+  const file = path => join(cwd, path);
+  const run = (mode = "focus", ...args) => {
+    execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), mode,
+      ...mode === "focus" ? [focusMethod] : args], { cwd, env, stdio: "pipe" });
+    return readFileSync(file("jobs"), "utf8").trim().split("\n").length;
+  };
+  return { run, file, env };
+}
+
+test("local builds reuse clean and dirty products across commands but execute each selection", t => {
+  const { run, file } = localBuild(t);
+  assert.equal(run(), 1);
+  assert.equal(run("phone", focusMethod), 1);
+  writeFileSync(file("project.yml"), "other");
+  assert.equal(run("failed", "previous.xcresult"), 2);
+  assert.equal(run("affected"), 2);
+  const extra = file("UITests/New file.swift");
+  writeFileSync(extra, "one");
+  assert.equal(run(), 3);
+  writeFileSync(extra, "two");
+  assert.equal(run(), 4);
+  assert.equal(run(), 4);
+  rmSync(extra);
+  assert.equal(run(), 5);
+  assert.equal(readFileSync(file("consumed"), "utf8").trim().split("\n").length, 8);
+});
+
+test("local builds reject stale tools, damaged products and unreadable manifests", t => {
+  const { run, file, env } = localBuild(t);
+  assert.equal(run(), 1);
+  assert.equal(run(), 1);
+  let builds = 1;
+  for (const key of ["XCODE", "DEVELOPER_DIR", "SDKROOT", "ARCHS"]) {
+    env[key] = "changed";
+    assert.equal(run(), ++builds, key);
+  }
+  const products = file("DerivedData/Build/Products");
+  writeFileSync(join(products, "Fresh.xctestrun"), "bad");
+  assert.equal(run(), ++builds);
+  const app = join(products, "Debug-iphonesimulator/Xenon.app");
+  writeFileSync(join(app, "Xenon"), "bad\n");
+  assert.equal(run(), ++builds);
+  rmSync(join(app, "PlugIns/XenonTests.xctest"), { recursive: true });
+  assert.equal(run(), ++builds);
+  writeFileSync(file(".build/local-build-manifest.json"), "{");
+  assert.equal(run(), ++builds);
+});
+
+test("local builds reject a dirty edit during compilation before running any tests", t => {
+  const { run, file } = localBuild(t);
+  writeFileSync(file("project.yml"), "dirty");
+  writeFileSync(file("mutate"), "");
+  assert.throws(run, /changed during the build/);
+  assert.equal(existsSync(file("consumed")), false);
+  rmSync(file("mutate"));
+  assert.equal(run(), 2);
+});
+
+test("local builds size both compilers for the available cores, pool load and override", t => {
+  const { run, file, env } = localBuild(t);
+  env.NODE_OPTIONS = "--import=data:text/javascript," + encodeURIComponent(
+    'import os from "node:os"; import {syncBuiltinESMExports} from "node:module"; os.availableParallelism = () => 14; syncBuiltinESMExports()');
+  const jobs = () => {
+    writeFileSync(file("project.yml"), env.POOL + env.XENON_BUILD_JOBS);
+    run("full");
+    return [readFileSync(file("swift-ran"), "utf8"), readFileSync(file("jobs"), "utf8").trim().split("\n").at(-1)];
+  };
+  assert.deepEqual(jobs(), ["7", "7"]);
+  env.POOL = '{"pressure":1,"jobs":[{"state":"running","classes":{"build":1}}],"external":[]}';
+  assert.deepEqual(jobs(), ["3", "3"]);
+  env.POOL = '{"pressure":2,"jobs":[],"external":[]}';
+  assert.deepEqual(jobs(), ["3", "3"]);
+  env.XENON_BUILD_JOBS = "5";
+  assert.deepEqual(jobs(), ["5", "5"]);
 });
 
 test("local focus runs shared folding tests once and routes exclusive methods to their devices", t => {
@@ -736,26 +833,12 @@ test("a widely used UI helper samples two classes without dropping directly edit
 test("test:phone runs only named missing methods on the phone", t => {
   const cwd = simulatorFixture(t);
   const method = "XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService";
-  const command = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
-  command("git", 'echo fixture');
-  command("xcodebuild", `
-    if [ "$1" = build-for-testing ]; then
-      mkdir -p DerivedData/Build/Products
-      touch DerivedData/Build/Products/Fixture.xctestrun
-      exit 0
-    fi
-    printf "%s\\n" "$@" > args
-    while [ "$1" != -resultBundlePath ]; do shift; done
-    mkdir "$2"
-  `);
-  command("xcrun", `echo '{"devices":[],"testNodes":[{"nodeType":"Test Case","result":"Passed","nodeIdentifierURL":"test://com.apple.xcode/Xenon/${method}"}]}'`);
   const run = id => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "phone", id],
     { cwd, stdio: "pipe", env: { ...standInEnv(cwd), XENON_IPHONE: "phone" } });
   assert.throws(() => run("bad"), /Specify XenonTests/);
   run(method);
-  const args = readFileSync(join(cwd, "args"), "utf8").split("\n");
-  assert.equal(args[args.indexOf("-destination") + 1], "platform=iOS Simulator,id=phone");
-  assert.deepEqual(args.filter(arg => arg.startsWith("-only-testing:")), ["-only-testing:" + method]);
+  assert.match(readFileSync(join(cwd, "actions"), "utf8"), /test-without-building platform=iOS Simulator,id=phone$/m);
+  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + method);
 });
 
 test("a method-only edit selects its journey but a shared setup edit expands the class", () => {
