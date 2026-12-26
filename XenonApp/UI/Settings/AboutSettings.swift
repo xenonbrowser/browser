@@ -22,14 +22,14 @@ struct AboutSettings: View {
                         Label(SettingsPage.Control.whatsNew, systemImage: "sparkles")
                     }
                     .fullScreenCover(isPresented: $replaysHighlights) {
-                        BrowserWalkthrough(highlights: browser.profile.replayHighlights)
+                        WhatsNewSheet(highlights: browser.profile.replayHighlights)
                     }
                 }
                 Button(action: showNotes) { Label(SettingsPage.Control.releaseNotes, systemImage: "doc.text") }
                 Button { replaysWalkthrough = true } label: {
                     Label(SettingsPage.Control.replayWalkthrough, systemImage: "play.circle")
                 }
-                .fullScreenCover(isPresented: $replaysWalkthrough) { BrowserWalkthrough() }
+                .fullScreenCover(isPresented: $replaysWalkthrough) { OnboardingWalkthrough() }
                 Link(destination: XenonFeedbackStore.repositoryURL) {
                     Label {
                         Text("Xenon Browser source code")

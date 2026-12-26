@@ -64,7 +64,7 @@ struct BrowserRootView: View {
             }
         }
         .fullScreenCover(isPresented: $browser.showsWalkthrough) {
-            BrowserWalkthrough(includesFeedback: !browser.profile.feedbackTipSeen)
+            OnboardingWalkthrough(teachesFeedback: !browser.profile.feedbackTipSeen)
         }
         .environment(\.browserWindow, browserWindow)
         .onChange(of: browserWindow, initial: true) { settings.window = browserWindow }
@@ -266,10 +266,10 @@ struct BrowserRootView: View {
         return Group {
             switch presentation.destination {
             case .highlights:
-                BrowserWalkthrough(highlights: browser.profile.highlights)
+                WhatsNewSheet(highlights: browser.profile.highlights)
                     .background { HighlightEntrance().allowsHitTesting(false) }
             case .feedbackIntro:
-                BrowserWalkthrough(feedbackOnly: true)
+                FeedbackTip()
                     .sheetSurface(palette)
                     .presentationDetents([.height(420), .large])
             case .feedback, .crashReport:

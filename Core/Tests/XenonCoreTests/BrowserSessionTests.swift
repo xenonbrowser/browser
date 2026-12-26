@@ -716,12 +716,12 @@ final class BrowserSessionTests: XCTestCase {
         await relaunched.remove(a)
     }
 
-    func testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights() {
-        let tour = BrowserWalkthrough(highlights: ReleaseNotes.highlights)
+    func testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights() throws {
+        let sheet = try XCTUnwrap(WhatsNewSheet(highlights: ReleaseNotes.highlights))
         let window = BrowserWindow(size: CGSize(width: 580, height: 800), folds: false, usesBottomSheet: true)
         // Hidden Toolbars measured 465 pt stacked and 507 pt side by side, crossing the 470 pt breakpoint.
         for height: CGFloat in [465, 507] {
-            XCTAssertEqual(tour.lessonAxis(in: CGSize(width: 560, height: height), window: window), .vertical,
+            XCTAssertEqual(sheet.lessonAxis(in: CGSize(width: 560, height: height), window: window), .vertical,
                            "The sheet must stay stacked at a measured height of \(height)")
         }
     }
