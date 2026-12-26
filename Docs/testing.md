@@ -237,6 +237,9 @@ restarts the simulator and runs the same tests again. That uses one of the two r
 attempt. The killed attempt leaves no readable result bundle, so any test it had already failed shows only in the job log.
 Local runs use the Simlock recovery above instead.
 
+A hosted Mac can lose DNS for minutes. When an artifact upload fails, the job waits up to 10 minutes for GitHub to
+answer and uploads once more. Only a failed second try fails the job.
+
 The phone selection and other Macs still report their own results after an iPad failure.
 
 The release preflight reuses a successful `ios / native regression` check on the exact release commit on `main`
