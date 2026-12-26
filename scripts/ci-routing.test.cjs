@@ -32,10 +32,15 @@ test("the ad filter converter and its toolchain need both their Rust tests and t
   }
 });
 
-test("the scripts Xenon runs in pages, the simulator runner, the responsiveness and app size checks, the icon script and the notes each build bundles need both their tooling tests and the iOS job", () => {
-  assert.deepEqual(select(config, ["scripts/ci-routing.test.cjs"]).selected, ["tooling"]);
-  for (const path of [...pageScripts, "scripts/xenon-tests.mjs", "scripts/test-selection.mjs", "scripts/test-ownership.json", "scripts/sim-runner.mjs", "scripts/xcresult-health.mjs", "scripts/check-responsiveness.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs", "scripts/ui-test-coverage.mjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/app-icons.cjs"]) {
+test("the scripts Xenon runs in pages, the XcodeGen installer, the icon script and the notes each build bundles need both their tooling tests and the iOS job", () => {
+  for (const path of [...pageScripts, "scripts/pinned-releases.cjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/app-icons.cjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios", "tooling"], path);
+  }
+});
+
+test("non-build CI, selection, health, responsiveness and size scripts run only the tooling suite", () => {
+  for (const path of ["scripts/ci-routing.test.cjs", "scripts/xenon-tests.mjs", "scripts/test-selection.mjs", "scripts/test-ownership.json", "scripts/sim-runner.mjs", "scripts/xcresult-health.mjs", "scripts/check-responsiveness.mjs", "scripts/simslim.json", "scripts/app-size.mjs", "scripts/ui-test-coverage.mjs"]) {
+    assert.deepEqual(select(config, [path]).selected, ["tooling"], path);
   }
 });
 
@@ -64,9 +69,13 @@ test("the suites file, a release workflow, lint config or hook change runs only 
   }
 });
 
-test("the CI workflow, shared setup, test config or toolchain runs every suite", () => {
-  const ci = [".github/workflows/ci.yml", ...filesUnder(".github/actions/setup-ci"), ...filesUnder(".github/actions/run-node-tests"), ".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json"];
-  for (const path of [...ci, "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"]) {
+test("the CI workflow, test rules and duration budgets skip GetMac iOS runs on merge_group, while shared setup and toolchain run every suite", () => {
+  assert.deepEqual(select(config, [".github/workflows/ci.yml"]).selected, ["tooling", "rust", "site"]);
+  for (const path of [".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json"]) {
+    assert.deepEqual(select(config, [path]).selected, ["tooling", "site"], path);
+  }
+  const shared = [...filesUnder(".github/actions/setup-ci"), ...filesUnder(".github/actions/run-node-tests"), "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"];
+  for (const path of shared) {
     assert.deepEqual(select(config, [path]).selected, everySuite, path);
   }
 });

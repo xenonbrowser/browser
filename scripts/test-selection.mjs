@@ -144,9 +144,6 @@ export const packageInput = path => converterInput(path) || path.startsWith("Cor
 export const bundleInput = path => path.startsWith("XenonApp/Resources/") || path === "project.yml" ||
   /^scripts\/(actool$|app-icon|third-party|check-filter-catalog)/.test(path);
 
-const runnerFiles = ["xenon-tests.mjs", "test-selection.mjs", "test-ownership.json", "sim-runner.mjs", "xcresult-health.mjs"]
-  .map(name => "scripts/" + name);
-
 // A page script is tested by whatever tests the Swift file that calls it.
 function scriptCaller(path) {
   const name = /\/PageScripts\/(\w+)\.js$/.exec(path)?.[1];
@@ -169,8 +166,7 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
     if (checks.has(path)) continue;
     // Suite infrastructure may select all of hosted CI without changing any native binaries.
     if (entry.rule !== null && (path.startsWith(".github/") ||
-        [".node-version", "package.json", "XenonApp/AGENTS.md", ...runnerFiles, "scripts/ui-test-coverage.mjs", "scripts/app-size.mjs"]
-          .includes(path))) continue;
+        [".node-version", "package.json", "XenonApp/AGENTS.md"].includes(path))) continue;
     native = true;
     // Every surface can draw this artwork, so the smoke tests below still run.
     if (path.startsWith("XenonApp/Resources/Assets.xcassets/")) add([...groups.artwork, ...groups.holidays]);
