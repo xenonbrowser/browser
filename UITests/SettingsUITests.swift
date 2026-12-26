@@ -43,12 +43,24 @@ final class SettingsUITests: BrowserUITests {
         XCUIDevice.shared.orientation = .portrait
         openSettings()
         openSettingsPage("About")
+        // XCTest fails a hittability check on a row that is still sliding in with its page.
+        let notes = app.buttons["Release Notes"].firstMatch
+        XCTAssertTrue(notes.appears())
+        notes.waitForRest()
         let preview = app.switches["Preview Xenon Supporter"].firstMatch
+        let tips = app.switches["Preview Tip Rewards"].firstMatch
         #if XENON_DEV
         revealSettingsControl(preview)
         guard preview.exists else { return XCTFail("Xenon Dev needs a persistent Supporter preview") }
+        revealSettingsControl(tips)
+        guard tips.exists else { return XCTFail("Xenon Dev needs a persistent tip preview") }
+        // A reused simulator keeps what an earlier run saved.
+        preview.setSwitch(on: false)
+        tips.setSwitch(on: false)
         preview.setSwitch(on: true)
-        captureHighlight("DevApps Supporter preview")
+        XCTAssertEqual(tips.value as? String, "0", "The Supporter switch must leave the tip preview off")
+        tips.setSwitch(on: true)
+        captureHighlight("DevApps Supporter and tip previews")
         try relaunch()
         openSettings()
         openSettingsPage("Browser Theme")
@@ -58,9 +70,18 @@ final class SettingsUITests: BrowserUITests {
         aurora.tap()
         XCTAssertTrue(settles { aurora.isSelected })
         captureHighlight("Supporter theme available in Xenon Dev")
+        // The gallery builds the tip themes only once they are near the visible part.
+        app.scrollViews.containing(.button, identifier: "Aurora").firstMatch.swipeUp()
+        let diamond = app.buttons["Diamond"].firstMatch
+        XCTAssertTrue(diamond.appears())
+        diamond.waitForRest()
+        XCTAssertNotEqual(diamond.value as? String, "Locked")
+        diamond.tap()
+        XCTAssertTrue(settles { diamond.isSelected })
+        captureHighlight("Tip theme available in Xenon Dev")
         #else
-        XCTAssertTrue(app.navigationBars["About"].appears())
         XCTAssertFalse(preview.exists)
+        XCTAssertFalse(tips.exists)
         #endif
     }
 

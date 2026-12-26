@@ -2588,10 +2588,12 @@ private struct AboutSettings: View {
             }
             #if XENON_DEV
             Section("Dev Diagnostics") {
-                if SupportStore.canPreviewSupporter {
+                if SupportStore.canPreview {
                     @Bindable var store = SupportStore.shared
                     settingToggle("Preview Xenon Supporter", isOn: $store.previewSupporter,
                                   "Try subscription features in every Xenon Dev profile without a purchase. One-time tip rewards stay separate.")
+                    settingToggle("Preview Tip Rewards", isOn: $store.previewTips,
+                                  "Try the Opal, Alloy, Gold and Diamond themes and app icons in every Xenon Dev profile without a tip.")
                 }
                 Button {
                     UIPasteboard.general.string = DiagnosticLog.text
