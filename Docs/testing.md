@@ -22,7 +22,7 @@ Only set `XENON_IPAD`, `XENON_IPHONE` or `XENON_DUO` to pin a device already lea
 | Interrupted iPhone selection | `pnpm test:phone XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService` |
 | Explicit complete local regression | `pnpm test:full` |
 | Inspect outcomes, skips, failures and slowest cases without launching anything | `pnpm test:health path/to/tests.xcresult` |
-| Rebuild and rerun failed methods on the original simulator model and runtime | `pnpm test:failed path/to/tests.xcresult` |
+| Rerun failed methods on the original simulator model and runtime | `pnpm test:failed path/to/tests.xcresult` |
 
 Local builds copy an identical AdblockFFI framework from `~/.cache/xenon-adblock/<hash>/` across worktrees.
 Changes to the crate, headers, lockfile, build script, targets or toolchain start a fresh build. CI bypasses
@@ -105,9 +105,21 @@ such as privacy boundaries or session restoration, explicitly exercise the affec
 on the relevant devices. Keep all required device approvals. Main retains full regression.
 
 A checkout serializes native commands and retains one incremental DerivedData tree. Local simulator
-runs build once for a generic arm64 simulator with `build-for-testing`. The build slot is released
-before `test-without-building` requests a lease for each selected destination. Another checkout can
-compile while tests run. Explicit focus, failed-only and full commands always execute.
+commands share a generic arm64 build across `test:focus`, `test:phone`, `test:failed` and `pnpm test`.
+The runner compares tracked and untracked native file contents, build settings and Xcode version
+with `.build/local-build-manifest.json`. It also verifies the run specification and both app bundles,
+including their test plug-ins. Matching products work even in a dirty checkout. Missing or damaged
+products or a changed input trigger `build-for-testing`. If inputs change during compilation, the
+runner stops before XCTest and leaves no reusable manifest. Delete the manifest to force a rebuild.
+
+The build slot is released before `test-without-building` requests a lease for each selected destination.
+Another checkout can compile while tests run. Explicit selections always execute, even on a build hit.
+CI uses its own build products. The rules for reusing passing results are separate, as described below.
+
+Local Swift and Xcode builds request half the available cores (up to eight) when the pool is idle.
+They request up to three jobs under memory pressure, alongside another build or when pool status is
+unavailable. Set `XENON_BUILD_JOBS` to a positive integer to override the request. The host's
+`test-pool` can impose a lower limit.
 
 The local test queue prefers iOS 27.3 when installed for the requested model. Explicit runtime
 requests and retries keep their original runtime. Simulator runners start one at a time and can
