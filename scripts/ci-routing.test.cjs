@@ -140,7 +140,7 @@ test("queue dispatch sees both bases and only the queue measures app size agains
     ["merge_group", undefined, "landed", "0", true], ["push", undefined, "", "1", false], ["workflow_dispatch", "older", "older", "0", false],
   ]) {
     const github = { event_name };
-    const inputs = { base: released ?? run(ci, /^ {4}uses: \.\/\.github\/workflows\/ios-verify\.yml\n(?: {4}.*\n)*? {6}base: \$\{\{ (.*) \}\}$/mu, { github, needs: { changes } }) };
+    const inputs = { ref: released ? "selected" : "", base: released ?? run(ci, /^ {4}uses: \.\/\.github\/workflows\/ios-verify\.yml\n(?: {4}.*\n)*? {6}base: \$\{\{ (.*) \}\}$/mu, { github, needs: { changes } }) };
     assert.equal(inputs.base, base, event_name);
     if (sized) assert.equal(run(verify, /BASE: \$\{\{ (.*) \}\}\n +run: >-\n +node scripts\/app-size\.mjs .*\n +--base "\$BASE"/u, { inputs }), "landed");
     assert.equal(run(verify, /^ {10}fetch-depth: \$\{\{ (.*) \}\}$/mu, { inputs }), depth, event_name);
@@ -165,27 +165,25 @@ test("the merge queue starts a Mac only for selected jobs and shares the iPhone 
     { github: { event_name: "merge_group" }, needs: { changes: { outputs: { base: "landed", ...outputs } } } });
   const jobs = (inputs) => run(folded("shard"), { inputs }).map((shard) =>
     [shard, run(folded("name"), { inputs, matrix: { shard } }), run(verify.match(/^ {4}runs-on: \$\{\{ (.*) \}\}$/mu)[1], { inputs, matrix: { shard } })]);
-  const first = [0, "build and affected tests", "getmac-tahoe-rc"];
-  const phone = ["handset", "iPhone affected tests", "getmac-tahoe-rc"], duo = ["duo", "iPhone Duo tests", "getmac-golden-gate-rc"];
-  const checks = ["checks", "package and bundle checks", "getmac-tahoe-rc"];
+  const first = [0, "build and affected tests", "getmac-golden-gate-rc"];
+  const phone = ["handset", "iPhone affected tests", "getmac-golden-gate-rc"];
+  const checks = ["checks", "package and bundle checks", "getmac-golden-gate-rc"];
   for (const [outputs, expected] of [
     [{ checks: "true" }, [first, checks]],
     [{ checks: "true", handset: "true" }, [first, phone]],
-    [{ handset: "false", duo: "false" }, [first]], [{}, [first]],
-    [{ handset: "true", duo: "false" }, [first, phone]], [{ handset: "false", duo: "true" }, [first, duo]],
-    [{ handset: "true", duo: "true" }, [first, phone, duo]],
+    [{}, [first]], [{ handset: "true" }, [first, phone]],
   ]) {
     assert.deepEqual(jobs({ background: false, regression: false, handset: wired("handset", outputs),
-      duo: wired("duo", outputs), checks: wired("checks", outputs) }), expected, JSON.stringify(outputs));
+      checks: wired("checks", outputs) }), expected, JSON.stringify(outputs));
   }
-  const shards = (inputs) => jobs(inputs).map(([shard]) => shard);
-  assert.deepEqual(shards({ background: true, regression: true, handset: false, duo: false }), [1, 2, 3, 4, 5]);
-  // Releases keep the iPhone on the last ordinary Mac and the newer runtime on its own Mac.
-  assert.deepEqual(shards({ background: false, regression: true, handset: false, duo: true }), [1, 2, 3, "duo"]);
+  for (const [background, count, runner] of [[true, 5, "xcode-27"], [false, 3, "getmac-golden-gate-rc"]]) {
+    assert.deepEqual(jobs({ background, regression: true, legacyDuo: true }),
+      Array.from({ length: count }, (_, i) => [i + 1, `simulator ${i + 1} of ${count}`, runner]));
+  }
+  assert.deepEqual(jobs({ background: false, regression: false, legacyDuo: true }), [first]);
   const missing = { base: "" };
-  assert.deepEqual(shards({ background: false, regression: wired("regression", missing),
-    handset: wired("handset", missing), duo: wired("duo", missing) }), [1, 2, 3, "duo"]);
-  assert.deepEqual(shards({ background: false, regression: false, handset: false, duo: true }), [0, "duo"]);
+  assert.deepEqual(jobs({ background: false, regression: wired("regression", missing),
+    handset: wired("handset", missing) }).map(([shard]) => shard), [1, 2, 3]);
 });
 
 // The iOS suite also covers tests, tools and generated files, which nobody using the app can see change.

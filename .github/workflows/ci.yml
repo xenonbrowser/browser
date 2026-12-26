@@ -74,7 +74,6 @@ jobs:
       tooling: ${{ steps.devices.outputs.tooling || steps.suites.outputs.tooling }}
       checks: ${{ steps.devices.outputs.package == 'true' || steps.devices.outputs.bundle == 'true' }}
       handset: ${{ steps.devices.outputs.handset }}
-      duo: ${{ steps.devices.outputs.duo }}
       rust: ${{ steps.devices.outputs.rust || steps.suites.outputs.rust }}
       site: ${{ steps.devices.outputs.site || steps.suites.outputs.site }}
     steps:
@@ -213,7 +212,6 @@ jobs:
       background: ${{ github.event_name != 'merge_group' }}
       checks: ${{ needs.changes.outputs.checks == 'true' }}
       handset: ${{ needs.changes.outputs.handset == 'true' }}
-      duo: ${{ needs.changes.outputs.duo == 'true' || (github.event_name == 'merge_group' && needs.changes.outputs.base == '') }}
 
   tooling:
     name: tooling

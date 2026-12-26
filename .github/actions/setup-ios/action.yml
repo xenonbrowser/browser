@@ -9,7 +9,7 @@ runs:
   steps:
     - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
       with:
-        xcode-version: '27.2'
+        xcode-version: '27.3'
     # scripts/xcodegen.cjs pins XcodeGen; setup-ci has already installed Node.
     - if: inputs.verify-project == 'true'
       shell: bash

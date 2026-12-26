@@ -84,7 +84,7 @@ Regular tabs send what you type to your search engine for suggestions. You can t
 
 ## Build
 
-You need a Mac with Apple silicon, Xcode 27.2 or later, [rustup](https://rustup.rs/), pnpm and the Node version in [`.node-version`](.node-version).
+You need a Mac with Apple silicon, Xcode 27.3 or later, [rustup](https://rustup.rs/), pnpm and the Node version in [`.node-version`](.node-version).
 
 ```sh
 git clone https://github.com/xenonbrowser/browser.git && cd browser

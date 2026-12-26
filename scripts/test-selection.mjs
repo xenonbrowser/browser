@@ -26,38 +26,6 @@ const duoOwners = expandAll(ownership.duoOwners);
 export const phone = groups.phone;
 const { phoneOnly, phoneSmoke, hostedSmoke, uiSmoke } = groups;
 const session = hosted + "/BrowserSessionTests";
-// On iPadOS 27.2, a tile with both .contextMenu and .draggable stalls XCTest's idle wait for 60 s per menu
-// interaction (~326 s total), exceeding the 2-minute CI test timeout (XEN-727). Apple fixed this in iOS 27.3 (~30 s,
-// 0 stalls). Run it on iPad iOS 27.3 alongside the Duo tests until XEN-248 moves CI to Xcode 27.3.
-export const padIOS273 = [ui + "/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible"];
-
-function pad273Tests(files) {
-  return padIOS273.filter(id => {
-    const [, suite, method] = id.split("/");
-    return files.some(([file, source]) => file === suite + ".swift" && source.includes(`func ${method}(`));
-  });
-}
-
-// Separate iPad tests that require iOS 27.3 from the iOS 27.2 iPad selection, skipping them when a parent suite stays.
-export function splitPad273(selection, files = uiSources()) {
-  const newer = pad273Tests(files).filter(id => selection.pad.some(parent => id === parent || id.startsWith(parent + "/")));
-  if (!newer.length) return { ...selection, pad273: [] };
-  const pad = selection.pad.filter(id => !newer.includes(id));
-  const skipPad = newer.filter(id => pad.some(parent => id.startsWith(parent + "/")));
-  return { ...selection, pad, pad273: newer, ...(skipPad.length ? { skipPad } : {}) };
-}
-
-function assignPad273(shards, files, total) {
-  const moved = [];
-  for (const shard of shards) {
-    const split = splitPad273(shard, files);
-    shard.pad = split.pad;
-    if (split.skipPad?.length) shard.skipPad = split.skipPad;
-    moved.push(...split.pad273);
-  }
-  if (total === 5 && moved.length) shards.at(-1).pad273 = moved;
-  return shards;
-}
 
 // Mean first-attempt seconds per iPad UI method across GetMac runs 50055995952
 // and 50067331497, rounded by class. Count new tests even before they have timings.
@@ -73,9 +41,8 @@ export function regressionShards(files, total) {
   const shards = Array.from({ length: total }, () => ({ pad: [], handset: [], duo: [] }));
   shards[0].pad.push(hosted);
   shards.at(-1).handset = phone;
-  // On GitHub the Duo follows the phone on the last Mac, and on GetMac it has a runner of its own. The iPad classes keep
-  // their Duo-only tests, which skip there.
-  if (total === 5) shards.at(-1).duo = withDuo({ pad: all, handset: [] }, files).duo;
+  // Both regression plans run the Duo after the iPhone with the same test products.
+  shards.at(-1).duo = withDuo({ pad: all, handset: [] }, files).duo;
   const classes = [];
   for (const [file, source] of files) {
     const name = file.replace(/\.swift$/, "");
@@ -85,7 +52,7 @@ export function regressionShards(files, total) {
     if (declarations.length !== 1 || declarations[0][1] !== name || !name.endsWith("UITests") || !count) {
       // New file conventions must not silently drop any UI tests.
       shards[1].pad.push(ui);
-      return assignPad273(shards, files, total);
+      return shards;
     }
     const cost = total === 3 ? count * (getMacSeconds[name] ?? 35) : count;
     classes.push({ id: ui + "/" + name, cost });
@@ -106,7 +73,7 @@ export function regressionShards(files, total) {
     shards[index].pad.push(id);
     loads[index] += cost;
   }
-  return assignPad273(shards, files, total);
+  return shards;
 }
 
 // Drop a child only when the parent selector really runs it.
@@ -206,8 +173,8 @@ export function plan(paths, methods = new Map(), {
     if (!entry.suites.includes("ios")) continue;
     const path = scriptCaller(entry.path) ?? entry.path;
     if (checks.has(path)) continue;
-    // Suite infrastructure may select all of hosted CI without changing any native binaries.
-    if (entry.rule !== null && (path.startsWith(".github/") ||
+    // Suite infrastructure normally selects no simulator tests. Explicit owners cover runtime-sensitive journeys.
+    if (entry.rule !== null && !Object.hasOwn(fileOwners, path) && (path.startsWith(".github/") ||
         [".node-version", "package.json", "XenonApp/AGENTS.md"].includes(path))) continue;
     native = true;
     // Every surface can draw this artwork, so the smoke tests below still run.
@@ -496,7 +463,7 @@ function localOwner({ path, suites, rule }, methods) {
   return ids?.length && !groups.shared.every(id => ids.includes(id));
 }
 
-const devices = ["pad", "handset", "duo", "pad273"];
+const devices = ["pad", "handset", "duo"];
 const pathsOf = diff => diff.paths.map(item => item.path);
 const ios = diff => diff.selected.includes("ios");
 
@@ -509,9 +476,8 @@ export async function queuePlan(landingBase, entryBase, mode) {
   const { methods, options } = changedTestMethods(paths, git, landingBase, files);
   let maps;
   const selection = async (inputs, base, previous) => {
-    const tests = await affectedPlan(inputs.map(testPath), methods, options, git, base, () => maps ??= recordedMaps(git), previous);
-    const { pad, handset, duo, pad273, skipPad } = splitPad273(tests, files);
-    return { pad, handset, duo, pad273, skipPad, package: inputs.some(packageInput), bundle: inputs.some(bundleInput) };
+    const { pad, handset, duo } = await affectedPlan(inputs.map(testPath), methods, options, git, base, () => maps ??= recordedMaps(git), previous);
+    return { pad, handset, duo, package: inputs.some(packageInput), bundle: inputs.some(bundleInput) };
   };
   const cumulative = await selection(paths, landingBase);
   let candidate = cumulative, reason = "no verified predecessor";

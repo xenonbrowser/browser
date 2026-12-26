@@ -102,8 +102,8 @@ For `pnpm test` and the merge queue, only a direct test or helper edit or a matc
 `duoOwners` selects a Duo run. Each entry names the journeys for that layout, hinge or cover change.
 A profile change in the same batch still gets only its iPad run. Full regression and releases run all
 selected Duo cases, including indirect folding journeys. A skip on the Duo is a failure, on a retry as well.
-Folding needs Xcode 27.3 and its iOS 27.3 simulator. CI builds with the version `.github/actions/setup-ios` pins and runs only the Duo tests with the one in
-`XENON_DUO_XCODE`. In the merge queue and releases, those run on a GetMac runner of their own.
+CI uses the Xcode 27.3 pin in `.github/actions/setup-ios` and the matching iOS runtime for every device.
+Each Mac builds once. Its selected destinations run in order with the same `.xctestrun` and separate result bundles.
 
 Aim for ordinary PR validation under ten minutes. Check the preview against the actual change.
 Add a focused reproduction and an owner mapping for any missing behavior. For high-risk changes
@@ -178,8 +178,9 @@ It then squashes the PR into `main`. The selection decides which jobs run side b
   selected Swift package and disposable bundle checks before building for the iPhone.
 - `ios / package and bundle checks` takes those checks when selected without a separate iPhone job.
   It never builds the simulator app or starts a simulator.
-- `ios / iPhone Duo tests` runs when the PR selects an [iPhone Duo test](#iphone-duo-tests) or the
-  [iPad test that requires iOS 27.3](#hosted-regression). The latter alone boots only an iPad.
+
+[Selected Duo tests](#iphone-duo-tests) run after the iPhone tests on the same Mac.
+When there is no separate iPhone job, the first Mac takes them, even for a Duo-only change.
 
 `CI Gate` needs every job that started to pass. Merge-queue jobs use `fail-fast`, so a failure in one shard cancels the
 remaining GetMac runners immediately instead of burning minutes on an entry that will not land.
@@ -194,8 +195,8 @@ shard 2 always runs them and the package tests.
 
 A change that selects no simulator test is only built. The first job also compares the built app with its [recorded
 size](../AGENTS.md#app-size), as the first Mac on `main` does after its tests. Failed tests get the same focused
-retries as [hosted regression](#hosted-regression). For the results, download `xenon-regression-0-*`,
-`xenon-regression-handset-*` for the iPhone job or `xenon-regression-duo-*` for the Duo job.
+retries as [hosted regression](#hosted-regression). For the results, download `xenon-regression-0-*` or
+`xenon-regression-handset-*` for the separate iPhone job. Duo results are in the artifact of the Mac that ran them.
 
 Add a PR to the queue once its own checks pass, with the head commit you checked. GitHub refuses if the PR has moved
 on. `gh pr merge` can't queue it: it asks for auto-merge, which this repository has turned off (XEN-506). Never use
@@ -265,13 +266,15 @@ workflow reruns only the missing shards on the same commit, up to six attempts i
 (XEN-509). It does the same for a [release](releasing.md#a-release-that-never-got-a-mac). A job that ran and failed is
 never retried. The next push waits for the missing shards before it asks for Macs, for up to five hours, so the two
 never compete.
-The merge queue runs one to three [GetMac jobs](#merge-queue) per PR, by what the PR and those ahead of it select.
+The merge queue runs one or two [GetMac jobs](#merge-queue) per PR, by what the PR and those ahead of it select.
 Simulator builds target arm64 on Apple silicon. No simulator job gets signing credentials.
 
-On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection,
-the [iPhone Duo tests](#iphone-duo-tests) and `StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible` on iPad iOS 27.3 (iOS 27.2 hits a 60 s idle stall per favorite long press; XEN-248 tracks moving all of CI to Xcode 27.3). On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies
-each class's current test count by its measured average seconds per test. New classes use the overall
-average. The third Mac also runs the iPhone selection, and a fourth the Duo and iOS 27.3 iPad tests.
+On GitHub, four Macs split the iPad UI classes by test count. The Favorites menu test stays with
+`StartPageUITests` on iPad. A change to the Xcode setup action also selects it in the queue because
+earlier simulator runtimes stalled on each long press. The fifth Mac runs the iPhone selection followed by the [Duo tests](#iphone-duo-tests).
+On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies each class's current
+test count by its measured average seconds per test. New classes use the overall average. The third Mac
+also runs the iPhone and Duo selections.
 Both plans reserve room for app-hosted iPad tests before the address journeys on the first Mac and
 for Swift package and static checks on the second Mac. An unfamiliar
 class layout sends the entire UI target to the second Mac so a new test cannot disappear from coverage.
@@ -320,7 +323,8 @@ The phone selection and other Macs still report their own results after an iPad 
 The release preflight reuses a successful `ios / native regression` check on the exact release commit on `main`
 and then runs no tests. Otherwise the release tests what changed since the newest earlier commit on `main` with
 that check (XEN-502): one GetMac job runs the tests `pnpm test` would list for those changes, without leaving any out,
-and any test that failed for good on `main` since then. A second one runs those that need an iPhone Duo. `node scripts/release-tests.mjs <sha>` prints that commit and those tests, and
+and any test that failed for good on `main` since then, including Duo tests.
+`node scripts/release-tests.mjs <sha>` prints that commit and those tests, and
 the preflight's summary names them. The full suite runs in three GetMac jobs only when `main` has no earlier full pass
 or its failures cannot be read. A break the selection does not cover can reach a release, and main's next full run
 reports it. Internal-only TestFlight builds

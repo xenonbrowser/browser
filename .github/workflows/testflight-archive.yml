@@ -46,12 +46,12 @@ jobs:
       - name: Keep the workflow's receipt tools separate from the app revision
         run: |
           mkdir .release-tools
-          git archive "$GITHUB_SHA" scripts site | tar -x -C .release-tools
+          git archive "$GITHUB_SHA" scripts site .github/actions/setup-ios | tar -x -C .release-tools
           mv node_modules .release-tools/
           git switch --detach "$SHA"
           pnpm install --frozen-lockfile
-      # This is the selected revision's action. One from before the input existed always checks its project.
-      - uses: ./.github/actions/setup-ios
+      # Match verification's Xcode pin even when the selected app commit predates the upgrade.
+      - uses: ./.release-tools/.github/actions/setup-ios
         with:
           verify-project: ${{ inputs.verify-project }}
       # Internal builds skip XcodeGen, which builds this library. Older selected

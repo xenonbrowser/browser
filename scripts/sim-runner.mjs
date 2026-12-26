@@ -58,7 +58,8 @@ export function checkout() {
   return { commit: git(["rev-parse", "HEAD"]).trim(), dirty: !!git(["status", "--porcelain"]) };
 }
 
-export const duo = process.env.XENON_DUO ? "id=" + process.env.XENON_DUO : "name=iPhone Duo,OS=latest";
+export const simulator = (id, name) => id ? "id=" + id : "name=" + name + ",OS=" + (process.env.XENON_IOS || "latest");
+export const duo = simulator(process.env.XENON_DUO, "iPhone Duo");
 
 export async function runDestinations(pad, handset, parallel = false) {
   if (!parallel) {
@@ -182,10 +183,9 @@ const testTimeouts = ["-test-timeouts-enabled", "YES", "-default-test-execution-
   "-maximum-test-execution-time-allowance", "180"];
 
 function simulatorArgs(build, device, selection) {
-  const skipped = (build.skip ?? []).filter(id => selection.some(parent => id.startsWith(parent + "/")));
   return ["test-without-building", "-xctestrun", build.xctestrun, "-destination", "platform=iOS Simulator," + device,
     "-parallel-testing-enabled", "NO", ...build.shard ? testTimeouts : [],
-    ...selection.map(id => "-only-testing:" + id), ...skipped.map(id => "-skip-testing:" + id)];
+    ...selection.map(id => "-only-testing:" + id)];
 }
 
 function localRecoveryEnv() {
@@ -360,7 +360,7 @@ function restartSimulator(destination) {
 
 export async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports, recovery, retried = false) {
   // Retries name the simulator by its ID, so the build carries this on to them.
-  if (device === duo) build = { ...build, duo: true, xcode273: true };
+  if (device === duo) build = { ...build, duo: true };
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
@@ -379,11 +379,6 @@ export async function simulate(selection, device, build = buildLocalTests(), ret
   } else {
     delete env.TEST_POOL_WATCH_SPRINGBOARD;
     delete env.TEST_POOL_WATCH_APP;
-  }
-  if (build.xcode273 && process.env.XENON_DUO_XCODE) {
-    // Only Xcode 27.3 can fold a Duo or avoid the iOS 27.2 Favorites long-press idle stall (XEN-248).
-    // CI names it here, because it builds with the version the archives use.
-    env.DEVELOPER_DIR = process.env.XENON_DUO_XCODE;
   }
   if (build.duo) delete env.TEST_RUNNER_XENON_COVERAGE;
   const [status, signal, stalled] = build.shard ? await runWatched(args, env)
@@ -443,7 +438,7 @@ function validationKeys(source, selection, pad, handset) {
     ? execFileSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" }) : undefined;
   const context = JSON.stringify({ pad, handset, duo, version, runtime, sdk: process.env.SDKROOT,
     toolchains: process.env.TOOLCHAINS, developer: process.env.DEVELOPER_DIR,
-    duoDeveloper: process.env.XENON_DUO_XCODE, host: process.env.TEST_POOL_HOST });
+    host: process.env.TEST_POOL_HOST });
   const tree = gitIn(process.cwd())(["ls-tree", "-r", "-z", source.commit]);
   const full = createHash("sha256").update(context);
   const common = full.copy();
