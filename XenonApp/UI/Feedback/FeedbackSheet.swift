@@ -181,6 +181,7 @@ struct FeedbackComposerView: View {
     @State private var thumbnails: [UUID: UIImage] = [:]
     /// Set until an edit has reached the draft, so Send can't take the unmarked original.
     @State private var opened: PageDocument?
+    @State private var opening: Task<Void, Never>?
     @State private var savingMarkup = false
     @State private var unavailable = false
     @State private var saveFailed = false
@@ -255,6 +256,7 @@ struct FeedbackComposerView: View {
         }
         .sheet(isPresented: $askingToFollow) { followSheet }
         .background { AttachmentPresenter(document: opened) }
+        .onDisappear { opening?.cancel() }
         .alert("Screenshot Unavailable", isPresented: $unavailable) {
             Button("OK", role: .cancel) {}
         }
@@ -618,11 +620,13 @@ struct FeedbackComposerView: View {
     /// Quick Look needs a file, so it gets a protected copy that goes away with it. The draft changes only on save.
     private func open(_ image: PreparedFeedbackImage) {
         guard opened == nil else { return }
-        Task {
+        opening?.cancel()
+        opening = Task {
             let data = await store.imageData(for: image)
             let type = UTType(mimeType: image.contentType) ?? .image
             let document = await Task.detached { data.flatMap { try? PageDocument(data: $0, type: type, name: "Screenshot") } }.value
-            guard opened == nil, store.draft.images.contains(image) else { return }
+            // A report that has gone away has nothing left to close the picture and delete its copy.
+            guard !Task.isCancelled, opened == nil, store.draft.images.contains(image) else { return }
             guard let document else { return unavailable = true }
             if let sourceTab, sourceTab.isPrivate {
                 // The tab may have locked while the copy was written. From here its lock hides the picture at once.
