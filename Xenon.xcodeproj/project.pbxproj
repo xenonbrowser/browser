@@ -59,6 +59,7 @@
 		58C6F804EC1F1BE62EEE9875 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = D1F2521878A6DE87CD9E01D6 /* LICENSE */; };
 		5AC5982702A7596440200475 /* XeIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 78268DB8F2CA66AA2F514A1C /* XeIcon.icon */; };
 		629D1A2496A5CCC71D0D315D /* SiteSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4379111C200A4DA1249ABE55 /* SiteSettingsTests.swift */; };
+		62FF72027E81847AD3B49706 /* WinterWeather.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8915295CD0B22DF49B64F630 /* WinterWeather.swift */; };
 		632694CFB387927B0C3A16BF /* NebulaIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = FD7EB7AF903AC1DE056E3818 /* NebulaIcon.icon */; };
 		642F096E44AD36C9AC58E93E /* BoundedFetchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B03066678321762221BF2D84 /* BoundedFetchTests.swift */; };
 		662084A68AEB86D01C47E8DC /* PrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E0D2850669A437CAA4DAAF /* PrivacyTests.swift */; };
@@ -93,6 +94,7 @@
 		A05AB0CA3200A808CDE2D413 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6967F487DEE805F09ADF4AC /* SettingsView.swift */; };
 		A06EC7FE73EFAA41AD31B5E1 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1480A7E1B5E703818B108BDD /* Controls.swift */; };
 		A0CBCBCCEABA7714AA0F0EBD /* ActionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300F94C2A62517D3329F89DB /* ActionController.swift */; };
+		A13834D2A23239DAF7A8B592 /* BrowserControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C8A5851D45426F21BBE60DD /* BrowserControls.swift */; };
 		A1D785563D8FC12B40595E71 /* AdultSiteListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3295AC83ABD4DB5FC08D885F /* AdultSiteListTests.swift */; };
 		A3432A181CAC2C298053CBEC /* ReaderAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13432F69EEA2C9E77D7BFD9B /* ReaderAppearance.swift */; };
 		A896F9294C5C3D0F734077F3 /* SpokenArticle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B09CDBCBC3DD0427FB4D664 /* SpokenArticle.swift */; };
@@ -135,6 +137,7 @@
 		DEE70A86CE54D84D1745E0DB /* ActionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300F94C2A62517D3329F89DB /* ActionController.swift */; };
 		E0080E325ED13A8F01EC10A4 /* VoltIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A4CB1F76C64B9C9EC0302F0B /* VoltIcon.icon */; };
 		E291730F4739D44B4DC5C536 /* ActionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300F94C2A62517D3329F89DB /* ActionController.swift */; };
+		E3E3DF02790F530D31F14516 /* SiteIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 663D7D7821912E3D837AB2C8 /* SiteIcons.swift */; };
 		E72F47472F5A063873A23F8F /* BrowserRetentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCCF21B148E69A16EF1B44FD /* BrowserRetentionTests.swift */; };
 		E7BAC61673ED4B7492BCA9A0 /* PopIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 73D9628D792BA59B24F82077 /* PopIcon.icon */; };
 		E90931DBB1502715F15CA9D9 /* SupportStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BA3478936030A35E2C9D686 /* SupportStore.swift */; };
@@ -271,6 +274,7 @@
 		617E12FB3BA5EAFF7405AE8A /* SessionLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLaunchTests.swift; sourceTree = "<group>"; };
 		61F1FF6730CA1CACB4728133 /* SessionNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionNavigationTests.swift; sourceTree = "<group>"; };
 		64A4A3C29F8898574169414C /* EmberIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = EmberIcon.icon; sourceTree = "<group>"; };
+		663D7D7821912E3D837AB2C8 /* SiteIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteIcons.swift; sourceTree = "<group>"; };
 		67FBA4DE4E769263BCA3E150 /* BrowserTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTab.swift; sourceTree = "<group>"; };
 		6C0C31659085C83B1D8ED384 /* OpalIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = OpalIcon.icon; sourceTree = "<group>"; };
 		6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModelsTests.swift; sourceTree = "<group>"; };
@@ -285,6 +289,7 @@
 		7B001ABFF41FFA2910C9F496 /* EclipseIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = EclipseIcon.icon; sourceTree = "<group>"; };
 		7B1886E63925BDB812154EDC /* XenonApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XenonApp.swift; sourceTree = "<group>"; };
 		7BDA622CD5C7D31C974C9064 /* SaveReading.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SaveReading.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7C8A5851D45426F21BBE60DD /* BrowserControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserControls.swift; sourceTree = "<group>"; };
 		7FE842F34C0EBAD5AD22228C /* EchoIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = EchoIcon.icon; sourceTree = "<group>"; };
 		815C276929E846608413DD62 /* SessionAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAppearanceTests.swift; sourceTree = "<group>"; };
 		85FA082F813731383653A0BD /* AddressSuggestionsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressSuggestionsPage.swift; sourceTree = "<group>"; };
@@ -292,6 +297,7 @@
 		8871C7A16E8EDF6676420485 /* Xenon.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Xenon.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8887B353AD6800176E0146EF /* ViewportUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportUITests.swift; sourceTree = "<group>"; };
 		88D69609247D548E0DD61883 /* PageColourTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageColourTests.swift; sourceTree = "<group>"; };
+		8915295CD0B22DF49B64F630 /* WinterWeather.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WinterWeather.swift; sourceTree = "<group>"; };
 		899392799A766362D9EF5B2F /* AddressUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressUITests.swift; sourceTree = "<group>"; };
 		89D0C31901A80D90F46D102A /* DownloadStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadStoreTests.swift; sourceTree = "<group>"; };
 		8ABBB23A9A11AA337785B5BF /* KagiSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KagiSession.swift; sourceTree = "<group>"; };
@@ -490,6 +496,7 @@
 			children = (
 				85FA082F813731383653A0BD /* AddressSuggestionsPage.swift */,
 				CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */,
+				7C8A5851D45426F21BBE60DD /* BrowserControls.swift */,
 				517D5EF6E1156AA8BBA976FD /* BrowserNotices.swift */,
 				25FCD085985EA18B3A45C380 /* BrowserRootView.swift */,
 				A23B19EB374A91E9AA0EBF41 /* BrowserWalkthrough.swift */,
@@ -506,6 +513,7 @@
 				775EE2CE9813896DAAB5E7A6 /* TabOverview.swift */,
 				B346895EC2A4B24C7FBBC729 /* ThemePalette.swift */,
 				DB3B9A98DC2FC84FC3F479D1 /* ToolbarEditor.swift */,
+				8915295CD0B22DF49B64F630 /* WinterWeather.swift */,
 				3CF3BDFE200B156D2CD0E0D6 /* XenonTheme.swift */,
 				06C64C1ECE0E44246BDC468C /* Settings */,
 			);
@@ -587,6 +595,7 @@
 				46819F6A46D5F3BBBAFE0F82 /* FilterLists.swift */,
 				8ABBB23A9A11AA337785B5BF /* KagiSession.swift */,
 				2E52D3D7ADDDFF226D785EA7 /* PageOutput.swift */,
+				663D7D7821912E3D837AB2C8 /* SiteIcons.swift */,
 				4B09CDBCBC3DD0427FB4D664 /* SpokenArticle.swift */,
 				5F8A44ECCAB6CE1F102011EB /* SystemLibrary.swift */,
 			);
@@ -1263,6 +1272,7 @@
 				331D197E37592474DA76FC52 /* AppLinks.swift in Sources */,
 				53465BAE2F64179DFF3841A6 /* AppearanceSettings.swift in Sources */,
 				20430B7CFF449D17CC585E8B /* BrowserChrome.swift in Sources */,
+				A13834D2A23239DAF7A8B592 /* BrowserControls.swift in Sources */,
 				C3A2C91D676D885DE3DCA134 /* BrowserEntry.swift in Sources */,
 				40957F83D2A49AA9C08A473E /* BrowserHaptics.swift in Sources */,
 				09D6B23C3B76F7856A89288D /* BrowserNotices.swift in Sources */,
@@ -1295,6 +1305,7 @@
 				30B950B30DE27E0D642E63B5 /* SettingsSurface.swift in Sources */,
 				A05AB0CA3200A808CDE2D413 /* SettingsView.swift in Sources */,
 				DDE0A2874BD5AB5D5D6D3A77 /* ShieldsPanel.swift in Sources */,
+				E3E3DF02790F530D31F14516 /* SiteIcons.swift in Sources */,
 				A896F9294C5C3D0F734077F3 /* SpokenArticle.swift in Sources */,
 				CD660E9C968C9EDEFB544E8F /* SupportSettings.swift in Sources */,
 				E90931DBB1502715F15CA9D9 /* SupportStore.swift in Sources */,
@@ -1303,6 +1314,7 @@
 				3BF8EC3C7C1A70ED6BF7F5D8 /* ThemePalette.swift in Sources */,
 				901A75852160104302A22135 /* ToolbarEditor.swift in Sources */,
 				29126BBE72D01880E1AEE48F /* ToolbarSettings.swift in Sources */,
+				62FF72027E81847AD3B49706 /* WinterWeather.swift in Sources */,
 				75042319680F9691EA619C48 /* XenonApp.swift in Sources */,
 				EB1A1FBEF11FAC87D15D3BD8 /* XenonTheme.swift in Sources */,
 			);

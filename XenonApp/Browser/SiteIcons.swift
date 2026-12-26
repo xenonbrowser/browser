@@ -1,0 +1,231 @@
+import SwiftUI
+import XenonCore
+
+/// A site's or an app's icon from the web, or an initial while there is none.
+struct IconTile: View {
+    /// Use exact hosts and local artwork when the cache has no icon. A logo never adds
+    /// a suggestion or gives a typed address permission to contact that site.
+    static let bundled: [String: (name: String, asset: String)] = [
+        "github.com": ("GitHub", "GitHubMark"), "docs.github.com": ("GitHub Docs", "GitHubMark"),
+        "gitlab.com": ("GitLab", "GitLabMark"), "git-scm.com": ("Git", "GitMark"),
+        "gitbook.com": ("GitBook", "GitBookMark"), "gitkraken.com": ("GitKraken", "GitKrakenMark")
+    ]
+
+    let url: URL?
+    /// The site whose kept icon this shows. `url` is then where to ask for one while none is kept.
+    var site: String?
+    let initial: String
+    let size: CGFloat
+    /// The icon a fetch brought back, and the site it is for: the tile is reused as the site changes.
+    @State private var fetched: (site: String, icon: UIImage, generation: Int)?
+    @Environment(\.profileIcons) private var profileIcons
+
+    /// Where a site keeps the icon it offers for a home screen. Asking for it tells the site it was asked.
+    static func siteIcon(host: String?) -> URL? {
+        host.flatMap { URL(string: "https://\($0)/apple-touch-icon.png") }
+    }
+
+    var body: some View {
+        ObservingIcons(icons: profileIcons ?? .shared, content: tile)
+    }
+
+    private func tile(_ icons: SiteIcons) -> some View {
+        Group {
+            let shown = fetched?.site == site && fetched?.generation == icons.generation ? fetched?.icon : nil
+            if let icon = icons.kept(for: site) ?? shown {
+                Image(uiImage: icon).resizable().scaledToFill()
+            } else if let site, let mark = Self.bundled[site] {
+                Image(mark.asset).resizable().scaledToFit().foregroundStyle(.white)
+                    .padding(mark.asset == "GitHubMark" ? size * 0.14 : 0)
+                    .background(Color(white: 0.10))
+            } else {
+                AsyncImage(url: site == nil ? url : nil) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Text(initial)
+                        .font(.system(size: size * 0.4, weight: .semibold))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.tint.opacity(0.1))
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
+        .accessibilityHidden(true)
+        .task(id: [site, url?.absoluteString]) {
+            guard let site, icons.kept(for: site) == nil else { return }
+            let generation = icons.generation
+            let image = await icons.keep(from: url, for: site, since: generation)
+            guard !Task.isCancelled, generation == icons.generation else { return }
+            fetched = image.map { (site, $0, generation) }
+        }
+    }
+}
+
+/// Observe the cache chosen by the scene, including in sheets and standalone previews.
+struct ObservingIcons<Content: View>: View {
+    @ObservedObject var icons: SiteIcons
+    let content: (SiteIcons) -> Content
+    var body: some View { content(icons) }
+}
+
+/// Site icons kept on the device, so that a tile shows one at once and asks the site for it once.
+@MainActor final class SiteIcons: ObservableObject {
+    static let shared = SiteIcons(directory: URL.cachesDirectory.appending(path: "SiteIcons"))
+    // Reads, writes and clears stay ordered, even across instances using the same directory.
+    static let files = DispatchQueue(label: "Xenon.SiteIcons", qos: .utility)
+    private var diskReads: [String: Task<UIImage?, Never>] = [:]
+    private var downloads: [String: Task<UIImage?, Never>] = [:]
+    private let store: SiteIconStore
+    private let shown = NSCache<NSString, UIImage>()
+    // ponytail: a picture stays for the life of the process, a tile-sized image a favorite. Drop the ones
+    // no favorite shows if favorites come to hold many.
+    private var pictures: [Data: UIImage] = [:]
+    /// What an address answers with, `nil` when that is no icon. It throws when the site gave no whole answer.
+    private let fetch: (URL) async throws -> Data?
+    /// The addresses that answered with something other than an icon. They are not asked again until the icons
+    /// are cleared or Xenon is launched again.
+    private var misses = Set<URL>()
+    /// An answer that arrives after its history was cleared is discarded.
+    @Published private(set) var generation = 0
+
+    init(directory: URL, fetch: @escaping (URL) async throws -> Data? = { try await SiteIcons.picture(from: $0) }) {
+        self.store = SiteIconStore(directory: directory)
+        self.fetch = fetch
+    }
+
+    func kept(for site: String?) -> UIImage? {
+        guard let site else { return nil }
+        return shown.object(forKey: site as NSString)
+    }
+
+    /// How many icons one read of the device brings in.
+    static let batch = 40
+
+    /// Brings the icons kept for `sites` into memory, first to last, so that a tile drawn afterwards shows its
+    /// icon on its first frame. It reads the device alone: no site is asked.
+    func warm(_ sites: [String]) async {
+        let started = generation
+        var queued = Set<String>()
+        var missing = sites.filter { kept(for: $0) == nil && queued.insert($0).inserted }[...]
+        while !missing.isEmpty, !Task.isCancelled, generation == started {
+            let batch = Array(missing.prefix(Self.batch))
+            missing = missing.dropFirst(Self.batch)
+            // What is on screen waits for this read, so it runs ahead of the tiles' own.
+            let found = await onDisk(qos: .userInitiated) { store in
+                batch.compactMap { site in store.data(for: site).flatMap { UIImage(data: $0) }.map { (site, $0) } }
+            }
+            guard generation == started, !Task.isCancelled else { return }
+            // A tile already on screen drew its placeholder before this read; it draws again for the icon.
+            if !found.isEmpty { objectWillChange.send() }
+            for (site, icon) in found { shown.setObject(icon, forKey: site as NSString) }
+        }
+    }
+
+    /// A favorite's chosen picture, decoded once for every tile that shows it.
+    func picture(for source: Data) -> UIImage? { pictures[source] }
+
+    /// Decodes chosen pictures off the main actor, after which `picture(for:)` answers at once.
+    func prepare(_ sources: [Data]) async {
+        let missing = Array(Set(sources.filter { pictures[$0] == nil }))
+        guard !missing.isEmpty else { return }
+        let decoded = await Task.detached(priority: .userInitiated) {
+            missing.compactMap { source in UIImage(data: source).map { (source, $0.preparingForDisplay() ?? $0) } }
+        }.value
+        guard !decoded.isEmpty else { return }
+        objectWillChange.send()
+        for (source, picture) in decoded { pictures[source] = picture }
+    }
+
+    private func onDisk<T: Sendable>(qos: DispatchQoS = .unspecified,
+                                     _ work: @escaping @Sendable (SiteIconStore) -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            Self.files.async(qos: qos, flags: qos == .unspecified ? [] : .enforceQoS) { [store] in
+                continuation.resume(returning: work(store))
+            }
+        }
+    }
+
+    private func restore(_ site: String, since started: Int) async -> UIImage? {
+        if let task = diskReads[site] { return await task.value }
+        let task = Task<UIImage?, Never> {
+            defer { if generation == started { diskReads[site] = nil } }
+            guard let data = await onDisk({ $0.data(for: site) }), generation == started,
+                  let image = UIImage(data: data) else { return nil }
+            shown.setObject(image, forKey: site as NSString)
+            return image
+        }
+        diskReads[site] = task
+        return await task.value
+    }
+
+    /// Private tiles may share a disk lookup but never start or join a download.
+    @discardableResult func keep(from url: URL?, for site: String, since started: Int) async -> UIImage? {
+        guard started == generation, !Task.isCancelled else { return nil }
+        if let icon = kept(for: site) { return icon }
+        if url != nil, let task = downloads[site] { return await task.value }
+        let cached = await restore(site, since: started)
+        guard generation == started, !Task.isCancelled else { return nil }
+        if let cached { return cached }
+        guard let url, !misses.contains(url) else { return nil }
+        if let task = downloads[site] { return await task.value }
+        let task = Task<UIImage?, Never> {
+            defer { if generation == started { downloads[site] = nil } }
+            guard generation == started else { return nil }
+            let answer: Data?
+            // Offline or cut short says nothing about the icon, so a later tile asks again.
+            do { answer = try await fetch(url) } catch { return nil }
+            guard generation == started else { return nil }
+            guard let data = answer, let image = UIImage(data: data) else {
+                misses.insert(url)
+                return nil
+            }
+            await onDisk { $0.keep(data, for: site) }
+            guard generation == started else { return nil }
+            // A tile that only looks on the device, as in the tab overview, may have found nothing before this.
+            objectWillChange.send()
+            shown.setObject(image, forKey: site as NSString)
+            return image
+        }
+        downloads[site] = task
+        return await task.value
+    }
+
+    /// One session for every icon, so a site's next one reuses its connection. It keeps no cookies.
+    private nonisolated static let session = URLSession(configuration: .xenonEphemeral())
+
+    /// What `url` answers with, given up on once it is larger than an icon has reason to be. An error's body is
+    /// never read.
+    private nonisolated static func picture(from url: URL, limit: Int = 1_000_000) async throws -> Data? {
+        do {
+            return try await session.boundedData(for: URLRequest(url: url), maxBytes: limit).0
+        } catch let error as URLError where [.badServerResponse, .dataLengthExceedsMaximum].contains(error.code) {
+            return nil
+        }
+    }
+
+    /// Earlier versions showed a tab's icon through the app's shared session, which kept the answers and cookies of
+    /// every profile's sites on disk. Both are emptied once, off the main actor. What still uses that session, such
+    /// as filter lists and other apps' icons, loads again without them.
+    static func removeSharedCopies(defaults: UserDefaults = .standard, cache: URLCache = .shared,
+                                   cookies: HTTPCookieStorage = .shared) async {
+        let key = "xenon.sharedIconsRemoved"
+        guard !defaults.bool(forKey: key) else { return }
+        await Task.detached(priority: .background) {
+            cache.removeAllCachedResponses()
+            cookies.removeCookies(since: .distantPast)
+        }.value
+        defaults.set(true, forKey: key)
+    }
+
+    func clear() {
+        generation += 1
+        diskReads.values.forEach { $0.cancel() }
+        diskReads.removeAll()
+        downloads.values.forEach { $0.cancel() }
+        downloads.removeAll()
+        misses.removeAll()
+        Self.files.async { [store] in store.clear() }
+        shown.removeAllObjects()
+    }
+}
