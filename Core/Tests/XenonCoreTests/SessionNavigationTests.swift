@@ -950,7 +950,8 @@ extension BrowserSessionTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene), shown = Shown()
-        window.rootViewController = UIHostingController(rootView: Page(shown: shown))
+        let root = UIHostingController(rootView: Page(shown: shown))
+        window.rootViewController = root
         window.isHidden = false
         window.layoutIfNeeded()
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -958,7 +959,14 @@ extension BrowserSessionTests {
             let changed = expectation(description: "The preview \(covers ? "came up" : "left")")
             let observer = shown.$covers.dropFirst().first { $0 == covers }.sink { _ in changed.fulfill() }
             defer { observer.cancel() }
-            if covers { shown.file = file } else { window.rootViewController?.dismiss(animated: false) }
+            if covers {
+                shown.file = file
+            } else {
+                // The binding can change while Quick Look is still opening. UIKit can ignore dismissal then.
+                await waitForPageOutput(in: root)
+                XCTAssertTrue(shown.covers, "The page must stay covered while the preview is visible")
+                root.dismiss(animated: false)
+            }
             await fulfillment(of: [changed], timeout: 15)
         }
     }

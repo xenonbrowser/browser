@@ -375,7 +375,7 @@ extension BrowserSessionTests {
         try await check(browser, tab, view, root)
     }
 
-    private func waitForPageOutput(in root: UIViewController) async {
+    func waitForPageOutput(in root: UIViewController) async {
         let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             MainActor.assumeIsolated {
                 guard let output = root.presentedViewController else { return false }

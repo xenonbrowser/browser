@@ -70,6 +70,12 @@
       "patterns": ["\\ballElementsBoundByIndex\\s*\\.\\s*(?:flatMap|compactMap|map|contains|filter|reduce)\\b"],
       "message": "test-audit snapshot: read several elements from one app.snapshot(). An element bound by index fails the test when its view leaves between the count and the read."
     },
+    "ready-download-preview-dismissal": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["\\.opensDownload\\([^\\n]*covers:(?:(?!\\n    \\}|waitForPageOutput\\()[\\s\\S])*?\\.dismiss\\("],
+      "message": "test-audit ready: waitForPageOutput(in:) must see the preview attached and presented before dismissal. The download cover binding changes while Quick Look is still opening."
+    },
     "heavy-filter-publication": {
       "paths": ["Core/Tests"],
       "multiline": true,
