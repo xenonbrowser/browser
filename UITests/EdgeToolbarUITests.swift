@@ -650,23 +650,32 @@ final class EdgeToolbarUITests: BrowserUITests {
             context.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
         }
         let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        // Every paste uses the edit menu, which ends in the same `paste(_:)` as Command-V. A hardware key makes the
+        // on-screen keyboard give way, which loses that key, and the next touch brings the keyboard back, so the sheet
+        // moves under the finger and no menu opens (XEN-519).
         message.tap()
+        XCTAssertTrue(app.keyboards.keys.firstMatch.appears())
+        func paste() {
+            message.waitForRest()
+            message.press(forDuration: 1)
+            let paste = app.menuItems["Paste"].firstMatch
+            XCTAssertTrue(paste.appears(), "The message must offer Paste")
+            paste.waitForRest()
+            paste.tap()
+        }
         UIPasteboard.general.string = "Pasted words"
-        app.typeKey("v", modifierFlags: .command)
+        paste()
         XCTAssertTrue(settles { message.value as? String == "Pasted words" }, "Copied text must still paste into the message")
         XCTAssertTrue(app.staticTexts["Screenshots 0/3"].exists)
 
         UIPasteboard.general.images = [copied]
-        message.press(forDuration: 1)
-        let paste = app.menuItems["Paste"].firstMatch
-        guard paste.appears() else { return XCTFail("The message must offer Paste for a copied image") }
-        paste.tap()
+        paste()
         XCTAssertTrue(app.staticTexts["Screenshots 1/3"].appears(), "The copied image never reached the report")
         XCTAssertTrue(app.buttons["View screenshot"].firstMatch.appears())
         XCTAssertEqual(message.value as? String, "Pasted words", "Pasting an image must leave the message alone")
 
         UIPasteboard.general.images = [copied, copied, copied]
-        app.typeKey("v", modifierFlags: .command)
+        paste()
         XCTAssertTrue(app.staticTexts["Screenshots 3/3"].appears(), "The remaining places must fill from the clipboard")
         XCTAssertTrue(app.staticTexts["Attach up to 3 images."].appears(), "The report must say why an image was left out")
     }
