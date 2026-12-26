@@ -53,6 +53,7 @@ struct FeedbackModalView: View {
                     FeedbackComposerView(
                         store: activeStore,
                         tab: page,
+                        sourceTab: tab,
                         snapshotProvider: { snapshotProvider(page?.isPrivate == true ? nil : page) },
                         onDone: { dismiss() },
                         transfer: $transfer
@@ -148,6 +149,8 @@ struct FeedbackComposerView: View {
     @Environment(\.dismiss) private var dismiss
     let store: XenonFeedbackStore
     let tab: BrowserTab?
+    /// The tab the report was opened over, even when the report isn't about its page.
+    let sourceTab: BrowserTab?
     let snapshotProvider: () -> XenonDiagnosticsSnapshot
     var onDone: (() -> Void)?
 
@@ -176,7 +179,7 @@ struct FeedbackComposerView: View {
         store.versionPreview(snapshot: prepared?.review.requestID == draft.requestId ? prepared?.snapshot : nil) ?? ""
     }
     @State private var thumbnails: [UUID: UIImage] = [:]
-    @State private var preview: PreparedFeedbackImage?
+    @State private var opened: OpenScreenshot?
 
     private var draft: XenonFeedbackDraft { store.draft }
     private var isPageMode: Bool { draft.mode == .pageProblem }
@@ -247,8 +250,8 @@ struct FeedbackComposerView: View {
             Button("Cancel", role: .cancel) {}
         }
         .sheet(isPresented: $askingToFollow) { followSheet }
-        .fullScreenCover(item: $preview) { attachment in
-            ScreenshotMarkup(store: store, attachment: attachment)
+        .fullScreenCover(item: $opened) { screenshot in
+            ScreenshotMarkup(store: store, screenshot: screenshot, sourceTab: sourceTab)
                 .browserPalette(theme)
         }
         .sheet(item: $email) { draft in
@@ -609,7 +612,7 @@ struct FeedbackComposerView: View {
     private func attachedThumbnailTile(_ image: PreparedFeedbackImage) -> some View {
         ZStack(alignment: .topTrailing) {
             Button {
-                preview = image
+                opened = OpenScreenshot(image)
             } label: {
                 if let uiImage = thumbnails[image.id] {
                     Image(uiImage: uiImage)

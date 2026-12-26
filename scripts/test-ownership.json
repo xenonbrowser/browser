@@ -75,7 +75,7 @@
       "@pageAttachment",
       "@panelAttachment",
       "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupSavesTheSelectedAreaInTheAttachment",
-      "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupOpensItsColorPickerOverTheDuoRail",
+      "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays",
       "XenonUITests/EdgeToolbarUITests/testPrivateLockClosesAnOpenFeedbackScreenshot",
       "XenonUITests/EdgeToolbarUITests/testPastedImagesAttachToTheReportUpToTheLimit"
     ],

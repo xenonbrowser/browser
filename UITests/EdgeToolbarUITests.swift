@@ -659,7 +659,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         attachScreenshot(named: "Reopened markup")
     }
 
-    func testFeedbackMarkupOpensItsColorPickerOverTheDuoRail() throws {
+    func testFeedbackMarkupKeepsItsPensOnBothDuoDisplays() throws {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         _ = try launchOntoReadingFixture()
         try requireDuoCover()
@@ -681,7 +681,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         if !colors.isHittable { palette.tap() }
         XCTAssertTrue(settles { colors.isHittable })
         colors.waitForRest()
-        colors.tap()
+        // The wheel misses a tap as short as XCTest's.
+        colors.press(forDuration: 0.1)
         let close = app.buttons["close"].firstMatch
         XCTAssertTrue(close.appears(), "The color wheel must open the color picker")
         close.waitForRest()
@@ -690,6 +691,24 @@ final class EdgeToolbarUITests: BrowserUITests {
         close.tap()
         XCTAssertTrue(close.disappears())
         XCTAssertTrue(settles { done.isHittable })
+        func draw() {
+            openedScreenshot.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: openedScreenshot.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)))
+        }
+        draw()
+        XCTAssertTrue(settles { undo.isEnabled })
+        let hinge = try XCTUnwrap(simulatorHinge())
+        for (display, angle) in [("inner", CGFloat.pi), ("cover", .zero)] {
+            hinge.setValue(angle, forKey: "angle")
+            app.windows.firstMatch.waitForFrame { ($0.width > 500) == (display == "inner") }
+            XCTAssertTrue(settles { undo.exists && undo.isEnabled }, "The drawing must stay on the \(display) display")
+            XCTAssertTrue(palette.appears(), "The pens must stay out on the \(display) display")
+            attachScreenshot(named: "Marking up on the \(display) display")
+        }
+        undo.tap()
+        XCTAssertTrue(settles { !undo.isEnabled })
+        draw()
+        XCTAssertTrue(settles { undo.isEnabled }, "The pen must still draw")
     }
 
     func testPrivateLockClosesAnOpenFeedbackScreenshot() throws {
@@ -714,9 +733,11 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(palette.appears())
         XCUIDevice.shared.press(.home)
         app.activate()
-        XCTAssertTrue(app.staticTexts["Private Browsing Is Locked"].appears(), "The private tab must come back locked")
+        let lock = app.staticTexts["Private Browsing Is Locked"].firstMatch
+        XCTAssertTrue(lock.appears(), "The private tab must come back locked")
         XCTAssertFalse(openedScreenshot.exists, "The lock must close the picture over it")
         XCTAssertFalse(palette.exists, "The lock must put the pens away")
+        XCTAssertTrue(settles { lock.isHittable }, "Nothing may stay over the lock")
         XCTAssertTrue(settles {
             guard let center = displayedColor(in: { screen in
                 CGRect(x: screen.width / 2, y: screen.height / 2, width: 1, height: 1)
