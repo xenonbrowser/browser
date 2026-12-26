@@ -267,9 +267,9 @@ class BrowserUITests: XCTestCase {
         // number goes in as a property list.
         application.launchArguments = arguments.sorted { $0.key < $1.key }
             .flatMap { [$0.key, $0.value.hasPrefix("-") ? "<integer>\($0.value)</integer>" : $0.value] }
-        // Each launch records the app code it ran under this test's name for the coverage map (XEN-491). The app and
-        // XenonCore each keep their own file (%m), or one overwrites the other's counters. Continuous mode (%c) keeps
-        // the counters on disk, because XCTest ends the app before it could write them on exit.
+        // Each launch records the app code it ran under this test's name for the coverage map (XEN-491). Each binary
+        // keeps its own file (%m), or one overwrites the other's counters. Continuous mode (%c) keeps the counters on
+        // disk, because XCTest ends the app before it could write them on exit.
         if let profiles = ProcessInfo.processInfo.environment["XENON_COVERAGE"] {
             let test = name.filter { !"-[]".contains($0) }.replacingOccurrences(of: " ", with: ".")
             application.launchEnvironment["LLVM_PROFILE_FILE"] = "\(profiles)/\(test).%p.%m%c.profraw"

@@ -146,27 +146,25 @@ const release = {
   [remote + "/compare/" + A + "..." + B]: { status: "ahead" },
 };
 
-test("Swift updates require matching manifest, lock and generated project revisions", t => {
+test("Swift updates require matching manifest and lock revisions and no package pin in project.yml", t => {
   const f = fixture(t);
   const url = "https://github.com/org/library.git";
-  const pbx = "Xenon.xcodeproj/project.pbxproj";
-  mkdirSync(join(f.cwd, "Xenon.xcodeproj"));
+  const lock = revision => f.write("Package.resolved", JSON.stringify({ pins: [{ location: url, state: { revision } }] }));
   f.write("Package.swift", `.package(url: "${url}", revision: "${A}")`);
   f.write("project.yml", `packages:\n  Library:\n    url: ${url}\n    revision: ${A}\n`);
-  f.write("Package.resolved", JSON.stringify({ pins: [{ location: url, state: { revision: A } }] }));
-  f.write(pbx, `repositoryURL = "${url}";\nrequirement = { kind = revision; revision = ${B}; };`);
+  lock(B);
   f.write("scripts/ci-routing.test.cjs", "");
   const bump = () => f.run(release, "--write", "swift:org/library");
   assert.match(bump().stdout, /error .*inconsistent Swift revisions/);
-  f.write(pbx, f.read(pbx).replace(B, A));
-  const generate = (input, output) => `const fs = require("node:fs");
-    const revision = fs.readFileSync("${input}", "utf8").match(/[0-9a-f]{40}/)[0];
-    fs.writeFileSync("${output}", fs.readFileSync("${output}", "utf8").replace(/[0-9a-f]{40}/, revision));`;
-  f.bin("pnpm", generate("project.yml", pbx));
-  f.bin("xcrun", generate("Package.swift", "Package.resolved"));
+  lock(A);
+  assert.match(f.run(release).stdout, /error .*unsupported project\.yml dependency/);
+  f.write("project.yml", "packages:\n  XenonCore:\n    path: .\n");
+  f.bin("xcrun", `const fs = require("node:fs");
+    const revision = fs.readFileSync("Package.swift", "utf8").match(/[0-9a-f]{40}/)[0];
+    fs.writeFileSync("Package.resolved", fs.readFileSync("Package.resolved", "utf8").replace(/[0-9a-f]{40}/, revision));`);
   const result = bump();
   assert.equal(result.status, 0, result.stderr);
-  for (const file of ["Package.swift", "Package.resolved", "project.yml", pbx]) assert.ok(f.read(file).includes(B), file);
+  for (const file of ["Package.swift", "Package.resolved"]) assert.ok(f.read(file).includes(B), file);
 });
 
 function publicationRemote(f) {

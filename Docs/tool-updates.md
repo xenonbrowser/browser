@@ -43,8 +43,8 @@ There is no repository cron, bot installation or write token.
   drift: only the package's own files may join or leave the build phase's inputs. Dark Reader also runs the WebKit dark page cases in PageToolsTests. The install stops when
   `patches/darkreader.patch` no longer fits the new version. Make the patch again with `pnpm patch darkreader`.
   Never check in the package script or licence. Filter subscriptions keep their existing runtime refresh path.
-- Pin Swift revisions in both Package.swift and project.yml. Regenerate the project and resolve SwiftPM.
-  The checker cross-checks both outputs. Cargo uses the locked version for each direct crate and
+- Pin Swift revisions only in Package.swift, which the Xcode project uses as a local package, and resolve SwiftPM.
+  The checker compares them with Package.resolved. Cargo uses the locked version for each direct crate and
   checks the new lock checksum. The adblock update also moves its two source attributions.
   Cargo build scripts execute local code, including in the mandatory push hook. Generate the patch
   with `--write` first. Inspect the lock diff and the fetched crate sources, including transitive

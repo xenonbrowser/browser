@@ -1,7 +1,7 @@
 {
   "images": [
     {
-      "filename": "ArcadeIconPreview-light.png",
+      "filename": "ArcadeIconPreview-light.heic",
       "idiom": "universal",
       "scale": "3x"
     },
@@ -12,7 +12,7 @@
           "value": "dark"
         }
       ],
-      "filename": "ArcadeIconPreview-dark.png",
+      "filename": "ArcadeIconPreview-dark.heic",
       "idiom": "universal",
       "scale": "3x"
     }

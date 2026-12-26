@@ -11,7 +11,7 @@ import { SHA_RE, git as sourceGit } from "./lib/cli.mjs";
 import { history, plainNotes } from "../site/distribution.mjs";
 import { REPO, releaseSources } from "../site/repository.mjs";
 
-const APP_PATHS = ["XenonApp", "Core/Sources", "Core/AdblockFFI", "Config"];
+const APP_PATHS = ["XenonApp", "Core/Sources", "Core/AdblockFFI", "Extensions", "Config"];
 const EXCLUDED_SCOPES = new Set(["site", "web", "ci", "tooling", "docs", "release"]);
 const USER_GROUPS = [
   { types: new Set(["feat"]), heading: "What's New" },

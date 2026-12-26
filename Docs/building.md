@@ -26,6 +26,10 @@ pnpm xcodegen generate
 open Xenon.xcodeproj
 ```
 
+The project uses the repository's own `Package.swift` as a local package. That file is the only place that lists `XenonCore`'s
+dependencies and pins their revisions. App code and hosted tests can import any of them, such as `FeedbackIntakeClient`,
+without another entry in `project.yml`.
+
 Build on Apple silicon with [rustup](https://rustup.rs/) on PATH. Before Xcode resolves dependencies,
 `pnpm xcodegen generate` runs `scripts/third-party.sh --build`. Cargo uses `rust-toolchain.toml` and the
 locked dependencies in `Core/AdblockFFI/Cargo.lock` to build `.build/AdblockFFI.xcframework` for iOS,
@@ -113,7 +117,7 @@ remote-tracking branch. Use a full checkout with the frozen install and Node on 
 A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release workflow uses that identity.
 `AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
 banner, because an Icon Composer icon cannot reference another's files. The Xenon Library widget's
-`Config/Integrations/WidgetArt.xcassets/Field.imageset/Field.svg` is a copy of `AppIcon.icon`'s `Field.svg`
+`Extensions/WidgetArt.xcassets/Field.imageset/Field.svg` is a copy of `AppIcon.icon`'s `Field.svg`
 with `width` and `height` set to 370 to [keep the download small](../AGENTS.md#app-size).
 Change all three together.
 
@@ -148,3 +152,23 @@ from it ships. If a new Xcode changes the format, the build fails with an `error
 Debug builds skip the step. Pass `SHRINK_APP_ICONS=YES` to `xcodebuild` to include it, for example to measure a simulator
 build. To inspect a built app, run `scripts/actool check /path/to/Xenon.app`. Changes to the step are tested by
 `node --test scripts/app-icon-bitmaps.test.mjs`.
+
+`pnpm app-icons` also draws the Light and Dark previews in Settings, `<IconId>Preview.imageset`, as quality 90 HEIC.
+`--check` refuses a PNG preview.
+
+### Retire the small icons with iOS 18
+
+Everything in this section except the previews exists for iOS 18. Keep it until `deploymentTarget` in `project.yml` is
+iOS 26.0 or later, then remove it in the PR that raises the target:
+
+1. Compile the catalog with the new target and without `scripts/actool`. Look for 1024 px bitmaps of an alternate with
+   `xcrun assetutil -I <Xenon.app>/Assets.car`. With Xcode 27.3 they are still there at a target of 26.0. While they are,
+   keep `scripts/actool` and have it only remove them, or the download roughly doubles.
+2. Delete the `<IconId>Small.appiconset` sets (5.2 MB in Git), and `syncSmallSets` and `smallSetProblem` in
+   `scripts/app-icons.cjs`.
+3. Once `actool` leaves the bitmaps out, delete `scripts/actool`, `scripts/app-icon-bitmaps.m` and
+   `scripts/app-icon-bitmaps.test.mjs`. In `project.yml`, delete the `SHRINK_APP_ICONS` and `ASSETCATALOG_EXEC` settings and
+   the **Check alternate app icons** phase.
+4. Search the repository for those names and remove what is left in CI, the test selection, `AGENTS.md` and this page.
+5. Measure the [app size](../AGENTS.md#app-size) and look at every alternate on the Home Screen of the oldest iOS the
+   app still supports.

@@ -140,6 +140,7 @@ jobs:
             XenonApp/**
             Core/Sources/**
             Core/AdblockFFI/**
+            Extensions/**
             Config/**
             project.yml
             Package.swift

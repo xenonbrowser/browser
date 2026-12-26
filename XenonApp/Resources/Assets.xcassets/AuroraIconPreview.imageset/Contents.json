@@ -1,7 +1,7 @@
 {
   "images": [
     {
-      "filename": "AuroraIconPreview-light.png",
+      "filename": "AuroraIconPreview-light.heic",
       "idiom": "universal",
       "scale": "3x"
     },
@@ -12,7 +12,7 @@
           "value": "dark"
         }
       ],
-      "filename": "AuroraIconPreview-dark.png",
+      "filename": "AuroraIconPreview-dark.heic",
       "idiom": "universal",
       "scale": "3x"
     }

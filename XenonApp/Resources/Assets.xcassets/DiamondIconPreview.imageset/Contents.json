@@ -1,7 +1,7 @@
 {
   "images": [
     {
-      "filename": "DiamondIconPreview-light.png",
+      "filename": "DiamondIconPreview-light.heic",
       "idiom": "universal",
       "scale": "3x"
     },
@@ -12,7 +12,7 @@
           "value": "dark"
         }
       ],
-      "filename": "DiamondIconPreview-dark.png",
+      "filename": "DiamondIconPreview-dark.heic",
       "idiom": "universal",
       "scale": "3x"
     }

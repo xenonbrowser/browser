@@ -23,20 +23,11 @@ settings:
     APP_ICON_NAME: AppIcon
     XENON_FEEDBACK_ORIGIN: "https://cheerful-zebra-124.convex.site"
 packages:
-  # FeedbackIntakeClient after v1.0.3, with fixes that have no release note (FBK-24).
-  FeedbackIntakeClient:
-    url: https://github.com/MaudeCode/feedback-intake.git
-    revision: c6663ab87fec911d77d0e75885fff6dfcbc7286c
-  # The same revisions Package.swift pins: certificate parsing for the Connection panel.
-  SwiftCertificates:
-    url: https://github.com/apple/swift-certificates.git
-    revision: 64101f4859486cba9480e325a1faeac9343a1300
-  SwiftASN1:
-    url: https://github.com/apple/swift-asn1.git
-    revision: 811e7af3a1829600a9bc34e03ff70d2e849c28c7
-  SwiftCrypto:
-    url: https://github.com/apple/swift-crypto.git
-    revision: b0b1963823fe828065ef49c09c8c9489f43cf7be
+  # Package.swift lists XenonCore's dependencies and pins their revisions.
+  XenonCore:
+    path: .
+    # Outside any group, so scripts/xcodegen.cjs can remove the entry named after the checkout's folder.
+    group: ""
 schemes:
   Xenon:
     build:
@@ -64,45 +55,14 @@ schemes:
         "-xenon.filters.checked": true
         "32503680000": true
 targets:
-  XenonCore:
-    type: framework
-    platform: iOS
-    sources:
-      - path: Core/Sources/XenonCore
-    dependencies:
-      - framework: .build/AdblockFFI.xcframework
-        embed: false
-      - package: FeedbackIntakeClient
-      - package: SwiftCertificates
-        product: X509
-      - package: SwiftASN1
-      - package: SwiftCrypto
-        product: Crypto
-      - package: SwiftCrypto
-        product: CryptoExtras
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon.core
-        GENERATE_INFOPLIST_FILE: YES
-        SKIP_INSTALL: YES
-        DEFINES_MODULE: YES
-        # Exports only XenonCore's own names. The linker keeps whatever is exported, and the libraries above
-        # otherwise export code that nothing calls.
-        EXPORTED_SYMBOLS_FILE: Config/XenonCore.exports
-      configs:
-        Release:
-          # An archive strips only what it installs, so it leaves this framework's local symbol names in. The dSYM
-          # is written first and keeps them for crash reports.
-          DEPLOYMENT_POSTPROCESSING: YES
-          STRIP_STYLE: non-global
   Xenon:
     type: application
     platform: iOS
     sources:
-      - path: Config/Integrations/BrowserEntry.swift
-      - path: Config/Integrations/Controls.swift
+      - path: Extensions/BrowserEntry.swift
+      - path: Extensions/Controls.swift
       # Only so the hosted tests can run the share actions. Release leaves it to the extensions.
-      - path: Config/Integrations/ActionController.swift
+      - path: Extensions/ActionController.swift
       - path: XenonApp
         excludes:
           - AGENTS.md
@@ -135,8 +95,7 @@ targets:
       - target: SaveBookmark
       - target: SaveReading
       - target: Widgets
-      - target: XenonCore
-      - package: FeedbackIntakeClient
+      - package: XenonCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon$(APP_IDENTIFIER_SUFFIX)
@@ -145,7 +104,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: $(APP_ENTITLEMENTS_FILE)
         # ios-publish.yml sets APP_PROFILE_SPECIFIER for a manually signed archive; a global
-        # PROVISIONING_PROFILE_SPECIFIER would also reach XenonCore, which takes no profile.
+        # PROVISIONING_PROFILE_SPECIFIER would also reach the package's targets, which take no profile.
         PROVISIONING_PROFILE_SPECIFIER: $(APP_PROFILE_SPECIFIER)
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: $(APP_ICON_NAME)
@@ -161,6 +120,9 @@ targets:
       configs:
         Debug:
           APP_ENTITLEMENTS_FILE: Config/Development.entitlements
+          # A Debug build links the app as a library that the hosted tests load. The linker keeps whatever a library
+          # exports, so export only what the tests use and leave out the crypto and ad blocking code nothing calls.
+          EXPORTED_SYMBOLS_FILE: Config/Debug.exports
           # Test builds are unsigned, and the simulator refuses its keychain to an app with no identifier. A signed
           # build leaves this empty, and Xcode links the real entitlements.
           LD_ENTITLEMENTS_SECTION: $(UNSIGNED_ENTITLEMENTS_$(CODE_SIGNING_ALLOWED))
@@ -184,8 +146,6 @@ targets:
         buildPhase: resources
     dependencies:
       - target: Xenon
-      - target: XenonCore
-      - package: FeedbackIntakeClient
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon.tests
@@ -206,12 +166,12 @@ targets:
   OpenLink:
     templates: [BrowserExtension, LinkAction]
     sources:
-      - Config/Integrations/OpenLink.xcassets
+      - Extensions/OpenLink.xcassets
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: XenonAction
     info:
-      path: Config/Integrations/OpenLink.plist
+      path: Extensions/OpenLink.plist
       properties:
         CFBundleDisplayName: Open in $(APP_SHORT_NAME)
         XenonAction: open
@@ -222,7 +182,7 @@ targets:
   SaveBookmark:
     templates: [BrowserExtension, LinkAction]
     info:
-      path: Config/Integrations/SaveBookmark.plist
+      path: Extensions/SaveBookmark.plist
       properties:
         CFBundleDisplayName: Add Bookmark in $(APP_SHORT_NAME)
         CFBundleIcons:
@@ -232,7 +192,7 @@ targets:
   SaveReading:
     templates: [BrowserExtension, LinkAction]
     info:
-      path: Config/Integrations/SaveReading.plist
+      path: Extensions/SaveReading.plist
       properties:
         CFBundleDisplayName: Add to Reading List in $(APP_SHORT_NAME)
         CFBundleIcons:
@@ -242,16 +202,16 @@ targets:
   Widgets:
     templates: [BrowserExtension]
     sources:
-      - Config/Integrations/Widgets.swift
+      - Extensions/Widgets.swift
       # The widget wears the browser's themes.
       - XenonApp/UI/ThemePalette.swift
-      - path: Config/Integrations/WidgetArt.xcassets
-      - Config/Integrations/Controls.swift
+      - path: Extensions/WidgetArt.xcassets
+      - Extensions/Controls.swift
     settings:
       base:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) XENON_WIDGET
     info:
-      path: Config/Integrations/Widgets.plist
+      path: Extensions/Widgets.plist
       properties:
         CFBundleDisplayName: Xenon
         NSExtension:
@@ -263,7 +223,7 @@ targetTemplates:
   # as text alone, and a rule cannot read text, so text on its own is accepted and searched for a link.
   LinkAction:
     sources:
-      - Config/Integrations/ActionController.swift
+      - Extensions/ActionController.swift
     info:
       properties:
         NSExtension:
@@ -290,7 +250,7 @@ targetTemplates:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         XenonScheme: xenon$(APP_IDENTIFIER_SUFFIX)
     sources:
-      - Config/Integrations/BrowserEntry.swift
+      - Extensions/BrowserEntry.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon$(APP_IDENTIFIER_SUFFIX).${target_name}

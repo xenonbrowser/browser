@@ -51,24 +51,21 @@ function npmPins(file, add) {
 
 function swiftPins(add) {
   const resolved = json("Package.resolved").pins;
-  const yaml = read("project.yml"), pbx = read(project);
   const urls = new Set();
   for (const [, args] of read("Package.swift").matchAll(/\.package\s*\(([^)]*)\)/g)) {
     const url = args.match(/url:\s*"([^"]+)"/)?.[1];
     const repo = url?.replace(/^https:\/\/github.com\//, "").replace(/\.git$/, "");
     const current = args.match(/revision:\s*"([^"]+)"/)?.[1];
     const matches = resolved.filter(p => p.location === url);
-    const revisions = [matches[0]?.state.revision,
-      yaml.split("url: " + url + "\n")[1]?.match(/^\s*revision: (\S+)/)?.[1],
-      pbx.split('repositoryURL = "' + url + '";')[1]?.match(/^\s*requirement = \{\s*kind = revision;\s*revision = (\w+);/)?.[1]];
     const error = !sha.test(current) || !/^[\w.-]+\/[\w.-]+$/.test(repo) ? "unsupported Swift package " + args.trim()
-      : matches.length !== 1 || urls.has(url) || revisions.some(r => r !== current) ? "inconsistent Swift revisions" : undefined;
+      : matches.length !== 1 || urls.has(url) || matches[0].state.revision !== current ? "inconsistent Swift revisions" : undefined;
     urls.add(url);
     add({ id: "swift:" + repo, kind: "swift", source: url, repo, current, error,
-      files: ["Package.swift", "project.yml", "Package.resolved", project] });
+      files: ["Package.swift", "Package.resolved"] });
   }
-  for (const [, url] of yaml.matchAll(/^\s+url: (https:\/\/\S+)$/gm)) {
-    if (!urls.has(url)) add({ id: url, error: "unsupported project-only dependency" });
+  // The project gets its packages through Package.swift.
+  for (const [, url] of read("project.yml").matchAll(/^\s+url: (https:\/\/\S+)$/gm)) {
+    add({ id: url, error: "unsupported project.yml dependency" });
   }
 }
 

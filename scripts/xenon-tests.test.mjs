@@ -483,7 +483,7 @@ test("each extension source runs the hosted tests of what it shares with the app
   const withdrawal = session + "testWithdrawalSurvivesRelaunchAndDiscardsReadingChangesFromTheStaleWidget";
   for (const [file, ...ids] of [["ActionController", receipts], ["BrowserEntry", receipts, withdrawal],
     ["Controls", session + "testControlCenterButtonsOpenTheirDestinationAndNoOther"], ["Widgets", withdrawal]]) {
-    const { pad } = plan(["Config/Integrations/" + file + ".swift"]);
+    const { pad } = plan(["Extensions/" + file + ".swift"]);
     for (const id of ids) assert.ok(pad.includes(id), file + " " + id);
   }
 });

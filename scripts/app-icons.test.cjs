@@ -30,11 +30,11 @@ function fixture(t) {
   const source = createHash("sha256").update("icon.json\0").update(JSON.stringify(icon)).digest("hex");
   const set = (name, ...files) => {
     write(`${assets}/${name}/Contents.json`, { images: files.map(filename => ({ filename })), info: { source } });
-    for (const file of files) write(`${assets}/${name}/${file}`, "png");
+    for (const file of files) write(`${assets}/${name}/${file}`, "picture");
   };
-  for (const id of ["AppIcon", "GoldIcon"]) set(`${id}Preview.imageset`, `${id}Preview-light.png`, `${id}Preview-dark.png`);
+  for (const id of ["AppIcon", "GoldIcon"]) set(`${id}Preview.imageset`, `${id}Preview-light.heic`, `${id}Preview-dark.heic`);
   set("GoldIconSmall.appiconset", "GoldIcon-120.png");
-  return { write, icon, remove: path => rmSync(join(cwd, path)),
+  return { write, set, icon, remove: path => rmSync(join(cwd, path)),
     check: () => spawnSync(process.execPath, ["scripts/app-icons.cjs", "--check"], { cwd, encoding: "utf8" }) };
 }
 
@@ -48,8 +48,10 @@ test("--check accepts sets made from the current artwork", t => {
 for (const [problem, change, message] of [
   ["a preview of older artwork", f => f.write("XenonApp/Resources/GoldIcon.icon/icon.json", { ...f.icon, fill: "red" }),
     /GoldIconPreview\.imageset is out of date/],
-  ["a preview without its picture", f => f.remove(`${assets}/GoldIconPreview.imageset/GoldIconPreview-dark.png`),
-    /missing .*GoldIconPreview-dark\.png/],
+  ["a preview without its picture", f => f.remove(`${assets}/GoldIconPreview.imageset/GoldIconPreview-dark.heic`),
+    /missing .*GoldIconPreview-dark\.heic/],
+  ["a preview in the larger PNG format", f => f.set("GoldIconPreview.imageset", "GoldIconPreview-light.png", "GoldIconPreview-dark.png"),
+    /GoldIconPreview\.imageset is out of date/],
   ["a preview of a removed icon", f => f.write(`${assets}/OldIconPreview.imageset/Contents.json`, {}), /OldIconPreview\.imageset/],
   ["small bitmaps of a removed icon", f => f.write(`${assets}/OldIconSmall.appiconset/Contents.json`, {}), /OldIconSmall\.appiconset/],
   ["a Dev icon with other artwork", f => f.write(`${dev}/icon.json`, f.icon), /AppIconDev\.icon\/icon\.json/],

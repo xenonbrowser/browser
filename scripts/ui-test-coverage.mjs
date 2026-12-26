@@ -36,8 +36,8 @@ export function testCoverage(profiles, app) {
       const id = "XenonUITests/" + test, merged = join(scratch, "merged.profdata");
       try {
         llvm(["llvm-profdata", "merge", "-sparse", ...files.map(file => join(profiles, file)), "-o", merged]);
-        tests[id] = coveredLines(llvm(["llvm-cov", "export", "-format=lcov", "-instr-profile=" + merged,
-          join(app, "Xenon.debug.dylib"), "-object", join(app, "Frameworks/XenonCore.framework/XenonCore")]), process.cwd());
+        tests[id] = coveredLines(llvm(["llvm-cov", "export", "-format=lcov", "-instr-profile=" + merged, join(app, "Xenon.debug.dylib")]),
+          process.cwd());
       } catch (error) {
         console.warn("::warning::No coverage for " + id + ": " + error.message.split("\n")[0]);
       }
