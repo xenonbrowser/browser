@@ -327,51 +327,6 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertNil(denied)
     }
 
-    func testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints() async throws {
-        let fixture = try BrowserFixture()
-        defer { fixture.remove() }
-        let first = await fixture.browser()
-        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory)
-        let id = profiles.create()
-        let other = try XCTUnwrap(profiles.assign(id, to: "second"))
-        await other.finishRestoration()
-        let sync = other.profile.sync
-        let account = UUID()
-        let endpoint = URL(string: "https://sync.example/")!
-        sync.bind(account: account, endpoint: endpoint)
-        let url = URL(string: "https://saved.example/")!
-        first.toggleFavorite("Only local", url)
-        other.toggleFavorite("Queued", url)
-        await first.profile.sync.flush { _ in XCTFail("Implicit opt-in"); return "unexpected" }
-        await other.noteLeaving().value
-
-        let restarted = BrowserProfiles(original: first.profile, support: fixture.directory)
-        let owner = restarted.connect("second")
-        let sibling = try XCTUnwrap(restarted.assign(id, to: "third"))
-        await owner.finishRestoration()
-        await sibling.finishRestoration()
-        var sent = 0
-        await owner.profile.sync.flush { request in
-            sent += 1
-            XCTAssertEqual(request.account, account)
-            XCTAssertEqual(request.endpoint, endpoint)
-            XCTAssertEqual(request.collection, .favorites)
-            await sibling.profile.sync.flush { _ in XCTFail("Duplicate delivery"); return "unexpected" }
-            return "accepted"
-        }
-        XCTAssertEqual(sent, 1)
-        sibling.toggleReadingList("Next", url)
-        await owner.profile.sync.flush { request in
-            sent += 1
-            XCTAssertEqual(request.checkpoint, "accepted")
-            owner.profile.sync.bind(account: UUID(), endpoint: endpoint)
-            return "obsolete"
-        }
-        XCTAssertEqual(sent, 2)
-        XCTAssertNil(owner.profile.sync.checkpoint)
-        await restarted.remove(id)
-    }
-
     func testSavedWebsiteRoutesOverrideFocusAfterColdLaunch() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

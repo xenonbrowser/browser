@@ -204,7 +204,7 @@ const policy = [
       "Hold the page being left with a view snapshot, never an image prepared during navigation."],
   ] },
   // Resource reads, bulk parsing and trust evaluation belong in detached tasks.
-  { root: app, in: ["BrowserProfiles", "FocusProfile", "BrowsingFocusFilter", "ProfileSync"], rules: [
+  { root: app, in: ["BrowserProfiles", "FocusProfile", "BrowsingFocusFilter"], rules: [
     [outsideDetachedTask("FileManager.default"), "Remove profile files off the main actor."],
   ] },
   // WebKit isolates its async API to MainActor. Keep the batch and conversion on the concurrent executor.

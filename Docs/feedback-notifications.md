@@ -29,7 +29,7 @@ Reports with diagnostics name the version with its build, such as `1.8.0 (3)`. A
 diagnostics off too, and the form shows that text as Xenon Version. It adds no other device details.
 
 `project.yml` sets the Release values; Debug builds and Xenon Dev leave following and push off.
-For a disposable Xenon Dev preview, compile with `XENON_PREVIEW_REPORTS` and `XENON_PREVIEW_FEEDBACK` alongside `XENON_DEV`. Send a sample report and
+For a disposable Xenon Dev preview, compile with `XENON_PREVIEW_FEEDBACK` alongside `XENON_DEV`. Send a sample report and
 follow it. Enable Report Notifications on the confirmation, then open My Reports. The in-process
 publisher authenticates sample history for that report. The preview never registers for remote notifications.
 Send “Sample fix” to follow the session’s first change, then “Sample fix 2” for a second entry when available.
