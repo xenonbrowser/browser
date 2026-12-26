@@ -193,10 +193,10 @@ never compete.
 The merge queue runs one to three [GetMac jobs](#merge-queue) per PR, by what the PR and those ahead of it select.
 Simulator builds target arm64 on Apple silicon. No simulator job gets signing credentials.
 
-On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection
-and the [iPhone Duo tests](#iphone-duo-tests) independently. On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies
+On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection,
+the [iPhone Duo tests](#iphone-duo-tests) and `StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible` on iPad iOS 27.3 (iOS 27.2 hits a 60 s idle stall per favorite long press; XEN-248 tracks moving all of CI to Xcode 27.3). On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies
 each class's current test count by its measured average seconds per test. New classes use the overall
-average. The third Mac also runs the iPhone selection, and a fourth the Duo tests.
+average. The third Mac also runs the iPhone selection, and a fourth the Duo and iOS 27.3 iPad tests.
 Both plans reserve room for app-hosted iPad tests before the address journeys on the first Mac and
 for Swift package and static checks on the second Mac. An unfamiliar
 class layout sends the entire UI target to the second Mac so a new test cannot disappear from coverage.
