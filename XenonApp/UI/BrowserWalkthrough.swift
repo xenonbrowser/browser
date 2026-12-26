@@ -169,7 +169,7 @@ struct BrowserWalkthrough: View {
         // A bottom sheet fits its lesson. Using that fitted height here can switch
         // the layout back and forth as the text wraps in the narrower column.
         let height = !highlights.isEmpty && window.usesBottomSheet ? window.size.height : space.height
-        return height < (feedbackOnly ? 380 : 470) && space.width > 540 ? .horizontal : .vertical
+        return .walkthrough(in: CGSize(width: space.width, height: height), below: feedbackOnly ? 380 : 470)
     }
 
     private var content: some View {
@@ -289,39 +289,24 @@ struct BrowserWalkthrough: View {
             // Budget artwork from the window, never the sheet height it helps determine.
             window.usesBottomSheet ? min(104, max(44, window.size.height * 0.08)) : 104
         }
-        let height = compact ? size.height : artHeight
-        let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-        return layout {
-            illustration(item, width: width, height: height)
-                .frame(width: width, height: height)
-                .background {
-                    theme.horizon(markSize: StartPageMark.side, centerY: height / 2 + top)
-                        .frame(width: width, height: height + top + 26)
-                        .mask(LinearGradient(colors: [.black, .black, compact ? .clear : .black],
-                                             startPoint: .leading, endPoint: .trailing))
-                        .offset(y: (26 - top) / 2)
-                        .allowsHitTesting(false)
+        return WalkthroughPage(size: size, compact: compact, top: top, artHeight: artHeight) { art in
+            illustration(item, width: art.width, height: art.height)
+        } behind: {
+            sideTaps(item, width: size.width)
+        } lesson: {
+            lesson(item)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: highlights.isEmpty ? nil : lessonWidth, alignment: .center)
+                .frame(maxWidth: 440)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+                // Measure the intrinsic lesson, before the viewport fills any extra space.
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    guard case .highlight = item, lessonWidth > 0 else { return 0 }
+                    return ceil(proxy.size.height + (compact ? 48 : artHeight))
+                } action: { measured in
+                    if measured > 0 { pageHeights[item] = measured }
                 }
-                .background { sideTaps(item, width: size.width) }
-            ScrollView {
-                lesson(item)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: highlights.isEmpty ? nil : lessonWidth, alignment: .center)
-                    .frame(maxWidth: 440)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 12)
-                    // Measure the intrinsic lesson, before the viewport fills any extra space.
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        guard case .highlight = item, lessonWidth > 0 else { return 0 }
-                        return ceil(proxy.size.height + (compact ? 48 : artHeight))
-                    } action: { measured in
-                        if measured > 0 { pageHeights[item] = measured }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: compact ? size.height - 48 : size.height - height, alignment: .top)
-                    .background { sideTaps(item, width: size.width) }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .padding(.top, compact ? 48 : 0)
         }
         .coordinateSpace(name: item)
     }
@@ -358,12 +343,7 @@ struct BrowserWalkthrough: View {
             }
             .accessibilityHidden(true)
         } else {
-            Image(systemName: step.symbol)
-                .font(.system(size: 46, weight: .semibold, design: .rounded))
-                .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
-                .frame(width: 100, height: 100)
-                .floatingBrowserControl(in: Circle())
-                .accessibilityHidden(true)
+            WalkthroughSymbol(name: step.symbol)
         }
     }
 
@@ -585,14 +565,7 @@ struct BrowserWalkthrough: View {
             if !highlights.isEmpty {
                 Text("What’s New").font(.subheadline.bold()).foregroundStyle(theme.tint).allowsHitTesting(false)
             }
-            Text(item.title)
-                .font(.system(highlights.isEmpty ? .largeTitle : .title, design: .rounded, weight: .bold))
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text(detail(item))
-                .font(.body).lineSpacing(3)
-                .foregroundStyle(theme.ink.opacity(0.8))
+            WalkthroughHeading(title: item.title, detail: detail(item), style: highlights.isEmpty ? .largeTitle : .title)
             switch item {
             case .highlight(let highlight):
                 let besideSliders = highlight.preview == .hiddenToolbars && highlight.control == .hiddenToolbars
@@ -722,47 +695,10 @@ struct BrowserWalkthrough: View {
     }
 
     private var navigation: some View {
-        let final = step == steps.last
-        let first = index == 0 && step != .moveButtons
         let finish = highlights.isEmpty ? "Finish walkthrough" : "Finish What’s New"
-        return HStack(spacing: highlights.isEmpty ? nil : 0) {
+        return WalkthroughNavigation(index: index, count: steps.count, hidesBack: index == 0 && step != .moveButtons,
+                                     spacing: highlights.isEmpty ? nil : 0, finish: (finish, { dismiss() }), move: move) {
             if !highlights.isEmpty { closeButton }
-            BrowserControl(title: "Back", symbol: "chevron.backward", feedback: .actionOwned) { move(-1) }
-                .floatingBrowserControl(in: Circle())
-                .padding(6)
-                .opacity(first ? 0 : 1)
-                .disabled(first)
-                .accessibilityHidden(first)
-            Spacer(minLength: 0)
-            HStack(spacing: 0) {
-                ForEach(steps, id: \.self) { item in
-                    Capsule().fill(item == step ? theme.tint : theme.ink.opacity(0.25))
-                        .frame(width: item == step ? 20 : 7, height: 7)
-                        .frame(maxWidth: 26, minHeight: 44)
-                }
-            }
-            .animation(motion, value: step)
-            .contentShape(Rectangle())
-            .overlay {
-                GeometryReader { area in
-                    Color.clear.contentShape(Rectangle()).onTapGesture { point in
-                        let x = direction == .rightToLeft ? area.size.width - point.x : point.x
-                        move(Int(x * CGFloat(steps.count) / area.size.width) - index)
-                    }
-                }
-            }
-            .accessibilityElement()
-            .accessibilityLabel("Step \(index + 1) of \(steps.count)")
-            .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
-            Spacer(minLength: 0)
-            BrowserControl(title: final ? finish : "Next",
-                           symbol: final ? "checkmark" : "arrow.forward",
-                           feedback: final ? .automatic : .actionOwned) {
-                if final { dismiss() } else { move(1) }
-            }
-            .foregroundStyle(.white)
-            .padding(6)
-            .background(theme.badgeGradient(isPrivate: false), in: Circle())
         }
         .padding(.horizontal, highlights.isEmpty ? 22 : 12)
         .padding(.vertical, 12)

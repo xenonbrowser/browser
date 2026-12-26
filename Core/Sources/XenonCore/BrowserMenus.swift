@@ -185,7 +185,8 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     /// The names of the controls on the pages. Settings and its search both read them here, so they always agree.
     /// A control named for its page uses the page's title.
     public enum Control {
-        public static let signInOrCreateAccount = "Sign In or Create Account"
+        public static let setUpSync = "Set Up Xenon Sync"
+        public static let haveAccount = "I Already Have an Account"
         public static let useYourOwnServer = "Use Your Own Server"
         public static let devices = "Devices"
         public static let recoveryKit = "Recovery Kit"
@@ -278,7 +279,8 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                         (Control.excludeAdultSites, ["adult", "nsfw", "unrecorded", "history"]),
                         (Control.lockHistory, ["history", "face id", "touch id", "passcode"]),
                         (Control.websiteData, ["cookies", "storage"]), (Control.clearHistoryAndWebsiteData, [])]
-        case .sync: [(Control.signInOrCreateAccount, ["log in", "passkey", "apple", "google", "github", "email", "encryption"]),
+        case .sync: [(Control.setUpSync, ["create account", "sign up", "bookmarks", "encryption"]),
+                     (Control.haveAccount, ["log in", "sign in", "passkey", "apple", "google", "github", "email"]),
                      (Control.useYourOwnServer, ["self-hosted"]), (Control.devices, ["account", "approve", "pair", "qr code"]),
                      (Control.recoveryKit, ["account", "backup"]), (Control.signInAndData, ["account", "passkey", "email", "sign-in methods"]),
                      (Control.exportAccountData, ["download"]), (Control.eraseAccountData, ["reset"]), (Control.deleteAccount, ["close"]),

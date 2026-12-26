@@ -22,55 +22,76 @@ final class SyncUITests: BrowserUITests {
         XCTAssertTrue(settles { control.value as? String == name })
     }
 
-    /// Answers the page's sign-in screen as `person`.
-    private func signIn(_ row: String, as person: String) {
-        let start = app.buttons["Sign in or create account"]
-        XCTAssertTrue(start.appears())
-        start.tap()
-        let method = app.buttons[row]
-        XCTAssertTrue(method.appears())
-        revealSettingsControl(method)
-        method.tap()
+    private func press(_ name: String, within time: TimeInterval = uiTimeout) {
+        let button = app.buttons[name].firstMatch
+        XCTAssertTrue(button.appears(within: time), "Missing \(name)")
+        // The guide's pages slide in.
+        button.waitForRest()
+        button.tap()
+    }
+
+    /// Answers the guide's sign-in screen as `person`.
+    private func signIn(_ method: String, as person: String) {
+        press(method)
         let answer = app.alerts.buttons[person]
         XCTAssertTrue(answer.appears())
         answer.tap()
     }
 
-    /// Someone new needs no email address, has to read their kit back, and can leave again.
-    func testNewAccountChecksItsKitAndDisconnects() {
+    /// The tour leads someone new to an account without an email address, and saving the kit is all it takes to finish.
+    func testTourMakesAnAccountAndSavingItsKitFinishes() {
         openAccountOfWork()
+        press("Set Up Xenon Sync")
+        let star = app.buttons["Save a practice bookmark"]
+        XCTAssertTrue(star.appears())
+        star.tap()
+        XCTAssertTrue(settles { star.value as? String == "On both devices" })
+        for title in ["Only you can read them", "Three quick steps", "Create your account"] {
+            press("Next")
+            app.staticTexts[title].waitForFrame { abs($0.midX - self.app.frame.midX) <= 1 }
+        }
         signIn("Create with Passkey", as: "New Person")
-        let setUp = app.buttons["Set up account"]
-        XCTAssertTrue(setUp.appears())
-        setUp.tap()
-        let shown = app.staticTexts["Recovery kit text"]
-        XCTAssertTrue(shown.appears())
-        let kit = shown.label
-        app.buttons["Check Saved Kit"].tap()
-        let entry = app.textViews["Recovery kit"]
-        XCTAssertTrue(entry.appears())
-        entry.tap()
-        entry.typeText(kit)
-        app.navigationBars["Check Saved Kit"].buttons["Check Saved Kit"].tap()
+        XCTAssertTrue(app.staticTexts["Save your recovery kit"].appears(), "The keys are made without another question")
+        press("Save to Files")
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(save.appears(within: 2 * uiTimeout))
+        save.tap()
+        // An earlier run may have left its file on this simulator.
+        let replace = app.buttons["Replace"].firstMatch
+        if replace.appears(within: 2) { replace.tap() }
+        XCTAssertTrue(app.staticTexts["You’re all set"].appears(), "Saving the kit leads on, and the saved file proves it")
+        press("Done")
         XCTAssertTrue(app.descendants(matching: .any)["Xenon Account"].firstMatch.appears())
-        XCTAssertTrue(settles { self.app.buttons["Recovery Kit, Checked"].exists }, "The kit that was read back counts as checked")
+        XCTAssertTrue(settles { self.app.buttons["Recovery Kit, Checked"].exists }, "The saved kit counts as checked")
         let disconnect = app.buttons["Disconnect account"]
         revealSettingsControl(disconnect)
         disconnect.tap()
         app.buttons["Disconnect, Keep Bookmarks Here"].tap()
-        XCTAssertTrue(app.buttons["Sign in or create account"].appears())
+        XCTAssertTrue(app.buttons["Set Up Xenon Sync"].appears())
+    }
+
+    /// Someone who changes their mind takes the new account back from where they are.
+    func testClosingTheGuideCanDeleteTheNewAccount() {
+        openAccountOfWork()
+        press("Set Up Xenon Sync")
+        press("Close")
+        press("I Already Have an Account")
+        press("I’m New Here")
+        signIn("Create with Passkey", as: "New Person")
+        XCTAssertTrue(app.staticTexts["Save your recovery kit"].appears())
+        press("Close")
+        app.alerts.buttons["Delete Account"].tap()
+        XCTAssertTrue(app.buttons["Set Up Xenon Sync"].appears(), "The page is back where it started")
     }
 
     /// A connected device lets this one in. The account then belongs to this profile alone.
     func testJoinedAccountIsRefusedToAnotherProfile() {
         openAccountOfWork()
+        press("I Already Have an Account")
         signIn("Continue with Passkey", as: "Alex Rivera")
-        let ask = app.buttons["Ask Another Device"].firstMatch
-        XCTAssertTrue(ask.appears())
-        ask.tap()
-        let match = app.buttons["They Match"]
-        XCTAssertTrue(match.appears(within: 2 * uiTimeout))
-        match.tap()
+        press("Use Another Device")
+        press("They Match", within: 2 * uiTimeout)
+        press("Done")
         let account = app.descendants(matching: .any)["Xenon Account"].firstMatch
         XCTAssertTrue(settles { account.exists && account.label == "Alex Rivera" }, "A joined profile shows the account's own name")
         app.navigationBars["Xenon Sync"].buttons.firstMatch.tap()
@@ -78,6 +99,7 @@ final class SyncUITests: BrowserUITests {
         switchProfile(to: "Default")
         openSettings()
         openSettingsPage("Xenon Sync")
+        press("I Already Have an Account")
         signIn("Continue with Passkey", as: "Alex Rivera")
         let other = app.buttons["Switch to Work"].firstMatch
         XCTAssertTrue(other.appears(), "The refusal offers the profile that has the account")

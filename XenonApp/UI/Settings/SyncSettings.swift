@@ -11,15 +11,14 @@ struct SyncSettings: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
     let sync: SyncModel
-    /// Someone chose to sign in. Until then nothing is sent.
-    @State private var entering = false
+    /// The guide someone opened. Nothing is sent before it asks how to sign in.
+    @State private var guide: SyncGuide.Start?
     @State private var leaving: SyncDeparture?
     @State private var scanning = false
 
     var body: some View {
         Form {
             SyncMessages(sync: sync)
-            if sync.stage != .connected { Section { profileRow } }
             switch sync.stage {
             case .loading: Section { ProgressView().frame(maxWidth: .infinity) }
             case .locked:
@@ -28,11 +27,10 @@ struct SyncSettings: View {
                     Button("Try Again", systemImage: "arrow.clockwise") { Task { await sync.load() } }
                 }
             case .signedOut: signedOut
-            case .signedIn(let vault): signedIn(vault)
-            case .waiting(let offer, let isFull): waiting(offer, isFull: isFull)
-            case .comparing(let phrase): comparing(phrase)
+            case .signedIn, .waiting, .comparing: unfinished
             case .connected: connected
             }
+            if sync.stage != .connected { Section { profileRow } }
             #if DEBUG || XENON_DEV
             environment
             #endif
@@ -40,13 +38,11 @@ struct SyncSettings: View {
         .animation(motion, value: sync.stage)
         .animation(motion, value: sync.work)
         .animation(motion, value: sync.requests)
-        .animation(motion, value: entering)
         .task(id: ObjectIdentifier(sync)) { await sync.watch() }
         .syncDeparture($leaving, sync: sync)
-        .syncKit(sync)
-        .syncSignIn(sync)
+        .syncKit(sync, unless: guide != nil)
+        .fullScreenCover(item: $guide) { SyncGuide(sync: sync, start: $0).browserPalette(theme) }
         .sheet(isPresented: $scanning) { SyncScannerSheet(sync: sync).browserPalette(theme) }
-        .onChange(of: sync.stage) { _, stage in if stage != .signedOut { entering = false } }
     }
 
     /// The page changes the account of this window's profile, and says which one that is.
@@ -58,89 +54,43 @@ struct SyncSettings: View {
         }
     }
 
-    // MARK: Signing in
+    // MARK: Before there is an account
 
-    @ViewBuilder private var signedOut: some View {
-        if !entering {
-            Section {
-                Button(SettingsPage.Control.signInOrCreateAccount, systemImage: "person.badge.plus") { entering = true }
-                    .accessibilityIdentifier("Sign in or create account")
-            }
-        }
-        if entering {
-            Section("Sign In") {
-                SyncMethods(sync: sync) { method, system in sync.signIn(with: method, creating: false, using: system) }
-                SyncEmailFields(sync: sync, attaching: false)
-            }
-            Section {
-                SyncMethods(sync: sync, title: { "Create with " + $0 }, only: [.passkey]) { method, system in
-                    sync.signIn(with: method, creating: true, using: system)
+    private var signedOut: some View {
+        Section {
+            VStack(spacing: 14) {
+                Image("SyncIcon").resizable().scaledToFit().frame(width: 84, height: 84).accessibilityHidden(true)
+                Text("Take your bookmarks with you").font(.system(.title2, design: .rounded, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("A free, private way to have the same bookmarks on all your devices.")
+                    .foregroundStyle(theme.ink.opacity(0.8))
+                VStack(spacing: 4) {
+                    Button(SettingsPage.Control.setUpSync) { guide = .new }.buttonStyle(SyncGuideButton(rank: .main))
+                    Button(SettingsPage.Control.haveAccount) { guide = .returning }.buttonStyle(SyncGuideButton(rank: .quiet))
                 }
-            } header: {
-                SettingHelpLabel(title: "New Account", explanation: "No email address is needed. You can add one later to sign in with a code. Apple, Google and GitHub also create an account the first time.")
+                .padding(.top, 4)
             }
-            SyncServerFields(sync: sync)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 440)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .listRowBackground(Color.clear)
         }
     }
 
-    // MARK: Joining
-
-    @ViewBuilder private func signedIn(_ vault: SyncAccount.Inventory.Vault) -> some View {
-        switch vault {
-        case .empty:
-            Section {
-                Button("Set Up on This Device", systemImage: "key") { sync.setUp(name: deviceName) }
-                    .accessibilityIdentifier("Set up account")
-            } header: {
-                SettingHelpLabel(title: "New Account", explanation: "This device makes the keys that encrypt your data. You then save a recovery kit. Without it, losing your devices means losing your data.")
-            }
-            .disabled(sync.work != nil)
-        case .ready, .rotate:
-            Section {
-                Button("Ask Another Device", systemImage: "ipad.and.iphone") { sync.askAnotherDevice(name: deviceName) }
-                NavigationLink {
-                    SyncKitEntry(sync: sync, title: "Use Recovery Kit", purpose: .recover(name: deviceName))
-                } label: { Label("Use Recovery Kit", systemImage: "doc.text") }
-            } header: {
-                SettingHelpLabel(title: "Unlock Your Data", explanation: "Signing in doesn’t open your encrypted data. A connected device or your recovery kit does.")
-            }
-            .disabled(sync.work != nil)
-        case .erasing:
-            Section { SyncWarning("This account’s earlier data is still being erased. Try again later.") }
-        }
+    /// Someone signed in and closed the guide before this profile joined the account.
+    private var unfinished: some View {
         Section {
-            manage
-            Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") { sync.signOut() }
-        }
-    }
-
-    /// The system gives every app the kind of device, not the name someone chose.
-    private var deviceName: String {
-        let device = UIDevice.current.name
-        return profiles.hasAlternatives ? "\(device) (\(profiles.identity(browser.profile.id).name))" : device
-    }
-
-    @ViewBuilder private func waiting(_ offer: SyncAccount.PairingOffer, isFull: Bool) -> some View {
-        Section {
-            if let code = offer.code { SyncQRCode(text: code) }
-            SyncPhrase(phrase: offer.phrase)
-            if isFull { SyncWarning("This account has no room for another device. Remove one, and this request goes on.") }
-            LabeledContent("Ends In") { Text(timerInterval: Date.now...max(.now, offer.expires)).monospacedDigit() }
-            Button("Cancel Request", systemImage: "xmark", role: .destructive) { sync.abandonPairing() }.listItemTint(.red)
+            Button("Finish Setting Up", systemImage: "arrow.forward.circle") { guide = .returning }
+            if case .signedIn = sync.stage {
+                manage
+                Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") { sync.signOut() }
+            } else {
+                Button("Cancel Request", systemImage: "xmark", role: .destructive) { sync.abandonPairing() }.listItemTint(.red)
+            }
         } header: {
-            SettingHelpLabel(title: "Approve on Another Device", explanation: "Open Xenon Sync on a device that is already connected. Scan this code there, or approve the request that shows the same words.")
+            SettingHelpLabel(title: "Not Connected Yet", explanation: "You’re signed in, but this profile can’t open the account’s bookmarks until you finish setting up.")
         }
-    }
-
-    private func comparing(_ phrase: String) -> some View {
-        Section {
-            SyncPhrase(phrase: phrase)
-            Button("They Match", systemImage: "checkmark") { sync.acceptKey() }
-            Button("They Don’t Match", systemImage: "xmark", role: .destructive) { sync.abandonPairing(mismatch: true) }.listItemTint(.red)
-        } header: {
-            SettingHelpLabel(title: "Compare with the Other Device", explanation: "The device that approved shows the same words. Different words mean that someone else answered.")
-        }
-        .disabled(sync.work != nil)
     }
 
     // MARK: Connected
@@ -200,7 +150,12 @@ struct SyncSettings: View {
                     Button("Change Keys", systemImage: "key.2.on.ring") { sync.changeKeys { [haptics = browser.haptics] in haptics.play(.tap) } }.disabled(sync.work != nil)
                 }
             } else if overview.kit != .confirmed {
-                Section { SyncWarning("No checked recovery kit. If you lose your devices now, your data is lost.") }
+                Section {
+                    SyncWarning("You have no checked recovery kit. If you lose your devices now, your bookmarks are lost too.")
+                    // Only a new kit can still be shown. One that was saved can be checked on its own page.
+                    Button("Make a Recovery Kit", systemImage: "key.horizontal") { sync.replaceKit { [haptics = browser.haptics] in haptics.play(.tap) } }
+                        .disabled(sync.work != nil)
+                }
             }
         }
     }
@@ -248,7 +203,6 @@ struct SyncSettings: View {
     private var environment: some View {
         Section("Development") {
             Picker("Service", selection: Binding(get: { sync.hosted }, set: { service in
-                entering = false
                 profiles.chooseSyncService(service)
             })) {
                 ForEach(SyncService.Hosted.allCases) { Text($0.title).tag($0) }
@@ -275,14 +229,24 @@ struct SyncWarning: View {
 }
 
 /// What is under way, and what went wrong with the last thing.
-private struct SyncMessages: View {
+struct SyncMessages: View {
     @EnvironmentObject private var profiles: BrowserProfiles
     @EnvironmentObject private var scene: BrowserScene
     let sync: SyncModel
+    /// The guide has no form. There the message gets a panel of its own.
+    var inForm = true
+
+    @ViewBuilder private func row(@ViewBuilder _ content: () -> some View) -> some View {
+        if inForm { Section(content: content) } else {
+            VStack(alignment: .leading, spacing: 10, content: content)
+                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16).xenonPanel()
+        }
+    }
 
     var body: some View {
         if let work = sync.work {
-            Section {
+            row {
                 HStack {
                     ProgressView().padding(.trailing, 4)
                     Text(work.title)
@@ -292,7 +256,7 @@ private struct SyncMessages: View {
                 .accessibilityElement(children: .contain)
             }
         } else if let other = sync.takenBy.flatMap(profiles.resolve) {
-            Section {
+            row {
                 SyncWarning("The profile \(other.name) already uses this account. An account connects to one profile on each device.")
                 Button("Switch to \(other.name)", systemImage: "arrow.left.arrow.right") {
                     sync.dismissProblem()
@@ -301,7 +265,7 @@ private struct SyncMessages: View {
             }
         } else if let message = sync.problem?.message ?? sync.ending?.message
                     ?? (sync.leftUntold ? "This device erased its keys, but the account couldn’t be told. Remove this device from another one." : nil) {
-            Section {
+            row {
                 HStack(alignment: .firstTextBaseline) {
                     SyncWarning(message)
                     Spacer()
@@ -376,18 +340,19 @@ private extension SyncProblem {
 }
 
 /// The words two devices compare.
-private struct SyncPhrase: View {
+struct SyncPhrase: View {
     let phrase: String
+    var alignment = Alignment.leading
 
     var body: some View {
         Text(phrase).font(.title3.weight(.semibold).monospaced()).textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: alignment)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel("Words to compare: " + phrase)
     }
 }
 
-private struct SyncQRCode: View {
+struct SyncQRCode: View {
     let text: String
     @State private var image: UIImage?
 
@@ -457,11 +422,13 @@ private extension SyncAccount.Method {
 }
 
 /// A row for each way to sign in that the service offers now.
-private struct SyncMethods: View {
+struct SyncMethods: View {
     @Environment(\.syncSignIn) private var system
     let sync: SyncModel
     var title: (String) -> String = { "Continue with " + $0 }
     var only: [SyncAccount.Method]?
+    /// Whether the service may be asked yet.
+    var loads = true
     let choose: (SyncAccount.Method, SyncSignIn) -> Void
 
     var body: some View {
@@ -471,12 +438,12 @@ private struct SyncMethods: View {
             }
         }
         .disabled(sync.work != nil)
-        .task { await sync.loadMethods() }
+        .task(id: loads) { if loads { await sync.loadMethods() } }
     }
 }
 
 /// An address, then the code that was sent to it.
-private struct SyncEmailFields: View {
+struct SyncEmailFields: View {
     let sync: SyncModel
     let attaching: Bool
     @State private var address = ""
@@ -519,37 +486,43 @@ private struct SyncEmailFields: View {
 }
 
 /// For a Xenon Sync server someone runs themselves.
-private struct SyncServerFields: View {
-    @Environment(BrowserStore.self) private var browser
+struct SyncServerSheet: View {
+    @Environment(\.dismiss) private var dismiss
     let sync: SyncModel
-    @State private var isShown = false
     @State private var address = ""
     @State private var email = ""
     @State private var password = ""
     @State private var problem: String?
 
     var body: some View {
-        Section {
-            DisclosureGroup(isExpanded: $isShown) {
-                TextField("https://sync.example.com", text: $address).keyboardType(.URL).textContentType(.URL)
-                    .accessibilityLabel("Server address").onChange(of: address) { problem = nil }
-                TextField("Email address", text: $email).keyboardType(.emailAddress).textContentType(.username)
-                    .accessibilityIdentifier("Server email")
-                SecureField("Password", text: $password).textContentType(.password)
-                if let problem { SyncWarning(problem) }
-                Button("Connect", systemImage: "link") {
-                    start { sync.connect(to: $0, email: email, password: password, name: UIDevice.current.name) }
-                    password = ""
+        NavigationStack {
+            Form {
+                SyncMessages(sync: sync)
+                Section {
+                    TextField("https://sync.example.com", text: $address).keyboardType(.URL).textContentType(.URL)
+                        .accessibilityLabel("Server address").onChange(of: address) { problem = nil }
+                    TextField("Email address", text: $email).keyboardType(.emailAddress).textContentType(.username)
+                        .accessibilityIdentifier("Server email")
+                    SecureField("Password", text: $password).textContentType(.password)
+                    if let problem { SyncWarning(problem) }
+                    Button("Connect", systemImage: "link") {
+                        start { sync.connect(to: $0, email: email, password: password, name: UIDevice.current.name) }
+                        password = ""
+                    }
+                    .disabled(address.isEmpty || email.isEmpty || password.isEmpty)
+                    Button("Ask Another Device", systemImage: "ipad.and.iphone") {
+                        start { sync.askAnotherDevice(of: $0, email: email, name: UIDevice.current.name) }
+                    }
+                    .disabled(address.isEmpty || email.isEmpty)
+                } header: {
+                    SettingHelpLabel(title: "Your Server", explanation: "For people who run Xenon Sync themselves. Everyone else can close this page.")
                 }
-                .disabled(address.isEmpty || email.isEmpty || password.isEmpty)
-                Button("Ask Another Device", systemImage: "ipad.and.iphone") {
-                    start { sync.askAnotherDevice(of: $0, email: email, name: UIDevice.current.name) }
-                }
-                .disabled(address.isEmpty || email.isEmpty)
-            } label: { Text(SettingsPage.Control.useYourOwnServer) }
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .disabled(sync.work != nil)
+            }
+            .settingsPage(SettingsPage.Control.useYourOwnServer)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { BrowserControl(dismissing: "Close") { dismiss() } } }
         }
-        .disabled(sync.work != nil)
     }
 
     private func start(_ connect: (SyncService) -> Void) {
@@ -586,7 +559,7 @@ private struct SyncSignInHost: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func syncSignIn(_ sync: SyncModel) -> some View { modifier(SyncSignInHost(sync: sync)) }
 }
 
@@ -654,11 +627,16 @@ private struct SyncDepartureDialog: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func syncDeparture(_ leaving: Binding<SyncDeparture?>, sync: SyncModel) -> some View {
         modifier(SyncDepartureDialog(leaving: leaving, sync: sync))
     }
-    func syncKit(_ sync: SyncModel) -> some View { modifier(SyncKitPresenter(sync: sync)) }
+    /// Shows a new kit until someone has it, `unless` the guide already does.
+    func syncKit(_ sync: SyncModel, unless guided: Bool = false) -> some View {
+        sheet(isPresented: Binding(get: { sync.kit != nil && !guided }, set: { if !$0 { sync.putKitAway() } })) {
+            SyncKitSheet(sync: sync)
+        }
+    }
 }
 
 // MARK: - Recovery kit
@@ -689,7 +667,7 @@ private struct SyncKitPage: View {
                     SettingHelpLabel(title: SettingsPage.Control.recoveryKit, explanation: "Without any of your devices, only this kit opens your data. Nobody can make you another one.")
                 }
                 if sync.overview?.kit == .unconfirmed {
-                    NavigationLink { SyncKitEntry(sync: sync, title: "Check Saved Kit", purpose: .check) } label: {
+                    NavigationLink { SyncKitEntry(sync: sync) } label: {
                         Label("Check Saved Kit", systemImage: "checkmark.seal")
                     }
                 }
@@ -705,125 +683,80 @@ private struct SyncKitPage: View {
     }
 }
 
-/// Shows a new kit until someone says they have it.
-private struct SyncKitPresenter: ViewModifier {
+private struct SyncKitSheet: View {
     @Environment(\.browserTheme) private var theme
     let sync: SyncModel
 
-    func body(content: Content) -> some View {
-        content.sheet(isPresented: Binding(get: { sync.kit != nil }, set: { if !$0 { sync.putKitAway() } })) {
-            SyncKitSheet(sync: sync).browserPalette(theme).interactiveDismissDisabled()
-        }
-    }
+    var body: some View { SyncGuide(sync: sync, start: .kit).browserPalette(theme).interactiveDismissDisabled() }
 }
 
-private struct SyncKitSheet: View {
-    @Environment(\.scenePhase) private var phase
-    @Environment(BrowserStore.self) private var browser
-    let sync: SyncModel
-    @State private var saving = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    // The app switcher keeps a picture of what is on screen.
-                    Text(phase == .background ? "" : sync.kit?.text ?? "")
-                        .font(.callout.monospaced()).textSelection(.enabled).privacySensitive()
-                        .accessibilityIdentifier("Recovery kit text")
-                } header: {
-                    SettingHelpLabel(title: "Save This Kit", explanation: "Keep it offline. Whoever has it and can sign in to your account can read your data. Xenon shows it only now.")
-                }
-                Section {
-                    Button("Save to Files", systemImage: "folder") { saving = true }
-                    Button("Copy", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: sync.kit?.text ?? ""]],
-                                                      options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(120)])
-                        browser.haptics.play(.tap)
-                    }
-                }
-                Section {
-                    NavigationLink { SyncKitEntry(sync: sync, title: "Check Saved Kit", purpose: .check) } label: {
-                        Label("Check Saved Kit", systemImage: "checkmark.seal")
-                    }
-                }
-            }
-            .settingsPage(SettingsPage.Control.recoveryKit)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { BrowserControl(dismissing: "Check later") { sync.putKitAway() } }
-            }
-            .fileExporter(isPresented: $saving, document: SyncFile(data: Data((sync.kit?.text ?? "").utf8)), contentType: .plainText,
-                          defaultFilename: "Xenon Recovery Kit") { _ in }
-        }
-    }
-}
-
-/// Reads a kit from a file or from what was typed.
+/// The page that checks a kit saved earlier.
 private struct SyncKitEntry: View {
-    enum Purpose { case check, recover(name: String) }
-
     @Environment(\.dismiss) private var dismiss
     @Environment(BrowserStore.self) private var browser
     let sync: SyncModel
-    let title: String
-    let purpose: Purpose
     @State private var text = ""
-    @State private var opening = false
-    @State private var unreadable = false
 
     var body: some View {
         Form {
             SyncMessages(sync: sync)
             Section {
-                TextEditor(text: $text).font(.callout.monospaced()).frame(minHeight: 180)
-                    .scrollContentBackground(.hidden)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
-                    .accessibilityLabel("Recovery kit")
-                Button("Open File", systemImage: "folder") { opening = true }
-                if unreadable { SyncWarning("That file couldn’t be read.") }
+                SyncKitFields(text: $text, submit: check)
             } header: {
-                switch purpose {
-                case .check:
-                    SettingHelpLabel(title: "Saved Copy", explanation: "Use the copy you saved, not the one on screen. The kit counts as saved once its code opens your account.")
-                case .recover:
-                    SettingHelpLabel(title: "Saved Copy", explanation: "A kit works once. You get a new one right after.")
-                }
+                SettingHelpLabel(title: "Saved Copy", explanation: "Open or paste the copy you saved. It counts as checked once it opens your account.")
             }
         }
-        .settingsPage(title)
+        .settingsPage("Check Saved Kit")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                BrowserControl(title: title, symbol: "checkmark", feedback: .actionOwned) {
-                    let confirm: @MainActor () -> Void = { [haptics = browser.haptics] in haptics.play(.tap) }
-                    switch purpose {
-                    case .check: sync.confirmKit(text, finally: confirm)
-                    case .recover(let name): sync.recover(with: text, name: name, finally: confirm)
-                    }
-                }
-                .disabled(text.isEmpty || sync.work != nil)
+                BrowserControl(title: "Check", symbol: "checkmark", feedback: .actionOwned, action: check)
+                    .disabled(text.isEmpty || sync.work != nil)
             }
         }
-        .fileImporter(isPresented: $opening, allowedContentTypes: [.plainText]) { picked in
-            Task {
-                let read = await Task.detached { () -> String? in
-                    guard let url = try? picked.get() else { return nil }
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
-                    defer { try? file.close() }
-                    let limit = 10 * 1024
-                    guard let data = try? file.read(upToCount: limit + 1), data.count <= limit else { return nil }
-                    return String(data: data, encoding: .utf8)
-                }.value
-                if let read { text = read }
-                unreadable = read == nil && (try? picked.get()) != nil
-            }
-        }
-        .onChange(of: sync.overview?.kit) { _, kit in
-            if case .check = purpose, kit == .confirmed { dismiss() }
-        }
+        .onChange(of: sync.overview?.kit) { _, kit in if kit == .confirmed { dismiss() } }
         .onChange(of: sync.stage) { dismiss() }
         .onDisappear { text = "" }
+    }
+
+    private func check() { sync.confirmKit(text) { [haptics = browser.haptics] in haptics.play(.tap) } }
+}
+
+/// A saved kit, from its file or typed. A file goes to `submit` at once.
+struct SyncKitFields: View {
+    @Binding var text: String
+    let submit: () -> Void
+    @State private var opening = false
+    @State private var unreadable = false
+
+    var body: some View {
+        Button("Open File", systemImage: "folder") { opening = true }
+            .fileImporter(isPresented: $opening, allowedContentTypes: [.plainText]) { picked in
+                guard case .success(let url) = picked else { return }
+                Task {
+                    let read = await Self.read(url)
+                    unreadable = read == nil
+                    guard let read else { return }
+                    text = read
+                    submit()
+                }
+            }
+        if unreadable { SyncWarning("That file couldn’t be read.") }
+        TextField("Or paste the kit here", text: $text, axis: .vertical).lineLimit(4...8)
+            .font(.callout.monospaced()).multilineTextAlignment(.leading)
+            .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
+            .accessibilityLabel("Recovery kit")
+    }
+
+    static func read(_ url: URL) async -> String? {
+        await Task.detached {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? file.close() }
+            let limit = 10 * 1024
+            guard let data = try? file.read(upToCount: limit + 1), data.count <= limit else { return nil }
+            return String(data: data, encoding: .utf8)
+        }.value
     }
 }
 
@@ -1007,7 +940,7 @@ private struct SyncManagement: View {
 }
 
 /// A sensitive change waits for a sign-in from the last minutes.
-private struct SyncConfirmation: ViewModifier {
+struct SyncConfirmation: ViewModifier {
     @Environment(\.syncSignIn) private var system
     let sync: SyncModel
 

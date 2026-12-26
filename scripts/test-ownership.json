@@ -624,6 +624,11 @@
       "XenonUITests/SettingsUITests/testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "XenonUITests/SettingsUITests/testHighlightsPageBySwipeAndSideTap"
     ],
+    "UI/WalkthroughParts": [
+      "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
+      "@toolbarHighlight",
+      "@accounts"
+    ],
     "UI/ShieldsPanel": [
       "@filters",
       "@siteLocation",
@@ -708,6 +713,9 @@
     "SupportStore": [
       "XenonTests/SupportStoreTests",
       "XenonUITests/SettingsUITests/testLockedBrowserThemeOpensSupportWithoutSelectingIt"
+    ],
+    "UI/Settings/SyncGuide": [
+      "@accounts"
     ],
     "UI/Settings/SyncSettings": [
       "@accounts"

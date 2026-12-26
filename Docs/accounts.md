@@ -18,6 +18,7 @@ off in Release until the launch is approved.
 | `SyncCrypto`, `RecoveryKit`, `SyncRecords` | Encryption, in the formats the browser extension also reads. `Core/Tests/XenonCoreTests/SyncFixtures` holds vectors both sides open |
 | `SyncAccount` | The account of one profile: keys, sign-in, joining, devices, kits, export and erasing. An actor, away from the main actor |
 | `SyncModel` | What Settings shows of it. Each `BrowserStore.Profile` owns one |
+| `SyncGuide` | Leads from what Xenon Sync is to a connected profile, and shows every new recovery kit. `SyncModel` decides which page is due, so a guide that was closed goes on where it stopped |
 | `BrowserProfiles` | Keeps an account to one profile per device, and erases the keys with a removed profile |
 
 ## Rules to keep
@@ -31,6 +32,12 @@ off in Release until the launch is approved.
 - **Signing in opens nothing.** It manages the account. Only a connected device or the recovery kit opens the data.
 - **An email code can't change the account.** Sensitive changes need a passkey, Apple, Google or GitHub sign-in from the
   last five minutes.
+- **Every page of the guide can be left.** Closing says what stays behind, and an account made a moment ago can be deleted
+  from there.
+- **A saved kit proves itself.** After Save to Files the app reads the file back and opens the account with it. Only a kit
+  that was copied, or a file that can't be read, has to be checked by hand.
+- **Say only what works.** The guide says that bookmarks start syncing in an update. The change that syncs them removes
+  that line, and the launch waits for it.
 - **The device owner approves** another device, new keys, a new kit, a device's removal and an export.
 
 ## Trying it
