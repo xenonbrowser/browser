@@ -262,7 +262,6 @@ final class FeedbackTests: XCTestCase {
                 $0.notes = "Add keyboard shortcut for split view."
             }
             XCTAssertTrue(store.canSend)
-            store.edit { $0.title = "Split view" }
             return store
         }
 
@@ -278,6 +277,23 @@ final class FeedbackTests: XCTestCase {
     func testFeedbackDraftSurvivesARestart() throws {
         let idea = DraftedIdea(defaults: makeIsolatedDefaults(), directory: makeTemporaryDirectory())
         _ = try idea.draft()
+        let restored = try idea.launch()
+        XCTAssertEqual(restored.draft.notes, "Add keyboard shortcut for split view.")
+        XCTAssertEqual(restored.draft.reportTitle, "Add keyboard shortcut for split view.")
+    }
+
+    @MainActor
+    func testAnOlderDraftsTitleStartsItsMessage() throws {
+        let defaults = makeIsolatedDefaults()
+        let idea = DraftedIdea(defaults: defaults, directory: makeTemporaryDirectory())
+        _ = try idea.draft()
+        let saved = try XCTUnwrap(defaults.data(forKey: XenonFeedbackStore.storageKey))
+        var state = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        var draft = try XCTUnwrap(state["draft"] as? [String: Any])
+        draft["title"] = "Split view"
+        state["draft"] = draft
+        defaults.set(try JSONSerialization.data(withJSONObject: state), forKey: XenonFeedbackStore.storageKey)
+
         let restored = try idea.launch()
         XCTAssertEqual(restored.draft.notes, "Split view\nAdd keyboard shortcut for split view.")
         XCTAssertEqual(restored.draft.reportTitle, "Split view")
@@ -303,8 +319,7 @@ final class FeedbackTests: XCTestCase {
 
         let reloaded = try idea.launch()
         XCTAssertTrue(reloaded.isLocked)
-        XCTAssertEqual(reloaded.draft.notes, "Split view\nAdd keyboard shortcut for split view.")
-        XCTAssertTrue(reloaded.draft.title.isEmpty)
+        XCTAssertEqual(reloaded.draft.notes, "Add keyboard shortcut for split view.")
         XCTAssertEqual(reloaded.pendingBody, lockedBody)
 
         // Retrying sends the exact locked payload and confirms with the 8-char reference.
@@ -610,7 +625,6 @@ final class FeedbackTests: XCTestCase {
         }
         XCTAssertEqual(Set(reports.map(\.requestId)).count, 2)
         XCTAssertTrue(reports.allSatisfy { $0.installId == nil })
-        XCTAssertNil(defaults.object(forKey: "xenon.feedback.installId.v1"))
     }
 
     @MainActor private func saveLegacyRequest(_ draft: XenonFeedbackDraft, in defaults: UserDefaults) throws {
