@@ -716,12 +716,12 @@ final class BrowserSessionTests: XCTestCase {
         await relaunched.remove(a)
     }
 
-    func testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights() {
-        let tour = BrowserWalkthrough(highlights: ReleaseNotes.highlights)
+    func testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights() throws {
+        let sheet = try XCTUnwrap(WhatsNewSheet(highlights: ReleaseNotes.highlights))
         let window = BrowserWindow(size: CGSize(width: 580, height: 800), folds: false, usesBottomSheet: true)
         // Hidden Toolbars measured 465 pt stacked and 507 pt side by side, crossing the 470 pt breakpoint.
         for height: CGFloat in [465, 507] {
-            XCTAssertEqual(tour.lessonAxis(in: CGSize(width: 560, height: height), window: window), .vertical,
+            XCTAssertEqual(sheet.lessonAxis(in: CGSize(width: 560, height: height), window: window), .vertical,
                            "The sheet must stay stacked at a measured height of \(height)")
         }
     }
@@ -841,10 +841,7 @@ final class BrowserSessionTests: XCTestCase {
             NSDictionary(dictionary: fixture.defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("xenon.") })
         }
         func addressAtTop(in window: UIWindow) -> Bool? {
-            func field(in view: UIView) -> UIView? {
-                view is UITextView ? view : view.subviews.lazy.compactMap(field).first
-            }
-            return field(in: window).map { $0.convert($0.bounds, to: window).midY < window.bounds.midY }
+            addressY(in: window).map { $0 < window.bounds.midY }
         }
         func check(_ expected: [(CGSize, atTop: Bool)], _ name: String) async {
             let window = UIWindow(windowScene: scene)
@@ -869,6 +866,61 @@ final class BrowserSessionTests: XCTestCase {
         fixture.defaults.set("Xenon", forKey: BrowserStyle.openKey)
         // Xenon's places come back as they were stored, in a window opened afterwards.
         await check([(wide, false), (narrow, true), (wide, false)], "Xenon")
+    }
+
+    /// An unfolding iPhone Duo gives the window a new size. The controls are to be in their places on it, while a
+    /// choice someone makes still moves them.
+    func testControlsSlideForAChoiceButNotForANewWindowSize() async throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Resizes windows an iPhone's screen cannot hold")
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let bottom = AddressPosition.choices[0], top = AddressPosition.choices[1]
+        fixture.defaults.set("YES", forKey: "xenon.walkthrough.seen")
+        fixture.defaults.set(top, forKey: AddressPosition.foldedKey)
+        fixture.defaults.set(bottom, forKey: AddressPosition.openKey)
+        let browser = await fixture.browser()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
+        window.rootViewController = UIHostingController(rootView:
+            BrowserRootView(windowScene: scene).environment(browser).defaultAppStorage(fixture.defaults))
+        let restoreKey = makingKey(window)
+        defer { restoreKey() }
+        /// Every height the address is drawn at on its way to rest.
+        func heights(after change: () -> Void) async throws -> [CGFloat] {
+            change()
+            var seen: [CGFloat] = [], still = 0
+            while still < 20 {
+                await ScreenRefreshes.wait(1)
+                let y = try XCTUnwrap(addressY(in: window)).rounded()
+                still = y == seen.last ? still + 1 : 0
+                if still == 0 { seen.append(y) }
+            }
+            return seen
+        }
+        // Once the window has settled, choosing the other edge slides the address there. Stop at the bottom, which
+        // moves with the window's inset before the window has its new size.
+        var choice = bottom
+        let deadline = ContinuousClock.now + .seconds(10)
+        while try await heights(after: {
+            choice = choice == top ? bottom : top
+            fixture.defaults.set(choice, forKey: AddressPosition.openKey)
+        }).count < 5 || choice == top {
+            guard ContinuousClock.now < deadline else { return XCTFail("The address never slid to its other edge") }
+        }
+        // It may be placed again as the window's edges are read, but never drawn on the way.
+        let resized = try await heights { window.frame.size = CGSize(width: 466, height: 678) }
+        XCTAssertLessThanOrEqual(resized.count, 3, "The address slid through \(resized)")
+    }
+
+    /// The middle of the address as drawn, partway through any animation.
+    private func addressY(in window: UIWindow) -> CGFloat? {
+        func field(in view: UIView) -> UIView? {
+            view is UITextView ? view : view.subviews.lazy.compactMap(field).first
+        }
+        guard let layer = field(in: window)?.layer else { return nil }
+        let drawn = layer.presentation() ?? layer
+        return drawn.convert(drawn.bounds, to: window.layer.presentation() ?? window.layer).midY
     }
 
     private func pixel(at point: CGPoint, in view: UIView) throws -> (red: Int, green: Int, blue: Int) {
