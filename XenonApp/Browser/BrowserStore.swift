@@ -410,7 +410,7 @@ final class BrowserStore {
         func invalidateHistory() {
             for window in windows.allObjects {
                 window.tabManager.cancelLaunchPicture()
-                for tab in window.tabManager.tabs { tab.clearLaunchPicture() }
+                for tab in window.tabManager.tabs { tab.snapshots.clearLaunchPicture() }
                 window.library.invalidateUndo(for: Keys.history)
             }
             // The system can reconnect a window that hasn't opened since the previous launch.
@@ -545,8 +545,8 @@ final class BrowserStore {
         library.invalidateSuggestions()
         for tab in tabManager.tabs {
             tab.endPageInteraction()
-            tab.clearPagePreview()
-            tab.clearLaunchPicture()
+            tab.snapshots.clearPagePreview()
+            tab.snapshots.clearLaunchPicture()
         }
     }
 
@@ -1046,81 +1046,9 @@ final class BrowserStore {
     }
 
     func bind(_ tab: BrowserTab) {
-        let isPrivate = tab.isPrivate
-        tab.requestProfile = { [weak self, weak tab] url, newWindow in
-            guard let self, let tab else { return false }
-            return requestProfile(for: url, from: tab, newWindow: newWindow)
-        }
-        tab.onBackgroundLink = { [weak self, weak tab] url in
-            guard let self, let tab else { return }
-            tabManager.openInBackground(url, from: tab)
-        }
-        tab.onNavigation = { [weak self] tab, url, title, countsAsVisit in
-            guard let self else { return }
-            library.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
-        }
-        tab.handLink = { [weak self, weak tab] url, app in
-            guard let self, let departure = tab?.departures else { return false }
-            return await hand(url, to: app) { [weak self, weak tab] in
-                guard let self, let tab, tabManager.tabs.contains(where: { $0 === tab }), !privacy.isLocked(tab) else { return false }
-                return tab.departures == departure
-            }
-        }
-        tab.onOpenWindow = { [weak self, weak tab] configuration, url, prompt in
-            guard let self, let tab else { return nil }
-            return tabManager.openWindow(configuration, url: url, prompt: prompt, from: tab)
-        }
-        tab.onCloseWindow = { [weak self] child, openerID in
-            guard let self, tabManager.tabs.contains(where: { $0 === child }) else { return }
-            tabManager.close([child.id], includingPinned: true, returningTo: openerID, scripted: true)
-        }
-        tab.cleanLink = { [weak self] url in
-            guard let self else { return url }
-            return privacy.cleanLink(url, isPrivate: isPrivate)
-        }
-        tab.linkVerdict = { [weak self] url in
-            guard let self, !retired else { return .stay }
-            return linkVerdict(for: url)
-        }
-        tab.onAppFound = { [weak self, weak tab] url in
-            // With other links allowed, a site whose app took a link is listed so it can be turned off.
-            // UIKit may answer after another window changed the rule or this tab closed.
-            guard let self, let tab, !isPrivate, tabManager.tabs.contains(where: { $0 === tab }),
-                  url.isHTTPOrHTTPS, let host = DomainName.normalize(url.host),
-                  profile.linkRules.sites[host] == nil, tab.linkVerdict(url) == .open(nil)
-            else { return }
-            self[editing: \.linkRules].sites[host] = LinkRule(opens: true)
-        }
-        tab.siteSettings = { [weak self] url in
-            guard let self else { return SiteSettings() }
-            return privacy.site(for: url)
-        }
-        tab.rememberDarkPage = { [weak self] url, choice in
-            guard let self else { return }
-            privacy.updateSite(for: url) { $0.darkPage = choice }
-        }
-        tab.rememberLocation = { [weak self] url, allowed in
-            guard let self else { return }
-            privacy.updateSite(for: url) { $0.location = allowed }
-        }
+        tab.host = self
         tab.downloads = profile.downloads
         tab.siteIcons = profile.siteIcons
-        tab.waitingForToken = { [weak self] in self?.profile.loadToken != nil }
-        tab.kagiToken = { [weak self] in self?.profile.kagiToken }
-        tab.canShowReports = { [weak self] in self?.canShowReports == true }
-        tab.isSceneBackgrounded = { [weak self] in self?.isBackgrounded == true }
-        tab.isDisplayedInWindow = { [weak self, weak tab] in
-            guard let self, !covered, !retired, let tab else { return false }
-            return tabManager.selectedTab === tab || tabManager.splitTab === tab
-        }
-        tab.pageAccess = { [weak self, weak tab] in
-            guard let self, let tab, !discarded, !covered, !privacy.isLocked(tab) else { return .locked }
-            return parked ? .parked : .available
-        }
-        tab.isExcepted = { [weak self] url in
-            guard let self, let host = url.host else { return false }
-            return privacy.isExcepted(host)
-        }
         if privacy.rulesReady { privacy.configure(tab) }
     }
 
@@ -1184,4 +1112,74 @@ final class BrowserStore {
 
 extension BrowserTab {
     var set: TabSet { TabSet(isPrivate: isPrivate, group: group) }
+}
+
+extension BrowserStore: BrowserTabHost {
+    func openInProfile(_ url: URL, from tab: BrowserTab, newWindow: Bool) -> Bool {
+        requestProfile(for: url, from: tab, newWindow: newWindow)
+    }
+
+    func openInBackground(_ url: URL, from tab: BrowserTab) { tabManager.openInBackground(url, from: tab) }
+
+    func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool) {
+        library.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
+    }
+
+    func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView? {
+        tabManager.openWindow(configuration, url: url, prompt: prompt, from: tab)
+    }
+
+    func closeWindow(of tab: BrowserTab, returningTo openerID: UUID) {
+        guard holds(tab) else { return }
+        tabManager.close([tab.id], includingPinned: true, returningTo: openerID, scripted: true)
+    }
+
+    func handLink(_ url: URL, to app: LinkApp?, from tab: BrowserTab) async -> Bool {
+        let departure = tab.departures
+        return await hand(url, to: app) { [weak self, weak tab] in
+            guard let self, let tab, holds(tab), !privacy.isLocked(tab) else { return false }
+            return tab.departures == departure
+        }
+    }
+
+    func cleanLink(_ url: URL, in tab: BrowserTab) -> URL { privacy.cleanLink(url, isPrivate: tab.isPrivate) }
+
+    func linkVerdict(for url: URL, in tab: BrowserTab) -> LinkVerdict {
+        retired ? .stay : linkVerdict(for: url)
+    }
+
+    func noteAppFound(for url: URL, from tab: BrowserTab) {
+        // With other links allowed, a site whose app took a link is listed so it can be turned off.
+        // UIKit may answer after another window changed the rule or this tab closed.
+        guard !tab.isPrivate, holds(tab), url.isHTTPOrHTTPS, let host = DomainName.normalize(url.host),
+              profile.linkRules.sites[host] == nil, tab.linkVerdict(url) == .open(nil)
+        else { return }
+        self[editing: \.linkRules].sites[host] = LinkRule(opens: true)
+    }
+
+    func siteSettings(for page: URL?) -> SiteSettings { privacy.site(for: page) }
+
+    func rememberDarkPage(_ choice: Bool?, for page: URL?) { privacy.updateSite(for: page) { $0.darkPage = choice } }
+
+    func rememberLocation(_ allowed: Bool, for page: URL?) { privacy.updateSite(for: page) { $0.location = allowed } }
+
+    var isWaitingForToken: Bool { profile.loadToken != nil }
+    var kagiToken: String? { profile.kagiToken }
+
+    func isDisplayed(_ tab: BrowserTab) -> Bool {
+        !covered && !retired && (tabManager.selectedTab === tab || tabManager.splitTab === tab)
+    }
+
+    func pageAccess(for tab: BrowserTab) -> BrowserTab.PageAccess {
+        guard !discarded, !covered, !privacy.isLocked(tab) else { return .locked }
+        return parked ? .parked : .available
+    }
+
+    func isExcepted(_ page: URL) -> Bool { page.host.map(privacy.isExcepted) == true }
+
+    func allowsStylesheet(_ address: String, in frame: WKFrameInfo?, of view: WKWebView) async throws -> Bool {
+        try await DarkPages.allowsStylesheet(address, in: frame, of: view)
+    }
+
+    private func holds(_ tab: BrowserTab) -> Bool { tabManager.tabs.contains { $0 === tab } }
 }

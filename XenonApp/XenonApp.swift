@@ -17,6 +17,7 @@ struct XenonApp: App {
     private static let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     init() {
+        Task { await PageScripts.load() }
         PublicSuffixList.preload()
         AdultSiteList.preload()
         FeedbackDiagnosticStore.startCollection()

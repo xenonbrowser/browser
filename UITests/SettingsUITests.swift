@@ -1878,7 +1878,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(reports.appears())
         reports.tap()
         // The banner arrives while Xenon stays active, as it does on a device.
-        let banner = springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
+        let banner = reportBanner
         guard banner.appears(within: alertTimeout) else { return XCTFail("The update should show a banner over Settings") }
         banner.tap()
         let opened = app.navigationBars["Report Details"].appears()
@@ -1926,6 +1926,9 @@ final class SettingsUITests: BrowserUITests {
     }
 
     private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+    private var reportBanner: XCUIElement {
+        springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
+    }
 
     /// My Reports has refreshed and posted the sample's alert. Opens it from Notification Center.
     private func tapReportUpdate() {
@@ -1939,6 +1942,8 @@ final class SettingsUITests: BrowserUITests {
 
     /// Opens the sample's posted alert from Notification Center.
     private func openReportAlert() {
+        // XCTest fails a pull that starts under a banner if the banner leaves before XCTest has looked at it.
+        XCTAssertTrue(reportBanner.disappears(within: alertTimeout), "The report's banner must leave by itself")
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.85)))
         let update = springboard.buttons.matching(NSPredicate(format: "label CONTAINS %@",

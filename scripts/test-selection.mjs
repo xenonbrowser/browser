@@ -1,5 +1,5 @@
 // Which simulator tests a change runs, independent of Xcode.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, globSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { gitIn, select } from "@maudecode/ci/lib/suites.js";
 import routes from "../.github/ci-suites.json" with { type: "json" };
@@ -147,6 +147,13 @@ export const bundleInput = path => path.startsWith("XenonApp/Resources/") || pat
 const runnerFiles = ["xenon-tests.mjs", "test-selection.mjs", "test-ownership.json", "sim-runner.mjs", "xcresult-health.mjs"]
   .map(name => "scripts/" + name);
 
+// A page script is tested by whatever tests the Swift file that calls it.
+function scriptCaller(path) {
+  const name = /\/PageScripts\/(\w+)\.js$/.exec(path)?.[1];
+  return name && globSync(["XenonApp/**/*.swift", "Core/Sources/**/*.swift"])
+    .find(file => new RegExp(`PageScripts\\.\\w+\\.call\\(\\s*"${name}"`).test(readFileSync(file, "utf8")));
+}
+
 // `unaffected` says whether a UI test of a changed file's list is known not to run the change (ui-test-coverage.mjs).
 export function plan(paths, methods = new Map(), unaffected = () => false) {
   const chosen = new Set();
@@ -158,7 +165,7 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
   const onPhone = ids => ids.forEach(id => phoneMethods.add(id));
   for (const entry of select(routes, paths).paths) {
     if (!entry.suites.includes("ios")) continue;
-    const path = entry.path;
+    const path = scriptCaller(entry.path) ?? entry.path;
     if (checks.has(path)) continue;
     // Suite infrastructure may select all of hosted CI without changing any native binaries.
     if (entry.rule !== null && (path.startsWith(".github/") ||
@@ -180,7 +187,7 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
     } else if (Object.hasOwn(fileOwners, path)) {
       add(fileOwners[path]);
     } else if (feature && Object.hasOwn(app ? owners : core, feature)) {
-      const affected = (ids, phone) => ids.filter(id => !id.startsWith(ui + "/") || !unaffected(path, id, phone));
+      const affected = (ids, phone) => ids.filter(id => !id.startsWith(ui + "/") || !unaffected(entry.path, id, phone));
       add(affected((app ? owners : core)[feature], false));
       if (phoneOwners.has(feature)) onPhone(affected(phoneSmoke, true));
       if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout", "PageTools"].includes(feature)) onPhone(affected(groups.webFields, true));
@@ -202,7 +209,7 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
       if (["SessionLaunchTests", "SessionViewportTests", "SessionTabTests"].includes(suite)) {
         onPhone(ids.includes(session) ? [session] : methods.get(path) ?? phoneSmoke);
       }
-    } else if (suite === "BrowserFixture") {
+    } else if (["BrowserFixture", "StandInHost"].includes(suite)) {
       add(hostedSmoke);
     } else if (hostedTests.has(suite)) {
       add(methods.get(path) ?? [testOwner(suite)]);

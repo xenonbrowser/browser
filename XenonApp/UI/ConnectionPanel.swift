@@ -67,17 +67,17 @@ struct ConnectionPanel<Tools: View>: View {
                 } header: {
                     Text(tab.displayHost ?? "")
                 }
-                if tab.blockedPopUps.count > 0 {
+                if tab.popUps.blockedPopUps.count > 0 {
                     Section {
                         NavigationLink(value: BrowserTab.ConnectionPage.blockedPopUps) {
                             LabeledContent {
-                                Text(tab.blockedPopUps.count.formatted()).contentTransition(.numericText())
+                                Text(tab.popUps.blockedPopUps.count.formatted()).contentTransition(.numericText())
                             } label: {
                                 Label("Blocked Pop-ups", systemImage: "rectangle.on.rectangle")
                             }
                         }
                         .accessibilityLabel("Blocked Pop-ups")
-                        .accessibilityValue(tab.blockedPopUps.count.formatted())
+                        .accessibilityValue(tab.popUps.blockedPopUps.count.formatted())
                     }
                 }
                 if tab.url != nil {
@@ -112,7 +112,7 @@ struct ConnectionPanel<Tools: View>: View {
                 case .blockedPopUps: blockedPopUpList
                 }
             }
-            .animation(motion, value: tab.blockedPopUps.count)
+            .animation(motion, value: tab.popUps.blockedPopUps.count)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     BrowserControl(dismissing: "Close") { dismiss() }
@@ -153,24 +153,24 @@ struct ConnectionPanel<Tools: View>: View {
     private var blockedPopUpList: some View {
         Form {
             Section {
-                ForEach(tab.blockedPopUps.recent, id: \.id) { item in
+                ForEach(tab.popUps.blockedPopUps.recent, id: \.id) { item in
                     LibraryRow(title: Text(item.url.host ?? ""), detail: item.url.path.isEmpty ? "/" : item.url.path,
                                symbol: "arrow.up.forward.square") {
                         leave {
                             Task {
-                                if await tab.openPopUp(item.id) { browser.haptics.play(.open) }
+                                if await tab.popUps.openPopUp(item.id) { browser.haptics.play(.open) }
                             }
                         }
                     }
                 }
             } footer: {
-                if tab.blockedPopUps.count > tab.blockedPopUps.recent.count {
-                    Text("Showing the most recent \(tab.blockedPopUps.recent.count) pop-ups.")
+                if tab.popUps.blockedPopUps.count > tab.popUps.blockedPopUps.recent.count {
+                    Text("Showing the most recent \(tab.popUps.blockedPopUps.recent.count) pop-ups.")
                 }
             }
         }
         .settingsPage("Blocked Pop-ups")
-        .animation(motion, value: tab.blockedPopUps.count)
+        .animation(motion, value: tab.popUps.blockedPopUps.count)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 BrowserControl(dismissing: "Close") { dismiss() }

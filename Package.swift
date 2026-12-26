@@ -35,6 +35,7 @@ let package = Package(
                 .product(name: "Clibsodium", package: "swift-sodium")
             ],
             path: "Core/Sources/XenonCore",
+            resources: [.copy("Resources/PageScripts")],
             // Config/Accounts.xcconfig does the same for the app, and Xenon Dev passes it to both.
             swiftSettings: [.define("XENON_ACCOUNTS", .when(configuration: .debug))]
         ),

@@ -67,9 +67,14 @@ targets:
         excludes:
           - AGENTS.md
           - Resources/Changelog
+          - Resources/PageScripts
       # Offline changelog pages generated during release archives (`site/build.mjs --app-bundle`).
       # Kept as a folder reference so populating generated files leaves Xenon.xcodeproj unchanged.
       - path: XenonApp/Resources/Changelog
+        type: folder
+        buildPhase: resources
+      # One folder, so that a page script's name can match a library's.
+      - path: XenonApp/Resources/PageScripts
         type: folder
         buildPhase: resources
       # Settings > About shows the repository's own licence file.

@@ -509,7 +509,7 @@ extension BrowserSessionTests {
         let bank = try unansweredBank()
         defer { withExtendedLifetime(bank.server) {} }
         let opener = source.displayWebView()
-        let child = try XCTUnwrap(source.onOpenWindow?(opener.configuration, bank.url, nil))
+        let child = try XCTUnwrap(source.host?.openWindow(opener.configuration, url: bank.url, prompt: nil, from: source))
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         XCTAssertTrue(tab.loadedWebView === child)
         XCTAssertEqual(ShownAddress(tab), ShownAddress("about:blank", .none))
@@ -517,7 +517,7 @@ extension BrowserSessionTests {
         let requested = expectation(description: "The window began its load")
         let started = tab.$startedNavigation.first { $0 }.sink { _ in requested.fulfill() }
         let uncovered = expectation(description: "The window's cover lifted")
-        let cover = tab.$hasDrawn.first { $0 }.sink { _ in uncovered.fulfill() }
+        let cover = tab.snapshots.$hasDrawn.first { $0 }.sink { _ in uncovered.fulfill() }
         defer { started.cancel(); cover.cancel() }
         child.load(URLRequest(url: bank.url))
         await fulfillment(of: [requested, clock.started], timeout: 15)
@@ -589,7 +589,7 @@ extension BrowserSessionTests {
             ("data:text/html,Sign%20in#https://bank.example", "data:"),
             ("data://bank.example/,Sign%20in", "data:"),
         ] {
-            let tab = BrowserTab(url: try XCTUnwrap(URL(string: address)), websiteDataStore: .nonPersistent())
+            let tab = BrowserTab(url: try XCTUnwrap(URL(string: address)), websiteDataStore: .nonPersistent()).hosted()
             XCTAssertEqual(tab.displayHost, shown, address)
             let edited = address.hasPrefix("blob:") ? address : ""
             XCTAssertEqual(tab.editableAddress, edited, "The field offers no name a page wrote")
@@ -705,7 +705,7 @@ extension BrowserSessionTests {
         await browser.privacy.prepareContentRules()
         let local = try pagesWithABrokenLink()
         let source = try XCTUnwrap(browser.tabManager.selectedTab), landing = try local.url("/landing")
-        source.onBackgroundLink?(landing)
+        source.host?.openInBackground(landing, from: source)
         let linked = try XCTUnwrap(browser.tabManager.tabs.last)
         browser.tabManager.select(linked)
         await completedNavigation(of: linked) { _ = linked.displayWebView() }
@@ -717,7 +717,7 @@ extension BrowserSessionTests {
         XCTAssertEqual(linked.url, landing)
 
         // A tab whose very first page fails has none, so it still closes into the tab its link came from.
-        source.onBackgroundLink?(try local.url("/broken"))
+        source.host?.openInBackground(try local.url("/broken"), from: source)
         let empty = try XCTUnwrap(browser.tabManager.tabs.last)
         browser.tabManager.select(empty)
         await failing(empty) { _ = empty.displayWebView() }
@@ -786,7 +786,7 @@ extension BrowserSessionTests {
     }
 
     func testReloadingAFormsAnswerThatWasCutShortNeverSendsTheFormAgain() async throws {
-        let tab = BrowserTab(websiteDataStore: .nonPersistent())
+        let tab = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
         tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
         let view = tab.displayWebView()
         let window = try showing(view)
@@ -815,7 +815,7 @@ extension BrowserSessionTests {
         await browser.privacy.prepareContentRules()
         let local = try pagesWithABrokenLink(), callback = try local.url("/return?code=fixture-result")
         let source = try XCTUnwrap(browser.tabManager.selectedTab)
-        let view = try XCTUnwrap(source.onOpenWindow?(source.displayWebView().configuration, callback, nil))
+        let view = try XCTUnwrap(source.host?.openWindow(source.displayWebView().configuration, url: callback, prompt: nil, from: source))
         let child = try XCTUnwrap(browser.tabManager.selectedTab)
         await completedNavigation(of: child) { child.load(callback) }
         try await failing(child) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
@@ -868,7 +868,7 @@ extension BrowserSessionTests {
     }
 
     func testAConnectionThatDropsKeepsAPageWithSomethingToRead() async throws {
-        let tab = BrowserTab(websiteDataStore: .nonPersistent())
+        let tab = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
         tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
         let view = tab.displayWebView()
         let window = try showing(view)
@@ -897,7 +897,7 @@ extension BrowserSessionTests {
         // Enough of a document for WebKit to commit it: with nothing in it to draw, then with a body its page still hides.
         for body in ["<!--" + String(repeating: "x", count: 40_000) + "-->",
                      "<body style='display:none'>" + String(repeating: "<p>Hidden text</p>", count: 2000)] {
-            let tab = BrowserTab(websiteDataStore: .nonPersistent())
+            let tab = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
             tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
             let window = try showing(tab.displayWebView())
             defer { window.isHidden = true }
@@ -913,7 +913,7 @@ extension BrowserSessionTests {
 
     func testAPageThatStoppedRunningStillShowsThatItsConnectionDropped() async throws {
         let clock = CoverClock(expected: nil), release = DispatchSemaphore(value: 0)
-        let tab = BrowserTab(clock: clock, websiteDataStore: .nonPersistent())
+        let tab = BrowserTab(clock: clock, websiteDataStore: .nonPersistent()).hosted()
         tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
         let view = tab.displayWebView()
         let window = try showing(view)
@@ -924,7 +924,7 @@ extension BrowserSessionTests {
         }
         defer { release.signal() }
         let drawn = expectation(description: "The page is on screen")
-        let observer = tab.$hasDrawn.first { $0 }.sink { _ in drawn.fulfill() }
+        let observer = tab.snapshots.$hasDrawn.first { $0 }.sink { _ in drawn.fulfill() }
         defer { observer.cancel() }
         tab.load(try local.url())
         await fulfillment(of: [drawn], timeout: 15)
@@ -1065,18 +1065,18 @@ extension BrowserSessionTests {
         defer { speech.stop() }
         for cancel in [true, false] {
             await speech.play(tab)
-            XCTAssertTrue(tab.readerUnavailable)
+            XCTAssertTrue(tab.reader.readerUnavailable)
             let address = tab.url
             // Interrupt the retry as it clears the notice, before extraction can fail again.
             let retry = Task { await speech.play(tab) }
-            let observer = tab.$readerUnavailable.first(where: { !$0 }).sink { _ in
+            let observer = tab.reader.$readerUnavailable.first(where: { !$0 }).sink { _ in
                 if cancel { retry.cancel() }
                 else { tab.webViewWebContentProcessDidTerminate(view) }
             }
             await retry.value
             observer.cancel()
             XCTAssertEqual(tab.url, address)
-            XCTAssertFalse(tab.readerUnavailable, "An abandoned retry must not report a failure")
+            XCTAssertFalse(tab.reader.readerUnavailable, "An abandoned retry must not report a failure")
         }
     }
 
@@ -1112,9 +1112,9 @@ extension BrowserSessionTests {
         await completedNavigation(of: tab) { _ = tab.displayWebView() }
         let view = try XCTUnwrap(tab.loadedWebView)
         let shown = expectation(description: "Reader opened the private article")
-        let reader = tab.$isReader.first(where: { $0 }).sink { _ in shown.fulfill() }
+        let reader = tab.reader.$isReader.first(where: { $0 }).sink { _ in shown.fulfill() }
         defer { reader.cancel() }
-        tab.toggleReader()
+        tab.reader.toggleReader()
         await fulfillment(of: [shown], timeout: 15)
         let face = "getComputedStyle(document.body).fontFamily"
         let original = try await view.evaluateJavaScript(face) as? String
@@ -1125,11 +1125,11 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.privacy.isLocked(tab))
         fixture.defaults.set("family:American Typewriter", forKey: "xenon.reader.font")
         // Force an appearance update while locked, even if defaults delivery is deferred.
-        tab.readerInsets.left += 1
+        tab.reader.readerInsets.left += 1
         let locked = try await view.evaluateJavaScript(face) as? String
         XCTAssertEqual(locked, original, "A locked Reader must defer the new font until unlock")
         let changed = expectation(description: "Reader picked up the saved family on unlock")
-        let selection = tab.$readerFamily.first(where: { $0 == "American Typewriter" }).sink { _ in changed.fulfill() }
+        let selection = tab.reader.$readerFamily.first(where: { $0 == "American Typewriter" }).sink { _ in changed.fulfill() }
         defer { selection.cancel() }
         await browser.privacy.unlockPrivate()
         await fulfillment(of: [changed], timeout: 15)
@@ -1171,11 +1171,11 @@ extension BrowserSessionTests {
         let tab = browser.tabManager.newTab(isPrivate: true, url: try article.url())
         if automatic { browser.privacy.setAutomaticReader(true, for: tab) }
         let shown = expectation(description: "Reader opened the article")
-        let observer = tab.$isReader.first(where: { $0 }).sink { _ in shown.fulfill() }
+        let observer = tab.reader.$isReader.first(where: { $0 }).sink { _ in shown.fulfill() }
         defer { observer.cancel() }
         let images = ["/control.png", "/pass.png"].map { receiver.nextResponse(for: $0) }
         await completedNavigation(of: tab) { _ = tab.displayWebView() }
-        if !automatic { tab.toggleReader() }
+        if !automatic { tab.reader.toggleReader() }
         await fulfillment(of: [shown], timeout: 15)
         let view = try XCTUnwrap(tab.loadedWebView)
         let attributes = try await view.evaluateJavaScript("""
@@ -1202,24 +1202,24 @@ extension BrowserSessionTests {
         regular.url = page
         secret.url = page
         fixture.defaults.set(false, forKey: BrowserTab.popUpBannersKey)
-        XCTAssertFalse(regular.allowsPopUpBanners)
+        XCTAssertFalse(regular.popUps.allowsPopUpBanners)
         browser.privacy.setPopUpBanners(true, for: secret)
-        XCTAssertTrue(secret.allowsPopUpBanners)
-        XCTAssertFalse(regular.allowsPopUpBanners)
+        XCTAssertTrue(secret.popUps.allowsPopUpBanners)
+        XCTAssertFalse(regular.popUps.allowsPopUpBanners)
         browser.privacy.setAutomaticReader(true, for: secret)
-        XCTAssertTrue(secret.usesAutomaticReader)
+        XCTAssertTrue(secret.reader.usesAutomaticReader)
         XCTAssertFalse(browser.privacy.siteHasOwnSettings(page))
         browser.privacy.setAutomaticReader(true, for: regular)
         browser.privacy.setPopUpBanners(true, for: regular)
         browser.privacy.resetSite(for: secret)
-        XCTAssertFalse(secret.allowsPopUpBanners)
-        XCTAssertTrue(regular.allowsPopUpBanners)
-        XCTAssertFalse(secret.usesAutomaticReader)
+        XCTAssertFalse(secret.popUps.allowsPopUpBanners)
+        XCTAssertTrue(regular.popUps.allowsPopUpBanners)
+        XCTAssertFalse(secret.reader.usesAutomaticReader)
         XCTAssertFalse(browser.privacy.siteHasOwnSettings(page, in: secret))
-        XCTAssertTrue(regular.usesAutomaticReader)
+        XCTAssertTrue(regular.reader.usesAutomaticReader)
         browser.privacy.resetSite(for: regular)
-        XCTAssertFalse(regular.allowsPopUpBanners)
-        XCTAssertFalse(regular.usesAutomaticReader)
+        XCTAssertFalse(regular.popUps.allowsPopUpBanners)
+        XCTAssertFalse(regular.reader.usesAutomaticReader)
     }
 
     func testResettingOneSiteLeavesAnotherSitesSettings() async throws {
@@ -1354,7 +1354,7 @@ extension BrowserSessionTests {
         let moving = source.tabManager.newTab()
         await completedNavigation(of: moving) { moving.load(page); _ = moving.displayWebView() }
         let view = try XCTUnwrap(moving.loadedWebView)
-        let offer = try XCTUnwrap(moving.blockedPopUps.noticeID)
+        let offer = try XCTUnwrap(moving.popUps.blockedPopUps.noticeID)
         let secret = source.tabManager.newTab(isPrivate: true, select: false)
         source.haptics.output = { _ in XCTFail("Transferring is not a close") }
         destination.haptics.output = { _ in XCTFail("Receiving is not a new tab") }
@@ -1368,12 +1368,12 @@ extension BrowserSessionTests {
         XCTAssertFalse(destination.tabManager.reorder(moving.id, onto: moving.id))
         XCTAssertEqual(destination.tabManager.tabs.count, 3)
 
-        XCTAssertEqual(moving.blockedPopUps.noticeID, offer, "The receiving window still offers the blocked pop-up")
+        XCTAssertEqual(moving.popUps.blockedPopUps.noticeID, offer, "The receiving window still offers the blocked pop-up")
         let remaining = source.tabManager.tabs.map(\.id)
         let committed = expectation(description: "The pop-up loaded in the receiving window")
         let observer = observeNewWindow(in: destination, finished: committed) { _ = $0.displayWebView() }
         defer { observer.cancel() }
-        let opened = await moving.openPopUp(offer, fromNotice: true)
+        let opened = await moving.popUps.openPopUp(offer, fromNotice: true)
         XCTAssertTrue(opened)
         guard opened else { return }
         await fulfillment(of: [committed], timeout: 15)
@@ -1385,10 +1385,10 @@ extension BrowserSessionTests {
         XCTAssertEqual(source.tabManager.tabs.map(\.id), remaining)
         XCTAssertEqual(local.count("/receipt"), 1)
 
-        XCTAssertEqual(moving.blockedPopUps.count, 1, "Connection keeps the pop-up while the page is open")
+        XCTAssertEqual(moving.popUps.blockedPopUps.count, 1, "Connection keeps the pop-up while the page is open")
         destination.haptics.output = { _ in }
         destination.tabManager.close(moving)
-        XCTAssertEqual(moving.blockedPopUps.count, 0)
+        XCTAssertEqual(moving.popUps.blockedPopUps.count, 0)
     }
 
     func testPrivateLockDropsABlockedPopUpInPlaceAndOnArrival() async throws {
@@ -1403,7 +1403,7 @@ extension BrowserSessionTests {
         let staying = source.tabManager.newTab(isPrivate: true), moving = source.tabManager.newTab(isPrivate: true)
         for tab in [staying, moving] {
             await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
-            XCTAssertNotNil(tab.blockedPopUps.noticeID)
+            XCTAssertNotNil(tab.popUps.blockedPopUps.noticeID)
         }
         await source.privacy.setPrivateLock(true)
         // A new private tab opens without unlocking the rest of its window.
@@ -1411,12 +1411,12 @@ extension BrowserSessionTests {
         XCTAssertFalse(destination.privacy.isLocked(anchor))
         XCTAssertTrue(destination.tabManager.reorder(moving.id, onto: anchor.id))
         XCTAssertTrue(destination.privacy.isLocked(moving))
-        XCTAssertEqual(moving.blockedPopUps.count, 0)
+        XCTAssertEqual(moving.popUps.blockedPopUps.count, 0)
 
-        XCTAssertEqual(staying.blockedPopUps.count, 1)
+        XCTAssertEqual(staying.popUps.blockedPopUps.count, 1)
         await destination.privacy.setPrivateLock(true)
         XCTAssertTrue(source.privacy.isLocked(staying))
-        XCTAssertEqual(staying.blockedPopUps.count, 0)
+        XCTAssertEqual(staying.popUps.blockedPopUps.count, 0)
     }
 
     func testIncomingAddressStaysPublicAndPreservesItsScheme() async throws {
@@ -1517,7 +1517,7 @@ extension BrowserSessionTests {
         XCTAssertTrue(signed.absoluteString.contains(marker))
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         tab.load(signed)
-        tab.onNavigation?(tab, signed, "Ordinary page", true)
+        tab.host?.recordNavigation(of: tab, to: signed, title: "Ordinary page", countsAsVisit: true)
         await browser.tabManager.noteLeaving().value
         let page = try XCTUnwrap(tab.url)
         XCTAssertTrue(page == publicPage && tab.editableAddress == publicPage.absoluteString)
@@ -1556,7 +1556,7 @@ extension BrowserSessionTests {
             browser.navigate(page.url.absoluteString, in: tab)
             XCTAssertEqual(tab.url, page.url)
             browser.library.toggleReadingList(for: tab)
-            tab.onNavigation?(tab, page.url, page.title, true)
+            tab.host?.recordNavigation(of: tab, to: page.url, title: page.title, countsAsVisit: true)
         }
         XCTAssertEqual(browser.profile.history.map(\.visitCount), [2])
         XCTAssertEqual(browser.profile.readingList.map(\.url), Array(sections.reversed()))
@@ -1586,17 +1586,17 @@ extension BrowserSessionTests {
         }
         let page = try local.url()
         let offered = expectation(description: "The first offered window belongs to the page")
-        let observer = source.$blockedPopUps.compactMap(\.noticeID).first().sink { _ in offered.fulfill() }
+        let observer = source.popUps.$blockedPopUps.compactMap(\.noticeID).first().sink { _ in offered.fulfill() }
         defer { observer.cancel() }
         await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
         await fulfillment(of: [offered], timeout: 15)
         XCTAssertEqual(local.count("/frame"), 1)
-        XCTAssertEqual(source.blockedPopUps.recent.map(\.url), [try local.url("/page-window")])
+        XCTAssertEqual(source.popUps.blockedPopUps.recent.map(\.url), [try local.url("/page-window")])
         let next = try local.url("/next")
         await completedNavigation(of: source) { source.load(next) }
-        XCTAssertTrue(source.blockedPopUps.recent.isEmpty)
-        XCTAssertEqual(source.blockedPopUps.count, 0)
-        XCTAssertNil(source.blockedPopUps.noticeID)
+        XCTAssertTrue(source.popUps.blockedPopUps.recent.isEmpty)
+        XCTAssertEqual(source.popUps.blockedPopUps.count, 0)
+        XCTAssertNil(source.popUps.blockedPopUps.noticeID)
     }
 
     func testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory() async throws {
@@ -1619,18 +1619,18 @@ extension BrowserSessionTests {
             let attempted = try await tab.displayWebView().evaluateJavaScript("window.attempted")
             XCTAssertEqual(attempted as? Bool, true, path)
             let permitted = path == "/ordinary" || path == "/allowed"
-            XCTAssertEqual(tab.blockedPopUps.recent.map(\.url), permitted ? [receipt] : [], path)
-            XCTAssertEqual(tab.blockedPopUps.noticeID != nil, permitted, path)
+            XCTAssertEqual(tab.popUps.blockedPopUps.recent.map(\.url), permitted ? [receipt] : [], path)
+            XCTAssertEqual(tab.popUps.blockedPopUps.noticeID != nil, permitted, path)
         }
         let restricted = try XCTUnwrap(tab.navigationHistory(backwards: true).first { $0.url.path == "/inherited" })
         await completedNavigation(of: tab) { tab.go(to: restricted) }
         let report = "void window.webkit.messageHandlers.xenonBlockedPopUp.postMessage(new URL('/receipt', location.href).href)"
         _ = try await tab.displayWebView().evaluateJavaScript(report)
         XCTAssertEqual(tab.url, restricted.url)
-        XCTAssertEqual(tab.blockedPopUps.count, 0)
+        XCTAssertEqual(tab.popUps.blockedPopUps.count, 0)
         await completedNavigation(of: tab) { tab.goForward() }
         _ = try await tab.displayWebView().evaluateJavaScript(report)
-        XCTAssertEqual(tab.blockedPopUps.recent.first?.url, receipt)
+        XCTAssertEqual(tab.popUps.blockedPopUps.recent.first?.url, receipt)
     }
 
     private func observeNewWindow(in browser: BrowserStore, finished: XCTestExpectation,
@@ -1639,8 +1639,8 @@ extension BrowserSessionTests {
             // The child joins the window right after this, before its page can load.
             Task {
                 guard let child = browser.tabManager.tabs.last else { return }
-                let record = child.onNavigation
-                child.onNavigation = { tab, url, title, counts in
+                let record = child.standIn.onNavigation
+                child.standIn.onNavigation = { tab, url, title, counts in
                     record?(tab, url, title, counts)
                     finished.fulfill()
                 }
@@ -1674,7 +1674,7 @@ extension BrowserSessionTests {
             await fulfillment(of: [opened], timeout: 15)
             let child = try XCTUnwrap(browser.tabManager.selectedTab)
             XCTAssertEqual(child.url, try local.url("/child"))
-            XCTAssertEqual(child.blockedPopUps.recent.map(\.url.path), path == "/escaped" ? ["/receipt"] : [], path)
+            XCTAssertEqual(child.popUps.blockedPopUps.recent.map(\.url.path), path == "/escaped" ? ["/receipt"] : [], path)
             browser.tabManager.close(child)
         }
     }
@@ -1691,13 +1691,13 @@ extension BrowserSessionTests {
         }
         let page = try local.url(), next = try local.url("/next")
         await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
-        let pending = try XCTUnwrap(tab.blockedPopUps.noticeID)
-        tab.linkVerdict = { _ in .open(nil) }
-        tab.handLink = { [weak tab] _, _ in
+        let pending = try XCTUnwrap(tab.popUps.blockedPopUps.noticeID)
+        tab.standIn.linkVerdict = { _ in .open(nil) }
+        tab.standIn.handLink = { [weak tab] _, _ in
             if let tab { await self.completedNavigation(of: tab) { tab.load(next) } }
             return false
         }
-        let opened = await tab.openPopUp(pending, fromNotice: true)
+        let opened = await tab.popUps.openPopUp(pending, fromNotice: true)
         XCTAssertEqual(tab.url, next)
         XCTAssertFalse(opened)
         XCTAssertTrue(browser.tabManager.selectedTab === tab)
@@ -1716,16 +1716,16 @@ extension BrowserSessionTests {
         }
         let page = try local.url()
         await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
-        let pending = try XCTUnwrap(tab.blockedPopUps.noticeID)
+        let pending = try XCTUnwrap(tab.popUps.blockedPopUps.noticeID)
         let tabs = browser.tabManager.tabs.map(\.id)
-        tab.linkVerdict = { _ in .open(nil) }
-        tab.handLink = { [weak browser] _, _ in
+        tab.standIn.linkVerdict = { _ in .open(nil) }
+        tab.standIn.handLink = { [weak browser] _, _ in
             browser?.noteBackgrounding()
             browser?.returnToForeground()
             await browser?.privacy.unlockPrivate()
             return false
         }
-        let opened = await tab.openPopUp(pending, fromNotice: true)
+        let opened = await tab.popUps.openPopUp(pending, fromNotice: true)
         XCTAssertFalse(browser.privacy.isLocked(tab), "The owner is back before the app answers")
         XCTAssertFalse(opened)
         XCTAssertEqual(browser.tabManager.tabs.map(\.id), tabs)
@@ -1743,12 +1743,12 @@ extension BrowserSessionTests {
         let page = try local.url()
         browser.privacy.updateSite(for: page) { $0.popUpBanners = false }
         let recorded = expectation(description: "All blocked attempts were counted")
-        let observer = source.$blockedPopUps.first { $0.count == 51 }.sink { _ in recorded.fulfill() }
+        let observer = source.popUps.$blockedPopUps.first { $0.count == 51 }.sink { _ in recorded.fulfill() }
         defer { observer.cancel() }
         await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
         await fulfillment(of: [recorded], timeout: 15)
-        XCTAssertNil(source.blockedPopUps.noticeID)
-        XCTAssertEqual(source.blockedPopUps.recent.map(\.url.path), (2...51).reversed().map { "/\($0)" })
+        XCTAssertNil(source.popUps.blockedPopUps.noticeID)
+        XCTAssertEqual(source.popUps.blockedPopUps.recent.map(\.url.path), (2...51).reversed().map { "/\($0)" })
         XCTAssertTrue(browser.tabManager.selectedTab === source)
     }
 
@@ -1822,7 +1822,7 @@ extension BrowserSessionTests {
         let page = try local.url()
         await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
         let configuration = try XCTUnwrap(source.loadedWebView?.configuration)
-        let child = try XCTUnwrap(source.onOpenWindow?(configuration, try local.url("/link"), nil))
+        let child = try XCTUnwrap(source.host?.openWindow(configuration, url: try local.url("/link"), prompt: nil, from: source))
         let window = try XCTUnwrap(browser.tabManager.splitTab)
         XCTAssertTrue(window.isPrivate)
         XCTAssertTrue(window.displayWebView() === child)
@@ -1832,9 +1832,9 @@ extension BrowserSessionTests {
         child.uiDelegate?.webViewDidClose?(child)
         XCTAssertTrue(browser.tabManager.splitTab === source)
         XCTAssertTrue(browser.tabManager.selectedTab === primary)
-        let orphan = try XCTUnwrap(source.onOpenWindow?(configuration, page, nil))
+        let orphan = try XCTUnwrap(source.host?.openWindow(configuration, url: page, prompt: nil, from: source))
         browser.tabManager.close(source)
-        XCTAssertNil(source.onOpenWindow?(configuration, page, nil))
+        XCTAssertNil(source.host?.openWindow(configuration, url: page, prompt: nil, from: source))
         XCTAssertTrue(browser.tabManager.splitTab?.loadedWebView === orphan)
         orphan.uiDelegate?.webViewDidClose?(orphan)
         XCTAssertNil(browser.tabManager.splitTab)
@@ -1848,7 +1848,7 @@ extension BrowserSessionTests {
         let source = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = source.displayWebView()
         let url = try XCTUnwrap(URL(string: "about:blank#child"))
-        let child = try XCTUnwrap(source.onOpenWindow?(view.configuration, url, nil))
+        let child = try XCTUnwrap(source.host?.openWindow(view.configuration, url: url, prompt: nil, from: source))
         let window = try XCTUnwrap(browser.tabManager.selectedTab)
         child.uiDelegate?.webViewDidClose?(view)
         XCTAssertTrue(browser.tabManager.selectedTab === window)
@@ -1861,7 +1861,7 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.tabManager.selectedTab === front)
 
         browser.tabManager.select(source)
-        let orphan = try XCTUnwrap(source.onOpenWindow?(view.configuration, url, nil))
+        let orphan = try XCTUnwrap(source.host?.openWindow(view.configuration, url: url, prompt: nil, from: source))
         browser.tabManager.close(source)
         child.uiDelegate?.webViewDidClose?(child)
         XCTAssertTrue(browser.tabManager.selectedTab?.loadedWebView === orphan)
@@ -1881,7 +1881,7 @@ extension BrowserSessionTests {
         let results = try local.url("/results")
         await completedNavigation(of: source) { source.load(results); _ = source.displayWebView() }
         let sourceView = try XCTUnwrap(source.loadedWebView)
-        source.onBackgroundLink?(try local.url("/landing"))
+        source.host?.openInBackground(try local.url("/landing"), from: source)
         let linked = try XCTUnwrap(browser.tabManager.tabs.last)
         XCTAssertTrue(browser.tabManager.selectedTab === source, "A background link stays in the background")
         XCTAssertFalse(browser.tabManager.canGoBack(source), "A tab nothing opened has nowhere to go back to")
@@ -1915,25 +1915,25 @@ extension BrowserSessionTests {
         let browser = await fixture.browser { _ in false }
         let source = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = source.displayWebView()
-        let script = try XCTUnwrap(source.onOpenWindow?(view.configuration, try XCTUnwrap(URL(string: "about:blank#w")), nil))
+        let script = try XCTUnwrap(source.host?.openWindow(view.configuration, url: try XCTUnwrap(URL(string: "about:blank#w")), prompt: nil, from: source))
         let window = try XCTUnwrap(browser.tabManager.tabs.first { $0.loadedWebView === script })
         XCTAssertFalse(browser.tabManager.canGoBack(window), "A script's window never closes into its opener")
 
         let page = try XCTUnwrap(URL(string: "https://example.com/result"))
-        source.onBackgroundLink?(page)
+        source.host?.openInBackground(page, from: source)
         let pinned = try XCTUnwrap(browser.tabManager.tabs.last)
         browser.tabManager.togglePin(pinned)
         XCTAssertFalse(browser.tabManager.canGoBack(pinned))
         browser.tabManager.goBack(from: pinned)
         XCTAssertTrue(browser.tabManager.tabs.contains { $0 === pinned })
 
-        source.onBackgroundLink?(page)
+        source.host?.openInBackground(page, from: source)
         let moved = try XCTUnwrap(browser.tabManager.tabs.last)
         browser.tabManager.newGroup(named: "Elsewhere")
         browser.tabManager.move([moved.id], toGroup: browser.tabManager.currentGroup)
         XCTAssertFalse(browser.tabManager.canGoBack(moved), "A tab moved to another group has no source there")
 
-        source.onBackgroundLink?(page)
+        source.host?.openInBackground(page, from: source)
         let orphan = try XCTUnwrap(browser.tabManager.tabs.last)
         browser.tabManager.select(orphan)
         browser.tabManager.close(source)
@@ -1942,7 +1942,7 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.tabManager.selectedTab === orphan, "With its source gone the tab stays open")
 
         let privateSource = browser.tabManager.newTab(isPrivate: true)
-        privateSource.onBackgroundLink?(page)
+        privateSource.host?.openInBackground(page, from: privateSource)
         let privateLink = try XCTUnwrap(browser.tabManager.tabs.last)
         XCTAssertTrue(privateLink.isPrivate)
         XCTAssertTrue(browser.tabManager.canGoBack(privateLink))
@@ -1959,14 +1959,14 @@ extension BrowserSessionTests {
         let browser = await fixture.browser()
         let source = try XCTUnwrap(browser.tabManager.selectedTab)
         let page = try XCTUnwrap(URL(string: "https://example.com/result"))
-        source.onBackgroundLink?(page)
+        source.host?.openInBackground(page, from: source)
         let beside = try XCTUnwrap(browser.tabManager.tabs.last)
         browser.tabManager.openInSplitView(beside)
         browser.tabManager.goBack(from: beside)
         XCTAssertTrue(browser.tabManager.selectedTab === source)
         XCTAssertNil(browser.tabManager.splitTab, "The source already shows in the other pane")
 
-        source.onBackgroundLink?(page)
+        source.host?.openInBackground(page, from: source)
         let linked = try XCTUnwrap(browser.tabManager.tabs.last)
         let other = browser.tabManager.newTab()
         browser.tabManager.openInSplitView(linked)
@@ -1987,7 +1987,7 @@ extension BrowserSessionTests {
         let page = try local.url("/article?code=ordinary")
         await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
         let callback = try local.url("/return?state=local&code=fixture-result&utm_source=login")
-        let view = try XCTUnwrap(source.onOpenWindow?(source.displayWebView().configuration, callback, nil))
+        let view = try XCTUnwrap(source.host?.openWindow(source.displayWebView().configuration, url: callback, prompt: nil, from: source))
         let child = try XCTUnwrap(browser.tabManager.selectedTab)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -1999,7 +1999,7 @@ extension BrowserSessionTests {
         let location = try await view.evaluateJavaScript("location.href")
         XCTAssertEqual(location as? String, callback.absoluteString)
         let preview: UIImage? = await withCheckedContinuation { continuation in
-            child.capturePagePreview { continuation.resume(returning: $0) }
+            child.snapshots.capturePagePreview { continuation.resume(returning: $0) }
         }
         XCTAssertNil(preview)
         func checkSavedPages() async throws {
@@ -2036,10 +2036,10 @@ extension BrowserSessionTests {
         let source = try XCTUnwrap(browser.tabManager.selectedTab)
         let page = try XCTUnwrap(URL(string: "https://example.test/receipt"))
         let configuration = source.displayWebView().configuration
-        _ = try XCTUnwrap(source.onOpenWindow?(configuration, page, nil))
+        _ = try XCTUnwrap(source.host?.openWindow(configuration, url: page, prompt: nil, from: source))
         let receipt = try XCTUnwrap(browser.tabManager.selectedTab)
         let callback = try XCTUnwrap(URL(string: "https://example.test/return#access_token=fixture-result"))
-        _ = try XCTUnwrap(receipt.onOpenWindow?(receipt.displayWebView().configuration, callback, nil))
+        _ = try XCTUnwrap(receipt.host?.openWindow(receipt.displayWebView().configuration, url: callback, prompt: nil, from: receipt))
         let child = try XCTUnwrap(browser.tabManager.selectedTab)
         XCTAssertEqual(child.url, callback)
         await browser.tabManager.noteLeaving().value

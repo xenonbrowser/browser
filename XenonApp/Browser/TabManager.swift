@@ -29,8 +29,8 @@ final class TabManager {
         let source = BrowserStore.SnapshotReader(defaults: profile.defaults)
         let pending: [SavedTab]? = profile.snapshots.pendingValue(forKey: session.tabs)
         let request = launchPictureRequest
-        let generation = start.previewGeneration
-        let previews = start.previewsEnabled
+        let generation = start.snapshots.previewGeneration
+        let previews = start.snapshots.previewsEnabled
         restoreSession = Task { [browser] in
             let (picture, saved) = await source.offPool { reader in
                 (previews ? reader.picture(for: session) : nil, pending ?? reader.tabs(key: session.tabs))
@@ -52,7 +52,7 @@ final class TabManager {
             if let oldValue, oldValue != selectedTabID {
                 let left = tabs.first { $0.id == oldValue }
                 left?.discardUnusedWebView()
-                left?.cancelHiddenPanel()
+                left?.dialogs.cancelHiddenPanel()
             }
             if selectedTabID != oldValue, !browser.isBackgrounded, let tab = selectedTab, !browser.privacy.isLocked(tab) {
                 tab.resumeAfterForeground()
@@ -63,7 +63,7 @@ final class TabManager {
 
     var splitTabID: UUID? {
         didSet {
-            if let oldValue, oldValue != splitTabID { tabs.first { $0.id == oldValue }?.cancelHiddenPanel() }
+            if let oldValue, oldValue != splitTabID { tabs.first { $0.id == oldValue }?.dialogs.cancelHiddenPanel() }
             if splitTabID != oldValue, !browser.isBackgrounded, let tab = splitTab, !browser.privacy.isLocked(tab) {
                 tab.resumeAfterForeground()
             }
@@ -137,12 +137,12 @@ final class TabManager {
         restoreSession = nil
         if let front = zip(saved, restored).first(where: { $0.0.selected == true })?.1 ?? restored.first, untouched {
             // Only the placeholder can receive preview invalidations before the restored tabs are published.
-            if let picture, launchPictureRequest == request, start.previewGeneration == generation,
-               front.url == picture.metadata.url, !front.isPrivate, front.previewsEnabled {
+            if let picture, launchPictureRequest == request, start.snapshots.previewGeneration == generation,
+               front.url == picture.metadata.url, !front.isPrivate, front.snapshots.previewsEnabled {
                 if let image = picture.image {
-                    front.showAtLaunch(image, scrolledTo: picture.metadata.top)
+                    front.snapshots.showAtLaunch(image, scrolledTo: picture.metadata.top)
                 } else {
-                    front.restoreScroll(picture.metadata.top)
+                    front.snapshots.restoreScroll(picture.metadata.top)
                 }
             }
             tabs = restored
@@ -481,8 +481,8 @@ final class TabManager {
         }
 
         for tab in tabs where ids.contains(tab.id) {
-            if transferring { tab.cancelPanel() } else { tab.endPageInteraction() }
-            tab.clearPagePreview()
+            if transferring { tab.dialogs.cancelPanel() } else { tab.endPageInteraction() }
+            tab.snapshots.clearPagePreview()
         }
         browser.privacy.forgetClosed(ids)
         tabs = remaining
@@ -621,8 +621,8 @@ final class TabManager {
         let scroll = webView.scrollView
         let picture = LaunchPicture(url: url, top: scroll.contentOffset.y + scroll.contentInset.top)
         let request = launchPictureRequest
-        let generation = tab.previewGeneration
-        tab.capturePagePreview { [weak self, weak tab] image in
+        let generation = tab.snapshots.previewGeneration
+        tab.snapshots.capturePagePreview { [weak self, weak tab] image in
             guard let self, let tab, let image, launchPictureRequest == request,
                   selectedTab === tab, tab.url == url, tab.canKeepPage else { return }
             let file = browser.session.file
@@ -633,8 +633,8 @@ final class TabManager {
                 else { return }
                 await MainActor.run { [weak self, weak tab] in
                     guard let self, let tab, launchPictureRequest == request, selectedTab === tab,
-                          tab.url == url, tab.canKeepPage, tab.previewsEnabled,
-                          tab.previewGeneration == generation else { return }
+                          tab.url == url, tab.canKeepPage, tab.snapshots.previewsEnabled,
+                          tab.snapshots.previewGeneration == generation else { return }
                     browser.persist(picture, key: browser.session.picture)
                 }
             }

@@ -52,10 +52,10 @@ struct BrowserNotices: View {
         .animation(noticeMotion, value: openReportedFix == nil ? nil : reportedFix)
         .animation(noticeMotion, value: browser.interruptedSession)
         .animation(noticeMotion, value: tab.loadCutShort)
-        .animation(noticeMotion, value: tab.readerUnavailable)
-        .animation(noticeMotion, value: tab.blockedPopUps.count)
-        .animation(noticeMotion, value: tab.blockedPopUps.noticeID)
-        .animation(noticeMotion, value: tab.translation)
+        .animation(noticeMotion, value: tab.reader.readerUnavailable)
+        .animation(noticeMotion, value: tab.popUps.blockedPopUps.count)
+        .animation(noticeMotion, value: tab.popUps.blockedPopUps.noticeID)
+        .animation(noticeMotion, value: tab.translator.translation)
         .animation(noticeMotion, value: downloads.completed)
         .animation(noticeMotion, value: downloads.transfers.last?.id)
         .animation(noticeMotion, value: slowTransfer)
@@ -90,9 +90,9 @@ struct BrowserNotices: View {
     }
 
     @ViewBuilder private var pageNotice: some View {
-        if let id = tab.blockedPopUps.noticeID {
-            let count = tab.blockedPopUps.count
-            let dismiss: @MainActor () -> Void = { tab.dismissPopUp(id) }
+        if let id = tab.popUps.blockedPopUps.noticeID {
+            let count = tab.popUps.blockedPopUps.count
+            let dismiss: @MainActor () -> Void = { tab.popUps.dismissPopUp(id) }
             let message = count == 1 ? "Pop-up blocked" : "\(count.formatted()) pop-ups blocked"
             let action = count == 1 ? "Open" : "Show blocked pop-ups"
             NoticePill(symbol: "rectangle.on.rectangle", trigger: id, dismiss: dismiss) {
@@ -101,7 +101,7 @@ struct BrowserNotices: View {
                 BrowserControl(title: action,
                                symbol: count == 1 ? "arrow.up.forward.square" : "list.bullet", feedback: .actionOwned) {
                     Task {
-                        if await tab.openPopUp(id, fromNotice: true) { browser.haptics.play(.open) }
+                        if await tab.popUps.openPopUp(id, fromNotice: true) { browser.haptics.play(.open) }
                     }
                 }
                 BrowserControl(dismissing: "Dismiss pop-up", action: dismiss)
@@ -118,41 +118,41 @@ struct BrowserNotices: View {
                 BrowserControl(dismissing: "Dismiss loading notice", action: dismiss)
             }
             .noticeLifetime(.loadCutShort, id: id, says: message, action: action, dismiss: dismiss)
-        } else if tab.readerUnavailable {
-            let dismiss: @MainActor () -> Void = { tab.readerUnavailable = false }
+        } else if tab.reader.readerUnavailable {
+            let dismiss: @MainActor () -> Void = { tab.reader.readerUnavailable = false }
             let message = "Reader isn’t available for this page."
             NoticePill(symbol: "doc.plaintext", dismiss: dismiss) {
                 Text(message)
                 BrowserControl(dismissing: "Dismiss Reader notice", action: dismiss)
             }
-            .noticeLifetime(.reader, id: tab.readerFailure, says: message, dismiss: dismiss)
+            .noticeLifetime(.reader, id: tab.reader.readerFailure, says: message, dismiss: dismiss)
         } else {
-            switch tab.translation {
+            switch tab.translator.translation {
             case .translating(let request):
                 let message = "Translating page", action = "Cancel Translation"
                 NoticePill(symbol: nil) {
                     Text(message)
-                    BrowserControl(dismissing: action, action: tab.toggleTranslation)
+                    BrowserControl(dismissing: action, action: tab.translator.toggleTranslation)
                 }
                 .noticeLifetime(.translating, id: request, says: message, action: action)
             case .translated(let request, showsNotice: true):
                 let message = "Page translated", action = "Show Original"
-                NoticePill(symbol: "checkmark", dismiss: tab.dismissTranslationNotice) {
+                NoticePill(symbol: "checkmark", dismiss: tab.translator.dismissTranslationNotice) {
                     Text(message)
-                    BrowserControl(title: action, symbol: "arrow.uturn.backward", action: tab.toggleTranslation)
-                    BrowserControl(dismissing: "Dismiss Translation notice", action: tab.dismissTranslationNotice)
+                    BrowserControl(title: action, symbol: "arrow.uturn.backward", action: tab.translator.toggleTranslation)
+                    BrowserControl(dismissing: "Dismiss Translation notice", action: tab.translator.dismissTranslationNotice)
                 }
                 .noticeLifetime(.translated, id: request, says: message, action: action,
-                                dismiss: tab.dismissTranslationNotice)
+                                dismiss: tab.translator.dismissTranslationNotice)
             case .failed(let request):
                 let message = "Couldn’t translate page", action = "Retry Translation"
-                NoticePill(symbol: "exclamationmark", dismiss: tab.dismissTranslationNotice) {
+                NoticePill(symbol: "exclamationmark", dismiss: tab.translator.dismissTranslationNotice) {
                     Text(message)
-                    BrowserControl(title: action, symbol: "arrow.clockwise", feedback: .silent, action: tab.toggleTranslation)
-                    BrowserControl(dismissing: "Dismiss Translation notice", action: tab.dismissTranslationNotice)
+                    BrowserControl(title: action, symbol: "arrow.clockwise", feedback: .silent, action: tab.translator.toggleTranslation)
+                    BrowserControl(dismissing: "Dismiss Translation notice", action: tab.translator.dismissTranslationNotice)
                 }
                 .noticeLifetime(.translationFailed, id: request, says: message, action: action,
-                                dismiss: tab.dismissTranslationNotice)
+                                dismiss: tab.translator.dismissTranslationNotice)
             default:
                 EmptyView()
             }

@@ -190,7 +190,7 @@ final class SupportStoreTests: XCTestCase {
         let page = try XCTUnwrap(URL(string: "https://failed.example/"))
 
         func failedTab(_ code: URLError.Code?) throws -> BrowserTab {
-            let tab = BrowserTab(url: page, websiteDataStore: .nonPersistent())
+            let tab = BrowserTab(url: page, websiteDataStore: .nonPersistent()).hosted()
             let view = tab.displayWebView()
             if let code {
                 let attempt = try XCTUnwrap(view.loadHTMLString("", baseURL: nil))
@@ -265,7 +265,7 @@ final class SupportStoreTests: XCTestCase {
     private let gravity = CGVector(dx: 0, dy: 1)
 
     func testSnowFallsAndSettlesOnlyWhileThePaneShowsItsStartPage() throws {
-        let tab = BrowserTab(websiteDataStore: .nonPersistent())
+        let tab = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let motion = SnowMotion()
@@ -334,7 +334,7 @@ final class SupportStoreTests: XCTestCase {
     }
 
     func testTheMotionSensorRunsOnlyWhileAStartPageShowsItsSnow() async throws {
-        let start = BrowserTab(websiteDataStore: .nonPersistent()), site = BrowserTab(websiteDataStore: .nonPersistent())
+        let start = BrowserTab(websiteDataStore: .nonPersistent()).hosted(), site = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
         site.url = try XCTUnwrap(URL(string: "https://example.com/"))
         let stage = try snowStage([start])
         await wait(for: "the sensor runs on the start page") { stage.sensors == 1 }
@@ -352,7 +352,7 @@ final class SupportStoreTests: XCTestCase {
     }
 
     func testMovementSnowReduceMotionAndTheBackgroundEachStopTheMotionSensor() async throws {
-        let stage = try snowStage([BrowserTab(websiteDataStore: .nonPersistent())])
+        let stage = try snowStage([BrowserTab(websiteDataStore: .nonPersistent()).hosted()])
         let defaults = stage.defaults
         let switches: [(name: String, off: () -> Void, on: () -> Void)] = [
             ("movement", { defaults.set(false, forKey: Snowfall.Amount.movementKey) },
@@ -372,7 +372,7 @@ final class SupportStoreTests: XCTestCase {
     }
 
     func testSettledSnowHoldsStillWhileCoveredAndIsThereOnReturn() async throws {
-        let start = BrowserTab(websiteDataStore: .nonPersistent()), site = BrowserTab(websiteDataStore: .nonPersistent())
+        let start = BrowserTab(websiteDataStore: .nonPersistent()).hosted(), site = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
         site.url = try XCTUnwrap(URL(string: "https://example.com/"))
         let stage = try snowStage([start])
         await wait(for: "snow settles") { stage.settled > 30 }

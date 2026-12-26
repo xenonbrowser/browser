@@ -1,0 +1,123 @@
+loadEngine => (apply => {
+  const appearance = matchMedia('(prefers-color-scheme: dark)');
+  function authorDark() {
+    // Ask WebKit for the cascaded root value, including cross-origin styles. Dark Reader
+    // forces dark !important and rewrites site rules. Exclude its sheets for this synchronous
+    // read only. CSSOM disabled doesn't mutate the DOM or yield a frame to the renderer.
+    const injected = [];
+    let scheme;
+    try {
+      if (globalThis.DarkReader?.isEnabled()) {
+        for (const sheet of document.styleSheets) {
+          if (!sheet.disabled && sheet.ownerNode?.classList.contains('darkreader')) {
+            injected.push(sheet);
+            sheet.disabled = true;
+          }
+        }
+      }
+      scheme = getComputedStyle(document.documentElement).colorScheme;
+    } finally {
+      for (const sheet of injected) sheet.disabled = false;
+    }
+    if (scheme === 'normal') {
+      scheme = document.querySelector('meta[name="color-scheme" i]')?.content ?? '';
+    }
+    const tokens = scheme.toLowerCase().split(/\s+/);
+    return tokens.includes('dark') && (!tokens.includes('light') || appearance.matches);
+  }
+
+  // The choice belongs to the tab. Only the need to recolor belongs to this document.
+  const refresh = () => {
+    if (setDark.requested) apply(!authorDark());
+  };
+  const source = node => node?.matches?.('style:not(.darkreader), link[rel~="stylesheet" i], meta[name="color-scheme" i]');
+  const changes = new MutationObserver(records => {
+    if (records.some(({target, type, attributeName, addedNodes, removedNodes}) => {
+      if (type === 'attributes' && target === document.documentElement)
+        return !attributeName.startsWith('data-darkreader');
+      if (type === 'characterData') return source(target.parentElement);
+      if (source(target) || (target.localName === 'meta' && attributeName === 'name') ||
+          (target.localName === 'link' && attributeName === 'rel')) return true;
+      return [...addedNodes, ...removedNodes].some(source);
+    })) refresh();
+  });
+  const watchScheme = () => document.dispatchEvent(new Event('__xenonWatchScheme'));
+  function setDark(requested) {
+    if (requested !== setDark.requested) {
+      setDark.requested = requested;
+      if (requested) {
+        changes.observe(document.documentElement, {attributes: true});
+        changes.observe(document, {subtree: true, childList: true, characterData: true,
+          attributeFilter: ['name', 'content', 'href', 'rel', 'media', 'disabled']});
+        appearance.addEventListener('change', refresh);
+        document.addEventListener('__xenonSchemeChanged', refresh);
+        // WebKit can start either world first. Ask now and again if the page starts later.
+        document.addEventListener('__xenonSchemeReady', watchScheme, {once: true});
+        watchScheme();
+        document.addEventListener('load', loaded, true);
+        document.addEventListener('DOMContentLoaded', refresh, {once: true});
+      } else {
+        changes.disconnect();
+        appearance.removeEventListener('change', refresh);
+        document.removeEventListener('__xenonSchemeChanged', refresh);
+        document.removeEventListener('__xenonSchemeReady', watchScheme);
+        document.dispatchEvent(new Event('__xenonUnwatchScheme'));
+        document.removeEventListener('load', loaded, true);
+        document.removeEventListener('DOMContentLoaded', refresh);
+      }
+    }
+    return apply(requested && !authorDark());
+  }
+  function loaded(event) {
+    if (source(event.target)) refresh();
+  }
+  // Whether the page is dark on its own. Other scripts in this world ask here.
+  setDark.authorDark = authorDark;
+  return globalThis.__xenonSetDark = setDark;
+})(function transform(enabled) {
+  if (!enabled) {
+    transform.restoreStyles?.();
+    if (globalThis.DarkReader?.isEnabled()) DarkReader.disable();
+    return false;
+  }
+  if (!globalThis.DarkReader) {
+    loadEngine();
+    DarkReader.setFetchMethod(async url => {
+      const request = window === top ? url : {url, id: globalThis.__xenonDarkFrame};
+      const css = await webkit.messageHandlers.darkPages.postMessage(request);
+      return new Response(css, { headers: { 'Content-Type': 'text/css' } });
+    });
+  }
+  if (!DarkReader.isEnabled()) {
+    // WebKit exposes the box from a background shorthand separately from
+    // -webkit-background-clip: text. Replaying just the box floods the whole
+    // heading. Leave clipping and pictures to the site, but let Dark Reader
+    // theme ordinary gradients, including those on buttons and page backgrounds.
+    // This CSSOM adapter lives only in the isolated client world.
+    const styles = CSSStyleDeclaration.prototype;
+    const read = styles.getPropertyValue;
+    function themeProperty(name) {
+      const value = read.call(this, name);
+      if (!value || !this.parentRule) return value;
+      if (name === 'background-clip') return '';
+      if (name === 'background-image' || name === 'list-style-image') {
+        if (value.includes('url(') || this.webkitBackgroundClip === 'text' || this.backgroundClip === 'text') return '';
+      }
+      return value;
+    }
+    styles.getPropertyValue = themeProperty;
+    transform.restoreStyles = () => {
+      if (styles.getPropertyValue === themeProperty) styles.getPropertyValue = read;
+      delete transform.restoreStyles;
+    };
+    try {
+      // Not immediateModify: it reports the document as ready from the start, so Dark Reader drops its
+      // dark fallback before the site's stylesheets are themed and the page flashes white while they load.
+      DarkReader.enable();
+    } catch (error) {
+      transform.restoreStyles();
+      throw error;
+    }
+  }
+  return DarkReader.isEnabled();
+})

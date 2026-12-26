@@ -724,7 +724,7 @@ struct FeatureSettings: View {
         .onChange(of: readingVoice) { stopPreview() }
         .onDisappear(perform: stopPreview)
         .onChange(of: tabPreviews) { _, enabled in
-            if !enabled { browser.tabManager.tabs.forEach { $0.clearPagePreview() } }
+            if !enabled { browser.tabManager.tabs.forEach { $0.snapshots.clearPagePreview() } }
         }
         .task {
             let supported = await Self.translationLanguages()

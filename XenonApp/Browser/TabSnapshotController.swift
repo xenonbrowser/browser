@@ -1,0 +1,323 @@
+import Combine
+import UIKit
+import WebKit
+import XenonCore
+
+/// The pictures that stand in for a tab's page: the one from the last launch, the page being left, and the tab's preview.
+@MainActor
+final class TabSnapshotController: TabController {
+    /// Whether the first cover has retired. WebKit can still be drawing the document underneath.
+    @Published private(set) var hasDrawn = false
+    /// The page as it was when the app was last left, which the pane shows from a cold start until the page is back.
+    @Published private(set) var launchPicture: UIImage?
+    /// How far down that page was scrolled.
+    private var launchScroll = 0.0
+    private var coverTimeout: Task<Void, Never>?
+
+    /// A picture of the page being left. It covers the next dark page until Dark Reader has themed it,
+    /// so the loading placeholder never shows, and a reload, dark or not, until the page is rebuilt.
+    private var heldPage: UIView?
+    private var heldPageAddress: URL?
+    /// A reload shows the same page again, so it is held until the page is rebuilt and its pictures drawn.
+    private var heldPageWaitsForPictures = false
+    private var heldPageHeight = 0.0
+    /// While the picture covers a committed page, the band keeps the colour and pinned bar of the page in it.
+    private(set) var heldPageKeepsBand = false
+    /// The covered page's last colour report, applied when the picture lifts.
+    private var heldPageColours: (top: UIColor?, bottom: [UIColor])?
+    private var heldPageDeadline: Task<Void, Never>?
+
+    @Published private var pagePreview: UIImage?
+    private var previewRequest: UUID?
+    private(set) var previewGeneration = 0
+
+    deinit { coverTimeout?.cancel() }
+
+    // MARK: Launch cover
+
+    func restoreScroll(_ top: Double) { launchScroll = top }
+
+    func clearLaunchPicture() {
+        launchScroll = 0
+        if launchPicture != nil { launchPicture = nil }
+    }
+
+    func showAtLaunch(_ picture: UIImage, scrolledTo top: Double) {
+        guard !hasDrawn, tab?.isPrivate == false, previewsEnabled else { return }
+        launchPicture = picture
+        restoreScroll(top)
+    }
+
+    /// Native time advances even when the page's event loop never replies. Do not join the
+    /// WebKit operation on cancellation. Both the deadline and the reply belong to one load.
+    func startCoverDeadline() {
+        guard let tab, !hasDrawn, coverTimeout == nil, !tab.isSceneBackgrounded() else { return }
+        coverTimeout = Task { [weak self, clock = tab.clock] in
+            do { try await clock.sleep(for: .seconds(3)) } catch { return }
+            guard !Task.isCancelled, let self, let tab = self.tab, !hasDrawn, !tab.isSceneBackgrounded() else { return }
+            if tab.committed {
+                revealPage()
+            } else if !tab.holdsLoad, tab.currentNavigation != nil, tab.loadedWebView?.isLoading == true {
+                revealPage(preservingLaunchScroll: true)
+            } else {
+                tab.interruptFirstLoad("The page took too long to open.")
+            }
+        }
+    }
+
+    func cancelCoverDeadline() {
+        coverTimeout?.cancel()
+        coverTimeout = nil
+    }
+
+    @discardableResult
+    private func restorePosition() -> Bool {
+        guard launchScroll > 0, let scroll = tab?.loadedWebView?.scrollView else { return false }
+        let most = max(0, scroll.contentSize.height - scroll.bounds.height)
+        guard most > 0 else { return false }
+        scroll.contentOffset.y = min(launchScroll, most) - scroll.contentInset.top
+        return true
+    }
+
+    func revealPage(preservingLaunchScroll: Bool = false) {
+        cancelCoverDeadline()
+        guard let tab, !hasDrawn else { return }
+        if !preservingLaunchScroll, tab.pageError == nil { restorePosition() }
+        hasDrawn = true
+        if preservingLaunchScroll {
+            if launchPicture != nil { launchPicture = nil }
+        } else {
+            clearLaunchPicture()
+        }
+        if tab.pageError == nil, tab.loadedWebView?.isLoading == false { capturePagePreview() }
+        #if XENON_DEV
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            await self?.recordPostUncoverSnapshot()
+        }
+        #endif
+    }
+
+    /// WebKit can return the new page to the top after the load finishes, on its first drawn frame.
+    func pageFinished(in webView: WKWebView) {
+        if hasDrawn, launchScroll > 0 { uncoverFirstPage(in: webView) }
+        if hasDrawn { capturePagePreview() }
+    }
+
+    func uncoverFirstPage(in webView: WKWebView) {
+        guard let tab, !hasDrawn || launchScroll > 0 else { return }
+        // A fresh tab has no previous page to protect. Let WebKit present incremental content
+        // from commit, even when a deferred script holds DOMContentLoaded. Only restoration
+        // needs to wait for WebKit to lay out the page and reset its scroll position.
+        if tab.reconstruction == nil, launchPicture == nil, launchScroll == 0 {
+            revealPage()
+            return
+        }
+        let document = tab.documents
+        let navigation = tab.currentNavigation
+        webView.callAsyncJavaScript("return await " + PageScripts.app.call("DrawnFrame"), arguments: [:], in: nil, in: .defaultClient) { [weak self, weak webView] _ in
+            guard let self, let tab = self.tab, let webView, !hasDrawn || launchScroll > 0, tab.documents == document,
+                  tab.currentNavigation === navigation, tab.loadedWebView === webView else { return }
+            if !hasDrawn {
+                revealPage()
+            } else if tab.pageError == nil, restorePosition() || tab.finished {
+                // A drawn frame follows WebKit's return to the top for the new page, so this position holds.
+                // A page too short for it keeps it owed until the load finishes.
+                launchScroll = 0
+            }
+        }
+    }
+
+    // MARK: Held page
+
+    // ponytail: the picture is taken when the next page starts loading, so a scroll during that load is not in it.
+    func holdPage(of webView: WKWebView) {
+        releaseHeldPage()
+        guard let tab, tab.hasRenderedDocument, tab.pageError == nil, webView.window != nil else { return }
+        heldPage = webView.snapshotView(afterScreenUpdates: false)
+        heldPageHeight = webView.scrollView.contentSize.height / max(webView.scrollView.zoomScale, 0.01)
+        heldPageAddress = tab.displayedPage
+    }
+
+    /// The picture covers a dark page until it is themed, and a reload of any page until it is rebuilt.
+    /// Native time bounds the hold: a page that never finishes theming shows after 300 ms, and a
+    /// reloaded page still building or drawing its pictures after 1 s. Returns whether the picture is up.
+    func showHeldPage(over webView: WKWebView) -> Bool {
+        guard let tab, let picture = heldPage else { return false }
+        heldPageWaitsForPictures = heldPageAddress == tab.displayedPage
+        guard tab.lastDarkPreference || heldPageWaitsForPictures, let host = webView.superview else {
+            releaseHeldPage()
+            return false
+        }
+        picture.frame = webView.frame
+        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // Touches stop at the picture: a tap must never land on a page the person cannot see yet.
+        picture.isUserInteractionEnabled = true
+        picture.accessibilityElementsHidden = true
+        host.insertSubview(picture, aboveSubview: webView)
+        let limit = heldPageWaitsForPictures ? 1000 : 300
+        heldPageDeadline = Task { [weak self, clock = tab.clock] in
+            do { try await clock.sleep(for: .milliseconds(limit)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.releaseHeldPage()
+        }
+        heldPageKeepsBand = true
+        return true
+    }
+
+    /// The new page is themed, or with `pictured` rebuilt with its pictures drawn.
+    func pageThemed(pictured: Bool) {
+        // Only a picture on screen covers a committed document; an earlier report is the outgoing page's.
+        guard let held = heldPage, held.superview != nil, pictured || !heldPageWaitsForPictures else { return }
+        guard heldPageKeepsBand else { return releaseHeldPage() }
+        // The rebuilt page decides whether it pins a bar under the band, and reports its colour, before it shows.
+        Task { [weak self] in
+            await self?.tab?.readPinnedBars { [weak self] in self?.heldPage === held }
+            if let self, heldPage === held { releaseHeldPage() }
+        }
+    }
+
+    /// The height of the page a reload keeps on screen.
+    var rebuildingHeight: Double? {
+        heldPage?.superview != nil && heldPageWaitsForPictures ? heldPageHeight : nil
+    }
+
+    /// An empty page reports before its scripts fill it in; the band shows what it reports once it shows.
+    func keepsBand(from top: UIColor?, _ bottom: [UIColor]) -> Bool {
+        if heldPageKeepsBand { heldPageColours = (top, bottom) }
+        return heldPageKeepsBand
+    }
+
+    func releaseHeldPage() {
+        if heldPageKeepsBand {
+            heldPageKeepsBand = false
+            // A page that never reported its colour shows the plain band, as it would without the picture.
+            tab?.showEdges(top: heldPageColours?.top, bottom: heldPageColours?.bottom ?? [], in: tab?.loadedWebView)
+            heldPageColours = nil
+            tab?.notePinnedTop()
+        }
+        heldPageDeadline?.cancel()
+        heldPageDeadline = nil
+        heldPage?.removeFromSuperview()
+        heldPage = nil
+        heldPageAddress = nil
+        heldPageWaitsForPictures = false
+    }
+
+    // MARK: Preview
+
+    var previewsEnabled: Bool { tab?.defaults.object(forKey: BrowserTab.previewSettingKey) as? Bool != false }
+    var cachedPreview: UIImage? { tab?.canKeepPage == true && previewsEnabled ? pagePreview : nil }
+
+    /// Keep a small image of the page as its pane shows it with this tab, in memory only. `shown` gets that
+    /// image at full size for the launch picture. Presentation never depends on delivery.
+    func capturePagePreview(shown: (@MainActor (UIImage?) -> Void)? = nil) {
+        guard let tab, tab.canKeepPage, let webView = tab.loadedWebView else {
+            shown?(nil)
+            return
+        }
+        // The page hangs below its pane's status band, which shows the page's colour.
+        let band = webView.frame.minY
+        let pane = webView.bounds.inset(by: UIEdgeInsets(top: -band, left: 0, bottom: 0, right: 0))
+        // A whole page screenshot holds the page taller than its pane for a moment. Keep the last preview.
+        guard previewsEnabled, (webView.superview as? BrowserWebView.PageHost)?.isPageCovered != true,
+              let rawURL = webView.url, BrowserTab.publicURL(rawURL) == tab.url, webView.window != nil,
+              shown != nil || !webView.isLoading, pane.width > 1, pane.height > 1 else {
+            shown?(nil)
+            return
+        }
+        let expectedURL = BrowserTab.publicURL(rawURL)
+        let configuration = WKSnapshotConfiguration()
+        configuration.rect = pane
+        let scale = max(1, webView.traitCollection.displayScale)
+        let small = min(540 / scale, pane.width)
+        configuration.snapshotWidth = shown == nil ? NSNumber(value: Double(small)) : nil
+        configuration.afterScreenUpdates = false
+        let request = UUID()
+        previewRequest = request
+        // The picture holds what a scrolled page draws above the web view. Below a bar of the page's own the
+        // screen never shows that: the band there is this colour.
+        let backdrop = tab.bandColour
+        let covered = (webView.superview as? BrowserWebView.PageHost)?.band ?? (tab.pinsItsTop ? band : 0)
+        let card = CGSize(width: small, height: small * pane.height / pane.width)
+        let fullSize = shown != nil
+        webView.takeSnapshot(with: configuration) { [weak self, weak webView] snapshot, _ in
+            guard let snapshot else { return }
+            Task { @MainActor in
+                let (image, thumbnail) = await Task.detached(priority: .utility) {
+                    let image = snapshot.over(backdrop, band: covered * snapshot.size.width / pane.width)
+                    return (image, fullSize ? image.preparingThumbnail(of: card) ?? image : image)
+                }.value
+                guard let self, let tab = self.tab, let webView, tab.loadedWebView === webView, self.previewRequest == request,
+                      tab.url == expectedURL, tab.canKeepPage, self.previewsEnabled else { return }
+                self.previewRequest = nil
+                self.pagePreview = thumbnail
+                shown?(image)
+            }
+        }
+    }
+
+    func clearPagePreview() {
+        previewGeneration += 1
+        previewRequest = nil
+        pagePreview = nil
+    }
+
+    /// Captures a PNG snapshot of the current regular tab for feedback attachment.
+    /// Private tabs and start pages return `nil`.
+    func captureFeedbackSnapshot() async -> Data? {
+        guard let tab, !tab.isPrivate, tab.canKeepPage, let url = tab.url, let webView = tab.loadedWebView else { return nil }
+        let document = tab.documents
+        let generation = previewGeneration
+        let pair = AsyncStream<UIImage>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let deadline = Task { [clock = tab.clock] in
+            try? await clock.sleep(for: .seconds(3))
+            pair.continuation.finish()
+        }
+        defer { deadline.cancel() }
+        webView.takeSnapshot(with: nil) { image, _ in
+            if let image { pair.continuation.yield(image) }
+            pair.continuation.finish()
+        }
+        for await image in pair.stream {
+            let data = await Task.detached { image.pngData() }.value
+            guard tab.documents == document, previewGeneration == generation, tab.url == url, tab.canKeepPage else { return nil }
+            return data
+        }
+        return nil
+    }
+
+    #if XENON_DEV
+    private func recordPostUncoverSnapshot() async {
+        guard let tab, let webView = tab.loadedWebView else { return }
+        guard !tab.isPrivate, tab.url?.host?.lowercased().contains("xenonbrowser.com") == true else { return }
+        let dom = await diagDOMSnapshot(of: webView)
+        DiagnosticLog.record("tab[\(tab.shortID)] postUncover+500ms url=\(DiagnosticLog.redacted(webView.url, isPrivate: tab.isPrivate)) isLoading=\(webView.isLoading) win=\(webView.window != nil) frame=\(NSCoder.string(for: webView.frame)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor)) dom=\(dom)")
+    }
+
+    private func diagDOMSnapshot(of webView: WKWebView) async -> String {
+        await PageScripts.load()
+        do {
+            let value = try await webView.evaluateJavaScript(PageScripts.app.call("PageDiagnostics"), contentWorld: .defaultClient)
+            return (value as? String) ?? "non-string:\(String(describing: value))"
+        } catch {
+            return "JS_ERR:\(error)"
+        }
+    }
+    #endif
+}
+
+private extension UIImage {
+    /// The image drawn over `colour`, which shows wherever the image is clear and across its top `band`.
+    func over(_ colour: UIColor, band: CGFloat) -> UIImage {
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            colour.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            draw(at: .zero)
+            context.fill(CGRect(x: 0, y: 0, width: size.width, height: band))
+        }
+    }
+}
