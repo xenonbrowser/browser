@@ -63,24 +63,7 @@ final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler {
     /// Personalize only the main document of the installed, bundled release.
     /// Recheck in the isolated world too: WebKit can navigate before execution.
     static func badgeReported(_ notes: some Collection<String>, focus: String, build: String, in view: WKWebView, at page: URL) {
-        view.callAsyncJavaScript("""
-            if (location.href !== expected || window !== top) return;
-            const article = document.querySelector('article.cl-single');
-            if (article?.dataset.installed !== build) return;
-            const clear = () => article.querySelectorAll('.cl-reported').forEach(badge => badge.remove());
-            clear();
-            let target;
-            for (const row of article.querySelectorAll('.cl-list > li[id]')) {
-              if (!notes.includes(row.id)) continue;
-              const badge = document.createElement('span');
-              badge.className = 'cl-location cl-reported';
-              badge.textContent = 'You reported this';
-              row.prepend(badge);
-              if (row.id === focus) target = row;
-            }
-            if (target) target.scrollIntoView({block: 'center', behavior: 'instant'});
-            window.addEventListener('pagehide', clear, {once: true});
-            """, arguments: ["expected": page.absoluteString, "notes": Array(notes), "focus": focus, "build": build],
+        view.callAsyncJavaScript(PageScripts.app.call("ReportedNotes", "expected", "notes", "focus", "build"), arguments: ["expected": page.absoluteString, "notes": Array(notes), "focus": focus, "build": build],
              in: nil, in: .defaultClient, completionHandler: nil)
     }
 }

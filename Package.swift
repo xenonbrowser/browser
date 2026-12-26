@@ -31,7 +31,8 @@ let package = Package(
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "CryptoExtras", package: "swift-crypto")
             ],
-            path: "Core/Sources/XenonCore"
+            path: "Core/Sources/XenonCore",
+            resources: [.copy("Resources/PageScripts")]
         ),
         .testTarget(
             name: "XenonCoreTests",

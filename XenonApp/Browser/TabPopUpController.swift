@@ -165,25 +165,7 @@ final class TabPopUpController: TabController {
 final class PopUpObserver: NSObject, WKScriptMessageHandler {
     // A blocked open never reaches createWebViewWith. Observe WebKit's result, leaving its
     // WindowProxy, target resolution and user activation alone. A tapped noopener also returns null.
-    static let script = WKUserScript(source: #"""
-        (() => {
-          const open = window.open;
-          window.open = function(...args) {
-            const active = navigator.userActivation.isActive;
-            const result = Reflect.apply(open, this, args);
-            if (result === null && !active && args[0]) {
-              try {
-                const target = String(args[1] ?? '').toLowerCase();
-                if (!['_self', '_parent', '_top'].includes(target)) {
-                  const url = new URL(args[0], document.baseURI);
-                  window.webkit.messageHandlers.xenonBlockedPopUp.postMessage(url.href);
-                }
-              } catch {}
-            }
-            return result;
-          };
-        })();
-        """#, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    static let script = WKUserScript(source: PageScripts.app.call("BlockedPopUps"), injectionTime: .atDocumentStart, forMainFrameOnly: true)
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         // A frame may have been denied by its sandbox. Even a direct message from it

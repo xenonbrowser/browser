@@ -292,6 +292,10 @@
       "@uiSmoke",
       "@returningProfile"
     ],
+    "Browser/PageScripts": [
+      "@hostedSmoke",
+      "@reader"
+    ],
     "Browser/PageOutput": [
       "@connectionShare",
       "@screenshot",
@@ -862,6 +866,10 @@
     ],
     "NavigationFailure": [],
     "PageColour": [],
+    "PageScripts": [
+      "@hostedSmoke",
+      "@reader"
+    ],
     "PageTools": [
       "@reader"
     ],

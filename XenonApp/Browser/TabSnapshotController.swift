@@ -115,12 +115,7 @@ final class TabSnapshotController: TabController {
         }
         let document = tab.documents
         let navigation = tab.currentNavigation
-        webView.callAsyncJavaScript("""
-            return await new Promise(done => {
-              const drawn = () => requestAnimationFrame(() => requestAnimationFrame(() => done(true)));
-              document.readyState === "loading" ? addEventListener("DOMContentLoaded", drawn, { once: true }) : drawn();
-            });
-            """, arguments: [:], in: nil, in: .defaultClient) { [weak self, weak webView] _ in
+        webView.callAsyncJavaScript("return await " + PageScripts.app.call("DrawnFrame"), arguments: [:], in: nil, in: .defaultClient) { [weak self, weak webView] _ in
             guard let self, let tab = self.tab, let webView, !hasDrawn || launchScroll > 0, tab.documents == document,
                   tab.currentNavigation === navigation, tab.loadedWebView === webView else { return }
             if !hasDrawn {
@@ -301,26 +296,8 @@ final class TabSnapshotController: TabController {
     }
 
     private func diagDOMSnapshot(of webView: WKWebView) async -> String {
-        let script = """
-        (() => {
-          const b = document.body;
-          const r = b ? b.getBoundingClientRect() : null;
-          return JSON.stringify({
-            ready: document.readyState,
-            href: location.href,
-            title: document.title,
-            hasCl: document.querySelector('.cl-single, .cl-feed') !== null,
-            bodyLen: b ? b.innerHTML.length : -1,
-            sheets: document.styleSheets.length,
-            fonts: document.fonts ? [...document.fonts].map(f => f.family + ':' + f.status) : [],
-            bg: b ? getComputedStyle(b).backgroundColor : 'no-body',
-            rect: r ? [Math.round(r.width), Math.round(r.height)] : null,
-            vp: [innerWidth, innerHeight]
-          });
-        })()
-        """
         do {
-            let value = try await webView.evaluateJavaScript(script, contentWorld: .defaultClient)
+            let value = try await webView.evaluateJavaScript(PageScripts.app.call("PageDiagnostics"), contentWorld: .defaultClient)
             return (value as? String) ?? "non-string:\(String(describing: value))"
         } catch {
             return "JS_ERR:\(error)"

@@ -934,59 +934,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func applyZoom() {
         let zoom = effectiveZoom
-        Task { _ = await run("(\(Self.zoomScript))(\(zoom))") }
+        Task { _ = await run(PageScripts.app.call("PageZoom", "\(zoom)")) }
     }
-
-    /// Rewrites `<meta name=viewport>` for the zoom and keeps it rewritten as the page loads or changes it.
-    private static let zoomScript = """
-    zoom => {
-      const state = globalThis.xenonZoom ??= { pages: new Map() };
-      state.zoom = zoom;
-      const scaled = content => {
-        const pairs = new Map(content.split(/[,;]/).map(pair => pair.split('=').map(part => part.trim().toLowerCase())));
-        const times = (key, by) => pairs.has(key) && pairs.set(key, parseFloat(pairs.get(key)) * by);
-        const width = pairs.get('width') ?? (pairs.has('initial-scale') ? 'device-width' : '980');
-        if (width === 'device-width') {
-          // With no width, WebKit lays the page out at the device's width over the initial scale.
-          pairs.delete('width');
-          pairs.set('initial-scale', (parseFloat(pairs.get('initial-scale')) || 1) * state.zoom);
-        } else {
-          pairs.set('width', width);
-          times('width', 1 / state.zoom);
-          times('initial-scale', state.zoom);
-        }
-        times('minimum-scale', state.zoom);
-        times('maximum-scale', state.zoom);
-        return [...pairs].filter(pair => pair[0]).map(pair => pair.join('=')).join(', ');
-      };
-      const apply = () => {
-        const metas = [...document.querySelectorAll('meta[name=viewport]')];
-        // ponytail: a page with no viewport of its own is zoomed once it has loaded, so it lays out twice.
-        if (!metas.length && state.zoom !== 1 && document.head && document.readyState !== 'loading') {
-          metas.push(document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport' })));
-        }
-        for (const meta of metas) {
-          const page = state.pages.get(meta);
-          // Anything but what was written here last is the page's own.
-          const own = page && meta.content === page.written ? page.own : meta.content;
-          const written = state.zoom === 1 ? own : scaled(own);
-          state.pages.set(meta, { own, written });
-          if (meta.content !== written) meta.content = written;
-        }
-      };
-      apply();
-      if (state.observer) return;
-      state.observer = new MutationObserver(apply);
-      const watch = node => {
-        state.observer.disconnect();
-        state.observer.observe(node, { subtree: true, childList: true, attributeFilter: ['content'] });
-      };
-      // The head is all that is watched once the page has one for good.
-      if (document.readyState !== 'loading') return watch(document.head ?? document);
-      watch(document);
-      addEventListener('DOMContentLoaded', () => { apply(); watch(document.head ?? document); }, { once: true });
-    }
-    """
 
     /// The Dark Page button and menu item. The choice lasts for the site: as its Website Settings
     /// override in a regular tab, and for the tab's lifetime in a private one.
@@ -1157,45 +1106,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func pinnedBars() async -> (top: Bool, bottom: Bool, topBar: CGFloat)? {
         let host = loadedWebView?.superview as? BrowserWebView.PageHost
         let framed = host?.usesObscuredInsets == false
-        guard let pins = await run("(\(Self.pinnedBarsScript))(\(framed), \(host?.bounds.height ?? 0))") as? [Double],
+        guard let pins = await run(PageScripts.app.call("PinnedBars", "\(framed)", "\(host?.bounds.height ?? 0)")) as? [Double],
               pins.count == 2 else { return nil }
         return (pins[0] >= 0, pins[1] >= 0, pins[0] * (loadedWebView?.bounds.width ?? 0))
     }
-
-    /// How tall a bar fixed or sticky under the top edge of the page's window is, and with `bottom` one over its
-    /// bottom edge, each as a share of the window's width, which holds at any zoom, or -1 for none. Something
-    /// pinned that fills the window, such as a backdrop, is no bar: one as tall as half the `pane`, whose height
-    /// does not change as the page is ended above the controls. A bar can overflow a pinned wrapper of no height,
-    /// so what shows is measured too. WebKit answers for no point outside what shows, and a page resting below
-    /// the status band shows none of its bottom edge (`innerHeight` leaves the band out), so there the page's
-    /// elements are measured instead.
-    // ponytail: the first 3,000 elements are measured, so a bar deeper in a large page goes unseen until the
-    // page scrolls and shows its bottom edge, and a second bar stacked under the top one is not counted in its
-    // height. A script that reports its pinned bars is the upgrade.
-    private static let pinnedBarsScript = """
-    (bottom, pane) => {
-      const tall = element => element.getBoundingClientRect().height;
-      const pinned = hits => {
-        for (const hit of hits) {
-          let element = hit;
-          while (element && element !== document.documentElement
-                 && !['fixed', 'sticky'].includes(getComputedStyle(element).position)) element = element.parentElement;
-          if (element && element !== document.documentElement && tall(element) < (pane || innerHeight) / 2) {
-            return Math.max(tall(element), tall(hit)) / innerWidth;
-          }
-        }
-        return -1;
-      };
-      const height = document.documentElement.clientHeight, middle = innerWidth / 2;
-      const measured = y => Array.from(document.body.getElementsByTagName('*')).slice(0, 3000).filter(element => {
-        const box = element.getBoundingClientRect();
-        return box.top <= y && box.bottom > y && box.left <= middle && box.right > middle;
-      });
-      return [pinned(globalThis.__xenonReportBackground?.() ?? document.elementsFromPoint(middle, 1)),
-              bottom ? pinned(innerHeight < height ? measured(height - 1)
-                                                   : document.elementsFromPoint(middle, height - 1)) : -1];
-    }
-    """
 
     /// Xenon's page tools run apart from the page's own scripts.
     func run(_ script: String) async -> Any? {
@@ -1376,11 +1290,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let privacyScript: WKUserScript? = if let privacySettings,
             privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
             WKUserScript(
-                source: Self.privacyScript(
-                    fingerprintProtection: privacySettings.blockFingerprinting,
-                    sendGlobalPrivacyControl: privacySettings.sendGlobalPrivacyControl,
-                    sendDoNotTrack: privacySettings.sendDoNotTrack
-                ),
+                source: PageScripts.app.call("PrivacySignals", "\(privacySettings.blockFingerprinting)",
+                                             "\(privacySettings.sendGlobalPrivacyControl)", "\(privacySettings.sendDoNotTrack)"),
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: false
             )
@@ -1463,47 +1374,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 }
             }
         ]
-    }
-
-    private static func privacyScript(
-        fingerprintProtection: Bool,
-        sendGlobalPrivacyControl: Bool,
-        sendDoNotTrack: Bool
-    ) -> String {
-        """
-    (() => {
-      const define = (object, key, getter) => {
-        try { Object.defineProperty(object, key, { get: getter, configurable: true }); } catch (_) {}
-      };
-      if (\(fingerprintProtection ? "true" : "false")) {
-        // WebKit already rounds the core count to 4 or 8. Leave it and the automation status
-        // alone: a replaced getter makes bot checks, such as Costco's, refuse the page's requests.
-        const original = HTMLCanvasElement.prototype.toDataURL;
-        HTMLCanvasElement.prototype.toDataURL = function(...args) {
-          try {
-            const context = this.getContext('2d');
-            if (context && this.width && this.height) {
-              const pixel = context.getImageData(0, 0, 1, 1);
-            const originalPixel = new Uint8ClampedArray(pixel.data);
-            pixel.data[0] ^= 1;
-            context.putImageData(pixel, 0, 0);
-            const result = original.apply(this, args);
-            pixel.data.set(originalPixel);
-            context.putImageData(pixel, 0, 0);
-            return result;
-          }
-        } catch (_) {}
-        return original.apply(this, args);
-        };
-      }
-      if (\(sendGlobalPrivacyControl ? "true" : "false")) {
-        define(Navigator.prototype, 'globalPrivacyControl', () => true);
-      }
-      if (\(sendDoNotTrack ? "true" : "false")) {
-        define(Navigator.prototype, 'doNotTrack', () => '1');
-      }
-    })();
-    """
     }
 }
 
@@ -1608,11 +1478,7 @@ extension BrowserTab: WKNavigationDelegate {
         let document = documents
         Task {
             // The icon a site offers for a home screen, and the one it shows in a tab.
-            let script = """
-            [document.querySelector('link[rel~=apple-touch-icon][href]'),
-             Array.from(document.querySelectorAll('link[rel~=icon][href]')).pop()].map(link => link ? link.href : '')
-            """
-            let links = ((try? await webView.evaluateJavaScript(script)) as? [String] ?? []).map { link in
+            let links = ((try? await webView.evaluateJavaScript(PageScripts.app.call("IconLinks"))) as? [String] ?? []).map { link in
                 URL(string: link).flatMap { $0.isHTTPOrHTTPS ? $0 : nil }
             }
             guard documents == document else { return }
@@ -1814,11 +1680,7 @@ extension BrowserTab: WKNavigationDelegate {
             self?.showNavigationFailure(nsErr, destination: failedURL, provisional: false)
         }
         // Text can have arrived before its first paint, but text in a hidden body is nothing to read.
-        webView.evaluateJavaScript("""
-            performance.getEntriesByName("first-contentful-paint").length > 0
-                || !!document.body?.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-                && !!document.body.innerText.trim()
-            """, in: nil, in: .defaultClient) { [weak self, weak webView] answer in
+        webView.evaluateJavaScript(PageScripts.app.call("ReadableText"), in: nil, in: .defaultClient) { [weak self, weak webView] answer in
             guard let self, let webView, readableDeadline != nil, documents == document,
                   accepts(webView, navigation) else { return }
             readableDeadline?.cancel()
