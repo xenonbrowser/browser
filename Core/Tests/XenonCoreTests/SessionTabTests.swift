@@ -389,6 +389,11 @@ extension BrowserSessionTests {
         try await checkLockedOutput(markup: true)
     }
 
+    /// UIKit ignores a dismissal while the preview is still opening.
+    func testPrivateLockDismissesMarkupThatIsStillOpening() async throws {
+        try await checkLockedOutput(markup: true, opened: false)
+    }
+
     func testPrivateLockDismissesExport() async throws {
         try await checkLockedOutput(markup: false)
     }
@@ -431,8 +436,8 @@ extension BrowserSessionTests {
         await fulfillment(of: [deleted], timeout: 5)
     }
 
-    private func checkLockedOutput(markup: Bool) async throws {
-        try await withPageOutput(markup: markup) { browser, tab, data, root, output in
+    private func checkLockedOutput(markup: Bool, opened: Bool = true) async throws {
+        try await withPageOutput(markup: markup, opened: opened) { browser, tab, data, root, output in
             // Two in-flight PDF generations can finish after the first viewer is already visible.
             let second = try PageDocument(data: data)
             tab.present(second, markup: !markup)
@@ -447,7 +452,7 @@ extension BrowserSessionTests {
         }
     }
 
-    private func withPageOutput(markup: Bool, check: (BrowserStore, BrowserTab, Data, UIViewController,
+    private func withPageOutput(markup: Bool, opened: Bool = true, check: (BrowserStore, BrowserTab, Data, UIViewController,
                                                       UIViewController) async throws -> Void) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -471,7 +476,12 @@ extension BrowserSessionTests {
         XCTAssertTrue(tab.loadedWebView?.window === window)
         XCTAssertNil(tab.pageError)
         tab.present(document, markup: markup)
-        await waitForPageOutput(in: root)
+        if opened {
+            await waitForPageOutput(in: root)
+        } else {
+            for _ in 0..<600 where root.presentedViewController == nil { await ScreenRefreshes.wait(1) }
+            XCTAssertEqual(root.presentedViewController?.isBeingPresented, true, "The preview must still be opening")
+        }
         try await check(browser, tab, data, root, try XCTUnwrap(root.presentedViewController))
     }
 

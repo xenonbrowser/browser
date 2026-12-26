@@ -676,6 +676,13 @@ final class EdgeToolbarUITests: BrowserUITests {
         app.activate()
         XCTAssertTrue(app.staticTexts["Private Browsing Is Locked"].appears(), "The private tab must come back locked")
         XCTAssertFalse(openedScreenshot.exists, "The lock must close the picture over it")
+        // A preview stuck while opening covers the screen but is missing from the element tree.
+        XCTAssertTrue(settles {
+            guard let center = displayedColor(in: { screen in
+                CGRect(x: screen.width / 2, y: screen.height / 2, width: 1, height: 1)
+            }) else { return false }
+            return !(center.green > 150 && center.red < 100 && center.blue < 130)
+        }, "The private picture must not stay on the screen")
         attachScreenshot(named: "Private lock over a feedback screenshot")
     }
 

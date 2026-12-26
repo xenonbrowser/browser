@@ -305,6 +305,7 @@
       "XenonTests/BrowserSessionTests/testPrivateLockCancelsPendingScreenshotEvenAfterUnlock",
       "XenonTests/BrowserSessionTests/testOversizedPageRefusesScreenshotWithoutSharingAPartialImage",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkup",
+      "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkupThatIsStillOpening",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesExport",
       "XenonTests/BrowserSessionTests/testClosingAnOpenedAttachmentDeletesItsCopy",
       "XenonTests/BrowserSessionTests/testMarkupSavedFromQuickLooksFileQueueOffersTheEditedPDF"

@@ -436,7 +436,10 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         retained = self
         self.controller = controller
         presenter = root
-        root.present(controller, animated: true)
+        root.present(controller, animated: true) { [weak self] in
+            // UIKit ignores a dismissal until the controller has opened, so one cancelled on its way in goes here.
+            if self?.controller !== controller { controller.presentingViewController?.dismiss(animated: false) }
+        }
     }
 
     @MainActor func preview(from root: UIViewController) {
@@ -454,8 +457,11 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         // A dismissal callback must never present a second controller over the private lock.
         presenter = nil
         edited.withLock { $0 = false }
+        // Quick Look opens through a picture of its own beside its view, so what holds both is hidden.
         controller?.viewIfLoaded?.isHidden = true
+        controller?.presentationController?.containerView?.isHidden = true
         controller?.presentingViewController?.dismiss(animated: false)
+        controller = nil
         retained = nil
         _ = close(edited: false)
     }
