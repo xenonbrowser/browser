@@ -716,7 +716,19 @@ extension BrowserTab {
     }
 }
 
-/// A tab's page at the size of the display: its last capture, or the start page itself.
+/// Like the cover used during navigation, this holds the frame already on screen without asking WebKit
+/// to paint or preparing a bitmap on the main actor. It lives only in the overview during the refresh.
+private struct PanePicture: UIViewRepresentable {
+    let pane: BrowserWebView.PageHost
+
+    func makeUIView(context: Context) -> UIView {
+        pane.snapshotView(afterScreenUpdates: false) ?? UIView()
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
+/// A tab's page at the size of the display: its current pane, its last capture, or the start page itself.
 private struct TabPreview: View {
     @ObservedObject var tab: BrowserTab
     let shape: PageShape
@@ -726,6 +738,14 @@ private struct TabPreview: View {
             NewTabView(tab: tab, controlsEdge: shape.addressEdge, controlsHeight: shape.addressRoom,
                        paneWidth: shape.screen.width - shape.insets.leading - shape.insets.trailing,
                        previewInsets: shape.insets, previewHeight: shape.screen.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else if let pane = tab.snapshots.refreshingPreviewPane {
+            PanePicture(pane: pane)
+                .id(tab.id)
+                .aspectRatio(pane.bounds.width / max(1, pane.bounds.height), contentMode: .fill)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(Color(uiColor: tab.bandColour))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else if let image = tab.snapshots.cachedPreview {

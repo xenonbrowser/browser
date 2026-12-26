@@ -209,6 +209,13 @@ final class TabSnapshotController: TabController {
     var previewsEnabled: Bool { tab?.defaults.object(forKey: BrowserTab.previewSettingKey) as? Bool != false }
     var cachedPreview: UIImage? { tab?.canKeepPage == true && previewsEnabled ? pagePreview : nil }
 
+    /// Until the new thumbnail arrives, the visible pane is more recent than the load-finish picture.
+    var refreshingPreviewPane: BrowserWebView.PageHost? {
+        guard previewRequest != nil, cachedPreview != nil, let pane = tab?.loadedWebView?.superview as? BrowserWebView.PageHost,
+              pane.window != nil, !pane.isPageCovered else { return nil }
+        return pane
+    }
+
     /// Keep a small image of the page as its pane shows it with this tab, in memory only. `shown` gets that
     /// image at full size for the launch picture. Presentation never depends on delivery.
     func capturePagePreview(shown: (@MainActor (UIImage?) -> Void)? = nil) {
