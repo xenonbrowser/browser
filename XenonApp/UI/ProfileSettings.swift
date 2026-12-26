@@ -293,7 +293,7 @@ private struct ProfileEditor: View {
                     }
                 }
             } message: { item in
-                Text("This removes \(item.name)’s tabs, sign-ins and downloads from this device and cancels its transfers. Synced data stays on the server.")
+                Text("This removes \(item.name)’s tabs, sign-ins and downloads from this device and cancels its transfers.")
             }
             .alert("Profile Not Removed", isPresented: $removalFailed) {
                 Button("OK", role: .cancel) {}

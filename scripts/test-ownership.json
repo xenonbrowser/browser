@@ -375,7 +375,6 @@
       "XenonTests/BrowserSessionTests/testProfileLockRejectsCancelledAndStaleSwitchesAndProtectsOtherWindows",
       "@manageProfiles",
       "XenonTests/BrowserSessionTests/testProfileUpgradeKeepsLegacySlotsAndReassignsOnlyOneWindow",
-      "XenonTests/BrowserSessionTests/testProfileSyncResumesOnlyTheBoundAccountAndRejectsLateCheckpoints",
       "XenonTests/BrowserSessionTests/testDownloadInventoriesAndAppearanceStayWithTheirProfile",
       "XenonTests/BrowserSessionTests/testOnlyOriginalProfileHandlesUnscopedSystemActivity",
       "@systemCopies",

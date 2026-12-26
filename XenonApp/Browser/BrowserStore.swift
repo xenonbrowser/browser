@@ -115,7 +115,6 @@ final class BrowserStore: ObservableObject {
         let downloads: DownloadStore
         /// Windows share the downloads, so they also share what has been read out about them.
         let announcer = NoticeAnnouncer()
-        let sync: ProfileSync
         fileprivate let articles: OfflineArticles
         private(set) var disposed = false
         var hidesSystemActivity = false
@@ -335,7 +334,6 @@ final class BrowserStore: ObservableObject {
             self.cachesDirectory = cachesDirectory
             sceneIDs = Set(defaults.stringArray(forKey: Keys.scenes) ?? [])
             snapshots = BrowserSnapshots(defaults: defaults)
-            sync = ProfileSync(defaults: defaults, snapshots: snapshots)
             #if XENON_DEV
             let eligible = false
             #else
@@ -424,7 +422,6 @@ final class BrowserStore: ObservableObject {
         func dispose() async {
             disposed = true
             for window in windows.allObjects { retireOwner(of: window.session) }
-            sync.dispose()
             siteIcons.clear()
             initialFiltersTask?.cancel()
             importing?.cancel()
@@ -2966,8 +2963,6 @@ final class BrowserStore: ObservableObject {
             return
         }
         snapshots.save(value, key: key)
-        if key == Keys.shortcuts { profile.sync.changed(.favorites) }
-        if key == Keys.readingList { profile.sync.changed(.readingList) }
         if [Keys.bookmarks, Keys.readingList, Keys.shortcuts].contains(key) { profile.refreshSystemLibrary() }
     }
 
