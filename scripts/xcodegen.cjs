@@ -2,7 +2,7 @@
 // Runs the pinned XcodeGen (scripts/pinned-releases.cjs). Contributors run `pnpm xcodegen generate` and CI runs it in
 // .github/actions/setup-ios.
 const { execFileSync } = require("node:child_process");
-const { writeFileSync } = require("node:fs");
+const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { install } = require("./pinned-releases.cjs");
 
@@ -51,6 +51,12 @@ if (require.main === module) {
       }] } },
     }));
     execFileSync(binary, process.argv.slice(2), { stdio: "inherit", cwd: root });
+    // XcodeGen also lists the local package as a file named after this checkout's folder, so each checkout would
+    // generate a different project. Xcode finds the package without that entry.
+    const project = join(root, "Xenon.xcodeproj/project.pbxproj");
+    const contents = readFileSync(project, "utf8");
+    const [, folder] = contents.match(/^\t+(\w{24}) .*isa = PBXFileReference;.* path = \.; sourceTree = SOURCE_ROOT; \};$/m) ?? [];
+    if (folder) writeFileSync(project, contents.split("\n").filter(line => !line.includes(folder)).join("\n"));
   } catch (error) {
     if (error.status == null) console.error(error.message);
     process.exit(error.status ?? 1);

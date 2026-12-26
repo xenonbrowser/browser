@@ -26,6 +26,10 @@ pnpm xcodegen generate
 open Xenon.xcodeproj
 ```
 
+The project uses the repository's own `Package.swift` as a local package. That file is the only place that lists `XenonCore`'s
+dependencies and pins their revisions. App code and hosted tests can import any of them, such as `FeedbackIntakeClient`,
+without another entry in `project.yml`.
+
 Build on Apple silicon with [rustup](https://rustup.rs/) on PATH. Before Xcode resolves dependencies,
 `pnpm xcodegen generate` runs `scripts/third-party.sh --build`. Cargo uses `rust-toolchain.toml` and the
 locked dependencies in `Core/AdblockFFI/Cargo.lock` to build `.build/AdblockFFI.xcframework` for iOS,

@@ -34,8 +34,6 @@ function regenerate(row, run) {
     }
   } else if (kind === "swift") {
     edit("Package.swift", current, candidate);
-    edit("project.yml", current, candidate);
-    run("pnpm", "xcodegen", "generate");
     run("xcrun", "swift", "package", "resolve");
   } else if (kind === "cargo") {
     if (row.spec.startsWith("=")) edit(files[0], row.line, row.line.replace(current, candidate));

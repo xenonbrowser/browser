@@ -85,7 +85,7 @@ jobs:
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-      # APP_PROFILE_SPECIFIER reaches only the Xenon target (project.yml); the XenonCore framework takes no profile.
+      # APP_PROFILE_SPECIFIER reaches only the Xenon target (project.yml); the package's targets take no profile.
       # Actions evaluates this env even when an earlier failure skips the step, so default profiles to keep the real
       # error the only one in the run.
       - name: Archive Xenon

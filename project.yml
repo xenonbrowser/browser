@@ -23,20 +23,10 @@ settings:
     APP_ICON_NAME: AppIcon
     XENON_FEEDBACK_ORIGIN: "https://cheerful-zebra-124.convex.site"
 packages:
-  # FeedbackIntakeClient after v1.0.3, with fixes that have no release note (FBK-24).
-  FeedbackIntakeClient:
-    url: https://github.com/MaudeCode/feedback-intake.git
-    revision: c6663ab87fec911d77d0e75885fff6dfcbc7286c
-  # The same revisions Package.swift pins: certificate parsing for the Connection panel.
-  SwiftCertificates:
-    url: https://github.com/apple/swift-certificates.git
-    revision: 64101f4859486cba9480e325a1faeac9343a1300
-  SwiftASN1:
-    url: https://github.com/apple/swift-asn1.git
-    revision: 811e7af3a1829600a9bc34e03ff70d2e849c28c7
-  SwiftCrypto:
-    url: https://github.com/apple/swift-crypto.git
-    revision: b0b1963823fe828065ef49c09c8c9489f43cf7be
+  # Package.swift lists XenonCore's dependencies and pins their revisions.
+  XenonCore:
+    path: .
+    group: ""
 schemes:
   Xenon:
     build:
@@ -64,37 +54,6 @@ schemes:
         "-xenon.filters.checked": true
         "32503680000": true
 targets:
-  XenonCore:
-    type: framework
-    platform: iOS
-    sources:
-      - path: Core/Sources/XenonCore
-    dependencies:
-      - framework: .build/AdblockFFI.xcframework
-        embed: false
-      - package: FeedbackIntakeClient
-      - package: SwiftCertificates
-        product: X509
-      - package: SwiftASN1
-      - package: SwiftCrypto
-        product: Crypto
-      - package: SwiftCrypto
-        product: CryptoExtras
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon.core
-        GENERATE_INFOPLIST_FILE: YES
-        SKIP_INSTALL: YES
-        DEFINES_MODULE: YES
-        # Exports only XenonCore's own names. The linker keeps whatever is exported, and the libraries above
-        # otherwise export code that nothing calls.
-        EXPORTED_SYMBOLS_FILE: Config/XenonCore.exports
-      configs:
-        Release:
-          # An archive strips only what it installs, so it leaves this framework's local symbol names in. The dSYM
-          # is written first and keeps them for crash reports.
-          DEPLOYMENT_POSTPROCESSING: YES
-          STRIP_STYLE: non-global
   Xenon:
     type: application
     platform: iOS
@@ -135,8 +94,7 @@ targets:
       - target: SaveBookmark
       - target: SaveReading
       - target: Widgets
-      - target: XenonCore
-      - package: FeedbackIntakeClient
+      - package: XenonCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon$(APP_IDENTIFIER_SUFFIX)
@@ -145,7 +103,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: $(APP_ENTITLEMENTS_FILE)
         # ios-publish.yml sets APP_PROFILE_SPECIFIER for a manually signed archive; a global
-        # PROVISIONING_PROFILE_SPECIFIER would also reach XenonCore, which takes no profile.
+        # PROVISIONING_PROFILE_SPECIFIER would also reach the package's targets, which take no profile.
         PROVISIONING_PROFILE_SPECIFIER: $(APP_PROFILE_SPECIFIER)
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: $(APP_ICON_NAME)
@@ -161,6 +119,9 @@ targets:
       configs:
         Debug:
           APP_ENTITLEMENTS_FILE: Config/Development.entitlements
+          # A Debug build links the app as a library that the hosted tests load. The linker keeps whatever a library
+          # exports, so export only what the tests use and leave out the crypto and ad blocking code nothing calls.
+          EXPORTED_SYMBOLS_FILE: Config/Debug.exports
           # Test builds are unsigned, and the simulator refuses its keychain to an app with no identifier. A signed
           # build leaves this empty, and Xcode links the real entitlements.
           LD_ENTITLEMENTS_SECTION: $(UNSIGNED_ENTITLEMENTS_$(CODE_SIGNING_ALLOWED))
@@ -184,8 +145,6 @@ targets:
         buildPhase: resources
     dependencies:
       - target: Xenon
-      - target: XenonCore
-      - package: FeedbackIntakeClient
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon.tests
