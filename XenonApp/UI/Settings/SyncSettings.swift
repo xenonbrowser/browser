@@ -126,7 +126,7 @@ struct SyncSettings: View {
             SyncPhrase(phrase: offer.phrase)
             if isFull { SyncWarning("This account has no room for another device. Remove one, and this request goes on.") }
             LabeledContent("Ends In") { Text(timerInterval: Date.now...max(.now, offer.expires)).monospacedDigit() }
-            Button("Cancel Request", systemImage: "xmark", role: .destructive) { sync.abandonPairing() }.tint(.red)
+            Button("Cancel Request", systemImage: "xmark", role: .destructive) { sync.abandonPairing() }.listItemTint(.red)
         } header: {
             SettingHelpLabel(title: "Approve on Another Device", explanation: "Open Xenon Sync on a device that is already connected. Scan this code there, or approve the request that shows the same words.")
         }
@@ -136,7 +136,7 @@ struct SyncSettings: View {
         Section {
             SyncPhrase(phrase: phrase)
             Button("They Match", systemImage: "checkmark") { sync.acceptKey() }
-            Button("They Don’t Match", systemImage: "xmark", role: .destructive) { sync.abandonPairing(mismatch: true) }.tint(.red)
+            Button("They Don’t Match", systemImage: "xmark", role: .destructive) { sync.abandonPairing(mismatch: true) }.listItemTint(.red)
         } header: {
             SettingHelpLabel(title: "Compare with the Other Device", explanation: "The device that approved shows the same words. Different words mean that someone else answered.")
         }
@@ -175,7 +175,7 @@ struct SyncSettings: View {
                 manage
                 SyncExportButton(sync: sync)
             }
-            Button("Disconnect", systemImage: "xmark.circle", role: .destructive) { leaving = .disconnect }.tint(.red)
+            Button("Disconnect", systemImage: "xmark.circle", role: .destructive) { leaving = .disconnect }.listItemTint(.red)
                 .accessibilityIdentifier("Disconnect account")
                 .disabled(sync.work == .leaving)
         }
@@ -502,8 +502,15 @@ private struct SyncEmailFields: View {
         }
     }
 
-    private func send() { if address.contains("@") { sync.sendCode(to: address, attaching: attaching) } }
-    private func enter() { sync.enter(code: code) }
+    private func send() {
+        guard address.contains("@") else { return }
+        code = ""
+        sync.sendCode(to: address, attaching: attaching)
+    }
+    private func enter() {
+        address = ""
+        sync.enter(code: code)
+    }
 }
 
 /// For a Xenon Sync server someone runs themselves.
@@ -927,8 +934,8 @@ private struct SyncManagement: View {
                     if let overview = sync.overview {
                         LabeledContent("Devices", value: "\(overview.devices.count) of \(inventory.deviceLimit)")
                     }
-                    Button("Erase Account Data", systemImage: "eraser", role: .destructive) { leaving = .startOver }.tint(.red)
-                    Button("Delete Account", systemImage: "trash", role: .destructive) { leaving = .delete }.tint(.red)
+                    Button("Erase Account Data", systemImage: "eraser", role: .destructive) { leaving = .startOver }.listItemTint(.red)
+                    Button("Delete Account", systemImage: "trash", role: .destructive) { leaving = .delete }.listItemTint(.red)
                 }
                 .disabled(sync.work != nil)
             } else {
