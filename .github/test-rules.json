@@ -70,6 +70,11 @@
       "patterns": ["\\ballElementsBoundByIndex\\s*\\.\\s*(?:flatMap|compactMap|map|contains|filter|reduce)\\b"],
       "message": "test-audit snapshot: read several elements from one app.snapshot(). An element bound by index fails the test when its view leaves between the count and the read."
     },
+    "ready-web-content-termination": {
+      "paths": ["Core/Tests"],
+      "patterns": ["\\b_killWebContentProcess\\b"],
+      "message": "test-audit ready. Use endProcess(of:) to reset the page and confirm WebKit's termination callback. A kill request can leave the page alive."
+    },
     "ready-download-preview-dismissal": {
       "paths": ["Core/Tests"],
       "multiline": true,
