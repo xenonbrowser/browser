@@ -25,6 +25,11 @@ Only set `XENON_IPAD`, `XENON_IPHONE` or `XENON_DUO` to pin a device already lea
 | Rebuild and rerun failed methods on the original simulator model and runtime | `pnpm test:failed path/to/tests.xcresult` |
 
 `test:focus` takes one or more Xcode identifiers. Quote Swift Testing signatures containing parentheses.
+It runs shared tests once on iPad, even when they can fold a Duo. It sends the compact rail and keyboard
+tests to iPhone and Duo-only tests to Duo, including those in a named suite. Mixed selections build once.
+Put `--phone` or `--duo` before the selectors to run them on that device alone. For example, to exercise a fold, run
+`pnpm test:focus --duo XenonUITests/EdgeToolbarUITests/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload`.
+
 For a package failure use `xcrun swift test --filter` with the failed test name. Verify it actually ran.
 Keep the first failure and the focused rerun as separate evidence. If the runner failed before identifying a
 test, diagnose the build, simulator or crash log first. The rerun command refuses an empty selection.
@@ -49,8 +54,14 @@ adding simulator targets. The merge queue always builds the app and the simulato
   iPhone journeys. Direct test edits always add their own coverage. Name matching can include extra callers.
 - Shared UI launch setup selects critical UI journeys. The app-hosted browser fixture selects hosted
   checks. Common app code, shared page origins and unmapped native inputs use targeted smoke tests
-  for launch, held storage, privacy, navigation, tabs, typing and Return across the relevant devices.
+  for launch, held storage, privacy, navigation, tabs, typing and Return on iPad.
   Unmapped paths appear in the preview. The preview keeps the tests selected by other changes.
+
+`pnpm test` and the merge queue use the same device rules. The compact layout and viewport owners in
+`phoneOwners` select the iPhone rail and keyboard tests. Direct edits to those tests and the hosted
+viewport tests also keep their iPhone coverage. Shared profile, feedback, help and highlight journeys
+stay on iPad. Affected releases keep the broader iPhone owner, smoke and journey lists. Full regression
+uses its own fixed iPhone selection.
 
 A UI test is then left out if `main`'s [recording](#hosted-regression) shows that it ran none of the changed code
 (XEN-500). This applies only to tests listed for a changed Swift file in `XenonApp/` or `Core/Sources/`. The preview
@@ -60,8 +71,9 @@ names the tests it left out and the recorded commits. A file keeps its whole lis
 - No recorded test ran one of the changed lines, or either line around added code. A stored property is one example.
 - A changed line is different in the recorded commit, or that commit can't be fetched.
 
-A test missing from the recording always runs. So do app-hosted tests, [iPhone Duo tests](#iphone-duo-tests), tests the
-PR edits and the smoke tests for unmapped inputs. `pnpm test` downloads each shard's newest recording from `main` with
+The recording cannot remove an unrecorded test, an app-hosted test, a [folding test](#iphone-duo-tests),
+a directly edited test or a smoke test for an unmapped input from its selected device.
+`pnpm test` downloads each shard's newest recording from `main` with
 `gh` and keeps it in `~/Library/Caches/xenon-ui-coverage`. Without GitHub it uses the saved copies, and without those it
 runs every listed test. The merge queue applies the same rule. Releases don't, because nothing tests the app after them.
 
@@ -72,13 +84,13 @@ to keep (XEN-528):
 
 - A test that reaches a skip reason starting with `"Requires the Duo`, such as `requireDuoCover()` in
   `BrowserUITests.swift`, runs only on the Duo.
-- A test that reaches `simulatorHinge()` keeps its iPad or iPhone run and also runs on the Duo, where it fails if the
-  hinge can't move.
+- A shared test that reaches `simulatorHinge()` keeps its ordinary run. On a Duo it fails if the hinge can't move.
 
-Every selection follows this rule: `pnpm test`, `pnpm test:focus`, the merge queue, releases and the full regression. No
-Duo boots unless the selection has one of these tests. The [recording](#hosted-regression) never leaves one out, because it
-holds no run on a Duo. A skip on the Duo is a failure, on a retry as well. Folding needs Xcode 27.3 and its
-iOS 27.3 simulator. CI builds with the version `.github/actions/setup-ios` pins and runs only the Duo tests with the one in
+For `pnpm test` and the merge queue, only a direct test or helper edit or a matching entry in
+`duoOwners` selects a Duo run. Each entry names the journeys for that layout, hinge or cover change.
+A profile change in the same batch still gets only its iPad run. Full regression and releases run all
+selected Duo cases, including indirect folding journeys. A skip on the Duo is a failure, on a retry as well.
+Folding needs Xcode 27.3 and its iOS 27.3 simulator. CI builds with the version `.github/actions/setup-ios` pins and runs only the Duo tests with the one in
 `XENON_DUO_XCODE`. In the merge queue and releases, those run on a GetMac runner of their own.
 
 Aim for ordinary PR validation under ten minutes. Check the preview against the actual change.
@@ -137,7 +149,8 @@ build:
 - `ios / build and affected tests` always runs. It has the package tests, the app size check and the iPad tests. It also
   runs the iPhone tests when the PR selects no iPad test.
 - `ios / iPhone affected tests` runs the iPhone tests when the PR selects both iPad and iPhone tests (XEN-726).
-- `ios / iPhone Duo tests` runs when the PR selects an [iPhone Duo test](#iphone-duo-tests).
+- `ios / iPhone Duo tests` runs when the PR selects an [iPhone Duo test](#iphone-duo-tests) or the
+  [iPad test that requires iOS 27.3](#hosted-regression). The latter alone boots only an iPad.
 
 `CI Gate` needs every job that started to pass. Merge-queue jobs use `fail-fast`, so a failure in one shard cancels the
 remaining GetMac runners immediately instead of burning minutes on an entry that will not land.
