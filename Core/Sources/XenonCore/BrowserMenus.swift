@@ -118,8 +118,9 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
 
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case sync, profiles, search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
-         browserTheme, appIcon, startPage, toolbars, haptics, notifications, websiteSettings, openLinks, features, feedback,
+    // Search uses declaration order for equally named controls. Offer general site choices before private overrides.
+    case sync, profiles, search, privacy, websiteSettings, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
+         browserTheme, appIcon, startPage, toolbars, haptics, notifications, openLinks, features, feedback,
          reportNotifications, support, about
 
     public var id: Self { self }
@@ -216,6 +217,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let alwaysOpenPrivateTabs = "Always Open Private Tabs"
         public static let showFavoritesInPrivateSearch = "Show Favorites in Private Search"
         public static let darkPages = "Dark Pages"
+        public static let privateDarkPages = "Dark Pages in Private Tabs"
         public static let lockPrivateTabs = "Lock Private Tabs"
         public static let importBookmarks = "Import Bookmarks"
         public static let exportBookmarks = "Export Bookmarks"
@@ -289,7 +291,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .privateBrowsing: [(Control.privateTheme, ["appearance", "private colors"]),
                                 (Control.alwaysOpenPrivateTabs, ["private", "links", "widgets", "bookmarks"]),
                                 (Control.showFavoritesInPrivateSearch, ["private", "favorites", "start page", "search"]),
-                                (Control.blockAdsAndTrackers, ["private"]), (Control.darkPages, ["private"]),
+                                (Control.blockAdsAndTrackers, ["private"]), (Control.privateDarkPages, ["private"]),
                                 (Control.lockPrivateTabs, ["private", "face id", "touch id", "passcode"])]
         case .bookmarks: [(title, ["folders"])]
         case .readingList: [(title, ["offline", "read later"])]

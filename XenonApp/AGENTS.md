@@ -124,6 +124,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | The page menu | Reader, Find on Page, Translate, Share, Add to Reading List and Website Settings titles and symbols |
 | Search | Search providers, default engine, Kagi account requirements, suggestion defaults, data sent while typing and private tab behavior |
 | Privacy | Ad and tracker blocking, site exceptions in the page menu and Answer Cookie Popups (on unless turned off in the walkthrough or Settings) |
+| Dark Pages | Live page sample and the Website Settings picker for Off, Match Appearance and Always On. Skip leaves a new install off and replay preserves the current choice. |
 | You’re set | Eligibility for Default Browser and the system settings shortcut, Finish and optional Explore power features |
 | Move the buttons | Drag the local practice handle to either edge or hold it to customize Toolbar and More without changing saved buttons, Move Aside and the bottom bar alternative |
 | Bangs | Search shortcuts and names from BangShortcut defaults that mean the same in the bundled list, a bang before or after the search, Kagi’s own bangs |

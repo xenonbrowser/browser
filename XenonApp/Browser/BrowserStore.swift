@@ -267,6 +267,8 @@ final class BrowserStore {
             linkRules = BrowserStore.read(defaults, LinkRules.self, key: Keys.links) ?? LinkRules()
             // Nothing is kept before the first launch ends, so anything kept at all means Xenon ran before.
             let notices = updates ?? UpdateNotices(defaults: defaults)
+            // New secondary profiles are initialized at creation, even if first opened after a restart.
+            DarkPageMode.prepare(defaults, existing: id != nil || notices.previouslyInstalled)
             self.updates = notices
             needsWalkthrough = id == nil && notices.needsWalkthrough
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
@@ -650,7 +652,7 @@ final class BrowserStore {
             source = "newTab"
         }
         let shields = profile.preferences.privacy
-        let darkChoice = defaults.string(forKey: BrowserTab.darkPagesKey) ?? BrowserTab.darkPagesDefault
+        let darkChoice = defaults.string(forKey: BrowserTab.darkPagesKey) ?? DarkPageMode.off.rawValue
         let clearCameraFolded = defaults.object(forKey: ToolbarOptions.clearCameraKey) as? Bool
             ?? ToolbarOptions.clearCameraFoldedDefault
         let clearCameraOpen = defaults.object(forKey: ToolbarOptions.clearCameraOpenKey) as? Bool
