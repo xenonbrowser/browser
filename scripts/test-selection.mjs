@@ -21,6 +21,8 @@ const fileOwners = expandAll(ownership.files);
 const hostedTests = new Map(Object.entries(ownership.hostedSuites));
 const packageTests = new Set(ownership.packageSuites);
 const phoneOwners = new Set(ownership.phoneOwners);
+const releasePhoneOwners = new Set([...phoneOwners, ...ownership.releasePhoneOwners]);
+const duoOwners = expandAll(ownership.duoOwners);
 export const phone = groups.phone;
 const { phoneOnly, phoneSmoke, hostedSmoke, uiSmoke } = groups;
 const session = hosted + "/BrowserSessionTests";
@@ -152,7 +154,11 @@ function scriptCaller(path) {
 }
 
 // `unaffected` says whether a UI test of a changed file's list is known not to run the change (ui-test-coverage.mjs).
-export function plan(paths, methods = new Map(), unaffected = () => false) {
+export function plan(paths, methods = new Map(), {
+  release = false, failed = [], unaffected = () => false, folding = duoTests(uiSources()),
+} = {}) {
+  // Collect Duo candidates per path. A layout edit must not promote an unrelated profile edit in the same queue batch.
+  const duoCandidates = new Set();
   const chosen = new Set();
   const phoneMethods = new Set();
   const checks = new Set(paths.filter(path =>
@@ -185,24 +191,30 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
     } else if (feature && Object.hasOwn(app ? owners : core, feature)) {
       const affected = (ids, phone) => ids.filter(id => !id.startsWith(ui + "/") || !unaffected(entry.path, id, phone));
       add(affected((app ? owners : core)[feature], false));
-      if (phoneOwners.has(feature)) onPhone(affected(phoneSmoke, true));
-      if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout", "PageTools"].includes(feature)) onPhone(affected(groups.webFields, true));
+      if (release) {
+        if (releasePhoneOwners.has(feature)) onPhone(phoneSmoke);
+        if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout", "PageTools"].includes(feature)) onPhone(groups.webFields);
+      } else {
+        if (phoneOwners.has(feature)) onPhone(affected(phoneOnly, true));
+        for (const id of duoOwners[feature] ?? []) duoCandidates.add(id);
+      }
     } else if (path.startsWith("UITests/")) {
       const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
       const ids = methods.get(path);
       if (!ids && (!name || name === "BrowserUITests")) {
         add(uiSmoke);
-        onPhone(groups.address);
+        if (release) onPhone(groups.address);
         continue;
       }
       for (const id of ids ?? [ui + "/" + name]) {
         if (!phoneOnly.includes(id)) chosen.add(id);
-        onPhone(phone.filter(test => test === id || test.startsWith(id + "/")));
+        onPhone((release ? phone : phoneOnly).filter(test => matches(test, id)));
+        duoCandidates.add(id);
       }
     } else if (suite && isSession(suite)) {
       const ids = methods.get(path) ?? sessionFallback(suite);
       add(ids);
-      if (["SessionLaunchTests", "SessionViewportTests", "SessionTabTests"].includes(suite)) {
+      if (suite === "SessionViewportTests" || (release && ["SessionLaunchTests", "SessionTabTests"].includes(suite))) {
         onPhone(ids.includes(session) ? [session] : methods.get(path) ?? phoneSmoke);
       }
     } else if (["BrowserFixture", "StandInHost"].includes(suite)) {
@@ -214,16 +226,16 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
       fallback ??= path;
       add(hostedSmoke);
       add(uiSmoke);
-      onPhone(phoneSmoke);
+      if (release) onPhone(phoneSmoke);
     }
   }
-  onPhone(groups.phoneJourneys.filter(id => chosen.has(id)));
+  if (release) onPhone(groups.releasePhoneJourneys.filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;
   if (native) checks.delete("scripts/check-responsiveness.mjs");
   if (checks.size) result.checks = [...checks];
-  return result;
+  return release ? assignDuo(withFailed(result, failed), folding) : assignDuo(result, folding, [...duoCandidates]);
 }
 
 export function uiSources() {
@@ -351,18 +363,28 @@ function duoTests(files) {
   }));
 }
 
-// Every selection passes through here. A Duo-only test selected by name skips on an iPad or iPhone, and a method
-// selected alone must execute.
+const matches = (id, parent) => id === parent || id.startsWith(parent + "/");
+
 export function withDuo(selection, files = uiSources()) {
-  const tests = duoTests(files);
-  const chosen = [...selection.pad, ...selection.handset];
+  return assignDuo(selection, duoTests(files));
+}
+
+// Always remove exclusive methods from other devices, even when this run has no Duo candidates.
+function assignDuo(selection, tests, chosen = [...selection.pad, ...selection.handset]) {
   const elsewhere = ids => ids.filter(id => !tests.get(id));
   return { ...selection, pad: elsewhere(selection.pad), handset: elsewhere(selection.handset),
-    duo: [...tests.keys()].filter(id => chosen.some(parent => id === parent || id.startsWith(parent + "/"))) };
+    duo: [...tests.keys()].filter(id => chosen.some(parent => matches(id, parent))) };
+}
+
+export function focus(ids) {
+  const pad = ids.filter(id => !phoneOnly.includes(id));
+  const handset = phoneOnly.filter(test => ids.some(id => matches(test, id)));
+  const exclusive = new Map([...duoTests(uiSources())].filter(([, only]) => only));
+  return assignDuo({ pad, handset }, exclusive);
 }
 
 // A checkout is compared with its merge base on main, uncommitted work included. CI names the base commit instead.
-export async function changedPlan(from) {
+export async function changedPlan(from, failed = []) {
   const git = gitIn(process.cwd());
   const base = from ?? git(["merge-base", "origin/main", "HEAD"]).trim();
   const paths = [
@@ -383,19 +405,21 @@ export async function changedPlan(from) {
     }
   }
   const changed = paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path);
-  // Only a checkout and the merge queue leave tests out. Ask for maps only when the plan has a candidate.
-  if (from && process.env.GITHUB_EVENT_NAME !== "merge_group") return plan(changed, methods);
-  // Main records no run on the Duo, and a run that never folded proves nothing about one that does.
   const folding = duoTests(uiSources());
+  // Only a checkout and the merge queue leave tests out. Main still runs everything after them, but nothing runs after
+  // a release.
+  if (from && process.env.GITHUB_EVENT_NAME !== "merge_group") return plan(changed, methods, { release: true, failed, folding });
+  // Only request coverage when at least one test can use it. Main records no run on the Duo.
   let needsMaps = false;
-  const listed = plan(changed, methods, (_, id) => {
+  const listed = plan(changed, methods, { folding, unaffected(_, id) {
     if (!folding.has(id)) needsMaps = true;
     return false;
-  });
+  } });
   if (!needsMaps) return listed;
   const maps = await recordedMaps(git);
   const unaffected = unaffectedBy(maps, git, base);
-  const selection = plan(changed, methods, (path, id, phone) => !folding.has(id) && unaffected(path, id, phone));
+  const selection = plan(changed, methods, { folding, unaffected: (path, id, phone) =>
+    !folding.has(id) && unaffected(path, id, phone) });
   const left = [...listed.pad.filter(id => !selection.pad.includes(id)),
     ...listed.handset.filter(id => !selection.handset.includes(id)).map(id => id + " (iPhone)")];
   if (left.length) {
@@ -407,7 +431,7 @@ export async function changedPlan(from) {
 
 // A release also repeats the tests that main left failing (release-tests.mjs). One that was renamed or removed since
 // then cannot run, and the change that did it already selects the tests of its file.
-export function withFailed(selection, failed) {
+function withFailed(selection, failed) {
   const sources = target => {
     const directory = target === ui ? "UITests" : "Core/Tests/XenonCoreTests";
     return readdirSync(directory, { recursive: true }).filter(file => file.endsWith(".swift"))

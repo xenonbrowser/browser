@@ -8,11 +8,12 @@
     "core": "The same for Core/Sources/XenonCore/<name>.swift.",
     "integrations": "The same for Extensions/<name>.swift. The extensions share BrowserEntry with the app, so the smoke tests still run. No test hosts the widget itself.",
     "files": "The same for any other file by its path. Every simulator build bundles the sample notes that release-notes.mjs writes with lib/cli.mjs.",
-    "phoneOwners": "Features whose change also runs phoneSmoke on the iPhone.",
+    "phoneOwners": "Compact layout and viewport owners run phoneOnly in the queue. Releases also run phoneSmoke for the additional releasePhoneOwners.",
+    "duoOwners": "Queue selectors for changes to the display layout, hinge handling or the folding markup editor. Only tests that require the cover or move the hinge run on Duo.",
     "hostedSuites": "The XCTestCase each app-hosted test file holds. Some files contain a Swift Testing suite and a differently named XCTestCase.",
     "packageSuites": "Test files that run only in the Swift package.",
     "groups hostedSmoke, uiSmoke and phoneSmoke": "PR smoke is deliberately independent of the full matrix and test:phone.",
-    "groups phoneJourneys": "Journeys that also run on the iPhone when a change selects them.",
+    "groups releasePhoneJourneys": "Shared journeys that affected releases also run on the iPhone.",
     "groups systemCopies": "Locking the original profile withdraws its widget and Spotlight copies.",
     "groups widgetTheme": "The widget wears the regular theme. The app writes it to the widget's snapshot whenever the choice or its access changes.",
     "groups serverSignIn": "A download that needs a sign-in opens its page first, where the same question appears.",
@@ -261,7 +262,7 @@
       "XenonTests/BrowserSessionTests/testAShareWithNoLinkSaysSoBeforeItCloses",
       "XenonTests/BrowserSessionTests/testClosingTheShareSheetDiscardsAReceiptXenonNeverOpened"
     ],
-    "phoneJourneys": [
+    "releasePhoneJourneys": [
       "@reportJourneys",
       "@websiteProfile",
       "@returningProfile",
@@ -1024,20 +1025,29 @@
     ]
   },
   "phoneOwners": [
-    "XenonApp",
-    "Browser/BrowserStore",
-    "Browser/TabManager",
     "Browser/BrowserWebView",
-    "Browser/BrowserTab",
     "UI/BrowserRootView",
     "UI/BrowserChrome",
     "UI/AddressField",
     "UI/TabOverview",
+    "UI/ToolbarEditor",
+    "BrowserLayout"
+  ],
+  "duoOwners": {
+    "BrowserLayout": "@browserLayout",
+    "UI/BrowserRootView": "@browserLayout",
+    "UI/BrowserChrome": "@browserLayout",
+    "UI/BrowserControls": "@browserLayout",
+    "UI/Feedback/ScreenshotMarkup": "@feedbackImages"
+  },
+  "releasePhoneOwners": [
+    "XenonApp",
+    "Browser/BrowserStore",
+    "Browser/TabManager",
+    "Browser/BrowserTab",
     "UI/TabMenus",
     "UI/TabSearch",
     "UI/AddressSuggestionsPage",
-    "UI/ToolbarEditor",
-    "BrowserLayout",
     "LibraryModels",
     "AddressResolution"
   ],

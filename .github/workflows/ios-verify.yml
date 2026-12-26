@@ -22,9 +22,9 @@ on:
         type: string
         default: "[]"
       checks:
-        description: Reserve a package and bundle runner when there is no separate iPhone job
+        description: Reserve a queue package and bundle runner when there is no separate iPhone job
         type: boolean
-        default: true
+        default: false
       handset:
         description: On GetMac, run the selected iPhone tests on a runner of their own, beside the iPad tests
         type: boolean
@@ -130,8 +130,9 @@ jobs:
           done
           echo "::warning::Runtimes of other platforms remain: ${others//$'\n'/ }"
       - uses: ./.github/actions/setup-ci
+      # A release fallback at a pinned ref keeps its single ordinary GetMac runner.
       - name: Check which inputs the changes touch
-        if: matrix.shard == 'handset' || matrix.shard == 'checks'
+        if: matrix.shard == 'handset' || matrix.shard == 'checks' || (matrix.shard == 0 && inputs.ref != '')
         id: changed
         env:
           BASE: ${{ inputs.base }}

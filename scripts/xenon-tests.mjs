@@ -8,7 +8,7 @@ import {
   run, fast, checkout, duo, full, buildLocalTests, builtTests, warmSimulator, simulate, receipt, validate
 } from "./sim-runner.mjs";
 import {
-  hosted, ui, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, withDuo, withFailed, splitPad273
+  hosted, ui, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, withDuo, focus, splitPad273
 } from "./test-selection.mjs";
 import { failedSelection, readBundle, describe, recurring, reportHealth } from "./xcresult-health.mjs";
 
@@ -65,7 +65,7 @@ async function main([mode, ...args]) {
   const pad = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=" + os;
   const padLatest = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=latest";
   const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=" + os;
-  const affected = async base => withDuo(withFailed(await changedPlan(base), JSON.parse(process.env.FAILED_TESTS || "[]")));
+  const affected = base => changedPlan(base, JSON.parse(process.env.FAILED_TESTS || "[]"));
   const ciAffected = async base => splitPad273(await affected(base));
   // Tells the merge queue which Macs to start beside the first one. That one takes the iPhone tests when it has no iPad
   // tests, and keeps the size check either way (XEN-726).
@@ -146,12 +146,13 @@ async function main([mode, ...args]) {
     return;
   }
   if (mode === "focus" || (mode === "phone" && args.length)) {
+    const target = mode === "focus" && ["--phone", "--duo"].includes(args[0]) ? args.shift() : undefined;
     if (!args.length || args.some(id => !/^Xenon(?:UI)?Tests\/\w+(?:\/[^/]+)?$/.test(id))) {
       throw new Error("Specify XenonTests/Suite[/method] or XenonUITests/Suite[/method]");
     }
-    if (mode === "phone") return simulate(args, handset);
-    // The same rule as every other selection: a test that needs a Duo runs on one.
-    const selection = withDuo({ pad: args, handset: [] }), build = buildLocalTests();
+    if (mode === "phone" || target === "--phone") return simulate(args, handset);
+    if (target === "--duo") return simulate(args, duo);
+    const selection = focus(args), build = buildLocalTests();
     for (const [ids, device] of assigned(selection)) await simulate(ids, device, build);
     return;
   }

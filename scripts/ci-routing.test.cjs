@@ -146,7 +146,11 @@ test("the merge queue starts a Mac only for selected jobs and shares the iPhone 
     assert.deepEqual(jobs({ background: false, regression: false, handset: wired("handset", outputs),
       duo: wired("duo", outputs), checks: wired("checks", outputs) }), expected, JSON.stringify(outputs));
   }
-  assert.deepEqual(jobs({ background: true, regression: true, handset: false, duo: false }).map(([shard]) => shard), [1, 2, 3, 4, 5]);
+  const shards = (inputs) => jobs(inputs).map(([shard]) => shard);
+  assert.deepEqual(shards({ background: true, regression: true, handset: false, duo: false }), [1, 2, 3, 4, 5]);
+  // Releases keep the iPhone on the last ordinary Mac and the newer runtime on its own Mac.
+  assert.deepEqual(shards({ background: false, regression: true, handset: false, duo: true }), [1, 2, 3, "duo"]);
+  assert.deepEqual(shards({ background: false, regression: false, handset: false, duo: true }), [0, "duo"]);
 });
 
 // The iOS suite also covers tests, tools and generated files, which nobody using the app can see change.
