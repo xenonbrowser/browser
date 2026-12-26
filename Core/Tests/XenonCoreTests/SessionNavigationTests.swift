@@ -658,15 +658,30 @@ extension BrowserSessionTests {
         await fulfillment(of: [failed], timeout: 15)
     }
 
-    /// Ends the page's real process. Its replacement holds no document.
-    @MainActor private func endProcess(of view: WKWebView) async throws {
-        let kill = NSSelectorFromString("_killWebContentProcess")
-        try XCTUnwrap(view.responds(to: kill) ? true : nil, "WebKit no longer lets a test end the page's process")
-        let ended = expectation(description: "WebKit dropped the page")
-        let observer = view.publisher(for: \.title).filter { $0?.isEmpty != false }.first().sink { _ in ended.fulfill() }
-        defer { observer.cancel() }
-        view.perform(kill)
-        await fulfillment(of: [ended], timeout: 15)
+    /// WebKit resets the page and calls its delegate before this request returns.
+    /// A kill alone can leave the old page answering after other tests have run.
+    @MainActor private func endProcess(of view: WKWebView) throws {
+        final class Termination: NSObject, WKNavigationDelegate {
+            let tab: BrowserTab
+            var terminatedView: WKWebView?
+
+            init(_ tab: BrowserTab) { self.tab = tab }
+
+            func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+                tab.webViewWebContentProcessDidTerminate(webView)
+                terminatedView = webView
+            }
+        }
+
+        let reset = NSSelectorFromString("_killWebContentProcessAndResetState")
+        _ = try XCTUnwrap(view.responds(to: reset) ? reset : nil,
+                          "WebKit cannot end the page process and reset its state")
+        let observer = Termination(try XCTUnwrap(view.navigationDelegate as? BrowserTab))
+        view.navigationDelegate = observer
+        defer { view.navigationDelegate = observer.tab }
+        view.perform(reset)
+        _ = try XCTUnwrap(observer.terminatedView === view ? view : nil,
+                          "WebKit did not report termination of this page's process")
     }
 
     /// Pages titled with their own path. The server drops `/broken`, so a link there fails.
@@ -738,7 +753,7 @@ extension BrowserSessionTests {
         await completedNavigation(of: tab) { tab.load(first) }
         await completedNavigation(of: tab) { tab.load(second) }
         try await failing(tab) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
-        try await endProcess(of: view)
+        try endProcess(of: view)
         XCTAssertNotNil(tab.pageError, "The error stays up")
         guard await completedNavigation(of: tab, action: { browser.tabManager.goBack(from: tab) }) else { return }
         XCTAssertNil(tab.pageError)
@@ -773,7 +788,7 @@ extension BrowserSessionTests {
             }
             XCTAssertEqual(sent(), 1)
             try await failing(tab) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
-            try await endProcess(of: view)
+            try endProcess(of: view)
             await failing(tab) { tab.goBack() }
             XCTAssertEqual(tab.pageError?.kind, .crashed)
             XCTAssertEqual(tab.url?.path, "/sent")
@@ -819,7 +834,7 @@ extension BrowserSessionTests {
         let child = try XCTUnwrap(browser.tabManager.selectedTab)
         await completedNavigation(of: child) { child.load(callback) }
         try await failing(child) { _ = try await view.evaluateJavaScript("location.href = '/broken'; 0") }
-        try await endProcess(of: view)
+        try endProcess(of: view)
         child.goBack()
         XCTAssertEqual(child.pageError?.kind, .crashed)
         XCTAssertFalse(child.canRetryFailedNavigation)
