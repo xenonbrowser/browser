@@ -210,13 +210,6 @@ final class BrowserStore: ObservableObject {
             checkedForInterruption = true
             guard NoticeKind.unexpectedClose.enabled(in: defaults) else { return }
             window.interruptedSession = previous.flatMap(UUID.init(uuidString:))
-            #if XENON_DEV && XENON_PREVIEW_CRASH
-            if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
-               defaults.string(forKey: "xenon.feedback.crashPreviewBuild") != build {
-                defaults.set(build, forKey: "xenon.feedback.crashPreviewBuild")
-                window.interruptedSession = UUID()
-            }
-            #endif
         }
 
         func resignedActive(_ window: BrowserStore) {

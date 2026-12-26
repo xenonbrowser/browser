@@ -46,12 +46,12 @@ struct FeedbackConfiguration {
         var enabled = release.enabled
         var previewID: String?
         var receipts: (any FeedbackReceiptStore)?
-        #if XENON_DEV && XENON_PREVIEW_REPORTS
+        #if XENON_DEV && XENON_PREVIEW_FEEDBACK
         previewID = "development"
         #elseif DEBUG && targetEnvironment(simulator)
         previewID = defaults.string(forKey: "xenon.feedback.preview").flatMap(UUID.init(uuidString:))?.uuidString
         #endif
-        #if (XENON_DEV && XENON_PREVIEW_REPORTS) || (DEBUG && targetEnvironment(simulator))
+        #if (XENON_DEV && XENON_PREVIEW_FEEDBACK) || (DEBUG && targetEnvironment(simulator))
         if let previewID {
             let server = FeedbackPreview()
             endpoint = FeedbackEndpoint.parse(origin: "https://feedback.invalid", appId: XenonFeedbackStore.appId)
@@ -232,7 +232,7 @@ struct SystemReportAlerts: ReportAlertCenter {
     }
 }
 
-#if (XENON_DEV && XENON_PREVIEW_REPORTS) || (DEBUG && targetEnvironment(simulator))
+#if (XENON_DEV && XENON_PREVIEW_FEEDBACK) || (DEBUG && targetEnvironment(simulator))
 import CryptoKit
 
 /// Disposable, in-process preview intake. Nothing submitted here goes to the network.
