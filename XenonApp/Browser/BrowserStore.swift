@@ -1062,8 +1062,8 @@ final class BrowserStore: ObservableObject {
                 profile.updatePrivacy()
                 // Let built-in shields unlock waiting restored pages before compiling missing filter lists.
                 for window in profile.windows.allObjects { await window.privacyUpdateTask?.value }
-                // Category changes during lookup could not schedule their own rebuild.
-                if profile.filters.isEmpty || !profile.filterLists.matchesSelection(profile.preferences.privacy) {
+                // Category changes during lookup could not schedule their own rebuild. Rules from an older converter need one.
+                if profile.filters.isEmpty || !profile.filterLists.isCurrent(profile.preferences.privacy) {
                     _ = await profile.filterLists.rebuild(profile.preferences.privacy).value
                 }
             }

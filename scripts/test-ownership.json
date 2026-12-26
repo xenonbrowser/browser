@@ -223,7 +223,8 @@
     "filters": [
       "XenonTests/BrowserPrivacyTests/testFreshInstallCompilesBundledFiltersOffline",
       "XenonTests/BrowserPrivacyTests/testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings",
-      "XenonTests/BrowserPrivacyTests/testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation"
+      "XenonTests/BrowserPrivacyTests/testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation",
+      "XenonTests/BrowserPrivacyTests/testRulesFromAnOlderConverterProtectTheFirstPageUntilTheirReplacementsAreReady"
     ],
     "library": "XenonUITests/LibraryUITests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage",
     "typing": "XenonUITests/AddressUITests/testTypingReplacesOnlyTheCompletedAddressSuffix",

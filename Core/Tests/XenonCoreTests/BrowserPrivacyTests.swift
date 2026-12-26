@@ -1085,6 +1085,98 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(filters.compiledVersions().count, 8)
     }
 
+    func testRulesFromAnOlderConverterProtectTheFirstPageUntilTheirReplacementsAreReady() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let ads = fixture.directory.appending(path: "ads.txt")
+        let older = try await convertedByAnOlderVersion(ads, in: fixture)
+        let compiling = expectation(description: "Compiling the replacement rules")
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                bundled: ["easylist": ads], store: fixture.ruleStore, compiler: { store, id, json in
+            if id.contains(".filters.") {
+                compiling.fulfill()
+                var iterator = gate.stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        let browser = await fixture.browser(filterLists: lists)
+        defer { browser.noteLeaving() }
+        let page = browser.newTab(isPrivate: true)
+        let started = expectation(description: "The page's process answered and its page scripts were read")
+        let process = page.$pageProcessReady.combineLatest(page.$pageScriptsReady).first { $0 && $1 }
+            .sink { _ in started.fulfill() }
+        defer { process.cancel() }
+        let launch = Task { await browser.prepareContentRules() }
+        await fulfillment(of: [started, compiling], timeout: 15)
+        XCTAssertTrue(page.readyToLoad, "The first page must open while the replacement rules compile")
+        XCTAssertEqual(browser.profile.activeFilters.map(\.identifier), [older])
+        gate.continuation.finish()
+        await launch.value
+        let replaced = browser.profile.activeFilters.map(\.identifier)
+        XCTAssertEqual(replaced.count, 1)
+        XCTAssertNotEqual(replaced, [older])
+        let kept = await fixture.ruleStore.availableIdentifiers() ?? []
+        XCTAssertFalse(kept.contains(older))
+    }
+
+    func testRulesFromAnOlderConverterOutliveAFailedReplacementUntilALaterLaunch() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let ads = fixture.directory.appending(path: "ads.txt")
+        let older = try await convertedByAnOlderVersion(ads, in: fixture)
+        func launch(rejecting: Bool) async -> [String?] {
+            let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                    bundled: ["easylist": ads], store: fixture.ruleStore, compiler: { store, id, json in
+                if rejecting, id.contains(".filters.") { throw CocoaError(.fileWriteUnknown) }
+                return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+            })
+            let browser = await fixture.browser(filterLists: lists)
+            defer { browser.noteLeaving() }
+            await browser.prepareContentRules()
+            XCTAssertEqual(lists.failed.contains("easylist"), rejecting)
+            return browser.profile.activeFilters.map(\.identifier)
+        }
+        let failed = await launch(rejecting: true)
+        XCTAssertEqual(failed, [older])
+        let retried = await launch(rejecting: false)
+        XCTAssertEqual(retried.count, 1)
+        XCTAssertNotEqual(retried, [older])
+    }
+
+    func testRulesFromAnOlderConverterStayOffWhenTheSelectionHasChanged() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let ads = fixture.directory.appending(path: "ads.txt")
+        _ = try await convertedByAnOlderVersion(ads, in: fixture)
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                bundled: ["easylist": ads], store: fixture.ruleStore)
+        let parts = await lists.load(compiling: false, settings: PrivacySettings(blockTrackers: false))
+        XCTAssertTrue(parts.isEmpty)
+    }
+
+    /// Leaves the rules as an earlier version of the app saved them, and returns the name of its one compiled list.
+    private func convertedByAnOlderVersion(_ list: URL, in fixture: BrowserFixture) async throws -> String {
+        try edition("1", rule: "/ad.png$image").write(to: list)
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                bundled: ["easylist": list], store: fixture.ruleStore)
+        let parts = await lists.load()
+        XCTAssertEqual(parts.count, 1)
+        let key = "xenon.filters.snapshot"
+        let data = try XCTUnwrap(fixture.defaults.data(forKey: key))
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        saved["identifier"] = "dev.kil.xenon.filters.v0.older"
+        fixture.defaults.set(try JSONSerialization.data(withJSONObject: saved), forKey: key)
+        for part in parts { try await fixture.ruleStore.removeContentRuleList(forIdentifier: part.list.identifier) }
+        let older = "dev.kil.xenon.filters.v0.older.0"
+        _ = try await fixture.ruleStore.compileContentRuleList(
+            forIdentifier: older,
+            encodedContentRuleList: #"[{"trigger":{"url-filter":"/ad\\.png"},"action":{"type":"block"}}]"#)
+        return older
+    }
+
     func testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation() async throws {
         try await checkAdOptOut(afterRejection: false)
     }
