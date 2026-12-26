@@ -138,7 +138,13 @@ PRs and prior decisions first. Audits never change labels, code or release statu
 **Validation.** Read the [native test workflow](Docs/testing.md#native-test-workflow) before adding or changing tests.
 Every agent, including Forge workers, runs `pnpm test:focus` for the behavior it changes. The affected
 selection runs in the merge queue and is the app PR gate. Don't repeat it locally. Preview it with
-`pnpm test --dry-run`. The selector checks responsiveness for native work and runs Swift package tests
+`pnpm test --dry-run`. Name the methods that prove each changed contract. A conflict-only rebase
+doesn't justify repeating a hundred tests. Check the resolution and the new preview, verify which
+inputs stayed equivalent and run the methods whose proof changed or is missing.
+Local `pnpm test` and `pnpm test:focus` require `--allow-broad "<reason>"` for a whole UI class,
+the UI target or more than 15 UI methods across devices. Reserve this for shared fixtures or
+high-risk changes that need the wider proof. Never split a sweep into batches to evade the guard.
+The selector checks responsiveness for native work and runs Swift package tests
 for changes to package inputs. It selects hosted tests, UI journeys and devices from the diff.
 Add `pnpm test:focus` for any changed behavior the selection misses and update its owner mapping. Preserve UI evidence for changed interactions
 and inspect revised wording on affected layouts. Use the Xenon scheme and the shared Simlock queue.

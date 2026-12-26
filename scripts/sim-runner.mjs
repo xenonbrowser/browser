@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { gitIn } from "@maudecode/ci/lib/suites.js";
 import { bundleId } from "./distribution.mjs";
 import { install } from "./pinned-releases.cjs";
-import { ui, all, phone, testSuite, testOwner, testMembers, withDuo } from "./test-selection.mjs";
+import { ui, all, phone, testSuite, testOwner, testMembers, estimate } from "./test-selection.mjs";
 import { selectedCases, verify, failedSelection, readBundle, describe } from "./xcresult-health.mjs";
 
 export function run(command, args, env = process.env) {
@@ -74,7 +74,7 @@ export async function runDestinations(pad, handset, parallel = false) {
 
 const udid = /^id=[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
-export async function full(pad, handset, parallel) {
+export async function full(pad, handset, parallel, folding, local) {
   if (parallel) {
     if (!udid.test(pad) || !udid.test(handset) || pad.toLowerCase() === handset.toLowerCase()) {
       throw new Error("Parallel runs need separate simulator UDIDs in XENON_IPAD and XENON_IPHONE");
@@ -82,9 +82,8 @@ export async function full(pad, handset, parallel) {
   }
   const source = checkout();
   fast();
-  const build = buildLocalTests(source);
+  const build = buildLocalTests(source, local);
   await runDestinations(() => simulate(all, pad, build), () => simulate(phone, handset, build), parallel);
-  const folding = withDuo({ pad: all, handset: [] }).duo;
   if (folding.length) await simulate(folding, duo, build);
 }
 
@@ -130,7 +129,8 @@ function productHash(build, [app, runner]) {
 
 // Compile without reserving a device. The checkout lock covers both verification and XCTest.
 // A product hit never stands in for a passing test, even on a clean checkout.
-export function buildLocalTests(source = checkout()) {
+export function buildLocalTests(source, local) {
+  const started = performance.now();
   const derivedData = resolve("DerivedData");
   const root = join(derivedData, "Build/Products");
   const bundles = ["Xenon.app", "XenonUITests-Runner.app"].map(name => join(root, "Debug-iphonesimulator", name));
@@ -163,7 +163,7 @@ export function buildLocalTests(source = checkout()) {
     writeFileSync(manifest + ".tmp", JSON.stringify({ inputs, products }));
     renameSync(manifest + ".tmp", manifest);
   }
-  return build;
+  return { ...build, ...local, buildSeconds: (performance.now() - started) / 1000, buildReused: !!cached };
 }
 
 function testRuns(products) {
@@ -358,12 +358,25 @@ function restartSimulator(destination) {
   return id;
 }
 
-export async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports, recovery, retried = false) {
-  // Retries name the simulator by its ID, so the build carries this on to them.
-  if (device === duo) build = { ...build, duo: true };
+function runDirectory() {
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
-  const dir = mkdtempSync(join(root, "run-"));
+  return mkdtempSync(join(root, "run-"));
+}
+
+function finishLocal(dir, metadata, simulatorSeconds) {
+  const { selection, lockWaitSeconds, buildSeconds, buildReused, reusedCount } = metadata;
+  const { expandedMethodCount } = estimate(selection);
+  const simlockLeaseId = process.env.SIMLOCK_LEASE_ID || process.env.TEST_POOL_SIMLOCK_LEASE_ID;
+  writeFileSync(join(dir, "run.json"), JSON.stringify({ ...metadata, simulatorSeconds, simlockLeaseId,
+    selectedCount: selection.length, expandedMethodCount }, null, 2));
+  console.log(`Local timing: lock ${lockWaitSeconds.toFixed(2)}s, build ${buildSeconds.toFixed(2)}s${buildReused ? " (reused)" : ""}, simulator ${simulatorSeconds.toFixed(2)}s, ${selection.length} selected, ${expandedMethodCount} methods, ${reusedCount} reused`);
+}
+
+export async function simulate(selection, device, build, retries = 0, reports, recovery, retried = false) {
+  // Retries name the simulator by its ID, so the build carries this on to them.
+  if (device === duo) build = { ...build, duo: true };
+  const dir = runDirectory();
   const path = join(dir, "tests.xcresult");
   const args = simulatorArgs(build, device, selection);
   const action = args[0];
@@ -381,8 +394,16 @@ export async function simulate(selection, device, build = buildLocalTests(), ret
     delete env.TEST_POOL_WATCH_APP;
   }
   if (build.duo) delete env.TEST_RUNNER_XENON_COVERAGE;
-  const [status, signal, stalled] = build.shard ? await runWatched(args, env)
-    : await once(spawn("xcodebuild", args, { stdio: "inherit", env }), "close");
+  let status, signal, stalled;
+  if (build.shard) [status, signal, stalled] = await runWatched(args, env);
+  else {
+    const started = performance.now();
+    try {
+      [status, signal] = await once(spawn("xcodebuild", args, { stdio: "inherit", env }), "close");
+    } finally {
+      finishLocal(dir, metadata, (performance.now() - started) / 1000);
+    }
+  }
   if (stalled) {
     const message = `xcodebuild printed nothing for ${stallSeconds} s on ${device}. Check ${path}`;
     if (!retries) throw new Error(message);
@@ -472,7 +493,7 @@ function validationKeys(source, selection, pad, handset) {
   return { key, method: id => methods.has(id) ? base + methods.get(id) : key };
 }
 
-export async function validate(selection, pad, handset) {
+export async function validate(selection, pad, handset, local) {
   const source = checkout();
   const keys = validationKeys(source, selection, pad, handset);
   const previous = keys && existsSync(receipt) ? JSON.parse(readFileSync(receipt, "utf8")) : {};
@@ -493,7 +514,12 @@ export async function validate(selection, pad, handset) {
   const reused = keys && previous.key === keys.key && (!selection.swift || previous.swift);
   if (reused) console.log("Reusing verified validation from", previous.commit, "for", source.commit, "(non-simulator checks)");
   else fast(!!selection.swift);
-  const build = pending.length ? buildLocalTests(source) : undefined;
+  local.reusedCount = Object.keys(passes).length;
+  const build = pending.length ? buildLocalTests(source, local) : undefined;
+  if (!pending.length && local.reusedCount) {
+    finishLocal(runDirectory(), { ...source, ...local, action: "reuse", selection: [], reusedPasses: passes,
+      buildSeconds: 0, buildReused: false }, 0);
+  }
   for (const [ids, device] of pending) {
     const reports = [];
     try {

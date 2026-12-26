@@ -8,7 +8,7 @@ import {
   run, fast, checkout, simulator, duo, full, buildLocalTests, builtTests, warmSimulator, simulate, receipt, validate
 } from "./sim-runner.mjs";
 import {
-  hosted, ui, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, queuePlan, focus
+  hosted, ui, all, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, queuePlan, focus, withDuo, estimate
 } from "./test-selection.mjs";
 import { failedSelection, readBundle, describe, recurring, reportHealth } from "./xcresult-health.mjs";
 
@@ -35,7 +35,37 @@ function recordCoverage(profiles, products, reports) {
   }
 }
 
-async function main([mode, ...args]) {
+const localModes = ["affected", "focus", "phone", "failed", "integration", "ui", "full"];
+
+function preview(mode, destinations, owners, broadReason, dryRun) {
+  let methods = 0, uiCount = 0, seconds = 0, wholeUI = false;
+  for (const [ids, device] of destinations) {
+    const cost = estimate(ids);
+    methods += cost.expandedMethodCount;
+    uiCount += cost.uiCount;
+    seconds += cost.seconds;
+    for (const id of ids) {
+      if (id.split("/").length > 2) continue;
+      if (id === ui || id.startsWith(ui + "/")) wholeUI = true;
+      const paths = owners.get(id);
+      console.log(id, "on", device, "—", paths ? [...paths].join(", ") : "explicit " + mode + " selection");
+    }
+  }
+  console.log(`Local preview: ${methods} expanded methods (${uiCount} UI), predicted ${Math.ceil(seconds)}s`);
+  if (broadReason) console.log("Broad run reason:", broadReason);
+  if (["affected", "focus"].includes(mode) && (wholeUI || uiCount > 15) && !broadReason) {
+    const message = 'Whole UI suites or more than 15 UI methods: use pnpm test:focus for changed methods or --allow-broad "<reason>" for a deliberate sweep.';
+    if (dryRun) console.log(message);
+    else {
+      console.error(message);
+      process.exitCode = 1;
+      return false;
+    }
+  }
+  return true;
+}
+
+async function main([mode, ...args], lockWaitSeconds) {
   const queue = process.env.GITHUB_EVENT_NAME === "merge_group" && process.env.XENON_QUEUE
     ? JSON.parse(process.env.XENON_QUEUE) : undefined;
   if (mode === "changed-inputs") {
@@ -53,14 +83,6 @@ async function main([mode, ...args]) {
     const reports = [...new Set(args.map(path => resolve(path)))].map(path => readBundle(path));
     if (reports.length === 1) return describe(reports[0]);
     return console.table(recurring(reports));
-  }
-  if (mode === "failed") {
-    if (args.length !== 1) throw new Error("Specify one .xcresult path");
-    const report = readBundle(args[0]);
-    if (report.devices.length !== 1) throw new Error("Expected one simulator for a focused rerun");
-    const id = report.devices[0].deviceId;
-    if (!id) throw new Error("Result bundle lacks a device ID");
-    return simulate(failedSelection(report.tests), "id=" + id);
   }
   const pad = simulator(process.env.XENON_IPAD, "iPad Pro 11-inch (M5)");
   const handset = simulator(process.env.XENON_IPHONE, "iPhone 18 Pro");
@@ -150,37 +172,58 @@ async function main([mode, ...args]) {
     if (errors.length) throw new AggregateError(errors, "Simulator regression failed");
     return;
   }
-  if (mode === "focus" || (mode === "phone" && args.length)) {
-    const target = mode === "focus" && ["--phone", "--duo"].includes(args[0]) ? args.shift() : undefined;
-    if (!args.length || args.some(id => !/^Xenon(?:UI)?Tests\/\w+(?:\/[^/]+)?$/.test(id))) {
-      throw new Error("Specify XenonTests/Suite[/method] or XenonUITests/Suite[/method]");
+  if (mode === "fast" && !args.length) return fast();
+  if (mode === "prepush" && !args.length) return fast(false);
+  if (!localModes.includes(mode)) throw new Error("Unknown test mode " + mode);
+  const local = { lockWaitSeconds, reusedCount: 0 };
+  const flag = args.indexOf("--allow-broad");
+  if (flag !== -1) {
+    const reason = args.splice(flag, 2)[1]?.trim();
+    if (!reason || reason.startsWith("--") || args.includes("--allow-broad")) {
+      throw new Error('Specify --allow-broad "<reason>" once with a nonempty reason');
     }
-    if (mode === "phone" || target === "--phone") return simulate(args, handset);
-    if (target === "--duo") return simulate(args, duo);
-    const selection = focus(args), build = buildLocalTests();
-    for (const [ids, device] of assigned(selection)) await simulate(ids, device, build);
-    return;
+    local.broadReason = reason;
   }
+  const owners = new Map();
+  let destinations;
   if (mode === "affected") {
     if (args.length && args.join(" ") !== "--dry-run") throw new Error("Expected --dry-run or no options");
-    const selection = await affected();
+    const selection = await changedPlan(undefined, [], owners);
     console.log("Validation", selection);
-    if (args.length) return;
+    if (!preview(mode, assigned(selection), owners, local.broadReason, args.length) || args.length) return;
     for (const check of selection.checks ?? []) run("node", [check]);
-    if (selection.native) return validate(selection, pad, handset);
+    if (selection.native) return validate(selection, pad, handset, local);
     return;
   }
-  if (mode === "full" && args.length === 1 && args[0] === "--parallel") return full(pad, handset, true);
-  if (args.length) throw new Error("Unexpected arguments for " + mode);
-  switch (mode) {
-    case "fast": return fast();
-    case "prepush": return fast(false);
-    case "phone": return simulate(phone, handset);
-    case "integration": return simulate([hosted], pad);
-    case "ui": return simulate([ui], pad);
-    case "full": return full(pad, handset);
-    default: throw new Error("Unknown test mode " + mode);
+  if (mode === "failed") {
+    if (args.length !== 1) throw new Error("Specify one .xcresult path");
+    const report = readBundle(args[0]);
+    if (report.devices.length !== 1) throw new Error("Expected one simulator for a focused rerun");
+    const id = report.devices[0].deviceId;
+    if (!id) throw new Error("Result bundle lacks a device ID");
+    destinations = [[failedSelection(report.tests), "id=" + id]];
+  } else if (mode === "focus" || (mode === "phone" && args.length)) {
+    const target = mode === "focus" && ["--phone", "--duo"].includes(args[0]) ? args.shift() : undefined;
+    if (!args.length || args.some(id => !/^Xenon(?:UI)?Tests(?:\/\w+(?:\/[^/]+)?)?$/.test(id))) {
+      throw new Error("Specify XenonTests or XenonUITests with optional /Suite[/method]");
+    }
+    const ids = [...new Set(args)];
+    if (mode === "phone" || target === "--phone") destinations = [[ids, handset]];
+    else if (target === "--duo") destinations = [[ids, duo]];
+    else destinations = assigned(focus(ids));
+  } else if (mode === "full") {
+    if (args.length && args.join(" ") !== "--parallel") throw new Error("Expected --parallel or no options");
+    const folding = withDuo({ pad: all, handset: [] }).duo;
+    preview(mode, [[all, pad], [phone, handset], [folding, duo]], owners, local.broadReason);
+    return full(pad, handset, !!args.length, folding, local);
+  } else {
+    if (args.length) throw new Error("Unexpected arguments for " + mode);
+    const target = mode === "ui" ? ui : hosted;
+    destinations = mode === "phone" ? [[phone, handset]] : [[[target], pad]];
   }
+  if (!preview(mode, destinations, owners, local.broadReason)) return;
+  const build = buildLocalTests(checkout(), local);
+  for (const [ids, device] of destinations) await simulate(ids, device, build);
 }
 
 if (import.meta.main) {
@@ -190,13 +233,15 @@ if (import.meta.main) {
       process.env.XENON_TEST_LOCK !== process.cwd()) {
     mkdirSync(".build", { recursive: true });
     const child = spawnSync("/usr/bin/lockf", ["-k", ".build/xenon-test.lock", process.execPath, process.argv[1], ...args], {
-      stdio: "inherit", env: { ...process.env, XENON_TEST_LOCK: process.cwd() },
+      stdio: "inherit", env: { ...process.env, XENON_TEST_LOCK: process.cwd(),
+        ...localModes.includes(args[0]) && { XENON_LOCK_START: String(Date.now()) } },
     });
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
   } else {
     try {
-      await main(args);
+      const start = Number(process.env.XENON_LOCK_START);
+      await main(args, start ? Math.max(0, (Date.now() - start) / 1000) : 0);
     } catch (error) {
       // A failed explicit rerun supersedes earlier successful local evidence.
       if (["focus", "phone", "failed", "integration", "ui", "full"].includes(args[0])) rmSync(receipt, { force: true });
