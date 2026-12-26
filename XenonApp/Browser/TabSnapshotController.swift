@@ -296,6 +296,7 @@ final class TabSnapshotController: TabController {
     }
 
     private func diagDOMSnapshot(of webView: WKWebView) async -> String {
+        await PageScripts.load()
         do {
             let value = try await webView.evaluateJavaScript(PageScripts.app.call("PageDiagnostics"), contentWorld: .defaultClient)
             return (value as? String) ?? "non-string:\(String(describing: value))"

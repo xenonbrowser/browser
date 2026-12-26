@@ -252,8 +252,10 @@ extension BrowserSessionTests {
         // Leaving a blank tab drops its page, so take the one that stays.
         let view = tab.displayWebView()
         XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty, "Opening a tab joined the script read")
+        tab.reader.toggleReader()
         await completedNavigation(of: tab) { tab.load(address) } during: {
             XCTAssertFalse(tab.committed, "A page opened without its scripts")
+            XCTAssertFalse(tab.reader.readerUnavailable, "Reader ran without its script")
             release.finish()
         }
         XCTAssertTrue(view.configuration.userContentController.userScripts.contains { $0.source.contains("xenonBlockedPopUp") })

@@ -125,6 +125,7 @@ final class TabReaderController: TabController {
         changingReader = true
         Task {
             await translator.translationCleanup?.value
+            await PageScripts.load()
             guard document == tab.documents else { return }
             let reads = try? await view.callAsyncJavaScript(
                 "return " + PageTools.reader,

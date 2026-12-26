@@ -63,7 +63,12 @@ final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler {
     /// Personalize only the main document of the installed, bundled release.
     /// Recheck in the isolated world too: WebKit can navigate before execution.
     static func badgeReported(_ notes: some Collection<String>, focus: String, build: String, in view: WKWebView, at page: URL) {
-        view.callAsyncJavaScript(PageScripts.app.call("ReportedNotes", "expected", "notes", "focus", "build"), arguments: ["expected": page.absoluteString, "notes": Array(notes), "focus": focus, "build": build],
-             in: nil, in: .defaultClient, completionHandler: nil)
+        let notes = Array(notes)
+        Task {
+            await PageScripts.load()
+            view.callAsyncJavaScript(PageScripts.app.call("ReportedNotes", "expected", "notes", "focus", "build"),
+                                     arguments: ["expected": page.absoluteString, "notes": notes, "focus": focus, "build": build],
+                                     in: nil, in: .defaultClient, completionHandler: nil)
+        }
     }
 }

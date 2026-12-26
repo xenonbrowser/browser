@@ -934,10 +934,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func applyZoom() {
         let zoom = effectiveZoom
-        Task {
-            await PageScripts.load()
-            _ = await run(PageScripts.app.call("PageZoom", "\(zoom)"))
-        }
+        Task { _ = await run(PageScripts.app.call("PageZoom", "\(zoom)")) }
     }
 
     /// The Dark Page button and menu item. The choice lasts for the site: as its Website Settings
@@ -1110,15 +1107,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func pinnedBars() async -> (top: Bool, bottom: Bool, topBar: CGFloat)? {
         let host = loadedWebView?.superview as? BrowserWebView.PageHost
         let framed = host?.usesObscuredInsets == false
-        await PageScripts.load()
         guard let pins = await run(PageScripts.app.call("PinnedBars", "\(framed)", "\(host?.bounds.height ?? 0)")) as? [Double],
               pins.count == 2 else { return nil }
         return (pins[0] >= 0, pins[1] >= 0, pins[0] * (loadedWebView?.bounds.width ?? 0))
     }
 
     /// Xenon's page tools run apart from the page's own scripts.
-    func run(_ script: String) async -> Any? {
-        try? await loadedWebView?.evaluateJavaScript(script, contentWorld: .defaultClient)
+    /// Asks for `script` only once the scripts are read: a command can come before the first page does.
+    func run(_ script: @autoclosure () -> String) async -> Any? {
+        await PageScripts.load()
+        return try? await loadedWebView?.evaluateJavaScript(script(), contentWorld: .defaultClient)
     }
 
     /// Names the tab after the page WebKit holds again, once a load that failed or stopped has taken its title.
