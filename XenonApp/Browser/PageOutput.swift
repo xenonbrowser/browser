@@ -441,7 +441,7 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
 
     @MainActor func preview(from root: UIViewController) {
         guard root.presentedViewController == nil else {
-            onClose?(false)
+            _ = close(edited: false)
             return
         }
         let preview = QLPreviewController()
@@ -453,13 +453,19 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     @MainActor func cancel() {
         // A dismissal callback must never present a second controller over the private lock.
         presenter = nil
-        let close = onClose
-        onClose = nil
         edited.withLock { $0 = false }
         controller?.viewIfLoaded?.isHidden = true
         controller?.presentingViewController?.dismiss(animated: false)
         retained = nil
-        close?(false)
+        _ = close(edited: false)
+    }
+
+    /// The handler may hold the document, and the file stays as long as the document does, so it runs once and goes.
+    @MainActor private func close(edited: Bool) -> Bool {
+        guard let onClose else { return false }
+        self.onClose = nil
+        onClose(edited)
+        return true
     }
 
     @MainActor func finishSharing() { retained = nil }
@@ -484,11 +490,7 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     func previewControllerDidDismiss(_ controller: QLPreviewController) {
         retained = nil
         let edited = edited.withLock { $0 }
-        if let onClose {
-            onClose(edited)
-        } else if edited, let presenter {
-            export(from: presenter)
-        }
+        if !close(edited: edited), edited, let presenter { export(from: presenter) }
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { retained = nil }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { retained = nil }

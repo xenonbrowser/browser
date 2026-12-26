@@ -414,6 +414,23 @@ extension BrowserSessionTests {
         }
     }
 
+    /// The report form's close handler holds the document it closes, private screenshots included.
+    func testClosingAnOpenedAttachmentDeletesItsCopy() async throws {
+        var document: PageDocument? = try PageDocument(data: Data("picture".utf8), type: .png)
+        let copy = try XCTUnwrap(document?.file.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy))
+        var closes: [Bool] = []
+        document?.onClose = { [document] edited in withExtendedLifetime(document) { closes.append(edited) } }
+        document?.previewControllerDidDismiss(QLPreviewController())
+        document = nil
+        XCTAssertEqual(closes, [false])
+        let deleted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !FileManager.default.fileExists(atPath: copy)
+        }, object: nil)
+        deleted.expectationDescription = "The copy goes away with the closed picture"
+        await fulfillment(of: [deleted], timeout: 5)
+    }
+
     private func checkLockedOutput(markup: Bool) async throws {
         try await withPageOutput(markup: markup) { browser, tab, data, root, output in
             // Two in-flight PDF generations can finish after the first viewer is already visible.

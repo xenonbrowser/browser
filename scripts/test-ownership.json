@@ -306,6 +306,7 @@
       "XenonTests/BrowserSessionTests/testOversizedPageRefusesScreenshotWithoutSharingAPartialImage",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkup",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesExport",
+      "XenonTests/BrowserSessionTests/testClosingAnOpenedAttachmentDeletesItsCopy",
       "XenonTests/BrowserSessionTests/testMarkupSavedFromQuickLooksFileQueueOffersTheEditedPDF"
     ],
     "UI/ReaderAppearance": [
