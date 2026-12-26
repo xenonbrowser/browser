@@ -377,6 +377,12 @@ private final class PicturePreview: QLPreviewController {
         guard navigationController?.isBeingPresented == true else { return }
         navigationItem.rightBarButtonItems?.forEach { $0.isHidden = true }
     }
+
+    /// Quick Look sets the same bottom buttons again just after they appear. Animated, that blurs Markup out and back.
+    override func setToolbarItems(_ items: [UIBarButtonItem]?, animated: Bool) {
+        let names = { (items: [UIBarButtonItem]?) in (items ?? []).map { $0.accessibilityLabel ?? $0.title } }
+        super.setToolbarItems(items, animated: animated && names(items) != names(toolbarItems))
+    }
 }
 
 /// Only an explicit save or share survives dismissal.
