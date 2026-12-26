@@ -7,7 +7,10 @@ loadEngine => {
     runtime: {sendMessage: (_, reply) => reply(origin + '/')},
     storage: {sync: {get: (defaults, reply) => reply(defaults)}}
   };
-  const {CheckboxMatcher, ClickAction, CMP, Consent, ConsentEngine, GDPRConfig, MultiClickAction, Tools, lists} = loadEngine(chrome);
+  const {
+    CheckboxMatcher, ClickAction, CMP, Consent, ConsentEngine, GDPRConfig, IfAllowAllAction, IfAllowNoneAction,
+    MultiClickAction, Tools, lists
+  } = loadEngine(chrome);
   // One entry per file, in the order of the extension's own list. A later file replaces an earlier rule.
   const rules = Object.assign({}, ...lists);
   delete rules.$schema;

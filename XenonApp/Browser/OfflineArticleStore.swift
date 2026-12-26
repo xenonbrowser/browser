@@ -30,6 +30,7 @@ final class OfflineArticleStore {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()
             let parser = WKWebView(frame: .zero, configuration: config)
+            await PageScripts.load()
             let result = try await parser.callAsyncJavaScript("return " + PageScripts.app.call("OfflineArticle", "html"),
                                                                 arguments: ["html": html], in: nil, contentWorld: .defaultClient)
             guard let text = result as? String, !text.isEmpty else { throw URLError(.cannotDecodeContentData) }

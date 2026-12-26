@@ -226,6 +226,39 @@ extension BrowserSessionTests {
         XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1").map(\.url), [second])
     }
 
+    func testTabsRemainUsableWhileThePageScriptsAreHeld() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let site = try LocalPageFixture { _ in ("text/html", Data("<title>Ready</title>".utf8)) }
+        defer { withExtendedLifetime(site) {} }
+        let address = try site.url()
+        let browser = await fixture.browser()
+        defer { browser.tabManager.noteLeaving() }
+        await browser.privacy.prepareContentRules()
+        await PageScripts.load()
+        let read = PageScripts.reading
+        let (gate, release) = AsyncStream.makeStream(of: Void.self)
+        PageScripts.reading = Task { for await _ in gate {} }
+        PageScripts.loaded = false
+        defer {
+            release.finish()
+            PageScripts.reading = read
+            PageScripts.loaded = true
+        }
+        let tab = browser.tabManager.newTab()
+        let other = browser.tabManager.newTab(isPrivate: true)
+        browser.tabManager.close(other)
+        browser.tabManager.select(tab)
+        // Leaving a blank tab drops its page, so take the one that stays.
+        let view = tab.displayWebView()
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty, "Opening a tab joined the script read")
+        await completedNavigation(of: tab) { tab.load(address) } during: {
+            XCTAssertFalse(tab.committed, "A page opened without its scripts")
+            release.finish()
+        }
+        XCTAssertTrue(view.configuration.userContentController.userScripts.contains { $0.source.contains("xenonBlockedPopUp") })
+    }
+
     private func launchHoldingSession(_ fixture: BrowserFixture) async -> (BrowserStore, DispatchSemaphore) {
         let reading = expectation(description: "The saved tabs are being read")
         let held = DispatchSemaphore(value: 0)

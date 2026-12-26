@@ -3,7 +3,7 @@ import Foundation
 /// The JavaScript Xenon runs in pages. A bundle keeps it in PageScripts, one function expression to a file, so that
 /// `scripts/page-scripts.test.mjs` can check it before it ships.
 public struct PageScripts: Sendable {
-    /// Each bundle's scripts are read once. The app does it at launch, before a page can ask.
+    /// Each bundle's scripts are read once, by whoever asks first. The app does it off the main actor at launch.
     public static let core = PageScripts(in: .module)
 
     private let sources: [String: String]

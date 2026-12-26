@@ -19,7 +19,10 @@ extension PageTools {
             chrome => {
               'use strict';
               \(modules)
-              return {CheckboxMatcher, ClickAction, CMP, Consent, ConsentEngine, GDPRConfig, MultiClickAction, Tools, lists: \(rules)};
+              return {
+                CheckboxMatcher, ClickAction, CMP, Consent, ConsentEngine, GDPRConfig, IfAllowAllAction, IfAllowNoneAction,
+                MultiClickAction, Tools, lists: \(rules)
+              };
             }
             """)
     }

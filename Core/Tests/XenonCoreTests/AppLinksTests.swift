@@ -398,6 +398,7 @@ final class LinkConsentTests: XCTestCase {
             let (tab, view, page) = try await openedPage(browser)
             let next = try page.url("/next")
             leave = { await self.completedNavigation(of: tab) { tab.load(next) } }
+            defer { tab.standIn.handLink = nil }
             tab.standIn.handLink = { [weak tab, window = tab.standIn.window] url, app in
                 guard let tab else { return false }
                 let handed = await window?.handLink(url, to: app, from: tab) == true
@@ -694,6 +695,7 @@ final class LinkConsentTests: XCTestCase {
             let start = try page.url()
             // The frame's link reaches the tab's own decision, which keeps the page.
             let asked = expectation(description: "The frame's link was decided")
+            defer { tab.standIn.linkVerdict = nil }
             tab.standIn.linkVerdict = { [weak tab, window = tab.standIn.window] url in
                 if url.scheme == "x-safari-http" { asked.fulfill() }
                 return tab.flatMap { window?.linkVerdict(for: url, in: $0) } ?? .stay

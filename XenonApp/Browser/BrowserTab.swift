@@ -934,7 +934,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func applyZoom() {
         let zoom = effectiveZoom
-        Task { _ = await run(PageScripts.app.call("PageZoom", "\(zoom)")) }
+        Task {
+            await PageScripts.load()
+            _ = await run(PageScripts.app.call("PageZoom", "\(zoom)"))
+        }
     }
 
     /// The Dark Page button and menu item. The choice lasts for the site: as its Website Settings
@@ -1008,6 +1011,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func readPageScripts() async -> (reader: String?, consent: String?) {
         guard let darkPages else { return (nil, nil) }
         let reader = readerEngine == nil ? TabReaderController.readerSource : nil
+        await PageScripts.load()
         await darkPages.prepare()
         let source = answersCookies && cookieAnswers == nil ? await PageTools.consentSource.value : nil
         let engine = await reader?.value
@@ -1106,6 +1110,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func pinnedBars() async -> (top: Bool, bottom: Bool, topBar: CGFloat)? {
         let host = loadedWebView?.superview as? BrowserWebView.PageHost
         let framed = host?.usesObscuredInsets == false
+        await PageScripts.load()
         guard let pins = await run(PageScripts.app.call("PinnedBars", "\(framed)", "\(host?.bounds.height ?? 0)")) as? [Double],
               pins.count == 2 else { return nil }
         return (pins[0] >= 0, pins[1] >= 0, pins[0] * (loadedWebView?.bounds.width ?? 0))
@@ -1283,7 +1288,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             reader: readerEngine != nil,
             consent: answersCookies && cookieAnswers != nil
         )
-        guard installedScripts != desired else { return }
+        guard PageScripts.loaded, installedScripts != desired else { return }
         let previous = installedScripts
         installedScripts = desired
         let controller = webView.configuration.userContentController

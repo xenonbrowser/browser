@@ -195,8 +195,8 @@ const policy = [
   { root: app, in: ["TabReaderController.readerSource"], rules: [
     [/^(?!.*\bstatic let readerSource\s*=\s*Task\.detached\b)/, "Load Readability in a detached task."],
   ] },
-  { root: app, in: ["PageScripts.preload()"], rules: [
-    [/^(?![^]*\{\s*Task\.detached\b)/, "Read the page scripts in a detached task at launch."],
+  { root: app, in: ["PageScripts.reading"], rules: [
+    [/^(?!.*\bstatic var reading\s*=\s*Task\.detached\b)/, "Read the page scripts in a detached task."],
   ] },
   { root: app, in: ["PageTools.consentSource"], rules: [
     [/^(?!.*\bstatic let consentSource\s*=\s*Task\.detached\b)/, "Prepare the bundled consent engine in a detached task."],
