@@ -131,6 +131,14 @@ jobs:
           ENTRY_BASE: ${{ steps.suites.outputs.entryBase }}
           BASE: ${{ steps.suites.outputs.landingBase }}
         run: node scripts/xenon-tests.mjs selects-devices "$BASE"
+      - name: Save a queue selection too large for a job output
+        if: steps.devices.outputs.queue != '' && fromJSON(steps.devices.outputs.queue).artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ fromJSON(steps.devices.outputs.queue).artifact }}
+          path: ${{ runner.temp }}/queue.json
+          if-no-files-found: error
+          retention-days: 7
       - id: select
         name: Run regression on main and leave iOS on pull requests to the merge queue
         env:

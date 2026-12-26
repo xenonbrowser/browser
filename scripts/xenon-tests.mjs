@@ -65,9 +65,28 @@ function preview(mode, destinations, owners, broadReason, dryRun) {
   return true;
 }
 
+// Stay below both the job output limit and the per-string environment limit on the runners.
+function queueOutput({ selected, shadow }) {
+  const json = JSON.stringify({ selected, shadow });
+  if (Buffer.byteLength(json) <= 64 * 1024) return json;
+  writeFileSync(join(process.env.RUNNER_TEMP, "queue.json"), json);
+  // The workflow checks shadow package failures without loading the test lists into an expression.
+  return JSON.stringify({ artifact: "xenon-queue-" + process.env.GITHUB_RUN_ATTEMPT,
+    shadow: shadow && { package: shadow.package, bundle: shadow.bundle } });
+}
+
+function readQueue(mode) {
+  if (process.env.GITHUB_EVENT_NAME !== "merge_group") return;
+  const input = process.env.XENON_QUEUE;
+  if (input === undefined || !["changed-inputs", "ci-warm", "ci-affected"].includes(mode)) return;
+  const inline = JSON.parse(input || "{}");
+  const queue = inline.artifact ? JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, "queue.json"), "utf8")) : inline;
+  if (!queue.selected) throw new Error("Missing frozen queue selection");
+  return queue;
+}
+
 async function main([mode, ...args], lockWaitSeconds) {
-  const queue = process.env.GITHUB_EVENT_NAME === "merge_group" && process.env.XENON_QUEUE
-    ? JSON.parse(process.env.XENON_QUEUE) : undefined;
+  const queue = readQueue(mode);
   if (mode === "changed-inputs") {
     const [base] = args;
     // Run every check if the base is missing or not in the checkout.
@@ -94,8 +113,8 @@ async function main([mode, ...args], lockWaitSeconds) {
     const { pad, handset, duo } = dispatch?.selected ?? await ciAffected(args[0]);
     const devices = { handset: pad.length > 0 && handset.length > 0, duo: duo.length > 0 };
     if (dispatch) {
-      const { suites, selected, shadow } = dispatch;
-      const outputs = { ...devices, suites: JSON.stringify(suites), queue: JSON.stringify({ selected, shadow }),
+      const { suites, selected } = dispatch;
+      const outputs = { ...devices, suites: JSON.stringify(suites), queue: queueOutput(dispatch),
         ...Object.fromEntries(["ios", "tooling", "rust", "site"].map(name => [name, suites.includes(name)])),
         package: selected.package, bundle: selected.bundle };
       appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([key, value]) => key + "=" + value + "\n").join(""));

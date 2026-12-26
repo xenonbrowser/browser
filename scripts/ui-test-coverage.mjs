@@ -1,9 +1,10 @@
 // Which app code each UI test runs, from the profile every launch keeps in BrowserUITests.swift (XEN-491).
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { declarations } from "./check-responsiveness.mjs";
 import { REPO } from "../site/repository.mjs";
 
 const execute = promisify(execFile);
@@ -117,11 +118,56 @@ export async function recordedMaps(git, cache = process.env.XENON_COVERAGE_CACHE
 const hunks = diff => [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)]
   .map(([, from, removed = 1, to, added = 1]) => [from, removed, to, added].map(Number));
 
-// Each base line an edit replaces, or the two neighbours of code it only inserts. Comments and blank lines run nothing.
+// The same qualified member names apply in the original type and in extensions in split files.
+// Inspect both sides so deleting, renaming or moving a declaration never loses its old owner.
+export function changedContracts(path, git, base, contracts) {
+  const after = existsSync(path) ? readFileSync(path, "utf8") : "";
+  const before = git(["ls-tree", base, "--", path]) ? git(["show", base + ":" + path]) : "";
+  const changes = before ? hunks(git(["diff", "-U0", "--no-renames", base, "--", path]))
+    : [[0, 0, 1, after.split("\n").length]];
+  const ids = new Set(), features = new Set();
+  let unknown = false;
+  for (const [side, source] of [[0, before], [2, after]]) {
+    const { code, found } = declarations(source, path, { propertyBodies: true });
+    const lines = code.split("\n");
+    const owners = new Map();
+    for (const { name, start, end } of found) {
+      if (!contracts.has(name)) continue;
+      const first = code.slice(0, start).split("\n").length;
+      const last = first + code.slice(start, end).split("\n").length - 1;
+      for (let i = first; i <= last; i++) {
+        if (!owners.has(i)) owners.set(i, []);
+        owners.get(i).push(contracts.get(name));
+      }
+    }
+    for (const change of changes) {
+      for (let i = change[side]; i < change[side] + change[side + 1]; i++) {
+        const line = lines[i - 1].trim();
+        if (!line || /^import |^extension [\w.]+\s*\{$/.test(line)) continue;
+        if (!owners.has(i) && line !== "}") unknown = true;
+        for (const owner of owners.get(i) ?? []) {
+          features.add(owner.feature);
+          for (const id of owner.ids) ids.add(id);
+        }
+      }
+    }
+  }
+  return { ids: [...ids], features, unknown };
+}
+
+// Ignore only declarations with no initializer, accessor, observer or other inline expression.
+const boilerplate = /^\s*(?:(?:@\w+(?:\([^()]*\))?|import\s+[\w.]+|\}+|(?:(?:public|private|internal|fileprivate|static|weak|final)\s+)*(?:var|let)\s+\w+\s*:\s*[\w.?!<>[\],: ]+)\s*)?(?:\/\/.*)?$/;
+
+// Each base line an edit replaces, or the two neighbours of code it only inserts.
 function edits(diff, before, after) {
   const code = (lines, first, count) => Array.from({ length: count }, (_, i) => first + i)
-    .filter(line => !/^\s*(?:\/\/.*)?$/.test(lines[line - 1] ?? ""));
+    .filter(line => !boilerplate.test(lines[line - 1] ?? ""));
+  const closings = (lines, first, count) => lines.slice(first - 1, first - 1 + count)
+    .reduce((total, line) => total + (/^\s*(}+)\s*(?:\/\/.*)?$/.exec(line)?.[1].length ?? 0), 0);
   return hunks(diff).flatMap(([from, removed, to, added]) => {
+    // Reindentation keeps the same closing braces in this hunk. Moving one across unchanged
+    // code changes its scope. No base line proves a miss for that edit, so leave it unclaimed.
+    if (closings(before, from, removed) !== closings(after, to, added)) return [[]];
     const replaced = code(before, from, removed).map(line => [line]);
     if (replaced.length || !code(after, to, added).length) return replaced;
     return [removed ? [from - 1, from + removed] : [from, from + 1]];
@@ -140,9 +186,10 @@ function recordedLine(line, moved) {
   return line + shift;
 }
 
-// Whether the maps prove that a test ran none of the code edited in a file since `base`. An edit that no recorded test
-// ran proves nothing, because LLVM may not count the line, such as a stored property.
-export function unaffectedBy(maps, git, base) {
+// An unclaimed edit or missing recording is never proof of a miss. Track universal launch hits
+// separately so they cannot promote every permutation of an already represented journey.
+export function coverage(maps, git, base) {
+  const pruning = { pruned: 0, hit: 0, unclaimed: 0, "no-record": 0 };
   const files = new Map();
   function runs(path) {
     const [before, after] = [git(["show", base + ":" + path]), readFileSync(path, "utf8")].map(text => text.split("\n"));
@@ -150,23 +197,45 @@ export function unaffectedBy(maps, git, base) {
     return maps.flatMap(({ commit, devices }) => {
       const moved = hunks(git(["diff", "-U0", "--no-renames", base, commit, "--", path]));
       const recorded = edited.map(lines => lines.map(line => recordedLine(line, moved)));
-      return devices.flatMap(({ modelName, tests }) => Object.entries(tests).map(([test, covered]) => ({
-        test, phone: modelName.startsWith("iPhone"),
-        ran: recorded.map(lines => lines.map(line => line && (covered[path] ?? []).some(([first, last]) => first <= line && line <= last))),
-      })));
+      // Device-only tests are mandatory. A phone hit cannot explain an iPad miss.
+      return devices.filter(device => device.modelName.startsWith("iPad")).flatMap(({ tests }) =>
+        Object.entries(tests).map(([test, covered]) => ({
+          test,
+          ran: recorded.map(lines => lines.map(line => line > 0
+            ? (covered[path] ?? []).some(([first, last]) => first <= line && line <= last) : undefined)),
+        })));
     });
   }
-  return (path, test, phone = false) => {
+  function compare(path, test) {
     if (!files.has(path)) {
       try {
-        files.set(path, runs(path));
+        files.set(path, maps.length ? runs(path) : []);
       } catch {
         files.set(path, []); // A new or deleted file
       }
     }
-    const recorded = files.get(path), own = recorded.find(run => run.test === test && run.phone === phone);
-    // The iPad's record also stands for tests that only it recorded, so code that only an iPhone ran keeps them.
-    return !!own && own.ran.every((lines, i) => lines.every(ran => ran === false) &&
-      recorded.some(run => (phone || !run.phone) && run.ran[i].includes(true)));
+    const recorded = files.get(path), own = recorded.find(run => run.test === test);
+    if (!own) return "no-record";
+    let startup = false, uncertain = false;
+    for (const [i, lines] of own.ran.entries()) {
+      for (const [j, ran] of lines.entries()) {
+        if (!ran) continue;
+        if (recorded.filter(run => run.ran[i][j]).length < 0.95 * recorded.length) return "hit";
+        startup = true;
+      }
+      if (lines.includes(undefined) || !recorded.some(run => run.ran[i].includes(true))) uncertain = true;
+    }
+    return uncertain ? "unclaimed" : startup ? "startup" : "pruned";
+  }
+  return {
+    pruning,
+    compare(path, test) {
+      const result = compare(path, test);
+      pruning[result === "startup" ? "hit" : result]++;
+      return result;
+    },
+    summary() {
+      return "UI coverage: " + Object.entries(pruning).map(([key, count]) => key + "=" + count).join(" ");
+    },
   };
 }

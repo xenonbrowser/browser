@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { gitIn, route, select, selectDiff } from "@maudecode/ci/lib/suites.js";
 import routes from "../.github/ci-suites.json" with { type: "json" };
 import ownership from "./test-ownership.json" with { type: "json" };
-import { recordedMaps, unaffectedBy } from "./ui-test-coverage.mjs";
+import { recordedMaps, changedContracts, coverage } from "./ui-test-coverage.mjs";
 
 export const hosted = "XenonTests";
 export const ui = "XenonUITests";
@@ -25,6 +25,14 @@ const releasePhoneOwners = new Set([...phoneOwners, ...ownership.releasePhoneOwn
 const duoOwners = expandAll(ownership.duoOwners);
 export const phone = groups.phone;
 const { phoneOnly, phoneSmoke, hostedSmoke, uiSmoke } = groups;
+const { mandatory, regressions, representatives, declarations, shellOwners } = ownership.queue;
+const required = new Set(expand([...mandatory, ...regressions]));
+const contracts = new Map(Object.entries(declarations).flatMap(([type, members]) =>
+  Object.entries(members).map(([name, ids]) => [type + "." + name, { feature: shellOwners[type], ids: expand(ids) }])));
+const journeys = Object.entries(expandAll(representatives)).map(([group, keep]) => ({ all: groups[group], keep }));
+const protectedTest = id => !id.startsWith(ui + "/") || required.has(id) ||
+  /Private|Privacy|Unrecorded|Relaunch|Session|Lock|Permission|OptOut|Consent/.test(id);
+
 const session = hosted + "/BrowserSessionTests";
 
 // Mean first-attempt seconds per iPad UI method across GetMac runs 50055995952
@@ -226,7 +234,8 @@ function featureOwner(path) {
 
 // `unaffected` says whether a UI test of a changed file's list is known not to run the change (ui-test-coverage.mjs).
 export function plan(paths, methods = new Map(), {
-  release = false, failed = [], unaffected = () => false, folding = duoTests(uiSources()), phoneEdits = methods, localOwners,
+  release = false, failed = [], unaffected = () => false, folding = duoTests(uiSources()), phoneEdits = methods,
+  localOwners, members = new Map(),
 } = {}) {
   // Collect Duo candidates per path. A layout edit must not promote an unrelated profile edit in the same queue batch.
   const duoCandidates = new Set();
@@ -263,21 +272,39 @@ export function plan(paths, methods = new Map(), {
     if (path === "patches/darkreader.patch") add(groups.darkPages);
     add(integrations[/^Extensions\/(\w+)\.swift$/.exec(path)?.[1]] ?? []);
     const { feature, ids } = featureOwner(path);
+    const member = members.get(path);
+    if (member) {
+      add(member.ids);
+      // A split extension keeps its original protections even after the file move has landed.
+      for (const original of member.features) {
+        if (original === feature) continue;
+        add((owners[original] ?? core[original]).filter(id => protectedTest(id) || folding.has(id)));
+      }
+    }
+    if (!release && (ids || member)) {
+      for (const owner of new Set([feature, ...(member?.features ?? [])])) {
+        if (phoneOwners.has(owner)) onPhone(phoneOnly);
+        for (const id of duoOwners[owner] ?? []) duoCandidates.add(id);
+      }
+    }
     const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
     if (converterInput(path)) {
       add(groups.filters);
     } else if (Object.hasOwn(fileOwners, path)) {
       add(fileOwners[path]);
     } else if (ids) {
-      const affected = (ids, phone) => ids.filter(id => !id.startsWith(ui + "/") || !unaffected(entry.path, id, phone));
-      const candidates = localOwners ? ids.flatMap(id => ownerMethods(id, method => unaffected(entry.path, method, false))) : ids;
-      add(affected(candidates, false));
+      const candidates = member && !member.unknown ? ids.filter(id => protectedTest(id) || folding.has(id)) : ids;
+      add(candidates.flatMap(id => {
+        if (!id.startsWith(ui + "/")) return id;
+        const keep = method => !unaffected(entry.path, method, candidates);
+        const expanded = localOwners && ownerMethods(id);
+        if (!Array.isArray(expanded)) return keep(id) ? id : [];
+        const kept = expanded.filter(keep);
+        return kept.length === expanded.length ? id : kept;
+      }));
       if (release) {
         if (releasePhoneOwners.has(feature)) onPhone(phoneSmoke);
         if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout", "PageTools"].includes(feature)) onPhone(groups.webFields);
-      } else {
-        if (phoneOwners.has(feature)) onPhone(affected(phoneOnly, true));
-        for (const id of duoOwners[feature] ?? []) duoCandidates.add(id);
       }
     } else if (path.startsWith("UITests/")) {
       const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
@@ -323,7 +350,7 @@ export function plan(paths, methods = new Map(), {
 
 // Only split an incidental app owner when the existing recordings actually rule out a method.
 // Direct edits and uncertain fixtures retain their own independent selectors.
-function ownerMethods(id, excluded) {
+function ownerMethods(id) {
   const suite = /^XenonUITests\/(\w+)$/.exec(id)?.[1];
   if (!suite) return id;
   const file = "UITests/" + suite + ".swift";
@@ -332,8 +359,7 @@ function ownerMethods(id, excluded) {
   const names = [...testMembers(source).methods.keys()].filter(name => name.startsWith("test"));
   if (source.includes("XCTSkip") || !names.length || names.length !== methodCounts(ui).get(suite)
       || names.length !== source.match(/\bfunc\s+test\w*\s*\(/g)?.length) return id;
-  const methods = names.map(name => id + "/" + name);
-  return !excluded || methods.some(excluded) ? methods : id;
+  return names.map(name => id + "/" + name);
 }
 
 export function uiSources() {
@@ -524,31 +550,59 @@ function changedTestMethods(paths, git, base, files = uiSources()) {
   return { methods, options: { folding: duoTests(files), phoneEdits } };
 }
 
+function memberOwners(paths, git, base) {
+  const members = new Map();
+  for (const path of paths) {
+    if (!/^(XenonApp|Core\/Sources)\/.*\.swift$/.test(path)) continue;
+    try {
+      const edits = changedContracts(path, git, base, contracts);
+      if (edits.ids.length) members.set(path, edits);
+    } catch {
+      // Unknown syntax or unreadable history keeps the entire file owner.
+    }
+  }
+  return members;
+}
+
 async function affectedPlan(changed, methods, options, git, base, recordings, previous) {
   const { folding } = options;
-  // Only request coverage when at least one test can use it. Main records no run on the Duo.
+  const members = memberOwners(changed, git, base);
+  // Only request recordings for UI tests that can be narrowed. Never substitute a
+  // representative for a lone test explicitly owned by a different feature.
+  const optional = new Map(), pinned = new Map();
+  const eligible = (path, id) => !protectedTest(id) && !folding.has(id) && !pinned.get(path).has(id) &&
+    !previous?.pad.some(parent => matches(id, parent) || matches(parent, id));
   let needsMaps = false;
-  const listed = plan(changed, methods, { ...options, unaffected(_, id) {
-    if (!folding.has(id)) needsMaps = true;
+  const listed = plan(changed, methods, { ...options, members, unaffected(path, id, ids) {
+    if (!optional.has(path)) {
+      const complete = journeys.filter(group => group.all.every(test => ids.includes(test)));
+      optional.set(path, new Set(complete.flatMap(group => group.all)));
+      pinned.set(path, new Set(complete.flatMap(group => group.keep)));
+    }
+    if (eligible(path, id)) needsMaps = true;
     return false;
   } });
-  if (!needsMaps && !previous) return listed;
   const maps = needsMaps ? await recordings() : [];
-  const unaffected = unaffectedBy(maps, git, base);
-  options.localOwners?.clear();
-  const selection = plan(changed, methods, { ...options, unaffected: (path, id, phone) =>
-    !folding.has(id) && !previous?.[phone ? "handset" : "pad"].some(parent => matches(id, parent) || matches(parent, id)) &&
-    unaffected(path, id, phone) });
+  const evidence = coverage(maps, git, base);
+  if (needsMaps) options.localOwners?.clear();
+  const selection = !needsMaps ? listed : plan(changed, methods, { ...options, members, unaffected(path, id) {
+    if (!eligible(path, id)) return false;
+    const result = evidence.compare(path, id);
+    // An actual gap on an executable edit outweighs the representative policy. When
+    // there is no recording at all, ownership alone decides the initial journey set.
+    return result === "pruned" || (optional.get(path).has(id) && (result === "startup" || result === "no-record"));
+  } });
   // Shared launch, navigation, storage and privacy journeys exercise both changes on the combined binary.
   if (previous) selection.pad = compact(new Set([...selection.pad, ...groups.shared]));
   const listedPad = options.localOwners ? listed.pad.flatMap(id => selection.pad.includes(id) ? id : ownerMethods(id)) : listed.pad;
-  const left = [...listedPad.filter(id => !selection.pad.includes(id)),
-    ...listed.handset.filter(id => !selection.handset.includes(id)).map(id => id + " (iPhone)")];
-  if (left.length) {
-    console.log("Left out " + left.length + " UI tests that ran none of the changed code when main recorded them at " +
+  const left = listedPad.filter(id => !selection.pad.includes(id));
+  if (left.length && maps.length) {
+    console.log("Left out " + left.length + " UI tests after ownership and coverage checks. main recorded them at " +
       [...new Set(maps.map(({ commit }) => commit.slice(0, 8)))].join(", ") + ":\n  " + left.join("\n  "));
   }
-  return selection;
+  if (process.env.QUEUE_MODE) console.log(evidence.summary());
+  else if (needsMaps) console.warn(evidence.summary());
+  return { ...selection, pruning: evidence.pruning };
 }
 
 // Only narrow between resolved, feature-local edits. Shared app foundations, fixtures, build inputs,
@@ -574,8 +628,9 @@ export async function queuePlan(landingBase, entryBase, mode) {
   const { methods, options } = changedTestMethods(paths, git, landingBase, files);
   let maps;
   const selection = async (inputs, base, previous) => {
-    const { pad, handset, duo } = await affectedPlan(inputs.map(testPath), methods, options, git, base, () => maps ??= recordedMaps(git), previous);
-    return { pad, handset, duo, package: inputs.some(packageInput), bundle: inputs.some(bundleInput) };
+    const { pad, handset, duo, pruning } = await affectedPlan(inputs.map(testPath), methods, options, git, base, () => maps ??= recordedMaps(git), previous);
+    // Xcode 27.3 runs the entire iPad assignment. No tests need a second runtime or exclusions.
+    return { pad, handset, duo, pad273: [], skipPad: [], pruning, package: inputs.some(packageInput), bundle: inputs.some(bundleInput) };
   };
   const cumulative = await selection(paths, landingBase);
   let candidate = cumulative, reason = "no verified predecessor";

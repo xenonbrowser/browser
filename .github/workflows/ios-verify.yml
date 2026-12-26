@@ -44,7 +44,7 @@ on:
 
 permissions:
   contents: read
-  actions: read # the merge queue downloads main's record of the code each UI test runs
+  actions: read # oversized queue selections
 
 jobs:
   verify:
@@ -86,6 +86,12 @@ jobs:
           # A release selects a main commit, and an affected run compares against an earlier base.
           fetch-depth: ${{ (inputs.ref != '' || inputs.base != '') && '0' || '1' }}
           persist-credentials: false
+      - name: Read the frozen selection when it exceeded the inline limit
+        if: inputs.queue != '' && fromJSON(inputs.queue).artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ fromJSON(inputs.queue).artifact }}
+          path: ${{ runner.temp }}
       # GetMac's image has 30 simulator runtimes, and macOS builds a missing dyld cache for half of them as soon as the
       # machine boots. That took all four cores for minutes and held the first simulator boot for up to four (XEN-508).
       - name: Remove the runtimes that would build a cache the tests don't use
@@ -212,7 +218,6 @@ jobs:
         env:
           BASE: ${{ inputs.base }}
           FAILED_TESTS: ${{ inputs.failed }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           nohup bash -c 'until [ -f "$RUNNER_TEMP/runtimes-ready" ]; do sleep 1; done
             node scripts/xenon-tests.mjs ci-warm "$BASE" $PART
@@ -368,7 +373,6 @@ jobs:
         env:
           BASE: ${{ inputs.base }}
           FAILED_TESTS: ${{ inputs.failed }}
-          GH_TOKEN: ${{ github.token }}
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ inputs.background && 5 || 3 }}
           # xcodebuild passes it to the UI tests as XENON_HOSTED for the page-start ceiling in BrowserUITests.swift.
