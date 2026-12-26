@@ -403,7 +403,7 @@ struct BrowserRootView: View {
                     // that failed to load shows its error, not that picture.
                     let flies = tab.map { tab in
                         splitTab == nil && !browser.privacy.isLocked(tab) && tab.lastError == nil
-                            && (tab.url == nil || tab.cachedPreview != nil)
+                            && (tab.url == nil || tab.snapshots.cachedPreview != nil)
                     } == true
                     TabOverview(supportsSplit: layout.supportsSplit,
                                 band: addressLane(above: window, in: proxy, headerPadding: overviewPadding),
@@ -596,7 +596,7 @@ struct BrowserRootView: View {
             overviewShowings += 1
             showsTabOverview = true
             for pane in [selected, browser.tabManager.splitTab].compactMap({ $0 }) where !browser.privacy.isLocked(pane) {
-                pane.capturePagePreview()
+                pane.snapshots.capturePagePreview()
             }
         }
         // The Tabs button can open a plain list; a pinch always spreads the cards out.
@@ -690,18 +690,18 @@ private struct BrowserPage: View {
                                    ?? layouts.clearsCamera(layout).wrappedValue,
                                defaultZoom: layouts.zoom(layout).wrappedValue, folded: layout == .compact, onPinchClosed: showTabs)
                     .overlay {
-                        if !tab.hasDrawn {
+                        if !tab.snapshots.hasDrawn {
                             ZStack {
                                 XenonTheme.window
-                                if let picture = tab.launchPicture { PagePicture(image: picture) }
+                                if let picture = tab.snapshots.launchPicture { PagePicture(image: picture) }
                             }
                             .clipped()
                             .accessibilityHidden(true)
                             .allowsHitTesting(false)
-                            .transition(tab.launchPicture == nil ? .identity : .opacity)
+                            .transition(tab.snapshots.launchPicture == nil ? .identity : .opacity)
                         }
                     }
-                    .animation(motion, value: tab.hasDrawn)
+                    .animation(motion, value: tab.snapshots.hasDrawn)
                     .padding(.top, -bleed.top)
                     .padding(.bottom, -bleed.bottom)
             }

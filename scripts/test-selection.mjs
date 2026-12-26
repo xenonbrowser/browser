@@ -202,7 +202,7 @@ export function plan(paths, methods = new Map(), unaffected = () => false) {
       if (["SessionLaunchTests", "SessionViewportTests", "SessionTabTests"].includes(suite)) {
         onPhone(ids.includes(session) ? [session] : methods.get(path) ?? phoneSmoke);
       }
-    } else if (suite === "BrowserFixture") {
+    } else if (["BrowserFixture", "StandInHost"].includes(suite)) {
       add(hostedSmoke);
     } else if (hostedTests.has(suite)) {
       add(methods.get(path) ?? [testOwner(suite)]);

@@ -71,13 +71,13 @@ final class BrowserRetentionTests: XCTestCase {
         let second = fixture.launch(sceneID: "other", sharing: first)
         await second.tabManager.finishRestoration()
         let tab = try XCTUnwrap(second.tabManager.selectedTab)
-        tab.showAtLaunch(UIImage(), scrolledTo: 320)
-        XCTAssertNotNil(tab.launchPicture)
+        tab.snapshots.showAtLaunch(UIImage(), scrolledTo: 320)
+        XCTAssertNotNil(tab.snapshots.launchPicture)
         // An earlier process stopped between unregistering a discarded scene and deleting its file.
         let orphan = fixture.directory.appending(path: "LaunchPicture.discarded.jpg")
         try LocalPageFixture.pixel.write(to: orphan)
         first.library.clearHistory()
-        XCTAssertNil(tab.launchPicture)
+        XCTAssertNil(tab.snapshots.launchPicture)
         await first.tabManager.noteLeaving().value
         XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
     }

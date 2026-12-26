@@ -172,7 +172,7 @@ struct TabOverview: View {
     private func leave(for tab: BrowserTab?, _ shape: PageShape, from source: CGRect? = nil) {
         arriving = false
         guard motion != nil, browser.tabManager.splitTab == nil, let tab, !browser.privacy.isLocked(tab), tab.lastError == nil,
-              source != nil || tab.url == nil || tab.cachedPreview != nil,
+              source != nil || tab.url == nil || tab.snapshots.cachedPreview != nil,
               let frame = source ?? cards.frames[tab.id], frame.intersects(shape.screen) else { return close() }
         flying = tab
         card = frame
@@ -728,7 +728,7 @@ private struct TabPreview: View {
                        previewInsets: shape.insets, previewHeight: shape.screen.height)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-        } else if let image = tab.cachedPreview {
+        } else if let image = tab.snapshots.cachedPreview {
             PagePicture(image: image).background(Color(uiColor: .secondarySystemBackground))
         } else {
             VStack(spacing: 16) {

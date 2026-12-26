@@ -152,11 +152,11 @@ const policy = [
       "Write the widget, Spotlight and reading changes through SystemLibrary, off the main actor."],
   ] },
   // Leaving the app keeps a picture of the page in front, after the tabs are saved.
-  { root: app, except: ["noteLeaving()", "BrowserTab.capturePagePreview()"], rules: [
+  { root: app, except: ["noteLeaving()", "TabSnapshotController.capturePagePreview()"], rules: [
     [/capturePagePreview\s*(?:\(\s*shown:|\{)/, "Open Tabs independently of snapshots."],
   ] },
   // Capturing a page is allowed only after presentation, when the sender requests an attachment.
-  { root: app, except: ["BrowserTab.capturePagePreview()", "BrowserTab.captureFeedbackSnapshot()", "attachCurrentPage()"], rules: feedbackPresentation },
+  { root: app, except: ["TabSnapshotController.capturePagePreview()", "TabSnapshotController.captureFeedbackSnapshot()", "attachCurrentPage()"], rules: feedbackPresentation },
   // Name the profile, the window and each owner it starts apart so removing any boundary requires review.
   { root: app, in: ["Profile", "BrowserStore.init()", "TabManager.init()", "TabManager.begin()", "LibraryStore.init()",
     "PrivacyController.init()", "OfflineArticleStore.init()"], rules: [
@@ -188,10 +188,11 @@ const policy = [
     [/addUserScript|evaluateJavaScript|callAsyncJavaScript|URLSession|\.applyDarkPagesSetting\(/,
       "Prepare page themes in navigation policy and react to changes outside view updates."],
   ] },
-  { root: app, in: ["BrowserTab", "TabWebView", "BundledChangelogSchemeHandler"], rules: [
+  { root: app, in: ["BrowserTab", "TabWebView", "BundledChangelogSchemeHandler", "TabPageDialogs", "TabPopUpController", "PopUpObserver",
+    "TabReaderController", "TabSnapshotController", "TabTranslationController"], rules: [
     [/\b(?:String|Data)\(contentsOf:|URLSession\.shared/, "Keep script loading and network access off the tab's main actor."],
   ] },
-  { root: app, in: ["BrowserTab.readerSource"], rules: [
+  { root: app, in: ["TabReaderController.readerSource"], rules: [
     [/^(?!.*\bstatic let readerSource\s*=\s*Task\.detached\b)/, "Load Readability in a detached task."],
   ] },
   { root: app, in: ["PageTools.consentSource"], rules: [
@@ -200,7 +201,7 @@ const policy = [
   { root: app, in: ["DarkPages"], rules: ["String(contentsOf:", "Data(contentsOf:"].map(call =>
     [outsideDetachedTask(call), "Read the theme engine in the detached source task."]) },
   // The dark page being left stays on screen only as the render server's picture, and only until a native deadline.
-  { root: app, in: ["BrowserTab.holdPage()", "BrowserTab.showHeldPage()"], rules: [
+  { root: app, in: ["TabSnapshotController.holdPage()", "TabSnapshotController.showHeldPage()"], rules: [
     [/takeSnapshot|UIGraphicsImageRenderer|\.pngData|\.jpegData/,
       "Hold the page being left with a view snapshot, never an image prepared during navigation."],
   ] },

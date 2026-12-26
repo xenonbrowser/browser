@@ -417,7 +417,7 @@ extension BrowserSessionTests {
         }
         let page = try local.url()
         // Only the page's own report can lift the picture: the native deadline never fires.
-        let tab = BrowserTab(defaults: fixture.defaults, clock: StoppedClock(), websiteDataStore: .nonPersistent())
+        let tab = BrowserTab(defaults: fixture.defaults, clock: StoppedClock(), websiteDataStore: .nonPersistent()).hosted()
         tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
         let view = tab.displayWebView()
         let window = try showing(view)
@@ -537,7 +537,7 @@ extension BrowserSessionTests {
         tab.stylesheetConfiguration.protocolClasses = [FixtureSheet.self]
         // Only the synthetic HTTPS origin is supplied by URLProtocol instead of WebKit.
         // Exercise the real frame policy for every other address, with shields both on and off.
-        tab.stylesheetPolicy = { address, frame, view in
+        tab.standIn.stylesheetPolicy = { address, frame, view in
             if URL(string: address)?.host == "assets.example" { return true }
             return try await DarkPages.allowsStylesheet(address, in: frame, of: view)
         }

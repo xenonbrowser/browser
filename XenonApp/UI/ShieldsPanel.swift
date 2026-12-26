@@ -156,13 +156,13 @@ struct SiteSettingsPanel: View {
                             }
                         }
                     }
-                    Toggle(isOn: Binding { tab.usesAutomaticReader } set: { enabled in
+                    Toggle(isOn: Binding { tab.reader.usesAutomaticReader } set: { enabled in
                         browser.privacy.setAutomaticReader(enabled, for: tab)
                     }) {
                         Label("Use Reader Automatically", systemImage: PageMenuItem.reader.symbol)
                     }
                     siteChoice(SettingsPage.Control.popUpBanner, symbol: "rectangle.on.rectangle",
-                               selection: Binding { tab.popUpBannerOverride } set: { browser.privacy.setPopUpBanners($0, for: tab) },
+                               selection: Binding { tab.popUps.popUpBannerOverride } set: { browser.privacy.setPopUpBanners($0, for: tab) },
                                unset: inherited(popUpBanners ? "On" : "Off"))
                     // Earlier versions of iOS keep a site's answer themselves.
                     if #available(iOS 27.0, *), !tab.isPrivate {

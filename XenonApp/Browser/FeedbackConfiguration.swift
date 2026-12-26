@@ -226,8 +226,8 @@ extension XenonDiagnosticsSnapshot {
                 siteOverrides = browser.privacy.site(for: url).diagnosticSummary
             }
             if tab.isDarkPage { activeModes.append("Dark Page") }
-            if tab.isReader { activeModes.append("Reader") }
-            if tab.isTranslated { activeModes.append("Translated") }
+            if tab.reader.isReader { activeModes.append("Reader") }
+            if tab.translator.isTranslated { activeModes.append("Translated") }
             if tab.isDesktopSite { activeModes.append("Desktop") }
             if tab.isPrivate { activeModes.append("Private") }
         }

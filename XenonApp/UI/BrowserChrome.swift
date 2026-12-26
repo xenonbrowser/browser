@@ -509,8 +509,8 @@ struct BrowserChrome: View {
         let classic = style == .classic ? ToolbarButton.classic(addressAtTop: addressAtTop) : nil
         // Edit the saved toolbar at this window size, before temporary actions displace its buttons.
         let order = toolbarButtons.order
-        let actions = customizing ? [] : contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id,
-                                                            aside: aside, translated: tab.isTranslated)
+        let actions = customizing ? [] : contextual.actions(reader: tab.reader.isReader, listening: speech.tabID == tab.id,
+                                                            aside: aside, translated: tab.translator.isTranslated)
         var layout = ToolbarButton.Layout.empty
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
@@ -783,7 +783,7 @@ struct BrowserChrome: View {
 
     private func updateReaderInsets(_ insets: EdgeInsets) {
         let rtl = direction == .rightToLeft
-        tab.readerInsets = UIEdgeInsets(top: ownsTopRow ? 0 : insets.top, left: rtl ? insets.trailing : insets.leading,
+        tab.reader.readerInsets = UIEdgeInsets(top: ownsTopRow ? 0 : insets.top, left: rtl ? insets.trailing : insets.leading,
                                        bottom: 0, right: rtl ? insets.leading : insets.trailing)
     }
 
@@ -798,9 +798,9 @@ struct BrowserChrome: View {
         Group {
             switch popout.content {
             case .reader:
-                ReaderAppearance(family: tab.readerFamily) {
+                ReaderAppearance(family: tab.reader.readerFamily) {
                     self.popout = nil
-                    tab.toggleReader(haptics: browser.haptics)
+                    tab.reader.toggleReader(haptics: browser.haptics)
                 }
             case .pageZoom:
                 BrowserPopover { SiteZoomPicker(tab: tab).padding(16) }
@@ -835,7 +835,7 @@ struct BrowserChrome: View {
         }
         .id(tab.id)
         .popover(item: presents { $0.anchor == .address }, content: popoutContent)
-        .onChange(of: tab.isReader) { if !tab.isReader, popout?.content == .reader { popout = nil } }
+        .onChange(of: tab.reader.isReader) { if !tab.reader.isReader, popout?.content == .reader { popout = nil } }
         // The zoom belongs to one site. Its own pages can rewrite their address as they are resized.
         .onChange(of: DomainName.normalize(tab.url?.host)) { if popout?.content == .pageZoom { popout = nil } }
         .onChange(of: tab.id) { popout = nil; handoffInset = nil }
@@ -1100,12 +1100,12 @@ struct BrowserChrome: View {
         case .newPrivateTab: browser.tabManager.newTab(isPrivate: true)
         case .closeTab: browser.tabManager.close(tab)
         case .reload: tab.reloadControl.action()
-        case .reader: tab.toggleReader(haptics: browser.haptics)
+        case .reader: tab.reader.toggleReader(haptics: browser.haptics)
         case .find: browser.tabManager.perform(.find, in: tab)
         case .addBookmark: browser.library.toggleBookmark(for: tab)
         case .addReadingList: browser.library.toggleReadingList(for: tab)
         case .copyLink: UIPasteboard.general.url = tab.shareableURL
-        case .translate: tab.toggleTranslation()
+        case .translate: tab.translator.toggleTranslation()
         case .darkPage: tab.toggleDarkPage()
         case .desktopSite: tab.toggleDesktopSite()
         case .contentBlockers: browser.privacy.toggleShields(for: tab)
@@ -1217,7 +1217,7 @@ struct BrowserChrome: View {
                 if tab.canGoForward { command(.forward, symbol: "chevron.forward") }
             }
         case (.reader, .some):
-            if tab.isReader {
+            if tab.reader.isReader {
                 contextualButton(.readerAppearance, onToolbar: false)
                 contextualButton(.hideReader, onToolbar: false)
             } else {
@@ -1250,10 +1250,10 @@ struct BrowserChrome: View {
             }
             .pickerStyle(.menu)
         case (.translate, .some):
-            let language = BrowserTab.translationTarget(translateInto)
+            let language = TabTranslationController.translationTarget(translateInto)
             let code = language.languageCode?.identifier ?? "en"
             let name = Locale.current.localizedString(forLanguageCode: code) ?? code
-            let title = switch tab.translation {
+            let title = switch tab.translator.translation {
             case .translating: "Cancel Translation"
             case .translated: ContextualButton.showOriginal.title
             case .failed: "Retry Translation"

@@ -128,11 +128,11 @@ extension BrowserSessionTests {
                           key: "browser.session.v1")
         let browser = await fixture.browser()
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
-        tab.showAtLaunch(UIImage(), scrolledTo: 10)
+        tab.snapshots.showAtLaunch(UIImage(), scrolledTo: 10)
         let view = tab.displayWebView()
         tab.webViewWebContentProcessDidTerminate(view)
-        XCTAssertTrue(tab.hasDrawn)
-        XCTAssertNil(tab.launchPicture)
+        XCTAssertTrue(tab.snapshots.hasDrawn)
+        XCTAssertNil(tab.snapshots.launchPicture)
         XCTAssertNotNil(tab.lastError)
         XCTAssertEqual(tab.pageError?.kind, .crashed)
         XCTAssertTrue(tab.canRetryFailedNavigation)
@@ -150,10 +150,10 @@ extension BrowserSessionTests {
         let browser = await fixture.browser()
         let tab = browser.tabManager.newTab(url: URL(string: "https://waiting.example/"))
         let view = tab.displayWebView()
-        tab.showAtLaunch(UIImage(), scrolledTo: 0)
+        tab.snapshots.showAtLaunch(UIImage(), scrolledTo: 0)
         tab.webView(view, didFailProvisionalNavigation: nil, withError: URLError(.cancelled))
-        XCTAssertNil(tab.launchPicture)
-        XCTAssertTrue(tab.hasDrawn)
+        XCTAssertNil(tab.snapshots.launchPicture)
+        XCTAssertTrue(tab.snapshots.hasDrawn)
         XCTAssertNotNil(tab.lastError)
         XCTAssertEqual(tab.title, "waiting.example", "The failed tab must be identifiable in Tabs")
     }
@@ -286,7 +286,7 @@ extension BrowserSessionTests {
         var picture: UIImage?
         let selection = onNextChange(of: browser.tabManager.selectedTabID) {
             // The restored tabs are in place, and only the one about to come to the front may have a picture.
-            picture = browser.tabManager.tabs.lazy.compactMap(\.launchPicture).first
+            picture = browser.tabManager.tabs.lazy.compactMap(\.snapshots.launchPicture).first
         }
         defer { selection.cancel() }
         await browser.tabManager.finishRestoration()
@@ -307,7 +307,7 @@ extension BrowserSessionTests {
             fixture.defaults.set(previews, forKey: BrowserTab.previewSettingKey)
             let browser = await fixture.browser()
             XCTAssertEqual(browser.tabManager.selectedTab?.url, page, reason)
-            XCTAssertNil(browser.tabManager.selectedTab?.launchPicture, reason)
+            XCTAssertNil(browser.tabManager.selectedTab?.snapshots.launchPicture, reason)
         }
     }
 
@@ -323,13 +323,13 @@ extension BrowserSessionTests {
             } else {
                 // Turning previews off invalidates the visible tabs, even if enabled again before the read returns.
                 fixture.defaults.set(false, forKey: BrowserTab.previewSettingKey)
-                browser.tabManager.tabs.forEach { $0.clearPagePreview() }
+                browser.tabManager.tabs.forEach { $0.snapshots.clearPagePreview() }
                 fixture.defaults.set(true, forKey: BrowserTab.previewSettingKey)
             }
             held.signal()
             await browser.tabManager.finishRestoration()
             XCTAssertEqual(browser.tabManager.selectedTab?.url, page)
-            XCTAssertNil(browser.tabManager.selectedTab?.launchPicture, clearHistory ? "History cleared" : "Previews invalidated")
+            XCTAssertNil(browser.tabManager.selectedTab?.snapshots.launchPicture, clearHistory ? "History cleared" : "Previews invalidated")
         }
     }
 
@@ -344,7 +344,7 @@ extension BrowserSessionTests {
         await browser.tabManager.finishRestoration()
         XCTAssertTrue(browser.tabManager.selectedTab === front)
         XCTAssertTrue(browser.tabManager.tabs.contains { !$0.isPrivate && $0.url == page })
-        XCTAssertTrue(browser.tabManager.tabs.allSatisfy { $0.launchPicture == nil })
+        XCTAssertTrue(browser.tabManager.tabs.allSatisfy { $0.snapshots.launchPicture == nil })
     }
 
     func testTheStartPageIsReadyOnceItsKeptIconsAndPicturesAreInMemory() async throws {
@@ -505,7 +505,7 @@ extension BrowserSessionTests {
         defer { window.isHidden = true; window.rootViewController = nil }
         let committed = expectation(description: "Run document committed")
         let observer = tab.$committed.first(where: { $0 }).sink { _ in mark("commit"); committed.fulfill() }
-        let reveal = tab.$hasDrawn.first(where: { $0 }).sink { _ in mark("uncover") }
+        let reveal = tab.snapshots.$hasDrawn.first(where: { $0 }).sink { _ in mark("uncover") }
         defer { reveal.cancel(); observer.cancel() }
         try await completedNavigation(of: tab, action: {
             _ = tab.displayWebView()
@@ -559,17 +559,17 @@ extension BrowserSessionTests {
         let local = try LocalPageFixture { _ in ("text/html", Data("<title>Restored</title>".utf8)) }
         let restoredURL = try local.url("/restored")
         let clock = CoverClock()
-        let tab = BrowserTab(url: restoredURL, restoring: true, clock: clock, websiteDataStore: .nonPersistent())
-        tab.showAtLaunch(UIImage(), scrolledTo: 20)
+        let tab = BrowserTab(url: restoredURL, restoring: true, clock: clock, websiteDataStore: .nonPersistent()).hosted()
+        tab.snapshots.showAtLaunch(UIImage(), scrolledTo: 20)
         let revealed = expectation(description: "The native cover ended")
-        let observer = tab.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
+        let observer = tab.snapshots.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
         defer { observer.cancel() }
         let view = tab.displayWebView()
         await fulfillment(of: [clock.started], timeout: 15)
-        XCTAssertNotNil(tab.launchPicture)
+        XCTAssertNotNil(tab.snapshots.launchPicture)
         clock.advance()
         await fulfillment(of: [revealed], timeout: 15)
-        XCTAssertNil(tab.launchPicture)
+        XCTAssertNil(tab.snapshots.launchPicture)
         XCTAssertTrue(tab.canRetryFailedNavigation)
         XCTAssertEqual(tab.pageError?.kind, .timedOut)
         XCTAssertEqual(tab.pageError?.allowsMiniGame, true)
@@ -579,7 +579,7 @@ extension BrowserSessionTests {
         // On a slow launch the rules arrive after the deadline. The page the tab held for them never reached the
         // network, so it opens then, still as a restored page and not a new history visit.
         var countedVisits: [Bool] = []
-        tab.onNavigation = { _, _, _, countsAsVisit in countedVisits.append(countsAsVisit) }
+        tab.standIn.onNavigation = { _, _, _, countsAsVisit in countedVisits.append(countsAsVisit) }
         await completedNavigation(of: tab) {
             tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
         }
@@ -589,7 +589,7 @@ extension BrowserSessionTests {
     }
 
     func testSupersededFailuresAndDownloadsCannotRetireAReplacement() throws {
-        let tab = BrowserTab(websiteDataStore: .nonPersistent())
+        let tab = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
         let view = tab.displayWebView()
         let old = try XCTUnwrap(view.loadHTMLString("Old", baseURL: nil))
         tab.webView(view, didStartProvisionalNavigation: old)
@@ -597,10 +597,10 @@ extension BrowserSessionTests {
         tab.webView(view, didStartProvisionalNavigation: replacement)
         let handoff = NSError(domain: "WebKitErrorDomain", code: 102)
         tab.webView(view, didFailProvisionalNavigation: old, withError: handoff)
-        XCTAssertFalse(tab.hasDrawn)
+        XCTAssertFalse(tab.snapshots.hasDrawn)
         XCTAssertNil(tab.lastError)
         tab.webView(view, didFailProvisionalNavigation: replacement, withError: handoff)
-        XCTAssertTrue(tab.hasDrawn)
+        XCTAssertTrue(tab.snapshots.hasDrawn)
         XCTAssertNotNil(tab.lastError)
     }
 
@@ -648,11 +648,11 @@ extension BrowserSessionTests {
         }
         let slowURL = try local.url("/slow")
         let clock = CoverClock()
-        let tab = BrowserTab(url: slowURL, restoring: true, clock: clock, websiteDataStore: .nonPersistent())
+        let tab = BrowserTab(url: slowURL, restoring: true, clock: clock, websiteDataStore: .nonPersistent()).hosted()
         tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
-        tab.showAtLaunch(UIImage(), scrolledTo: 120)
+        tab.snapshots.showAtLaunch(UIImage(), scrolledTo: 120)
         let revealed = expectation(description: "The native cover retired while loading continued")
-        let observer = tab.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
+        let observer = tab.snapshots.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
         defer { observer.cancel() }
 
         let view = tab.displayWebView()
@@ -669,7 +669,7 @@ extension BrowserSessionTests {
         clock.advance()
         await fulfillment(of: [revealed], timeout: 15)
 
-        XCTAssertNil(tab.launchPicture)
+        XCTAssertNil(tab.snapshots.launchPicture)
         XCTAssertNil(tab.lastError, "The cover deadline must not fail an active network navigation")
         XCTAssertTrue(view.isLoading)
 
@@ -707,7 +707,7 @@ extension BrowserSessionTests {
         if finished {
             let text = try await view.evaluateJavaScript("document.body.innerText")
             XCTAssertEqual(text as? String, "Profile landing")
-            XCTAssertTrue(tab.hasDrawn)
+            XCTAssertTrue(tab.snapshots.hasDrawn)
         }
         XCTAssertEqual(site.count("/landing"), 1)
         await profiles.remove(id)
@@ -976,7 +976,7 @@ extension BrowserSessionTests {
             let local = try LocalPageFixture { _ in ("text/html", Data("<title>Idle</title>".utf8)) }
             let pageURL = try local.url("/idle")
             let clock = CoverClock()
-            let tab = BrowserTab(clock: clock, websiteDataStore: .nonPersistent())
+            let tab = BrowserTab(clock: clock, websiteDataStore: .nonPersistent()).hosted()
             tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
             await completedNavigation(of: tab) {
                 tab.load(pageURL)
@@ -986,7 +986,7 @@ extension BrowserSessionTests {
             XCTAssertEqual(local.count("/idle"), 1)
 
             var backgrounded = !folding
-            tab.isSceneBackgrounded = { backgrounded }
+            tab.standIn.isSceneBackgrounded = { backgrounded }
             if !folding { tab.noteBackgrounding() }
 
             let graceArmed = clock.expectSleep("Grace window armed, folding: \(folding)")
@@ -1064,7 +1064,7 @@ extension BrowserSessionTests {
         XCTAssertFalse(changed === original)
         let page = try XCTUnwrap(URL(string: "http://localhost:8080/article"))
         tab.load(page)
-        tab.onNavigation?(tab, page, "Local article", true)
+        tab.host?.recordNavigation(of: tab, to: page, title: "Local article", countsAsVisit: true)
         let visited = await matches()
         let cachedVisit = await matches() === visited
         XCTAssertTrue(cachedVisit)
