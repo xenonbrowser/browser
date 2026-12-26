@@ -26,6 +26,7 @@ packages:
   # Package.swift lists XenonCore's dependencies and pins their revisions.
   XenonCore:
     path: .
+    # Outside any group, so scripts/xcodegen.cjs can remove the entry named after the checkout's folder.
     group: ""
 schemes:
   Xenon:
