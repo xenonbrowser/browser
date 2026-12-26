@@ -520,7 +520,6 @@
     "UI/NewTabView": [
       "@launch",
       "@topAddress",
-      "XenonTests/SupportStoreTests/testEveryTenthRegularSleighIsTheGrinchRegardlessOfPrivateFlights",
       "XenonUITests/StartPageUITests/testTheStartPageShowsTheSectionsChosenForIt",
       "XenonUITests/StartPageUITests/testReturningFromTheNextTabKeepsTheStartPagePosition",
       "@typing"
@@ -625,10 +624,9 @@
       "@search",
       "@rail"
     ],
-    "UI/XenonTheme": [
+    "UI/WinterWeather": [
       "@holidays",
-      "@artwork",
-      "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
+      "XenonTests/SupportStoreTests/testEveryTenthRegularSleighIsTheGrinchRegardlessOfPrivateFlights",
       "XenonTests/SupportStoreTests/testFrostRequiresSustainedSnowAndThawsBeforeAnotherBuildUp",
       "XenonTests/SupportStoreTests/testSnowStartsAboveThePageAndRespectsTheSelectedAmount",
       "XenonTests/SupportStoreTests/testFallingSnowCoversOneOrTwoPixelsAtEachScreenScale",
@@ -636,7 +634,6 @@
       "XenonTests/SupportStoreTests/testLiftedSnowCanLandBackOnTheSameSurface",
       "XenonTests/SupportStoreTests/testOverflowAndTiltStayAboveTheControlUntilClearOfItsEdge",
       "XenonTests/SupportStoreTests/testMovingTheRailLeavesSnowToFallOntoAnotherControl",
-      "XenonUITests/TabOverviewUITests/testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs",
       "XenonTests/SupportStoreTests/testSmallTiltsLeaveDepositsInPlaceAndStrongerTiltsReleasePatches",
       "XenonTests/SupportStoreTests/testPackedMiddleHoldsTogetherAndStopsWhenThePhoneLevels",
       "XenonTests/SupportStoreTests/testNewSnowCompactsInsteadOfDrainingAcrossALevelShelf",
@@ -648,7 +645,13 @@
       "XenonTests/SupportStoreTests/testTheMotionSensorRunsOnlyWhileAStartPageShowsItsSnow",
       "XenonTests/SupportStoreTests/testMovementSnowReduceMotionAndTheBackgroundEachStopTheMotionSensor",
       "XenonTests/SupportStoreTests/testSettledSnowHoldsStillWhileCoveredAndIsThereOnReturn",
-      "XenonTests/SupportStoreTests/testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow",
+      "XenonTests/SupportStoreTests/testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow"
+    ],
+    "UI/XenonTheme": [
+      "@holidays",
+      "@artwork",
+      "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
+      "XenonUITests/TabOverviewUITests/testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs",
       "XenonTests/SupportStoreTests/testChristmasUsesLocalMidnightAndBothHolidayPreferences",
       "XenonTests/SupportStoreTests/testChoosingAThemeAtChristmasOptsOutOfChristmasOnly",
       "XenonTests/BrowserSessionTests/testSkySheetColorsThePresentationBelowItsContent",

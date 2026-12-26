@@ -343,6 +343,7 @@ final class SupportStoreTests: XCTestCase {
         stage.panes = [site, start]
         await wait(for: "the sensor runs with a start page beside a website") { stage.sensors == 1 }
         stage.isCovered = true
+        await wait(for: "snow falls behind the tab overview") { stage.backdrop?.isEmpty == false }
         await wait(for: "the sensor stops under the tab overview") { stage.sensors == 0 }
         stage.isCovered = false
         await wait(for: "the sensor runs again once the tab overview closes") { stage.sensors == 1 }
@@ -1058,9 +1059,16 @@ final class SupportStoreTests: XCTestCase {
     var sensors: Int { running.withLock { $0 } }
 
     /// The outline of the snow lying on the first control.
-    var drift: CGPath? {
-        func caps(_ view: UIView) -> [SnowSurface.Layer] { (view as? SnowSurface.Layer).map { [$0] } ?? view.subviews.flatMap(caps) }
-        return window.flatMap { caps($0).first?.flakes.path }
+    var drift: CGPath? { surfaces.first { $0.radius != nil }?.flakes.path }
+
+    /// The snow in the air behind the tab overview.
+    var backdrop: CGPath? { surfaces.first { $0.radius == nil }?.flakes.path }
+
+    private var surfaces: [SnowSurface.Layer] {
+        func layers(_ view: UIView) -> [SnowSurface.Layer] {
+            (view as? SnowSurface.Layer).map { [$0] } ?? view.subviews.flatMap(layers)
+        }
+        return window.map(layers) ?? []
     }
 
     /// How many points of that outline stand above the control.
@@ -1096,6 +1104,7 @@ final class SupportStoreTests: XCTestCase {
                 .winterWeather(panes: stage.panes.enumerated().map { index, tab in
                     (tab, CGRect(x: CGFloat(index) * width, y: 0, width: width, height: proxy.size.height))
                 }, orientation: .portrait, visible: !stage.isCovered, exposed: true)
+                .overlay { if stage.isCovered { Snowfall() } }
             }
             .ignoresSafeArea()
             .modifier(SnowPlayback(snow: stage.snow, isChristmas: true) { nil })

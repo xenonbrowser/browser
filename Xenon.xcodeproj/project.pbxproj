@@ -59,6 +59,7 @@
 		58C6F804EC1F1BE62EEE9875 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = D1F2521878A6DE87CD9E01D6 /* LICENSE */; };
 		5AC5982702A7596440200475 /* XeIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 78268DB8F2CA66AA2F514A1C /* XeIcon.icon */; };
 		629D1A2496A5CCC71D0D315D /* SiteSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4379111C200A4DA1249ABE55 /* SiteSettingsTests.swift */; };
+		62FF72027E81847AD3B49706 /* WinterWeather.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8915295CD0B22DF49B64F630 /* WinterWeather.swift */; };
 		632694CFB387927B0C3A16BF /* NebulaIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = FD7EB7AF903AC1DE056E3818 /* NebulaIcon.icon */; };
 		642F096E44AD36C9AC58E93E /* BoundedFetchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B03066678321762221BF2D84 /* BoundedFetchTests.swift */; };
 		662084A68AEB86D01C47E8DC /* PrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E0D2850669A437CAA4DAAF /* PrivacyTests.swift */; };
@@ -296,6 +297,7 @@
 		8871C7A16E8EDF6676420485 /* Xenon.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Xenon.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8887B353AD6800176E0146EF /* ViewportUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportUITests.swift; sourceTree = "<group>"; };
 		88D69609247D548E0DD61883 /* PageColourTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageColourTests.swift; sourceTree = "<group>"; };
+		8915295CD0B22DF49B64F630 /* WinterWeather.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WinterWeather.swift; sourceTree = "<group>"; };
 		899392799A766362D9EF5B2F /* AddressUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressUITests.swift; sourceTree = "<group>"; };
 		89D0C31901A80D90F46D102A /* DownloadStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadStoreTests.swift; sourceTree = "<group>"; };
 		8ABBB23A9A11AA337785B5BF /* KagiSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KagiSession.swift; sourceTree = "<group>"; };
@@ -511,6 +513,7 @@
 				775EE2CE9813896DAAB5E7A6 /* TabOverview.swift */,
 				B346895EC2A4B24C7FBBC729 /* ThemePalette.swift */,
 				DB3B9A98DC2FC84FC3F479D1 /* ToolbarEditor.swift */,
+				8915295CD0B22DF49B64F630 /* WinterWeather.swift */,
 				3CF3BDFE200B156D2CD0E0D6 /* XenonTheme.swift */,
 				06C64C1ECE0E44246BDC468C /* Settings */,
 			);
@@ -1311,6 +1314,7 @@
 				3BF8EC3C7C1A70ED6BF7F5D8 /* ThemePalette.swift in Sources */,
 				901A75852160104302A22135 /* ToolbarEditor.swift in Sources */,
 				29126BBE72D01880E1AEE48F /* ToolbarSettings.swift in Sources */,
+				62FF72027E81847AD3B49706 /* WinterWeather.swift in Sources */,
 				75042319680F9691EA619C48 /* XenonApp.swift in Sources */,
 				EB1A1FBEF11FAC87D15D3BD8 /* XenonTheme.swift in Sources */,
 			);
