@@ -35,7 +35,7 @@ changed or unverified methods instead of repeating a hundred tests because the c
 
 Before building, the local runner names the owner of each suite or target and estimates the test work
 across all selected devices. It counts method declarations, so a parameterized test counts once.
-The estimate uses measured GetMac times by UI class and the hosted iPad average. It excludes the
+The estimate uses measured GetMac times for named UI methods, class averages and the hosted iPad average. It excludes the
 build and queue waits. The preview includes tests whose previous results might be reusable.
 
 `pnpm test` (also `pnpm test:affected`) and `pnpm test:focus` stop before the build for any whole UI
@@ -224,15 +224,32 @@ PR runs check the tooling, the site and the release note. They never build the a
 app on GetMac for iOS changes and runs the [selected tests](#incremental-merge-queue-selection) on the combined commit.
 It then squashes the PR into `main`. The selection decides which jobs run side by side on separate Macs.
 
-- `ios / build and affected tests` always runs. It checks the built icons and app size and runs the iPad tests.
-  It also runs the iPhone tests when the PR selects no iPad test.
-- `ios / iPhone affected tests` runs when the PR selects both iPad and iPhone tests (XEN-726). It runs any
-  selected Swift package and disposable bundle checks before building for the iPhone.
-- `ios / package and bundle checks` takes those checks when selected without a separate iPhone job.
-  It never builds the simulator app or starts a simulator.
+Ruleset `29112483` builds at most two queue entries at once and merges one or two under `HEADGREEN`.
+The queue and release fallback share **six GetMac slots**. The number in each job name identifies
+its repository-wide concurrency group. Each group admits one job and queues collisions with
+`queue: max`, so even simultaneous scheduling decisions cannot start a seventh Mac or replace a
+waiting shard. Hosted runs on `main` and manual regression use independent groups.
 
-[Selected Duo tests](#iphone-duo-tests) run after the iPhone tests on the same Mac.
-When there is no separate iPhone job, the first Mac takes them, even for a Duo-only change.
+- Shard 0 builds the app and checks responsiveness, icons and size. It runs selected Swift package
+  and bundle checks and all selected iPad app-hosted tests.
+- When both iPad and iPhone tests are selected, the second Mac runs iPhone and [Duo](#iphone-duo-tests)
+  tests and takes a share of the iPad UI methods. Otherwise shard 0 owns the selected phone destinations.
+- Changes reads in-progress Actions runs and their jobs. It reserves the occupied slots, including
+  queued jobs, and allows for three slots while a peer is planning or a release may need full fallback.
+  It tries one additional iPad shard only when a slot remains after required jobs and the longest
+  estimated assignment exceeds 1,800 seconds of work excluding the common build. It keeps the extra
+  shard only if it reduces that maximum. An incomplete capacity read disables optional work sharing.
+  Required jobs wait for a slot when necessary.
+
+Changes expands whole iPad UI classes into methods for partitioning, keeping unfamiliar declarations
+together. It assigns the longest methods first to the least loaded Mac, counting checks, hosted tests
+and phone work before distributing iPad tests. Each expanded method needs a result. A device skip
+needs an executed sibling on that shard, and directly requested methods still have to run.
+
+`scripts/getmac-seconds.json` records rounded mean first-attempt iPad durations per method from
+GetMac runs 51928399078, 51953468292, 51970382371, 52020897536 and 52026244562. To refresh it,
+group the first timed XCTest pass or failure per run by class and method, excluding skips and retries.
+New methods use their class mean and unknown classes use 35 seconds.
 
 `CI Gate` needs every job that started to pass. Merge-queue jobs use `fail-fast`, so a failure in one shard cancels the
 remaining GetMac runners immediately instead of burning minutes on an entry that will not land.
@@ -288,13 +305,13 @@ remarks for package and extension hits. A GitHub cache match alone does not prov
 
 ### Incremental merge-queue selection
 
-The queue builds up to three entries at once. Each head includes all the PRs ahead of it. Changes imports
+Each queue head includes all the PRs ahead of it. Changes imports
 the pinned shared router directly from its checkout, without installing the app dependencies. The router's
 `landingBase` is the merge base with `origin/main`. App size, provenance and the Linux suites always use
 that cumulative comparison. Changes freezes one JSON manifest with iPad, iPhone and Duo selectors,
 package and bundle decisions, coverage counts and any shadow plan. The Xcode 27.3 iPad runs all its
 tests together, so `pad273` and `skipPad` are empty. Up to 64 KiB travels inline. For larger selections
-Changes uploads `queue.json` once and sends the artifact name with the shadow check flags. Each Mac
+Changes uploads `queue.json` once and sends its name, the job matrix and shadow check flags. Each Mac
 uses that same manifest for checks, warm-up and execution, including Duo on the shared build.
 An unavailable manifest fails the affected job. Only Changes reads coverage maps. An unreadable
 landing base still routes to full regression.
@@ -344,14 +361,14 @@ workflow reruns only the missing shards on the same commit, up to six attempts i
 (XEN-509). It does the same for a [release](releasing.md#a-release-that-never-got-a-mac). A job that ran and failed is
 never retried. The next push waits for the missing shards before it asks for Macs, for up to five hours, so the two
 never compete.
-The merge queue runs one or two [GetMac jobs](#merge-queue) per PR, by what the PR and those ahead of it select.
+The merge queue runs one to three [GetMac jobs](#merge-queue) per PR, by what the PR and those ahead of it select.
 Simulator builds target arm64 on Apple silicon. No simulator job gets signing credentials.
 
 On GitHub, four Macs split the iPad UI classes by test count. The Favorites menu test stays with
 `StartPageUITests` on iPad. A change to the Xcode setup action also selects it in the queue because
 earlier simulator runtimes stalled on each long press. The fifth Mac runs the iPhone selection followed by the [Duo tests](#iphone-duo-tests).
 On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies each class's current
-test count by its measured average seconds per test. New classes use the overall average. The third Mac
+test count by its measured average seconds per test. New classes use 35 seconds per method. The third Mac
 also runs the iPhone and Duo selections.
 Both plans reserve room for app-hosted iPad tests before the address journeys on the first Mac and
 for Swift package and static checks on the second Mac. An unfamiliar

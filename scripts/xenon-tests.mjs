@@ -3,12 +3,13 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { changedPaths, gitIn } from "@maudecode/ci/lib/suites.js";
+import { gh } from "./lib/cli.mjs";
 import { testCoverage } from "./ui-test-coverage.mjs";
 import {
   run, fast, checkout, simulator, duo, full, buildLocalTests, builtTests, warmSimulator, simulate, receipt, validate
 } from "./sim-runner.mjs";
 import {
-  hosted, ui, all, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, queuePlan, focus, withDuo, estimate
+  hosted, ui, all, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, queuePlan, queueShards, focus, withDuo, estimate
 } from "./test-selection.mjs";
 import { failedSelection, readBundle, describe, recurring, reportHealth } from "./xcresult-health.mjs";
 
@@ -65,13 +66,59 @@ function preview(mode, destinations, owners, broadReason, dryRun) {
   return true;
 }
 
+// Changes prefers unused slots, reserving a full fallback while another run is still
+// planning. Slot concurrency in ios-verify is authoritative even if two snapshots race.
+function availableSlots() {
+  const { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: current } = process.env;
+  const read = (path, key) => {
+    const page = JSON.parse(gh(["api", "repos/" + repo + "/actions/" + path + "&per_page=100"],
+      { timeout: 10000, stdio: "pipe" }));
+    if (page.total_count > page[key].length) throw new Error("Incomplete Actions page");
+    return page[key];
+  };
+  const free = new Set([4, 5, 6, 1, 2, 3]);
+  let reserved = 0;
+  try {
+    const runs = read("runs?status=in_progress", "workflow_runs");
+    for (const { id, event, path } of runs) {
+      const release = path === ".github/workflows/release.yml";
+      if (String(id) === current || (!release && event !== "merge_group")) continue;
+      const jobs = read("runs/" + id + "/jobs?filter=latest", "jobs");
+      let planned = false;
+      for (const job of jobs) {
+        const slot = /\(GetMac ([1-6])\)$/.exec(job.name);
+        if (!slot) {
+          if (job.status !== "completed" && job.labels?.some(label => label.startsWith("getmac-"))) return [];
+          continue;
+        }
+        planned = true;
+        if (job.status !== "completed") {
+          reserved++;
+          free.delete(Number(slot[1]));
+        }
+      }
+      if (!planned) {
+        // Earlier queue entries prefer 4–6. A release or a full regression uses 1–3.
+        reserved += 3;
+        for (const slot of release || id > Number(current) ? [1, 2, 3] : [4, 5, 6]) free.delete(slot);
+      }
+    }
+    // Even pending jobs that collide on one slot each consume a reservation.
+    return [...free].slice(0, Math.max(0, 6 - reserved));
+  } catch {
+    console.warn("::warning::GetMac capacity unknown. Keeping only required jobs.");
+    return [];
+  }
+}
+
 // Stay below both the job output limit and the per-string environment limit on the runners.
-function queueOutput({ selected, shadow }) {
-  const json = JSON.stringify({ selected, shadow });
+function queueOutput({ selected, shadow, suites }) {
+  const { matrix, shards, expanded } = queueShards(selected, suites.includes("ios") ? availableSlots() : []);
+  const json = JSON.stringify({ selected, shadow, matrix, shards, expanded });
   if (Buffer.byteLength(json) <= 64 * 1024) return json;
   writeFileSync(join(process.env.RUNNER_TEMP, "queue.json"), json);
   // The workflow checks shadow package failures without loading the test lists into an expression.
-  return JSON.stringify({ artifact: "xenon-queue-" + process.env.GITHUB_RUN_ATTEMPT,
+  return JSON.stringify({ matrix, artifact: "xenon-queue-" + process.env.GITHUB_RUN_ATTEMPT,
     shadow: shadow && { package: shadow.package, bundle: shadow.bundle } });
 }
 
@@ -82,6 +129,12 @@ function readQueue(mode) {
   const inline = JSON.parse(input || "{}");
   const queue = inline.artifact ? JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, "queue.json"), "utf8")) : inline;
   if (!queue.selected) throw new Error("Missing frozen queue selection");
+  const shard = process.env.XENON_SHARD;
+  if (mode !== "changed-inputs") {
+    const assignment = queue.shards?.[shard];
+    if (!assignment) throw new Error("Missing frozen queue shard " + shard);
+    return { ...queue, selected: assignment };
+  }
   return queue;
 }
 
@@ -122,32 +175,30 @@ async function main([mode, ...args], lockWaitSeconds) {
     console.log("handset=" + devices.handset);
     return console.log("duo=" + devices.duo);
   }
-  // A split queue run keeps Duo with the handset. Otherwise one Mac takes all selected destinations.
-  const assigned = (shard, only) => [
+  const assigned = shard => [
     [shard.pad, pad, "pad"],
     [shard.handset, handset, "handset"],
     [shard.duo, duo, "duo"],
-  ].filter(([selection, , key]) => selection.length && (!only || only === (key === "pad" ? "pad" : "handset")));
+  ].filter(([selection]) => selection.length);
   // CI starts this before the build. It holds the test lock, so ci-affected waits for it (XEN-508).
   if (mode === "ci-warm") {
-    const [base, only] = args;
+    const [base] = args;
     if (!base) throw new Error("Expected a base commit");
     const warmed = {};
-    for (const [, device] of assigned(await ciAffected(base), only)) warmed[device] = await warmSimulator(device) ?? null;
+    for (const [, device] of assigned(await ciAffected(base))) warmed[device] = await warmSimulator(device) ?? null;
     mkdirSync(".build", { recursive: true });
     return writeFileSync(warmedDevices, JSON.stringify(warmed));
   }
   if (["ci-shard", "ci-affected"].includes(mode)) {
     const products = args.pop();
     const [index, total] = args.map(Number);
-    const only = mode === "ci-affected" ? args[1] : undefined;
-    if (mode === "ci-affected" ? !args[0] || args.length > 2 || ![undefined, "pad", "handset"].includes(only)
+    if (mode === "ci-affected" ? !args[0] || args.length !== 1
       : args.length !== 2 || !Number.isInteger(index) || index < 1 || index > total) {
-      throw new Error("Expected a base commit with an optional pad or handset, or shard index and total shards, then DerivedData");
+      throw new Error("Expected a base commit, or shard index and total shards, then DerivedData");
     }
     const shard = mode === "ci-shard" ? regressionShards(uiSources(), total)[index - 1] : await ciAffected(args[0]);
-    const destinations = assigned(shard, only);
-    const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-shard" ? index : only ?? "affected" });
+    const destinations = assigned(shard);
+    const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-shard" ? index : process.env.XENON_SHARD || "affected" });
     // A package-only change selects no simulator tests, and in the whole-bundle fallback only one Mac runs UI
     // tests. Preserve an empty assignment explicitly for the artifact check.
     if (!destinations.length) {
@@ -165,7 +216,7 @@ async function main([mode, ...args], lockWaitSeconds) {
       const warmed = device in ready ? ready[device] : await warmSimulator(device), first = reports.length;
       if (profiles) mkdirSync(profiles, { recursive: true });
       try {
-        await simulate(selection, device, build, 2, reports);
+        await simulate(selection, device, key === "pad" && queue?.expanded ? { ...build, expanded: queue.expanded } : build, 2, reports);
       } catch (error) {
         errors.push(error);
       }
