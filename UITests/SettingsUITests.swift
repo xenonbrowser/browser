@@ -43,6 +43,10 @@ final class SettingsUITests: BrowserUITests {
         XCUIDevice.shared.orientation = .portrait
         openSettings()
         openSettingsPage("About")
+        // XCTest fails a hittability check on a row that is still sliding in with its page.
+        let notes = app.buttons["Release Notes"].firstMatch
+        XCTAssertTrue(notes.appears())
+        notes.waitForRest()
         let preview = app.switches["Preview Xenon Supporter"].firstMatch
         let tips = app.switches["Preview Tip Rewards"].firstMatch
         #if XENON_DEV
@@ -70,7 +74,6 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(settles { diamond.isSelected })
         captureHighlight("Tip theme available in Xenon Dev")
         #else
-        XCTAssertTrue(app.navigationBars["About"].appears())
         XCTAssertFalse(preview.exists)
         XCTAssertFalse(tips.exists)
         #endif
