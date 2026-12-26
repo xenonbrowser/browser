@@ -1059,7 +1059,7 @@ struct FavoriteIcon: View {
             } else {
                 // The icon is the one kept from a visit, or the site's own apple-touch-icon, asked for once
                 // and never from a private tab.
-                let address = AddressResolver.resolve(favorite.address)
+                let address = BrowserAddressResolver.resolveSaved(favorite.address)
                 IconTile(url: fetches ? IconTile.siteIcon(host: address?.host) : nil,
                          site: address.flatMap(AddressSuggestions.site),
                          initial: favorite.title.prefix(1).uppercased(), size: size)

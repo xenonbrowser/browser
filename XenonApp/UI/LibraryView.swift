@@ -37,7 +37,7 @@ extension View {
 
     func favoriteActions(_ favorite: QuickLink, tab: BrowserTab?, startTile: Bool = false,
                          finish: @escaping () -> Void = {}) -> some View {
-        modifier(PageActions(title: favorite.title, url: AddressResolver.resolve(favorite.address),
+        modifier(PageActions(title: favorite.title, url: BrowserAddressResolver.resolveSaved(favorite.address),
                              tab: tab, favorite: favorite, startTile: startTile, finish: finish))
     }
 }
@@ -471,7 +471,7 @@ struct LibraryList: View {
         case .favorites:
             let favorites = browser.shortcuts.filter { matches($0.title, $0.address) }
             ForEach(favorites) { item in
-                if let url = AddressResolver.resolve(item.address) {
+                if let url = BrowserAddressResolver.resolveSaved(item.address) {
                     LibraryRow(title: item.title, url: url, symbol: "star", favorite: item, open: open)
                         .favoriteActions(item, tab: tab, finish: finish)
                         .swipeActions { delete { browser.removeShortcut(item) } }

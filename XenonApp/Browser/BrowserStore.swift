@@ -997,7 +997,7 @@ final class BrowserStore: ObservableObject {
     /// A library list's pages, first row to last. A favorite with an icon of its own shows no site's.
     private func pages(in list: BrowserSheet) -> [URL?] {
         switch list {
-        case .favorites: shortcuts.map { $0.icon == nil ? AddressResolver.resolve($0.address) : nil }
+        case .favorites: shortcuts.map { $0.icon == nil ? BrowserAddressResolver.resolveSaved($0.address) : nil }
         case .history: history.map(\.url)
         case .reading: readingList.map(\.url)
         case .recentlyClosed: recentlyClosed.map(\.url)
@@ -1521,7 +1521,7 @@ final class BrowserStore: ObservableObject {
         if let page = item as? Bookmark, let pages = list as? [Bookmark] {
             return pages.contains { $0.id != page.id && savedDestination($0.url) == savedDestination(page.url) }
         }
-        if let link = item as? QuickLink, let url = AddressResolver.resolve(link.address),
+        if let link = item as? QuickLink, let url = BrowserAddressResolver.resolveSaved(link.address),
            let saved = favorite(at: url) { return saved.id != link.id }
         return false
     }
@@ -1536,7 +1536,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private func favorite(at url: URL) -> QuickLink? {
-        shortcuts.first { AddressResolver.resolve($0.address).map(savedDestination) == savedDestination(url) }
+        shortcuts.first { BrowserAddressResolver.resolveSaved($0.address).map(savedDestination) == savedDestination(url) }
     }
 
     func isFavorite(_ url: URL) -> Bool { favorite(at: url) != nil }
@@ -1562,7 +1562,7 @@ final class BrowserStore: ObservableObject {
     /// Pages a new favorite can be filled in from, under the heading each comes from: what is open, the sites
     /// visited most, then bookmarks. A page is offered once, leaving out pages already in Favorites.
     func favoriteOffers(in tab: BrowserTab) -> [FavoriteOffers] {
-        var taken = Set(shortcuts.compactMap { AddressResolver.resolve($0.address).map(savedDestination) })
+        var taken = Set(shortcuts.compactMap { BrowserAddressResolver.resolveSaved($0.address).map(savedDestination) })
         func fresh(_ title: String, _ pages: [Bookmark]) -> FavoriteOffers {
             FavoriteOffers(title: title, pages: pages.filter { taken.insert(savedDestination($0.url)).inserted })
         }
@@ -1958,7 +1958,7 @@ final class BrowserStore: ObservableObject {
         guard !retired else { return }
         let page: URL? = switch collection {
         case .favorite:
-            shortcuts.first { $0.id == id }.flatMap { AddressResolver.resolve($0.address, preferences: preferences) }
+            shortcuts.first { $0.id == id }.flatMap { BrowserAddressResolver.resolveSaved($0.address, preferences: preferences) }
         case .bookmark: bookmarks.first { $0.id == id }?.url
         case .reading: readingList.first { $0.id == id }?.url
         }

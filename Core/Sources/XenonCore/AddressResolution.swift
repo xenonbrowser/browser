@@ -186,7 +186,7 @@ public enum AddressSuggestions {
             -> Task<LocalResults, Never> {
             Task.detached(priority: .userInitiated) {
                 LocalResults(typed, visited: visited, bookmarks: bookmarks,
-                             favorites: favorites.compactMap { AddressResolver.resolve($0.address) },
+                             favorites: favorites.compactMap { BrowserAddressResolver.resolveSaved($0.address) },
                              excluding: excluding)
             }
         }
@@ -566,15 +566,12 @@ public struct BrowserAddressResolver: Sendable {
         resolveDetailed(input)?.url
     }
 
-    public func resolve(_ input: String, preferences: BrowserPreferences) -> URL? {
-        resolveDetailed(input, searchEngine: preferences.searchEngine)?.url
+    /// The stable destination of a saved favorite, including one that stores a query.
+    public static func resolveSaved(_ input: String, preferences: BrowserPreferences = BrowserPreferences()) -> URL? {
+        BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: true).resolve(input)
     }
 
     public func resolveDetailed(_ input: String) -> ResolvedAddress? {
-        resolveDetailed(input, searchEngine: searchEngine)
-    }
-
-    private func resolveDetailed(_ input: String, searchEngine: SearchEngine) -> ResolvedAddress? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -654,16 +651,6 @@ public struct BrowserAddressResolver: Sendable {
         case "local", "lan", "internal", "localhost": return true
         default: return normalized.isHost(within: "home.arpa") || list.suffix(of: normalized) != nil
         }
-    }
-}
-
-/// Stable destinations for saved favorites, including those that store a query.
-public enum AddressResolver {
-    public static func resolve(
-        _ input: String,
-        preferences: BrowserPreferences = BrowserPreferences()
-    ) -> URL? {
-        BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: true).resolve(input)
     }
 }
 
