@@ -15,6 +15,10 @@ typedef struct {
     size_t owner_count;
     const XenonText *lists;
     size_t list_count;
+    // The sources whose exceptions the lists apply, which can be other sources than the owners.
+    const size_t *exception_sources;
+    size_t exception_source_count;
+    // Filters left out. Exceptions are not counted.
     size_t skipped;
 } XenonRuleLists;
 

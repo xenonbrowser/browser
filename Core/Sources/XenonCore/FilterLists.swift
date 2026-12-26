@@ -7,13 +7,16 @@ public enum FilterListConverter {
     public struct RuleLists: Equatable, Sendable {
         public var owners: [Int]
         public var lists: [String]
-        /// Filters WebKit has no rule for: scriptlets, redirects, procedural selectors and the like.
+        /// The sources whose exceptions the lists apply. Any source can undo a block of any other.
+        public var exceptionSources: [Int] = []
+        /// Filters left out, because WebKit has no rule for them (scriptlets, redirects, procedural selectors and the
+        /// like) or because their exceptions leave nothing. Exceptions are not counted.
         public var skipped: Int
     }
 
     /// `text` as rule lists of at most `limit` rules, WebKit refusing a longer one.
     ///
-    /// An exception only undoes the blocks of its own list, so every list of blocks ends with all of them.
+    /// In WebKit an exception only undoes the blocks of its own list, so every list ends with those its blocks need.
     public static func ruleLists(from text: String, limit: Int = 50_000) -> RuleLists {
         ruleLists(from: [text], limit: limit).first ?? RuleLists(owners: [0], lists: [], skipped: 0)
     }
@@ -29,8 +32,11 @@ public enum FilterListConverter {
                         String(decoding: UnsafeBufferPointer(start: $0.bytes, count: $0.length), as: UTF8.self)
                     }
                     let owners = Array(UnsafeBufferPointer(start: group.owners, count: group.owner_count))
+                    let exceptionSources = Array(UnsafeBufferPointer(start: group.exception_sources,
+                                                                     count: group.exception_source_count))
                     made!.assumingMemoryBound(to: [RuleLists].self).pointee
-                        .append(RuleLists(owners: owners, lists: lists, skipped: group.skipped))
+                        .append(RuleLists(owners: owners, lists: lists, exceptionSources: exceptionSources,
+                                          skipped: group.skipped))
                 }
             }
         }
