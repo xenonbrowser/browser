@@ -8,7 +8,7 @@
   "rules": [
     {"paths": ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "Docs/**", "site/README.md", "changelog.d/**", ".coderabbit.yaml", ".gitignore"], "suites": []},
     {"paths": ["Core/AdblockFFI/**", "rust-toolchain.toml"], "suites": ["ios", "rust"]},
-    {"paths": ["XenonApp/**", "Core/**", "UITests/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "patches/**", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party-bangs.js", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"], "suites": ["ios"]},
+    {"paths": ["XenonApp/**", "Core/**", "UITests/**", "Extensions/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "patches/**", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party-bangs.js", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"], "suites": ["ios"]},
     {"paths": ["scripts/xenon-tests.mjs", "scripts/test-selection.mjs", "scripts/test-ownership.json", "scripts/sim-runner.mjs", "scripts/xcresult-health.mjs", "scripts/check-responsiveness.mjs", "scripts/pinned-releases.cjs", "scripts/simslim.json", "scripts/app-size.mjs", "scripts/ui-test-coverage.mjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/app-icons.cjs"], "suites": ["ios", "tooling"]},
     {"paths": ["scripts/test-helpers.mjs"], "suites": ["site", "tooling"]},
     {"paths": ["scripts/**"], "suites": ["tooling"]},

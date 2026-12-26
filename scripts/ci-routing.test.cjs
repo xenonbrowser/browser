@@ -19,7 +19,7 @@ test("a documentation or release-note change runs no suite", () => {
 });
 
 test("an app, package or project change runs only the iOS suite", () => {
-  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core").filter((path) => !path.startsWith("Core/AdblockFFI/")), ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", ...filesUnder("patches"), "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"]) {
+  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core").filter((path) => !path.startsWith("Core/AdblockFFI/")), ...filesUnder("UITests"), ...filesUnder("Extensions"), ...filesUnder("Config"), "project.yml", "Package.swift", ...filesUnder("patches"), "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios"], path);
   }
 });

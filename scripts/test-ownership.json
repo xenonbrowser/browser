@@ -6,7 +6,7 @@
     "app UI/TabOverview": "TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.",
     "app UI/XenonTheme": "A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.",
     "core": "The same for Core/Sources/XenonCore/<name>.swift.",
-    "integrations": "The same for Config/Integrations/<name>.swift. The extensions share BrowserEntry with the app, so the smoke tests still run. No test hosts the widget itself.",
+    "integrations": "The same for Extensions/<name>.swift. The extensions share BrowserEntry with the app, so the smoke tests still run. No test hosts the widget itself.",
     "files": "The same for any other file by its path. Every simulator build bundles the sample notes that release-notes.mjs writes with lib/cli.mjs.",
     "phoneOwners": "Features whose change also runs phoneSmoke on the iPhone.",
     "hostedSuites": "The XCTestCase each app-hosted test file holds. Some files contain a Swift Testing suite and a differently named XCTestCase.",

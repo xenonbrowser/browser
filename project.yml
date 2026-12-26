@@ -58,10 +58,10 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: Config/Integrations/BrowserEntry.swift
-      - path: Config/Integrations/Controls.swift
+      - path: Extensions/BrowserEntry.swift
+      - path: Extensions/Controls.swift
       # Only so the hosted tests can run the share actions. Release leaves it to the extensions.
-      - path: Config/Integrations/ActionController.swift
+      - path: Extensions/ActionController.swift
       - path: XenonApp
         excludes:
           - AGENTS.md
@@ -165,12 +165,12 @@ targets:
   OpenLink:
     templates: [BrowserExtension, LinkAction]
     sources:
-      - Config/Integrations/OpenLink.xcassets
+      - Extensions/OpenLink.xcassets
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: XenonAction
     info:
-      path: Config/Integrations/OpenLink.plist
+      path: Extensions/OpenLink.plist
       properties:
         CFBundleDisplayName: Open in $(APP_SHORT_NAME)
         XenonAction: open
@@ -181,7 +181,7 @@ targets:
   SaveBookmark:
     templates: [BrowserExtension, LinkAction]
     info:
-      path: Config/Integrations/SaveBookmark.plist
+      path: Extensions/SaveBookmark.plist
       properties:
         CFBundleDisplayName: Add Bookmark in $(APP_SHORT_NAME)
         CFBundleIcons:
@@ -191,7 +191,7 @@ targets:
   SaveReading:
     templates: [BrowserExtension, LinkAction]
     info:
-      path: Config/Integrations/SaveReading.plist
+      path: Extensions/SaveReading.plist
       properties:
         CFBundleDisplayName: Add to Reading List in $(APP_SHORT_NAME)
         CFBundleIcons:
@@ -201,16 +201,16 @@ targets:
   Widgets:
     templates: [BrowserExtension]
     sources:
-      - Config/Integrations/Widgets.swift
+      - Extensions/Widgets.swift
       # The widget wears the browser's themes.
       - XenonApp/UI/ThemePalette.swift
-      - path: Config/Integrations/WidgetArt.xcassets
-      - Config/Integrations/Controls.swift
+      - path: Extensions/WidgetArt.xcassets
+      - Extensions/Controls.swift
     settings:
       base:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) XENON_WIDGET
     info:
-      path: Config/Integrations/Widgets.plist
+      path: Extensions/Widgets.plist
       properties:
         CFBundleDisplayName: Xenon
         NSExtension:
@@ -222,7 +222,7 @@ targetTemplates:
   # as text alone, and a rule cannot read text, so text on its own is accepted and searched for a link.
   LinkAction:
     sources:
-      - Config/Integrations/ActionController.swift
+      - Extensions/ActionController.swift
     info:
       properties:
         NSExtension:
@@ -249,7 +249,7 @@ targetTemplates:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         XenonScheme: xenon$(APP_IDENTIFIER_SUFFIX)
     sources:
-      - Config/Integrations/BrowserEntry.swift
+      - Extensions/BrowserEntry.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon$(APP_IDENTIFIER_SUFFIX).${target_name}

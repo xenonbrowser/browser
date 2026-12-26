@@ -6,14 +6,14 @@ This file adds only what is local to this repository. A change to a shared rule 
 
 **Tracker.** Kanvil project `XEN`. Scopes:
 
-- `app`: the iOS and iPadOS app: `XenonApp/`, `Core/`, `UITests/`, `Config/`, `project.yml`, `Package.swift`
-  and `Xenon.xcodeproj/`
+- `app`: the iOS and iPadOS app: `XenonApp/`, `Core/`, `Extensions/`, `UITests/`, `Config/`, `project.yml`,
+  `Package.swift` and `Xenon.xcodeproj/`
 - `site`: the xenonbrowser.com website in `site/`
 - `tooling`: CI (`.github/`, `.githooks/`, `scripts/`, `package.json`), release and agent documentation, including this
   file
 
 **Before any native UI work**, open and apply [XenonApp/AGENTS.md](XenonApp/AGENTS.md). This includes
-app-facing features in `Core/`, `Config/` and `UITests/` as well as `XenonApp/`. Review the feature against the
+app-facing features in `Core/`, `Extensions/`, `Config/` and `UITests/` as well as `XenonApp/`. Review the feature against the
 same rules before handoff, even if the request never mentioned styling or motion.
 
 ## What’s New and DevApps
