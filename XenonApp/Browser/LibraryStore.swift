@@ -102,7 +102,7 @@ final class LibraryStore {
     /// A different window can save the same destination under a new identity.
     private func hasNewerCopy<Item>(of item: Item, in list: [Item]) -> Bool {
         if let page = item as? Bookmark, let pages = list as? [Bookmark] {
-            return pages.contains { $0.id != page.id && savedDestination($0.url) == savedDestination(page.url) }
+            return pages.contains { $0.id != page.id && $0.url.absoluteString == page.url.absoluteString }
         }
         if let link = item as? QuickLink, let url = BrowserAddressResolver.resolveSaved(link.address),
            let saved = favorite(at: url) { return saved.id != link.id }
@@ -119,7 +119,7 @@ final class LibraryStore {
     }
 
     private func favorite(at url: URL) -> QuickLink? {
-        profile.shortcuts.first { BrowserAddressResolver.resolveSaved($0.address).map(savedDestination) == savedDestination(url) }
+        profile.shortcuts.first { BrowserAddressResolver.resolveSaved($0.address)?.absoluteString == url.absoluteString }
     }
 
     func isFavorite(_ url: URL) -> Bool { favorite(at: url) != nil }
@@ -145,9 +145,9 @@ final class LibraryStore {
     /// Pages a new favorite can be filled in from, under the heading each comes from: what is open, the sites
     /// visited most, then bookmarks. A page is offered once, leaving out pages already in Favorites.
     func favoriteOffers(in tab: BrowserTab) -> [FavoriteOffers] {
-        var taken = Set(profile.shortcuts.compactMap { BrowserAddressResolver.resolveSaved($0.address).map(savedDestination) })
+        var taken = Set(profile.shortcuts.compactMap { BrowserAddressResolver.resolveSaved($0.address)?.absoluteString })
         func fresh(_ title: String, _ pages: [Bookmark]) -> FavoriteOffers {
-            FavoriteOffers(title: title, pages: pages.filter { taken.insert(savedDestination($0.url)).inserted })
+            FavoriteOffers(title: title, pages: pages.filter { taken.insert($0.url.absoluteString).inserted })
         }
         let open = suggestedTabs(in: tab).compactMap { tab in tab.url.map { Bookmark(title: tab.title, url: $0) } }
         let most = AddressSuggestions.mostVisited(suggestedActivity(in: tab).visits, limit: 8)
@@ -162,13 +162,13 @@ final class LibraryStore {
     }
 
     func isInReadingList(_ url: URL) -> Bool {
-        profile.readingList.contains { savedDestination($0.url) == savedDestination(url) }
+        profile.readingList.contains { $0.url.absoluteString == url.absoluteString }
     }
 
     func toggleReadingList(for tab: BrowserTab) { togglePage(of: tab, toggleReadingList(_:_:)) }
 
     func toggleReadingList(_ title: String, _ url: URL) {
-        if let page = profile.readingList.first(where: { savedDestination($0.url) == savedDestination(url) }) {
+        if let page = profile.readingList.first(where: { $0.url.absoluteString == url.absoluteString }) {
             removeReading(page)
         } else {
             keepReading(Bookmark(title: title, url: url))
@@ -331,13 +331,13 @@ final class LibraryStore {
     }
 
     func isBookmarked(_ url: URL) -> Bool {
-        profile.bookmarks.contains { savedDestination($0.url) == savedDestination(url) }
+        profile.bookmarks.contains { $0.url.absoluteString == url.absoluteString }
     }
 
     func toggleBookmark(for tab: BrowserTab) { togglePage(of: tab, toggleBookmark(_:_:)) }
 
     func toggleBookmark(_ title: String, _ url: URL) {
-        if let page = profile.bookmarks.first(where: { savedDestination($0.url) == savedDestination(url) }) {
+        if let page = profile.bookmarks.first(where: { $0.url.absoluteString == url.absoluteString }) {
             removeBookmark(page)
         } else {
             keepBookmark(Bookmark(title: title, url: url))
@@ -448,8 +448,6 @@ final class LibraryStore {
         }
         browser.persist(profile.history, key: Keys.history)
     }
-
-    private func savedDestination(_ url: URL) -> String { url.absoluteString }
 }
 
 extension BrowserStore.Profile {

@@ -284,7 +284,7 @@ struct BrowserRootView: View {
         return Group {
             switch presentation.destination {
             case .highlights:
-                BrowserWalkthrough(highlights: browser.profile.highlights)
+                BrowserWalkthrough(highlights: browser.profile.updates.highlights)
                     .background { HighlightEntrance().allowsHitTesting(false) }
             case .feedbackIntro:
                 BrowserWalkthrough(feedbackOnly: true)
@@ -341,7 +341,7 @@ struct BrowserRootView: View {
     private var openReportedFix: ((UUID) -> Void)? {
         guard refreshReports, !browser.showsWalkthrough, !showsSettings, !showsTabOverview,
               sheet == nil, feedbackPresentation == nil, pendingReport == nil,
-              browser.profile.highlights.isEmpty, let tab = browser.tabManager.selectedTab else { return nil }
+              browser.profile.updates.highlights.isEmpty, let tab = browser.tabManager.selectedTab else { return nil }
         return { id in
             guard refreshReports, browser.tabManager.selectedTab === tab,
                   feedbackStore.reports?.fix(for: id) != nil else { return }
@@ -357,7 +357,7 @@ struct BrowserRootView: View {
 
     // Use both panes' live preferences so an introduction never interrupts address entry.
     private var feedbackIntroTab: UUID? {
-        guard browser.profile.highlights.isEmpty, browser.profile.isTestFlight, !browser.profile.feedbackTipSeen, browser.tabManager.startPageReady,
+        guard browser.profile.updates.highlights.isEmpty, browser.profile.isTestFlight, !browser.profile.feedbackTipSeen, browser.tabManager.startPageReady,
               !browser.profile.needsWalkthrough, !showsTabOverview, !showsSettings, sheet == nil, feedbackPresentation == nil,
               let id = browser.tabManager.selectedTabID, pageControls[id]?.offersFeedbackIntro == true,
               !pageControls.values.contains(where: \.editingAddress) else { return nil }

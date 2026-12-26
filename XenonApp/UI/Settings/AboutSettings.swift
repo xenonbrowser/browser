@@ -17,12 +17,12 @@ struct AboutSettings: View {
             Section {
                 LabeledContent("Engine", value: "Apple WebKit")
                 LabeledContent("Version", value: BrowserStore.version)
-                if !browser.profile.replayHighlights.isEmpty {
+                if !browser.profile.updates.replayHighlights.isEmpty {
                     Button { replaysHighlights = true } label: {
                         Label(SettingsPage.Control.whatsNew, systemImage: "sparkles")
                     }
                     .fullScreenCover(isPresented: $replaysHighlights) {
-                        BrowserWalkthrough(highlights: browser.profile.replayHighlights)
+                        BrowserWalkthrough(highlights: browser.profile.updates.replayHighlights)
                     }
                 }
                 Button(action: showNotes) { Label(SettingsPage.Control.releaseNotes, systemImage: "doc.text") }

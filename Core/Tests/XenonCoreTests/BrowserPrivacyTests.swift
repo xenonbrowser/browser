@@ -163,7 +163,7 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let excepted = try XCTUnwrap(URL(string: "http://bücher.example/"))
         let other = try XCTUnwrap(URL(string: "http://other.example/"))
-        try fixture.write([try XCTUnwrap(PrivacyController.siteHost(excepted.host))], key: "browser.shieldExceptions.v1")
+        try fixture.write([try XCTUnwrap(DomainName.normalize(excepted.host))], key: "browser.shieldExceptions.v1")
         let local = try LocalPageFixture { _ in ("text/javascript", Data()) }
         let thirdParty = try local.url("/widget.js")
         let browser = await fixture.browser()

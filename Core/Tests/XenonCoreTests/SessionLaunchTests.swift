@@ -100,7 +100,7 @@ extension BrowserSessionTests {
         resumed.dismissHighlights()
         let acknowledged = await fixture.browser()
         XCTAssertFalse(acknowledged.beginHighlights())
-        XCTAssertFalse(acknowledged.profile.replayHighlights.isEmpty)
+        XCTAssertFalse(acknowledged.profile.updates.replayHighlights.isEmpty)
         XCTAssertFalse(fixture.defaults.bool(forKey: BrowserTab.cookiePopupsKey))
 
         // An older profile may still have its own version stamp from before
@@ -116,7 +116,7 @@ extension BrowserSessionTests {
         await switched.tabManager.finishRestoration()
         XCTAssertFalse(switched.hasPendingUpdate, "Switching profiles must not queue What’s New again")
         XCTAssertFalse(switched.beginHighlights())
-        XCTAssertEqual(switched.profile.replayHighlights.map(\.id), acknowledged.profile.replayHighlights.map(\.id))
+        XCTAssertEqual(switched.profile.updates.replayHighlights.map(\.id), acknowledged.profile.updates.replayHighlights.map(\.id))
         await reopened.remove(work)
     }
 

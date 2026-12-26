@@ -183,7 +183,7 @@ struct SettingsView: View {
 
     /// The controls a search names, each a way to the page that holds it.
     @ViewBuilder private var results: some View {
-        let matches = SettingsPage.search(query, hasHighlights: !browser.profile.replayHighlights.isEmpty,
+        let matches = SettingsPage.search(query, hasHighlights: !browser.profile.updates.replayHighlights.isEmpty,
                                           christmasWeek: christmasWeek, following: reports?.visible == true)
         if matches.isEmpty && !showsDefaultBrowser {
             ContentUnavailableView {

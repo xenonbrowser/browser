@@ -169,8 +169,6 @@ final class BrowserStore {
             }
         }
         let updates: UpdateNotices
-        var replayHighlights: [ReleaseNotes.Highlight] { updates.replayHighlights }
-        var highlights: [ReleaseNotes.Highlight] { updates.highlights }
 
         let supportsMultipleScenes: Bool
         let kagiSession: KagiSession
@@ -452,7 +450,7 @@ final class BrowserStore {
     private var deferredHighlights = false
 
     var canOfferHighlights: Bool {
-        !profile.highlights.isEmpty && profile.updates.highlightWindow == nil && !deferredHighlights &&
+        !profile.updates.highlights.isEmpty && profile.updates.highlightWindow == nil && !deferredHighlights &&
             !profile.needsWalkthrough && !showsWalkthrough && !isBackgrounded && !retired &&
             pendingEntry == nil && tabManager.startPageReady &&
             tabManager.selectedTab?.isPrivate == false && tabManager.splitTab?.isPrivate != true
@@ -482,7 +480,7 @@ final class BrowserStore {
     }
 
     let profile: Profile
-    var hasPendingUpdate: Bool { profile.updates.owesNotes || !profile.highlights.isEmpty }
+    var hasPendingUpdate: Bool { profile.updates.owesNotes || !profile.updates.highlights.isEmpty }
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// The catalog apps iOS reports installed.
     private(set) var installedApps: Set<String> = []
@@ -1066,7 +1064,7 @@ final class BrowserStore {
             // With other links allowed, a site whose app took a link is listed so it can be turned off.
             // UIKit may answer after another window changed the rule or this tab closed.
             guard let self, let tab, !isPrivate, tabManager.tabs.contains(where: { $0 === tab }),
-                  url.isHTTPOrHTTPS, let host = privacy.normalizedHost(url.host),
+                  url.isHTTPOrHTTPS, let host = DomainName.normalize(url.host),
                   profile.linkRules.sites[host] == nil, tab.linkVerdict(url) == .open(nil)
             else { return }
             self[editing: \.linkRules].sites[host] = LinkRule(opens: true)

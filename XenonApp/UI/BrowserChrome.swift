@@ -838,7 +838,7 @@ struct BrowserChrome: View {
         .popover(item: presents { $0.anchor == .address }, content: popoutContent)
         .onChange(of: tab.isReader) { if !tab.isReader, popout?.content == .reader { popout = nil } }
         // The zoom belongs to one site. Its own pages can rewrite their address as they are resized.
-        .onChange(of: PrivacyController.siteHost(tab.url?.host)) { if popout?.content == .pageZoom { popout = nil } }
+        .onChange(of: DomainName.normalize(tab.url?.host)) { if popout?.content == .pageZoom { popout = nil } }
         .onChange(of: tab.id) { popout = nil; handoffInset = nil }
         // Pulling the address toward the middle of the screen spreads the tabs out.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in

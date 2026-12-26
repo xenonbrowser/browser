@@ -278,7 +278,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     nonisolated static let popUpBannersKey = NoticeKind.popUps.key
     var popUpBannerOverride: Bool? {
-        guard let host = PrivacyController.siteHost(url?.host) else { return nil }
+        guard let host = DomainName.normalize(url?.host) else { return nil }
         return isPrivate ? privatePopUpBanners[host] : siteSettings(url).popUpBanners
     }
 
@@ -287,7 +287,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func setPrivatePopUpBanners(_ value: Bool?) {
-        guard isPrivate, let host = PrivacyController.siteHost(url?.host) else { return }
+        guard isPrivate, let host = DomainName.normalize(url?.host) else { return }
         privatePopUpBanners[host] = value
         refreshPopUpBanner()
     }
@@ -1345,7 +1345,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if new.zoom != old.zoom { applyZoom() }
         if new.darkPage != old.darkPage {
             // Website Settings speaks for the site last, over a private tab's own choice.
-            if let site = PrivacyController.siteHost(url?.host) { privateDarkPages[site] = nil }
+            if let site = DomainName.normalize(url?.host) { privateDarkPages[site] = nil }
             applyDarkPagesSetting()
         }
     }
@@ -1411,12 +1411,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     var usesAutomaticReader: Bool {
-        guard let host = PrivacyController.siteHost(url?.host) else { return false }
+        guard let host = DomainName.normalize(url?.host) else { return false }
         return isPrivate ? privateReaderSites.contains(host) : siteSettings(url).reader == true
     }
 
     func setPrivateReader(_ enabled: Bool) {
-        guard isPrivate, let host = PrivacyController.siteHost(url?.host) else { return }
+        guard isPrivate, let host = DomainName.normalize(url?.host) else { return }
         if enabled { privateReaderSites.insert(host) } else { privateReaderSites.remove(host) }
     }
 
@@ -1568,7 +1568,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard let view = loadedWebView else { return }
         let wanted = !isDarkPage
         // The choice belongs to the page on screen, even while another one is on its way.
-        if let site = PrivacyController.siteHost(displayedPage?.host) {
+        if let site = DomainName.normalize(displayedPage?.host) {
             if isPrivate {
                 privateDarkPages[site] = wanted
             } else {
@@ -1581,7 +1581,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {
-        let own = PrivacyController.siteHost(page?.host).flatMap { privateDarkPages[$0] }
+        let own = DomainName.normalize(page?.host).flatMap { privateDarkPages[$0] }
         return own ?? siteSettings(page).darkPage ?? defaultDarkPage(in: view)
     }
 

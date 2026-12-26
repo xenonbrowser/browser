@@ -121,20 +121,20 @@ final class PrivacyController {
     }
 
     func site(for url: URL?) -> SiteSettings {
-        normalizedHost(url?.host).flatMap { profile.siteSettings[$0] } ?? SiteSettings()
+        DomainName.normalize(url?.host).flatMap { profile.siteSettings[$0] } ?? SiteSettings()
     }
 
     /// Change a site's settings and bring its open tabs in line. A site back on the defaults is forgotten.
     func updateSite(for url: URL?, _ change: (inout SiteSettings) -> Void) {
         guard !browser.retired else { return }
-        guard let host = normalizedHost(url?.host) else { return }
+        guard let host = DomainName.normalize(url?.host) else { return }
         var settings = profile.siteSettings[host] ?? SiteSettings()
         let before = settings
         change(&settings)
         profile.siteSettings[host] = settings == SiteSettings() ? nil : settings
         browser.persist(profile.siteSettings, key: Keys.sites)
         for window in profile.windows.allObjects {
-            for tab in window.tabManager.tabs where normalizedHost(tab.url?.host) == host {
+            for tab in window.tabManager.tabs where DomainName.normalize(tab.url?.host) == host {
                 tab.siteSettingsChanged(from: before) { window.privacy.reloadForSettings(tab, request: $0) }
             }
         }
@@ -294,7 +294,7 @@ final class PrivacyController {
 
     func addUnrecordedSite(_ host: String) {
         guard !browser.retired else { return }
-        guard !Self.matches(host, in: profile.unrecordedSites), let host = normalizedHost(host) else { return }
+        guard !Self.matches(host, in: profile.unrecordedSites), let host = DomainName.normalize(host) else { return }
         profile.unrecordedSites.insert(host)
         browser.persist(Array(profile.unrecordedSites).sorted(), key: Keys.unrecordedSites)
         // A launch read may finish even after the user removes the new rule.
@@ -307,7 +307,7 @@ final class PrivacyController {
     }
 
     func resumeRecording(for host: String) async {
-        guard let host = normalizedHost(host) else { return }
+        guard let host = DomainName.normalize(host) else { return }
         await removeUnrecordedSites(profile.unrecordedSites.filter { host.isHost(within: $0) })
     }
 
@@ -365,7 +365,7 @@ final class PrivacyController {
 
     /// Whether a site has a setting of its own, its content blockers included.
     func siteHasOwnSettings(_ url: URL?, in tab: BrowserTab? = nil) -> Bool {
-        guard let host = normalizedHost(url?.host) else { return false }
+        guard let host = DomainName.normalize(url?.host) else { return false }
         var settings = profile.siteSettings[host] ?? SiteSettings()
         if let tab, tab.isPrivate {
             settings.reader = tab.usesAutomaticReader ? true : nil
@@ -377,7 +377,7 @@ final class PrivacyController {
 
     /// Put the tab's site back on the settings every site gets, leaving every other site as it is.
     func resetSite(for tab: BrowserTab) {
-        guard let host = normalizedHost(tab.url?.host) else { return }
+        guard let host = DomainName.normalize(tab.url?.host) else { return }
         if tab.isPrivate {
             tab.setPrivateReader(false)
             tab.setPrivatePopUpBanners(nil)
@@ -397,7 +397,7 @@ final class PrivacyController {
 
     func toggleShields(for tab: BrowserTab, feedback: BrowserHaptics.Feedback = .actionOwned) {
         guard !browser.retired else { return }
-        guard let host = normalizedHost(tab.url?.host) else { return }
+        guard let host = DomainName.normalize(tab.url?.host) else { return }
         let wasEnabled = shieldsAreEnabled(for: tab.url)
         if profile.shieldExceptions.contains(host) {
             profile.shieldExceptions.remove(host)
@@ -501,19 +501,12 @@ final class PrivacyController {
         )
     }
 
-    func normalizedHost(_ host: String?) -> String? { Self.siteHost(host) }
-
-    /// The name a site's settings are kept under.
-    nonisolated static func siteHost(_ host: String?) -> String? {
-        DomainName.normalize(host)
-    }
-
     func isExcepted(_ host: String) -> Bool {
         Self.matches(host, in: profile.shieldExceptions)
     }
 
     nonisolated private static func matches(_ host: String?, in sites: Set<String>) -> Bool {
-        guard !sites.isEmpty, let host = siteHost(host) else { return false }
+        guard !sites.isEmpty, let host = DomainName.normalize(host) else { return false }
         return DomainName.matches(host, in: sites)
     }
 }

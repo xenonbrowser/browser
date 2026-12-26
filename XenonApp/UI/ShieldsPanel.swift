@@ -75,7 +75,7 @@ struct SiteZoomPicker: View {
                        selection: Binding { browser.privacy.site(for: tab.url).zoom } set: { browser.privacy.setZoom($0, for: tab) },
                        defaultZoom: layouts.zoom(window.layout).wrappedValue)
             // A page with no site has nowhere to keep the choice.
-            .disabled(PrivacyController.siteHost(tab.url?.host) == nil)
+            .disabled(DomainName.normalize(tab.url?.host) == nil)
     }
 }
 
