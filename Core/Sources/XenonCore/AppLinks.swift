@@ -189,7 +189,6 @@ public struct LinkRules: Codable, Equatable, Sendable {
             case .ask: return .ask(LinkPrompt(scheme: url, catalog: catalog))
             }
         }
-        if choice == .deny { return .stay }
         if let rule, choice == .allow { return .open(catalog.first { $0.name == rule.app }) }
         // An app that claims no site was added on purpose, so it comes before the site's own app.
         let claiming = catalog.filter { offers($0, installed: installed) && $0.site(covering: url) != nil }
