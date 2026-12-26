@@ -104,6 +104,7 @@ struct BrowserMenusTests {
 
     @Test func settingsSearchIgnoresEmptyInputAndWordOrder() {
         #expect(SettingsPage.search("  ").isEmpty)
+        #expect(SettingsPage.search("dark pages").map(\.page) == [.websiteSettings, .privateBrowsing])
         #expect(SettingsPage.search("Zoom page").contains(SettingsPage.Match(page: .websiteSettings, control: "Page Zoom")))
     }
 

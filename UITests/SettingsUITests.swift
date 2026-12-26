@@ -533,6 +533,22 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(showFavorites.value as? String, "1")
     }
 
+    func testPrivateDarkPagesCanReturnToWebsiteSettings() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.site.darkPages": "On"], usingSavedValuesFor: ["-xenon.private.darkPages"])
+        openSettings()
+        openSettingsPage("Private Browsing")
+        let picker = app.buttons["Dark Pages in Private Tabs"]
+        revealSettingsControl(picker)
+        picker.tap()
+        app.buttons["Off"].tap()
+        XCTAssertEqual(picker.value as? String, "Off")
+        picker.tap()
+        app.buttons["Use Website Settings"].tap()
+        XCTAssertEqual(picker.value as? String, "Use Website Settings")
+        attachScreenshot(named: "Private Dark Pages")
+    }
+
     func testContextualButtonsKeepChoicesForEachContext() {
         XCUIDevice.shared.orientation = .portrait
         configure([:], usingSavedValuesFor: ["-xenon.toolbars.hiddenContextualButtons"])
@@ -1047,6 +1063,8 @@ final class SettingsUITests: BrowserUITests {
         next.tap()
         XCTAssertTrue(app.staticTexts["Privacy"].appears())
         next.tap()
+        XCTAssertTrue(app.staticTexts["Dark Pages"].appears())
+        next.tap()
         XCTAssertTrue(app.staticTexts["You’re set"].appears())
         forward.tap()
         XCTAssertTrue(app.buttons["Finish walkthrough"].isHittable)
@@ -1055,7 +1073,7 @@ final class SettingsUITests: BrowserUITests {
     func testWalkthroughPowerFeaturesPageOnFromYoureSet() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES"])
-        let dots = app.otherElements["Step 1 of 7"]
+        let dots = app.otherElements["Step 1 of 8"]
         XCTAssertTrue(dots.appears())
         dots.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         let finish = app.staticTexts["You’re set"]
@@ -1109,7 +1127,7 @@ final class SettingsUITests: BrowserUITests {
     func testWalkthroughTabLayoutCarriesIntoSettings() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"], usingSavedValuesFor: ["-xenon.tabs.layout"])
-        showWalkthroughPage("You’re set", number: 7, of: 7)
+        showWalkthroughPage("You’re set", number: 8, of: 8)
         app.buttons["Explore power features"].tap()
         showWalkthroughPage("Tab layout", number: 4, of: 8)
         let picker = app.buttons["Tab Layout"]
@@ -1154,7 +1172,7 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Replay Walkthrough")
         XCTAssertTrue(app.staticTexts["Welcome to Xenon"].appears(within: controlTimeout))
         let next = app.buttons["Next"]
-        showWalkthroughPage("Privacy", number: 6, of: 7)
+        showWalkthroughPage("Privacy", number: 6, of: 8)
         let blocker = app.switches["Block Ads and Trackers"].firstMatch
         XCTAssertTrue(blocker.appears(within: controlTimeout))
         let initial = try XCTUnwrap(blocker.value as? String)
@@ -1167,15 +1185,37 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertNotEqual(blocker.value as? String, initial)
         blocker.flipSwitch()
         next.tap()
+        XCTAssertTrue(app.staticTexts["Dark Pages"].appears())
+        next.tap()
         XCTAssertTrue(app.staticTexts["You’re set"].appears(within: controlTimeout))
         app.buttons["Finish walkthrough"].tap()
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears(within: controlTimeout))
     }
 
+    func testWelcomeDarkPagesChangeCarriesIntoWebsiteSettings() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.walkthrough.seen": "NO"], usingSavedValuesFor: ["-xenon.site.darkPages"])
+        showWalkthroughPage("Dark Pages", number: 7, of: 8)
+        let picker = app.buttons["Dark Pages"]
+        let original = try XCTUnwrap(picker.value as? String)
+        let choice = original == "Always On" ? "Off" : "Always On"
+        picker.tap()
+        app.buttons[choice].tap()
+        XCTAssertTrue(app.staticTexts[choice == "Off" ? "Light page preview" : "Dark page preview"].appears())
+        attachScreenshot(named: "Dark Pages walkthrough")
+        app.buttons["Skip walkthrough"].tap()
+        XCTAssertTrue(app.buttons["Xenon menu"].appears())
+        openSettings()
+        openSettingsPage("Website Settings")
+        XCTAssertTrue(picker.appears())
+        XCTAssertEqual(picker.value as? String, choice)
+        attachScreenshot(named: "Website Settings")
+    }
+
     func testWelcomeCookieChoiceCarriesIntoPrivacySettings() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"])
-        showWalkthroughPage("Privacy", number: 6, of: 7)
+        showWalkthroughPage("Privacy", number: 6, of: 8)
         XCTAssertTrue(app.switches["Block Ads and Trackers"].firstMatch.appears())
         let answers = app.switches["Answer Cookie Popups"].firstMatch
         let original = try XCTUnwrap(answers.value as? String, "Privacy must offer Answer Cookie Popups")

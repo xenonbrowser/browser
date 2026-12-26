@@ -7,6 +7,8 @@ struct OnboardingWalkthrough: View {
     @Environment(BrowserStore.self) private var browser
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = DarkPageMode.off
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
@@ -29,14 +31,14 @@ struct OnboardingWalkthrough: View {
     private var step: Step { position.page }
 
     private var essentials: [Step] {
-        [Step.welcome, .feedback, .toolbars, .tabs, .menu, .search, .privacy, .finish]
+        [Step.welcome, .feedback, .toolbars, .tabs, .menu, .search, .privacy, .darkPages, .finish]
             .filter { $0 != .feedback || (teachesFeedback && browser.profile.isTestFlight) }
     }
 
     private var steps: [Step] { Step.power.contains(step) ? Step.power : essentials }
 
     private enum Step: Hashable {
-        case welcome, feedback, toolbars, tabs, menu, search, privacy, finish
+        case welcome, feedback, toolbars, tabs, menu, search, privacy, darkPages, finish
         case moveButtons, bangs, groups, tabLayout, website, lock, links, customize
 
         static let power: [Step] = [.moveButtons, .bangs, .groups, .tabLayout, .website, .lock, .links, .customize]
@@ -50,6 +52,7 @@ struct OnboardingWalkthrough: View {
             case .menu: "The page menu"
             case .search: "Search"
             case .privacy: "Privacy"
+            case .darkPages: SettingsPage.Control.darkPages
             case .finish: "You’re set"
             case .moveButtons: "Move the buttons"
             case .bangs: "Bangs"
@@ -69,6 +72,7 @@ struct OnboardingWalkthrough: View {
             case .menu: ToolbarButton.pageMenu.symbol
             case .search: "magnifyingglass"
             case .privacy: "shield.lefthalf.filled"
+            case .darkPages: PageMenuItem.darkPage.symbol
             case .moveButtons: "arrow.up.and.down.and.arrow.left.and.right"
             case .bangs: "exclamationmark.circle"
             case .groups: SettingsPage.tabGroups.symbol
@@ -109,6 +113,8 @@ struct OnboardingWalkthrough: View {
         case .menu: "Tap the menu to read, find, translate or share a page. You can also save it for later or change this site’s settings."
         case .search: "Choose where your searches go."
         case .privacy: "Xenon blocks ads and trackers. If a site breaks, open the page menu and turn off blocking for that site."
+        case .darkPages:
+            "Turn bright websites dark. Match Appearance follows Xenon’s light or dark appearance. Sites already using a dark theme keep their colors."
         case .finish: "You can replay this tour in Settings under About."
         case .moveButtons:
             style == .classic ? "In Classic Browser, your buttons stay beside the address."
@@ -250,6 +256,16 @@ struct OnboardingWalkthrough: View {
                     CookiePopupToggle()
                 }
                 .multilineTextAlignment(.leading)
+                .padding(16).xenonPanel()
+            case .darkPages:
+                VStack(spacing: 12) {
+                    let dark = darkPages.enabled(darkAppearance: scheme == .dark)
+                    let paper: ReaderAppearance.Paper = dark ? .black : .white
+                    paper.sample(motion: motion, article: true)
+                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(theme.ink.opacity(0.16)) }
+                        .accessibilityLabel(dark ? "Dark page preview" : "Light page preview")
+                    WalkthroughPickerRow(SettingsPage.Control.darkPages, darkPagePicker(Binding($darkPages)))
+                }
                 .padding(16).xenonPanel()
             case .finish:
                 if browser.profile.defaultBrowser.eligible, browser.profile.defaultBrowser.status != true {

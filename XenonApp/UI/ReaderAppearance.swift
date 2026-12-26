@@ -18,6 +18,20 @@ struct ReaderAppearance: View {
             case .sage: (0xe4f0e4, 0x243d30)
             }
         }
+
+        func sample(motion: Animation?, article: Bool = false) -> some View {
+            let headline = Text("Along the winter tide").font(.system(.title2, design: .serif, weight: .bold))
+            let story = Text("Low tide leaves ribbons of silver in the sand.").font(.system(.body, design: .serif))
+            return Group {
+                if article { Text("\(headline)\n\(story)").lineSpacing(4) } else { headline }
+            }
+            .foregroundStyle(colors.map { Color(uiColor: XenonTheme.rgb($0.ink)) } ?? Color(uiColor: .label))
+            .frame(maxWidth: .infinity)
+            .padding(12)
+            .background(colors.map { Color(uiColor: XenonTheme.rgb($0.paper)) } ?? Color(uiColor: .systemBackground),
+                        in: .rect(cornerRadius: 12))
+            .animation(motion, value: self)
+        }
     }
 
     enum Face: String, CaseIterable {
@@ -139,16 +153,7 @@ struct ReaderAppearance: View {
 
         var body: some View {
             if showsSample {
-                let colors = paper.colors
-                Text("Along the winter tide")
-                    .font(.system(.title2, design: .serif, weight: .bold))
-                    .foregroundStyle(colors.map { Color(uiColor: XenonTheme.rgb($0.ink)) } ?? Color(uiColor: .label))
-                    .frame(maxWidth: .infinity)
-                    .padding(12)
-                    .background(colors.map { Color(uiColor: XenonTheme.rgb($0.paper)) } ?? Color(uiColor: .systemBackground),
-                                in: .rect(cornerRadius: 12))
-                    .animation(motion, value: paper)
-                    .accessibilityHidden(true)
+                paper.sample(motion: motion).accessibilityHidden(true)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) {
                 ForEach(Paper.allCases, id: \.self) { option in

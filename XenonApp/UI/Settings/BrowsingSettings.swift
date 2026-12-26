@@ -548,20 +548,33 @@ struct SystemAlertToggle: View {
     }
 }
 
+func darkPagePicker(_ selection: Binding<DarkPageMode?>, privateTabs: Bool = false) -> some View {
+    let title = privateTabs ? SettingsPage.Control.privateDarkPages : SettingsPage.Control.darkPages
+    let inherited = "Use Website Settings"
+    return Picker(title, selection: selection) {
+        if privateTabs { Text(inherited).tag(DarkPageMode?.none) }
+        ForEach(DarkPageMode.allCases, id: \.self) { mode in
+            Text(mode.title).tag(Optional(mode))
+        }
+    }
+    .accessibilityIdentifier(title)
+    .accessibilityValue(selection.wrappedValue?.title ?? inherited)
+}
+
 struct WebsiteSettings: View {
     @AppStorage(BrowserTab.popUpBannersKey) private var popUpBanners = true
     @Environment(BrowserStore.self) private var browser
     @Environment(\.browserWindow) private var window
-    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
+    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = DarkPageMode.off
     private var layouts = LayoutPreferences()
     @AppStorage(BrowserWebView.bounceKey) private var bounces = true
 
     var body: some View {
         Form {
             Section {
-                choice(SettingsPage.Control.darkPages, $darkPages, BrowserTab.darkPagesChoices)
+                darkPagePicker(Binding($darkPages))
                     .settingHelp(SettingsPage.Control.darkPages, picker: true,
-                                 "Match System darkens bright pages in Dark Mode. On keeps them dark even in Light Mode. Some colors may look different.")
+                                 "Match Appearance darkens bright pages when Xenon is dark. Always On darkens them even when Xenon is light. Off leaves colors to the website. Choices for individual sites take priority.")
             }
             Section {
                 ForEach(ToolbarLayout.allCases) {

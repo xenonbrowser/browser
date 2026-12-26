@@ -368,6 +368,7 @@ final class PrivacyController {
         guard let host = DomainName.normalize(url?.host) else { return false }
         var settings = profile.siteSettings[host] ?? SiteSettings()
         if let tab, tab.isPrivate {
+            settings.darkPage = tab.darkPageOverride(for: url)
             settings.reader = tab.usesAutomaticReader ? true : nil
             settings.popUpBanners = tab.popUpBannerOverride
             settings.location = nil
@@ -379,9 +380,10 @@ final class PrivacyController {
     func resetSite(for tab: BrowserTab) {
         guard let host = DomainName.normalize(tab.url?.host) else { return }
         if tab.isPrivate {
+            tab.setDarkPageOverride(nil, for: tab.url)
             tab.setPrivateReader(false)
             tab.setPrivatePopUpBanners(nil)
-            updateSite(for: tab.url) { $0 = SiteSettings(reader: $0.reader, popUpBanners: $0.popUpBanners, location: $0.location) }
+            updateSite(for: tab.url) { $0 = SiteSettings(darkPage: $0.darkPage, reader: $0.reader, popUpBanners: $0.popUpBanners, location: $0.location) }
         } else {
             forgetSite(host)
         }

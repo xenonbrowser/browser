@@ -3,6 +3,34 @@ import Network
 import WebKit
 import XenonCore
 
+/// Raw values preserve choices saved by earlier versions. Only the labels changed.
+enum DarkPageMode: String, CaseIterable {
+    case off = "Off", match = "Match System", on = "On"
+
+    var title: String {
+        switch self {
+        case .off: "Off"
+        case .match: "Match Appearance"
+        case .on: "Always On"
+        }
+    }
+
+    func enabled(darkAppearance: Bool) -> Bool {
+        self == .on || (self == .match && darkAppearance)
+    }
+
+    static func prepare(_ defaults: UserDefaults, existing: Bool) {
+        if defaults.object(forKey: BrowserTab.darkPagesKey) == nil {
+            defaults.set((existing ? Self.match : .off).rawValue, forKey: BrowserTab.darkPagesKey)
+        }
+        // The old switch meant force on or inherit. Inheritance has no stored value.
+        let key = BrowserTab.privateDarkPagesKey
+        if let old = defaults.object(forKey: key) as? Bool {
+            defaults.set(old ? Self.on.rawValue : nil, forKey: key)
+        }
+    }
+}
+
 /// One bridge per web view. Only Xenon's isolated scripts can call it. Never share cookies,
 /// credentials or caches with other tabs, even for two windows on the same site.
 @MainActor

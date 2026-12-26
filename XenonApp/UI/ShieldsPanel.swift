@@ -89,8 +89,8 @@ struct SiteSettingsPanel: View {
     var onReportProblem: (() -> Void)?
     @State private var showsDetails = false
     @State private var resumeRecording: String?
-    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
-    @AppStorage(BrowserTab.privateDarkPagesKey) private var privateDarkPages = false
+    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = DarkPageMode.off
+    @AppStorage(BrowserTab.privateDarkPagesKey) private var privateDarkPages: DarkPageMode?
     @AppStorage(BrowserTab.popUpBannersKey) private var popUpBanners = true
     private var layouts = LayoutPreferences()
 
@@ -169,8 +169,11 @@ struct SiteSettingsPanel: View {
                         siteChoice("Location", symbol: "location", selection: binding(\.location), unset: Text("Ask"),
                                    on: "Allow", off: "Don’t Allow")
                     }
-                    siteChoice("Dark Page", symbol: "moon", selection: binding(\.darkPage),
-                               unset: inherited(tab.isPrivate && privateDarkPages ? "On" : darkPages))
+                    siteChoice("Dark Page", symbol: "moon", selection: Binding {
+                        tab.darkPageOverride(for: tab.url)
+                    } set: { tab.setDarkPageOverride($0, for: tab.url) },
+                    unset: inherited(tab.inheritedDarkPage(for: tab.url, regular: darkPages,
+                                                           privateMode: privateDarkPages).title))
                     SiteZoomPicker(tab: tab)
                     siteChoice("Move Buttons Clear of Camera", symbol: "camera.metering.none", selection: binding(\.clearCamera),
                                unset: inherited(layouts.clearsCamera(window.layout).wrappedValue ? "On" : "Off"))
@@ -186,7 +189,7 @@ struct SiteSettingsPanel: View {
                 } header: {
                     SettingHelpLabel(title: BrowserProfiles.host(tab.url) ?? tab.displayHost ?? "This Website",
                                      explanation: "Default follows Website Settings. Request Desktop Website asks for a computer layout, which may make text smaller."
-                                        + (tab.isPrivate ? " Automatic Reader and pop-up banners change only for this private tab." : ""))
+                                        + (tab.isPrivate ? " Dark Page, Automatic Reader and pop-up banners change only for this private tab." : ""))
                 } footer: {
                     if !tab.isPrivate, browser.privacy.isAutomaticallyUnrecorded(tab.url) {
                         Text("Excluded automatically by Automatically Exclude Adult Sites in Settings.")
