@@ -240,13 +240,13 @@ struct SettingsView: View {
     private func sendFeedback(_ open: @escaping () -> Void) -> some View {
         Button(action: browser.haptics.action(.automatic, perform: open)) {
             HStack {
-                rowLabel(SettingsPage.sendFeedback, symbol: ToolbarButton.feedback.symbol)
+                rowLabel(SettingsPage.Control.sendFeedback, symbol: ToolbarButton.feedback.symbol)
                     .foregroundStyle(theme.ink)
                 Spacer()
                 DisclosureChevron()
             }
         }
-        .accessibilityIdentifier(SettingsPage.sendFeedback)
+        .accessibilityIdentifier(SettingsPage.Control.sendFeedback)
     }
 
     /// The page itself, the same whether the list or a search leads to it.
@@ -274,11 +274,11 @@ struct SettingsView: View {
         case .haptics:
             Form {
                 Section {
-                    Picker("Haptic Strength", selection: $strength) {
+                    Picker(SettingsPage.Control.hapticStrength, selection: $strength) {
                         ForEach(BrowserHaptics.Strength.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                    .accessibilityIdentifier("Haptic Strength")
-                    Button("Try Haptics", systemImage: page.symbol) { browser.haptics.play(.tap) }
+                    .accessibilityIdentifier(SettingsPage.Control.hapticStrength)
+                    Button(SettingsPage.Control.tryHaptics, systemImage: page.symbol) { browser.haptics.play(.tap) }
                         .disabled(strength == .off)
                 }
             }
@@ -300,10 +300,10 @@ struct SettingsView: View {
                             ReportStatusPanel(content: .summary(reports.active.map { reports.status(of: $0)?.stage ?? .accepted }))
                                 .padding(.vertical, 5)
                         }
-                        .accessibilityIdentifier("My Reports")
+                        .accessibilityIdentifier(SettingsPage.Control.myReports)
                     }
                     Section {
-                        settingToggle("Always Follow Reports", isOn: Binding(get: { reports.always }, set: { enabled in
+                        settingToggle(SettingsPage.Control.alwaysFollowReports, isOn: Binding(get: { reports.always }, set: { enabled in
                             Task { await reports.setAlways(enabled) }
                         }), "Keep future messages and status on this device. Turning this off keeps reports you already follow.")
                         .disabled(!reports.loaded || !reports.canEnroll)

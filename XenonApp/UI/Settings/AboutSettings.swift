@@ -19,15 +19,15 @@ struct AboutSettings: View {
                 LabeledContent("Version", value: BrowserStore.version)
                 if !browser.profile.replayHighlights.isEmpty {
                     Button { replaysHighlights = true } label: {
-                        Label(SettingsPage.whatsNew, systemImage: "sparkles")
+                        Label(SettingsPage.Control.whatsNew, systemImage: "sparkles")
                     }
                     .fullScreenCover(isPresented: $replaysHighlights) {
                         BrowserWalkthrough(highlights: browser.profile.replayHighlights)
                     }
                 }
-                Button(action: showNotes) { Label("Release Notes", systemImage: "doc.text") }
+                Button(action: showNotes) { Label(SettingsPage.Control.releaseNotes, systemImage: "doc.text") }
                 Button { replaysWalkthrough = true } label: {
-                    Label("Replay Walkthrough", systemImage: "play.circle")
+                    Label(SettingsPage.Control.replayWalkthrough, systemImage: "play.circle")
                 }
                 .fullScreenCover(isPresented: $replaysWalkthrough) { BrowserWalkthrough() }
                 Link(destination: XenonFeedbackStore.repositoryURL) {
@@ -38,15 +38,17 @@ struct AboutSettings: View {
                     }
                 }
                 // The licence asks an app for a plain way to its notices; this row is it.
-                NavigationLink("License") {
+                NavigationLink(SettingsPage.Control.license) {
                     LicenseText(file: "LICENSE") {
                         Text("© 2026 Xenon Browser contributors. Based on helium-ios by exlon360. Free software you may share and change under the GNU General Public License v3, with no warranty.")
                             .font(.subheadline)
                             .foregroundStyle(.primary)
                     }
-                    .settingsPage("License")
+                    .settingsPage(SettingsPage.Control.license)
                 }
-                NavigationLink("Acknowledgements") { Acknowledgements().settingsPage("Acknowledgements") }
+                NavigationLink(SettingsPage.Control.acknowledgements) {
+                    Acknowledgements().settingsPage(SettingsPage.Control.acknowledgements)
+                }
             }
             #if XENON_DEV
             Section("Dev Diagnostics") {

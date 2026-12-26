@@ -97,7 +97,7 @@ struct PrivateThemeLink: View {
         } label: {
             HStack {
                 palette.swatch
-                Text("Private Theme").foregroundStyle(.primary)
+                Text(SettingsPage.Control.privateTheme).foregroundStyle(.primary)
                 Spacer(minLength: 6)
                 if store.active {
                     Text(selection.flatMap { store.offers($0) ? $0.rawValue : nil } ?? "Match Browser")
@@ -111,7 +111,7 @@ struct PrivateThemeLink: View {
             }
             .contentShape(Rectangle())
         }
-        .accessibilityIdentifier("Private Theme")
+        .accessibilityIdentifier(SettingsPage.Control.privateTheme)
         .accessibilityValue(store.active ? palette.collection.rawValue : "Locked")
         .accessibilityHint(store.active ? "Choose a theme for private tabs" : "Opens Support Xenon")
     }
@@ -148,7 +148,7 @@ struct ThemeSettings: View {
         if privateBrowsing, let matching {
             let palette = store.privatePalette(matching: matching.collection, selection: selection)
             gallery(palette)
-                .settingsPage("Private Theme")
+                .settingsPage(SettingsPage.Control.privateTheme)
                 .browserPalette(palette)
         } else {
             gallery(theme)
@@ -157,8 +157,8 @@ struct ThemeSettings: View {
 
     private var snowSettings: some View {
         Form {
-            Section("Snowfall") {
-                Picker("Snowfall", selection: $snowfall) {
+            Section(SettingsPage.Control.snowfall) {
+                Picker(SettingsPage.Control.snowfall, selection: $snowfall) {
                     ForEach(Snowfall.Amount.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -177,25 +177,25 @@ struct ThemeSettings: View {
                 Toggle("Occasional Sleigh Rides", isOn: $sleigh)
             }
         }
-        .settingsPage("Snowfall")
+        .settingsPage(SettingsPage.Control.snowfall)
     }
 
     private func holidayOptions(_ palette: XenonTheme) -> some View {
         VStack(spacing: 10) {
-            Toggle("Automatic Holiday Themes", isOn: $automaticHolidays)
+            Toggle(SettingsPage.Control.automaticHolidayThemes, isOn: $automaticHolidays)
                 .frame(minHeight: 44)
             Divider()
             Toggle(isOn: $christmas) {
                 HStack {
                     XenonTheme.christmas.swatch
                     VStack(alignment: .leading) {
-                        Text("Christmas")
+                        Text(SettingsPage.Control.christmas)
                         Text("December 19–25").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
             }
             .frame(minHeight: 44)
-            .accessibilityIdentifier("Christmas")
+            .accessibilityIdentifier(SettingsPage.Control.christmas)
             .disabled(!automaticHolidays)
             Divider()
             NavigationLink {
@@ -203,7 +203,7 @@ struct ThemeSettings: View {
             } label: {
                 HStack {
                     XenonTheme.glyph("snowflake", color: palette.primary, styled: true)
-                    Text("Snowfall")
+                    Text(SettingsPage.Control.snowfall)
                     Spacer(minLength: 4)
                     Text(snowfall.rawValue).foregroundStyle(.secondary)
                     DisclosureChevron()
@@ -212,7 +212,7 @@ struct ThemeSettings: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("Snowfall")
+            .accessibilityIdentifier(SettingsPage.Control.snowfall)
             .accessibilityValue(snowfall.rawValue)
         }
         .padding(12)
@@ -298,7 +298,7 @@ struct StartPageSettings: View {
                 // a loaded iPad, so the main thread never went idle on Background (XEN-264). Push a value instead.
                 Button { path.append(StartPageBackground()) } label: {
                     HStack {
-                        Label { Text("Background") } icon: { theme.background(ground).swatch }
+                        Label { Text(SettingsPage.Control.background) } icon: { theme.background(ground).swatch }
                         Spacer()
                         Text(ground?.available.rawValue ?? "Match Theme").foregroundStyle(.secondary)
                         DisclosureChevron()
@@ -306,9 +306,9 @@ struct StartPageSettings: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("Background")
+                .accessibilityIdentifier(SettingsPage.Control.background)
                 Toggle(isOn: $glow) {
-                    Label { Text("Artwork") } icon: { XenonTheme.glyph("photo", color: theme.secondary, styled: true) }
+                    Label { Text(SettingsPage.Control.artwork) } icon: { XenonTheme.glyph("photo", color: theme.secondary, styled: true) }
                 }
             }
             Section {
@@ -322,10 +322,10 @@ struct StartPageSettings: View {
                 .disabled(stored == StartSection.standard && glow && ground == nil)
             }
         }
-        .skySheet("Start Page", theme: showsSky ? theme : nil, skyHeight: 129)
+        .skySheet(SettingsPage.startPage.title, theme: showsSky ? theme : nil, skyHeight: 129)
         .navigationDestination(for: StartPageBackground.self) { _ in
             ThemeSettings(selection: $ground, matching: theme)
-                .settingsPage("Background")
+                .settingsPage(SettingsPage.Control.background)
         }
     }
 }
@@ -340,7 +340,7 @@ struct StartPageSheet: View {
     var body: some View {
         NavigationStack(path: $path) {
             StartPageSettings(path: $path, showsSky: true)
-                .settingsPage("Start Page", overSky: true)
+                .settingsPage(SettingsPage.startPage.title, overSky: true)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         BrowserControl(dismissing: "Done", symbol: "checkmark") { done() }

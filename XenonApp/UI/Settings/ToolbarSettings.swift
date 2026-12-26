@@ -7,7 +7,7 @@ struct ToolbarHidingPicker: View {
 
     var body: some View {
         let selection = layouts.hiding(layout)
-        choice("Hide Toolbars", selection, ToolbarHiding.allCases.map(\.rawValue))
+        choice(SettingsPage.Control.hideToolbars, selection, ToolbarHiding.allCases.map(\.rawValue))
             .accessibilityValue(selection.wrappedValue)
     }
 }
@@ -16,8 +16,8 @@ struct TabLayoutPicker: View {
     @AppStorage(ToolbarOptions.tabLayoutKey) private var tabLayout = ToolbarOptions.tabLayouts[0]
 
     var body: some View {
-        choice("Tab Layout", $tabLayout, ToolbarOptions.tabLayouts)
-            .accessibilityIdentifier("Tab Layout")
+        choice(SettingsPage.Control.tabLayout, $tabLayout, ToolbarOptions.tabLayouts)
+            .accessibilityIdentifier(SettingsPage.Control.tabLayout)
             .accessibilityValue(tabLayout)
     }
 }
@@ -25,17 +25,17 @@ struct TabLayoutPicker: View {
 @MainActor
 extension HiddenToolbarPreferences {
     var picker: some View {
-        choice("Hidden Toolbars", Binding { style.rawValue } set: { stored = $0 },
+        choice(SettingsPage.Control.hiddenToolbars, Binding { style.rawValue } set: { stored = $0 },
                HiddenToolbars.allCases.map(\.rawValue))
-            .accessibilityIdentifier("Hidden Toolbars")
+            .accessibilityIdentifier(SettingsPage.Control.hiddenToolbars)
             .accessibilityValue(style.rawValue)
     }
 
     @ViewBuilder func dimensions(haptics: BrowserHaptics) -> some View {
         if style == .edgeTab {
-            dimension("Edge Tab Width", Binding { size.width } set: { width = $0 },
+            dimension(SettingsPage.Control.edgeTabWidth, Binding { size.width } set: { width = $0 },
                       in: HiddenToolbars.widths, haptics: haptics)
-            dimension("Edge Tab Height", Binding { size.height } set: { height = $0 },
+            dimension(SettingsPage.Control.edgeTabHeight, Binding { size.height } set: { height = $0 },
                       in: HiddenToolbars.heights, haptics: haptics)
         }
     }
@@ -101,18 +101,18 @@ struct ToolbarSettings: View {
     private var options: some View {
         Form {
             Section {
-                NavigationLink("Toolbar Buttons") {
-                    ToolbarButtonSettings().settingsPage("Toolbar Buttons")
+                NavigationLink(SettingsPage.Control.toolbarButtons) {
+                    ToolbarButtonSettings().settingsPage(SettingsPage.Control.toolbarButtons)
                 }
-                NavigationLink("More Toolbar Buttons") {
-                    ToolbarButtonSettings(editingOverflow: true).settingsPage("More Toolbar Buttons")
+                NavigationLink(SettingsPage.Control.moreToolbarButtons) {
+                    ToolbarButtonSettings(editingOverflow: true).settingsPage(SettingsPage.Control.moreToolbarButtons)
                 }
-                NavigationLink("Contextual Buttons") {
-                    ContextualButtonSettings().settingsPage("Contextual Buttons")
+                NavigationLink(SettingsPage.Control.contextualButtons) {
+                    ContextualButtonSettings().settingsPage(SettingsPage.Control.contextualButtons)
                 }
-                choice("Toolbar Position", position, ["Left", "Right", "Bottom"])
-                NavigationLink("Page Menu") {
-                    PageMenuSettings().settingsPage("Page Menu")
+                choice(SettingsPage.Control.toolbarPosition, position, ["Left", "Right", "Bottom"])
+                NavigationLink(SettingsPage.Control.pageMenu) {
+                    PageMenuSettings().settingsPage(SettingsPage.Control.pageMenu)
                 }
             }
             Section {
@@ -120,7 +120,7 @@ struct ToolbarSettings: View {
                     ForEach(ToolbarLayout.allCases) { Text($0.title(folds: window.folds)).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                choice("Address", layouts.address(layout), AddressPosition.choices)
+                choice(SettingsPage.Control.address, layouts.address(layout), AddressPosition.choices)
                 if !compact, UIDevice.current.userInterfaceIdiom == .pad {
                     settingToggle("Hide Status Bar", isOn: $hidesStatusBar,
                                   "Moves a top address up into the status bar’s row. The time, Wi-Fi and battery stay hidden while the address is at the top.")
@@ -129,12 +129,12 @@ struct ToolbarSettings: View {
                 ToolbarHidingPicker(layout: layout)
                 if canHide {
                     recall.picker
-                        .settingHelp("Hidden Toolbars", picker: true,
+                        .settingHelp(SettingsPage.Control.hiddenToolbars, picker: true,
                                      "Tap the edge tab or address pill to bring the controls back. A larger edge tab is easier to hit but covers more of the page.")
                     recall.dimensions(haptics: browser.haptics)
                 }
-                Toggle("Move Buttons Clear of Camera", isOn: layouts.clearsCamera(layout))
-                    .settingHelp("Move Buttons Clear of Camera",
+                Toggle(SettingsPage.Control.moveButtonsClearOfCamera, isOn: layouts.clearsCamera(layout))
+                    .settingHelp(SettingsPage.Control.moveButtonsClearOfCamera,
                                  "Keeps buttons at the top of a website below the status icons. You can change this for one site in Website Settings.")
                 if !compact {
                     Toggle("Address Beside Buttons", isOn: $beside).disabled(!atBottom)
@@ -143,7 +143,7 @@ struct ToolbarSettings: View {
                 LabeledContent("Layout", value: "\(window.layout.title(folds: window.folds)) in use")
             }
             Section {
-                choice("Show Tabs Opens", $tabsOpen, ToolbarOptions.tabsOpen)
+                choice(SettingsPage.Control.showTabsOpens, $tabsOpen, ToolbarOptions.tabsOpen)
                 TabLayoutPicker()
             }
         }

@@ -6,7 +6,7 @@ import UserNotifications
 import XenonCore
 
 func enginePicker(_ preferences: Binding<BrowserPreferences>) -> some View {
-    Picker("Search Engine", selection: preferences.searchEngine) {
+    Picker(SettingsPage.Control.searchEngine, selection: preferences.searchEngine) {
         // A badge keeps each row the button it is for VoiceOver.
         ForEach(preferences.wrappedValue.searchEngines) { engine in
             Text(engine.displayName).badge(engine == .recommended ? Text("Recommended") : nil).tag(engine)
@@ -36,17 +36,17 @@ struct SearchSettings: View {
             if browser.preferences.searchEngine == .kagi { kagi }
             Section {
                 let engine = browser.preferences.searchEngine
-                settingToggle("Search Suggestions", isOn: $suggestions, engine.suggestionsTemplate == nil
+                settingToggle(SettingsPage.Control.searchSuggestions, isOn: $suggestions, engine.suggestionsTemplate == nil
                     ? "\(engine.displayName) has no suggestion address, so Xenon sends it nothing until you press Go."
                     : "Sends what you type to \(engine.displayName) for suggestions before you press Go. Private tabs never send it.")
             }
             Section("Address Field") {
-                settingToggle("Past Searches", isOn: $pastSearches,
+                settingToggle(SettingsPage.Control.pastSearches, isOn: $pastSearches,
                     "Suggests earlier searches as you type. Turning this off hides suggestions but keeps saving searches in regular tabs.")
-                Toggle("Open Tabs", isOn: $openTabs)
-                Toggle("Fill In Addresses", isOn: $fillIn)
-                Toggle("Show Start Page When Tapped", isOn: $startPage)
-                settingToggle("Standard Keyboard", isOn: $standardKeyboard,
+                Toggle(SettingsPage.Control.openTabs, isOn: $openTabs)
+                Toggle(SettingsPage.Control.fillInAddresses, isOn: $fillIn)
+                Toggle(SettingsPage.Control.showStartPageWhenTapped, isOn: $startPage)
+                settingToggle(SettingsPage.Control.standardKeyboard, isOn: $standardKeyboard,
                     "Uses the regular keyboard in the address field. Web shortcuts such as the period key may move.")
             }
         }
@@ -74,7 +74,7 @@ private extension SearchSettings {
             }
         } header: {
             HStack {
-                Text("Search Engine")
+                Text(SettingsPage.Control.searchEngine)
                 Spacer()
                 BrowserControl(title: "Add search engine", symbol: "plus") { editing = .init() }
                     .foregroundStyle(theme.tint)
@@ -245,8 +245,8 @@ struct ImportExportSettings: View {
     var body: some View {
         Form {
             Section {
-                Button("Import Bookmarks") { importing = true }
-                Button("Export Bookmarks") {
+                Button(SettingsPage.Control.importBookmarks) { importing = true }
+                Button(SettingsPage.Control.exportBookmarks) {
                     transfer = Task {
                         defer { transfer = nil }
                         let snapshot = await browser.exportBookmarks()
@@ -472,7 +472,7 @@ struct SystemAlertToggle: View {
     }
 
     var body: some View {
-        let title = reports ? "Report Notifications" : NoticeKind.systemDownload.title
+        let title = reports ? SettingsPage.Control.reportNotifications : NoticeKind.systemDownload.title
         settingToggle(title, isOn: Binding {
             !restricted && enabled && (status == .authorized || (reports && (status == nil || status == .provisional)))
         } set: { on in
@@ -559,8 +559,8 @@ struct WebsiteSettings: View {
     var body: some View {
         Form {
             Section {
-                choice("Dark Pages", $darkPages, BrowserTab.darkPagesChoices)
-                    .settingHelp("Dark Pages", picker: true,
+                choice(SettingsPage.Control.darkPages, $darkPages, BrowserTab.darkPagesChoices)
+                    .settingHelp(SettingsPage.Control.darkPages, picker: true,
                                  "Match System darkens bright pages in Dark Mode. On keeps them dark even in Light Mode. Some colors may look different.")
             }
             Section {
@@ -568,15 +568,15 @@ struct WebsiteSettings: View {
                     PageZoomPicker(title: $0.title(folds: window.folds), selection: Binding(layouts.zoom($0)))
                 }
             } header: {
-                Text("Page Zoom")
+                Text(SettingsPage.Control.pageZoom)
             }
             Section {
-                settingToggle("Scroll Bounce", isOn: $bounces,
+                settingToggle(SettingsPage.Control.scrollBounce, isOn: $bounces,
                     "Lets a page stretch and spring back when you scroll past its top or bottom.")
             }
             Section {
-                Toggle(SettingsPage.popUpBannerTitle, isOn: $popUpBanners)
-                    .settingHelp(SettingsPage.popUpBannerTitle,
+                Toggle(SettingsPage.Control.popUpBanner, isOn: $popUpBanners)
+                    .settingHelp(SettingsPage.Control.popUpBanner,
                                  "Turning this off hides the banner. Xenon still blocks pop-ups. Tap the connection icon in the address bar to see them.")
             }
             if !browser.siteSettings.isEmpty {
@@ -588,7 +588,7 @@ struct WebsiteSettings: View {
                         offsets.map { browser.siteSettings.keys.sorted()[$0] }.forEach(browser.forgetSite)
                     }
                 } header: {
-                    Text("Websites")
+                    Text(SettingsPage.Control.websites)
                 }
             }
         }
@@ -642,20 +642,20 @@ struct FeatureSettings: View {
     var body: some View {
         Form {
             Section {
-                settingToggle("Link Previews", isOn: $linkPreviews,
+                settingToggle(SettingsPage.Control.linkPreviews, isOn: $linkPreviews,
                     "Touch and hold a link to preview its destination. Loading the preview can contact the site.")
-                Toggle("Tab Previews", isOn: $tabPreviews)
+                Toggle(SettingsPage.Control.tabPreviews, isOn: $tabPreviews)
             }
             Section {
-                Picker("Open Start Page After", selection: $startPageAfter) {
+                Picker(SettingsPage.Control.openStartPageAfter, selection: $startPageAfter) {
                     Text("Never").tag(0)
                     ForEach([5, 10, 15, 30], id: \.self) { Text("\($0) Minutes").tag($0) }
                 }
-                .settingHelp("Open Start Page After", picker: true,
+                .settingHelp(SettingsPage.Control.openStartPageAfter, picker: true,
                              "When you return after this long away from a website, Xenon opens a new tab. Your previous page stays in its tab.")
             }
             Section {
-                Picker("Translate Pages Into", selection: $translateInto) {
+                Picker(SettingsPage.Control.translatePagesInto, selection: $translateInto) {
                     Text("Device Language").tag("")
                     ForEach(languages, id: \.self) {
                         Text(Locale.current.localizedString(forIdentifier: $0) ?? $0).tag($0)
@@ -694,7 +694,7 @@ struct FeatureSettings: View {
                     SpokenArticle.openVoiceSettings(haptics: browser.haptics)
                 }
             } header: {
-                Text("Listen to Page Voices")
+                Text(SettingsPage.Control.listenVoices)
             }
         }
         .task(id: revision) {

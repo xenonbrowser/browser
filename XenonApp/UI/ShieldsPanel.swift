@@ -161,7 +161,7 @@ struct SiteSettingsPanel: View {
                     }) {
                         Label("Use Reader Automatically", systemImage: PageMenuItem.reader.symbol)
                     }
-                    siteChoice(SettingsPage.popUpBannerTitle, symbol: "rectangle.on.rectangle",
+                    siteChoice(SettingsPage.Control.popUpBanner, symbol: "rectangle.on.rectangle",
                                selection: Binding { tab.popUpBannerOverride } set: { browser.setPopUpBanners($0, for: tab) },
                                unset: inherited(popUpBanners ? "On" : "Off"))
                     // Earlier versions of iOS keep a site's answer themselves.
@@ -229,12 +229,12 @@ struct PrivacyControls: View {
     @EnvironmentObject private var browser: BrowserStore
 
     static func globalControl(_ enabled: Binding<Bool>) -> some View {
-        settingToggle("Global Privacy Control", isOn: enabled,
+        settingToggle(SettingsPage.Control.globalPrivacyControl, isOn: enabled,
             "Asks sites not to sell or share your personal information. Sites can still collect data.")
     }
 
     @ViewBuilder static func trackingToggle(_ enabled: Binding<Bool>, showsHelp: Bool = false) -> some View {
-        let title = "Clean Tracking Links"
+        let title = SettingsPage.Control.cleanTrackingLinks
         if showsHelp {
             settingToggle(title, isOn: enabled,
                 "Removes known tracking tags from links before opening them. Some links may lose a referral or discount code.")

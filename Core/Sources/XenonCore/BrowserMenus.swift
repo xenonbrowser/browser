@@ -83,7 +83,7 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
     public var title: String {
         switch self {
         case .undoClose: "Undo Close"
-        case .popUps: SettingsPage.popUpBannerTitle
+        case .popUps: SettingsPage.Control.popUpBanner
         case .loadCutShort: "Page Didn’t Finish Loading"
         case .reader: "Reader Unavailable"
         case .appLinkFailure: "App Link Failed"
@@ -128,7 +128,6 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
 
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    public static let popUpBannerTitle = "Pop-up Blocked Banner"
     case profiles, search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
          browserTheme, appIcon, startPage, toolbars, haptics, notifications, websiteSettings, openLinks, features, feedback,
          reportNotifications, support, about
@@ -191,8 +190,72 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    public static let whatsNew = "What’s New"
-    public static let sendFeedback = "Send Feedback"
+    /// The names of the controls on the pages. Settings and its search both read them here, so they always agree.
+    /// A control named for its page uses the page's title.
+    public enum Control {
+        public static let searchEngine = "Search Engine"
+        public static let searchSuggestions = "Search Suggestions"
+        public static let pastSearches = "Past Searches"
+        public static let openTabs = "Open Tabs"
+        public static let fillInAddresses = "Fill In Addresses"
+        public static let showStartPageWhenTapped = "Show Start Page When Tapped"
+        public static let standardKeyboard = "Standard Keyboard"
+        public static let blockAdsAndTrackers = "Block Ads and Trackers"
+        public static let cleanTrackingLinks = "Clean Tracking Links"
+        public static let globalPrivacyControl = "Global Privacy Control"
+        public static let answerCookiePopups = "Answer Cookie Popups"
+        public static let filterLists = "Filter Lists"
+        public static let unrecordedSites = "Unrecorded Sites"
+        public static let excludeAdultSites = "Automatically Exclude Adult Sites"
+        public static let lockHistory = "Lock History"
+        public static let websiteData = "Website Data"
+        public static let clearHistoryAndWebsiteData = "Clear History and Website Data"
+        public static let privateTheme = "Private Theme"
+        public static let alwaysOpenPrivateTabs = "Always Open Private Tabs"
+        public static let showFavoritesInPrivateSearch = "Show Favorites in Private Search"
+        public static let darkPages = "Dark Pages"
+        public static let lockPrivateTabs = "Lock Private Tabs"
+        public static let importBookmarks = "Import Bookmarks"
+        public static let exportBookmarks = "Export Bookmarks"
+        public static let automaticHolidayThemes = "Automatic Holiday Themes"
+        public static let christmas = "Christmas"
+        public static let snowfall = "Snowfall"
+        public static let background = "Background"
+        public static let artwork = "Artwork"
+        public static let toolbarButtons = "Toolbar Buttons"
+        public static let moreToolbarButtons = "More Toolbar Buttons"
+        public static let contextualButtons = "Contextual Buttons"
+        public static let toolbarPosition = "Toolbar Position"
+        public static let pageMenu = "Page Menu"
+        public static let address = "Address"
+        public static let hideToolbars = "Hide Toolbars"
+        public static let hiddenToolbars = "Hidden Toolbars"
+        public static let edgeTabWidth = "Edge Tab Width"
+        public static let edgeTabHeight = "Edge Tab Height"
+        public static let moveButtonsClearOfCamera = "Move Buttons Clear of Camera"
+        public static let showTabsOpens = "Show Tabs Opens"
+        public static let tabLayout = "Tab Layout"
+        public static let hapticStrength = "Haptic Strength"
+        public static let tryHaptics = "Try Haptics"
+        public static let pageZoom = "Page Zoom"
+        public static let scrollBounce = "Scroll Bounce"
+        public static let popUpBanner = "Pop-up Blocked Banner"
+        public static let websites = "Websites"
+        public static let linkPreviews = "Link Previews"
+        public static let tabPreviews = "Tab Previews"
+        public static let openStartPageAfter = "Open Start Page After"
+        public static let translatePagesInto = "Translate Pages Into"
+        public static let listenVoices = "Listen to Page Voices"
+        public static let sendFeedback = "Send Feedback"
+        public static let myReports = "My Reports"
+        public static let alwaysFollowReports = "Always Follow Reports"
+        public static let reportNotifications = "Report Notifications"
+        public static let whatsNew = "What’s New"
+        public static let releaseNotes = "Release Notes"
+        public static let replayWalkthrough = "Replay Walkthrough"
+        public static let license = "License"
+        public static let acknowledgements = "Acknowledgements"
+    }
 
     /// Where a search result says the control is. A sub page names the page that leads to it.
     public var location: String {
@@ -202,68 +265,68 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     /// The controls the page holds, by the names they show, and words people search for them by.
     public var controls: [(title: String, terms: [String])] {
         switch self {
-        case .search: [("Search Engine", SearchEngine.builtIn.map(\.displayName) + ["custom", "add"]), ("Search Suggestions", []),
-                       ("Past Searches", ["address"]), ("Open Tabs", ["address"]),
-                       ("Fill In Addresses", ["autocomplete"]), ("Show Start Page When Tapped", []),
-                       ("Standard Keyboard", [])]
-        case .privacy: [("Block Ads and Trackers", ["content blockers", "shields"]),
-                        ("Clean Tracking Links", ["utm", "tracking parameters"]),
-                        ("Global Privacy Control", []), ("Answer Cookie Popups", ["cookies"]),
-                        ("Filter Lists", ["protection", "fingerprint", "https", "scripts", "do not track"]),
-                        ("Unrecorded Sites", ["don’t record", "history", "recently closed", "adult"]),
-                        ("Automatically Exclude Adult Sites", ["adult", "nsfw", "unrecorded", "history"]),
-                        ("Lock History", ["history", "face id", "touch id", "passcode"]),
-                        ("Website Data", ["cookies", "storage"]), ("Clear History and Website Data", [])]
-        case .profiles: [("Profiles", ["account", "switch", "lock", "add profile"])]
-        case .privateBrowsing: [("Private Theme", ["appearance", "private colors"]),
-                                ("Always Open Private Tabs", ["private", "links", "widgets", "bookmarks"]),
-                                ("Show Favorites in Private Search", ["private", "favorites", "start page", "search"]),
-                                ("Block Ads and Trackers", ["private"]), ("Dark Pages", ["private"]),
-                                ("Lock Private Tabs", ["private", "face id", "touch id", "passcode"])]
-        case .bookmarks: [("Bookmarks", ["folders"])]
-        case .readingList: [("Reading List", ["offline", "read later"])]
-        case .history: [("History", ["clear"])]
-        case .downloads: [("Downloads", ["files"])]
-        case .tabGroups: [("Tab Groups", ["rename", "reorder"])]
-        case .importExport: [("Import Bookmarks", []), ("Export Bookmarks", [])]
-        case .browserTheme: [("Browser Theme", ["appearance", "colors", "colours"])]
-        case .appIcon: [("App Icon", [])]
-        case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Background", ["wallpaper"]), ("Artwork", ["glow"])]
-        case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("More Toolbar Buttons", ["overflow"]),
-                         ("Contextual Buttons", ["show contextual buttons", "temporary", "smart", "listen", "playback",
-                                                 "pause", "stop", "reader appearance", "hide reader", "move aside", "put back",
-                                                 "translate", "show original"]),
-                         ("Toolbar Position", ["toolbar", "left", "right"]),
-                         ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom", "status bar", "clock", "battery"]),
-                         ("Hide Toolbars", ["toolbar", "scrolling"]), ("Hidden Toolbars", ["edge tab", "address pill"]),
-                         ("Edge Tab Width", ["toolbar"]), ("Edge Tab Height", ["toolbar"]),
-                         ("Move Buttons Clear of Camera", ["toolbar"]),
-                         ("Show Tabs Opens", ["toolbar"]), ("Tab Layout", ["stack", "tiles", "overview"])]
-        case .haptics: [("Haptic Strength", ["vibration"]), ("Try Haptics", [])]
+        case .search: [(Control.searchEngine, SearchEngine.builtIn.map(\.displayName) + ["custom", "add"]), (Control.searchSuggestions, []),
+                       (Control.pastSearches, ["address"]), (Control.openTabs, ["address"]),
+                       (Control.fillInAddresses, ["autocomplete"]), (Control.showStartPageWhenTapped, []),
+                       (Control.standardKeyboard, [])]
+        case .privacy: [(Control.blockAdsAndTrackers, ["content blockers", "shields"]),
+                        (Control.cleanTrackingLinks, ["utm", "tracking parameters"]),
+                        (Control.globalPrivacyControl, []), (Control.answerCookiePopups, ["cookies"]),
+                        (Control.filterLists, ["protection", "fingerprint", "https", "scripts", "do not track"]),
+                        (Control.unrecordedSites, ["don’t record", "history", "recently closed", "adult"]),
+                        (Control.excludeAdultSites, ["adult", "nsfw", "unrecorded", "history"]),
+                        (Control.lockHistory, ["history", "face id", "touch id", "passcode"]),
+                        (Control.websiteData, ["cookies", "storage"]), (Control.clearHistoryAndWebsiteData, [])]
+        case .profiles: [(title, ["account", "switch", "lock", "add profile"])]
+        case .privateBrowsing: [(Control.privateTheme, ["appearance", "private colors"]),
+                                (Control.alwaysOpenPrivateTabs, ["private", "links", "widgets", "bookmarks"]),
+                                (Control.showFavoritesInPrivateSearch, ["private", "favorites", "start page", "search"]),
+                                (Control.blockAdsAndTrackers, ["private"]), (Control.darkPages, ["private"]),
+                                (Control.lockPrivateTabs, ["private", "face id", "touch id", "passcode"])]
+        case .bookmarks: [(title, ["folders"])]
+        case .readingList: [(title, ["offline", "read later"])]
+        case .history: [(title, ["clear"])]
+        case .downloads: [(title, ["files"])]
+        case .tabGroups: [(title, ["rename", "reorder"])]
+        case .importExport: [(Control.importBookmarks, []), (Control.exportBookmarks, [])]
+        case .browserTheme: [(title, ["appearance", "colors", "colours"])]
+        case .appIcon: [(title, [])]
+        case .startPage: [(title, ["sections", "favorites", "recently closed"]), (Control.background, ["wallpaper"]), (Control.artwork, ["glow"])]
+        case .toolbars: [(Control.toolbarButtons, ["pill", "toolbar"]), (Control.moreToolbarButtons, ["overflow"]),
+                         (Control.contextualButtons, ["show contextual buttons", "temporary", "smart", "listen", "playback",
+                                                        "pause", "stop", "reader appearance", "hide reader", "move aside", "put back",
+                                                        "translate", "show original"]),
+                         (Control.toolbarPosition, ["toolbar", "left", "right"]),
+                         (Control.pageMenu, ["toolbar"]), (Control.address, ["toolbar", "top", "bottom", "status bar", "clock", "battery"]),
+                         (Control.hideToolbars, ["toolbar", "scrolling"]), (Control.hiddenToolbars, ["edge tab", "address pill"]),
+                         (Control.edgeTabWidth, ["toolbar"]), (Control.edgeTabHeight, ["toolbar"]),
+                         (Control.moveButtonsClearOfCamera, ["toolbar"]),
+                         (Control.showTabsOpens, ["toolbar"]), (Control.tabLayout, ["stack", "tiles", "overview"])]
+        case .haptics: [(Control.hapticStrength, ["vibration"]), (Control.tryHaptics, [])]
         case .notifications: [(NoticeKind.durationTitle, ["timeout", "seconds", "alerts"])]
             + NoticeKind.allCases.map { ($0.title, $0 == .popUps ? ["popups", "pop ups"] : []) }
-        case .websiteSettings: [("Dark Pages", []), ("Page Zoom", ["zoom", "text size"]), ("Scroll Bounce", []),
-                                (Self.popUpBannerTitle, ["popups", "pop ups", "blocked pop-ups", "notifications"]),
-                                ("Websites", ["site"])]
-        case .openLinks: [("Open Links in Apps", ["app links"])]
-        case .features: [("Link Previews", []), ("Tab Previews", []), ("Open Start Page After", []),
-                         ("Translate Pages Into", ["translate", "language"]),
-                         ("Listen to Page Voices", ["speech", "reader", "premium", "enhanced", "download", "reading voice", "siri"])]
-        case .support: [("Support Xenon", ["supporter", "tip", "subscription", "restore purchases"])]
-        case .feedback: [(Self.sendFeedback, ["report a problem", "bug", "idea"]), ("My Reports", ["status"]),
-                         ("Always Follow Reports", [])]
-        case .reportNotifications: [("Report Notifications", ["alerts", "background push", "feedback"])] +
+        case .websiteSettings: [(Control.darkPages, []), (Control.pageZoom, ["zoom", "text size"]), (Control.scrollBounce, []),
+                                (Control.popUpBanner, ["popups", "pop ups", "blocked pop-ups", "notifications"]),
+                                (Control.websites, ["site"])]
+        case .openLinks: [(title, ["app links"])]
+        case .features: [(Control.linkPreviews, []), (Control.tabPreviews, []), (Control.openStartPageAfter, []),
+                         (Control.translatePagesInto, ["translate", "language"]),
+                         (Control.listenVoices, ["speech", "reader", "premium", "enhanced", "download", "reading voice", "siri"])]
+        case .support: [(title, ["supporter", "tip", "subscription", "restore purchases"])]
+        case .feedback: [(Control.sendFeedback, ["report a problem", "bug", "idea"]), (Control.myReports, ["status"]),
+                         (Control.alwaysFollowReports, [])]
+        case .reportNotifications: [(Control.reportNotifications, ["alerts", "background push", "feedback"])] +
             ReportNotice.choices.map { ($0.title, ["report notifications", "feedback"]) }
-        case .about: [(Self.whatsNew, ["highlights"]), ("Release Notes", ["version", "changelog"]), ("Replay Walkthrough", ["tour", "onboarding"]), ("License", []),
-                      ("Acknowledgements", ["credits", "open source", "third-party", "licenses"])]
+        case .about: [(Control.whatsNew, ["highlights"]), (Control.releaseNotes, ["version", "changelog"]), (Control.replayWalkthrough, ["tour", "onboarding"]), (Control.license, []),
+                      (Control.acknowledgements, ["credits", "open source", "third-party", "licenses"])]
         }
     }
 
     private static let holidayControls: [(title: String, terms: [String])] = [
-        ("Automatic Holiday Themes", ["seasonal", "holidays"]),
-        ("Christmas", ["december"]),
-        ("Snowfall", ["snow", "let snow settle", "move snow with device", "flakes", "accumulation",
-                      "occasional sleigh rides", "santa", "reindeer"])
+        (Control.automaticHolidayThemes, ["seasonal", "holidays"]),
+        (Control.christmas, ["december"]),
+        (Control.snowfall, ["snow", "let snow settle", "move snow with device", "flakes", "accumulation",
+                            "occasional sleigh rides", "santa", "reindeer"])
     ]
 
     /// A control found by a search, and the page it is on.
@@ -293,10 +356,10 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         // Every build can send feedback. Following reports, and its alerts, need report following.
         for page in allCases where page != .reportNotifications || following {
             var controls = page.controls
-            if !following && page == .feedback { controls = controls.filter { $0.title == sendFeedback } }
+            if !following && page == .feedback { controls = controls.filter { $0.title == Control.sendFeedback } }
             if christmasWeek && page == .browserTheme { controls += holidayControls }
             for control in controls {
-                if !hasHighlights && page == .about && control.title == whatsNew { continue }
+                if !hasHighlights && page == .about && control.title == Control.whatsNew { continue }
                 let match = Match(page: page, control: control.title)
                 if finds(control.title) {
                     named.append(match)

@@ -3,7 +3,7 @@ import WebKit
 import XenonCore
 
 func blockerToggle(_ level: Binding<ShieldLevel>) -> some View {
-    Toggle("Block Ads and Trackers", isOn: Binding {
+    Toggle(SettingsPage.Control.blockAdsAndTrackers, isOn: Binding {
         level.wrappedValue != .off
     } set: { level.wrappedValue = $0 ? .standard : .off })
 }
@@ -14,7 +14,7 @@ struct CookiePopupToggle: View {
     var showsHelp = false
 
     var body: some View {
-        let title = "Answer Cookie Popups"
+        let title = SettingsPage.Control.answerCookiePopups
         let explanation = "Xenon declines optional cookies on supported sites."
         Group {
             if showsHelp {
@@ -43,28 +43,28 @@ struct PrivacySettingsPage: View {
                 PrivacyControls.globalControl($browser.preferences.privacy.sendGlobalPrivacyControl)
                 PrivacyControls.trackingToggle($browser.preferences.privacy.stripTrackingParameters, showsHelp: true)
                 CookiePopupToggle(showsHelp: true)
-                NavigationLink("Filter Lists") {
+                NavigationLink(SettingsPage.Control.filterLists) {
                     Form {
                         PrivacyControls()
                         FilterListSections(lists: browser.filterLists)
                         if let error = browser.privacyError { Text(error).foregroundStyle(.red) }
                     }
-                    .settingsPage("Filter Lists")
+                    .settingsPage(SettingsPage.Control.filterLists)
                 }
             }
             Section {
-                NavigationLink("Unrecorded Sites") {
-                    UnrecordedSitesSettings().settingsPage("Unrecorded Sites")
+                NavigationLink(SettingsPage.Control.unrecordedSites) {
+                    UnrecordedSitesSettings().settingsPage(SettingsPage.Control.unrecordedSites)
                 }
                 PrivateLockToggle(.history)
-                NavigationLink("Website Data") { WebsiteDataSettings().settingsPage("Website Data") }
-                Button("Clear History and Website Data", role: .destructive) { confirmsClear = true }
+                NavigationLink(SettingsPage.Control.websiteData) { WebsiteDataSettings().settingsPage(SettingsPage.Control.websiteData) }
+                Button(SettingsPage.Control.clearHistoryAndWebsiteData, role: .destructive) { confirmsClear = true }
                     .disabled(isClearing)
             }
         }
         .confirmationDialog("Clear history, cookies, caches, and website storage?", isPresented: $confirmsClear,
                             titleVisibility: .visible) {
-            Button("Clear History and Website Data", role: .destructive) {
+            Button(SettingsPage.Control.clearHistoryAndWebsiteData, role: .destructive) {
                 isClearing = true
                 Task {
                     await browser.clearHistoryAndWebsiteData()
@@ -124,9 +124,9 @@ struct PrivateLockToggle: View {
 
     var body: some View {
         let title = switch kind {
-        case .privateTabs: "Lock Private Tabs with "
+        case .privateTabs: SettingsPage.Control.lockPrivateTabs + " with "
         case .unrecordedSites: "Lock with "
-        case .history: "Lock History with "
+        case .history: SettingsPage.Control.lockHistory + " with "
         }
         Toggle(title + PrivateLock.method.name, isOn: Binding { locks } set: { on in
             Task {
@@ -186,10 +186,10 @@ private struct UnrecordedSitesSettings: View {
                                      explanation: "These sites and their subdomains stay out of History and Recently Closed. Adding a site removes earlier visits, too.")
                 }
                 Section {
-                    Toggle("Automatically Exclude Adult Sites", isOn: Binding { browser.excludeAdultSites } set: {
+                    Toggle(SettingsPage.Control.excludeAdultSites, isOn: Binding { browser.excludeAdultSites } set: {
                         browser.setExcludeAdultSites($0)
                     })
-                    .settingHelp("Automatically Exclude Adult Sites",
+                    .settingHelp(SettingsPage.Control.excludeAdultSites,
                                  "Checks addresses on this device against the OISD list. Matching sites stay out of History and Recently Closed. The list can miss sites.")
                 }
                 Section {
@@ -209,23 +209,23 @@ struct PrivateBrowsingSettings: View {
         Form {
             Section { PrivateThemeLink() }
             Section {
-                Toggle("Always Open Private Tabs", isOn: Binding { browser.alwaysOpenPrivateTabs } set: {
+                Toggle(SettingsPage.Control.alwaysOpenPrivateTabs, isOn: Binding { browser.alwaysOpenPrivateTabs } set: {
                     browser.setAlwaysOpenPrivateTabs($0)
                 })
-                .settingHelp("Always Open Private Tabs",
+                .settingHelp(SettingsPage.Control.alwaysOpenPrivateTabs,
                              "Links from other apps, widgets, Shortcuts and bookmarks open in private tabs. These visits won’t appear in History.")
-                Toggle("Show Favorites in Private Search", isOn: Binding { browser.showsFavoritesInPrivate } set: {
+                Toggle(SettingsPage.Control.showFavoritesInPrivateSearch, isOn: Binding { browser.showsFavoritesInPrivate } set: {
                     browser.setShowsFavoritesInPrivate($0)
                 })
             }
             Section {
-                Toggle("Block Ads and Trackers", isOn: $blocks)
-                settingToggle("Dark Pages", isOn: $darkPages,
+                Toggle(SettingsPage.Control.blockAdsAndTrackers, isOn: $blocks)
+                settingToggle(SettingsPage.Control.darkPages, isOn: $darkPages,
                     "Turns bright pages dark in private tabs even in Light Mode. Turn this off to follow Website Settings.")
             }
             Section {
                 PrivateLockToggle()
-                    .settingHelp("Lock Private Tabs with " + PrivateLock.method.name,
+                    .settingHelp(SettingsPage.Control.lockPrivateTabs + " with " + PrivateLock.method.name,
                                  "Requires authentication to reopen existing private tabs when you return. You can still start a new private search.")
             }
         }
