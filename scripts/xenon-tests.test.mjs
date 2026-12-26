@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import replays from "./queue-replay.json" with { type: "json" };
 import { runDestinations } from "./sim-runner.mjs";
 import { changedMethods, plan, regressionShards, withDuo } from "./test-selection.mjs";
 import { cases, failedSelection, recurring, verify } from "./xcresult-health.mjs";
@@ -822,13 +823,135 @@ function queueStack(t, files = {}) {
     writeFileSync(output, "");
     const log = execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "selects-devices", landing],
       { cwd: dir, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(scratch, gitEnv), GITHUB_EVENT_NAME: "merge_group",
-        GITHUB_SHA: head, GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output, QUEUE_MODE: mode,
+        RUNNER_TEMP: scratch, GITHUB_SHA: head, GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output, QUEUE_MODE: mode,
         ENTRY_BASE: mode === "incremental" ? parent : landing, XENON_COVERAGE_CACHE: ".cache" } });
     const values = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map(line => line.split(/=(.*)/s)));
     return { log, ...values, queue: JSON.parse(values.queue || "{}") };
   };
   return { dir, commit, git, landing, dispatch };
 }
+
+test("queue manifest survives the output limit and workers refuse a missing selection", t => {
+  const path = "UITests/FormsUITests.swift";
+  const suite = call => "class FormsUITests: BrowserUITests {\n" + Array.from({ length: 400 }, (_, i) =>
+    "    func test" + "Form".repeat(38) + i + "() { " + call + "() }").join("\n") + "\n}";
+  const { dir, commit, dispatch } = queueStack(t, { [path]: suite("before") });
+  commit("large direct edit", { [path]: suite("after"), "Package.swift": "// package" });
+  const { queue } = dispatch();
+  assert.ok(queue.artifact, "oversized JSON must travel as an artifact");
+  const file = join(dir, ".git/queue.json");
+  const { selected } = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(selected.pad.filter(id => id.startsWith("XenonUITests/FormsUITests/testForm")).length, 400);
+  const check = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "changed-inputs", "HEAD"],
+    { cwd: dir, encoding: "utf8", stdio: "pipe", env: { ...gitEnv, GITHUB_EVENT_NAME: "merge_group",
+      RUNNER_TEMP: join(dir, ".git"), XENON_QUEUE: JSON.stringify(queue) } });
+  assert.match(check(), /^package=true$/m);
+  rmSync(file);
+  assert.throws(check, /queue.json/);
+});
+
+test("queue pruning distinguishes boilerplate, executable gaps, startup and feature hits", t => {
+  const path = "XenonApp/Browser/FeedbackConfiguration.swift";
+  const source = "import SwiftUI\n@MainActor\nstruct Feedback {\n    let title: String\n    func load() {\n        start()\n        send()\n    }\n}\n";
+  const { dir, commit, landing, dispatch } = queueStack(t, { [path]: source });
+  const id = "XenonUITests/SettingsUITests/testMarkAllAsReadClearsEveryUpdatedReport";
+  const other = "XenonUITests/SettingsUITests/testInstalledFixMovesItsOpenedReportToArchived";
+  const tests = Object.fromEntries(Array.from({ length: 20 }, (_, i) =>
+    [i === 0 ? id : i === 1 ? other : "test" + i, { [path]: i === 1 ? [] : [[6, i ? 6 : 7]] }]));
+  mkdirSync(join(dir, ".cache"));
+  writeFileSync(join(dir, ".cache/1.json"), JSON.stringify({ commit: landing, devices: [{ modelName: "iPad", tests }] }));
+  commit("launch", { [path]: source.replace("start()", "launch()") });
+  const startup = dispatch("off");
+  assert.ok(!startup.queue.selected.pad.includes(id), "19 of 20 launches do not imply report coupling");
+  assert.deepEqual(startup.queue.selected.pad273, []);
+  assert.deepEqual(startup.queue.selected.skipPad, []);
+  commit("feature", { [path]: source.replace("send()", "markRead()").replace("SwiftUI", "Foundation")
+    .replace("@MainActor", "@Observable").replace("title:", "name:").replace("    }", "  }") });
+  const { queue: { selected }, log } = dispatch("off");
+  assert.ok(selected.pad.includes(id));
+  assert.ok(!selected.pad.includes(other));
+  assert.ok(selected.pruning.hit > 0 && selected.pruning.pruned > 0 && selected.pruning["no-record"] > 0);
+  assert.match(log, /pruned=\d+ hit=\d+ unclaimed=\d+ no-record=\d+/);
+  commit("executable gap", { [path]: source.replace("let title: String", "let title = titleForUser()") });
+  const gap = dispatch("off").queue.selected;
+  assert.ok(gap.pruning.unclaimed > 0);
+  assert.ok(gap.pad.includes(other), "a gap on an executable edit cannot prove the recorded journey missed");
+});
+
+test("queue declaration owners follow a Swift extension across files and widen on unknown code", t => {
+  const chrome = "XenonApp/UI/BrowserChrome.swift", split = "XenonApp/UI/Zoom.swift";
+  const source = 'extension BrowserChrome {\n    func pageZoomButton() {\n        render("}") // }\n    }\n    func historyButton() { history() }\n}\n';
+  const { commit, dispatch } = queueStack(t, { [chrome]: source });
+  const zoom = "XenonUITests/ViewportUITests/testToolbarZoomStaysOpenOverThePageAndSavesForTheSite";
+  const profile = "XenonUITests/EdgeToolbarUITests/testSideToolbarSwitchesProfileInPlace";
+  for (const change of [{ [chrome]: source.replace("render", "draw") },
+    { [chrome]: source.replace(/    func pageZoomButton[^]*?    }\n/, ""), [split]: source.replace(/    func historyButton.*\n/, "") }]) {
+    commit("zoom", change);
+    const { selected } = dispatch("off").queue;
+    assert.ok(selected.pad.includes(zoom));
+    assert.ok(!selected.pad.includes(profile));
+    assert.equal(selected.handset.length, 5);
+  }
+  // A subsequent edit in the new file has no path entry to supply compact and folding guards.
+  const separate = queueStack(t, { [split]: source.replace(/    func historyButton.*\n/, "") });
+  separate.commit("zoom in extension", { [split]: source.replace(/    func historyButton.*\n/, "").replace("render", "draw") });
+  const moved = separate.dispatch().queue.selected;
+  assert.ok(moved.pad.includes(zoom));
+  assert.equal(moved.handset.length, 5);
+  commit("unclassified", { [chrome]: source.replace("history()", "reload()").replace("historyButton", "unknown") });
+  assert.ok(dispatch("off").queue.selected.pad.includes(profile));
+});
+
+test("shell members select their own journeys on the affected devices", t => {
+  for (const [path, type, member, journey] of [
+    ["XenonApp/Browser/BrowserStore", "BrowserStore", "showLibrary", "testHistoryFromEmptyOverviewSettingsShowsTheChosenPage"],
+    ["XenonApp/Browser/BrowserTab", "BrowserTab", "toggleDarkPage", "testDarkPageButtonKeepsItsChoiceForTheSite"],
+    ["XenonApp/UI/BrowserRootView", "BrowserRootView", "showReports", "testReportNotificationOpensDetailsWithNoOpenTabs"],
+    ["XenonApp/UI/Feedback/FeedbackSheet", "FeedbackComposerView", "attachCurrentPage", "testPageReportAttachesAndRemovesTheCurrentScreenshot"],
+    ["Core/Sources/XenonCore/BrowserLayout", "BrowserLayout", "pillRest", "testDraggingTheButtonPillMovesItToTheOtherEdge"],
+  ]) {
+    const source = "struct " + type + " {\n    func " + member + "() { before() }\n}";
+    const { commit, dispatch } = queueStack(t, { [path + ".swift"]: source });
+    commit(member, { [path + ".swift"]: source.replace("before()", "after()") });
+    const { pad } = dispatch().queue.selected;
+    assert.ok(pad.some(id => id.endsWith("/" + journey)), member);
+    assert.ok(!pad.some(id => id.endsWith("/testSideToolbarSwitchesProfileInPlace")), member);
+  }
+});
+
+test("recorded failures stay selected by app owners without a test-file edit", t => {
+  const { commit, dispatch } = queueStack(t);
+  commit("app", { "XenonApp/UI/LibraryView.swift": "preview()", "XenonApp/UI/FavoriteEditor.swift": "favorite()",
+    "XenonApp/Browser/BrowserTab.swift": "extension BrowserTab { func goBack() { back() } }" });
+  const { pad } = dispatch().queue.selected;
+  for (const method of ["testAnOpenedDownloadCoversThePage", "testFavoriteMenuKeepsTheTitleAndRemovalVisible",
+    "testBackLoadsAPageWhoseProcessEndedBehindAnErrorOnce", "testBackNeverSendsAFormAgainOnceItsProcessEnded"]) {
+    assert.ok(pad.some(id => id.endsWith("/" + method)), method);
+  }
+});
+
+// git diff --name-only <commit>^ <commit>, replacing UITests paths with changedMethods on those blobs.
+// Replay without maps (the hardest case for splits), including real direct edits and historical failures.
+for (const [pr, { paths, direct }] of Object.entries(replays)) test("queue replay retains regression detectors #" + pr, t => {
+  const suites = Map.groupBy(direct, id => id.split("/")[1]);
+  const tests = call => Object.fromEntries([...suites].map(([suite, ids]) => ["UITests/" + suite + ".swift",
+    "class " + suite + ": BrowserUITests {\n" + ids.map(id => "    func " + id.split("/")[2] + "() { " + call + "() }").join("\n") + "\n}"]));
+  const { commit, dispatch } = queueStack(t, tests("before"));
+  commit("#" + pr, { ...Object.fromEntries(paths.map(path => [path, "// split"])), ...tests("after") });
+  const { pad } = dispatch("off").queue.selected;
+  const detectors = {
+    454: ["XenonTests/BrowserSessionTests/testAnOpenedDownloadCoversThePage"], // #456
+    457: ["XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible"], // #455
+    460: ["XenonTests/BrowserSessionTests/testBackLoadsAPageWhoseProcessEndedBehindAnErrorOnce",
+      "XenonTests/BrowserSessionTests/testBackNeverSendsAFormAgainOnceItsProcessEnded"], // #471
+  };
+  for (const id of [...direct, ...detectors[pr]]) assert.ok(pad.some(parent => id === parent || id.startsWith(parent + "/")), id);
+  const count = ids => ids.filter(id => id.startsWith("XenonUITests/")).length;
+  const edits = new Map([...suites].map(([suite, ids]) => ["UITests/" + suite + ".swift", ids]));
+  const before = count(plan([...paths, ...edits.keys()], edits, { folding: new Map() }).pad);
+  t.diagnostic("#" + pr + " iPad UI " + before + " -> " + count(pad));
+  assert.ok(count(pad) <= before * 0.75, "iPad UI " + before + " -> " + count(pad));
+});
 
 test("stacked queue dispatch drops a predecessor's phone job but keeps entry and interaction checks", t => {
   const { commit, dispatch } = queueStack(t);

@@ -93,20 +93,41 @@ viewport tests also keep their iPhone coverage. Shared profile, feedback, help a
 stay on iPad. Affected releases keep the broader iPhone owner, smoke and journey lists. Full regression
 uses its own fixed iPhone selection.
 
-A UI test is then left out if `main`'s [recording](#hosted-regression) shows that it ran none of the changed code
-(XEN-500). This applies only to tests listed for a changed Swift file in `XenonApp/` or `Core/Sources/`. The preview
-names the tests it left out and the recorded commits. A file keeps its whole list when the recording can't answer:
+### Which UI journeys run
 
-- The file is new or deleted.
-- No recorded test ran one of the changed lines, or either line around added code. A stored property is one example.
-- A changed line is different in the recorded commit, or that commit can't be fetched.
+The local preview and merge queue use the same `queue` rules in `scripts/test-ownership.json`.
+The selector reads both sides of Swift edits with the [responsiveness checker](responsiveness.md)'s
+declaration parser. A qualified member such as `BrowserChrome.pageZoomButton()` selects its own
+contract even if moved into an extension in another file. The map covers BrowserStore, BrowserTab,
+BrowserRootView, BrowserChrome, the feedback sheet and BrowserLayout. Mixed or unfamiliar edits
+keep file ownership. Add a member under `declarations` when it has a distinct contract. An overload
+shares the name's tests.
 
-The recording cannot remove an unrecorded test, an app-hosted test, a [folding test](#iphone-duo-tests),
-a directly edited test or a smoke test for an unmapped input from its selected device.
-`pnpm test` finds each shard's newest recording on `main` and
-downloads missing maps in parallel with `gh`. If one download fails, its saved copy in
-`~/Library/Caches/xenon-ui-coverage` still counts and the others finish. With no map, every listed test runs.
-The merge queue applies the same rule. Releases don't, because nothing tests the app after them.
+- App-hosted contracts, smoke checks, explicit regressions, privacy and session boundaries, direct
+  test edits, phone-only and folding tests keep their assigned coverage.
+- Each key in `representatives` names a complete group of journeys. When a file owns that group,
+  its listed representatives run. The other permutations run when a declaration or test edit selects
+  them, a different owner needs them or the recording shows a feature-specific hit. A second feature
+  that owns just one of those journeys keeps its own selection. There is no test-count limit.
+- A hit on a line reached by at least 95% of recorded iPad journeys is weak evidence, common at launch.
+  By itself it cannot promote a permutation. The five-Mac regression on `main` still runs every class.
+  Affected releases use the full file lists and their separate device rules.
+
+For other listed iPad journeys, `main`'s [recording](#hosted-regression) must show a miss on every
+edited line and another test must account for each edit. Insertions use the neighbouring lines.
+The comparison ignores blank lines, comments, imports, closing braces, standalone attributes and
+plain stored properties without an initializer. Calls, initializers and computed properties still count.
+Missing or changed recorded lines, new or deleted files and unavailable maps cannot prove a miss.
+
+`pnpm test --dry-run` and Changes print comparison counts. `pruned` means a proven miss, `hit` includes
+shared startup hits, `unclaimed` means an edit lacks usable line evidence and `no-record` means there
+was no comparable test recording. Counts are per file and test, so they can exceed the number of
+distinct tests. The final device lists include mandatory checks and reflect representative choices.
+The selector downloads the newest available shard maps in parallel with `gh`, keeping saved copies
+in `~/Library/Caches/xenon-ui-coverage` if a download fails. The replay fixtures in
+`scripts/queue-replay.json` preserve changed paths and direct UI selectors from #454, #457 and #460.
+Run `node --test --test-name-pattern='queue replay retains' scripts/xenon-tests.test.mjs` to compare
+the file lists with queue selection without relying on live maps or Git history.
 
 ### iPhone Duo tests
 
@@ -269,8 +290,13 @@ remarks for package and extension hits. A GitHub cache match alone does not prov
 The queue builds up to three entries at once. Each head includes all the PRs ahead of it. Changes imports
 the pinned shared router directly from its checkout, without installing the app dependencies. The router's
 `landingBase` is the merge base with `origin/main`. App size, provenance and the Linux suites always use
-that cumulative comparison. Changes sends the chosen tests and package checks to the Macs so the warm-up,
-device jobs and tests agree even if a new coverage recording appears during the build.
+that cumulative comparison. Changes freezes one JSON manifest with iPad, iPhone and Duo selectors,
+package and bundle decisions, coverage counts and any shadow plan. The Xcode 27.3 iPad runs all its
+tests together, so `pad273` and `skipPad` are empty. Up to 64 KiB travels inline. For larger selections
+Changes uploads `queue.json` once and sends the artifact name with the shadow check flags. Each Mac
+uses that same manifest for checks, warm-up and execution, including Duo on the shared build.
+An unavailable manifest fails the affected job. Only Changes reads coverage maps. An unreadable
+landing base still routes to full regression.
 
 The repository variable `XENON_QUEUE_MODE` controls selection.
 

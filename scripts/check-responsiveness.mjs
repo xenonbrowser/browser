@@ -59,7 +59,7 @@ const token = new RegExp([
 
 // Every type, extension, function and property with its qualified name, such as BrowserStore.Profile.init().
 // A property ends with its line, anything else with its closing brace.
-export function declarations(source, file = "source") {
+export function declarations(source, file = "source", { propertyBodies = false } = {}) {
   const code = blankLiterals(source);
   const found = [], open = [];
   let pending;
@@ -86,7 +86,9 @@ export function declarations(source, file = "source") {
         declaration.end = newline < 0 ? code.length : newline;
       }
       // A protocol's requirement has no body, so whatever is declared after it replaces it.
-      if (!property) pending = declaration;
+      // The selector also needs the extent of a computed property. Keep the responsiveness
+      // rules' original single-line regions for properties and never absorb a later sibling.
+      if (!property || (propertyBodies && /^[^=;{}]*\{/.test(code.slice(index, declaration.end)))) pending = declaration;
       else if (pending?.depth === open.length) pending = undefined;
     }
   }
