@@ -1,0 +1,275 @@
+import SwiftUI
+import XenonCore
+
+extension XenonTheme {
+    @ViewBuilder static func glyph(_ symbol: String, color: Color, styled: Bool) -> some View {
+        if styled {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .medium)).imageScale(.medium).foregroundStyle(.white)
+                .frame(width: 31, height: 31)
+                .background(color.gradient, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: symbol)
+        }
+    }
+}
+
+extension XenonTheme {
+    func sheetHeading(_ title: String) -> some View {
+        Text(title).font(title == "Settings" ? .largeTitle.bold() : .title.bold())
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge).lineLimit(1).minimumScaleFactor(0.72)
+            .foregroundStyle(.white).shadow(color: secondary.opacity(0.7), radius: 5)
+            .contentTransition(.opacity)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    var settingsCanvas: some View {
+        surfaceCanvas
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [primary.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 210)
+            }
+            .ignoresSafeArea()
+    }
+}
+
+/// A single style for every Form in the Settings stack, including links pushed from another form.
+private struct SettingsFormStyle: FormStyle {
+    let theme: XenonTheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        List {
+            configuration.content
+                .listRowBackground(theme.panel)
+                .listRowSeparatorTint(theme.ink.opacity(0.14))
+        }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(22)
+        .headerProminence(.increased)
+        .environment(\.defaultMinListRowHeight, 50)
+        .scrollContentBackground(.hidden)
+    }
+}
+
+/// Apply the same surface to pushed pages and standalone sheets, using the presenting pane’s palette.
+private struct SettingsSurface: ViewModifier {
+    let overSky: Bool
+    @Environment(\.browserTheme) private var theme
+
+    @State private var activeHelp: UUID?
+    @Environment(\.browserAnimation) private var motion
+
+    func body(content: Content) -> some View {
+        content
+            .formStyle(SettingsFormStyle(theme: theme))
+            .scrollContentBackground(.hidden)
+            .background { if !overSky { theme.settingsCanvas } }
+            .environment(\.activeSettingHelp, $activeHelp)
+            .overlayPreferenceValue(SettingHelp.self) { buttons in
+                if let activeHelp, let help = buttons[activeHelp] {
+                    GeometryReader { proxy in
+                        let targets = buttons.values.map { proxy[$0.bounds] }
+                        // Leave holes for the real buttons. All other taps dismiss without reaching the row.
+                        let outside = Path { path in
+                            path.addRect(CGRect(origin: .zero, size: proxy.size))
+                            path.addRects(targets)
+                        }
+                        Color.clear.contentShape(outside, eoFill: true)
+                            .onTapGesture { self.activeHelp = nil }
+                            .accessibilityHidden(true)
+                        SettingHelpPopover(help: help, button: proxy[help.bounds], size: proxy.size, targets: targets) { self.activeHelp = nil }
+                            .id(activeHelp)
+                            .transition(.opacity)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .animation(motion == nil ? nil : .easeOut(duration: 0.14), value: activeHelp)
+            .onDisappear { activeHelp = nil }
+    }
+}
+
+/// One presenter for inline toggles, pickers, section headers and standalone sheets.
+private struct SettingHelpPopover: View {
+    let help: SettingHelp
+    let button: CGRect
+    let size: CGSize
+    let targets: [CGRect]
+    let close: () -> Void
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
+    @State private var measured: CGSize?
+
+    var body: some View {
+        let placement = BrowserLayout.infoPopover(in: size, button: button, avoiding: targets, height: measured?.height ?? 50)
+        let frame = placement.frame
+        let anchor = CGPoint(x: button.midX - frame.minX, y: button.midY - frame.minY)
+        let ready = measured.map { abs($0.width - frame.width) < 1 } ?? false
+        BrowserPopover(width: frame.width, anchor: anchor, vertical: placement.vertical, palette: theme) {
+            Text(help.explanation)
+                .font(.callout)
+                .lineLimit(nil)
+                .multilineTextAlignment(.leading)
+                .foregroundStyle(theme.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 16)
+                .padding(.trailing, 48)
+                .padding(.vertical, 10)
+                .frame(minHeight: 50)
+                .onGeometryChange(for: CGSize.self) { CGSize(width: $0.size.width, height: ceil($0.size.height)) } action: {
+                    measured = $0
+                }
+        }
+        .frame(height: frame.height)
+        .overlay(alignment: .topTrailing) {
+            BrowserControl(dismissing: "Close help", action: close)
+                .foregroundStyle(theme.tint)
+                .padding(.trailing, 4)
+                .padding(.top, 3)
+        }
+        .position(x: frame.midX, y: frame.midY)
+        // Measurement and placement happen invisibly. Only opacity animates.
+        .transaction { $0.animation = nil }
+        .opacity(ready ? 1 : 0)
+        .animation(motion == nil ? nil : .easeOut(duration: 0.14), value: ready)
+        .accessibilityAction(.escape) { close() }
+    }
+}
+
+private extension EnvironmentValues {
+    @Entry var activeSettingHelp: Binding<UUID?> = .constant(nil)
+}
+
+private struct SettingHelp: PreferenceKey {
+    let explanation: String
+    let bounds: Anchor<CGRect>
+
+    static var defaultValue: [UUID: Self] { [:] }
+    static func reduce(value: inout [UUID: Self], nextValue: () -> [UUID: Self]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+extension View {
+    /// The scroll view's bottom safe area changes when the opening spring finishes.
+    /// Anchor the landscape to the sheet itself so it travels with the whole presentation.
+    func sheetSurface(_ theme: XenonTheme) -> some View {
+        presentationBackground { theme.surfaceCanvas }
+    }
+
+    /// The sheet owns the sky. A nested library list can scroll independently below its fixed selector.
+    @ViewBuilder func skySheet(_ title: String?, theme: XenonTheme?, skyHeight: CGFloat = 176) -> some View {
+        if let theme {
+            self
+                .sheetSurface(theme)
+                .scrollContentBackground(.hidden)
+                .mask {
+                    // The header sits in the bar, whose bottom edge is this view's top. Its controls end 6 points
+                    // above that edge, so rows fade in from there to 10 points below it and stay hidden behind the rest.
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 16)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22)
+                    }
+                    .padding(.top, -6)
+                    // Fade at the sheet's edge, not above the home indicator, where it can hide the next section's header.
+                    .ignoresSafeArea(.container, edges: .bottom)
+                }
+                .background {
+                    Color.clear
+                        .overlay(alignment: .top) {
+                            theme.horizon(live: true).frame(height: skyHeight)
+                                .overlay(alignment: .top) {
+                                    LinearGradient(colors: [theme.secondary.opacity(0.42), .clear], startPoint: .top, endPoint: .bottom)
+                                        .frame(height: skyHeight / 2)
+                                }
+                        }
+                        .ignoresSafeArea()
+                }
+                .toolbar {
+                    if let title {
+                        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                        ToolbarItem(placement: .topBarLeading) { theme.sheetHeading(title).fixedSize() }
+                            .ownBackground()
+                    }
+                }
+        } else {
+            self
+        }
+    }
+
+    /// A page that draws its own sky keeps the bar, without the background or the scroll edge that would veil it.
+    @ViewBuilder func barOverSky() -> some View {
+        let page = toolbarBackground(.hidden, for: .navigationBar)
+        if #available(iOS 26, *) { page.scrollEdgeEffectHidden(true, for: .top) } else { page }
+    }
+
+    /// Settings uses the full width unless a sheet puts its actions on the system rail.
+    @ViewBuilder func settingsPage(_ title: String, usesSheetRail: Bool = false, overSky: Bool = false) -> some View {
+        let page = navigationTitle(title).navigationBarTitleDisplayMode(.inline).modifier(SettingsSurface(overSky: overSky))
+        if usesSheetRail { page } else { page.statusClusterInCorner() }
+    }
+}
+
+/// Keep help outside the control so VoiceOver and taps can reach each action independently.
+struct SettingHelpLabel: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.activeSettingHelp) private var activeHelp
+    @State private var id = UUID()
+    let title: String
+    let explanation: String
+
+    var isControlLabel = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(title).lineLimit(nil).accessibilityHidden(isControlLabel)
+            button
+                // Use the Form's existing row padding for the 44-point target.
+                .padding(.vertical, isControlLabel ? -10 : 0)
+        }
+    }
+
+    private var button: some View {
+        BrowserControl(title: "About \(title)", symbol: activeHelp.wrappedValue == id ? "info.circle.fill" : "info.circle") {
+            activeHelp.wrappedValue = activeHelp.wrappedValue == id ? nil : id
+        }
+        .foregroundStyle(theme.tint)
+        .onDisappear { if activeHelp.wrappedValue == id { activeHelp.wrappedValue = nil } }
+        .anchorPreference(key: SettingHelp.self, value: .bounds) { bounds in
+            [id: SettingHelp(explanation: explanation, bounds: bounds)]
+        }
+    }
+}
+
+extension View {
+    func settingHelp(_ title: String, picker: Bool = false, _ explanation: String) -> some View {
+        let label = SettingHelpLabel(title: title, explanation: explanation, isControlLabel: true)
+        return Group {
+            if picker {
+                // Long values can flow below the name, unlike a fixed-width switch.
+                LabeledContent { self.labelsHidden() } label: { label }
+            } else {
+                HStack(spacing: 0) {
+                    label
+                    Spacer(minLength: 4)
+                    self.labelsHidden().fixedSize()
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+@MainActor
+func settingToggle(_ title: String, isOn: Binding<Bool>, _ explanation: String) -> some View {
+    Toggle(title, isOn: isOn).settingHelp(title, explanation)
+}
+
+/// A row of fixed choices, shared by the settings pages.
+func choice(_ title: String, _ selection: Binding<String>, _ options: [String]) -> some View {
+    Picker(title, selection: selection) {
+        ForEach(options, id: \.self) { Text($0).tag($0) }
+    }
+}

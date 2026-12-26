@@ -30,6 +30,7 @@ struct BrowserMenusTests {
                       ("adult", .privacy, "Automatically Exclude Adult Sites", "Privacy & Security"),
                       ("lock history", .privacy, "Lock History", "Privacy & Security"),
                       ("private", .privateBrowsing, "Lock Private Tabs", "Private Browsing"),
+                      ("start page sections", .startPage, "Start Page", "Start Page"),
                       ("snow", .browserTheme, "Snowfall", "Browser Theme"),
                       ("holidays", .browserTheme, "Automatic Holiday Themes", "Browser Theme"),
                       ("always open private", .privateBrowsing, "Always Open Private Tabs", "Private Browsing"),
@@ -51,6 +52,13 @@ struct BrowserMenusTests {
            let related = found.firstIndex(where: { !$0.control.lowercased().contains(query) }) {
             #expect(named < related)
         }
+    }
+
+    /// A search result is identified by its page and control name, so a name listed twice breaks the list.
+    @Test(arguments: SettingsPage.allCases)
+    func aSettingsPageListsEachControlOnce(page: SettingsPage) {
+        let names = page.controls.map(\.title)
+        #expect(Set(names).count == names.count, "\(page.title) lists a control twice: \(names)")
     }
 
     @Test func seasonalControlsDisappearFromThemeAndKeywordSearchAfterChristmas() {
@@ -79,8 +87,6 @@ struct BrowserMenusTests {
         #expect(SettingsPage.search("work started", following: true) == [started])
         #expect(SettingsPage.search("fix available", following: true)
                 == [SettingsPage.Match(page: .reportNotifications, control: "Fix Available")])
-        let choices = SettingsPage.search("report notifications", following: true).map(\.id)
-        #expect(Set(choices).count == choices.count, "Two matches share an ID")
         #expect(SettingsPage.search("always follow", following: true)
                 == [SettingsPage.Match(page: .feedback, control: "Always Follow Reports")])
         #expect(!SettingsPage.search("send feedback", following: true).contains { $0.page == .about })

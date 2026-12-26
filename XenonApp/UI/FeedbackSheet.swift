@@ -727,7 +727,7 @@ struct FeedbackComposerView: View {
                         Text("Reopen feedback and retry to finish saving your receipt.")
                     } else if store.followingConfirmation, let reports = store.reports {
                         Text("Following on this device.")
-                        NavigationLink("My Reports") { MyReportsView(reports: reports) }
+                        NavigationLink(SettingsPage.Control.myReports) { MyReportsView(reports: reports) }
                         SystemAlertToggle(reports: true)
                             .frame(maxWidth: 320)
                             .padding(.top, 8)
@@ -1218,7 +1218,7 @@ struct MyReportsView: View {
 
     private var title: String {
         if reportID != nil { return "Report Details" }
-        return showsArchive ? "Archived Reports" : "My Reports"
+        return showsArchive ? "Archived Reports" : SettingsPage.Control.myReports
     }
 
     private var current: FollowedReport? {
@@ -1519,7 +1519,7 @@ struct ReportStatusPanel: View {
     }
 
     private var heading: some View {
-        Label("My Reports", systemImage: SettingsPage.feedback.symbol)
+        Label(SettingsPage.Control.myReports, systemImage: SettingsPage.feedback.symbol)
             .font(.headline).foregroundStyle(theme.tint)
     }
 
