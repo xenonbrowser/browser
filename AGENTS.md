@@ -16,6 +16,35 @@ This file adds only what is local to this repository. A change to a shared rule 
 app-facing features in `Core/`, `Extensions/`, `Config/` and `UITests/` as well as `XenonApp/`. Review the feature against the
 same rules before handoff, even if the request never mentioned styling or motion.
 
+## Large features in Xenon Dev
+
+Reserve a development-only gate for a large feature that needs several PRs **and** cannot ship safely in
+parts. Keep fixes, refactors, small features and independently shippable changes on the normal path.
+
+Before the first partial merge, record why the feature needs isolation on its Kanvil ticket. Create a final
+ticket titled `Activate <feature> for TestFlight`, link its prerequisites as blockers and name the release
+by which to revisit the exclusion. Keep the activation ticket open until the feature is enabled in the
+distribution configuration on `main`.
+
+- Compile unfinished work only into Xenon Dev and explicitly configured development simulators. Use
+  [the Xenon Dev configuration](Docs/building.md#xenon-dev) (`XENON_DEV`) at the shared feature boundary.
+  DevApps also uses Release. A hidden control or runtime channel check cannot isolate unfinished code.
+- Verify the feature works in development and stays out of distribution builds, including feature-only
+  resources, migrations, background work and network requests. Use skip reasons for hidden changes.
+- When the last prerequisite lands, obtain owner approval and merge the activation PR **before selecting
+  the TestFlight commit**. Remove the temporary gate, prove the feature works in the distribution
+  configuration and add its release note. Verify activation on `main` before closing the feature.
+
+**Before every TestFlight build**, including internal builds and same-version rebuilds, check the release
+plan, all open activation tickets and those completed since the previous build of that channel. Verify
+each expected feature against the selected commit and its distribution build settings. Record what's
+included and why each unfinished feature is still excluded.
+
+Stop if an expected feature is missing, a completed feature is still gated, unfinished work is included or
+the decision is unclear. When the named release arrives or the last prerequisite lands, an old exclusion
+expires. Require activation or an explicit owner deferral with a new review point. Never enable work
+automatically or silently switch the selected commit.
+
 ## What’s New and DevApps
 
 Check the Kanvil ticket for `whats-new` and prior decisions when starting app work and again before a
