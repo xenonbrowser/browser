@@ -614,8 +614,18 @@
       "@widgetTheme",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription"
     ],
+    "Browser/SiteIcons": [
+      "XenonTests/SiteIconLifecycleTests"
+    ],
+    "UI/BrowserControls": [
+      "XenonUITests/ViewportUITests/testDraggingTheButtonPillMovesItToTheOtherEdge",
+      "XenonUITests/StartPageUITests/testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar",
+      "XenonUITests/TabOverviewUITests/testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs",
+      "@settings",
+      "@search",
+      "@rail"
+    ],
     "UI/XenonTheme": [
-      "XenonTests/SiteIconLifecycleTests",
       "@holidays",
       "@artwork",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
@@ -626,8 +636,6 @@
       "XenonTests/SupportStoreTests/testLiftedSnowCanLandBackOnTheSameSurface",
       "XenonTests/SupportStoreTests/testOverflowAndTiltStayAboveTheControlUntilClearOfItsEdge",
       "XenonTests/SupportStoreTests/testMovingTheRailLeavesSnowToFallOntoAnotherControl",
-      "XenonUITests/ViewportUITests/testDraggingTheButtonPillMovesItToTheOtherEdge",
-      "XenonUITests/StartPageUITests/testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar",
       "XenonUITests/TabOverviewUITests/testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs",
       "XenonTests/SupportStoreTests/testSmallTiltsLeaveDepositsInPlaceAndStrongerTiltsReleasePatches",
       "XenonTests/SupportStoreTests/testPackedMiddleHoldsTogetherAndStopsWhenThePhoneLevels",
