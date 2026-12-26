@@ -114,26 +114,83 @@ test("hosted fixtures and session edits stay out of unrelated UI journeys", () =
   assert.ok(plan(["Package.resolved"]).swift);
 });
 
-test("session setup covers every extension while a base-class method edit stays focused", () => {
+const sessionSuites = ["BrowserSessionTests", "SessionAppearanceTests", "SessionCookieRulesTests",
+  "SessionDarkPageTests", "SessionSystemCopiesTests", "SessionViewportTests"].map(name => "XenonTests/" + name);
+
+test("session setup covers every suite while a core method edit stays focused", () => {
   const path = "Core/Tests/XenonCoreTests/BrowserSessionTests.swift";
   const suite = "XenonTests/BrowserSessionTests";
-  const source = `final class BrowserSessionTests: XCTestCase {
+  const source = `class BrowserSessionTestCase: XCTestCase {
+    func shared() { wait() }
+}
+final class BrowserSessionTests: BrowserSessionTestCase {
     func testRestore() { restore() }
 }`;
   const edited = after => plan([path], new Map([[path, changedMethods("BrowserSessionTests", source, after)]])).pad;
   assert.deepEqual(edited(source.replace("restore()", "launch()")), [suite + "/testRestore"]);
-  assert.deepEqual(edited(source.replace("    func", "    override func setUp() { seed() }\n    func")), [suite]);
+  assert.deepEqual(edited(source.replace("wait()", "prepare()")), sessionSuites);
+  assert.deepEqual(edited(source.replace("    func", "    override func setUp() { seed() }\n    func")), sessionSuites);
 });
 
 test("a hosted runtime gate in a helper keeps runnable siblings without broadening unrelated edits", () => {
-  const source = `extension BrowserSessionTests {
+  const source = `final class SessionViewportTests: BrowserSessionTestCase {
     private func page() throws { throw XCTSkip("requires an older runtime") }
-    func testLegacy() throws { try page() }
+    private func load() throws { try page() }
+    func testLegacy() throws { try load() }
     func testCurrent() { check() }
 }`;
   const select = after => changedMethods("SessionViewportTests", source, after);
-  assert.equal(select(source.replace("try page()", "try self.page()")), undefined);
-  assert.deepEqual(select(source.replace("check()", "validate()")), ["XenonTests/BrowserSessionTests/testCurrent"]);
+  assert.equal(select(source.replace("try load()", "try self.load()")), undefined);
+  assert.deepEqual(select(source.replace("check()", "validate()")), ["XenonTests/SessionViewportTests/testCurrent"]);
+});
+
+test("session replay of #460 keeps a tab fixture edit within its extension, including on release phones", () => {
+  const path = "Core/Tests/XenonCoreTests/SessionTabTests.swift";
+  const after = readFileSync(path, "utf8");
+  // The changed navigation callback is inside the nested LockedHistory fixture.
+  const before = after.replace('tab.host?.recordNavigation(of: tab, to: visited, title: "Private Diary", countsAsVisit: true)',
+    'tab.onNavigation?(tab, visited, "Private Diary", true)');
+  assert.notEqual(before, after);
+  const edits = new Map([[path, changedMethods("SessionTabTests", before, after)]]);
+  const methods = [...after.matchAll(/^    func (test\w+)\(/gm)].map(([, name]) => "XenonTests/BrowserSessionTests/" + name);
+  assert.ok(methods.includes("XenonTests/BrowserSessionTests/testPrivateLockCancelsPendingScreenshotEvenAfterUnlock"));
+  const queue = plan([path], edits);
+  assert.deepEqual(queue.pad, methods);
+  assert.deepEqual(queue.handset, []);
+  assert.deepEqual(plan([path], edits, { release: true }).handset, methods);
+});
+
+test("session replay of #454 keeps a viewport helper edit on its callers on both devices", () => {
+  const path = "Core/Tests/XenonCoreTests/SessionViewportTests.swift";
+  const after = readFileSync(path, "utf8");
+  const before = after.replace(/(private func assertASitesTabBarEndsWhereTheControlsBegin[\s\S]*?browser\.)privacy\.prepareContentRules/, "$1prepareContentRules");
+  assert.notEqual(before, after);
+  const ids = changedMethods("SessionViewportTests", before, after);
+  const expected = ["KeptBelow", "ThatScrollsUnder"].map(place =>
+    "XenonTests/SessionViewportTests/testASitesTabBarEndsWhereTheControlsBeginOnAPage" + place + "TheStatusBand");
+  const selected = plan([path], new Map([[path, ids]]));
+  assert.deepEqual(selected.pad, expected);
+  assert.deepEqual(selected.handset, expected);
+});
+
+test("session domain fixtures stay in their suite, including unresolved viewport skips", () => {
+  for (const suite of sessionSuites.slice(1)) {
+    const name = suite.split("/")[1];
+    const selected = plan(["Core/Tests/XenonCoreTests/" + name + ".swift"]);
+    assert.deepEqual(selected.pad, [suite]);
+    assert.deepEqual(selected.handset, name === "SessionViewportTests" ? [suite] : []);
+  }
+});
+
+test("session viewport edits to a current pane stay independent of pre-iOS 26 skips", () => {
+  const path = "Core/Tests/XenonCoreTests/SessionViewportTests.swift";
+  const source = readFileSync(path, "utf8");
+  const method = "testUnpinnedPageKeepsTheWholePanesViewportBehindControls";
+  const edited = source.replace("func " + method + "() async throws {", "$&\n        check()");
+  const ids = changedMethods("SessionViewportTests", source, edited);
+  const selected = plan([path], new Map([[path, ids]]));
+  assert.deepEqual(selected.pad, ["XenonTests/SessionViewportTests/" + method]);
+  assert.deepEqual(selected.handset, selected.pad);
 });
 
 test("a rerun selects only failures by bundle and method even when display names collide", () => {
@@ -413,15 +470,40 @@ test("a clean review edit reuses only passing methods with intact evidence and m
 });
 
 // Runs one command as a merge queue job does, for a change to one file.
-const queueRunner = (cwd, event = "merge_group") => (change, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
-  { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), CHANGE: change,
-    STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", DEVELOPER_DIR: "", XENON_DUO_XCODE: "newer",
-    GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: event } });
+function queueRunner(cwd, event = "merge_group") {
+  mkdirSync(join(cwd, "Build/Products"), { recursive: true });
+  writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
+  return (change, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
+    { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), CHANGE: change,
+      STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", DEVELOPER_DIR: "", XENON_DUO_XCODE: "newer",
+      GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: event } });
+}
+
+test("session viewport helpers select only callers that run on each destination", t => {
+  const cwd = simulatorFixture(t), cli = queueRunner(cwd);
+  const path = "Core/Tests/XenonCoreTests/SessionViewportTests.swift";
+  mkdirSync(join(cwd, "Core/Tests/XenonCoreTests"), { recursive: true });
+  const source = `final class SessionViewportTests: BrowserSessionTestCase {
+    private func check() { old() }
+    func testShared() { check() }
+    func testTablet() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Resizes windows")
+        check()
+    }
+    func testUnrelated() { other() }
+}`;
+  writeFileSync(join(cwd, "original"), source);
+  writeFileSync(join(cwd, path), source.replace("old()", "new()"));
+  for (const device of ["pad", "handset"]) {
+    cli(path, "ci-affected", "landed", device, cwd);
+    const expected = device === "pad" ? ["testShared", "testTablet"] : ["testShared"];
+    assert.deepEqual(readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n"),
+      expected.map(name => "-only-testing:XenonTests/SessionViewportTests/" + name));
+  }
+});
 
 test("the merge queue runs the tests its base commit selects and accepts a change that needs no simulator", t => {
   const cwd = simulatorFixture(t);
-  mkdirSync(join(cwd, "Build/Products"), { recursive: true });
-  writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
   const suite = (first, fold = "fold") => `final class FormsUITests: BrowserUITests {
     func testFirst() { ${first}() }
     func testSecond() { second() }
@@ -518,8 +600,6 @@ test("compact owners select the rail and keyboard cases without promoting other 
 
 test("the merge queue splits the iPhone tests onto a Mac of their own only beside iPad tests", t => {
   const cwd = simulatorFixture(t), cli = queueRunner(cwd);
-  mkdirSync(join(cwd, "Build/Products"), { recursive: true });
-  writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
   const both = "XenonApp/UI/AddressField.swift";
   const ran = (change, ...part) => {
     for (const file of ["actions", "selectors"]) rmSync(join(cwd, file), { force: true });
@@ -556,8 +636,6 @@ test("CI routes the favorite menu test to iPad iOS 27.3 and skips it on iOS 27.2
   const cwd = simulatorFixture(t), cli = queueRunner(cwd), git = join(cwd, "git");
   const favoriteMenu = "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible";
   const other = "XenonUITests/StartPageUITests/testTheStartPageShowsTheSectionsChosenForIt";
-  mkdirSync(join(cwd, "Build/Products"), { recursive: true });
-  writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
   const suite = (menuCall, otherCall = "check") => `final class StartPageUITests: BrowserUITests {
     @MainActor func testFavoriteMenuKeepsTheTitleAndRemovalVisible() throws { ${menuCall}() }
     func testTheStartPageShowsTheSectionsChosenForIt() { ${otherCall}() }
@@ -621,7 +699,8 @@ test("package-only changes avoid simulators and WebKit owners keep their hosted 
   assert.deepEqual(plan(["Core/Sources/XenonCore/CertificateSummary.swift"]), { native: true, pad: [], handset: [], duo: [], swift: true });
   const cookie = plan(["XenonApp/Browser/CookieAnswers.swift", "Core/Tests/XenonCoreTests/SessionNavigationTests.swift"]);
   assert.ok(cookie.pad.includes("XenonTests/BrowserSessionTests/testChefCookieKeepsProfilingOff"));
-  assert.ok(cookie.pad.every(id => id.startsWith("XenonTests/BrowserSessionTests/test")));
+  assert.ok(cookie.pad.includes("XenonTests/SessionCookieRulesTests/testNoBundledRuleAcceptsOptionalCookies"));
+  assert.ok(cookie.pad.every(id => /^XenonTests\/(BrowserSession|SessionCookieRules)Tests\/test/.test(id)));
   assert.deepEqual(cookie.handset, []);
   const [answers, calledBy] = ["Resources/PageScripts/AnswerCookies.js", "Browser/CookieAnswers.swift"].map(file => plan(["XenonApp/" + file]));
   assert.deepEqual(answers, calledBy);
@@ -638,7 +717,7 @@ test("package-only changes avoid simulators and WebKit owners keep their hosted 
 });
 
 test("each extension source runs the hosted tests of what it shares with the app", () => {
-  const session = "XenonTests/BrowserSessionTests/";
+  const session = "XenonTests/SessionSystemCopiesTests/";
   const receipts = session + "testShareActionsSaveTheSharedLinkInAReceipt";
   const withdrawal = session + "testWithdrawalSurvivesRelaunchAndDiscardsReadingChangesFromTheStaleWidget";
   for (const [file, ...ids] of [["ActionController", receipts], ["BrowserEntry", receipts, withdrawal],
@@ -901,7 +980,7 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
   assert.equal(shards.flatMap(s => s.pad).filter(id => id === "XenonTests").length, 1);
   // Full regression has a fixed iPhone selection independent of the queue.
   const expectedPhone = [
-    "XenonTests/BrowserSessionTests",
+    ...sessionSuites,
     "XenonUITests/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting",
     "XenonUITests/XenonUITests/testTypingAnAddressSuggestsASiteToOpen",
     "XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService",

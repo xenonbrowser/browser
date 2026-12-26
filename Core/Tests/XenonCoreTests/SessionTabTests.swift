@@ -375,16 +375,6 @@ extension BrowserSessionTests {
         try await check(browser, tab, view, root)
     }
 
-    func waitForPageOutput(in root: UIViewController) async {
-        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated {
-                guard let output = root.presentedViewController else { return false }
-                return output.viewIfLoaded?.window != nil && !output.isBeingPresented
-            }
-        }, object: nil)
-        await fulfillment(of: [visible], timeout: 15)
-    }
-
     func testPrivateLockDismissesMarkup() async throws {
         try await checkLockedOutput(markup: true)
     }

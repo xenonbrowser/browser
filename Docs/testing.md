@@ -54,6 +54,12 @@ adding simulator targets. The merge queue always builds the app and the simulato
 - A change to an XCTest method selects that method. A class helper selects the methods that call it,
   including through other helpers. Changes to class setup or unsupported declarations keep suite
   coverage. Swift Testing suites retain their package or app-hosted coverage.
+- Session edits follow skip conditions through helper calls on each device. A skip in an unrelated
+  method does not widen the selection. The standard simulators satisfy iOS 26 availability guards.
+  When a selected method might skip, XCTest runs its owning class so a skipped method is never
+  the only proof requested. A tab, launch or navigation fixture edit otherwise selects the methods
+  in that extension. Changes to the shared session base keep all six suites on iPad and viewport
+  coverage on iPhone. Full iPhone regression includes all six suites.
 - A change to a helper in `BrowserUITests.swift` also finds callers in unchanged suites. Up to eight
   callers run directly. Larger sets sample two distinct classes in file order and keep matching
   iPhone journeys. Direct test edits always add their own coverage. Name matching can include extra callers.
@@ -306,8 +312,12 @@ Find the test that would catch the regression and extend it first. Give each add
 
 - For logic, add a Swift Testing case or argument to the existing suite in `Core/Tests/XenonCoreTests`.
   See `BrowserMenusTests` for a query matrix.
-- For app state, use `BrowserFixture` with `defer { fixture.remove() }`. The `Session*Tests.swift` extensions
-  share the `BrowserSessionTests` selector. See `SessionLaunchTests` for storage gates and controlled deadlines.
+- For app state, use `BrowserFixture` with `defer { fixture.remove() }`. The `SessionLaunchTests`,
+  `SessionNavigationTests` and `SessionTabTests` extensions share the `BrowserSessionTests` selector.
+  `SessionAppearanceTests`, `SessionCookieRulesTests`, `SessionDarkPageTests`, `SessionSystemCopiesTests`
+  and `SessionViewportTests` each have their own selector, such as `XenonTests/SessionViewportTests`.
+  Keep shared helpers on `BrowserSessionTestCase` and tests on its concrete subclasses so XCTest
+  discovers each method once. See `SessionLaunchTests` for storage gates and controlled deadlines.
   For WebKit, use `LocalPageFixture` and register for the event before the action that produces it.
 - For defaults or a folder alone, call `makeIsolatedDefaults()` or `makeTemporaryDirectory()`, or keep a `TestStorage`
   property in a Swift Testing suite. Cleanup is automatic. Read picture colours with `pixels(width:height:drawing:)`.
