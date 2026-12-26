@@ -524,6 +524,7 @@
       "XenonUITests/SettingsUITests/testPrivateBrowsingControlsDefaultToCurrentBehavior"
     ],
     "UI/Settings/SettingsSurface": [
+      "@lockedFeedback",
       "@settings",
       "@aboveHelp",
       "@privacyHelp",

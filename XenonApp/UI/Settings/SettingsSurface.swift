@@ -57,14 +57,22 @@ private struct SettingsSurface: ViewModifier {
     let overSky: Bool
     @Environment(\.browserTheme) private var theme
 
-    @State private var activeHelp: UUID?
-    @Environment(\.browserAnimation) private var motion
-
     func body(content: Content) -> some View {
         content
             .formStyle(SettingsFormStyle(theme: theme))
             .scrollContentBackground(.hidden)
             .background { if !overSky { theme.settingsCanvas } }
+            .modifier(SettingHelpPresenter())
+    }
+}
+
+/// Place help outside the scrolling list or clipped toolbar rail that owns its anchor.
+struct SettingHelpPresenter: ViewModifier {
+    @State private var activeHelp: UUID?
+    @Environment(\.browserAnimation) private var motion
+
+    func body(content: Content) -> some View {
+        content
             .environment(\.activeSettingHelp, $activeHelp)
             .overlayPreferenceValue(SettingHelp.self) { buttons in
                 if let activeHelp, let help = buttons[activeHelp] {
@@ -214,9 +222,6 @@ extension View {
 
 /// Keep help outside the control so VoiceOver and taps can reach each action independently.
 struct SettingHelpLabel: View {
-    @Environment(\.browserTheme) private var theme
-    @Environment(\.activeSettingHelp) private var activeHelp
-    @State private var id = UUID()
     let title: String
     let explanation: String
 
@@ -225,17 +230,38 @@ struct SettingHelpLabel: View {
     var body: some View {
         HStack(spacing: 0) {
             Text(title).lineLimit(nil).accessibilityHidden(isControlLabel)
-            button
+            SettingHelpButton(title: title, explanation: explanation)
                 // Use the Form's existing row padding for the 44-point target.
                 .padding(.vertical, isControlLabel ? -10 : 0)
         }
     }
+}
 
-    private var button: some View {
-        BrowserControl(title: "About \(title)", symbol: activeHelp.wrappedValue == id ? "info.circle.fill" : "info.circle") {
-            activeHelp.wrappedValue = activeHelp.wrappedValue == id ? nil : id
+/// Show an info button beside a label or use the disabled control beneath as the visible target.
+struct SettingHelpButton: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.activeSettingHelp) private var activeHelp
+    @State private var id = UUID()
+    var title: String?
+    let explanation: String
+
+    private func toggle() {
+        activeHelp.wrappedValue = activeHelp.wrappedValue == id ? nil : id
+    }
+
+    var body: some View {
+        Group {
+            if let title {
+                BrowserControl(title: "About \(title)", symbol: activeHelp.wrappedValue == id ? "info.circle.fill" : "info.circle",
+                               action: toggle)
+                    .foregroundStyle(theme.tint)
+            } else {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: toggle)
+                    .accessibilityHidden(true)
+            }
         }
-        .foregroundStyle(theme.tint)
         .onDisappear { if activeHelp.wrappedValue == id { activeHelp.wrappedValue = nil } }
         .anchorPreference(key: SettingHelp.self, value: .bounds) { bounds in
             [id: SettingHelp(explanation: explanation, bounds: bounds)]

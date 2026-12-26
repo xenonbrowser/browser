@@ -120,6 +120,7 @@ struct ToolbarEditor<Resting: View>: View {
         }
         .frame(width: pane.width, height: pane.height)
         .coordinateSpace(name: space)
+        .modifier(SettingHelpPresenter())
         // Keep the modal trait on the editor itself. On its own it reaches each child, and the hidden backdrop
         // then surfaces as an unlabeled alert.
         .accessibilityElement(children: .contain)
@@ -373,17 +374,7 @@ struct ToolbarEditor<Resting: View>: View {
 
 extension View {
     func lockedToolbarItem(_ title: String) -> some View {
-        modifier(LockedToolbarItem(title: title))
-    }
-}
-
-private struct LockedToolbarItem: ViewModifier {
-    let title: String
-    @State private var explaining = false
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(0.4)
+        opacity(0.4)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
             .accessibilityValue("Required in TestFlight")
@@ -391,15 +382,7 @@ private struct LockedToolbarItem: ViewModifier {
             .disabled(true)
             // Only the explanation accepts taps. The shortcut stays dimmed, with no edit actions.
             .overlay {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { explaining = true }
-                    .accessibilityHidden(true)
-            }
-            .alert(title, isPresented: $explaining) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("You can’t remove Send Feedback from the toolbar in TestFlight builds.")
+                SettingHelpButton(explanation: "You can’t remove Send Feedback from the toolbar in TestFlight builds.")
             }
     }
 }
