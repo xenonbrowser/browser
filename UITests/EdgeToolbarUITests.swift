@@ -344,6 +344,13 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(slot.exists, "Editing must keep the reserved Send Feedback slot")
         XCTAssertEqual(slot.label, "Send Feedback")
         XCTAssertFalse(slot.isEnabled)
+        let explanation = app.alerts["Send Feedback"].staticTexts["You can’t remove Send Feedback from the toolbar in TestFlight builds."]
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        slot.coordinate(withNormalizedOffset: center).tap()
+        XCTAssertTrue(explanation.appears(), "Tapping the locked shortcut should explain why it stays")
+        attachScreenshot(named: "Why Send Feedback stays")
+        app.alerts["Send Feedback"].buttons["OK"].tap()
+        XCTAssertTrue(slot.appears())
         settings.tap()
         let buttons = app.buttons["Toolbar Buttons"]
         XCTAssertTrue(buttons.appears())
@@ -354,6 +361,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         let feedback = app.collectionViews.buttons["Send Feedback"].firstMatch
         XCTAssertTrue(feedback.appears(), "Settings must list Send Feedback among the included buttons")
         XCTAssertFalse(feedback.isEnabled, feedback.debugDescription)
+        feedback.coordinate(withNormalizedOffset: center).tap()
+        XCTAssertTrue(explanation.appears(), "The locked Settings row should give the same explanation")
     }
 
     func testCustomizeToolbarFromTheHandle() {

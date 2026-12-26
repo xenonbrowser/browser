@@ -161,6 +161,13 @@ struct BrowserMenusTests {
     }
 
     @Test func editingInTestFlightPreservesTheOptionalShortcutAcrossBuilds() {
+        let standard = ToolbarButton.Order(ToolbarButton.standard)
+        let edited = ToolbarButton.Order(standard.toolbarValue, testFlight: true)
+            .replacingToolbar("tabs,handle,share").saving(over: standard)
+        let store = ToolbarButton.layout(edited.toolbarValue, room: 9, bar: false, testFlight: false, overflow: edited.moreValue)
+        #expect(store.shown == [.tabs, .handle, .share])
+        #expect(!store.hasMenu)
+
         let saved = ToolbarButton.Order("tabs,feedback,handle,share")
         let beta = ToolbarButton.Order(saved.toolbarValue, testFlight: true)
         #expect(!beta.canPin(.feedback))
