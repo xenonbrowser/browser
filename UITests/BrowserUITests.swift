@@ -154,6 +154,8 @@ class BrowserUITests: XCTestCase {
         "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",
         "-xenon.browserLayout": "Xenon", "-xenon.browserLayout.open": "Xenon",
         "-xenon.site.darkPages": "Off", "-xenon.private.darkPages": "",
+        // Keep seasonal snowfall out of unrelated launches, including during Christmas week.
+        "-xenon.appearance.christmas": "NO",
         "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",
         // Every contextual button shows. The test that edits the choice opts out and leaves its edit behind.
         "-xenon.toolbars.hiddenContextualButtons": "",
@@ -204,6 +206,16 @@ class BrowserUITests: XCTestCase {
         XCTAssertNil(running, "Configure the scenario before opening the app", file: file, line: line)
         for key in keys { arguments.removeValue(forKey: key) }
         arguments.merge(overrides) { _, value in value }
+    }
+
+    func configureChristmas(editingPreferences: Bool = false) {
+        configure(["-xenon.appearance.previewDate": "2026-12-24T12:00:00Z"])
+        let automatic = "-xenon.appearance.automaticHolidays", christmas = "-xenon.appearance.christmas"
+        if editingPreferences {
+            configure([:], usingSavedValuesFor: [automatic, christmas])
+        } else {
+            configure([automatic: "YES", christmas: "YES"])
+        }
     }
 
     func launchWithWorkProfile(website: String? = nil) {

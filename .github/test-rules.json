@@ -753,6 +753,12 @@
       "patterns": ["\\btry\\?\\s*(?:self\\.)?showing\\("],
       "message": "test-audit vacuous: let showing(_:) throw. With try? the test carries on with a detached page, which WebKit can suspend."
     },
+    "clock-christmas-preview": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["func test\\w+\\([^{}]*\\)\\s*(?:async\\s+)?(?:throws\\s*)?\\{(?:(?!\\n    \\})[\\s\\S])*?\"-xenon\\.appearance\\.previewDate\"\\s*:\\s*\"\\d{4}-12-(?:19|2[0-5])T"],
+      "message": "test-audit clock: use configureChristmas() for Christmas week. Setting only the date leaves the shared Christmas opt-out in force. Pass editingPreferences: true when the test changes the switches."
+    },
     "clock-literal-certificate-date": {
       "paths": ["Core/Tests"],
       "patterns": ["\\bnot(?:Valid)?(?:Before|After)\\s*[:=]\\s*Date\\(timeIntervalSince1970:\\s*[\\d_]+\\)"],

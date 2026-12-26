@@ -21,6 +21,10 @@ on:
         description: Tests to run as well as the selected ones, as JSON from scripts/release-tests.mjs
         type: string
         default: "[]"
+      checks:
+        description: Reserve a queue package and bundle runner when there is no separate iPhone job
+        type: boolean
+        default: false
       handset:
         description: On GetMac, run the selected iPhone tests on a runner of their own, beside the iPad tests
         type: boolean
@@ -43,6 +47,7 @@ jobs:
     name: >-
       ${{ matrix.shard == 'duo' && 'iPhone Duo tests'
       || matrix.shard == 'handset' && 'iPhone affected tests'
+      || matrix.shard == 'checks' && 'package and bundle checks'
       || inputs.regression && format('simulator {0} of {1}', matrix.shard, inputs.background && 5 || 3)
       || 'build and affected tests' }}
     strategy:
@@ -57,7 +62,8 @@ jobs:
         # tahoe runner, because one runner took over an hour to run both in turn (XEN-726).
         shard: >-
           ${{ fromJSON(inputs.background && '[1,2,3,4,5]'
-          || format('[{0}{1}{2}]', inputs.regression && '1,2,3' || '0', inputs.handset && ',"handset"' || '', inputs.duo && ',"duo"' || '')) }}
+          || format('[{0}{1}{2}]', inputs.regression && '1,2,3' || '0', inputs.handset && ',"handset"'
+          || (!inputs.regression && inputs.checks && ',"checks"') || '', inputs.duo && ',"duo"' || '')) }}
     runs-on: ${{ inputs.background && 'xcode-27' || matrix.shard == 'duo' && 'getmac-golden-gate-rc' || 'getmac-tahoe-rc' }}
     timeout-minutes: ${{ inputs.regression && 120 || 90 }}
     env:
@@ -85,7 +91,7 @@ jobs:
       # GetMac's image has 30 simulator runtimes, and macOS builds a missing dyld cache for half of them as soon as the
       # machine boots. That took all four cores for minutes and held the first simulator boot for up to four (XEN-508).
       - name: Remove the runtimes that would build a cache the tests don't use
-        if: ${{ !inputs.background }}
+        if: ${{ !inputs.background && matrix.shard != 'checks' }}
         run: |
           version=$(sed -n "s/.*xcode-version: '\(.*\)'/\1/p" .github/actions/setup-ios/action.yml)
           export KEEP="com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}"
@@ -124,9 +130,17 @@ jobs:
           done
           echo "::warning::Runtimes of other platforms remain: ${others//$'\n'/ }"
       - uses: ./.github/actions/setup-ci
-      # Main writes these caches and merge queue jobs read them. Release archives use neither. GetMac points jobs at a
-      # cache of its own, which main's GitHub Macs can't fill, so both steps name GitHub's.
+      # A release fallback at a pinned ref keeps its single ordinary GetMac runner.
+      - name: Check which inputs the changes touch
+        if: matrix.shard == 'handset' || matrix.shard == 'checks' || (matrix.shard == 0 && inputs.ref != '')
+        id: changed
+        env:
+          BASE: ${{ inputs.base }}
+        run: node scripts/xenon-tests.mjs changed-inputs "$BASE" >> "$GITHUB_OUTPUT"
+      # Use GitHub's cache endpoint on both hosts. GetMac's default cache is invisible to main's Macs.
+      # Release archives use none of these caches.
       - name: Restore the compiled ad blocker
+        if: matrix.shard != 'checks' || steps.changed.outputs.package != 'false'
         id: adblock
         env: &github-cache
           ACTIONS_RESULTS_URL: https://results-receiver.actions.githubusercontent.com/
@@ -136,6 +150,7 @@ jobs:
           key: adblock-${{ runner.arch }}-${{ hashFiles('Core/AdblockFFI/**', 'rust-toolchain.toml', 'scripts/third-party.sh', '.github/actions/setup-ios/action.yml') }}
       # setup-ios pins the Xcode version. Rename the key when the build step below changes how it compiles the catalog.
       - name: Restore the compiled icon catalog
+        if: matrix.shard != 'checks'
         id: icons
         env: *github-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -143,8 +158,11 @@ jobs:
           path: .build/icon-catalog
           key: icon-catalog-${{ runner.arch }}-${{ hashFiles('XenonApp/Resources/**/*.icon/**', 'XenonApp/Resources/**/*.xcassets/**', 'project.yml', 'scripts/actool', 'scripts/app-icon-bitmaps.m', '.github/actions/setup-ios/action.yml') }}
       - name: Let the icon compiler use that folder
+        if: matrix.shard != 'checks'
         run: mkdir -p .build/icon-catalog
       - uses: ./.github/actions/setup-ios
+        with:
+          verify-project: ${{ matrix.shard != 'checks' || steps.changed.outputs.package != 'false' }}
         env:
           ADBLOCK_RESTORED: ${{ steps.adblock.outputs.cache-hit }}
       # GitHub's image lacks this iOS. XENON_IOS keeps the iPhone tests on the version that setup-ios selected.
@@ -155,11 +173,11 @@ jobs:
           export DEVELOPER_DIR=$XENON_DUO_XCODE
           version=$(xcrun --sdk iphonesimulator --show-sdk-version)
           # Without it the tests that fold the Duo fail, and the iPhone tests still run.
-          xcrun simctl list runtimes | grep -q "^iOS $version " || xcodebuild -downloadPlatform iOS ||
+          grep -q "^iOS $version " <<< "$(xcrun simctl list runtimes)" || xcodebuild -downloadPlatform iOS ||
             echo "::error::Could not download iOS $version for the iPhone Duo tests."
       # They boot and load their first pages beside the build, once the runtimes are gone.
       - name: Start the simulators the selected tests need
-        if: inputs.base != '' && !inputs.background
+        if: inputs.base != '' && !inputs.background && matrix.shard != 'checks'
         env:
           BASE: ${{ inputs.base }}
           FAILED_TESTS: ${{ inputs.failed }}
@@ -168,14 +186,9 @@ jobs:
           nohup bash -c 'until [ -f "$RUNNER_TEMP/runtimes-ready" ]; do sleep 1; done
             node scripts/xenon-tests.mjs ci-warm "$BASE" $PART
             touch "$RUNNER_TEMP/simulators-warmed"' > "$RUNNER_TEMP/warm-up.log" 2>&1 &
-      - name: Check which inputs the changes touch
-        if: matrix.shard == 0
-        id: changed
-        env:
-          BASE: ${{ inputs.base }}
-        run: node scripts/xenon-tests.mjs changed-inputs "$BASE" >> "$GITHUB_OUTPUT"
       # Shard 1 also runs the app-hosted tests, the last shard the phone selection.
-      # Shard 2 owns the package checks. Shard 0 is the merge queue's build and affected tests.
+      # Shard 2 owns package and bundle checks in regression. For affected tests they run beside shard 0,
+      # on the iPhone runner when present, otherwise on a Mac that never starts a simulator.
       - name: Enforce browser responsiveness
         if: matrix.shard == 0 || matrix.shard == 2
         run: node scripts/check-responsiveness.mjs
@@ -183,28 +196,45 @@ jobs:
       - name: Test built-app verification and small app icons on disposable bundles
         if: >-
           hashFiles('.github/actions/run-node-tests/action.yml') != '' &&
-          (matrix.shard == 2 || (matrix.shard == 0 && steps.changed.outputs.bundle != 'false'))
+          (matrix.shard == 2 || (steps.changed.outcome == 'success' && steps.changed.outputs.bundle != 'false'))
         uses: ./.github/actions/run-node-tests
         with:
           name: third-party
           files: scripts/third-party.test.mjs scripts/app-icon-bitmaps.test.mjs
+      # Isolate SwiftPM's build tree from the framework, icon catalog and test results under .build.
+      - name: Restore Swift package products
+        if: &package-tests matrix.shard == 2 || (steps.changed.outcome == 'success' && steps.changed.outputs.package != 'false')
+        id: swift
+        env: *github-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/swiftpm
+          key: swiftpm-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved', '.github/actions/setup-ios/action.yml', 'rust-toolchain.toml', 'Core/AdblockFFI/**', 'scripts/third-party.sh', 'patches/**') }}
       - name: Run the Swift package tests on macOS
-        if: matrix.shard == 2 || (matrix.shard == 0 && steps.changed.outputs.package != 'false')
+        if: *package-tests
         # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
         run: |
-          swift test --xunit-output "$RUNNER_TEMP/xenon-core.xml"
+          swift test --scratch-path .build/swiftpm --xunit-output "$RUNNER_TEMP/xenon-core.xml"
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP"/xenon-core*.xml
+      - name: Save Swift package products
+        if: steps.swift.outcome == 'success' && steps.swift.outputs.cache-hit != 'true' && (inputs.background || github.event_name == 'merge_group')
+        env: *github-cache
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/swiftpm
+          key: ${{ steps.swift.outputs.cache-primary-key }}
       # The generic simulator destination also builds Intel slices unless ARCHS is explicit.
       # Each Apple silicon runner builds only the binaries it will use.
       # Main and manual runs also record which app code each UI test runs (XEN-491).
       # Every build gets the small alternate icons that ship, so the queue can compare its size with the real app's.
       - name: Build the app and its tests for the simulator
+        if: matrix.shard != 'checks'
         id: build
         run: >-
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
-          -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+          -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
           -derivedDataPath "$RUNNER_TEMP/XenonDerivedData" ${{ inputs.background && '-enableCodeCoverage YES' || '' }}
-          SHRINK_APP_ICONS=YES
+          SHRINK_APP_ICONS=YES SKIP_APP_ICON_CHECK=${{ (matrix.shard == 0 || matrix.shard == 1) && 'NO' || 'YES' }}
       # Every shard builds the same files, so one saves them.
       - name: Save the compiled ad blocker for the merge queue
         if: github.ref == 'refs/heads/main' && inputs.background && matrix.shard == 1 && steps.adblock.outputs.cache-hit != 'true'
@@ -213,7 +243,11 @@ jobs:
           path: .build/AdblockFFI.xcframework
           key: ${{ steps.adblock.outputs.cache-primary-key }}
       - name: Save the compiled icon catalog for the merge queue
-        if: github.ref == 'refs/heads/main' && inputs.background && matrix.shard == 1 && steps.icons.outputs.cache-hit != 'true'
+        if: >-
+          steps.icons.outputs.cache-hit != 'true' &&
+          ((github.ref == 'refs/heads/main' && inputs.background && matrix.shard == 1) ||
+          (github.event_name == 'merge_group' && matrix.shard == 0))
+        env: *github-cache
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/icon-catalog
@@ -227,12 +261,13 @@ jobs:
           node scripts/app-size.mjs "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
           --base "$BASE"
       - name: Verify bundled third-party files and licences
+        if: matrix.shard != 'checks'
         run: scripts/third-party.sh --check "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
 
       # Tests that start while a runtime is being removed, or before the warm-up holds the test lock, get a simulator
       # that is slow or gone (XEN-672).
       - name: Wait for the runtime removal and the warm-up
-        if: ${{ !inputs.background }}
+        if: ${{ !inputs.background && matrix.shard != 'checks' }}
         timeout-minutes: 30
         env:
           BASE: ${{ inputs.base }}
@@ -242,6 +277,7 @@ jobs:
             sleep 1
           done
       - name: Run the simulator tests
+        if: matrix.shard != 'checks'
         env:
           BASE: ${{ inputs.base }}
           FAILED_TESTS: ${{ inputs.failed }}
@@ -273,7 +309,7 @@ jobs:
       # that second try can fail the job. It overwrites, because a request that timed out may have created the artifact.
       - name: Publish compact test health report
         id: health
-        if: ${{ !cancelled() && hashFiles('.build/test-health.json') != '' }}
+        if: ${{ !cancelled() && matrix.shard != 'checks' && hashFiles('.build/test-health.json') != '' }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: &health
@@ -284,7 +320,7 @@ jobs:
           overwrite: true
       - name: Publish the app code each UI test runs
         id: coverage
-        if: ${{ !cancelled() && hashFiles('.build/ui-coverage.json') != '' }}
+        if: ${{ !cancelled() && matrix.shard != 'checks' && hashFiles('.build/ui-coverage.json') != '' }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: &coverage
@@ -295,7 +331,7 @@ jobs:
           overwrite: true
       - name: Preserve simulator results and focused retries
         id: results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard != 'checks' }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: &results

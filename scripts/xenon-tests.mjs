@@ -66,11 +66,11 @@ async function main([mode, ...args]) {
   const padLatest = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=latest";
   const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=" + os;
   const affected = base => changedPlan(base, JSON.parse(process.env.FAILED_TESTS || "[]"));
-  const ciAffected = base => splitPad273(affected(base));
+  const ciAffected = async base => splitPad273(await affected(base));
   // Tells the merge queue which Macs to start beside the first one. That one takes the iPhone tests when it has no iPad
   // tests, and keeps the size check either way (XEN-726).
   if (mode === "selects-devices") {
-    const { pad, handset, duo, pad273 } = ciAffected(args[0]);
+    const { pad, handset, duo, pad273 } = await ciAffected(args[0]);
     console.log("handset=" + (pad.length > 0 && handset.length > 0));
     return console.log("duo=" + (duo.length > 0 || pad273.length > 0));
   }
@@ -91,7 +91,7 @@ async function main([mode, ...args]) {
     const [base, only] = args;
     if (!base) throw new Error("Expected a base commit");
     const warmed = {};
-    for (const [, device] of assigned(part(ciAffected(base), only))) warmed[device] = await warmSimulator(device) ?? null;
+    for (const [, device] of assigned(part(await ciAffected(base), only))) warmed[device] = await warmSimulator(device) ?? null;
     mkdirSync(".build", { recursive: true });
     return writeFileSync(warmedDevices, JSON.stringify(warmed));
   }
@@ -106,7 +106,7 @@ async function main([mode, ...args]) {
     }
     // Without a base, the iOS 27.3 runner takes every test that needs it.
     const shard = mode === "ci-shard" ? regressionShards(uiSources(), total)[index - 1]
-      : part(args[0] ? ciAffected(args[0]) : splitPad273(withDuo({ pad: [hosted, ui], handset: [] })), only);
+      : part(args[0] ? await ciAffected(args[0]) : splitPad273(withDuo({ pad: [hosted, ui], handset: [] })), only);
     const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-shard" ? index : only ?? "affected" });
     // A package-only change selects no simulator tests, and in the whole-bundle fallback only one Mac runs UI
     // tests. Preserve an empty assignment explicitly for the artifact check.
@@ -158,7 +158,7 @@ async function main([mode, ...args]) {
   }
   if (mode === "affected") {
     if (args.length && args.join(" ") !== "--dry-run") throw new Error("Expected --dry-run or no options");
-    const selection = affected();
+    const selection = await affected();
     console.log("Validation", selection);
     if (args.length) return;
     for (const check of selection.checks ?? []) run("node", [check]);

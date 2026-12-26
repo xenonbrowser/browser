@@ -6,20 +6,51 @@ if [ "$#" = 1 ] && [ "$1" = --build ]; then
     # CI restored the framework from a cache keyed by its sources, toolchain and this script.
     if [ "${ADBLOCK_RESTORED:-}" = true ] && [ -d .build/AdblockFFI.xcframework ]; then exit 0; fi
     crate=Core/AdblockFFI
-    output=.build/AdblockFFI.xcframework
+    framework=AdblockFFI.xcframework
+    output=.build/$framework
     mkdir -p .build
     work=$(mktemp -d .build/adblock.XXXXXX)
-    trap 'rm -rf "$work"' EXIT
-    set --
-    for target in aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin; do
-        cargo build --locked --release --manifest-path "$crate/Cargo.toml" \
-            --target-dir .build/adblock --target "$target"
-        set -- "$@" -library "$PWD/.build/adblock/$target/release/libadblock_ffi.a" -headers "$PWD/$crate/include"
-    done
-    xcodebuild -create-xcframework "$@" -output "$work/AdblockFFI.xcframework"
-    if ! diff -qr "$work/AdblockFFI.xcframework" "$output" >/dev/null 2>&1; then
+    targets="aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin"
+    cache=
+    staging=
+    trap 'rm -rf "$work"; if [ -n "$staging" ]; then rm -rf "$staging"; fi' EXIT
+    # The checkout path never enters the key. Include uncommitted sources and headers, but not Cargo outputs.
+    if [ "${CI:-}" != true ] && [ -n "${HOME:-}" ]; then
+        find "$crate" -name target -prune -o -type f -exec shasum -a 256 {} + > "$work/files"
+        {
+            LC_ALL=C sort "$work/files"
+            shasum -a 256 rust-toolchain.toml
+            shasum -a 256 < "$0"
+            echo "$targets"
+            cargo -Vv
+            "${RUSTC:-rustc}" -Vv
+            xcodebuild -version
+            printf '%s\n' "${RUSTFLAGS:-}" "${CARGO_ENCODED_RUSTFLAGS:-}" "${IPHONEOS_DEPLOYMENT_TARGET:-}" "${MACOSX_DEPLOYMENT_TARGET:-}"
+        } > "$work/inputs"
+        hash=$(shasum -a 256 < "$work/inputs")
+        cache=$HOME/.cache/xenon-adblock/${hash%% *}
+    fi
+    if [ -n "$cache" ] && [ -f "$cache/$framework/Info.plist" ]; then
+        # Each worktree gets an independent copy, even when it shares a volume with the cache.
+        cp -R "$cache/$framework" "$work/"
+    else
+        set --
+        for target in $targets; do
+            cargo build --locked --release --manifest-path "$crate/Cargo.toml" \
+                --target-dir .build/adblock --target "$target"
+            set -- "$@" -library "$PWD/.build/adblock/$target/release/libadblock_ffi.a" -headers "$PWD/$crate/include"
+        done
+        xcodebuild -create-xcframework "$@" -output "$work/$framework"
+        # Publish a complete directory in one rename. A concurrent winner keeps its nonempty directory.
+        if [ -n "$cache" ] && mkdir -p "${cache%/*}" && staging=$(mktemp -d "${cache%/*}/.build.XXXXXX"); then
+            cp -R "$work/$framework" "$staging/" &&
+                perl -e 'rename $ARGV[0], $ARGV[1] or exit 1' "$staging" "$cache" ||
+                [ -d "$cache" ] || echo "warning: Could not cache $framework" >&2
+        fi
+    fi
+    if ! diff -qr "$work/$framework" "$output" >/dev/null 2>&1; then
         rm -rf "$output"
-        mv "$work/AdblockFFI.xcframework" "$output"
+        mv "$work/$framework" "$output"
     fi
     exit 0
 fi
