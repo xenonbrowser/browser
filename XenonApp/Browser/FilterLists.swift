@@ -136,11 +136,17 @@ final class FilterLists: ObservableObject {
         sources.filter { isEnabled($0) && $0.group.allowed(by: settings) }
     }
 
-    func matchesSelection(_ settings: PrivacySettings) -> Bool {
+    private func matchesSelection(_ settings: PrivacySettings) -> Bool {
         snapshot.selection == selected(settings).map(\.id)
     }
 
-    /// Restore the last complete selection before navigation. Missing lists compile while pages load.
+    /// False while rules from an older converter stand in for the ones a rebuild has yet to compile.
+    func isCurrent(_ settings: PrivacySettings) -> Bool {
+        snapshot.identifier.hasPrefix(Self.identifierPrefix) && matchesSelection(settings)
+    }
+
+    /// Restore the last complete selection before navigation, even from an older converter. Missing and outdated lists
+    /// compile while pages load.
     @discardableResult
     func load(compiling: Bool = true, settings: PrivacySettings = .init()) async -> [Part] {
         guard let store else { return [] }
@@ -155,7 +161,7 @@ final class FilterLists: ObservableObject {
         }
         guard request == revision else { return [] }
         let saved = snapshot
-        if saved.identifier.hasPrefix(Self.identifierPrefix), matchesSelection(settings), saved.count > 0 {
+        if matchesSelection(settings), saved.count > 0 {
             var cached: [Part] = []
             for part in 0..<saved.count {
                 guard let list = try? await lookup(store, "\(saved.identifier).\(part)") else { break }
@@ -165,7 +171,8 @@ final class FilterLists: ObservableObject {
             if cached.count == saved.count {
                 failed = saved.failures
                 activate(cached)
-                return cached
+                guard compiling, !isCurrent(settings) else { return cached }
+                return await rebuild(settings).value ?? cached
             }
         }
         guard compiling, request == revision else { return [] }
