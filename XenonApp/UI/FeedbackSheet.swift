@@ -213,6 +213,14 @@ struct FeedbackComposerView: View {
         .animation(motion, value: store.mayHaveArrived)
         .toolbar {
             if store.confirmation == nil {
+                if store.mayHaveArrived {
+                    ToolbarItem(placement: bottomRail ? .bottomBar : .topBarTrailing) {
+                        BrowserControl(confirming: "Discard Saved Report") { confirmDiscard = true }
+                            .foregroundStyle(.red)
+                            .disabled(!store.canDiscard)
+                    }
+                    .sheetRail()
+                }
                 ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
                     BrowserControl(title: store.isLocked ? "Retry" : "Send with AI triage",
                                    symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill", feedback: .silent) {
@@ -228,6 +236,15 @@ struct FeedbackComposerView: View {
                 }
                 .sheetRail()
             }
+        }
+        // A dialog's bubble opens far from its button in the Duo's side rail.
+        .alert("Discard this saved report?", isPresented: $confirmDiscard) {
+            Button("Discard", role: .destructive) {
+                guard store.discardLegacyReport() else { return }
+                browser.haptics.play(.discard)
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
         }
         .sheet(isPresented: $askingToFollow) { followSheet }
         .fullScreenCover(item: $preview) { attachment in
@@ -343,15 +360,6 @@ struct FeedbackComposerView: View {
                              ? "This report was already received. Keep your copy or discard it."
                              : "Your earlier report may already have arrived. Review this copy before sending. Xenon will reuse its original request ID to prevent a duplicate.")
                     }
-                    BrowserControl(confirming: "Discard Saved Report") { confirmDiscard = true }
-                        .confirmationDialog("Discard this saved report?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                            Button("Discard Report", role: .destructive) {
-                                guard store.discardLegacyReport() else { return }
-                                browser.haptics.play(.discard)
-                                dismiss()
-                            }
-                        }
-                        .disabled(!store.canDiscard)
                 }
             }
             if store.canResumePrivateReport {
