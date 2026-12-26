@@ -197,7 +197,7 @@ struct SyncSettings: View {
             if overview.needsNewKeys {
                 Section {
                     SyncWarning("A device was removed. Change the keys so it can’t read anything new. You get a new recovery kit.")
-                    Button("Change Keys", systemImage: "key.2.on.ring") { sync.changeKeys() }.disabled(sync.work != nil)
+                    Button("Change Keys", systemImage: "key.2.on.ring") { sync.changeKeys { [haptics = browser.haptics] in haptics.play(.tap) } }.disabled(sync.work != nil)
                 }
             } else if overview.kit != .confirmed {
                 Section { SyncWarning("No checked recovery kit. If you lose your devices now, your data is lost.") }
@@ -675,6 +675,7 @@ private extension SyncAccount.Overview.Kit {
 
 private struct SyncKitPage: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(BrowserStore.self) private var browser
     let sync: SyncModel
     @State private var replacing = false
 
@@ -697,7 +698,7 @@ private struct SyncKitPage: View {
         }
         .settingsPage(SettingsPage.Control.recoveryKit)
         .confirmationDialog("Make a new recovery kit?", isPresented: $replacing, titleVisibility: .visible) {
-            Button("Make New Kit") { sync.replaceKit() }
+            Button("Make New Kit") { sync.replaceKit { [haptics = browser.haptics] in haptics.play(.tap) } }
         } message: { Text("The present kit stops working.") }
         .syncKit(sync)
         .onChange(of: sync.stage) { _, stage in if stage != .connected { dismiss() } }
@@ -891,13 +892,13 @@ private struct SyncDevices: View {
         .settingsPage(SettingsPage.Control.devices)
         .alert("Rename Device", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { device in
             TextField("Name", text: $name)
-            Button("Rename") { sync.rename(device.id, to: name) }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button("Rename") { sync.rename(device.id, to: name) { [haptics = browser.haptics] in haptics.play(.tap) } }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog("Remove \(removing?.name ?? "this device")?",
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { device in
-            Button("Remove", role: .destructive) { sync.remove(device: device.id) }
+            Button("Remove", role: .destructive) { sync.remove(device: device.id) { [haptics = browser.haptics] in haptics.play(.discard) } }
         } message: { _ in
             Text("It loses access at once and can’t read anything new. What it already copied stays on it. You get a new recovery kit, and the present one stops working.")
         }
@@ -921,6 +922,7 @@ private struct SyncDevices: View {
 /// What a sign-in manages: the ways in, the address, and erasing. It never opens the encrypted data.
 private struct SyncManagement: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     let sync: SyncModel
     @State private var leaving: SyncDeparture?
@@ -958,7 +960,7 @@ private struct SyncManagement: View {
         .syncSignIn(sync)
         .confirmationDialog("Remove this way to sign in?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { method in
-            Button("Remove", role: .destructive) { sync.remove(method) }
+            Button("Remove", role: .destructive) { sync.remove(method) { [haptics = browser.haptics] in haptics.play(.discard) } }
         } message: { _ in Text("Your data and devices stay. You can’t sign in this way anymore.") }
         .onChange(of: sync.stage) { dismiss() }
     }

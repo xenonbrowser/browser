@@ -508,27 +508,35 @@ public final class SyncModel {
     /// The person has the kit, or will save one later.
     public func putKitAway() { kit = nil }
 
-    public func replaceKit() { makeKit("Make a new recovery kit") { [self] in try await account.replaceKit() } }
-    public func remove(device id: String) {
-        makeKit("Remove a device from this Xenon Account") { [self] in try await account.remove(device: id) }
+    public func replaceKit(finally: @escaping @MainActor () -> Void = {}) {
+        makeKit("Make a new recovery kit", finally) { [self] in try await account.replaceKit() }
     }
-    public func changeKeys() { makeKit("Change this Xenon Account’s keys") { [self] in try await account.changeKeys() } }
+    public func remove(device id: String, finally: @escaping @MainActor () -> Void = {}) {
+        makeKit("Remove a device from this Xenon Account", finally) { [self] in try await account.remove(device: id) }
+    }
+    public func changeKeys(finally: @escaping @MainActor () -> Void = {}) {
+        makeKit("Change this Xenon Account’s keys", finally) { [self] in try await account.changeKeys() }
+    }
 
-    private func makeKit(_ reason: String, _ body: @escaping @MainActor () async throws -> RecoveryKit) {
+    /// Runs `finally` once the new kit is made.
+    private func makeKit(_ reason: String, _ finally: @escaping @MainActor () -> Void,
+                         _ body: @escaping @MainActor () async throws -> RecoveryKit) {
         run(.changing) { [self] in
             let revision = revision
             try await ask(reason)
             try still(revision)
             // A kit that was made has to be shown, even to someone who stopped waiting for it.
             kit = try await body()
+            finally()
             overview = try? await account.overview()
         }
     }
 
-    public func rename(_ device: String, to name: String) {
+    public func rename(_ device: String, to name: String, finally: @escaping @MainActor () -> Void = {}) {
         run(.changing) { [self] in
             let revision = revision
             try await account.rename(device, to: name)
+            finally()
             let overview = try await account.overview()
             try still(revision)
             self.overview = overview
@@ -626,7 +634,12 @@ public final class SyncModel {
         manage { [self] in try await account.signIn(with: method, to: .add, using: system) }
     }
 
-    public func remove(_ method: SyncAccount.Removal) { manage { [self] in try await account.remove(method) } }
+    public func remove(_ method: SyncAccount.Removal, finally: @escaping @MainActor () -> Void = {}) {
+        manage { [self] in
+            try await account.remove(method)
+            finally()
+        }
+    }
 
     private func manage(_ body: @escaping @MainActor () async throws -> Void) {
         change(.changing) { [self] in
