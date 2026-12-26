@@ -14,10 +14,12 @@ public actor SyncAccount {
             (self.read, self.write) = (read, write)
         }
 
+        static func service(_ hosted: SyncService.Hosted) -> String { "dev.kil.xenon.sync." + hosted.rawValue }
+
         /// `owner` is a profile. Each service keeps its own items, so credentials of one never reach the other.
         public static func keychain(_ hosted: SyncService.Hosted, owner: String) -> Store {
             @Sendable func item() -> KeychainItem {
-                KeychainItem(service: "dev.kil.xenon.sync." + hosted.rawValue, account: owner)
+                KeychainItem(service: service(hosted), account: owner)
             }
             return Store(read: { try item().read() },
                          write: { data in if let data { try item().replace(with: data) } else { try item().remove() } })
@@ -53,6 +55,8 @@ public actor SyncAccount {
     /// A custom server's current access token. Its refresh token makes another.
     var access: String?
     var refreshing: Task<String, any Error>?
+    /// How often the keys were dropped. Joining counts only if that did not happen in between.
+    private(set) var departures = 0
 
     public init(hosted: SyncService.Hosted, store: Store, transport: SyncTransport = .network,
                 now: @escaping @Sendable () -> Date = { Date() }) {
@@ -432,9 +436,21 @@ public actor SyncAccount {
 
     // MARK: Leaving
 
+    /// Whether anything is stored, even of a device that has not finished joining.
+    public var hasKeys: Bool { get throws { try saved() != Saved() } }
+
+    /// The custom server this profile is connected to.
+    public var server: URL? {
+        get throws { if case .custom(let url) = try saved().device?.service { url } else { nil } }
+    }
+
+    /// Drops keys that an app deleted from this device left in its keychain.
+    public func discardLeftovers() { if (try? hasKeys) == true { try? forget() } }
+
     /// Drops every key of this profile, on this device only.
     func forget() throws {
         try save(Saved())
+        departures += 1
         pairing = nil
         access = nil
         refreshing?.cancel()
@@ -445,21 +461,27 @@ public actor SyncAccount {
     /// them. False means the service was not told, and the account still lists this device.
     @discardableResult
     public func disconnect(waiting: Duration = .seconds(5)) async throws -> Bool {
-        let device = try saved().device, access = access, session = session
-        try forget()
-        self.session = nil
+        let tell = try leave()
         return await withTaskGroup(of: Bool.self) { group in
-            group.addTask { [self] in
-                if let session { await end(session) }
-                guard let device else { return true }
-                return await revoke(device, access: access)
-            }
+            group.addTask { await tell() }
             group.addTask {
                 try? await Task.sleep(for: waiting)
                 return false
             }
             defer { group.cancelAll() }
             return await group.next() ?? false
+        }
+    }
+
+    /// Erases this profile's keys at once. What it gives back tells the service, for whoever has the time.
+    public func leave() throws -> @Sendable () async -> Bool {
+        let device = try saved().device, access = access, session = session
+        try forget()
+        self.session = nil
+        return { [self] in
+            if let session { await end(session) }
+            guard let device else { return true }
+            return await revoke(device, access: access)
         }
     }
 

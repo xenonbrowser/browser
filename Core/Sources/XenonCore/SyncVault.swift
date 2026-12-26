@@ -71,13 +71,14 @@ extension SyncAccount {
         var joining = joining
         joining.kit = made.wire
         try save(Saved(joining: joining))
+        let departures = departures
         let enrolled: Enrolled
         let (path, body) = request(wire(joining), made.wire.json)
         do {
             enrolled = try await manage(path, body, as: session)
         } catch let problem as SyncProblem {
             guard problem.leavesDoubt else {
-                if problem != .superseded { try save(Saved()) }
+                if departures == self.departures { try save(Saved()) }
                 throw problem
             }
             guard let found = try await findJoined(joining, as: session) else { throw problem }
@@ -85,6 +86,8 @@ extension SyncAccount {
         }
         joining.deviceId = enrolled.deviceId
         joining.root = SyncRoot(generation: enrolled.generation, key: joining.root.key)
+        // Keys that were dropped while the answer was on its way stay dropped.
+        guard departures == self.departures else { throw SyncProblem.superseded }
         try await join(joining)
         return RecoveryKit(service: made.kit.service, accountId: session.accountId, generation: enrolled.generation,
                            kitId: made.kit.kitId, code: made.kit.code)
@@ -107,9 +110,10 @@ extension SyncAccount {
     /// Finishes joining the signed-in account if the app was cut off after the service took this device. The kit made
     /// then was never shown, so it has to be replaced.
     public func resumeJoining() async throws -> Bool {
-        let session = try liveSession()
+        let session = try liveSession(), departures = departures
         guard var joining = try saved().joining, joining.accountId == session.accountId,
               let enrolled = try await findJoined(joining, as: session) else { return false }
+        guard departures == self.departures else { throw SyncProblem.superseded }
         joining.deviceId = enrolled.deviceId
         try await join(joining)
         return true
@@ -144,7 +148,7 @@ extension SyncAccount {
                                   expires: Date(milliseconds: begun.expiresAt))
         pairing = request
         return PairingOffer(phrase: try SyncCrypto.requestPhrase(keys.publicKey),
-                            code: "xenon-pair:1:\(begun.requestId):\(begun.deviceId):\(keys.publicKey)", expires: request.expires)
+                            code: PairingRequest.code(begun.requestId, begun.deviceId, keys.publicKey), expires: request.expires)
     }
 
     public enum PairingAnswer: Equatable, Sendable {
@@ -239,6 +243,11 @@ extension SyncAccount {
         public let expires: Date
 
         public var phrase: String { (try? SyncCrypto.requestPhrase(publicKey)) ?? "" }
+
+        static func code(_ id: String, _ deviceId: String, _ publicKey: String) -> String {
+            "xenon-pair:1:\(id):\(deviceId):\(publicKey)"
+        }
+        func matches(scanned code: String) -> Bool { code == Self.code(id, deviceId, publicKey) }
     }
 
     public func pairingRequests() async throws -> [PairingRequest] {

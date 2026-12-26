@@ -58,6 +58,7 @@ struct SettingsView: View {
         NavigationStack(path: $path) {
             Form {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    if SyncService.isOffered { Section { pages(.sync) } }
                     Section("Personalization") {
                         pages(.browserTheme)
                         appearancePicker
@@ -90,6 +91,7 @@ struct SettingsView: View {
             .task {
                 catalog = await AppIconCatalog.loadBundled()
             }
+            .task(id: browser.profile.id) { if SyncService.isOffered { await browser.profile.sync.loadProfile() } }
         }
     }
 
@@ -184,7 +186,8 @@ struct SettingsView: View {
     /// The controls a search names, each a way to the page that holds it.
     @ViewBuilder private var results: some View {
         let matches = SettingsPage.search(query, hasHighlights: !browser.profile.updates.replayHighlights.isEmpty,
-                                          christmasWeek: christmasWeek, following: reports?.visible == true)
+                                          christmasWeek: christmasWeek, following: reports?.visible == true,
+                                          syncing: SyncService.isOffered)
         if matches.isEmpty && !showsDefaultBrowser {
             ContentUnavailableView {
                 EmptyScene(symbol: "magnifyingglass")
@@ -212,6 +215,7 @@ struct SettingsView: View {
         case .browserTheme: regular.rawValue
         case .appIcon: appIcon?.title ?? "Xenon"
         case .search: browser.profile.preferences.searchEngine.displayName
+        case .sync: browser.profile.sync.isMarked ? browser.profile.sync.profile?.name ?? "Account" : nil
         default: nil
         }
     }
@@ -257,6 +261,7 @@ struct SettingsView: View {
                 browser.tabManager.newTab(url: url)
                 onShowPage()
             }
+        case .sync: SyncSettings(sync: browser.profile.sync).id(browser.profile.id)
         case .profiles: ProfileSettings()
         case .privacy: PrivacySettingsPage()
         case .privateBrowsing: PrivateBrowsingSettings()

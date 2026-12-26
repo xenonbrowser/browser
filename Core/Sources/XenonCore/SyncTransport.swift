@@ -27,8 +27,23 @@ public enum SyncProblem: Error, Equatable, Sendable {
     case keysChanged
     /// The account holds as many earlier keys as the service takes.
     case keyLimit
+    /// Sealed by a newer version of Xenon, so it waits for an update.
+    case upgradeRequired
+    /// Something sealed did not open: damaged, or not from one of the account's devices.
+    case unreadable
+    /// The device has no passkeys to offer, or the system refused to use one here.
+    case passkeyUnavailable
     /// The provider's page ended without a sign-in: `access_denied`, `expired` or `oauth_error`.
     case signInPage(String)
+
+    init(_ error: any Error) {
+        switch error {
+        case let problem as SyncProblem: self = problem
+        case SyncCrypto.Failure.upgradeRequired: self = .upgradeRequired
+        case is SyncCrypto.Failure: self = .unreadable
+        default: self = .refused(status: 0, code: "")
+        }
+    }
 
     /// Whether the service may have done what it was asked, although it did not say so.
     var leavesDoubt: Bool {

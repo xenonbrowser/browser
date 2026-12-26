@@ -14,8 +14,10 @@ final class BrowserProfiles: ObservableObject {
         var symbol = "person.crop.circle"
         var picture: Data?
         var locked = false
-        var routingID: String { id?.uuidString ?? "original" }
+        var routingID: String { BrowserProfiles.routingID(id) }
     }
+
+    nonisolated static func routingID(_ id: UUID?) -> String { id?.uuidString ?? "original" }
 
     private struct Catalog: Codable {
         var ids: Set<UUID> = []
@@ -115,8 +117,9 @@ final class BrowserProfiles: ObservableObject {
     enum Cleanup { case erasing, failed }
     var cleanup: Cleanup? { catalog.removing.isEmpty ? nil : erasing == nil ? .failed : .erasing }
     @Published private var erasing: Task<Bool, Never>?
-    // Disposed sessions stay routable so late background events still complete.
-    private var retiring: [UUID: DownloadStore] = [:]
+    // Disposed sessions stay routable so late background events still complete. The account is the one that
+    // served the profile, so nothing it still waits for can store keys again.
+    private var retiring: [UUID: (downloads: DownloadStore, account: SyncAccount)] = [:]
     private let credentials: (UUID) -> KagiSession
 
     init(original: BrowserStore.Profile, support: URL = .applicationSupportDirectory,
@@ -131,6 +134,7 @@ final class BrowserProfiles: ObservableObject {
         catalog = original.defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }
             ?? Catalog()
         original.hidesSystemActivity = identity(nil).locked
+        guardAccount(of: original)
         if !catalog.removing.isEmpty { retryRemovals() }
         #if DEBUG && targetEnvironment(simulator)
         seedPreferences()
@@ -332,13 +336,47 @@ final class BrowserProfiles: ObservableObject {
             filterLists: FilterLists(defaults: defaults, directory: root.appending(path: "FilterLists"),
                                      store: WKContentRuleListStore(url: root.appending(path: "Rules"))),
             downloads: DownloadStore(directory: root.appending(path: "Downloads"), profileID: id, journal: defaults),
-            readingDirectory: root.appending(path: "Reading")
+            readingDirectory: root.appending(path: "Reading"),
+            syncService: original.sync.hosted, syncAccount: original.sync.connect
         )
+        guardAccount(of: profile)
         loaded[id] = profile
         profile.isTestFlight = original.isTestFlight
         profile.downloads.reconnect()
         return profile
     }
+
+    /// An account connects to one profile here. Two would write the same bookmarks twice.
+    private func guardAccount(of profile: BrowserStore.Profile) {
+        profile.sync.otherOwner = { [weak self, id = profile.id] mark in
+            guard let self else { return nil }
+            return choices.first { item in
+                item.id != id && (model(item.id)?.has(mark) ?? (SyncModel.mark(in: preferences(for: item.id)) == mark))
+            }?.routingID
+        }
+    }
+
+    /// The account of a profile that is open. Another one's mark is in its preferences.
+    private func model(_ id: UUID?) -> SyncModel? {
+        guard let id else { return original.sync }
+        return loaded[id]?.sync
+    }
+
+    #if DEBUG || XENON_DEV
+    /// Whether no profile has an account, so nothing of one service can meet another.
+    var canChooseSyncService: Bool {
+        catalog.removing.isEmpty && choices.allSatisfy { item in
+            model(item.id).map { !$0.usesService } ?? (SyncModel.mark(in: preferences(for: item.id)) == nil)
+        }
+    }
+
+    func chooseSyncService(_ service: SyncService.Hosted) {
+        guard canChooseSyncService else { return }
+        service.save(in: original.defaults)
+        for profile in [original] + loaded.values { profile.sync.use(service) }
+        objectWillChange.send()
+    }
+    #endif
 
     private func slot(_ scene: String) -> String { original.supportsMultipleScenes ? scene : "single" }
 
@@ -386,7 +424,7 @@ final class BrowserProfiles: ObservableObject {
 
     func downloads(for identifier: String) -> DownloadStore? {
         if original.downloads.sessionID == identifier { return original.downloads }
-        if let store = retiring.values.first(where: { $0.sessionID == identifier }) { return store }
+        if let store = retiring.values.first(where: { $0.downloads.sessionID == identifier })?.downloads { return store }
         // A removed profile owns its session until cleanup cancels the transfers.
         guard let id = catalog.ids.union(catalog.removing).first(where: { DownloadStore.identifier(for: $0) == identifier })
         else { return nil }
@@ -443,7 +481,7 @@ final class BrowserProfiles: ObservableObject {
         if retiring[id] == nil {
             // Reconnect even after a cold launch so dispose cancels system-owned downloads.
             let profile = owner(id)
-            retiring[id] = profile.downloads
+            retiring[id] = (profile.downloads, profile.sync.account)
             loaded[id] = nil
             await profile.dispose()
         }
@@ -456,6 +494,9 @@ final class BrowserProfiles: ObservableObject {
         let paths = [directory(support, id), directory(original.cachesDirectory, id)]
         original.defaults.removePersistentDomain(forName: suite(id))
         let cleared = await credentials(id).erase()
+        // The keys go now. The service hears of it when it can be reached, and otherwise still lists this device.
+        let tell = try? await (retiring[id]?.account ?? original.sync.connect(original.sync.hosted, id.uuidString)).leave()
+        if let tell { Task { await tell() } }
         let deleted = await Task.detached {
             do {
                 for path in paths where FileManager.default.fileExists(atPath: path.path) {
@@ -467,7 +508,7 @@ final class BrowserProfiles: ObservableObject {
         // WebKit can still have a live view when the scene is removed. Retry on
         // launch, retaining the tombstone and never reassigning this identifier.
         let released = (try? await WKWebsiteDataStore.remove(forIdentifier: id)) != nil
-        return cleared && deleted && released
+        return cleared && tell != nil && deleted && released
     }
 }
 

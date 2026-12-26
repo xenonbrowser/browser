@@ -278,6 +278,10 @@
       "XenonTests/FeedbackTests/testInstalledFixWithoutANoteArchivesItsReportWithNoEntryToOpen",
       "XenonTests/FeedbackTests/testInstalledFixesForSeveralReportsNameEachNote",
       "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts"
+    ],
+    "accounts": [
+      "XenonTests/SyncProfileTests",
+      "XenonUITests/SyncUITests"
     ]
   },
   "app": {
@@ -408,7 +412,8 @@
       "XenonTests/BrowserSessionTests/testDownloadInventoriesAndAppearanceStayWithTheirProfile",
       "XenonTests/BrowserSessionTests/testOnlyOriginalProfileHandlesUnscopedSystemActivity",
       "@systemCopies",
-      "XenonTests/BrowserRetentionTests/testProfilesKeepSameOriginSignInsAndStorageAcrossReconnection"
+      "XenonTests/BrowserRetentionTests/testProfilesKeepSameOriginSignInsAndStorageAcrossReconnection",
+      "XenonTests/SyncProfileTests"
     ],
     "Browser/DiagnosticLog": [
       "XenonTests/BrowserSessionTests/testDiagnosticTraceLeavesOutSessionTokensAndPrivateAddresses",
@@ -703,6 +708,12 @@
     "SupportStore": [
       "XenonTests/SupportStoreTests",
       "XenonUITests/SettingsUITests/testLockedBrowserThemeOpensSupportWithoutSelectingIt"
+    ],
+    "UI/Settings/SyncSettings": [
+      "@accounts"
+    ],
+    "UI/Settings/SyncSignInScreens": [
+      "@accounts"
     ]
   },
   "integrations": {
@@ -840,6 +851,39 @@
     ],
     "SiteIcons": [
       "XenonTests/SiteIconLifecycleTests"
+    ],
+    "SyncAccount": [
+      "@accounts"
+    ],
+    "SyncCrypto": [
+      "@accounts"
+    ],
+    "SyncCustom": [
+      "@accounts"
+    ],
+    "SyncExport": [
+      "@accounts"
+    ],
+    "SyncModel": [
+      "@accounts"
+    ],
+    "SyncPreview": [
+      "@accounts"
+    ],
+    "SyncRecords": [
+      "@accounts"
+    ],
+    "SyncService": [
+      "@accounts"
+    ],
+    "SyncSignIn": [
+      "@accounts"
+    ],
+    "SyncTransport": [
+      "@accounts"
+    ],
+    "SyncVault": [
+      "@accounts"
     ]
   },
   "files": {
@@ -881,7 +925,8 @@
     "SupportStoreTests": "SupportStoreTests",
     "AppLinksTests": "LinkConsentTests",
     "SiteIconsTests": "SiteIconLifecycleTests",
-    "LibraryModelsTests": "SnapshotOrderingTests"
+    "LibraryModelsTests": "SnapshotOrderingTests",
+    "SyncProfileTests": "SyncProfileTests"
   },
   "packageSuites": [
     "AdultSiteListTests",

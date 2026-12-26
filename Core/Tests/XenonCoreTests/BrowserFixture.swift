@@ -61,7 +61,8 @@ struct BrowserFixture {
         kagi: KagiSession = KagiSession(read: { nil }, write: { _ in }),
         authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
         handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false },
-        redirect: @escaping @MainActor (URL) async -> URL? = { _ in nil }
+        redirect: @escaping @MainActor (URL) async -> URL? = { _ in nil },
+        syncAccount: @escaping @Sendable (SyncService.Hosted, String) -> SyncAccount = SyncModel.keychainAccount
     ) -> BrowserStore {
         let profile = sharing?.profile ?? BrowserStore.Profile(
             defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
@@ -71,7 +72,7 @@ struct BrowserFixture {
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
             systemLibrary: systemLibrary, downloads: downloads, handLink: handLink, redirect: redirect,
-            authenticateOwner: authenticateOwner
+            syncAccount: syncAccount, authenticateOwner: authenticateOwner
         )
         return profile.connect(sceneID)
     }

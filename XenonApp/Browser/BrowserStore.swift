@@ -187,6 +187,8 @@ final class BrowserStore {
         var handedLink: (address: URL, date: Date)?
         let authenticateProfile: @MainActor (String) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
+        /// The profile's Xenon Account, or none. It reads and sends nothing until its page is opened.
+        let sync: SyncModel
 
         init(
             id: UUID? = nil,
@@ -205,6 +207,8 @@ final class BrowserStore {
             readingDirectory: URL = URL.applicationSupportDirectory.appending(path: "Reading"),
             handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
             redirect: @escaping @MainActor (URL) async -> URL? = LinkApp.redirect,
+            syncService: SyncService.Hosted? = nil,
+            syncAccount: @escaping @Sendable (SyncService.Hosted, String) -> SyncAccount = SyncModel.keychainAccount,
             authenticateOwner: (@MainActor (String) async -> Bool)? = nil
         ) {
             self.id = id
@@ -224,6 +228,9 @@ final class BrowserStore {
             self.authenticateOwner = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: true) }
             self.authenticateProfile = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: false) }
             self.defaults = defaults
+            sync = SyncModel(owner: BrowserProfiles.routingID(id), defaults: defaults,
+                             hosted: syncService ?? .saved(in: defaults), connect: syncAccount)
+            sync.authorize = self.authenticateOwner
             AdultSiteList.preload()
             // The blocker and each tab read the same fallback without overwriting a saved opt-out.
             defaults.register(defaults: [BrowserTab.cookiePopupsKey: BrowserTab.cookiePopupsDefault])
@@ -317,6 +324,7 @@ final class BrowserStore {
 
         func dispose() async {
             disposed = true
+            sync.close()
             for window in windows.allObjects { retireOwner(of: window.session) }
             siteIcons.clear()
             initialFiltersTask?.cancel()

@@ -33,8 +33,20 @@ public enum SyncService: Codable, Hashable, Sendable {
         public var deployment: URL { URL(string: "https://" + host("sync"))! }
         /// Whom passkeys and sign-in pages belong to.
         public var relyingParty: String { host("account") }
+        private static let key = "browser.syncService.v1"
+        /// The service that every profile of this installation uses. Released apps only know one.
+        public static func saved(in defaults: UserDefaults) -> Self {
+            defaults.string(forKey: key).flatMap(Self.init) ?? .production
+        }
+        #if DEBUG || XENON_DEV
+        public func save(in defaults: UserDefaults) { defaults.set(rawValue, forKey: Self.key) }
+        #endif
+
         public var callback: URL { URL(string: "https://\(relyingParty)/oauth/app")! }
     }
+
+    /// Whether this build shows Xenon Accounts at all (`XENON_ACCOUNTS`). Without it nothing here ever runs.
+    public static let isOffered = Bundle.main.object(forInfoDictionaryKey: "XenonAccounts") as? String == "YES"
 
     public enum AddressProblem: Error, Equatable {
         /// Plain HTTP, over which anyone on the network could read the sign-in.

@@ -23,6 +23,7 @@ extension SyncAccount {
     public func connect(to service: SyncService, email: String, password: String, name: String) async throws {
         struct Prelogin: Decodable { let kdfSalt: String; let kdfParams: SyncCrypto.Derivation }
         guard try saved().device == nil else { throw SyncProblem.superseded }
+        let departures = departures
         try await check(service, again: true)
         let cost: Prelogin = try await ask(SyncTransport.request(try url(service, "auth/prelogin"), ["email": email]))
         let master = try SyncCrypto.masterKey(password: password, salt: cost.kdfSalt, cost.kdfParams)
@@ -33,6 +34,7 @@ extension SyncAccount {
         do {
             let key = try SyncCrypto.unwrap(credentials.wrappedAccountKey ?? "", key: SyncCrypto.passwordWrapKey(master))
             device.root = SyncRoot(generation: credentials.accountKeyVersion, key: key)
+            guard departures == self.departures else { throw SyncProblem.superseded }
             try await join(device)
         } catch {
             _ = await revokeCustom(device, access: credentials.accessToken)

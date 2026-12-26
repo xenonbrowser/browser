@@ -119,6 +119,7 @@ targets:
         SUPPORTS_MACCATALYST: NO
       configs:
         Debug:
+          XENON_ACCOUNTS: YES
           APP_ENTITLEMENTS_FILE: Config/Development.entitlements
           # A Debug build links the app as a library that the hosted tests load. The linker keeps whatever a library
           # exports, so export only what the tests use and leave out the crypto and ad blocking code nothing calls.
@@ -128,6 +129,8 @@ targets:
           LD_ENTITLEMENTS_SECTION: $(UNSIGNED_ENTITLEMENTS_$(CODE_SIGNING_ALLOWED))
           UNSIGNED_ENTITLEMENTS_NO: $(SRCROOT)/Config/UnsignedSimulator.entitlements
         Release:
+          # Xenon Accounts stay out of TestFlight and the App Store until their launch is approved.
+          XENON_ACCOUNTS: NO
           APP_ENTITLEMENTS_FILE: Config/Xenon.entitlements
           EXCLUDED_SOURCE_FILE_NAMES: ActionController.swift
           SHRINK_APP_ICONS: YES

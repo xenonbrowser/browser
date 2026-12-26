@@ -118,7 +118,7 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
 
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case profiles, search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
+    case sync, profiles, search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
          browserTheme, appIcon, startPage, toolbars, haptics, notifications, websiteSettings, openLinks, features, feedback,
          reportNotifications, support, about
 
@@ -126,6 +126,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
+        case .sync: "Xenon Sync"
         case .search: "Search"
         case .privacy: "Privacy & Security"
         case .profiles: "Profiles"
@@ -154,6 +155,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
 
     public var symbol: String {
         switch self {
+        case .sync: "arrow.triangle.2.circlepath"
         case .search: "magnifyingglass"
         case .privacy: "hand.raised"
         case .profiles: "person.2"
@@ -183,6 +185,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     /// The names of the controls on the pages. Settings and its search both read them here, so they always agree.
     /// A control named for its page uses the page's title.
     public enum Control {
+        public static let xenonAccount = "Xenon Account"
         public static let searchEngine = "Search Engine"
         public static let searchSuggestions = "Search Suggestions"
         public static let pastSearches = "Past Searches"
@@ -267,6 +270,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                         (Control.excludeAdultSites, ["adult", "nsfw", "unrecorded", "history"]),
                         (Control.lockHistory, ["history", "face id", "touch id", "passcode"]),
                         (Control.websiteData, ["cookies", "storage"]), (Control.clearHistoryAndWebsiteData, [])]
+        case .sync: [(Control.xenonAccount, ["account", "sign in", "log in", "passkey", "recovery kit", "devices", "encryption"])]
         case .profiles: [(title, ["account", "switch", "lock", "add profile"])]
         case .privateBrowsing: [(Control.privateTheme, ["appearance", "private colors"]),
                                 (Control.alwaysOpenPrivateTabs, ["private", "links", "widgets", "bookmarks"]),
@@ -339,12 +343,13 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
 
     /// The controls `query` names, by their own name first, then by their page's name or a word they are
     /// known by. An empty query finds nothing.
-    public static func search(_ query: String, hasHighlights: Bool = true, christmasWeek: Bool = false, following: Bool = false) -> [Match] {
+    public static func search(_ query: String, hasHighlights: Bool = true, christmasWeek: Bool = false, following: Bool = false,
+                              syncing: Bool = false) -> [Match] {
         guard query.contains(where: { !$0.isWhitespace }) else { return [] }
         let finds = matcher(for: query)
         var named: [Match] = [], related: [Match] = []
         // Every build can send feedback. Following reports, and its alerts, need report following.
-        for page in allCases where page != .reportNotifications || following {
+        for page in allCases where (page != .reportNotifications || following) && (page != .sync || syncing) {
             var controls = page.controls
             if !following && page == .feedback { controls = controls.filter { $0.title == Control.sendFeedback } }
             if christmasWeek && page == .browserTheme { controls += holidayControls }
