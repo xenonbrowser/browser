@@ -112,7 +112,7 @@ struct LibraryModelsTests {
     @Test func bookmarkFileKeepsTitlesAndLinksBothWays() {
         let saved = [Bookmark(title: "Tom & \"Jerry\" <3", url: URL(string: "https://example.com/it's-a-page?a=1&b=2")!),
                      Bookmark(title: "Swift", url: URL(string: "https://swift.org/")!)]
-        let read = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for: saved))
+        let read = BookmarkFile.read(BookmarkFile.html(for: saved)).pages
         #expect(read.map(\.title) == saved.map(\.title))
         #expect(read.map(\.url) == saved.map(\.url))
         // Another browser's file: links that are not web pages are left out.
@@ -122,7 +122,7 @@ struct LibraryModelsTests {
         <DT><a href="javascript:void(0)">Bookmarklet</a>
         </DL><p><DT><A HREF='http://b.test/'></A></DL>
         """
-        #expect(BookmarkFile.bookmarks(fromHTML: foreign).map(\.title) == ["A", "b.test"])
+        #expect(BookmarkFile.read(foreign).pages.map(\.title) == ["A", "b.test"])
     }
 
     @Test func nestedFoldersSurviveAnotherBrowsersFileAndRepeatedRoundTrips() {
@@ -143,11 +143,11 @@ struct LibraryModelsTests {
             </DL><p>
         </DL><p>
         """
-        let first = BookmarkFile.html(for: BookmarkFile.bookmarks(fromHTML: tree))
+        let first = BookmarkFile.html(for: BookmarkFile.read(tree).pages)
         let rows = first.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         let expected = tree.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         #expect(Array(rows.drop(while: { $0 != "<DL><p>" })) == expected)
-        #expect(BookmarkFile.html(for: BookmarkFile.bookmarks(fromHTML: first)) == first)
+        #expect(BookmarkFile.html(for: BookmarkFile.read(first).pages) == first)
     }
 
     @Test func aFavoriteKeptBeforeIconsCouldBeChosenStillLoads() throws {

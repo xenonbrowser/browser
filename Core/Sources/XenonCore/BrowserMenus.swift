@@ -53,16 +53,6 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
         Section(title: "Tabs", moreTitle: nil, items: [.tabActions], more: []),
         Section(title: "Browser", moreTitle: nil, items: [.moveAside, .hideToolbar], more: [], inOneRow: true)
     ]
-
-    /// The rows the top level of the menu shows: each item, each non-empty submenu, and the row Settings shares
-    /// with the browser's own items.
-    public static func topLevelRows(hiding hidden: Set<PageMenuItem>) -> Int {
-        sections.reduce(0) { rows, section in
-            if section.inOneRow { return rows + 1 }
-            let shown = section.shown(hiding: hidden)
-            return rows + shown.items.count + (shown.more.isEmpty ? 0 : 1)
-        }
-    }
 }
 
 /// A notification's delivery choice is independent of the operation it describes.

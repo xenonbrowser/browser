@@ -4,10 +4,20 @@ import XenonCore
 
 @Suite("Browser menus")
 struct BrowserMenusTests {
+    /// The rows the top level of the menu shows: each item, each non-empty submenu, and the row Settings shares
+    /// with the browser's own items.
+    private func topLevelRows(hiding hidden: Set<PageMenuItem>) -> Int {
+        PageMenuItem.sections.reduce(0) { rows, section in
+            if section.inOneRow { return rows + 1 }
+            let shown = section.shown(hiding: hidden)
+            return rows + shown.items.count + (shown.more.isEmpty ? 0 : 1)
+        }
+    }
+
     /// A 6.3-inch phone at the default text size shows ten rows and their section gaps above the address
     /// without scrolling the menu, so its everyday actions and Settings stay in those ten.
     @Test func pageMenuTopLevelFitsAPhoneWithEveryItemStillOffered() {
-        #expect(PageMenuItem.topLevelRows(hiding: []) <= 10)
+        #expect(topLevelRows(hiding: []) <= 10)
         let offered = PageMenuItem.sections.flatMap { $0.items + $0.more }
         #expect(offered.count == PageMenuItem.allCases.count)
         #expect(Set(offered) == Set(PageMenuItem.allCases))
@@ -21,7 +31,7 @@ struct BrowserMenusTests {
         // A submenu whose items are all hidden takes no row.
         let library = PageMenuItem.sections[1]
         #expect(library.shown(hiding: Set(library.more)).more.isEmpty)
-        #expect(PageMenuItem.topLevelRows(hiding: Set(library.more)) == PageMenuItem.topLevelRows(hiding: []) - 1)
+        #expect(topLevelRows(hiding: Set(library.more)) == topLevelRows(hiding: []) - 1)
     }
 
     @Test(arguments: [("zoom", SettingsPage.websiteSettings, "Page Zoom", "Website Settings"),
