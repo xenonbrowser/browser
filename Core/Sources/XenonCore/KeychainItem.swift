@@ -34,9 +34,12 @@ public struct KeychainItem {
         try Self.check(SecItemAdd(added as CFDictionary, nil), allowing: errSecDuplicateItem)
     }
 
+    /// In one step, so an app closed in between has either the old data or the new.
     public func replace(with data: Data) throws {
-        try remove()
-        try insertIfAbsent(data)
+        let changes = [kSecValueData: data, kSecAttrAccessible: accessibility] as [CFString: Any]
+        let status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+        if status == errSecItemNotFound { return try insertIfAbsent(data) }
+        try Self.check(status, allowing: errSecSuccess)
     }
 
     public func remove() throws {

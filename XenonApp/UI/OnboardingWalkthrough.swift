@@ -139,12 +139,11 @@ struct OnboardingWalkthrough: View {
     }
 
     var body: some View {
-        GeometryReader { space in
-            let compact = space.size.standsLessonBesideArtwork()
+        WalkthroughSurface { room in
             VStack(spacing: 0) {
                 // Keep the essentials before the optional pages for swiping back.
                 WalkthroughPager(position: $position, pages: essentials + power, move: move) { item, size in
-                    page(item, size: size, compact: compact, top: space.safeAreaInsets.top)
+                    page(item, size: size, room: room)
                         .onAppear {
                             // Scroll only after Explore has mounted its first target.
                             if item == .moveButtons && step == .finish { show(.moveButtons) }
@@ -152,10 +151,7 @@ struct OnboardingWalkthrough: View {
                 }
                 WalkthroughNavigation(page: step, pages: steps, hasEarlier: step != essentials.first,
                                       finish: "Finish walkthrough", move: move)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: 464)
-                    .padding(.leading, compact ? space.size.width * 0.36 : 0)
+                    .walkthroughFooter(in: room)
             }
         }
         .onChange(of: step) {
@@ -195,11 +191,11 @@ struct OnboardingWalkthrough: View {
         browser.haptics.play(.tap)
     }
 
-    private func page(_ item: Step, size: CGSize, compact: Bool, top: CGFloat) -> some View {
+    private func page(_ item: Step, size: CGSize, room: WalkthroughRoom) -> some View {
         // Leave the practice address and the entire drag range above the pager.
         let artHeight = item == .moveButtons ? min(320, max(104, size.height * 0.2))
             : min(320, max(124, size.height * (item == .menu || item == .tabs ? 0.26 : 0.33)))
-        return WalkthroughPage(size: size, compact: compact, top: top, artHeight: artHeight, move: move) { art in
+        return WalkthroughPage(size: size, room: room, artHeight: artHeight, move: move) { art in
             illustration(item, size: art)
         } lesson: {
             lesson(item)
@@ -312,9 +308,8 @@ struct FeedbackTip: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        GeometryReader { space in
-            WalkthroughPage(size: space.size, compact: space.size.standsLessonBesideArtwork(under: 380),
-                            top: space.safeAreaInsets.top, artHeight: min(320, max(124, space.size.height * 0.5))) { art in
+        WalkthroughSurface(besideUnder: 380) { room in
+            WalkthroughPage(size: room.size, room: room, artHeight: min(320, max(124, room.size.height * 0.5))) { art in
                 Artwork(width: art.width)
             } lesson: {
                 VStack(spacing: 14) { WalkthroughHeading(title: Self.title, detail: Self.detail) }

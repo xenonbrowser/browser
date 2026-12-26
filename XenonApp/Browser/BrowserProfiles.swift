@@ -14,8 +14,10 @@ final class BrowserProfiles: ObservableObject {
         var symbol = "person.crop.circle"
         var picture: Data?
         var locked = false
-        var routingID: String { id?.uuidString ?? "original" }
+        var routingID: String { BrowserProfiles.routingID(id) }
     }
+
+    nonisolated static func routingID(_ id: UUID?) -> String { id?.uuidString ?? "original" }
 
     private struct Catalog: Codable {
         var ids: Set<UUID> = []
@@ -117,6 +119,10 @@ final class BrowserProfiles: ObservableObject {
     @Published private var erasing: Task<Bool, Never>?
     // Disposed sessions stay routable so late background events still complete.
     private var retiring: [UUID: DownloadStore] = [:]
+    #if XENON_ACCOUNTS
+    /// The accounts that served those profiles, so nothing they still wait for can store keys again.
+    private var leaving: [UUID: SyncAccount] = [:]
+    #endif
     private let credentials: (UUID) -> KagiSession
 
     init(original: BrowserStore.Profile, support: URL = .applicationSupportDirectory,
@@ -131,6 +137,9 @@ final class BrowserProfiles: ObservableObject {
         catalog = original.defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }
             ?? Catalog()
         original.hidesSystemActivity = identity(nil).locked
+        #if XENON_ACCOUNTS
+        guardAccount(of: original)
+        #endif
         if !catalog.removing.isEmpty { retryRemovals() }
         #if DEBUG && targetEnvironment(simulator)
         seedPreferences()
@@ -335,11 +344,57 @@ final class BrowserProfiles: ObservableObject {
             downloads: DownloadStore(directory: root.appending(path: "Downloads"), profileID: id, journal: defaults),
             readingDirectory: root.appending(path: "Reading")
         )
+        #if XENON_ACCOUNTS
+        profile.reachAccounts(on: original.sync.hosted, by: original.sync.connect)
+        guardAccount(of: profile)
+        #endif
         loaded[id] = profile
         profile.isTestFlight = original.isTestFlight
         profile.downloads.reconnect()
         return profile
     }
+
+    #if XENON_ACCOUNTS
+    /// An account connects to one profile here. Two would write the same bookmarks twice.
+    private func guardAccount(of profile: BrowserStore.Profile) {
+        profile.sync.otherOwner = { [weak self, id = profile.id] mark in
+            guard let self else { return nil }
+            return choices.first { item in
+                item.id != id && (model(item.id)?.has(mark) ?? (SyncModel.mark(in: preferences(for: item.id)) == mark))
+            }?.routingID
+        }
+    }
+
+    /// The account of a profile that is open. Another one's mark is in its preferences.
+    private func model(_ id: UUID?) -> SyncModel? {
+        guard let id else { return original.sync }
+        return loaded[id]?.sync
+    }
+
+    #if DEBUG || XENON_DEV
+    /// Whether no profile has an account, so nothing of one service can meet another.
+    var canChooseSyncService: Bool {
+        catalog.removing.isEmpty && choices.allSatisfy { item in
+            model(item.id).map { !$0.usesService } ?? (SyncModel.mark(in: preferences(for: item.id)) == nil)
+        }
+    }
+
+    func chooseSyncService(_ service: SyncService.Hosted) {
+        guard canChooseSyncService else { return }
+        service.save(in: original.defaults)
+        for profile in [original] + loaded.values { profile.sync.use(service) }
+        objectWillChange.send()
+    }
+    #endif
+
+    /// The keys go now. The service hears of it when it can be reached, and otherwise still lists this device.
+    private func eraseAccount(of id: UUID) async -> Bool {
+        guard let tell = try? await (leaving[id] ?? original.sync.connect(original.sync.hosted, id.uuidString)).leave()
+        else { return false }
+        Task { await tell() }
+        return true
+    }
+    #endif
 
     private func slot(_ scene: String) -> String { original.supportsMultipleScenes ? scene : "single" }
 
@@ -445,18 +500,27 @@ final class BrowserProfiles: ObservableObject {
             // Reconnect even after a cold launch so dispose cancels system-owned downloads.
             let profile = owner(id)
             retiring[id] = profile.downloads
+            #if XENON_ACCOUNTS
+            leaving[id] = profile.sync.account
+            #endif
             loaded[id] = nil
             await profile.dispose()
         }
         guard await erase(id) else { return }
         catalog.removing.remove(id)
         retiring[id] = nil
+        #if XENON_ACCOUNTS
+        leaving[id] = nil
+        #endif
     }
 
     private func erase(_ id: UUID) async -> Bool {
         let paths = [directory(support, id), directory(original.cachesDirectory, id)]
         original.defaults.removePersistentDomain(forName: suite(id))
-        let cleared = await credentials(id).erase()
+        var cleared = await credentials(id).erase()
+        #if XENON_ACCOUNTS
+        if await !eraseAccount(of: id) { cleared = false }
+        #endif
         let deleted = await Task.detached {
             do {
                 for path in paths where FileManager.default.fileExists(atPath: path.path) {

@@ -105,8 +105,9 @@ Xenon is built with SwiftUI and WebKit. It uses Brave's [adblock-rust](https://g
 | [Testing and CI](Docs/testing.md) | Running and writing tests, and the merge queue |
 | [Responsiveness](Docs/responsiveness.md) | Speed budgets for app changes |
 | [Releasing](Docs/releasing.md) | Shipping a version and writing What's New pages |
-| [Signing](Docs/signing.md) | Extensions, profiles and the default-browser entitlement |
+| [Signing](Docs/signing.md) | Extensions, profiles, the default-browser entitlement and associated domains |
 | [Tool updates](Docs/tool-updates.md) | Updating pinned packages, tools and filter sources |
+| [Xenon Accounts](Docs/accounts.md) | Connecting a profile, its keys and the simulated service |
 | [Feedback notifications](Docs/feedback-notifications.md) | How report alerts work |
 | [In-app purchases](Docs/purchases.md) | Products and what they unlock |
 | [Engine](ENGINE.md) | Why Xenon uses WebKit |

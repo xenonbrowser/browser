@@ -297,7 +297,7 @@ struct NewTabView: View {
             // does a tap on the page that lands on nothing.
             .scrollDismissesKeyboard(.immediately)
             .onTapGesture {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                UIApplication.shared.hideKeyboard()
             }
             .safeAreaInset(edge: controlsEdge, spacing: 0) {
                 Color.clear.frame(height: glow && controlsEdge == .top ? 0 : controlsHeight)

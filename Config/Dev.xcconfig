@@ -6,13 +6,16 @@
 //
 // The derived bundle ID is dev.kil.xenon.dev.
 
+// Xenon Dev has Xenon Accounts before the released app does.
+#include "Accounts.xcconfig"
+
 APP_IDENTIFIER_SUFFIX = .dev
 APP_DISPLAY_NAME = Xenon Dev
 APP_SHORT_NAME = Xenon Dev
 APP_ICON_NAME = AppIconDev
 // DevApps archives use Release, but only the production App ID can be a default browser.
 APP_ENTITLEMENTS_FILE = Config/Development.entitlements
-SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) XENON_DEV
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) XENON_DEV XENON_ACCOUNTS
 // Xenon Dev follows reports only through the in-process preview (XENON_PREVIEW_FEEDBACK).
 XENON_FEEDBACK_FOLLOWING = NO
 XENON_FEEDBACK_RELAY =

@@ -58,6 +58,9 @@ struct SettingsView: View {
         NavigationStack(path: $path) {
             Form {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    #if XENON_ACCOUNTS
+                    Section { pages(.sync) }
+                    #endif
                     Section("Personalization") {
                         pages(.browserTheme)
                         appearancePicker
@@ -90,6 +93,9 @@ struct SettingsView: View {
             .task {
                 catalog = await AppIconCatalog.loadBundled()
             }
+            #if XENON_ACCOUNTS
+            .task(id: browser.profile.id) { await browser.profile.sync.loadProfile() }
+            #endif
         }
     }
 
@@ -160,11 +166,21 @@ struct SettingsView: View {
         }
     }
 
+    private func artwork(_ page: SettingsPage) -> String? {
+        switch page {
+        #if XENON_ACCOUNTS
+        case .sync: "SyncIcon"
+        #endif
+        case .appIcon: appIcon?.previewAsset ?? "AppIconPreview"
+        default: nil
+        }
+    }
+
     @ViewBuilder private func icon(_ page: SettingsPage) -> some View {
         if page == .browserTheme {
             regular.palette.swatch
-        } else if page == .appIcon {
-            Image(appIcon?.previewAsset ?? "AppIconPreview")
+        } else if let artwork = artwork(page) {
+            Image(artwork)
                 .resizable().scaledToFit().frame(width: 31, height: 31).accessibilityHidden(true)
         } else {
             let tint: Color = switch page {
@@ -212,6 +228,9 @@ struct SettingsView: View {
         case .browserTheme: regular.rawValue
         case .appIcon: appIcon?.title ?? "Xenon"
         case .search: browser.profile.preferences.searchEngine.displayName
+        #if XENON_ACCOUNTS
+        case .sync: browser.profile.sync.isMarked ? browser.profile.sync.profile?.name ?? "Account" : nil
+        #endif
         default: nil
         }
     }
@@ -257,6 +276,9 @@ struct SettingsView: View {
                 browser.tabManager.newTab(url: url)
                 onShowPage()
             }
+        #if XENON_ACCOUNTS
+        case .sync: SyncSettings(sync: browser.profile.sync).id(browser.profile.id)
+        #endif
         case .profiles: ProfileSettings()
         case .privacy: PrivacySettingsPage()
         case .privateBrowsing: PrivateBrowsingSettings()

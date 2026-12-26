@@ -1,0 +1,8 @@
+// Xenon Accounts are compiled only into Debug builds and Xenon Dev until their launch is approved.
+// Docs/accounts.md lists what the launch changes.
+
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) XENON_ACCOUNTS
+XENON_ACCOUNTS_CAMERA_USE = , and scan codes yourself in Xenon
+XENON_ACCOUNTS_FACE_ID_USE = , and to confirm sensitive changes
+// Release leaves this catalog out.
+XENON_ACCOUNTS_CATALOG =

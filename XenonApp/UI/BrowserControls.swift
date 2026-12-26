@@ -313,11 +313,39 @@ extension View {
         }
     }
 
+    /// For pages with fields whose keyboard has no key that lowers it, such as a number pad or a field of many lines.
+    func hidesKeyboard() -> some View { modifier(KeyboardHiding()) }
+
     func floatingBrowserControl(in shape: some Shape = Capsule(), collectsSnow: Bool = true, draggable: Bool = false) -> some View {
         background {
             BrowserGlass(shape: shape)
                 .overlay { if collectsSnow { SnowCap(radius: .greatestFiniteMagnitude, draggable: draggable) } }
         }
+    }
+}
+
+extension UIApplication {
+    func hideKeyboard() { sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+}
+
+private struct KeyboardHiding: ViewModifier {
+    @Environment(\.browserAnimation) private var motion
+    @State private var isUp = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+                if isUp {
+                    BrowserControl(dismissing: "Hide keyboard", symbol: "keyboard.chevron.compact.down", action: UIApplication.shared.hideKeyboard)
+                        .floatingBrowserControl(in: Circle())
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .transition(.opacity)
+                }
+            }
+            .animation(motion, value: isUp)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in isUp = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in isUp = false }
     }
 }
 

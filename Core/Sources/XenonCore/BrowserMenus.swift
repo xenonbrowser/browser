@@ -119,6 +119,9 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     // Search uses declaration order for equally named controls. Offer general site choices before private overrides.
+    #if XENON_ACCOUNTS
+    case sync
+    #endif
     case profiles, search, privacy, websiteSettings, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
          browserTheme, appIcon, startPage, toolbars, haptics, notifications, openLinks, features, feedback,
          reportNotifications, support, about
@@ -127,6 +130,9 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
+        #if XENON_ACCOUNTS
+        case .sync: "Xenon Sync"
+        #endif
         case .search: "Search"
         case .privacy: "Privacy & Security"
         case .profiles: "Profiles"
@@ -155,6 +161,9 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
 
     public var symbol: String {
         switch self {
+        #if XENON_ACCOUNTS
+        case .sync: "arrow.triangle.2.circlepath"
+        #endif
         case .search: "magnifyingglass"
         case .privacy: "hand.raised"
         case .profiles: "person.2"
@@ -184,6 +193,18 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     /// The names of the controls on the pages. Settings and its search both read them here, so they always agree.
     /// A control named for its page uses the page's title.
     public enum Control {
+        #if XENON_ACCOUNTS
+        public static let setUpSync = "Set Up Xenon Sync"
+        public static let haveAccount = "I Already Have an Account"
+        public static let useYourOwnServer = "Use Your Own Server"
+        public static let devices = "Devices"
+        public static let recoveryKit = "Recovery Kit"
+        public static let signInAndData = "Sign-In & Data"
+        public static let exportAccountData = "Export Account Data"
+        public static let eraseAccountData = "Erase Account Data"
+        public static let deleteAccount = "Delete Account"
+        public static let disconnect = "Disconnect"
+        #endif
         public static let searchEngine = "Search Engine"
         public static let searchSuggestions = "Search Suggestions"
         public static let pastSearches = "Past Searches"
@@ -269,6 +290,14 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                         (Control.excludeAdultSites, ["adult", "nsfw", "unrecorded", "history"]),
                         (Control.lockHistory, ["history", "face id", "touch id", "passcode"]),
                         (Control.websiteData, ["cookies", "storage"]), (Control.clearHistoryAndWebsiteData, [])]
+        #if XENON_ACCOUNTS
+        case .sync: [(Control.setUpSync, ["create account", "sign up", "bookmarks", "encryption"]),
+                     (Control.haveAccount, ["log in", "sign in", "passkey", "apple", "google", "github", "email"]),
+                     (Control.useYourOwnServer, ["self-hosted"]), (Control.devices, ["account", "approve", "pair", "qr code"]),
+                     (Control.recoveryKit, ["account", "backup"]), (Control.signInAndData, ["account", "passkey", "email", "sign-in methods"]),
+                     (Control.exportAccountData, ["download"]), (Control.eraseAccountData, ["reset"]), (Control.deleteAccount, ["close"]),
+                     (Control.disconnect, ["account", "sign out"])]
+        #endif
         case .profiles: [(title, ["account", "switch", "lock", "add profile"])]
         case .privateBrowsing: [(Control.privateTheme, ["appearance", "private colors"]),
                                 (Control.alwaysOpenPrivateTabs, ["private", "links", "widgets", "bookmarks"]),

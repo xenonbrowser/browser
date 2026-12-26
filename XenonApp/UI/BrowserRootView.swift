@@ -590,7 +590,7 @@ struct BrowserRootView: View {
         let bleed = pageBleed(page, in: proxy)
         let showOverview = {
             // The overview stands over the browser, so a field left in focus would keep its keyboard up over it.
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            UIApplication.shared.hideKeyboard()
             guard let selected = browser.tabManager.selectedTab else { return }
             overviewCovers = false
             overviewShowings += 1

@@ -187,6 +187,23 @@ final class BrowserStore {
         var handedLink: (address: URL, date: Date)?
         let authenticateProfile: @MainActor (String) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
+        #if XENON_ACCOUNTS
+        /// The profile's Xenon Account, or none. It reads and sends nothing until its page is opened.
+        @ObservationIgnored private(set) lazy var sync = account(on: .saved(in: defaults), by: SyncModel.keychainAccount)
+
+        private func account(on service: SyncService.Hosted,
+                             by connect: @escaping @Sendable (SyncService.Hosted, String) -> SyncAccount) -> SyncModel {
+            let sync = SyncModel(owner: BrowserProfiles.routingID(id), defaults: defaults, hosted: service, connect: connect)
+            sync.authorize = authenticateOwner
+            return sync
+        }
+
+        /// Reaches accounts another way than a profile does by itself. Only before anything reads `sync`.
+        func reachAccounts(on service: SyncService.Hosted? = nil,
+                           by connect: @escaping @Sendable (SyncService.Hosted, String) -> SyncAccount) {
+            sync = account(on: service ?? .saved(in: defaults), by: connect)
+        }
+        #endif
 
         init(
             id: UUID? = nil,
@@ -319,6 +336,9 @@ final class BrowserStore {
 
         func dispose() async {
             disposed = true
+            #if XENON_ACCOUNTS
+            sync.close()
+            #endif
             for window in windows.allObjects { retireOwner(of: window.session) }
             siteIcons.clear()
             initialFiltersTask?.cancel()

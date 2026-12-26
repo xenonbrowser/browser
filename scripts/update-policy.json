@@ -27,6 +27,13 @@
       "files": {
         "GitLabMark.imageset/GitLabMark.svg": "a7989957b4135c1e16bd4f14813e09421bd1f9133b47d8c2512495c57067d699"
       }
+    },
+    {
+      "source": "https://github.com/xenonbrowser/design/blob/v0.3.1/src/assets/sync-icon.svg",
+      "license": "Xenon artwork",
+      "files": {
+        "../Accounts.xcassets/SyncIcon.imageset/SyncIcon.svg": "566e1386f48659bb87ee85371f961b73bb816fa49ce99516857987d178409b45"
+      }
     }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "originHash" : "00184670658fc9717846760e29373ee5abf7308b7df54b2845320696b58b29fd",
+  "originHash" : "09785e159cbfc56001931d553eacdbf905dc895dc563823dac74310971b1fb39",
   "pins" : [
     {
       "identity" : "feedback-intake",
@@ -31,6 +31,14 @@
       "location" : "https://github.com/apple/swift-crypto.git",
       "state" : {
         "revision" : "b0b1963823fe828065ef49c09c8c9489f43cf7be"
+      }
+    },
+    {
+      "identity" : "swift-sodium",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jedisct1/swift-sodium.git",
+      "state" : {
+        "revision" : "fe3e08a4baada3ce1892a6d396e74b1fc668cf19"
       }
     }
   ],

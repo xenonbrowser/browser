@@ -924,7 +924,8 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(title.appears())
         title.waitForRest()
         captureHighlight("Expanded window")
-        XCTAssertTrue(title.isHittable, "The selected page must stay on screen after resizing")
+        // Nothing takes touches while the system fades the inner display in.
+        XCTAssertTrue(settles { title.isHittable }, "The selected page must stay on screen after resizing")
         let close = app.buttons["Close What’s New"].frame
         let next = app.buttons["Next"].frame
         XCTAssertEqual(title.frame.midX, (close.midX + next.midX) / 2, accuracy: 8,
@@ -1243,10 +1244,13 @@ final class SettingsUITests: BrowserUITests {
 
         // Settings is a sheet over the page, closed with its checkmark.
         XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
-        XCTAssertTrue(app.buttons["App Icon"].isHittable, "Personalization must be visible when Settings opens")
+        let appIcon = app.buttons["App Icon"]
+        XCTAssertTrue(appIcon.isHittable, "Personalization must be visible when Settings opens")
+        // Compared before any scrolling, which can take either row out of the list. The list opens at its top, so a row
+        // it hasn't reached yet is below.
         let search = app.buttons["Search"]
+        XCTAssertFalse(search.exists && search.frame.minY < appIcon.frame.minY, "Personalization must stand above Search")
         revealSettingsControl(search)
-        XCTAssertLessThan(app.buttons["App Icon"].frame.minY, search.frame.minY)
         search.tap()
         XCTAssertTrue(app.buttons["DuckDuckGo"].appears(within: controlTimeout))
 
