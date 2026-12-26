@@ -1421,24 +1421,35 @@ final class BrowserPrivacyTests: XCTestCase {
     }
 
     func testRejectedExceptionRollsBackItsOwnListAndKeepsTheOthers() async throws {
+        let (lists, _) = try await updatedExceptions("@@/rejected.png$image", for: "/ad.png$image")
+        XCTAssertEqual(lists.compiledVersions(), ["easylist": "1", "ubo-filters": "1"])
+        XCTAssertTrue(lists.failed.contains("ubo-filters"))
+        XCTAssertFalse(lists.failed.contains("easylist"))
+    }
+
+    func testExceptionThatLeavesAnotherListWithoutRulesTakesEffect() async throws {
+        let (lists, parts) = try await updatedExceptions("##.sponsor\n#@#.ad", for: "##.ad")
+        XCTAssertEqual(lists.compiledVersions(), ["easylist": "1", "ubo-filters": "2"])
+        XCTAssertEqual(parts?.map(\.sources), [["ubo-filters"]])
+        XCTAssertTrue(lists.failed.isDisjoint(with: ["easylist", "ubo-filters"]))
+    }
+
+    /// Both lists at their first edition, then the exceptions updated.
+    private func updatedExceptions(_ update: String, for blocks: String) async throws -> (FilterLists, [FilterLists.Part]?) {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let blocks = fixture.directory.appending(path: "blocks.txt")
-        try edition("1", rule: "/ad.png$image").write(to: blocks)
-        let exceptions = fixture.directory.appending(path: "exceptions.txt")
-        try edition("1", rule: "@@/needed.png$image").write(to: exceptions)
-        let update = edition("2", rule: "@@/rejected.png$image")
+        let first = fixture.directory.appending(path: "blocks.txt"), second = fixture.directory.appending(path: "exceptions.txt")
+        try edition("1", rule: blocks).write(to: first)
+        try edition("1", rule: "##.sponsor\n@@/needed.png$image").write(to: second)
+        let next = edition("2", rule: update)
         let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
-                                bundled: ["easylist": blocks, "ubo-filters": exceptions], store: fixture.ruleStore,
-                                fetch: { _ in update }, compiler: { store, id, json in
+                                bundled: ["easylist": first, "ubo-filters": second], store: fixture.ruleStore,
+                                fetch: { _ in next }, compiler: { store, id, json in
             if json.contains("rejected") { throw CocoaError(.fileWriteUnknown) }
             return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
         })
         _ = await lists.load()
-        _ = await lists.rebuild(.init(), downloading: ["ubo-filters"]).value
-        XCTAssertEqual(lists.compiledVersions(), ["easylist": "1", "ubo-filters": "1"])
-        XCTAssertTrue(lists.failed.contains("ubo-filters"))
-        XCTAssertFalse(lists.failed.contains("easylist"))
+        return (lists, await lists.rebuild(.init(), downloading: ["ubo-filters"]).value)
     }
 
     func testUnsupportedDownloadKeepsSharedEditionWhileSiblingAdvances() async throws {

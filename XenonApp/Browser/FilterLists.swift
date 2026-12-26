@@ -395,16 +395,17 @@ final class FilterLists: ObservableObject {
             return result
         }
         let owners = selection.filter { !result.snapshot.missing.contains($0.id) }
+        var working = Set<String>()
         for converted in FilterListConverter.ruleLists(from: texts) {
             let ids = converted.owners.map { owners[$0].id }
             result.rules.append(contentsOf: converted.lists)
             result.snapshot.owners.append(contentsOf: repeatElement(ids, count: converted.lists.count))
             let exceptionSources = converted.exceptionSources.map { owners[$0].id }
             result.exceptionSources.append(contentsOf: repeatElement(exceptionSources, count: converted.lists.count))
+            // A source can consist of exceptions for the others, and they can leave another without any rule.
+            if !converted.lists.isEmpty || !exceptionSources.isEmpty { working.formUnion(ids + exceptionSources) }
         }
-        // A source can consist of exceptions for the others.
-        let working = result.snapshot.owners.joined(), exempting = result.exceptionSources.joined()
-        result.unsupported = Set(owners.map(\.id)).subtracting(working).subtracting(exempting)
+        result.unsupported = Set(owners.map(\.id)).subtracting(working)
         return result
     }
 
