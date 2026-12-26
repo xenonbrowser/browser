@@ -139,7 +139,8 @@ build:
 - `ios / iPhone affected tests` runs the iPhone tests when the PR selects both iPad and iPhone tests (XEN-726).
 - `ios / iPhone Duo tests` runs when the PR selects an [iPhone Duo test](#iphone-duo-tests).
 
-`CI Gate` needs every job that started to pass.
+`CI Gate` needs every job that started to pass. Merge-queue jobs use `fail-fast`, so a failure in one shard cancels the
+remaining GetMac runners immediately instead of burning minutes on an entry that will not land.
 Building and testing after every push would spend GetMac minutes on commits that a later push replaces.
 
 The queue tests up to three PRs at once and can merge up to three together. Each PR has its own run, on a commit that

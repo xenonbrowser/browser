@@ -101,6 +101,7 @@ test("every merge queue check covers the pull requests ahead in the queue, and o
     const inputs = { base: released ?? run(ci, /^ {4}uses: \.\/\.github\/workflows\/ios-verify\.yml\n(?: {4}.*\n)*? {6}base: \$\{\{ (.*) \}\}$/mu, { github, needs: { changes } }) };
     assert.equal(inputs.base, base, event_name);
     assert.equal(run(verify, /^ {10}fetch-depth: \$\{\{ (.*) \}\}$/mu, { inputs }), depth, event_name);
+    assert.equal(run(verify, /^ {6}fail-fast: \$\{\{ (.*) \}\}$/mu, { github }), event_name === "merge_group", event_name);
     assert.equal(run(verify, /^ {6}- name: Compare the app's size with the recorded one\n {8}if: (.*)$/mu, { github, inputs, matrix: { shard: 0 } }), sized, event_name);
   }
 });

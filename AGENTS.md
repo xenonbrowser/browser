@@ -171,9 +171,10 @@ these owners must extend the applicable deterministic checks. A timing sample al
 
 ## App size
 
-The merge queue measures every app it builds with `scripts/app-size.mjs` and fails a PR whose files or code differ by
-more than 3% from `.github/app-size.json`. Past 1.5% it warns, because changes that each pass add up until one of them
-fails for all. `main` holds its own build to the files number after each merge. TestFlight and App Store archives are
+The merge queue measures every app it builds with `scripts/app-size.mjs` and fails a PR whose files differ by more than
+3%, or whose Debug code grows by more than 3%, from `.github/app-size.json`. Past 1.5% it warns, because changes that
+each pass add up until one of them fails for all. Debug code decreases over 3% warn with the lower number instead of
+failing the merge queue. `main` holds its own build to the files number after each merge. TestFlight and App Store archives are
 held to it before the upload, unless their commit is older than the script. The numbers are megabytes on a 3x iPhone,
 before Apple's compression.
 
