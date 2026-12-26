@@ -338,6 +338,7 @@ struct ShownItemsEditor<Item: ShownItem, More: View>: View {
     let rest: String
     var styled = false
     var choices = Array(Item.allCases)
+    var locked: Item?
     var unlimited = false
     var canAdd: ((Item) -> Bool)?
     var usage: String?
@@ -350,7 +351,17 @@ struct ShownItemsEditor<Item: ShownItem, More: View>: View {
         Form {
             Section {
                 ForEach(shown) { item in
-                    row(item)
+                    if item == locked {
+                        HStack {
+                            row(item)
+                            Spacer()
+                            Label("TestFlight", systemImage: "lock.fill").font(.footnote)
+                        }
+                        .lockedToolbarItem(item.title)
+                        .deleteDisabled(true)
+                    } else {
+                        row(item)
+                    }
                 }
                 .onMove { from, to in
                     let index = to - from.count(in: 0..<to)
@@ -376,7 +387,7 @@ struct ShownItemsEditor<Item: ShownItem, More: View>: View {
                             row(item)
                             Spacer()
                             BrowserControl(title: "Show " + item.title, symbol: "plus.circle.fill") {
-                                save(unlimited ? Item.store(shown + [item]) : Item.insert(item, at: shown.count, into: shown))
+                                save(unlimited ? Item.store(shown + [item]) : Item.insert(item, at: shown.count, into: shown, canInsert: canAdd))
                             }
                             .foregroundStyle(.green)
                             .disabled(!unlimited && !(canAdd?(item) ?? Item.canAdd(item, to: shown)))
@@ -414,13 +425,12 @@ private struct ToolbarButtonSettings: View {
         let order = toolbarButtons.order
         let shown = editingOverflow ? order.more : order.pinned
         let choices = editingOverflow
-            ? ToolbarButton.overflow(ToolbarButton.allCases, excluding: order.pinned)
-            : ToolbarButton.allCases.filter { $0 != .feedback && !order.more.contains($0) }
+            ? ToolbarButton.overflow(order.choices, excluding: order.pinned)
+            : order.choices.filter { !order.more.contains($0) }
 
-        let used = order.pinned.reduce(0) { $0 + $1.weight }
         ShownItemsEditor(shown: shown, rest: "More Buttons", choices: choices,
-                         unlimited: editingOverflow, canAdd: order.canPin,
-                         usage: editingOverflow ? nil : "\(used) of \(order.capacity)", save: { updated in
+                         locked: editingOverflow ? nil : order.locked, unlimited: editingOverflow, canAdd: order.canPin,
+                         usage: editingOverflow ? nil : "\(order.used) of \(order.capacity)", save: { updated in
             toolbarButtons.order = editingOverflow
                 ? order.replacingMore(updated)
                 : order.replacingToolbar(updated)
@@ -428,14 +438,15 @@ private struct ToolbarButtonSettings: View {
             Section {
                 if editingOverflow {
                     Button("Reset More Toolbar Buttons") {
-                        toolbarButtons.order = ToolbarButton.Order(order.toolbarValue)
+                        toolbarButtons.order = ToolbarButton.Order(order.toolbarValue, testFlight: order.locked != nil,
+                                                                  feedbackIndex: order.feedbackIndex)
                     }
                     .disabled(order.more.isEmpty)
                 } else {
                     Button("Reset Toolbar Buttons") {
                         toolbarButtons.resetToolbar()
                     }
-                    .disabled(order.toolbarValue == toolbarButtons.standard)
+                    .disabled(order.toolbarValue == toolbarButtons.standard && order.feedbackIndex == nil)
                 }
             }
         }

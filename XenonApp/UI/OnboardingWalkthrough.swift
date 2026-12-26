@@ -326,7 +326,7 @@ struct FeedbackTip: View {
         .statusClusterInCorner()
     }
 
-    /// The end of the side toolbar, with Send Feedback lit.
+    /// The part of the side toolbar containing Send Feedback.
     struct Artwork: View {
         @Environment(\.browserTheme) private var theme
         @AppStorage(ToolbarOptions.rightKey) private var onRight = true
@@ -337,10 +337,11 @@ struct FeedbackTip: View {
 
         var body: some View {
             let shown = ToolbarButton.fitting(toolbarButtons.order.pinnedValue, room: ToolbarButton.limit + 1, testFlight: true).shown
+            let start = max(0, min(shown.count - 3, (shown.firstIndex(of: .feedback) ?? 0) - 1))
             let offset = min(92, max(0, width / 2 - 40))
             ZStack {
                 theme.headerMark(size: min(86, offset))
-                ToolbarButton.preview(Array(shown.suffix(3)), bar: false, scale: 1, highlight: theme)
+                ToolbarButton.preview(Array(shown.dropFirst(start).prefix(3)), bar: false, scale: 1, highlight: theme)
                     .padding(5)
                     .foregroundStyle(theme.ink)
                     .floatingBrowserControl()

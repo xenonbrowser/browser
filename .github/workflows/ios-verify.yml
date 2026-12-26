@@ -46,7 +46,9 @@ jobs:
       || inputs.regression && format('simulator {0} of {1}', matrix.shard, inputs.background && 5 || 3)
       || 'build and affected tests' }}
     strategy:
-      fail-fast: false
+      # In the merge queue, cancel sibling GetMac runners as soon as one shard fails so they do not burn minutes on a
+      # failed entry. Main and manual regressions still finish every shard for coverage and health reports.
+      fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
         # An iPhone Duo folds only on iOS 27.3 with Xcode 27.3. GitHub's image has that Xcode, so main's last Mac also
         # runs the Duo tests. On GetMac only the golden-gate image has it. In four trials of the whole queue job there,
@@ -266,31 +268,62 @@ jobs:
         run: >-
           node scripts/app-size.mjs "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
           --files-only
+      # A hosted Mac can lose DNS for minutes after its tests pass, and upload-artifact gives up on the first failed lookup
+      # (runs 51891905867 and 51964213116). Each upload that fails is tried once more when GitHub answers again, and only
+      # that second try can fail the job. It overwrites, because a request that timed out may have created the artifact.
       - name: Publish compact test health report
+        id: health
         if: ${{ !cancelled() && hashFiles('.build/test-health.json') != '' }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
+        with: &health
           name: xenon-health-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: .build/test-health.json
           if-no-files-found: error
           retention-days: 14
+          overwrite: true
       - name: Publish the app code each UI test runs
+        id: coverage
         if: ${{ !cancelled() && hashFiles('.build/ui-coverage.json') != '' }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
+        with: &coverage
           name: xenon-coverage-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: .build/ui-coverage.json
           if-no-files-found: error
           retention-days: 30
+          overwrite: true
       - name: Preserve simulator results and focused retries
+        id: results
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
+        with: &results
           name: xenon-regression-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: .build/xenon-results/
           include-hidden-files: true
           retention-days: 7
           if-no-files-found: error
+          overwrite: true
+      - name: Wait for GitHub to answer after a failed upload
+        if: >-
+          ${{ !cancelled() && (steps.health.outcome == 'failure' || steps.coverage.outcome == 'failure' ||
+          steps.results.outcome == 'failure') }}
+        run: >-
+          curl -sS -o /dev/null --connect-timeout 10 --max-time 20 --retry 60 --retry-all-errors --retry-delay 10
+          --retry-max-time 600 https://results-receiver.actions.githubusercontent.com/ || true
+      - name: Publish compact test health report, second try
+        if: ${{ !cancelled() && steps.health.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: *health
+      - name: Publish the app code each UI test runs, second try
+        if: ${{ !cancelled() && steps.coverage.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: *coverage
+      - name: Preserve simulator results and focused retries, second try
+        if: ${{ !cancelled() && steps.results.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: *results
 
   # A single completed check proves every matrix member ran. Never reuse a partial matrix.
   regression:

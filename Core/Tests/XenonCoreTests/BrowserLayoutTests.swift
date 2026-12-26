@@ -512,7 +512,7 @@ struct BrowserLayoutTests {
         #expect(full == "tabs,backForward,handle,share,reload,find,history,search")
         #expect(ToolbarButton.insert(.bookmarks, at: 0, into: ToolbarButton.named(full)) == full)
         #expect(!ToolbarButton.canAdd(.backForward, to: buttons + [.bookmarks]))
-        #expect(!ToolbarButton.canAdd(.feedback, to: buttons))
+        #expect(ToolbarButton.canAdd(.feedback, to: buttons))
         #expect(!ToolbarButton.canAdd(.tabs, to: buttons))
         #expect(ToolbarButton.remove(.handle, from: buttons) == "tabs,handle,share,reload,find,history,search")
         let moved = ToolbarButton.move([.handle], to: 3, in: buttons)

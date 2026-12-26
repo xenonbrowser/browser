@@ -75,6 +75,8 @@
       "@pageAttachment",
       "@panelAttachment",
       "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupSavesTheSelectedAreaInTheAttachment",
+      "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays",
+      "XenonUITests/EdgeToolbarUITests/testPrivateLockClosesAnOpenFeedbackScreenshot",
       "XenonUITests/EdgeToolbarUITests/testPastedImagesAttachToTheReportUpToTheLimit"
     ],
     "crashReview": "XenonUITests/SettingsUITests/testUnexpectedCloseOpensCrashReportForReview",
@@ -110,6 +112,7 @@
     "toolbarZoom": "XenonUITests/ViewportUITests/testToolbarZoomStaysOpenOverThePageAndSavesForTheSite",
     "connectionShare": "XenonUITests/PageToolsUITests/testConnectionSharesThePageWhenThePageMenuHidesShare",
     "connectionZoom": "XenonUITests/ViewportUITests/testConnectionZoomReplacesTheTabsOwnZoom",
+    "lockedFeedback": "XenonUITests/EdgeToolbarUITests/testTestFlightFeedbackStaysLockedInBothToolbarEditors",
     "rail": "XenonUITests/EdgeToolbarUITests/testCustomizeToolbarFromTheHandle",
     "tabs": "XenonUITests/TabOverviewUITests/testTabOverviewSelectsAndClosesAPrivateTab",
     "address": [
@@ -318,6 +321,7 @@
       "XenonTests/BrowserSessionTests/testPrivateLockCancelsPendingScreenshotEvenAfterUnlock",
       "XenonTests/BrowserSessionTests/testOversizedPageRefusesScreenshotWithoutSharingAPartialImage",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkup",
+      "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkupThatIsStillOpening",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesExport",
       "XenonTests/BrowserSessionTests/testMarkupSavedFromQuickLooksFileQueueOffersTheEditedPDF"
     ],
@@ -582,6 +586,7 @@
       "XenonUITests/SettingsUITests/testPrivateBrowsingControlsDefaultToCurrentBehavior"
     ],
     "UI/Settings/SettingsSurface": [
+      "@lockedFeedback",
       "@settings",
       "@aboveHelp",
       "@privacyHelp",
@@ -603,6 +608,7 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/ToolbarSettings": [
+      "@lockedFeedback",
       "@search",
       "@overflow",
       "@contextual",
@@ -676,6 +682,7 @@
       "XenonTests/BrowserSessionTests/testAnOpenedDownloadCoversThePage"
     ],
     "UI/ToolbarEditor": [
+      "@lockedFeedback",
       "@quickProfiles",
       "@rail",
       "@search",
@@ -794,7 +801,10 @@
     "Browser/FeedbackConfiguration": [
       "@reportJourneys"
     ],
-    "UI/FeedbackSheet": [
+    "Browser/FeedbackPreviewServer": [
+      "@reportJourneys"
+    ],
+    "UI/Feedback/FeedbackSheet": [
       "@reportJourneys",
       "@website",
       "@feedbackImages",
@@ -803,6 +813,15 @@
       "XenonUITests/EdgeToolbarUITests/testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress",
       "XenonUITests/SettingsUITests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
       "XenonUITests/SettingsUITests/testGeneralFeedbackLetsYouOptOutOfTriage"
+    ],
+    "UI/Feedback/MyReportsView": [
+      "@reportJourneys"
+    ],
+    "UI/Feedback/ReportStatusPanel": [
+      "@reportJourneys"
+    ],
+    "UI/Feedback/ScreenshotMarkup": [
+      "@feedbackImages"
     ],
     "SupportStore": [
       "XenonTests/SupportStoreTests",

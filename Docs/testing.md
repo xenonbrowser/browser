@@ -139,7 +139,8 @@ build:
 - `ios / iPhone affected tests` runs the iPhone tests when the PR selects both iPad and iPhone tests (XEN-726).
 - `ios / iPhone Duo tests` runs when the PR selects an [iPhone Duo test](#iphone-duo-tests).
 
-`CI Gate` needs every job that started to pass.
+`CI Gate` needs every job that started to pass. Merge-queue jobs use `fail-fast`, so a failure in one shard cancels the
+remaining GetMac runners immediately instead of burning minutes on an entry that will not land.
 Building and testing after every push would spend GetMac minutes on commits that a later push replaces.
 
 The queue tests up to three PRs at once and can merge up to three together. Each PR has its own run, on a commit that
@@ -236,6 +237,9 @@ failed. No test may ask for more than 3 minutes. If `xcodebuild` itself prints n
 restarts the simulator and runs the same tests again. That uses one of the two retries, and a warning names the
 attempt. The killed attempt leaves no readable result bundle, so any test it had already failed shows only in the job log.
 Local runs use the Simlock recovery above instead.
+
+A hosted Mac can lose DNS for minutes. When an artifact upload fails, the job waits up to 10 minutes for GitHub to
+answer and uploads once more. Only a failed second try fails the job.
 
 The phone selection and other Macs still report their own results after an iPad failure.
 

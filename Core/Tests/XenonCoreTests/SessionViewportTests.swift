@@ -10,6 +10,47 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testFirstTabOverviewShowsThePageThatDarkenedAfterLoading() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="color-scheme" content="dark">
+            <style>html { background:white; color-scheme:dark }</style><body></body>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showingPane(of: tab)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { tab.snapshots.cachedPreview != nil }
+        }, object: nil)], timeout: 15)
+        let saved = try XCTUnwrap(tab.snapshots.cachedPreview?.cgImage)
+        let thumbnail = try pixels { $0.draw(saved, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }[0]
+        XCTAssertGreaterThan(thumbnail.red, 200, "The load-finish preview should still be light")
+
+        guard try await underHostCeiling("The page did not paint its new background", {
+            _ = try await view.callAsyncJavaScript("""
+                document.documentElement.style.background = '#132947';
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                """, contentWorld: .page)
+        }) != nil else { return }
+        let centre = CGPoint(x: window.bounds.midX, y: window.bounds.midY)
+        let visible = try shownColours(in: window, at: [centre])[0]
+        XCTAssertTrue(matches(visible, [19, 41, 71]), "The page should now be dark: \(visible)")
+
+        // Mount and sample in the same turn as the request, before WebKit can deliver the replacement.
+        tab.snapshots.capturePagePreview()
+        let first = try mountOverview(of: browser, in: fixture, flying: tab)
+        defer { first.isHidden = true; first.rootViewController = nil }
+        let opening = try shownColours(in: first, at: [centre], attachment: "First overview frame")[0]
+        XCTAssertTrue(matches(opening, visible), "First overview frame \(opening) should match the visible page \(visible)")
+    }
+
     func testPageZoomSteps() {
         XCTAssertEqual(BrowserTab.zoomSteps, [0.5, 0.75, 0.85, 1, 1.15, 1.25, 1.3, 1.4, 1.5, 1.6, 1.75, 2, 3])
         XCTAssertEqual(BrowserTab.zoomNeighbors(of: 0.5).lower, 0.5)
@@ -201,11 +242,17 @@ extension BrowserSessionTests {
     }
 
     /// The red, green and blue the screen shows at each of `points`.
-    private func shownColours(in window: UIWindow, at points: [CGPoint]) throws -> [[Int]] {
+    private func shownColours(in window: UIWindow, at points: [CGPoint], attachment: String? = nil) throws -> [[Int]] {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let picture = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        if let attachment {
+            let shot = XCTAttachment(image: picture)
+            shot.name = attachment
+            shot.lifetime = .keepAlways
+            add(shot)
         }
         return try points.map { point in
             let image = try XCTUnwrap(picture.cgImage?.cropping(to: CGRect(x: point.x, y: point.y, width: 1, height: 1)))

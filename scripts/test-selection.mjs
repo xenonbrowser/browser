@@ -239,16 +239,23 @@ export function uiSources() {
 const closure = String.raw`\{(?:[^{}]|\{[^{}]*\})*\}`;
 const call = String.raw`\((?:[^(){}]|\([^()]*\)|${closure})*\)`;
 const parameters = String.raw`\((?:[^(){}]|${closure}|${call})*\)`;
-const member = new RegExp(String.raw`^    (?:@MainActor )?(?:private )?func (\w+)${parameters}[^{}]*` +
-  String.raw`\{(?:[^\n]*\}|\n[\s\S]*?^    \})$`, "gm");
+const attribute = String.raw`@(?:MainActor|discardableResult|objc|available\([^)\n]*\))`;
+const attributes = String.raw`(?:${attribute}(?:\s*\n    | ))*`;
+const modifiers = String.raw`(?:(?:private|fileprivate|internal|static|nonisolated) )*`;
+const body = String.raw`\{(?:[^\n]*\}|\n[\s\S]*?^    \})`;
+const member = new RegExp(
+  String.raw`^    ${attributes}${modifiers}(?:func (\w+)(?:<[^>\n]+>)?${parameters}[^{}]*|var (\w+)\s*:\s*[^={}\n]+)${body}$`,
+  "gm"
+);
 
-// Only extract ordinary members in the suite's four-space layout. Lifecycle
-// overrides, properties and unfamiliar declarations stay in the fixture.
+// Only extract ordinary methods and computed properties in the suite's four-space layout.
+// Lifecycle overrides, stored properties and unfamiliar declarations stay in the fixture.
 export function testMembers(text) {
   const methods = new Map();
-  const fixture = text.replace(member, (source, method) => {
+  const fixture = text.replace(member, (source, fnName, varName) => {
+    const method = fnName ?? varName;
     if (methods.has(method) || /^(setUp|tearDown)/.test(method)) return source;
-    if (method.startsWith("test") && !/func test\w+\(\)/.test(source)) return source;
+    if (method.startsWith("test") && !/\bfunc test\w+\(\)/.test(source)) return source;
     methods.set(method, source);
     return "";
   });
@@ -373,6 +380,11 @@ export function changedPlan(from) {
     const ids = changedMethods(name, git(["show", base + ":" + path]), readFileSync(path, "utf8"),
       name === "BrowserUITests" ? uiSources() : []);
     if (ids) methods.set(path, ids);
+    else if (name !== "BrowserUITests") {
+      const prefix = process.env.GITHUB_ACTIONS ? "::warning::" : "Warning: ";
+      const target = isSession(name) ? "its suite" : testOwner(name);
+      console.warn(`${prefix}${path} could not be narrowed to individual test methods and expanded to ${target} (the diff touched fixture layout, a skipping helper, or an unrecognized declaration).`);
+    }
   }
   const changed = paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path);
   const listed = plan(changed, methods);

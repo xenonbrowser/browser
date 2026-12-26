@@ -139,14 +139,21 @@ extension XCTestCase {
         return window
     }
 
+    /// Mount synchronously so the opening frame can be sampled before WebKit answers.
+    @MainActor func mountOverview(of browser: BrowserStore, in fixture: BrowserFixture, flying: BrowserTab? = nil,
+                                  appeared: @escaping () -> Void = {}) throws -> UIWindow {
+        let page = try XCTUnwrap(browser.tabManager.selectedTab).set
+        let overview = TabOverview(supportsSplit: false, band: nil, pageInsets: EdgeInsets(), addressEdge: .bottom,
+                                   addressRoom: 0, covers: .constant(flying == nil), openSettings: { _ in }, close: {},
+                                   page: page, flying: flying)
+        return try hosting(UIHostingController(rootView: overview.onAppear(perform: appeared)
+            .environment(browser).defaultAppStorage(fixture.defaults)))
+    }
+
     /// Shows the tab overview on the page of the selected tab, and returns once it has appeared.
     @MainActor func showingOverview(of browser: BrowserStore, in fixture: BrowserFixture) async throws -> UIWindow {
-        let page = try XCTUnwrap(browser.tabManager.selectedTab).set
         let drawn = expectation(description: "Overview appeared")
-        let overview = TabOverview(supportsSplit: false, band: nil, pageInsets: EdgeInsets(), addressEdge: .bottom,
-                                   addressRoom: 0, covers: .constant(true), openSettings: { _ in }, close: {}, page: page)
-        let window = try hosting(UIHostingController(rootView: overview.onAppear { drawn.fulfill() }
-            .environment(browser).defaultAppStorage(fixture.defaults)))
+        let window = try mountOverview(of: browser, in: fixture) { drawn.fulfill() }
         await fulfillment(of: [drawn], timeout: 15)
         window.layoutIfNeeded()
         return window
