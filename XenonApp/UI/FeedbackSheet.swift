@@ -53,6 +53,7 @@ struct FeedbackModalView: View {
                     FeedbackComposerView(
                         store: activeStore,
                         tab: page,
+                        sourceTab: tab,
                         snapshotProvider: { snapshotProvider(page?.isPrivate == true ? nil : page) },
                         onDone: { dismiss() },
                         transfer: $transfer
@@ -148,6 +149,8 @@ struct FeedbackComposerView: View {
     @Environment(\.dismiss) private var dismiss
     let store: XenonFeedbackStore
     let tab: BrowserTab?
+    /// The tab the report was opened over, even when the report isn't about its page.
+    let sourceTab: BrowserTab?
     let snapshotProvider: () -> XenonDiagnosticsSnapshot
     var onDone: (() -> Void)?
 
@@ -176,7 +179,11 @@ struct FeedbackComposerView: View {
         store.versionPreview(snapshot: prepared?.review.requestID == draft.requestId ? prepared?.snapshot : nil) ?? ""
     }
     @State private var thumbnails: [UUID: UIImage] = [:]
-    @State private var preview: PreparedFeedbackImage?
+    /// Set until an edit has reached the draft, so Send can't take the unmarked original.
+    @State private var opened: PageDocument?
+    @State private var savingMarkup = false
+    @State private var unavailable = false
+    @State private var saveFailed = false
 
     private var draft: XenonFeedbackDraft { store.draft }
     private var isPageMode: Bool { draft.mode == .pageProblem }
@@ -231,7 +238,7 @@ struct FeedbackComposerView: View {
                             send()
                         }
                     }
-                    .disabled(transfer != nil || !store.canSend || (review != nil && reviewedSnapshot == nil))
+                    .disabled(transfer != nil || opened != nil || !store.canSend || (review != nil && reviewedSnapshot == nil))
                     .accessibilityIdentifier("feedback.sendButton")
                 }
                 .sheetRail()
@@ -247,9 +254,14 @@ struct FeedbackComposerView: View {
             Button("Cancel", role: .cancel) {}
         }
         .sheet(isPresented: $askingToFollow) { followSheet }
-        .fullScreenCover(item: $preview) { attachment in
-            FeedbackAttachmentPreview(store: store, attachment: attachment)
-                .browserPalette(theme)
+        .background { AttachmentPresenter(document: opened) }
+        .alert("Screenshot Unavailable", isPresented: $unavailable) {
+            Button("OK", role: .cancel) {}
+        }
+        .alert("Couldn’t save markup", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your original attachment is unchanged.")
         }
         .sheet(item: $email) { draft in
             if MFMailComposeViewController.canSendMail() {
@@ -503,7 +515,9 @@ struct FeedbackComposerView: View {
 
     private var attachments: some View {
         HStack(spacing: 4) {
-            if transfer != nil {
+            if savingMarkup {
+                ProgressView().frame(width: 44, height: 44).accessibilityLabel("Saving markup")
+            } else if transfer != nil {
                 ProgressView().frame(width: 44, height: 44).accessibilityLabel("Attaching screenshots")
                 BrowserControl(dismissing: "Cancel attachment", symbol: "xmark.circle", action: cancelTransfer)
             } else if store.isEditable && remainingImageSlots > 0 {
@@ -530,6 +544,7 @@ struct FeedbackComposerView: View {
         }
         .foregroundStyle(theme.tint)
         .animation(motion, value: transfer != nil)
+        .animation(motion, value: savingMarkup)
     }
 
     private var detailsSection: some View {
@@ -600,6 +615,39 @@ struct FeedbackComposerView: View {
         }
     }
 
+    /// Quick Look needs a file, so it gets a protected copy that goes away with it. The draft changes only on save.
+    private func open(_ image: PreparedFeedbackImage) {
+        guard opened == nil else { return }
+        Task {
+            let data = await store.imageData(for: image)
+            let type = UTType(mimeType: image.contentType) ?? .image
+            let document = await Task.detached { data.flatMap { try? PageDocument(data: $0, type: type, name: "Screenshot") } }.value
+            guard opened == nil, store.draft.images.contains(image) else { return }
+            guard let document else { return unavailable = true }
+            if let sourceTab, sourceTab.isPrivate {
+                // The tab may have locked while the copy was written. From here its lock hides the picture at once.
+                guard !browser.isLocked(sourceTab) else { return }
+                sourceTab.presentedDocument = document
+            }
+            document.editable = store.isEditable
+            document.onClose = { edited in Task { await close(document, image, edited: edited) } }
+            opened = document
+        }
+    }
+
+    private func close(_ document: PageDocument, _ image: PreparedFeedbackImage, edited: Bool) async {
+        defer { opened = nil }
+        guard edited else { return }
+        savingMarkup = true
+        defer { savingMarkup = false }
+        let data = await Task.detached { try? Data(contentsOf: document.file) }.value
+        if let data, await store.replaceImage(image, with: data) {
+            browser.haptics.play(.tap)
+        } else {
+            saveFailed = store.draft.images.contains(image)
+        }
+    }
+
     private func cancelTransfer() {
         transfer?.cancel()
         transfer = nil
@@ -609,7 +657,7 @@ struct FeedbackComposerView: View {
     private func attachedThumbnailTile(_ image: PreparedFeedbackImage) -> some View {
         ZStack(alignment: .topTrailing) {
             Button {
-                preview = image
+                open(image)
             } label: {
                 if let uiImage = thumbnails[image.id] {
                     Image(uiImage: uiImage)
@@ -912,277 +960,24 @@ private struct FeedbackMessageField: UIViewRepresentable {
     }
 }
 
-/// Show the prepared bytes that will be sent. Private drafts never need a file for Quick Look.
-private struct FeedbackAttachmentPreview: View {
-    @EnvironmentObject private var browser: BrowserStore
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.browserTheme) private var theme
-    @Environment(\.browserAnimation) private var motion
-    let store: XenonFeedbackStore
-    let attachment: PreparedFeedbackImage
-    @State private var image: UIImage?
-    @State private var unavailable = false
-    @State private var controlsVisible = true
-    @State private var editing = false
-    @State private var box = false
-    @State private var marks: [AttachmentMark] = []
-    @State private var saveTask: Task<Void, Never>?
-    @State private var saveFailed = false
+/// Shows Quick Look over the report, and takes it along when the report goes away.
+private struct AttachmentPresenter: UIViewControllerRepresentable {
+    let document: PageDocument?
 
-    var body: some View {
-        Group {
-            if let image {
-                ZoomableAttachment(image: image, editing: editing, box: box, marks: $marks) {
-                    if !editing { controlsVisible = false }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { controlsVisible.toggle() }
-                .accessibilityAction(.escape, leave)
-                .disabled(saveTask != nil)
-            } else if unavailable {
-                ContentUnavailableView("Screenshot Unavailable", systemImage: "photo")
-            } else {
-                ProgressView("Loading screenshot")
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { theme.canvas.ignoresSafeArea() }
-        // Live Activities can occupy either top corner in a tiled window.
-        // Overlay one bottom bar so hiding it never changes zoom or pan.
-        .overlay(alignment: .bottom) {
-            if controlsVisible {
-                HStack(spacing: 4) {
-                    BrowserControl(dismissing: editing ? "Cancel markup" : "Close preview", action: leave)
-                    if let image, store.isEditable {
-                        Divider().frame(height: 22)
-                        if editing {
-                            BrowserControl(title: "Draw Freehand", symbol: "pencil.tip") { box = false }
-                                .foregroundStyle(box ? theme.ink : theme.tint)
-                                .accessibilityAddTraits(box ? [] : .isSelected)
-                            BrowserControl(title: "Draw Box", symbol: "rectangle") { box = true }
-                                .foregroundStyle(box ? theme.tint : theme.ink)
-                                .accessibilityAddTraits(box ? .isSelected : [])
-                            BrowserControl(title: "Undo mark", symbol: "arrow.uturn.backward") {
-                                if !marks.isEmpty { marks.removeLast() }
-                            }
-                            .disabled(marks.isEmpty)
-                            Divider().frame(height: 22)
-                            BrowserControl(title: "Save markup", symbol: "checkmark", feedback: .actionOwned) { save(image) }
-                                .disabled(marks.isEmpty)
-                        } else {
-                            BrowserControl(title: PageMenuItem.markup.title, symbol: PageMenuItem.markup.symbol) {
-                                editing = true
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 6)
-                .floatingBrowserControl(collectsSnow: false)
-                .padding(12)
-                .disabled(saveTask != nil)
-                .transition(.opacity)
-            }
-        }
-        .foregroundStyle(theme.ink)
-        .overlay { if saveTask != nil { ProgressView("Saving markup") } }
-        .alert("Couldn’t save markup", isPresented: $saveFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Your original attachment is unchanged.")
-        }
-        .onDisappear { saveTask?.cancel() }
-        .animation(motion, value: controlsVisible)
-        .animation(motion, value: editing)
-        .statusClusterInCorner()
-        .statusBarHidden()
-        .persistentSystemOverlays(.hidden)
-        .task {
-            let data = await store.imageData(for: attachment)
-            let decoded = await Task.detached(priority: .userInitiated) {
-                data.flatMap { UIImage(data: $0)?.preparingForDisplay() }
-            }.value
-            guard !Task.isCancelled else { return }
-            guard store.draft.images.contains(attachment) else { return dismiss() }
-            image = decoded
-            unavailable = decoded == nil
-        }
+    final class Coordinator { var document: PageDocument? }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        guard context.coordinator.document !== document else { return }
+        context.coordinator.document = document
+        document?.preview(from: controller)
     }
 
-    private func leave() {
-        guard saveTask == nil else { return }
-        if editing {
-            marks.removeAll()
-            editing = false
-            controlsVisible = true
-        } else {
-            dismiss()
-        }
-    }
-
-    private func save(_ image: UIImage) {
-        guard !marks.isEmpty, saveTask == nil else { return }
-        saveTask = Task { [marks] in
-            defer { saveTask = nil }
-            let data = await Task.detached(priority: .userInitiated) {
-                let format = UIGraphicsImageRendererFormat()
-                format.scale = 1
-                return UIGraphicsImageRenderer(size: image.size, format: format).pngData { context in
-                    image.draw(at: .zero)
-                    for mark in marks { mark.draw(in: context.cgContext) }
-                }
-            }.value
-            guard !Task.isCancelled else { return }
-            if await store.replaceImage(attachment, with: data) {
-                browser.haptics.play(.tap)
-                dismiss()
-            } else if !Task.isCancelled {
-                saveFailed = true
-            }
-        }
-    }
-}
-
-/// Use image coordinates for both the live preview and the flattened attachment.
-private struct AttachmentMark: Sendable {
-    let box: Bool
-    let width: CGFloat
-    var points: [CGPoint]
-
-    nonisolated func draw(in context: CGContext) {
-        guard let first = points.first, let last = points.last else { return }
-        let path = CGMutablePath()
-        if box {
-            path.addRect(CGRect(x: first.x, y: first.y, width: last.x - first.x, height: last.y - first.y).standardized)
-        } else {
-            path.addLines(between: points)
-        }
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.addPath(path)
-        context.setStrokeColor(UIColor.white.cgColor)
-        context.setLineWidth(width * 1.6)
-        context.strokePath()
-        context.addPath(path)
-        context.setStrokeColor(UIColor.red.cgColor)
-        context.setLineWidth(width)
-        context.strokePath()
-    }
-}
-
-private struct ZoomableAttachment: UIViewRepresentable {
-    let image: UIImage
-    let editing: Bool
-    let box: Bool
-    @Binding var marks: [AttachmentMark]
-    let onZoom: () -> Void
-
-    func makeUIView(context: Context) -> Canvas {
-        let canvas = Canvas()
-        canvas.delegate = canvas
-        canvas.onZoom = onZoom
-        canvas.contentInsetAdjustmentBehavior = .never
-        canvas.picture.image = image
-        canvas.picture.isAccessibilityElement = true
-        canvas.picture.accessibilityLabel = "Attached screenshot"
-        canvas.addSubview(canvas.picture)
-        canvas.installDrawing()
-        return canvas
-    }
-
-    func updateUIView(_ canvas: Canvas, context: Context) {
-        canvas.ink.marks = marks
-        canvas.ink.box = box
-        canvas.ink.commit = { marks.append($0) }
-        canvas.ink.isUserInteractionEnabled = editing
-        canvas.panGestureRecognizer.minimumNumberOfTouches = editing ? 2 : 1
-    }
-
-    final class Ink: UIView, UIGestureRecognizerDelegate {
-        var box = false
-        var marks: [AttachmentMark] = [] { didSet { setNeedsDisplay() } }
-        var commit: ((AttachmentMark) -> Void)?
-        private var stroke: AttachmentMark?
-        private var start = CGPoint.zero
-        private var scale: CGFloat {
-            guard let size = (superview as? UIImageView)?.image?.size, bounds.width > 0 else { return 1 }
-            return size.width / bounds.width
-        }
-
-        // Pan recognition starts after the finger has moved. Keep the actual
-        // contact point so a box begins where the user placed its corner.
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            let location = touch.location(in: self)
-            start = CGPoint(x: location.x * scale, y: location.y * scale)
-            return true
-        }
-
-        @objc func drawMark(_ gesture: UIPanGestureRecognizer) {
-            let location = gesture.location(in: self)
-            let point = CGPoint(x: location.x * scale, y: location.y * scale)
-            switch gesture.state {
-            case .began:
-                let zoom = (superview?.superview as? UIScrollView)?.zoomScale ?? 1
-                stroke = AttachmentMark(box: box, width: max(1, 4 * scale / zoom), points: [start, point])
-            case .changed:
-                stroke?.points.append(point)
-            case .ended:
-                stroke?.points.append(point)
-                if let stroke { commit?(stroke) }
-                stroke = nil
-            default:
-                stroke = nil
-            }
-            setNeedsDisplay()
-        }
-
-        override func draw(_ rect: CGRect) {
-            guard let context = UIGraphicsGetCurrentContext() else { return }
-            context.scaleBy(x: 1 / scale, y: 1 / scale)
-            for mark in marks { mark.draw(in: context) }
-            stroke?.draw(in: context)
-        }
-    }
-
-    final class Canvas: UIScrollView, UIScrollViewDelegate {
-        let picture = UIImageView()
-        let ink = Ink()
-        var onZoom: (() -> Void)?
-        private var viewport = CGSize.zero
-
-        func installDrawing() {
-            picture.isUserInteractionEnabled = true
-            picture.clipsToBounds = true
-            ink.backgroundColor = .clear
-            ink.isOpaque = false
-            ink.contentMode = .redraw
-            let draw = UIPanGestureRecognizer(target: ink, action: #selector(Ink.drawMark))
-            draw.delegate = ink
-            draw.maximumNumberOfTouches = 1
-            ink.addGestureRecognizer(draw)
-            picture.addSubview(ink)
-        }
-
-        func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
-
-        func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
-            onZoom?()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            guard let size = picture.image?.size, !bounds.isEmpty else { return }
-            if bounds.size != viewport {
-                viewport = bounds.size
-                zoomScale = 1
-                let fit = min(bounds.width / size.width, bounds.height / size.height)
-                picture.frame = CGRect(origin: .zero, size: CGSize(width: size.width * fit, height: size.height * fit))
-                ink.frame = picture.bounds
-                contentSize = picture.bounds.size
-                maximumZoomScale = 5
-            }
-            picture.center = CGPoint(x: max(bounds.width, contentSize.width) / 2,
-                                     y: max(bounds.height, contentSize.height) / 2)
-        }
+    static func dismantleUIViewController(_ controller: UIViewController, coordinator: Coordinator) {
+        coordinator.document?.cancel()
     }
 }
 

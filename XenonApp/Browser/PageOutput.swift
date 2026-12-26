@@ -301,10 +301,7 @@ extension BrowserTab {
               root.presentedViewController == nil else { return }
         presentedDocument = document
         if markup {
-            let preview = QLPreviewController()
-            preview.dataSource = document
-            preview.delegate = document
-            document.show(preview, from: root)
+            document.preview(from: root)
         } else {
             document.export(from: root)
         }
@@ -381,10 +378,13 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     /// Quick Look reports a saved edit from its file queue, before it dismisses on the main thread.
     private let edited = OSAllocatedUnfairLock(initialState: false)
     @MainActor private weak var controller: UIViewController?
+    @MainActor var editable = true
+    /// Takes over from offering an edited page for saving. A cancelled document closes unedited.
+    @MainActor var onClose: ((_ edited: Bool) -> Void)?
 
-    nonisolated init(data: Data, type: UTType = .pdf) throws {
+    nonisolated init(data: Data, type: UTType = .pdf, name: String = "Page") throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        file = directory.appending(path: "Page").appendingPathExtension(for: type)
+        file = directory.appending(path: name).appendingPathExtension(for: type)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         do {
             try data.write(to: file, options: [.atomic, .completeFileProtection])
@@ -439,13 +439,27 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         root.present(controller, animated: true)
     }
 
+    @MainActor func preview(from root: UIViewController) {
+        guard root.presentedViewController == nil else {
+            onClose?(false)
+            return
+        }
+        let preview = QLPreviewController()
+        preview.dataSource = self
+        preview.delegate = self
+        show(preview, from: root)
+    }
+
     @MainActor func cancel() {
         // A dismissal callback must never present a second controller over the private lock.
         presenter = nil
+        let close = onClose
+        onClose = nil
         edited.withLock { $0 = false }
         controller?.viewIfLoaded?.isHidden = true
         controller?.presentingViewController?.dismiss(animated: false)
         retained = nil
+        close?(false)
     }
 
     @MainActor func finishSharing() { retained = nil }
@@ -461,13 +475,20 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         file as NSURL
     }
     func previewController(_ controller: QLPreviewController,
-                           editingModeFor item: any QLPreviewItem) -> QLPreviewItemEditingMode { .updateContents }
+                           editingModeFor item: any QLPreviewItem) -> QLPreviewItemEditingMode {
+        editable ? .updateContents : .disabled
+    }
     nonisolated func previewController(_ controller: QLPreviewController, didUpdateContentsOf item: any QLPreviewItem) {
         edited.withLock { $0 = true }
     }
     func previewControllerDidDismiss(_ controller: QLPreviewController) {
         retained = nil
-        if edited.withLock({ $0 }), let presenter { export(from: presenter) }
+        let edited = edited.withLock { $0 }
+        if let onClose {
+            onClose(edited)
+        } else if edited, let presenter {
+            export(from: presenter)
+        }
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { retained = nil }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { retained = nil }

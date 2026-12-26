@@ -75,6 +75,7 @@
       "@pageAttachment",
       "@panelAttachment",
       "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupSavesTheSelectedAreaInTheAttachment",
+      "XenonUITests/EdgeToolbarUITests/testPrivateLockClosesAnOpenFeedbackScreenshot",
       "XenonUITests/EdgeToolbarUITests/testPastedImagesAttachToTheReportUpToTheLimit"
     ],
     "crashReview": "XenonUITests/SettingsUITests/testUnexpectedCloseOpensCrashReportForReview",

@@ -426,6 +426,39 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
     }
 
+    /// Uses the edit menu, which ends in the same `paste(_:)` as Command-V. A hardware key makes the on-screen keyboard
+    /// give way, which loses that key, and the next touch brings the keyboard back, so the sheet moves under the finger
+    /// and no menu opens (XEN-519).
+    private func paste(into message: XCUIElement) {
+        message.waitForRest()
+        message.press(forDuration: 1)
+        let paste = app.menuItems["Paste"].firstMatch
+        XCTAssertTrue(paste.appears(), "The message must offer Paste")
+        paste.waitForRest()
+        paste.tap()
+    }
+
+    private var openedScreenshot: XCUIElement { app.otherElements["QLPreviewControllerView"].firstMatch }
+
+    private func openScreenshot(_ thumbnail: XCUIElement) -> Bool {
+        guard thumbnail.appears() else { return false }
+        thumbnail.waitForRest()
+        return SystemView.quickLook.shows(openedScreenshot) { thumbnail.tap() }
+    }
+
+    /// Quick Look opens a picture without its bars. A tap on the picture brings them.
+    private func showScreenshotControls() {
+        guard !app.navigationBars["Screenshot"].exists else { return }
+        openedScreenshot.tap()
+        XCTAssertTrue(app.navigationBars["Screenshot"].appears(), "A tap must bring Quick Look's controls")
+    }
+
+    private func closeScreenshot() {
+        showScreenshotControls()
+        app.navigationBars["Screenshot"].buttons.firstMatch.tap()
+        XCTAssertTrue(openedScreenshot.disappears())
+    }
+
     func testFeedbackActionsUseTheLowerDuoRail() throws {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         try requireDuoCover()
@@ -567,22 +600,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         current.tap()
         XCTAssertTrue(app.staticTexts["Screenshots 1/3"].appears(), "The page never reached the draft")
         let thumbnail = app.buttons["View screenshot"].firstMatch
-        guard thumbnail.appears() else { return XCTFail("An attached screenshot must open for inspection") }
-        let thumbnailWidth = thumbnail.frame.width
-        thumbnail.tap()
-        let preview = app.images["Attached screenshot"].firstMatch
-        XCTAssertTrue(preview.appears())
-        preview.waitForRest()
-        XCTAssertGreaterThan(preview.frame.width, thumbnailWidth)
-        XCTAssertTrue(showsGreen(), "The attachment must show the current green page, not a white tab preview")
-        let closePreview = app.buttons["Close preview"].firstMatch
-        XCTAssertTrue(closePreview.appears())
-        preview.tap()
-        XCTAssertTrue(closePreview.disappears(), "An image tap must clear the preview controls")
-        XCTAssertFalse(app.navigationBars["Screenshot"].exists, "The title bar must not cover the image")
-        preview.tap()
-        XCTAssertTrue(closePreview.appears())
-        closePreview.tap()
+        XCTAssertTrue(openScreenshot(thumbnail))
+        XCTAssertTrue(settles { showsGreen() }, "The attachment must show the current green page, not a white tab preview")
+        closeScreenshot()
         let remove = app.buttons["Remove screenshot"].firstMatch
         remove.waitForRest()
         remove.tap()
@@ -592,14 +612,13 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(whole.appears())
         whole.tap()
         XCTAssertTrue(thumbnail.appears(), "Whole Page must attach the image to the draft")
-        thumbnail.tap()
-        XCTAssertTrue(preview.appears())
-        preview.waitForRest()
-        let center = try XCTUnwrap(displayedColor { image in
-            CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
-        })
-        XCTAssertTrue(center.blue > 180 && center.red < 100 && center.green < 100,
-                      "The full screenshot must include the blue content below the visible page")
+        XCTAssertTrue(openScreenshot(thumbnail))
+        XCTAssertTrue(settles {
+            guard let center = displayedColor(in: { image in
+                CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
+            }) else { return false }
+            return center.blue > 180 && center.red < 100 && center.green < 100
+        }, "The full screenshot must include the blue content below the visible page")
     }
 
     func testFeedbackMarkupSavesTheSelectedAreaInTheAttachment() throws {
@@ -610,34 +629,54 @@ final class EdgeToolbarUITests: BrowserUITests {
         app.buttons["Attach Current Page Screenshot"].tap()
         app.buttons["Current View"].firstMatch.tap()
         let thumbnail = app.buttons["View screenshot"].firstMatch
-        XCTAssertTrue(thumbnail.appears())
-        thumbnail.tap()
-        let edit = app.buttons["Markup"].firstMatch
-        XCTAssertTrue(edit.appears(), "An editable attachment must offer markup")
-        edit.waitForRest()
-        XCTAssertGreaterThan(edit.frame.minY, windowFrame.midY, "Keep Markup below the Live Activity area")
-        edit.tap()
-        app.buttons["Draw Box"].firstMatch.tap()
-        let image = app.images["Attached screenshot"].firstMatch
-        image.waitForRest()
-        let start = image.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: image.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.75)))
-        let save = app.buttons["Save markup"].firstMatch
-        XCTAssertTrue(save.isEnabled)
-        XCTAssertGreaterThan(save.frame.minY, windowFrame.midY, "Save must also clear the Live Activity area")
-        save.tap()
-        XCTAssertTrue(thumbnail.appears())
+        XCTAssertTrue(openScreenshot(thumbnail))
+        // A thin upright strip of blank page, which the line below crosses. The pen's colour is whatever was used last.
+        func blank() -> Bool {
+            guard let strip = displayedColor(in: { screen in
+                CGRect(x: screen.width / 2, y: screen.height / 2 - 20, width: 1, height: 40)
+            }) else { return false }
+            return min(strip.red, strip.green, strip.blue) > 250
+        }
+        XCTAssertTrue(settles { blank() }, "The fixture must leave the middle of the page blank")
+        showScreenshotControls()
+        let markup = app.switches["Markup"].firstMatch
+        markup.tap()
+        let done = app.buttons["Done"].firstMatch
+        let window = app.windows.firstMatch
+        XCTAssertTrue(settles { !markup.exists || markup.value as? String == "1" }, "Markup must bring its pens")
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        XCTAssertTrue(done.appears(), "A drawn line must offer to save")
+        attachScreenshot(named: "Marking up a feedback screenshot")
+        done.tap()
+        thumbnail.waitForRest()
         XCTAssertTrue(app.staticTexts["Screenshots 1/3"].exists)
-        thumbnail.tap()
-        image.waitForRest()
-        let frame = image.frame
-        let window = windowFrame
-        let pixel = try XCTUnwrap(displayedColor { screen in
-            CGRect(x: frame.midX / window.width * CGFloat(screen.width),
-                   y: frame.midY / window.height * CGFloat(screen.height), width: 1, height: 1)
-        })
-        XCTAssertTrue(pixel.red > 180 && pixel.green < 120 && pixel.blue < 120,
-                      "The box must still be visible after reopening the saved image")
+        XCTAssertTrue(openScreenshot(thumbnail))
+        XCTAssertTrue(settles { !blank() }, "The line must still be visible after reopening the saved image")
+        attachScreenshot(named: "Reopened markup")
+    }
+
+    func testPrivateLockClosesAnOpenFeedbackScreenshot() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
+                   "-xenon.private.lock": "YES"])
+        _ = try openReadingFixture()
+        reportCurrentPage()
+        addTeardownBlock { @MainActor in UIPasteboard.general.items = [] }
+        UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).image { context in
+            UIColor.systemGreen.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+        }
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        message.tap()
+        XCTAssertTrue(app.keyboards.keys.firstMatch.appears())
+        paste(into: message)
+        XCTAssertTrue(openScreenshot(app.buttons["View screenshot"].firstMatch))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Private Browsing Is Locked"].appears(), "The private tab must come back locked")
+        XCTAssertFalse(openedScreenshot.exists, "The lock must close the picture over it")
+        attachScreenshot(named: "Private lock over a feedback screenshot")
     }
 
     func testPastedImagesAttachToTheReportUpToTheLimit() {
@@ -650,19 +689,9 @@ final class EdgeToolbarUITests: BrowserUITests {
             context.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
         }
         let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
-        // Every paste uses the edit menu, which ends in the same `paste(_:)` as Command-V. A hardware key makes the
-        // on-screen keyboard give way, which loses that key, and the next touch brings the keyboard back, so the sheet
-        // moves under the finger and no menu opens (XEN-519).
         message.tap()
         XCTAssertTrue(app.keyboards.keys.firstMatch.appears())
-        func paste() {
-            message.waitForRest()
-            message.press(forDuration: 1)
-            let paste = app.menuItems["Paste"].firstMatch
-            XCTAssertTrue(paste.appears(), "The message must offer Paste")
-            paste.waitForRest()
-            paste.tap()
-        }
+        func paste() { self.paste(into: message) }
         UIPasteboard.general.string = "Pasted words"
         paste()
         XCTAssertTrue(settles { message.value as? String == "Pasted words" }, "Copied text must still paste into the message")
