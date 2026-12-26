@@ -613,13 +613,14 @@ public final class SyncModel {
     }
 
     public func confirm(with method: SyncAccount.Method, using system: SyncSignIn) {
-        guard let body = confirmed else { return }
+        guard let body = confirmed, work == nil else { return }
+        // The question is answered now. While it still counts as asked, no sign-in screen can open over it.
+        needsConfirmation = false
+        confirmed = nil
         run(.signingIn) { [self] in
             let revision = revision
             try await account.signIn(with: method, to: .confirm, using: system)
             try still(revision)
-            needsConfirmation = false
-            confirmed = nil
             try await body()
         }
     }

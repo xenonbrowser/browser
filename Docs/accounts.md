@@ -48,5 +48,5 @@ together, and only while no profile has an account.
 - **Production** and **Staging** are the live services. Passkeys and provider pages need the associated domain that
   [Signing](signing.md#associated-domains) describes.
 - **Simulated** runs the service inside the app. No network, passkey or real account is used. Its sign-in screens let you
-  answer as someone new, as Alex Rivera, whose other device approves requests, or as someone who declines. The email code
-  is `123456`.
+  answer as someone new, as Alex Rivera, whose other device approves requests, or as someone who declines. Alex Rivera's
+  address is `alex@example.test`, and the email code is `123456`.

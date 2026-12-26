@@ -92,8 +92,8 @@ struct SyncGuide: View {
         .foregroundStyle(theme.ink)
         .background { ground }
         .statusClusterInCorner()
-        .syncSignIn(sync)
         .modifier(SyncConfirmation(sync: sync))
+        .syncSignIn(sync)
         .syncDeparture($departure, sync: sync)
         .alert(step == .preparing ? "Stop setting up?" : "Leave without a kit?", isPresented: $leaving) { leavingActions } message: {
             Text(step == .preparing ? "Your account is there, but it’s empty. You can sign in later to finish, or delete it now."

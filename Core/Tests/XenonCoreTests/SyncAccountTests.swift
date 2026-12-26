@@ -339,6 +339,18 @@ struct SyncAccountTests {
         #expect(store.data == kept)
     }
 
+    @Test func aSetupThatOutlastsItsKeysConnectsNothing() async throws {
+        let store = SyncMemoryStore(), account = profile(store), gate = SyncGate()
+        try await account.signIn(with: .passkey, to: .create, using: service.signIn(as: "alex"))
+        await service.fail("vault:describe", with: .hold { await gate.pass() })
+        let late = Task { try await account.setUp(name: "iPhone") }
+        await gate.arrived()
+        _ = try await account.disconnect()
+        await gate.open()
+        await #expect(throws: SyncProblem.superseded) { try await late.value }
+        #expect(store.data == nil)
+    }
+
     @Test func disconnectingNeedsNoNetwork() async throws {
         let store = SyncMemoryStore(), (account, _) = try await connected(store)
         let id = try #require(await account.signedInAccount)
@@ -433,6 +445,7 @@ private actor SyncServer {
     }
 
     func expireAccess() { access = "expired" }
+    func dropDevice() { (access, refresh) = ("dropped", "dropped") }
     func approve(_ root: String) throws {
         let given = try SyncCrypto.give(root, to: request!.publicKey, context: Data("request".utf8))
         request!.answer = ["encryptedAccountKey": given.sealed, "approverPublicKey": given.senderKey]
@@ -510,6 +523,13 @@ struct SyncCustomServerTests {
         #expect(try await relaunched.disconnect())
         #expect(await server.devices.isEmpty)
         #expect(store.data == nil)
+    }
+
+    @Test func aDeviceTheServerDroppedHearsThatItLostItsAccess() async throws {
+        let (server, service, _, account) = try start()
+        try await account.connect(to: service, email: email, password: password, name: "iPhone")
+        await server.dropDevice()
+        await #expect(throws: SyncProblem.accessLost) { try await account.pairingRequests() }
     }
 
     @Test func anotherDeviceLetsThisOneIn() async throws {

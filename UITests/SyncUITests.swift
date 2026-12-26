@@ -105,6 +105,24 @@ final class SyncUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Set Up Xenon Sync"].appears(), "The page is back where it started")
     }
 
+    /// An email code can't erase an account, so starting over asks for a passkey first.
+    func testStartingOverAfterAnEmailCodeAsksForAPasskey() {
+        openAccountOfWork()
+        press("I Already Have an Account")
+        let address = app.textFields["Email address"].firstMatch
+        XCTAssertTrue(address.appears())
+        address.tap()
+        address.typeText("alex@example.test\n")
+        let code = app.textFields["Email code"].firstMatch
+        XCTAssertTrue(code.appears())
+        code.tap()
+        code.typeText("123456\n")
+        press("I Have Neither")
+        press("Erase Account Data, Keep Bookmarks Here")
+        signIn("Continue with Passkey", as: "Decline")
+        XCTAssertTrue(app.staticTexts["Unlock your bookmarks"].exists, "Nothing is erased without it")
+    }
+
     /// A connected device lets this one in. The account then belongs to this profile alone.
     func testJoinedAccountIsRefusedToAnotherProfile() {
         openAccountOfWork()

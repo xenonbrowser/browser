@@ -125,6 +125,8 @@ extension SyncAccount {
         try save(Saved(device: device))
         // Asked again whenever the devices are read, so a failure here is only a delay.
         try? await announceName()
+        // The keys may have been dropped while the name was on its way.
+        guard try saved().device?.deviceId == device.deviceId else { throw SyncProblem.superseded }
     }
 
     // MARK: Pairing

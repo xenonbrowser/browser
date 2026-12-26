@@ -456,6 +456,7 @@ extension SyncPreview {
             try? await companion.confirmKit(kit.text)
             if let id = await companion.signedInAccount { edit(id) { $0.name = "Alex Rivera" } }
         }
+        if let id = try? await companion.device().accountId { edit(id) { $0.email = $0.email ?? "alex@example.test" } }
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(4))
             for request in (try? await companion.pairingRequests()) ?? [] { _ = try? await companion.answer(request, approving: true) }

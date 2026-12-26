@@ -181,8 +181,8 @@ extension SyncAccount {
 
     func customPairingRequests() async throws -> [PairingRequest] {
         struct Pending: Decodable { let id, kind, publicKey, expiresAt: String; let deviceName: String? }
-        guard let pending = try? JSONDecoder().decode([Pending].self, from: try await callCustom("devices/auth-requests"))
-        else { throw SyncProblem.refused(status: 502, code: "") }
+        let answer = try await callCustom("devices/auth-requests")
+        guard let pending = try? JSONDecoder().decode([Pending].self, from: answer) else { throw SyncProblem.refused(status: 502, code: "") }
         // A password reset is approved in the dashboard's own flow, which needs two devices.
         return pending.filter { ["device", "web"].contains($0.kind) }.map {
             PairingRequest(id: $0.id, deviceId: "", publicKey: $0.publicKey, name: $0.deviceName, kind: $0.kind,

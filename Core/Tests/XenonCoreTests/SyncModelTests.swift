@@ -173,7 +173,9 @@ struct SyncModelTests {
         #expect(await service.account(id) != nil)
         work.model.confirm(with: .passkey, using: service.signIn(as: nil))
         await work.model.task?.value
-        #expect(work.model.needsConfirmation, "Closing the sign-in changes nothing.")
+        #expect(!work.model.needsConfirmation && !removed, "Closing the sign-in changes nothing.")
+        work.model.erase(deletingAccount: true) { removed = true }
+        await work.model.task?.value
         work.model.confirm(with: .passkey, using: service.signIn(as: "alex"))
         await work.model.task?.value
         #expect(removed && work.model.stage == .signedOut && work.store.data == nil)
