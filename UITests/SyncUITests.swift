@@ -54,6 +54,8 @@ final class SyncUITests: BrowserUITests {
         }
         let (started, next) = (app.buttons["Create with Passkey"].firstMatch, app.buttons["Continue with Apple"].firstMatch)
         XCTAssertTrue(next.appears())
+        XCTAssertEqual(app.buttons["Continue with GitHub"].firstMatch.frame.midY, next.frame.midY, accuracy: 0.5,
+                       "The other ways to sign in share one row")
         let places = [started.frame, next.frame]
         press("Create with Passkey")
         let busy = app.buttons["Signing In"].firstMatch
@@ -153,7 +155,9 @@ final class SyncUITests: BrowserUITests {
                 app.windows.firstMatch.waitForFrame { $0.width > folded }
             }
             let footer = app.buttons["I Already Have an Account"].firstMatch
-            XCTAssertTrue(settles { footer.isHittable && footer.frame.minY > windowFrame.midY }, "The display did not finish unfolding")
+            // Next stays put while the pages are laid out again.
+            XCTAssertTrue(settles { app.buttons["Next"].firstMatch.isHittable && footer.exists }, "The display did not finish unfolding")
+            footer.waitForRest()
             var room = CGRect.null
             for last in ["You can set up your account now.", "Tide Times", "Add your other devices"] {
                 let end = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", last)).firstMatch

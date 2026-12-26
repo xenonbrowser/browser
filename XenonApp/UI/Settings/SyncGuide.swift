@@ -108,6 +108,12 @@ struct SyncGuide: View {
             isNew = true
             sync.setUp(name: deviceName)
         }
+        .onChange(of: page) { _, page in
+            // The service couldn't be asked when the guide opened. Ask again where the answer is needed.
+            guard page == .account, sync.methods == nil, sync.problem != nil else { return }
+            sync.dismissProblem()
+            Task { await sync.loadMethods() }
+        }
         .onChange(of: sync.kit) { _, kit in
             (checks, copied, showsKit, kitText) = (false, false, false, "")
             if kit == nil, start == .kit { dismiss() }
@@ -277,23 +283,28 @@ struct SyncGuide: View {
                            detail: returning ? "Sign in the way you did before." : "A passkey uses Face ID, Touch ID or your passcode, so there’s nothing to remember.")
         SyncMessages(sync: sync, inForm: false)
         VStack(spacing: 8) {
-            // Every page of the tour exists from the start. The service is asked only once this one shows, and after a swipe
-            // only once it is at rest, because the answer makes the page longer.
-            SyncMethods(sync: sync, title: { (returning ? "Continue with " : "Create with ") + $0 }, only: [.passkey], loads: page == .account && position.swipeStart == nil) { method, system in
+            // Every page of the tour exists from the start, so the service is asked as the guide opens. Until it answers,
+            // the other ways keep their place empty and nothing moves when they come.
+            SyncMethods(sync: sync, title: { (returning ? "Continue with " : "Create with ") + $0 }, only: [.passkey]) { method, system in
                 sync.signIn(with: method, creating: !returning, using: system)
             }
             .buttonStyle(SyncGuideButton(rank: .main))
-            if let providers = sync.methods?.providers, !providers.isEmpty {
-                SyncMethods(sync: sync, only: providers.map { .provider($0) }) { method, system in
-                    sync.signIn(with: method, creating: !returning, using: system)
+            if sync.methods?.providers.isEmpty != true {
+                HStack(spacing: 8) {
+                    SyncMethods(sync: sync, only: (sync.methods?.providers ?? []).map { .provider($0) }) { method, system in
+                        sync.signIn(with: method, creating: !returning, using: system)
+                    }
+                    .buttonStyle(SyncGuideButton(rank: .other))
+                    .labelStyle(.iconOnly)
                 }
-                .buttonStyle(SyncGuideButton(rank: .other))
+                .frame(minHeight: SyncGuideButton.height)
             }
-            if returning, sync.methods?.email == true {
+            if returning, sync.methods?.email != false {
                 VStack(spacing: 8) { SyncEmailFields(sync: sync, attaching: false) }
                     .padding(.horizontal, 16).padding(.vertical, sync.emailChallenge == nil ? 0 : 10)
-                    .frame(minHeight: SyncGuideButton.height)
+                    .frame(maxWidth: .infinity, minHeight: SyncGuideButton.height)
                     .xenonPanel(radius: SyncGuideButton.height / 2)
+                    .opacity(sync.methods == nil ? 0 : 1)
                     .id(WalkthroughRoom.field)
             }
         }

@@ -237,16 +237,20 @@ struct SyncWarning: View {
 /// A button that starts work with the account. While the work lasts the button says so in its own place, and a tap gives up waiting.
 struct SyncButton: View {
     @Environment(\.multilineTextAlignment) private var alignment
+    @ScaledMetric(relativeTo: .headline) private var markSide: CGFloat = 19
     let title: String
     let symbol: String?
+    /// A company's own mark from the assets, in place of a symbol.
+    var mark: String?
     var role: ButtonRole?
     /// Whether it stays off while something else is under way.
     var waits = true
     let sync: SyncModel
     let action: () -> Void
 
-    init(_ title: String, systemImage symbol: String? = nil, role: ButtonRole? = nil, waits: Bool = true, sync: SyncModel, action: @escaping () -> Void) {
-        (self.title, self.symbol, self.role, self.waits, self.sync, self.action) = (title, symbol, role, waits, sync, action)
+    init(_ title: String, systemImage symbol: String? = nil, mark: String? = nil, role: ButtonRole? = nil, waits: Bool = true, sync: SyncModel,
+         action: @escaping () -> Void) {
+        (self.title, self.symbol, self.mark, self.role, self.waits, self.sync, self.action) = (title, symbol, mark, role, waits, sync, action)
     }
 
     private var work: SyncModel.Work? { sync.origin == title ? sync.work : nil }
@@ -264,6 +268,8 @@ struct SyncButton: View {
                     .overlay(alignment: .trailing) {
                         if work != .leaving { Image(systemName: "xmark").font(.footnote.weight(.semibold)).accessibilityHidden(true) }
                     }
+            } else if let mark {
+                Label { Text(title) } icon: { Image(mark).resizable().scaledToFit().frame(width: markSide, height: markSide) }
             } else if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
         }
         .disabled(work == .leaving || work == nil && waits && sync.work != nil)
@@ -463,12 +469,13 @@ private extension SyncAccount.Method {
         case .provider(let provider): provider.title
         }
     }
-    var symbol: String {
+    var symbol: String { self == .passkey ? "person.badge.key" : "apple.logo" }
+    /// What the system has no symbol for.
+    var mark: String? {
         switch self {
-        case .passkey: "person.badge.key"
-        case .provider(.apple): "apple.logo"
-        case .provider(.google): "g.circle"
-        case .provider(.github): "chevron.left.forwardslash.chevron.right"
+        case .provider(.google): "GoogleMark"
+        case .provider(.github): "GitHubMark"
+        default: nil
         }
     }
 }
@@ -479,17 +486,15 @@ struct SyncMethods: View {
     let sync: SyncModel
     var title: (String) -> String = { "Continue with " + $0 }
     var only: [SyncAccount.Method]?
-    /// Whether the service may be asked yet.
-    var loads = true
     let choose: (SyncAccount.Method, SyncSignIn) -> Void
 
     var body: some View {
         ForEach(only ?? [.passkey] + (sync.methods?.providers ?? []).map { .provider($0) }, id: \.self) { method in
-            SyncButton(title(method.title), systemImage: method.symbol, sync: sync) {
+            SyncButton(title(method.title), systemImage: method.symbol, mark: method.mark, sync: sync) {
                 if let system { choose(method, system) }
             }
         }
-        .task(id: loads) { if loads { await sync.loadMethods() } }
+        .task { await sync.loadMethods() }
     }
 }
 
