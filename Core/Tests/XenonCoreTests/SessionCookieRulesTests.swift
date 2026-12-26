@@ -5,7 +5,7 @@ import XCTest
 @testable import Xenon
 import XenonCore
 
-extension BrowserSessionTests {
+final class SessionCookieRulesTests: BrowserSessionTestCase {
     /// Runs the shipped script with each bundled rule on a page built from that rule, with every optional category on
     /// or off, known or unknown to the rule, with its refusal or the elements it looks for first missing, and with one
     /// more category that the rule has no name for.

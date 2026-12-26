@@ -9,26 +9,7 @@ import os
 @testable import Xenon
 import XenonCore
 
-extension BrowserSessionTests {
-    /// Runs `step`, then waits under the shared ceiling for the page to report a band `matching`. Only a report made
-    /// after the step starts counts, so a band an earlier step left showing cannot stand in for this step's report.
-    /// Throws, ending the test, when no such report arrives.
-    @MainActor func reportBand(of tab: BrowserTab, at moment: String, matching: @escaping (UIColor) -> Bool,
-                               after step: @MainActor () async throws -> Void) async throws {
-        let view = try XCTUnwrap(tab.loadedWebView)
-        let reported = XCTestExpectation(description: "The page reported the band at \(moment)")
-        reported.assertForOverFulfill = false
-        // The page's report sets the under-page colour.
-        let reports = view.publisher(for: \.underPageBackgroundColor, options: [.new]).sink { _ in
-            if matching(tab.bandColour) { reported.fulfill() }
-        }
-        defer { reports.cancel() }
-        try await step()
-        guard await XCTWaiter().fulfillment(of: [reported], timeout: 15) == .completed else {
-            throw BandUnreported(moment: moment, shown: tab.bandColour)
-        }
-    }
-
+final class SessionAppearanceTests: BrowserSessionTestCase {
     func testDarkPagesThemeTheFirstFrameAndKeepTheHeader() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -398,11 +379,5 @@ extension BrowserSessionTests {
             """, contentWorld: .page)
         XCTAssertEqual(result as? [String], ["rgb(24, 26, 27)", "rgb(24, 26, 27)"])
     }
-}
-
-struct BandUnreported: Error, CustomStringConvertible {
-    let moment: String
-    let shown: UIColor
-    var description: String { "The page did not report the band at \(moment) within 15 s; it shows \(shown)" }
 }
 #endif

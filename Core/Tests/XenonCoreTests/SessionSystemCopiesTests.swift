@@ -7,7 +7,7 @@ import os
 @testable import Xenon
 import XenonCore
 
-extension BrowserSessionTests {
+final class SessionSystemCopiesTests: BrowserSessionTestCase {
     /// Apps share a link with its title or a preview beside it, and Messages shares one as text alone. iOS shows an action only when its rule accepts
     /// everything shared.
     func testShareActionsAcceptOneWebLinkOrTextThatMayHoldOne() throws {

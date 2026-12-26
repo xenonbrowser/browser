@@ -22,7 +22,7 @@ Only set `XENON_IPAD`, `XENON_IPHONE` or `XENON_DUO` to pin a device already lea
 | Interrupted iPhone selection | `pnpm test:phone XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService` |
 | Explicit complete local regression | `pnpm test:full` |
 | Inspect outcomes, skips, failures and slowest cases without launching anything | `pnpm test:health path/to/tests.xcresult` |
-| Rebuild and rerun failed methods on the original simulator model and runtime | `pnpm test:failed path/to/tests.xcresult` |
+| Rerun failed methods on the original simulator model and runtime | `pnpm test:failed path/to/tests.xcresult` |
 
 Local builds copy an identical AdblockFFI framework from `~/.cache/xenon-adblock/<hash>/` across worktrees.
 Changes to the crate, headers, lockfile, build script, targets or toolchain start a fresh build. CI bypasses
@@ -54,6 +54,12 @@ adding simulator targets. The merge queue always builds the app and the simulato
 - A change to an XCTest method selects that method. A class helper selects the methods that call it,
   including through other helpers. Changes to class setup or unsupported declarations keep suite
   coverage. Swift Testing suites retain their package or app-hosted coverage.
+- Session edits follow skip conditions through helper calls on each device. A skip in an unrelated
+  method does not widen the selection. The standard simulators satisfy iOS 26 availability guards.
+  When a selected method might skip, XCTest runs its owning class so a skipped method is never
+  the only proof requested. A tab, launch or navigation fixture edit otherwise selects the methods
+  in that extension. Changes to the shared session base keep all six suites on iPad and viewport
+  coverage on iPhone. Full iPhone regression includes all six suites.
 - A change to a helper in `BrowserUITests.swift` also finds callers in unchanged suites. Up to eight
   callers run directly. Larger sets sample two distinct classes in file order and keep matching
   iPhone journeys. Direct test edits always add their own coverage. Name matching can include extra callers.
@@ -105,9 +111,21 @@ such as privacy boundaries or session restoration, explicitly exercise the affec
 on the relevant devices. Keep all required device approvals. Main retains full regression.
 
 A checkout serializes native commands and retains one incremental DerivedData tree. Local simulator
-runs build once for a generic arm64 simulator with `build-for-testing`. The build slot is released
-before `test-without-building` requests a lease for each selected destination. Another checkout can
-compile while tests run. Explicit focus, failed-only and full commands always execute.
+commands share a generic arm64 build across `test:focus`, `test:phone`, `test:failed` and `pnpm test`.
+The runner compares tracked and untracked native file contents, build settings and Xcode version
+with `.build/local-build-manifest.json`. It also verifies the run specification and both app bundles,
+including their test plug-ins. Matching products work even in a dirty checkout. Missing or damaged
+products or a changed input trigger `build-for-testing`. If inputs change during compilation, the
+runner stops before XCTest and leaves no reusable manifest. Delete the manifest to force a rebuild.
+
+The build slot is released before `test-without-building` requests a lease for each selected destination.
+Another checkout can compile while tests run. Explicit selections always execute, even on a build hit.
+CI uses its own build products. The rules for reusing passing results are separate, as described below.
+
+Local Swift and Xcode builds request half the available cores (up to eight) when the pool is idle.
+They request up to three jobs under memory pressure, alongside another build or when pool status is
+unavailable. Set `XENON_BUILD_JOBS` to a positive integer to override the request. The host's
+`test-pool` can impose a lower limit.
 
 The local test queue prefers iOS 27.3 when installed for the requested model. Explicit runtime
 requests and retries keep their original runtime. Simulator runners start one at a time and can
@@ -335,8 +353,12 @@ Find the test that would catch the regression and extend it first. Give each add
 
 - For logic, add a Swift Testing case or argument to the existing suite in `Core/Tests/XenonCoreTests`.
   See `BrowserMenusTests` for a query matrix.
-- For app state, use `BrowserFixture` with `defer { fixture.remove() }`. The `Session*Tests.swift` extensions
-  share the `BrowserSessionTests` selector. See `SessionLaunchTests` for storage gates and controlled deadlines.
+- For app state, use `BrowserFixture` with `defer { fixture.remove() }`. The `SessionLaunchTests`,
+  `SessionNavigationTests` and `SessionTabTests` extensions share the `BrowserSessionTests` selector.
+  `SessionAppearanceTests`, `SessionCookieRulesTests`, `SessionDarkPageTests`, `SessionSystemCopiesTests`
+  and `SessionViewportTests` each have their own selector, such as `XenonTests/SessionViewportTests`.
+  Keep shared helpers on `BrowserSessionTestCase` and tests on its concrete subclasses so XCTest
+  discovers each method once. See `SessionLaunchTests` for storage gates and controlled deadlines.
   For WebKit, use `LocalPageFixture` and register for the event before the action that produces it.
 - For defaults or a folder alone, call `makeIsolatedDefaults()` or `makeTemporaryDirectory()`, or keep a `TestStorage`
   property in a Swift Testing suite. Cleanup is automatic. Read picture colours with `pixels(width:height:drawing:)`.

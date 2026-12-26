@@ -33,7 +33,7 @@ CI runs the checks in stages. [Testing and CI](testing.md#merge-queue) has the d
 - A release reuses a full pass on its exact commit. Otherwise GetMac tests what changed since main's last full pass,
   or runs the full suite when there is no earlier pass to compare with.
 
-Locally the full command exercises both iPad targets and the iPhone Duo tests, plus `BrowserSessionTests` and the stalled renderer, typing and
+Locally the full command exercises both iPad targets and the iPhone Duo tests, plus all six [session suites](testing.md#adding-a-test) and the stalled renderer, typing and
 Return interactions on iPhone.
 
 ## App PR and release checklist
