@@ -67,6 +67,8 @@ adding simulator targets. The merge queue always builds the app and the simulato
   checks. Common app code, shared page origins and unmapped native inputs use targeted smoke tests
   for launch, held storage, privacy, navigation, tabs, typing and Return on iPad.
   Unmapped paths appear in the preview. The preview keeps the tests selected by other changes.
+  The generated `Xenon.xcodeproj/project.pbxproj` requests a build without adding smoke tests.
+  Changes to `project.yml` still select smoke and bundle checks.
 
 `pnpm test` and the merge queue use the same device rules. The compact layout and viewport owners in
 `phoneOwners` select the iPhone rail and keyboard tests. Direct edits to those tests and the hosted
@@ -379,7 +381,10 @@ Find the test that would catch the regression and extend it first. Give each add
   so the request and the drawing each get the ceiling and a failure names the stage that stalled.
   Use `disappears()` for transitions away and `settles` for any other state. XCTest's own waits look again only after a
   whole second. Avoid sleeps and retries.
-- When adding a file run `pnpm xcodegen generate`. Keep the UI class and filename identical for focused
-  selection. Update the feature mapping in `scripts/test-ownership.json` when a new view has a narrow owner.
+- Xcode picks up Swift additions, moves and deletions within `XenonApp/` or `UITests/` automatically.
+  Run `pnpm xcodegen generate` after changing `project.yml` (including target settings, shared sources
+  or resource phases) or adding, moving or deleting files in ordinary groups such as `Core/Tests/XenonCoreTests/`.
+  Keep the UI class and filename identical for focused selection. Update the feature mapping in
+  `scripts/test-ownership.json` when a new view has a narrow owner.
   Check the harness with `node --test scripts/xenon-tests.test.mjs` and
   `pnpm exec maudecode-ci rules --config .github/test-rules.json`.

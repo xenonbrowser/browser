@@ -89,8 +89,10 @@ PRs and prior decisions first. Audits never change labels, code or release statu
 - Animate changes to Xenon’s controls and pages by default. Use the shared `browserAnimation` and control styles,
   follow the finger during drags, and tie haptics to the action they acknowledge. Respect Reduce Motion.
   Keep startup, typing, web content and privacy changes immediate.
-- `project.yml` is the source of the Xcode project. After changing it, run `pnpm xcodegen generate` (the pinned
-  XcodeGen) and commit the regenerated `Xenon.xcodeproj` in the same change.
+- Xcode tracks Swift files in `XenonApp/` and `UITests/` automatically. Adding, moving or deleting them within
+  the same synchronized folder needs no regeneration. Define target settings, shared sources and resource
+  phases in `project.yml`. Run `pnpm xcodegen generate` after changing that spec or adding, moving or deleting
+  files in ordinary groups such as the hosted tests. Commit the regenerated `Xenon.xcodeproj` in the same change.
 - App icons are Icon Composer `.icon` bundles in `XenonApp/Resources/` listed by category in
   `XenonApp/Resources/AppIcons.json` (Settings reads that manifest directly, so adding an icon or category needs no
   Swift edits). Scaffold a new alternate icon with

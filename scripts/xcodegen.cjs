@@ -54,9 +54,17 @@ if (require.main === module) {
     // XcodeGen also lists the local package as a file named after this checkout's folder, so each checkout would
     // generate a different project. Xcode finds the package without that entry.
     const project = join(root, "Xenon.xcodeproj/project.pbxproj");
-    const contents = readFileSync(project, "utf8");
+    let contents = readFileSync(project, "utf8");
     const [, folder] = contents.match(/^\t+(\w{24}) .*isa = PBXFileReference;.* path = \.; sourceTree = SOURCE_ROOT; \};$/m) ?? [];
-    if (folder) writeFileSync(project, contents.split("\n").filter(line => !line.includes(folder)).join("\n"));
+    if (folder) contents = contents.split("\n").filter(line => !line.includes(folder)).join("\n");
+    // XcodeGen expands excluded folders to their current files. Xcode treats each explicit folder as
+    // one item, including changelog pages generated after this step. Only the resource phase copies it.
+    contents = contents.replace(/membershipExceptions = \(\n([\s\S]*?)\n\t+\);/g, (block, entries) => {
+      const paths = entries.split("\n").map(line =>
+        line.replace(/^(\s*)"?(Resources\/(?:Changelog|PageScripts))\/.*,$/, "$1$2,"));
+      return block.replace(entries, [...new Set(paths)].join("\n"));
+    });
+    writeFileSync(project, contents);
   } catch (error) {
     if (error.status == null) console.error(error.message);
     process.exit(error.status ?? 1);

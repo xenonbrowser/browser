@@ -14,6 +14,18 @@ process.env.XENON_COVERAGE_CACHE = ".coverage-cache";
 
 const affected = paths => plan(paths).pad;
 
+test("the generated Xcode project builds without adding smoke tests to the selection", () => {
+  const project = "Xenon.xcodeproj/project.pbxproj";
+  for (const release of [false, true]) {
+    const select = paths => plan(paths, new Map(), { release });
+    assert.deepEqual(select([project]), { native: true, pad: [], handset: [], duo: [] });
+    const unknown = select([project, "Future/Widget.swift"]);
+    assert.equal(unknown.fallback, "Future/Widget.swift");
+    assert.ok(unknown.pad.length > 0);
+    if (release) assert.ok(unknown.handset.length > 0);
+  }
+});
+
 test("PR smoke preserves direct edits without expanding shared or unknown inputs to whole targets", () => {
   const path = "UITests/LibraryUITests.swift";
   const direct = "XenonUITests/LibraryUITests/testClearLatestDayKeepsEarlierHistory";

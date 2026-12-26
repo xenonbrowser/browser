@@ -64,6 +64,10 @@ targets:
       # Only so the hosted tests can run the share actions. Release leaves it to the extensions.
       - path: Extensions/ActionController.swift
       - path: XenonApp
+        type: syncedFolder
+        explicitFolders:
+          - Resources/Changelog
+          - Resources/PageScripts
         excludes:
           - AGENTS.md
           - Resources/Changelog
@@ -166,6 +170,7 @@ targets:
     platform: iOS
     sources:
       - path: UITests
+        type: syncedFolder
       - path: Core/Tests/XenonCoreTests/LocalPageFixture.swift
       - path: Core/Tests/XenonCoreTests/PixelSampler.swift
     dependencies:
@@ -215,7 +220,8 @@ targets:
     sources:
       - Extensions/Widgets.swift
       # The widget wears the browser's themes.
-      - XenonApp/UI/ThemePalette.swift
+      - path: XenonApp/UI/ThemePalette.swift
+        group: Extensions
       - path: Extensions/WidgetArt.xcassets
       - Extensions/Controls.swift
     settings:
