@@ -1,0 +1,66 @@
+{
+  "_comment": "Synthetic. Made by the extension's own code (extension/src/hosted/crypto.ts in xenonbrowser/sync at 4dc9cf2), with throwaway random keys.",
+  "accountId": "24lsg-2cPT1Hk3RlSe-CIklcKycruHu5WKLYhHAN3w0",
+  "deviceId": "at1TV5Omt1eh6Rwe3n7jfo24KJI7FIo8uDl-Bk4la7s",
+  "requestId": "H_6V-03Juj7rjesZnNFdNPCvJP_gWPVBjj-ZMFM9y8Y",
+  "generation": 3,
+  "root": "CcouyteswyDkq3nC-UXSnVR2rIUkU3BTSJ1bfHefJX4",
+  "earlier": [
+    [
+      1,
+      "oDQ3KCnRfSBKaP4OVWg6Qjd1arphMWQBbKgL2iDFkeo"
+    ],
+    [
+      2,
+      "M7G9xR0aVS2OqWr9OlvfroYckVG9P8DZQzx8XLcx4uI"
+    ]
+  ],
+  "kit": {
+    "text": "Xenon Account recovery kit\r\nService: https://auth.simulated.invalid\r\nAccount: 24lsg-2cPT1Hk3RlSe-CIklcKycruHu5WKLYhHAN3w0\r\nGeneration: 3\r\nKit: 1WMRxGUqwqIfIAoXqo72pbrFMBYuKuFj4mHzOAU2Dzc\r\nCode: 5dew 22gk 8pxg rbmo 79ot mq93 nevy nvb2\r\n",
+    "wrap": "{\"v\":1,\"alg\":\"xchacha20poly1305\",\"nonce\":\"LuNqu_TyjwYz188SPHGJUECVAENS5JEd\",\"ciphertext\":\"B9Y0rsUUBOGV5R8NfaurebIBOC36zu21vG1bNtw0sSC0Eco8lMcf8nM6_ph7LIMU\"}"
+  },
+  "identity": {
+    "privateKey": "QIfU2VfLJBl_aZrYZBiQJYHU-dEwjp9pcPRQsKYhjUE",
+    "publicKey": "BAScghz7IvzSxWvu5-ebmw5LcCe-8azgko39SPTitFEIrx-c3xcQyPw75PWprSBhFQG4cydA-k9VKhobRRvVkGg"
+  },
+  "requestPhrase": "3A0T-P6V8-DF3V-A5VD",
+  "keyPhrase": "028Z-K506-WS79-6JMK",
+  "pairing": {
+    "approverKey": "BBbfCcH0Mxhz_SNo3BQ8HOCpXbJ4xC7DY5sBYS4NU7NjUVK07TzmxdQkos6ihw_xAi1xA0NUK4gkfF-tfQd677A",
+    "grant": "{\"v\":1,\"alg\":\"xchacha20poly1305\",\"nonce\":\"aL_30Z0NewHJnuqYYEyF9-MEXk6hkKXr\",\"ciphertext\":\"NNiQUVvbO2dJOcylItFpRPNZKApVfLxvLAWe0FJwS430_KliD4V3eSPHJdzReBqC\"}"
+  },
+  "rekey": "[\"BJ_pRou59BN0CFTaArf-ljbNq2b_WUcN84nzcREEhAGJt3pnmZsG9AYUqucA0E5Og6U_DlcyqXpm5AjNOk-GT_Q\",\"{\\\"v\\\":1,\\\"alg\\\":\\\"xchacha20poly1305\\\",\\\"nonce\\\":\\\"Jogj45PYIkmgpj2H8io6cYPNhGlYGbbq\\\",\\\"ciphertext\\\":\\\"Y3ATMq0CuwuRZoVU4fTi-Jjju4wIeR4wc2H1RPNreB5NsIqpfdbKjvOOgYiOYMde\\\"}\"]",
+  "keyring": "{\"v\":2,\"keyVersion\":3,\"alg\":\"xchacha20poly1305\",\"nonce\":\"RaojZ2eHBJk0VNpGRiaF59SzfD-u4REQ\",\"ciphertext\":\"r-6L9jLJ3G8JpETLUd2Gz6_UTcZw4CYvpXXTJ85MuXtxPKyq76meazaSEgosys10thKD_W7BaXia3HLu4RelM16hTIDNOTVlGlM0e3QEbUf9jkr9u3_mMnku63g4YoQrEcWdHONvq-vWJ2PElzPt1XMABS4B\"}",
+  "label": {
+    "sealed": "{\"v\":2,\"keyVersion\":3,\"alg\":\"xchacha20poly1305\",\"nonce\":\"w2R6dbZ7CEgVY3-4kfDi6rdIsriirWMr\",\"ciphertext\":\"CEr66Fg88E-_i2vzxHwEP55iQR4L-kRDzYIyTdd2HISvnrRS2s_hEOnnfKayWQ-S5R7veQsHBUvEXPAPdmt1h7TSzdMQYVuPmUh1YxawiM8kVogozgzHi7AaziVk6U-tSwTepWnfPnrDI9TLZwq0t8-gfy0u_T_TrkMKsy-5zNB-qBjx1-FCknAJ3VwbYZ3LAHU\"}",
+    "revision": 4,
+    "name": "Firefox auf „Büro“"
+  },
+  "operation": {
+    "objectType": "bookmark",
+    "objectId": "0198f1d1-5e12-7a11-9d0a-2f2d1f6a7c21",
+    "operationType": "create",
+    "payload": {
+      "v": 2,
+      "keyVersion": 3,
+      "alg": "xchacha20poly1305",
+      "nonce": "lx4RVT3NvSNAvwjKYtKU_oAuoSgkH1t4",
+      "ciphertext": "nDAPt4L5LIyVsNV6rPWv1CjgdlyhZuiAQ0CtSmTWMQCyvmc"
+    },
+    "plain": {
+      "title": "Example"
+    }
+  },
+  "point": {
+    "id": "0198f1d1-5e12-7a11-9d0a-2f2d1f6a7c20",
+    "codec": "deflate-raw",
+    "text": "{\"v\":2,\"keyVersion\":3,\"alg\":\"xchacha20poly1305\",\"nonce\":\"C86jWnJvGwsNuzN-LE1C6VExZxFRg_Xd\",\"ciphertext\":\"F4yPj5FlorSowOjNZcghxi0LdBp9XJ7Bs288BMPlc1caYtMJAf5TNfllH4rUk-5G3QyCK2ltRaZNilh0at-VJeX1tAneftNgw8P0P4dGDvlgorwQ0UHdXE3P7-nXmALVEqQm3mtHNb9L8FQmn1drw0fB5J_FDa1gz5Ks_NTnM46zABApQssjNipxIg\"}",
+    "plain": {
+      "v": 1,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "deviceId": "at1TV5Omt1eh6Rwe3n7jfo24KJI7FIo8uDl-Bk4la7s",
+      "kind": "manual",
+      "nodes": []
+    }
+  }
+}

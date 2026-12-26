@@ -160,5 +160,14 @@
     "url": "https://github.com/apple/swift-crypto",
     "license": "Apache License 2.0",
     "licenseFile": "Licenses/Apache-2.0.json"
+  },
+  {
+    "id": "libsodium",
+    "name": "libsodium",
+    "use": "Encryption for a Xenon Account",
+    "copyright": "© 2013-2026 Frank Denis",
+    "url": "https://github.com/jedisct1/libsodium",
+    "license": "ISC License",
+    "licenseFile": "Licenses/ISC.json"
   }
 ]
