@@ -1,6 +1,6 @@
 // The command line for local and hosted Xenon simulator tests.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { changedPaths, gitIn } from "@maudecode/ci/lib/suites.js";
 import { testCoverage } from "./ui-test-coverage.mjs";
@@ -8,7 +8,7 @@ import {
   run, fast, checkout, duo, full, buildLocalTests, builtTests, warmSimulator, simulate, receipt, validate
 } from "./sim-runner.mjs";
 import {
-  hosted, ui, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, withDuo, focus, splitPad273
+  hosted, ui, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, queuePlan, withDuo, focus, splitPad273
 } from "./test-selection.mjs";
 import { failedSelection, readBundle, describe, recurring, reportHealth } from "./xcresult-health.mjs";
 
@@ -36,15 +36,17 @@ function recordCoverage(profiles, products, reports) {
 }
 
 async function main([mode, ...args]) {
+  const queue = process.env.GITHUB_EVENT_NAME === "merge_group" && process.env.XENON_QUEUE
+    ? JSON.parse(process.env.XENON_QUEUE) : undefined;
   if (mode === "changed-inputs") {
     const [base] = args;
     // Run every check if the base is missing or not in the checkout.
     let paths;
     try {
-      if (base) paths = changedPaths(gitIn(process.cwd()), base, "HEAD");
+      if (base && !queue) paths = changedPaths(gitIn(process.cwd()), base, "HEAD");
     } catch {}
-    console.log("package=" + (!paths || paths.some(packageInput)));
-    return console.log("bundle=" + (!paths || paths.some(bundleInput)));
+    console.log("package=" + (queue?.selected.package ?? (!paths || paths.some(packageInput))));
+    return console.log("bundle=" + (queue?.selected.bundle ?? (!paths || paths.some(bundleInput))));
   }
   if (mode === "health") {
     if (!args.length) throw new Error("Specify one or more .xcresult paths");
@@ -66,19 +68,29 @@ async function main([mode, ...args]) {
   const padLatest = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=latest";
   const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=" + os;
   const affected = base => changedPlan(base, JSON.parse(process.env.FAILED_TESTS || "[]"));
-  const ciAffected = async base => splitPad273(await affected(base));
+  const ciAffected = async base => queue?.selected ?? splitPad273(await affected(base));
   // Tells the merge queue which Macs to start beside the first one. That one takes the iPhone tests when it has no iPad
   // tests, and keeps the size check either way (XEN-726).
   if (mode === "selects-devices") {
-    const { pad, handset, duo, pad273 } = await ciAffected(args[0]);
-    console.log("handset=" + (pad.length > 0 && handset.length > 0));
-    return console.log("duo=" + (duo.length > 0 || pad273.length > 0));
+    const dispatch = process.env.GITHUB_EVENT_NAME === "merge_group" && process.env.QUEUE_MODE
+      ? await queuePlan(args[0], process.env.ENTRY_BASE, process.env.QUEUE_MODE) : undefined;
+    const { pad, handset, duo, pad273 } = dispatch?.selected ?? await ciAffected(args[0]);
+    const devices = { handset: pad.length > 0 && handset.length > 0, duo: duo.length > 0 || pad273.length > 0 };
+    if (dispatch) {
+      const { suites, selected, shadow } = dispatch;
+      const outputs = { ...devices, suites: JSON.stringify(suites), queue: JSON.stringify({ selected, shadow }),
+        ...Object.fromEntries(["ios", "tooling", "rust", "site"].map(name => [name, suites.includes(name)])),
+        package: selected.package, bundle: selected.bundle };
+      appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([key, value]) => key + "=" + value + "\n").join(""));
+    }
+    console.log("handset=" + devices.handset);
+    return console.log("duo=" + devices.duo);
   }
   const assigned = shard => [
-    [shard.pad, pad, shard.skipPad?.length ? { skip: shard.skipPad } : {}],
-    [shard.handset, handset, {}],
-    [shard.pad273 ?? [], padLatest, { xcode273: true }],
-    [shard.duo, duo, {}],
+    [shard.pad, pad, shard.skipPad?.length ? { skip: shard.skipPad } : {}, "pad"],
+    [shard.handset, handset, {}, "handset"],
+    [shard.pad273 ?? [], padLatest, { xcode273: true }, "pad273"],
+    [shard.duo, duo, {}, "duo"],
   ].filter(([selection]) => selection.length);
   // On GetMac the iOS 27.3 tests (Duo and iPad 27.3) have a runner of their own, and so do the iPhone tests when the queue names a part.
   const part = (selection, only) => only === "duo"
@@ -121,13 +133,19 @@ async function main([mode, ...args]) {
     // xcodebuild passes it to the UI tests as XENON_COVERAGE.
     if (profiles) process.env.TEST_RUNNER_XENON_COVERAGE = profiles;
     const ready = existsSync(warmedDevices) ? JSON.parse(readFileSync(warmedDevices, "utf8")) : {};
-    for (const [selection, device, options] of assigned(shard)) {
+    for (const [selection, device, options, key] of assigned(shard)) {
       const warmed = device in ready ? ready[device] : await warmSimulator(device), first = reports.length;
       if (profiles) mkdirSync(profiles, { recursive: true });
       try {
         await simulate(selection, device, { ...build, ...options }, 2, reports);
       } catch (error) {
         errors.push(error);
+      }
+      if (queue?.shadow) {
+        const missed = new Set(reports.slice(first).flatMap(report => report.tests)
+          .filter(test => test.result === "Failed" && !queue.shadow[key].some(parent => test.id === parent || test.id.startsWith(parent + "/")))
+          .map(test => test.id));
+        for (const id of missed) console.warn("::warning::Incremental selection would miss a failure on " + key + ": " + id);
       }
       // simulate() keeps a bundle only once every requested test has run in it.
       if (reports.length === first) complete = false;
