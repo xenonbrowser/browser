@@ -170,8 +170,8 @@ struct AddressResolutionTests {
         let resolver = try await readyResolver()
         let site = "intranet.corp"
         #expect(resolver.resolveDetailed(site)?.kind == .search(query: site, engine: .duckDuckGo))
-        #expect(AddressResolver.resolve(site)?.absoluteString == "https://intranet.corp")
-        #expect(AddressResolver.resolve("planets:8080")?.host == "duckduckgo.com")
+        #expect(BrowserAddressResolver.resolveSaved(site)?.absoluteString == "https://intranet.corp")
+        #expect(BrowserAddressResolver.resolveSaved("planets:8080")?.host == "duckduckgo.com")
     }
     #endif
 
@@ -428,7 +428,7 @@ struct AddressResolutionTests {
     ])
     func savedEngineChoiceKeepsItsSearchAndPrivacySettings(_ engine: String, _ host: String) {
         let preferences = saved(#"{"searchEngine": "\#(engine)", "privacy": {"blockAds": false}}"#)
-        #expect(AddressResolver.resolve("tree planting", preferences: preferences)?.host == host)
+        #expect(BrowserAddressResolver.resolveSaved("tree planting", preferences: preferences)?.host == host)
         #expect(!preferences.privacy.blockAds)
     }
 
@@ -439,12 +439,12 @@ struct AddressResolutionTests {
          "searchTemplate": "https://find.example/s?q=\(placeholder)&lang=en"}]}
         """)
         let query = "C++ & x=5% #1 &lang=de %s {query}"
-        let url = try #require(AddressResolver.resolve(query, preferences: preferences))
+        let url = try #require(BrowserAddressResolver.resolveSaved(query, preferences: preferences))
         #expect(url.host == "find.example")
         #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
             == [URLQueryItem(name: "q", value: query), URLQueryItem(name: "lang", value: "en")])
         // Only Kagi answers bangs itself.
-        #expect(AddressResolver.resolve("!w swift", preferences: preferences)?.host == "en.wikipedia.org")
+        #expect(BrowserAddressResolver.resolveSaved("!w swift", preferences: preferences)?.host == "en.wikipedia.org")
     }
 
     @Test(arguments: [
@@ -497,7 +497,7 @@ struct AddressResolutionTests {
 
         let preferences = BrowserPreferences(searchEngine: .ecosia)
         #expect(
-            AddressResolver.resolve("tree planting", preferences: preferences)?.host
+            BrowserAddressResolver.resolveSaved("tree planting", preferences: preferences)?.host
                 == "www.ecosia.org"
         )
     }

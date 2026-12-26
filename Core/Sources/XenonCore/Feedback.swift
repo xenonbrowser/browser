@@ -153,14 +153,13 @@ public enum XenonFeedbackMode: String, Codable, Equatable, Sendable {
 
 /// Device-local Xenon feedback draft.
 public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
-    public static let titleLimit = 120
+    private static let titleLimit = 120
     public static let bodyLimit = 8_000
     public static let maxImages = 3
 
     public var requestId: UUID
     public var mode: XenonFeedbackMode
     public var kind: FeedbackKind
-    public var title: String
     public var notes: String
     public var includeDiagnostics: Bool
     // Older drafts have none of these fields. They never enter the wire payload.
@@ -192,7 +191,6 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         requestId: UUID = UUID(),
         mode: XenonFeedbackMode = .general,
         kind: FeedbackKind = .bug,
-        title: String = "",
         notes: String = "",
         includeDiagnostics: Bool = true,
         pageContext: XenonPageContext? = nil,
@@ -204,7 +202,6 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         self.requestId = requestId
         self.mode = mode
         self.kind = kind
-        self.title = title
         self.notes = notes
         self.includeDiagnostics = includeDiagnostics
         self.pageContext = pageContext
@@ -296,7 +293,6 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
             self.siteSharing = normalizedContext?.defaultSharingMode ?? .omit
             self.problems = []
             self.areas = []
-            self.title = ""
             self.notes = ""
             self.images = []
             if mode == .pageProblem {
@@ -306,9 +302,6 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     }
 
     public var validationError: String? {
-        if title.utf16.count > Self.titleLimit {
-            return "Title must be \(Self.titleLimit) characters or fewer."
-        }
         let headerLines = headerLines()
         let headerOverhead = headerLines.isEmpty ? 0 : headerLines.joined(separator: "\n").utf16.count + 2
         let available = max(0, Self.bodyLimit - headerOverhead)
@@ -336,10 +329,6 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     }
 
     public var reportTitle: String {
-        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !typed.isEmpty {
-            return typed.utf16Prefix(Self.titleLimit).trimmingCharacters(in: .whitespaces)
-        }
         let firstLine = notes
             .split(whereSeparator: \.isNewline)
             .lazy
@@ -591,6 +580,12 @@ public final class XenonFeedbackStore {
         var approvedRetry: Bool?
         var reviewingLegacyReport: Bool?
 
+        /// Older drafts had a title of their own, which now starts the message.
+        private struct Titled: Decodable {
+            struct Draft: Decodable { var title: String? }
+            var draft: Draft
+        }
+
         static func restore(_ data: Data?) -> Self? {
             guard let data, var state = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
             // Pre-permission bytes contain a persistent ID and may already have arrived.
@@ -600,9 +595,8 @@ public final class XenonFeedbackStore {
                 state.reviewingLegacyReport = true
                 state.refused = false
             }
-            if !state.draft.title.isEmpty {
-                state.draft.notes = [state.draft.title, state.draft.notes].filter { !$0.isEmpty }.joined(separator: "\n")
-                state.draft.title = ""
+            if let title = try? JSONDecoder().decode(Titled.self, from: data).draft.title, !title.isEmpty {
+                state.draft.notes = [title, state.draft.notes].filter { !$0.isEmpty }.joined(separator: "\n")
             }
             return state
         }
@@ -677,7 +671,6 @@ public final class XenonFeedbackStore {
         self.nowProvider = nowProvider
 
         Self.reclaimImages(in: directory, defaults: defaults)
-        defaults.removeObject(forKey: "xenon.feedback.installId.v1")
         let data = defaults.data(forKey: Self.storageKey)
         var stored = StoredState.restore(data)
         // Older versions saved a redacted private draft in the ordinary slot. Preserve it

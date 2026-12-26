@@ -211,8 +211,6 @@ public enum BookmarkFile {
         return rows.joined(separator: "\n") + "\n"
     }
 
-    public static func bookmarks(fromHTML html: String) -> [Bookmark] { read(html).pages }
-
     public static func read(_ html: String) -> (pages: [Bookmark], folders: [Bookmark.Path]) {
         let token = /(?i)<H3\b[^>]*>(.*?)<\/H3>|<DL\b[^>]*>|<\/DL\s*>|<A\s[^>]*?\bHREF\s*=\s*("[^"]*"|'[^']*')[^>]*>(.*?)<\/A>/.dotMatchesNewlines()
         var folders: [Bookmark.Path] = []

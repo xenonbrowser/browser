@@ -215,10 +215,6 @@ public struct BrowserLayout {
     }
 
     /// How many button slots a pill on a side edge has room for, beside its handle while it has one.
-    public static func pillRoom(pane: CGSize, address: CGRect, handle: Bool = true) -> Int {
-        pillRoom(pane: pane, rows: [address], handle: handle)
-    }
-
     private static func pillRoom(pane: CGSize, rows: [CGRect], handle: Bool) -> Int {
         let run = pillRun(pane: pane, rows: rows)
         return max(0, Int((run.bottom - run.top - 2) / 44) - (handle ? 1 : 0))

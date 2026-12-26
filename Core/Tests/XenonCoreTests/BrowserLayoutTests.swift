@@ -188,7 +188,11 @@ struct BrowserLayoutTests {
         // The folded display, and a phone on its side.
         for (pane, room) in [(CGSize(width: 466, height: 562), 10), (CGSize(width: 880, height: 370), 5)] {
             let address = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: addressAtTop)
-            #expect(BrowserLayout.pillRoom(pane: pane, address: address) == room)
+            let offered = { (handle: Bool) in
+                BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: addressAtTop, atBottom: false, beside: true,
+                                       onRight: true, fraction: 1, handle: handle) { room, _ in room }.room
+            }
+            #expect(offered(true) == room)
             // A pill of that many stands inside the pane clear of the address, and one more would not.
             let fits = { (slots: Int) in
                 let pill = BrowserLayout.pillFrame(onRight: true, fraction: 1, pane: pane, address: address, buttons: slots)
@@ -198,7 +202,7 @@ struct BrowserLayoutTests {
             #expect(fits(room))
             #expect(!fits(room + 1))
             // A pill without its handle has that slot for one more button, and is no taller for it.
-            #expect(BrowserLayout.pillRoom(pane: pane, address: address, handle: false) == room + 1)
+            #expect(offered(false) == room + 1)
             #expect(BrowserLayout.pillSize(buttons: room + 1, handle: false) == BrowserLayout.pillSize(buttons: room))
         }
         #expect(BrowserLayout.barRoom(pane: CGSize(width: 466, height: 562)) == 9)
@@ -290,7 +294,7 @@ struct BrowserLayoutTests {
         let side = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, atBottom: false, beside: true,
                                           onRight: true, fraction: 0.5, handle: true) { _, _ in 4 }
         #expect(side.address == address)
-        #expect(side.room == BrowserLayout.pillRoom(pane: pane, address: address))
+        #expect(side.room == 10)
         #expect(side.buttons == BrowserLayout.pillFrame(onRight: true, fraction: 0.5, pane: pane, address: address,
                                                         buttons: 4))
         let bar = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, atBottom: true, beside: true,

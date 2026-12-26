@@ -1536,13 +1536,13 @@ extension BrowserSessionTests {
         let browser = await fixture.browser()
         let tab = try XCTUnwrap(browser.selectedTab)
         let sections = try ["one", "two"].map { try XCTUnwrap(URL(string: "https://example.test/page#\($0)")) }
-        let imported = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for:
-            sections.map { Bookmark(title: "Section", url: $0) }))
+        let imported = BookmarkFile.read(BookmarkFile.html(for:
+            sections.map { Bookmark(title: "Section", url: $0) })).pages
         let added = try await browser.importBookmarks(imported)
         let duplicates = try await browser.importBookmarks(imported)
         XCTAssertEqual(added, 2)
         XCTAssertEqual(duplicates, 0)
-        let exported = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for: browser.bookmarks))
+        let exported = BookmarkFile.read(BookmarkFile.html(for: browser.bookmarks)).pages
         XCTAssertEqual(exported.map(\.url), sections)
         for page in exported {
             browser.navigate(page.url.absoluteString, in: tab)
