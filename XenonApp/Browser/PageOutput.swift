@@ -372,6 +372,12 @@ private extension UIScrollView {
 /// Quick Look offers Share at the top until an editable picture has loaded, then sets new buttons with Markup, at the
 /// bottom on an iPhone. On an iPhone Duo, Share slid the length of the rail. Without the first one, nothing moves.
 private final class PicturePreview: QLPreviewController {
+    var onGone: (@MainActor () -> Void)?
+
+    deinit {
+        if let onGone { Task { @MainActor in onGone() } }
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         guard navigationController?.isBeingPresented == true else { return }
@@ -391,8 +397,10 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     let file: URL
     @MainActor private var retained: PageDocument?
     @MainActor private weak var presenter: UIViewController?
-    /// Quick Look reports a saved edit from its file queue, before it dismisses on the main thread.
-    private let edited = OSAllocatedUnfairLock(initialState: false)
+    /// Counts the edits Quick Look has saved, which it reports from its file queue.
+    private let saves = OSAllocatedUnfairLock(initialState: 0)
+    @MainActor private var savesBeforeLeaving = 0
+    @MainActor private var left = false
     @MainActor private weak var controller: UIViewController?
     @MainActor var editable = true
     /// Takes over from offering an edited page for saving. A cancelled document closes unedited.
@@ -464,7 +472,9 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
             return
         }
         let picture = file.pathExtension != UTType.pdf.preferredFilenameExtension
-        let preview = picture && editable ? PicturePreview() : QLPreviewController()
+        let editor = picture && editable ? PicturePreview() : nil
+        editor?.onGone = { [weak self] in self?.finish() }
+        let preview = editor ?? QLPreviewController()
         preview.dataSource = self
         preview.delegate = self
         guard picture else { return show(preview, from: root) }
@@ -479,9 +489,10 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     }
 
     @MainActor func cancel() {
+        // Done has closed the picture, and the drawing it saved may cover something private.
+        guard !left else { return }
         // A dismissal callback must never present a second controller over the private lock.
         presenter = nil
-        edited.withLock { $0 = false }
         // Quick Look opens through a picture of its own beside its view, so what holds both is hidden.
         controller?.viewIfLoaded?.isHidden = true
         controller?.presentationController?.containerView?.isHidden = true
@@ -516,12 +527,29 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         editable ? .updateContents : .disabled
     }
     nonisolated func previewController(_ controller: QLPreviewController, didUpdateContentsOf item: any QLPreviewItem) {
-        edited.withLock { $0 = true }
+        saves.withLock { $0 += 1 }
+        Task { @MainActor in finishIfSaved() }
+    }
+    func previewControllerWillDismiss(_ controller: QLPreviewController) {
+        savesBeforeLeaving = saves.withLock { $0 }
     }
     func previewControllerDidDismiss(_ controller: QLPreviewController) {
+        guard controller is PicturePreview else { return finish() }
+        left = true
+        finishIfSaved()
+    }
+    /// Closed from a navigation bar, Quick Look saves on its way out and often reports that after it has gone from the
+    /// screen. It says nothing when there was nothing to save, but its controller lasts until no report can follow.
+    @MainActor private func finishIfSaved() {
+        if left, saves.withLock({ $0 }) > savesBeforeLeaving { finish() }
+    }
+    @MainActor private func finish() {
         retained = nil
-        let edited = edited.withLock { $0 }
-        if !close(edited: edited), edited, let presenter { export(from: presenter) }
+        // A saved picture's controller can still go away later, and must not offer it again.
+        let root = presenter
+        presenter = nil
+        let edited = saves.withLock { $0 } > 0
+        if !close(edited: edited), edited, let root { export(from: root) }
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { retained = nil }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { retained = nil }

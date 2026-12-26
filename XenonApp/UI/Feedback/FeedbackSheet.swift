@@ -675,6 +675,7 @@ struct FeedbackComposerView: View {
             .buttonStyle(BrowserIconButtonStyle(size: CGSize(width: 80, height: 80)))
             .background(theme.mist)
             .clipShape(RoundedRectangle(cornerRadius: 10))
+            .allowsHitTesting(opened == nil)
             .accessibilityLabel("View screenshot")
             .help("View screenshot")
 

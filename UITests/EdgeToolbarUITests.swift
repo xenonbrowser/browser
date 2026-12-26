@@ -443,7 +443,8 @@ final class EdgeToolbarUITests: BrowserUITests {
     private var screenshotMarkup: XCUIElement { app.switches["Markup"].firstMatch }
 
     private func openScreenshot(_ thumbnail: XCUIElement) -> Bool {
-        guard thumbnail.appears() else { return false }
+        // A tap waits until the report has the drawing saved from the last picture.
+        guard thumbnail.appears(), settles({ thumbnail.isHittable }) else { return false }
         thumbnail.waitForRest()
         // Quick Look shows its bars before the picture. It offers Markup, and answers taps, once the picture has loaded.
         return SystemView.quickLook.shows(openedScreenshot) { thumbnail.tap() }

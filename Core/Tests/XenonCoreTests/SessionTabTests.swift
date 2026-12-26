@@ -436,6 +436,45 @@ extension BrowserSessionTests {
         await fulfillment(of: [deleted], timeout: 5)
     }
 
+    /// Quick Look closes a picture before it reports what it saved on the way out. A report sent in between would carry the
+    /// picture without the drawing that covers something private.
+    func testClosedPictureWaitsForItsDrawing() async throws {
+        let root = UIViewController()
+        let window = try hosting(root)
+        defer {
+            root.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).pngData {
+            $0.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+        }
+        for drawn in [true, false] {
+            let document = try PageDocument(data: picture, type: .png)
+            var closes: [Bool] = []
+            document.onClose = { closes.append($0) }
+            document.preview(from: root)
+            for _ in 0..<600 where root.presentedViewController?.isBeingPresented == true { await ScreenRefreshes.wait(1) }
+            var preview = (root.presentedViewController as? UINavigationController)?.topViewController as? QLPreviewController
+            nonisolated(unsafe) let item = try XCTUnwrap(preview?.currentPreviewItem)
+            await withCheckedContinuation { closed in root.dismiss(animated: false) { closed.resume() } }
+            XCTAssertEqual(closes, [], "A closed picture must wait while a drawing can still be reported")
+            if drawn {
+                nonisolated(unsafe) let reporting = try XCTUnwrap(preview)
+                await withCheckedContinuation { reported in
+                    DispatchQueue.global().async {
+                        document.previewController(reporting, didUpdateContentsOf: item)
+                        reported.resume()
+                    }
+                }
+            } else {
+                preview = nil
+            }
+            for _ in 0..<600 where closes.isEmpty { await ScreenRefreshes.wait(1) }
+            XCTAssertEqual(closes, [drawn])
+        }
+    }
+
     /// Quick Look offers Share alone until the picture has loaded, then places it again beside Markup.
     func testOpeningPictureShowsShareOnlyWhereItStays() async throws {
         let root = UIViewController()
