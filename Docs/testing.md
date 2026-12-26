@@ -14,9 +14,9 @@ Only set `XENON_IPAD`, `XENON_IPHONE` or `XENON_DUO` to pin a device already lea
 | One package behavior | `xcrun swift test --filter BrowserMenusTests/settingsSearchFinds` |
 | Ad filter converter (Rust) | `cargo test --locked --manifest-path Core/AdblockFFI/Cargo.toml` |
 | Responsiveness checks and package tests | `pnpm test:fast` |
-| The affected selection the merge queue runs | `pnpm test` (also `pnpm test:affected`) |
+| Preview affected tests and their estimated duration | `pnpm test --dry-run` |
 | One hosted method | `pnpm test:focus XenonTests/BrowserSessionTests/testLaunchDoesNotReadTheLibraryOnMain` |
-| One UI feature | `pnpm test:focus XenonUITests/EdgeToolbarUITests` |
+| One UI method | `pnpm test:focus XenonUITests/SettingsUITests/testManageProfilesFromSettings` |
 | All hosted tests or all UI tests on iPad | `pnpm test:integration` or `pnpm test:ui` |
 | iPhone responsiveness selection | `pnpm test:phone` |
 | Interrupted iPhone selection | `pnpm test:phone XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService` |
@@ -28,6 +28,23 @@ Local builds copy an identical AdblockFFI framework from `~/.cache/xenon-adblock
 Changes to the crate, headers, lockfile, build script, targets or toolchain start a fresh build. CI bypasses
 this local cache. Ordinary UI tests disable Christmas snowfall at launch. Use `configureChristmas()` to
 set the date and both holiday switches, or `configureChristmas(editingPreferences: true)` to edit them in Settings.
+
+Choose methods that prove each changed contract. After a conflict-only rebase, inspect the resolution
+and the new preview. Keep results only for verified equivalent inputs, devices and coverage. Run the
+changed or unverified methods instead of repeating a hundred tests because the commit changed.
+
+Before building, the local runner names the owner of each suite or target and estimates the test work
+across all selected devices. It counts method declarations, so a parameterized test counts once.
+The estimate uses measured GetMac times by UI class and the hosted iPad average. It excludes the
+build and queue waits. The preview includes tests whose previous results might be reusable.
+
+`pnpm test` (also `pnpm test:affected`) and `pnpm test:focus` stop before the build for any whole UI
+class, the UI target or more than 15 UI methods across devices. A dry run always shows the plan.
+Local affected runs can narrow an app owner's UI suite when recorded coverage proves which methods
+missed the edit. Direct fixture changes keep their suite. For a shared fixture or a high-risk change
+that needs the wider run, give the reason explicitly, for example
+`pnpm test:focus XenonUITests/EdgeToolbarUITests --allow-broad "shared toolbar setup changed"`.
+The guard leaves CI, failed-test retries and explicit phone, integration, UI and full runs unchanged.
 
 `test:focus` takes one or more Xcode identifiers. Quote Swift Testing signatures containing parentheses.
 It runs shared tests once on iPad, even when they can fold a Duo. It sends the compact rail and keyboard
@@ -144,6 +161,15 @@ Each simulator run prints a fresh directory under `.build/xenon-results/` contai
 `run.json` (build commit, working tree state, destination and selection) and `results.json` (devices and cases).
 `xctestrun` identifies the build shared by the selected destinations and `checkout` records
 the source state at each invocation. Use a clean, stable checkout for evidence tied to a commit.
+
+Local runs print a timing line and save the same measurements in `run.json`. The checkout lock
+wait (`lockWaitSeconds`), product verification or compilation (`buildSeconds`, `buildReused`) and
+reused selectors (`reusedCount`) belong to the command and are shared across its destinations.
+Count them once. Each simulator attempt records its own `selectedCount`, `expandedMethodCount`
+and `simulatorSeconds`, including time waiting for the wrapper to lease a device. The record
+includes `simlockLeaseId` when exposed and `broadReason` when supplied. A fully reused selection
+writes a single `reuse` record with no new result bundle.
+
 Failed UI tests attach browser state, orientation and whether a local fixture was active. The runner includes
 failure messages from individual Swift Testing argument cases. Use the bundle's activity log to distinguish launch, input, fixture response and rendering failures. A reported
 fixture timeout with zero requests means the server never recorded a complete request. Check the app and

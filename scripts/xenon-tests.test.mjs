@@ -361,6 +361,120 @@ function simulatorFixture(t, repo) {
   return cwd;
 }
 
+function runRecords(cwd) {
+  const root = join(cwd, ".build/xenon-results");
+  return readdirSync(root, { recursive: true }).filter(name => name.endsWith("run.json"))
+    .map(name => JSON.parse(readFileSync(join(root, name), "utf8")));
+}
+
+test("local focus guard checks whole UI selectors and the combined method limit before building", t => {
+  const cwd = simulatorFixture(t);
+  const run = (...args) => spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus", ...args],
+    { cwd, encoding: "utf8", env: standInEnv(cwd) });
+  const methods = Array.from({ length: 15 }, (_, i) => focusMethod + i);
+  const rail = "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
+  for (const args of [[...methods, rail], ["--phone", "XenonUITests/SettingsUITests"], ["XenonUITests"],
+    ["--allow-broad", "  ", ...methods, rail]]) {
+    const result = run(...args);
+    assert.notEqual(result.status, 0, args.join(" "));
+    assert.match(result.stderr, /--allow-broad/);
+    assert.ok(!existsSync(join(cwd, "actions")));
+  }
+  const atLimit = run(...methods, methods[0]);
+  assert.equal(atLimit.status, 0, atLimit.stderr);
+  assert.match(atLimit.stdout, /15 expanded methods.*585s/);
+  const allowed = run("XenonUITests", "--allow-broad", "shared launch fixture");
+  assert.equal(allowed.status, 0, allowed.stderr);
+  assert.ok(runRecords(cwd).some(r => r.selection.includes("XenonUITests") && r.broadReason === "shared launch fixture"));
+});
+
+test("local hosted preview counts extensions, nested helpers and Swift Testing declarations once", t => {
+  const cwd = simulatorFixture(t), folder = join(cwd, "Core/Tests/XenonCoreTests");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "HostTests.swift"), `final class HostTests: XCTestCase {
+    private final class Device {}
+    func testOne() {}
+}
+struct StorageTests {
+    @Test(arguments: [1, 2]) func saved(_ value: Int) {}
+}`);
+  writeFileSync(join(folder, "Extension.swift"), `extension HostTests {
+    func testTwo() {}
+}`);
+  const output = execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus",
+    "XenonTests/HostTests", "XenonTests/HostTests/testOne", "XenonTests/StorageTests"],
+    { cwd, encoding: "utf8", env: standInEnv(cwd) });
+  assert.match(output, /XenonTests\/HostTests .*explicit focus/);
+  assert.match(output, /3 expanded methods \(0 UI\)/);
+  assert.equal(runRecords(cwd)[0].expandedMethodCount, 3);
+});
+
+test("local affected preview names the fixture, blocks a whole class and leaves CI unrestricted", t => {
+  const cwd = simulatorFixture(t), cli = queueRunner(cwd);
+  const path = "UITests/FormsUITests.swift";
+  writeFileSync(join(cwd, path), `final class FormsUITests: BrowserUITests {
+    func testFirst() {}
+    func testSecond() {}
+}`);
+  const preview = cli(path, "affected", "--dry-run");
+  assert.match(preview, /2 expanded methods.*70s/);
+  assert.match(preview, /XenonUITests\/FormsUITests .*UITests\/FormsUITests.swift/);
+  assert.throws(() => cli(path, "affected"), /pnpm test:focus.*--allow-broad/);
+  assert.ok(!existsSync(join(cwd, "actions")));
+  const output = cli(path, "ci-affected", "landed", cwd);
+  assert.doesNotMatch(output, /expanded methods|Local timing/);
+  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/FormsUITests");
+  assert.ok(!("buildSeconds" in runRecords(cwd)[0]));
+  cli(path, "affected", "--allow-broad", "changed shared setup");
+  assert.equal(runRecords(cwd).find(r => !r.shard).broadReason, "changed shared setup");
+});
+
+test("local owner narrowing drops only recorded misses from an incidental UI suite", t => {
+  const repo = makeTempRepo(t), cwd = simulatorFixture(t, repo);
+  const path = "XenonApp/UI/Settings/SyncGuide.swift", suite = "XenonUITests/SyncUITests";
+  const commit = repo.commit("base", {
+    ".gitignore": "/*\n!/XenonApp\n!/UITests\n",
+    [path]: "let page = 1\n",
+    "UITests/SyncUITests.swift": `final class SyncUITests: BrowserUITests {
+    func testGuide() {}
+    func testOther() {}
+    func testNew() {}
+}`,
+  });
+  repo.git("branch", "origin/main");
+  writeFileSync(join(cwd, path), "let page = 2\n");
+  mkdirSync(join(cwd, ".coverage-cache"));
+  writeFileSync(join(cwd, ".coverage-cache/1.json"), JSON.stringify({ commit, devices: [{ modelName: "iPad", tests: {
+    [suite + "/testGuide"]: { [path]: [[1, 1]] }, [suite + "/testOther"]: {},
+  } }] }));
+  const preview = execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "affected", "--dry-run"],
+    { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd, gitEnv), XENON_COVERAGE_CACHE: ".coverage-cache" } });
+  const kept = preview.slice(preview.indexOf("Validation"));
+  assert.match(kept, /SyncUITests\/testGuide/);
+  assert.match(kept, /SyncUITests\/testNew/);
+  assert.doesNotMatch(kept, /SyncUITests\/testOther/);
+});
+
+test("local run timings survive a failed simulator and distinguish a reused build", t => {
+  const cwd = simulatorFixture(t);
+  const run = (failed = "") => spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus", focusMethod],
+    { cwd, encoding: "utf8", env: { ...standInEnv(cwd), SIMLOCK_LEASE_ID: "fixture", FAILED_ID: failed } });
+  const first = run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /Local timing.*lock.*build.*simulator/);
+  const retry = run(focusMethod);
+  assert.match(retry.stderr, /Check .*xcresult/);
+  assert.match(retry.stdout, /Local timing/);
+  const records = runRecords(cwd);
+  assert.deepEqual(records.map(r => r.buildReused).sort(), [false, true]);
+  for (const r of records) {
+    assert.deepEqual([r.selectedCount, r.expandedMethodCount, r.reusedCount, r.simlockLeaseId], [1, 1, 0, "fixture"]);
+    for (const field of ["lockWaitSeconds", "buildSeconds", "simulatorSeconds"]) {
+      assert.ok(Number.isFinite(r[field]) && r[field] >= 0, field);
+    }
+  }
+});
+
 for (const outcome of ["once", "twice", "app", "other-failure", "same-device"]) test("local idle recovery " + outcome, t => {
   const cwd = simulatorFixture(t);
   writeFileSync(join(cwd, "inject"), "");
@@ -392,7 +506,8 @@ for (const last of [true, false]) test("SpringBoard recovery excludes exhausted 
   }] }));
   writeFileSync(join(cwd, "inject"), "");
   writeFileSync(join(cwd, "partial"), before.map(id => "-only-testing:" + id).join("\n"));
-  execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus", library, settings],
+  execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus", library, settings,
+    "--allow-broad", "exercise interrupted suites"],
     { cwd, stdio: "pipe", env: { ...standInEnv(cwd), STALL_TEST: "suite",
       XENON_IPAD: "", TEST_POOL_HOST: "local" } });
   const attempts = readFileSync(join(cwd, "attempts"), "utf8").trim().replaceAll("-only-testing:", "").split("\n");
@@ -419,9 +534,7 @@ for (const [mode, args, devices] of [
   const product = readFileSync(join(cwd, "product"), "utf8").trim();
   assert.equal(existsSync(product), true, "The next build must be able to reuse its products");
   assert.deepEqual(readFileSync(join(cwd, "consumed"), "utf8").trim().split("\n"), devices.map(() => product));
-  const root = join(cwd, ".build/xenon-results");
-  const records = readdirSync(root, { recursive: true }).filter(name => name.endsWith("run.json"))
-    .map(name => JSON.parse(readFileSync(join(root, name), "utf8")));
+  const records = runRecords(cwd);
   assert.deepEqual(records.map(r => r.xctestrun), devices.map(() => product));
   assert.deepEqual(records.map(r => r.commit), devices.map(() => "built"));
   assert.deepEqual(records.map(r => r.checkout.commit).sort(), ["built", "newer"].slice(0, devices.length));
@@ -528,7 +641,7 @@ test("local focus runs shared folding tests once and routes exclusive methods to
   assert.deepEqual(run(rail), ["phone"]);
   assert.deepEqual(run(cover), ["duo"]);
   assert.deepEqual(run(fold, rail, cover), ["pad", "phone", "duo"]);
-  assert.deepEqual(run("XenonUITests/FormsUITests"), ["pad", "duo"]);
+  assert.deepEqual(run("XenonUITests/FormsUITests", "--allow-broad", "check suite routing"), ["pad", "duo"]);
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + cover);
   assert.deepEqual(run("--phone", fold), ["phone"]);
   assert.deepEqual(run("--duo", fold), ["duo"]);
@@ -556,6 +669,7 @@ test("a clean review edit reuses only passing methods with intact evidence and m
   const both = ["testFirst", "testSecond"];
   assert.deepEqual(run("initial", suite("first", "second")), both);
   assert.deepEqual(run("review", suite("first", "corrected")), ["testSecond"]);
+  assert.equal(runRecords(cwd).find(r => r.commit === "review").reusedCount, 1);
   rmSync(join(cwd, ".build/xenon-results"), { recursive: true });
   assert.deepEqual(run("review", suite("first", "corrected")), both);
   const changed = suite("first", "corrected", "load");
@@ -563,6 +677,7 @@ test("a clean review edit reuses only passing methods with intact evidence and m
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n").length, 2);
   assert.deepEqual(run("fixture", changed), ["testSecond"]);
   assert.deepEqual(run("fixture", changed), []);
+  assert.equal(runRecords(cwd).find(r => r.action === "reuse").reusedCount, 2);
   assert.deepEqual(run("fixture", changed, "", "another-pad"), both);
 });
 

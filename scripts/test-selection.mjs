@@ -33,6 +33,53 @@ const getMacSeconds = {
   AddressUITests: 51, EdgeToolbarUITests: 28, LibraryUITests: 40, PageToolsUITests: 32,
   SettingsUITests: 39, StartPageUITests: 67, TabOverviewUITests: 24, ViewportUITests: 36, XenonUITests: 19,
 };
+const uiSeconds = name => getMacSeconds[name] ?? 35;
+
+function sources(target) {
+  const directory = target === ui ? "UITests" : "Core/Tests/XenonCoreTests";
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { recursive: true }).filter(file => file.endsWith(".swift"))
+    .map(file => readFileSync(join(directory, file), "utf8"));
+}
+
+// Count declarations before Xcode starts. Swift Testing argument rows are one method.
+// Accumulate extensions under their declaring type, including the session tests.
+const inventory = new Map();
+function methodCounts(target) {
+  if (inventory.has(target)) return inventory.get(target);
+  const counts = new Map();
+  for (const source of sources(target)) {
+    let suite;
+    const declarations = /^(?:(?:[\w@]+ )*(?:class|struct|extension) (\w+)\b|[ \t]+(?:@\w+ )?(?:@Test\b|func\s+test\w*\s*\())/gm;
+    for (const [, name] of source.matchAll(declarations)) {
+      if (name) suite = name;
+      else if (suite) counts.set(suite, (counts.get(suite) ?? 0) + 1);
+    }
+  }
+  inventory.set(target, counts);
+  return counts;
+}
+
+export function estimate(ids) {
+  let expandedMethodCount = 0, uiCount = 0, seconds = 0;
+  for (const id of compact(new Set(ids))) {
+    const [target, suite, method] = id.split("/");
+    const counts = method ? [[suite, 1]] : suite ? [[suite, methodCounts(target).get(suite) ?? 0]] : methodCounts(target);
+    for (const [name, count] of counts) {
+      expandedMethodCount += count;
+      if (target === ui) {
+        uiCount += count;
+        seconds += count * uiSeconds(name);
+      }
+    }
+  }
+  if (expandedMethodCount > uiCount) {
+    // Spread the hosted iPad time in GetMac run 50067331497 over the current inventory.
+    const total = [...methodCounts(hosted).values()].reduce((a, b) => a + b, 0);
+    seconds += (expandedMethodCount - uiCount) * 435 / Math.max(1, total);
+  }
+  return { expandedMethodCount, uiCount, seconds };
+}
 
 // Keep each class and its fixture together. Place the most expensive classes first, breaking
 // ties in file order so independent machines always agree on the partition.
@@ -54,7 +101,7 @@ export function regressionShards(files, total) {
       shards[1].pad.push(ui);
       return shards;
     }
-    const cost = total === 3 ? count * (getMacSeconds[name] ?? 35) : count;
+    const cost = total === 3 ? count * uiSeconds(name) : count;
     classes.push({ id: ui + "/" + name, cost });
   }
   if (!classes.length) throw new Error("No UI test classes found");
@@ -158,7 +205,7 @@ function featureOwner(path) {
 
 // `unaffected` says whether a UI test of a changed file's list is known not to run the change (ui-test-coverage.mjs).
 export function plan(paths, methods = new Map(), {
-  release = false, failed = [], unaffected = () => false, folding = duoTests(uiSources()), phoneEdits = methods,
+  release = false, failed = [], unaffected = () => false, folding = duoTests(uiSources()), phoneEdits = methods, localOwners,
 } = {}) {
   // Collect Duo candidates per path. A layout edit must not promote an unrelated profile edit in the same queue batch.
   const duoCandidates = new Set();
@@ -167,11 +214,20 @@ export function plan(paths, methods = new Map(), {
   const checks = new Set(paths.filter(path =>
     ["scripts/check-responsiveness.mjs", "scripts/third-party.test.mjs", "scripts/app-icon-bitmaps.test.mjs"].includes(path)));
   let native = false, fallback;
-  const add = ids => ids.forEach(id => chosen.add(id));
-  const onPhone = ids => ids.forEach(id => phoneMethods.add(id));
   for (const entry of select(routes, paths).paths) {
     if (!entry.suites.includes("ios")) continue;
     const path = scriptCaller(entry.path) ?? entry.path;
+    const include = (set, ids) => {
+      for (const id of ids) {
+        set.add(id);
+        if (localOwners && id.split("/").length < 3) {
+          if (!localOwners.has(id)) localOwners.set(id, new Set());
+          localOwners.get(id).add(entry.path);
+        }
+      }
+    };
+    const add = ids => include(chosen, ids);
+    const onPhone = ids => include(phoneMethods, ids);
     if (checks.has(path)) continue;
     // Suite infrastructure normally selects no simulator tests. Explicit owners cover runtime-sensitive journeys.
     if (entry.rule !== null && !Object.hasOwn(fileOwners, path) && (path.startsWith(".github/") ||
@@ -191,7 +247,8 @@ export function plan(paths, methods = new Map(), {
       add(fileOwners[path]);
     } else if (ids) {
       const affected = (ids, phone) => ids.filter(id => !id.startsWith(ui + "/") || !unaffected(entry.path, id, phone));
-      add(affected(ids, false));
+      const candidates = localOwners ? ids.flatMap(id => ownerMethods(id, method => unaffected(entry.path, method, false))) : ids;
+      add(affected(candidates, false));
       if (release) {
         if (releasePhoneOwners.has(feature)) onPhone(phoneSmoke);
         if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout", "PageTools"].includes(feature)) onPhone(groups.webFields);
@@ -208,7 +265,7 @@ export function plan(paths, methods = new Map(), {
         continue;
       }
       for (const id of ids ?? [ui + "/" + name]) {
-        if (!phoneOnly.includes(id)) chosen.add(id);
+        if (!phoneOnly.includes(id)) add([id]);
         onPhone((release ? phone : phoneOnly).filter(test => matches(test, id)));
         duoCandidates.add(id);
       }
@@ -232,13 +289,28 @@ export function plan(paths, methods = new Map(), {
       if (release) onPhone(phoneSmoke);
     }
   }
-  if (release) onPhone(groups.releasePhoneJourneys.filter(id => chosen.has(id)));
+  if (release) for (const id of groups.releasePhoneJourneys) if (chosen.has(id)) phoneMethods.add(id);
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;
   if (native) checks.delete("scripts/check-responsiveness.mjs");
   if (checks.size) result.checks = [...checks];
   return release ? assignDuo(withFailed(result, failed), folding) : assignDuo(result, folding, [...duoCandidates]);
+}
+
+// Only split an incidental app owner when the existing recordings actually rule out a method.
+// Direct edits and uncertain fixtures retain their own independent selectors.
+function ownerMethods(id, excluded) {
+  const suite = /^XenonUITests\/(\w+)$/.exec(id)?.[1];
+  if (!suite) return id;
+  const file = "UITests/" + suite + ".swift";
+  if (!existsSync(file)) return id;
+  const source = readFileSync(file, "utf8");
+  const names = [...testMembers(source).methods.keys()].filter(name => name.startsWith("test"));
+  if (source.includes("XCTSkip") || !names.length || names.length !== methodCounts(ui).get(suite)
+      || names.length !== source.match(/\bfunc\s+test\w*\s*\(/g)?.length) return id;
+  const methods = names.map(name => id + "/" + name);
+  return !excluded || methods.some(excluded) ? methods : id;
 }
 
 export function uiSources() {
@@ -391,7 +463,7 @@ export function focus(ids) {
 }
 
 // A checkout is compared with its merge base on main, uncommitted work included. CI names the base commit instead.
-export async function changedPlan(from, failed = []) {
+export async function changedPlan(from, failed = [], localOwners) {
   const git = gitIn(process.cwd());
   const base = from ?? git(["merge-base", "origin/main", "HEAD"]).trim();
   const paths = [
@@ -399,6 +471,7 @@ export async function changedPlan(from, failed = []) {
     from ? "" : git(["ls-files", "--others", "--exclude-standard", "-z"]),
   ].join("").split("\0").filter(Boolean);
   const { methods, options } = changedTestMethods(paths, git, base);
+  options.localOwners = localOwners;
   const changed = paths.map(testPath);
   // Only a checkout and the merge queue leave tests out. Main still runs everything after them, but nothing runs after
   // a release.
@@ -439,12 +512,14 @@ async function affectedPlan(changed, methods, options, git, base, recordings, pr
   if (!needsMaps && !previous) return listed;
   const maps = needsMaps ? await recordings() : [];
   const unaffected = unaffectedBy(maps, git, base);
+  options.localOwners?.clear();
   const selection = plan(changed, methods, { ...options, unaffected: (path, id, phone) =>
     !folding.has(id) && !previous?.[phone ? "handset" : "pad"].some(parent => matches(id, parent) || matches(parent, id)) &&
     unaffected(path, id, phone) });
   // Shared launch, navigation, storage and privacy journeys exercise both changes on the combined binary.
   if (previous) selection.pad = compact(new Set([...selection.pad, ...groups.shared]));
-  const left = [...listed.pad.filter(id => !selection.pad.includes(id)),
+  const listedPad = options.localOwners ? listed.pad.flatMap(id => selection.pad.includes(id) ? id : ownerMethods(id)) : listed.pad;
+  const left = [...listedPad.filter(id => !selection.pad.includes(id)),
     ...listed.handset.filter(id => !selection.handset.includes(id)).map(id => id + " (iPhone)")];
   if (left.length) {
     console.log("Left out " + left.length + " UI tests that ran none of the changed code when main recorded them at " +
@@ -524,11 +599,6 @@ export async function queuePlan(landingBase, entryBase, mode) {
 // A release also repeats the tests that main left failing (release-tests.mjs). One that was renamed or removed since
 // then cannot run, and the change that did it already selects the tests of its file.
 function withFailed(selection, failed) {
-  const sources = target => {
-    const directory = target === ui ? "UITests" : "Core/Tests/XenonCoreTests";
-    return readdirSync(directory, { recursive: true }).filter(file => file.endsWith(".swift"))
-      .map(file => readFileSync(join(directory, file), "utf8"));
-  };
   const remaining = failed.filter(({ id }) => {
     const [target, suite, method] = id.replace(/\(.*/, "").split("/");
     return sources(target).some(text => new RegExp(`\\b${RegExp.escape(suite)}\\b`).test(text) && text.includes(`func ${method}(`));
