@@ -157,9 +157,10 @@ const policy = [
   ] },
   // Capturing a page is allowed only after presentation, when the sender requests an attachment.
   { root: app, except: ["BrowserTab.capturePagePreview()", "BrowserTab.captureFeedbackSnapshot()", "attachCurrentPage()"], rules: feedbackPresentation },
-  // Name the profile and scene apart so removing either boundary requires review.
-  { root: app, in: ["Profile", "BrowserStore.init()"], rules: [
-    [/\b(?:jpegData|pngData|contentsOfFile)\b|\b(?:Self|BrowserStore)\.read\(defaults, \[(?:Bookmark|HistoryEntry|SavedTab)/,
+  // Name the profile, the window and each owner it starts apart so removing any boundary requires review.
+  { root: app, in: ["Profile", "BrowserStore.init()", "TabManager.init()", "TabManager.begin()", "LibraryStore.init()",
+    "PrivacyController.init()", "OfflineArticleStore.init()"], rules: [
+    [/\b(?:jpegData|pngData|contentsOfFile)\b|\b(?:Self|BrowserStore)\.read\((?:profile\.)?defaults, \[(?:TabManager\.)?(?:Bookmark|HistoryEntry|SavedTab)/,
       "Defer image work and library decoding until controls are usable."],
     [/Task\.detached\s*\{[^}]*\bsource\./,
       "Read saved state through SnapshotReader.offPool, so a held read never takes a thread another window needs."],

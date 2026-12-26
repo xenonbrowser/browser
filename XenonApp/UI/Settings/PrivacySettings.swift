@@ -9,7 +9,7 @@ func blockerToggle(_ level: Binding<ShieldLevel>) -> some View {
 }
 
 struct CookiePopupToggle: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @AppStorage(BrowserTab.cookiePopupsKey) private var enabled = BrowserTab.cookiePopupsDefault
     var showsHelp = false
 
@@ -27,27 +27,28 @@ struct CookiePopupToggle: View {
                 .accessibilityIdentifier(title)
             }
         }
-        .onChange(of: enabled) { browser.refreshPrivacy() }
+        .onChange(of: enabled) { browser.privacy.refreshPrivacy() }
     }
 }
 
 struct PrivacySettingsPage: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var confirmsClear = false
     @State private var isClearing = false
 
     var body: some View {
+        @Bindable var browser = browser
         Form {
             Section {
-                blockerToggle($browser.preferences.privacy.shieldLevel)
-                PrivacyControls.globalControl($browser.preferences.privacy.sendGlobalPrivacyControl)
-                PrivacyControls.trackingToggle($browser.preferences.privacy.stripTrackingParameters, showsHelp: true)
+                blockerToggle($browser[editing: \.preferences].privacy.shieldLevel)
+                PrivacyControls.globalControl($browser[editing: \.preferences].privacy.sendGlobalPrivacyControl)
+                PrivacyControls.trackingToggle($browser[editing: \.preferences].privacy.stripTrackingParameters, showsHelp: true)
                 CookiePopupToggle(showsHelp: true)
                 NavigationLink(SettingsPage.Control.filterLists) {
                     Form {
                         PrivacyControls()
-                        FilterListSections(lists: browser.filterLists)
-                        if let error = browser.privacyError { Text(error).foregroundStyle(.red) }
+                        FilterListSections(lists: browser.profile.filterLists)
+                        if let error = browser.privacy.privacyError { Text(error).foregroundStyle(.red) }
                     }
                     .settingsPage(SettingsPage.Control.filterLists)
                 }
@@ -67,7 +68,7 @@ struct PrivacySettingsPage: View {
             Button(SettingsPage.Control.clearHistoryAndWebsiteData, role: .destructive) {
                 isClearing = true
                 Task {
-                    await browser.clearHistoryAndWebsiteData()
+                    await browser.library.clearHistoryAndWebsiteData()
                     isClearing = false
                 }
             }
@@ -76,7 +77,7 @@ struct PrivacySettingsPage: View {
 }
 
 private struct FilterListSections: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @ObservedObject var lists: FilterLists
 
     var body: some View {
@@ -86,7 +87,7 @@ private struct FilterListSections: View {
                     Toggle(isOn: Binding {
                         lists.isEnabled(source)
                     } set: { enabled in
-                        Task { await browser.setFilter(source, enabled: enabled) }
+                        Task { await browser.privacy.setFilter(source, enabled: enabled) }
                     }) {
                         Text(source.name)
                         if lists.pending.contains(source.id) {
@@ -101,23 +102,23 @@ private struct FilterListSections: View {
                     }
                 }
             }
-            .disabled(!group.allowed(by: browser.preferences.privacy))
+            .disabled(!group.allowed(by: browser.profile.preferences.privacy))
         }
     }
 }
 
 struct PrivateLockToggle: View {
     enum Kind { case privateTabs, unrecordedSites, history }
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @AppStorage private var locks: Bool
     private let kind: Kind
 
     init(_ kind: Kind = .privateTabs) {
         self.kind = kind
         let key = switch kind {
-        case .privateTabs: BrowserStore.privateLockKey
-        case .unrecordedSites: BrowserStore.unrecordedSitesLockKey
-        case .history: BrowserStore.historyLockKey
+        case .privateTabs: PrivacyController.privateLockKey
+        case .unrecordedSites: PrivacyController.unrecordedSitesLockKey
+        case .history: PrivacyController.historyLockKey
         }
         _locks = AppStorage(wrappedValue: false, key)
     }
@@ -131,9 +132,9 @@ struct PrivateLockToggle: View {
         Toggle(title + PrivateLock.method.name, isOn: Binding { locks } set: { on in
             Task {
                 switch kind {
-                case .privateTabs: await browser.setPrivateLock(on)
-                case .unrecordedSites: await browser.setUnrecordedSitesLock(on)
-                case .history: await browser.setHistoryLock(on)
+                case .privateTabs: await browser.privacy.setPrivateLock(on)
+                case .unrecordedSites: await browser.privacy.setUnrecordedSitesLock(on)
+                case .history: await browser.privacy.setHistoryLock(on)
                 }
             }
         })
@@ -141,24 +142,24 @@ struct PrivateLockToggle: View {
 }
 
 private struct UnrecordedSitesSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var address = ""
 
     private var candidate: String? {
         guard let result = BrowserAddressResolver(savedLink: true).resolveDetailed(address), result.kind == .direct,
-              let host = result.url.host, !host.isEmpty, !browser.isManuallyUnrecorded(result.url) else { return nil }
+              let host = result.url.host, !host.isEmpty, !browser.privacy.isManuallyUnrecorded(result.url) else { return nil }
         return host
     }
 
     private func add() {
         guard let candidate else { return }
-        browser.addUnrecordedSite(candidate)
+        browser.privacy.addUnrecordedSite(candidate)
         address = ""
     }
 
     var body: some View {
-        if browser.unrecordedSitesLocked {
-            PrivateLock(title: "Unrecorded Sites Are Locked", unlock: browser.unlockUnrecordedSites)
+        if browser.privacy.unrecordedSitesLocked {
+            PrivateLock(title: "Unrecorded Sites Are Locked", unlock: browser.privacy.unlockUnrecordedSites)
                 .onAppear { address = "" }
         } else {
             Form {
@@ -174,20 +175,20 @@ private struct UnrecordedSitesSettings: View {
                             .frame(width: 44, height: 44)
                             .disabled(candidate == nil)
                     }
-                    let sites = browser.unrecordedSites.sorted()
+                    let sites = browser.profile.unrecordedSites.sorted()
                     ForEach(sites, id: \.self) { host in
                         Text(host).privacySensitive()
                     }
                     .onDelete { indices in
-                        for index in indices { Task { await browser.removeUnrecordedSite(sites[index]) } }
+                        for index in indices { Task { await browser.privacy.removeUnrecordedSite(sites[index]) } }
                     }
                 } header: {
                     SettingHelpLabel(title: "Excluded Websites",
                                      explanation: "These sites and their subdomains stay out of History and Recently Closed. Adding a site removes earlier visits, too.")
                 }
                 Section {
-                    Toggle(SettingsPage.Control.excludeAdultSites, isOn: Binding { browser.excludeAdultSites } set: {
-                        browser.setExcludeAdultSites($0)
+                    Toggle(SettingsPage.Control.excludeAdultSites, isOn: Binding { browser.privacy.excludeAdultSites } set: {
+                        browser.privacy.setExcludeAdultSites($0)
                     })
                     .settingHelp(SettingsPage.Control.excludeAdultSites,
                                  "Checks addresses on this device against the OISD list. Matching sites stay out of History and Recently Closed. The list can miss sites.")
@@ -201,21 +202,21 @@ private struct UnrecordedSitesSettings: View {
 }
 
 struct PrivateBrowsingSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
-    @AppStorage(BrowserStore.privateBlockingKey) private var blocks = true
+    @Environment(BrowserStore.self) private var browser
+    @AppStorage(PrivacyController.privateBlockingKey) private var blocks = true
     @AppStorage(BrowserTab.privateDarkPagesKey) private var darkPages = false
 
     var body: some View {
         Form {
             Section { PrivateThemeLink() }
             Section {
-                Toggle(SettingsPage.Control.alwaysOpenPrivateTabs, isOn: Binding { browser.alwaysOpenPrivateTabs } set: {
-                    browser.setAlwaysOpenPrivateTabs($0)
+                Toggle(SettingsPage.Control.alwaysOpenPrivateTabs, isOn: Binding { browser.privacy.alwaysOpenPrivateTabs } set: {
+                    browser.privacy.setAlwaysOpenPrivateTabs($0)
                 })
                 .settingHelp(SettingsPage.Control.alwaysOpenPrivateTabs,
                              "Links from other apps, widgets, Shortcuts and bookmarks open in private tabs. These visits won’t appear in History.")
-                Toggle(SettingsPage.Control.showFavoritesInPrivateSearch, isOn: Binding { browser.showsFavoritesInPrivate } set: {
-                    browser.setShowsFavoritesInPrivate($0)
+                Toggle(SettingsPage.Control.showFavoritesInPrivateSearch, isOn: Binding { browser.privacy.showsFavoritesInPrivate } set: {
+                    browser.privacy.setShowsFavoritesInPrivate($0)
                 })
             }
             Section {
@@ -229,13 +230,13 @@ struct PrivateBrowsingSettings: View {
                                  "Requires authentication to reopen existing private tabs when you return. You can still start a new private search.")
             }
         }
-        .onChange(of: blocks) { browser.refreshPrivacy() }
+        .onChange(of: blocks) { browser.privacy.refreshPrivacy() }
     }
 }
 
 /// What sites have stored on this device, removable site by site.
 private struct WebsiteDataSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var records: [WKWebsiteDataRecord] = []
     @State private var loaded = false
     var body: some View {
@@ -246,7 +247,7 @@ private struct WebsiteDataSettings: View {
             .onDelete { offsets in
                 let removed = offsets.map { records[$0] }
                 records.remove(atOffsets: offsets)
-                Task { await browser.clearWebsiteData(for: removed) }
+                Task { await browser.library.clearWebsiteData(for: removed) }
             }
         }
         .overlay {
@@ -260,7 +261,7 @@ private struct WebsiteDataSettings: View {
             }
         }
         .task {
-            records = await browser.websiteData().sorted { $0.displayName < $1.displayName }
+            records = await browser.library.websiteData().sorted { $0.displayName < $1.displayName }
             loaded = true
         }
     }

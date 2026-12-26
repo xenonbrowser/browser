@@ -34,7 +34,7 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("""
             <!doctype html><head><script>
             const rgb = (element, key) => getComputedStyle(element)[key].match(/[0-9]+/g).map(Number);
@@ -49,7 +49,7 @@ extension BrowserSessionTests {
             </script></body>
             """.utf8)) }
         let page = try local.url()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -75,7 +75,7 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let requested = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         defer { release.signal(); release.signal() }
@@ -94,7 +94,7 @@ extension BrowserSessionTests {
                 """.utf8))
         }
         let page = try local.url()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -140,7 +140,7 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("""
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta name="theme-color" content="white">
@@ -149,7 +149,7 @@ extension BrowserSessionTests {
             background:linear-gradient(#00478f,#002855);color:white}</style>
             <aside></aside><nav>Shop</nav><main>Cameras</main>
             """.utf8)) }
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         view.scrollView.contentInsetAdjustmentBehavior = .never
         let window = try showing(view, style: .light)
@@ -218,7 +218,7 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("""
             <meta name="viewport" content="width=device-width">
             <style>body{margin:0;background:white} nav{position:sticky;top:0;background:#00478f;color:white}
@@ -227,7 +227,7 @@ extension BrowserSessionTests {
             <nav><div id="strip"></div><input type="button" value="Shop"></nav><main style="height:200vh">Photo</main>
             """.utf8)) }
         let page = try local.url()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         view.scrollView.contentInsetAdjustmentBehavior = .never
         let window = try showing(view)
@@ -292,7 +292,7 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { path in
             let fill = path == "/" ? "linear-gradient(0deg, black, white)" : "linear-gradient(to right, navy, black)"
             return ("text/html", Data("""
@@ -301,7 +301,7 @@ extension BrowserSessionTests {
                 """.utf8))
         }
         let page = try local.url()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -336,7 +336,7 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { path in
             let head = switch path {
             case "/style": "<style>:root{color-scheme:dark}</style>"
@@ -347,7 +347,7 @@ extension BrowserSessionTests {
             }
             return ("text/html", Data("<!doctype html>\(head)<p>Short</p>".utf8))
         }
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -370,12 +370,12 @@ extension BrowserSessionTests {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { path in
             if path == "/file.bin" { return ("application/octet-stream", Data([1, 2, 3])) }
             return ("text/html", Data("<body style='background:white'>Article</body>".utf8))
         }
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
         let view = tab.displayWebView()
         let window = try showing(view)

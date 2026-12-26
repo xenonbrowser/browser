@@ -44,7 +44,7 @@ struct BrowserFixture {
     ) async -> BrowserStore {
         let browser = launch(data: data, filterLists: filterLists, icons: icons, kagi: kagi,
                              authenticateOwner: authenticateOwner, handLink: handLink, redirect: redirect)
-        await browser.finishRestoration()
+        await browser.tabManager.finishRestoration()
         return browser
     }
 
@@ -114,6 +114,13 @@ extension BrowserStore.Profile {
 }
 
 extension XCTestCase {
+    /// Runs `action` once, as `value` is about to change. That is the moment SwiftUI marks a view reading it for redrawing.
+    @MainActor func onNextChange<T>(of value: @autoclosure () -> T, _ action: @escaping @MainActor () -> Void) -> AnyCancellable {
+        nonisolated(unsafe) let change = PassthroughSubject<Void, Never>()
+        withObservationTracking { _ = value() } onChange: { change.send() }
+        return change.first().sink { MainActor.assumeIsolated(action) }
+    }
+
     /// Light unless a test asks otherwise: Dark Pages follows the window, so the host's own appearance never decides a result.
     @MainActor func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .light) throws -> UIWindow {
         let host = UIViewController()
@@ -132,12 +139,12 @@ extension XCTestCase {
 
     /// Shows the tab overview on the page of the selected tab, and returns once it has appeared.
     @MainActor func showingOverview(of browser: BrowserStore, in fixture: BrowserFixture) async throws -> UIWindow {
-        let page = try XCTUnwrap(browser.selectedTab).set
+        let page = try XCTUnwrap(browser.tabManager.selectedTab).set
         let drawn = expectation(description: "Overview appeared")
         let overview = TabOverview(supportsSplit: false, band: nil, pageInsets: EdgeInsets(), addressEdge: .bottom,
                                    addressRoom: 0, covers: .constant(true), openSettings: { _ in }, close: {}, page: page)
         let window = try hosting(UIHostingController(rootView: overview.onAppear { drawn.fulfill() }
-            .environmentObject(browser).defaultAppStorage(fixture.defaults)))
+            .environment(browser).defaultAppStorage(fixture.defaults)))
         await fulfillment(of: [drawn], timeout: 15)
         window.layoutIfNeeded()
         return window

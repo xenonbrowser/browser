@@ -138,8 +138,8 @@ final class SiteIconLifecycleTests: XCTestCase {
             return ("text/html", Data(html.utf8))
         }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let first = try local.url()
         let mark = try local.url("/mark.png")
         let icon = expectation(description: "Discovered the first document's icon")
@@ -236,8 +236,8 @@ final class SiteIconLifecycleTests: XCTestCase {
             path == "/" ? ("text/html", Data("<link rel='icon' href='/mark.png'>".utf8)) : ("image/png", LocalPageFixture.pixel)
         }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let page = try local.url()
         let found = expectation(description: "The tab knows its icon's address")
         let observation = tab.$faviconURL.first { $0 != nil }.sink { _ in found.fulfill() }
@@ -253,7 +253,7 @@ final class SiteIconLifecycleTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView:
             TabOverview(supportsSplit: false, band: nil, pageInsets: EdgeInsets(), addressEdge: .top, addressRoom: 0,
                         covers: .constant(true), openSettings: { _ in }, close: {}, page: tab.set)
-                .environmentObject(browser).environment(\.profileIcons, icons).defaultAppStorage(fixture.defaults))
+                .environment(browser).environment(\.profileIcons, icons).defaultAppStorage(fixture.defaults))
         defer { makingKey(window)() }
         window.isHidden = false
         let read = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in

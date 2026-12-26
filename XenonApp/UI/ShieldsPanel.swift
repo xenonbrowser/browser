@@ -65,24 +65,24 @@ struct PageZoomPicker: View {
 
 /// The zoom saved for the tab's site, in Website Settings and in the popover over its page.
 struct SiteZoomPicker: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserWindow) private var window
     @ObservedObject var tab: BrowserTab
     private var layouts = LayoutPreferences()
 
     var body: some View {
         PageZoomPicker(title: PageMenuItem.zoom.title,
-                       selection: Binding { browser.site(for: tab.url).zoom } set: { browser.setZoom($0, for: tab) },
+                       selection: Binding { browser.privacy.site(for: tab.url).zoom } set: { browser.privacy.setZoom($0, for: tab) },
                        defaultZoom: layouts.zoom(window.layout).wrappedValue)
             // A page with no site has nowhere to keep the choice.
-            .disabled(BrowserStore.siteHost(tab.url?.host) == nil)
+            .disabled(PrivacyController.siteHost(tab.url?.host) == nil)
     }
 }
 
 /// What one site is shown with: its content blockers, dark page, zoom and layout.
 struct SiteSettingsPanel: View {
     @EnvironmentObject private var profiles: BrowserProfiles
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserWindow) private var window
     @ObservedObject var tab: BrowserTab
@@ -100,10 +100,10 @@ struct SiteSettingsPanel: View {
         }
     }
 
-    private var site: SiteSettings { browser.site(for: tab.url) }
+    private var site: SiteSettings { browser.privacy.site(for: tab.url) }
 
     private func binding<Value>(_ key: WritableKeyPath<SiteSettings, Value>) -> Binding<Value> {
-        Binding { site[keyPath: key] } set: { value in browser.updateSite(for: tab.url) { $0[keyPath: key] = value } }
+        Binding { site[keyPath: key] } set: { value in browser.privacy.updateSite(for: tab.url) { $0[keyPath: key] = value } }
     }
 
     private func siteChoice(_ title: String, symbol: String, selection: Binding<Bool?>, unset: Text,
@@ -124,18 +124,18 @@ struct SiteSettingsPanel: View {
                     if profiles.hasAlternatives, !tab.isPrivate, let host = BrowserProfiles.host(tab.url) {
                         WebsiteProfilePicker(host: host)
                     }
-                    Toggle(isOn: Binding(get: { browser.shieldsAreEnabled(for: tab.url) },
-                                         set: { _ in browser.toggleShields(for: tab, feedback: .silent) })) {
+                    Toggle(isOn: Binding(get: { browser.privacy.shieldsAreEnabled(for: tab.url) },
+                                         set: { _ in browser.privacy.toggleShields(for: tab, feedback: .silent) })) {
                         Label("Content Blockers", systemImage: "shield.lefthalf.filled")
                     }
-                    .disabled(browser.preferences.privacy.shieldLevel == .off)
+                    .disabled(browser.profile.preferences.privacy.shieldLevel == .off)
                     if !tab.isPrivate, let host = tab.url?.host, !host.isEmpty {
-                        let manuallyExcluded = browser.isManuallyUnrecorded(tab.url)
-                        let autoExcluded = browser.isAutomaticallyUnrecorded(tab.url)
+                        let manuallyExcluded = browser.privacy.isManuallyUnrecorded(tab.url)
+                        let autoExcluded = browser.privacy.isAutomaticallyUnrecorded(tab.url)
                         let autoOnly = !manuallyExcluded && autoExcluded
-                        Self.recordingToggle(Binding { browser.isUnrecorded(tab.url) } set: { on in
+                        Self.recordingToggle(Binding { browser.privacy.isUnrecorded(tab.url) } set: { on in
                             if on {
-                                browser.addUnrecordedSite(host)
+                                browser.privacy.addUnrecordedSite(host)
                             } else {
                                 resumeRecording = host
                             }
@@ -146,7 +146,7 @@ struct SiteSettingsPanel: View {
                         } set: { if !$0 { resumeRecording = nil } }, titleVisibility: .visible,
                                             presenting: resumeRecording) { site in
                             Button(autoExcluded ? "Remove Manual Exclusion" : "Resume Recording", role: .destructive) {
-                                Task { await browser.resumeRecording(for: site) }
+                                Task { await browser.privacy.resumeRecording(for: site) }
                             }
                         } message: { _ in
                             if autoExcluded {
@@ -157,12 +157,12 @@ struct SiteSettingsPanel: View {
                         }
                     }
                     Toggle(isOn: Binding { tab.usesAutomaticReader } set: { enabled in
-                        browser.setAutomaticReader(enabled, for: tab)
+                        browser.privacy.setAutomaticReader(enabled, for: tab)
                     }) {
                         Label("Use Reader Automatically", systemImage: PageMenuItem.reader.symbol)
                     }
                     siteChoice(SettingsPage.Control.popUpBanner, symbol: "rectangle.on.rectangle",
-                               selection: Binding { tab.popUpBannerOverride } set: { browser.setPopUpBanners($0, for: tab) },
+                               selection: Binding { tab.popUpBannerOverride } set: { browser.privacy.setPopUpBanners($0, for: tab) },
                                unset: inherited(popUpBanners ? "On" : "Off"))
                     // Earlier versions of iOS keep a site's answer themselves.
                     if #available(iOS 27.0, *), !tab.isPrivate {
@@ -175,27 +175,27 @@ struct SiteSettingsPanel: View {
                     siteChoice("Move Buttons Clear of Camera", symbol: "camera.metering.none", selection: binding(\.clearCamera),
                                unset: inherited(layouts.clearsCamera(window.layout).wrappedValue ? "On" : "Off"))
                     Toggle(isOn: Binding { site.desktop == true } set: { on in
-                        browser.updateSite(for: tab.url) { $0.desktop = on ? true : nil }
+                        browser.privacy.updateSite(for: tab.url) { $0.desktop = on ? true : nil }
                     }) {
                         Label("Request Desktop Website", systemImage: "desktopcomputer")
                     }
                     Button("Reset This Website", systemImage: "arrow.counterclockwise", role: .destructive) {
-                        browser.resetSite(for: tab)
+                        browser.privacy.resetSite(for: tab)
                     }
-                    .disabled(!browser.siteHasOwnSettings(tab.url, in: tab))
+                    .disabled(!browser.privacy.siteHasOwnSettings(tab.url, in: tab))
                 } header: {
                     SettingHelpLabel(title: BrowserProfiles.host(tab.url) ?? tab.displayHost ?? "This Website",
                                      explanation: "Default follows Website Settings. Request Desktop Website asks for a computer layout, which may make text smaller."
                                         + (tab.isPrivate ? " Automatic Reader and pop-up banners change only for this private tab." : ""))
                 } footer: {
-                    if !tab.isPrivate, browser.isAutomaticallyUnrecorded(tab.url) {
+                    if !tab.isPrivate, browser.privacy.isAutomaticallyUnrecorded(tab.url) {
                         Text("Excluded automatically by Automatically Exclude Adult Sites in Settings.")
                     }
                 }
                 Section {
                     DisclosureGroup(isExpanded: $showsDetails) {
                         PrivacyControls()
-                        if let error = browser.privacyError { Text(error).foregroundStyle(.red) }
+                        if let error = browser.privacy.privacyError { Text(error).foregroundStyle(.red) }
                     } label: {
                         Label("Protection details", systemImage: "slider.horizontal.3")
                             .accessibilityLabel("Show protection details")
@@ -226,7 +226,7 @@ struct SiteSettingsPanel: View {
 
 /// The protections every site gets. Settings shows them as Filter Lists; a site's sheet repeats them.
 struct PrivacyControls: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
 
     static func globalControl(_ enabled: Binding<Bool>) -> some View {
         settingToggle(SettingsPage.Control.globalPrivacyControl, isOn: enabled,
@@ -244,25 +244,26 @@ struct PrivacyControls: View {
     }
 
     var body: some View {
+        @Bindable var browser = browser
         Group {
-            Picker("Protection level", selection: $browser.preferences.privacy.shieldLevel) {
+            Picker("Protection level", selection: $browser[editing: \.preferences].privacy.shieldLevel) {
                 ForEach(ShieldLevel.allCases) { Text($0.title).tag($0) }
             }
             .settingHelp("Protection level", picker: true,
                          "Standard uses your filters. Aggressive also blocks some social widgets, which can hide comments and share buttons. Off disables content blocking.")
-            Toggle("Block ads", isOn: $browser.preferences.privacy.blockAds)
-            Toggle("Block trackers", isOn: $browser.preferences.privacy.blockTrackers)
-            Self.trackingToggle($browser.preferences.privacy.stripTrackingParameters, showsHelp: true)
-            settingToggle("Block third-party cookies", isOn: $browser.preferences.privacy.blockThirdPartyCookies,
+            Toggle("Block ads", isOn: $browser[editing: \.preferences].privacy.blockAds)
+            Toggle("Block trackers", isOn: $browser[editing: \.preferences].privacy.blockTrackers)
+            Self.trackingToggle($browser[editing: \.preferences].privacy.stripTrackingParameters, showsHelp: true)
+            settingToggle("Block third-party cookies", isOn: $browser[editing: \.preferences].privacy.blockThirdPartyCookies,
                 "Limits cookies from other sites embedded in a page. This can disrupt sign-in or embedded tools.")
-            settingToggle("Fingerprint protection", isOn: $browser.preferences.privacy.blockFingerprinting,
+            settingToggle("Fingerprint protection", isOn: $browser[editing: \.preferences].privacy.blockFingerprinting,
                 "Makes it harder to recognize your device from browser details. Some sites may display differently.")
-            settingToggle("Upgrade connections to HTTPS", isOn: $browser.preferences.privacy.upgradeConnections,
+            settingToggle("Upgrade connections to HTTPS", isOn: $browser[editing: \.preferences].privacy.upgradeConnections,
                 "Tries an encrypted connection first. If that fails, the page may still open over unencrypted HTTP.")
-            settingToggle("Block all scripts", isOn: $browser.preferences.privacy.blockScripts,
+            settingToggle("Block all scripts", isOn: $browser[editing: \.preferences].privacy.blockScripts,
                 "Stops websites from running JavaScript. Menus, sign-ins and entire pages may stop working.")
-            Self.globalControl($browser.preferences.privacy.sendGlobalPrivacyControl)
-            settingToggle("Do Not Track", isOn: $browser.preferences.privacy.sendDoNotTrack,
+            Self.globalControl($browser[editing: \.preferences].privacy.sendGlobalPrivacyControl)
+            settingToggle("Do Not Track", isOn: $browser[editing: \.preferences].privacy.sendDoNotTrack,
                 "Asks websites not to track you. Sites can ignore this request.")
         }
     }

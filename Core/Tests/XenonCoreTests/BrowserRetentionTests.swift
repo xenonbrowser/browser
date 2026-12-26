@@ -20,16 +20,16 @@ final class BrowserRetentionTests: XCTestCase {
             var windows: [UIWindow] = []
             defer { for window in windows { window.isHidden = true } }
             @MainActor func open(_ browser: BrowserStore) async throws -> WKWebView {
-                await browser.finishRestoration()
-                await browser.prepareContentRules()
-                let tab = browser.newTab(url: url)
+                await browser.tabManager.finishRestoration()
+                await browser.privacy.prepareContentRules()
+                let tab = browser.tabManager.newTab(url: url)
                 try await completedNavigation(of: tab) { windows.append(try self.showing(tab.displayWebView())) }
                 return try XCTUnwrap(tab.loadedWebView)
             }
             let first = try await open(original)
             let second = try await open(other)
-            XCTAssertEqual(original.handoffURL(for: try XCTUnwrap(original.selectedTab)), url)
-            XCTAssertNil(other.handoffURL(for: try XCTUnwrap(other.selectedTab)))
+            XCTAssertEqual(original.handoffURL(for: try XCTUnwrap(original.tabManager.selectedTab)), url)
+            XCTAssertNil(other.handoffURL(for: try XCTUnwrap(other.tabManager.selectedTab)))
             for (view, name) in [(first, "original"), (second, "other")] {
                 _ = try await view.callAsyncJavaScript("""
                     document.cookie = "account=" + name + "; path=/; max-age=3600";
@@ -45,12 +45,12 @@ final class BrowserRetentionTests: XCTestCase {
             XCTAssertTrue(shared.profile === other.profile)
             XCTAssertTrue(profiles.connect("other") === other)
             let back = try XCTUnwrap(profiles.assign(nil, to: "single"))
-            await back.finishRestoration()
-            let resumed = try XCTUnwrap(back.selectedTab?.loadedWebView, "Switching back lost the live form")
+            await back.tabManager.finishRestoration()
+            let resumed = try XCTUnwrap(back.tabManager.selectedTab?.loadedWebView, "Switching back lost the live form")
             let draft = try await resumed.evaluateJavaScript("location.pathname + ':' + document.querySelector('input').value")
             XCTAssertEqual(draft as? String, "/draft:unfinished")
-            await original.noteLeaving().value
-            await other.noteLeaving().value
+            await original.tabManager.noteLeaving().value
+            await other.tabManager.noteLeaving().value
             let reopened = BrowserProfiles(original: fixture.launch(data: legacy).profile, support: fixture.directory)
             for (scene, name) in [("single", "original"), ("other", "other")] {
                 let browser = reopened.connect(scene)
@@ -69,16 +69,16 @@ final class BrowserRetentionTests: XCTestCase {
         defer { fixture.remove() }
         let first = await fixture.browser()
         let second = fixture.launch(sceneID: "other", sharing: first)
-        await second.finishRestoration()
-        let tab = try XCTUnwrap(second.selectedTab)
+        await second.tabManager.finishRestoration()
+        let tab = try XCTUnwrap(second.tabManager.selectedTab)
         tab.showAtLaunch(UIImage(), scrolledTo: 320)
         XCTAssertNotNil(tab.launchPicture)
         // An earlier process stopped between unregistering a discarded scene and deleting its file.
         let orphan = fixture.directory.appending(path: "LaunchPicture.discarded.jpg")
         try LocalPageFixture.pixel.write(to: orphan)
-        first.clearHistory()
+        first.library.clearHistory()
         XCTAssertNil(tab.launchPicture)
-        await first.noteLeaving().value
+        await first.tabManager.noteLeaving().value
         XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
     }
 
@@ -96,15 +96,15 @@ final class BrowserRetentionTests: XCTestCase {
             try fixture.write([BrowserFixture.Tab(title: "Regular", url: regularURL, group: nil, selected: true)],
                               key: "browser.session.v1")
             let browser = await fixture.browser(data: data)
-            await browser.prepareContentRules()
-            let regular = try XCTUnwrap(browser.selectedTab)
+            await browser.privacy.prepareContentRules()
+            let regular = try XCTUnwrap(browser.tabManager.selectedTab)
             await completedNavigation(of: regular) { _ = regular.displayWebView() }
             await completedNavigation(of: regular) { regular.load(regularURL) }
             let regularData = try XCTUnwrap(regular.loadedWebView).configuration.websiteDataStore
             XCTAssertTrue(regularData.isPersistent)
             await regularData.httpCookieStore.setCookie(try cookie("regular", domain: "first.test"))
 
-            let privateTab = browser.newTab(isPrivate: true, url: privateURL)
+            let privateTab = browser.tabManager.newTab(isPrivate: true, url: privateURL)
             await completedNavigation(of: privateTab) { _ = privateTab.displayWebView() }
             let privateData = try XCTUnwrap(privateTab.loadedWebView).configuration.websiteDataStore
             XCTAssertFalse(privateData.isPersistent)
@@ -112,33 +112,33 @@ final class BrowserRetentionTests: XCTestCase {
             let privateCookies = await privateData.httpCookieStore.allCookies()
             XCTAssertEqual(privateCookies.map(\.name), ["private"])
 
-            browser.openInSplitView(regular)
-            XCTAssertEqual(browser.splitTab?.id, regular.id)
-            browser.toggleBookmark(for: privateTab)
-            let unshown = browser.newTab(isPrivate: true, select: false)
+            browser.tabManager.openInSplitView(regular)
+            XCTAssertEqual(browser.tabManager.splitTab?.id, regular.id)
+            browser.library.toggleBookmark(for: privateTab)
+            let unshown = browser.tabManager.newTab(isPrivate: true, select: false)
             browser.navigate("private fixture query", in: unshown)
             XCTAssertNil(unshown.loadedWebView)
-            await browser.noteLeaving().value
+            await browser.tabManager.noteLeaving().value
             XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.appending(path: "LaunchPicture.jpg").path))
             XCTAssertNil(fixture.defaults.data(forKey: "browser.launchPicture.v1"))
 
-            browser.close([privateTab.id, unshown.id])
-            await browser.noteLeaving().value
-            XCTAssertEqual(browser.selectedTab?.id, regular.id)
-            XCTAssertNil(browser.splitTab)
+            browser.tabManager.close([privateTab.id, unshown.id])
+            await browser.tabManager.noteLeaving().value
+            XCTAssertEqual(browser.tabManager.selectedTab?.id, regular.id)
+            XCTAssertNil(browser.tabManager.splitTab)
 
             let reopened = await fixture.browser(data: data)
-            XCTAssertEqual(reopened.tabs.map(\.url), [regularURL])
-            XCTAssertEqual(reopened.history.map(\.url), [regularURL])
-            XCTAssertTrue(reopened.pastSearches.isEmpty)
-            XCTAssertTrue(reopened.recentlyClosed.isEmpty)
-            XCTAssertEqual(reopened.bookmarks.map(\.url), [privateURL])
+            XCTAssertEqual(reopened.tabManager.tabs.map(\.url), [regularURL])
+            XCTAssertEqual(reopened.profile.history.map(\.url), [regularURL])
+            XCTAssertTrue(reopened.profile.pastSearches.isEmpty)
+            XCTAssertTrue(reopened.tabManager.recentlyClosed.isEmpty)
+            XCTAssertEqual(reopened.profile.bookmarks.map(\.url), [privateURL])
             let regularCookies = await data.httpCookieStore.allCookies()
             XCTAssertEqual(regularCookies.map(\.name), ["regular"])
-            let freshPrivate = reopened.newTab(isPrivate: true)
+            let freshPrivate = reopened.tabManager.newTab(isPrivate: true)
             let freshCookies = await freshPrivate.displayWebView().configuration.websiteDataStore.httpCookieStore.allCookies()
             XCTAssertTrue(freshCookies.isEmpty)
-            await reopened.noteLeaving().value
+            await reopened.tabManager.noteLeaving().value
         }
     }
 
@@ -157,18 +157,18 @@ final class BrowserRetentionTests: XCTestCase {
         clear.activation(using: browser.haptics)()
         XCTAssertTrue(presented)
         XCTAssertTrue(impacts.isEmpty, "Opening the confirmation must stay quiet")
-        browser.clearHistory(in: Date.distantPast..<day)
+        browser.library.clearHistory(in: Date.distantPast..<day)
         XCTAssertTrue(impacts.isEmpty, "An empty range changes nothing")
-        browser.clearHistory(in: day..<Date.distantFuture)
-        XCTAssertTrue(browser.history.isEmpty)
+        browser.library.clearHistory(in: day..<Date.distantFuture)
+        XCTAssertTrue(browser.profile.history.isEmpty)
         XCTAssertEqual(impacts.map(\.style), [.light])
         impacts.removeAll()
-        browser.clearHistory()
-        XCTAssertTrue(browser.pastSearches.isEmpty)
+        browser.library.clearHistory()
+        XCTAssertTrue(browser.profile.pastSearches.isEmpty)
         XCTAssertEqual(impacts.count, 1, "Clearing saved searches in the Library confirms immediately")
-        browser.clearHistory()
+        browser.library.clearHistory()
         XCTAssertEqual(impacts.count, 1, "Repeating an empty clear is silent")
-        await browser.noteLeaving().value
+        await browser.tabManager.noteLeaving().value
     }
 
     @available(iOS 26.0, *)
@@ -180,18 +180,18 @@ final class BrowserRetentionTests: XCTestCase {
         let data = WKWebsiteDataStore.nonPersistent()
         let browser = await fixture.browser(data: data)
         let other = fixture.launch(sceneID: "other", sharing: browser)
-        await other.finishRestoration()
+        await other.tabManager.finishRestoration()
         var impacts: [BrowserHaptics.Impact] = []
         browser.haptics.output = { impacts.append($0) }
         other.haptics.output = { _ in XCTFail("Only the initiating window should confirm") }
 
         let site = try cookie("one", domain: "first.test")
         await data.httpCookieStore.setCookie(site)
-        XCTAssertEqual(browser.history, [visit])
+        XCTAssertEqual(browser.profile.history, [visit])
         // Run through the first suspension. WebKit cannot deliver its completion on main
         // until this test yields the actor below.
-        let clearing = Task.immediate { @MainActor in await browser.clearHistoryAndWebsiteData() }
-        XCTAssertTrue(other.history.isEmpty)
+        let clearing = Task.immediate { @MainActor in await browser.library.clearHistoryAndWebsiteData() }
+        XCTAssertTrue(other.profile.history.isEmpty)
         XCTAssertTrue(impacts.isEmpty, "History must not confirm while WebKit removal is pending")
         fixture.defaults.set(BrowserHaptics.Strength.strong.rawValue, forKey: BrowserHaptics.Strength.key)
         await clearing.value
@@ -200,14 +200,14 @@ final class BrowserRetentionTests: XCTestCase {
         XCTAssertTrue(remaining.isEmpty)
 
         impacts.removeAll()
-        await browser.clearHistoryAndWebsiteData()
+        await browser.library.clearHistoryAndWebsiteData()
         XCTAssertTrue(impacts.isEmpty, "An empty clear should stay silent")
         await data.httpCookieStore.setCookie(site)
-        await browser.clearHistoryAndWebsiteData()
+        await browser.library.clearHistoryAndWebsiteData()
         XCTAssertEqual(impacts.count, 1, "Website data alone should confirm once")
         fixture.defaults.set(BrowserHaptics.Strength.off.rawValue, forKey: BrowserHaptics.Strength.key)
         await data.httpCookieStore.setCookie(site)
-        await browser.clearHistoryAndWebsiteData()
+        await browser.library.clearHistoryAndWebsiteData()
         XCTAssertEqual(impacts.count, 1)
     }
 
@@ -218,19 +218,19 @@ final class BrowserRetentionTests: XCTestCase {
         try fixture.write([visit], key: "browser.history.v1")
         let first = await fixture.browser()
         let second = fixture.launch(sceneID: "second", sharing: first)
-        await second.finishRestoration()
+        await second.tabManager.finishRestoration()
         let range = Date.distantPast..<Date.distantFuture
-        second.clearHistory(in: range, only: visit.id)
-        try XCTUnwrap(second.notice).perform(second)
-        XCTAssertEqual(first.history, [visit])
-        second.clearHistory(in: range, only: visit.id)
-        let pending = try XCTUnwrap(second.notice)
-        first.clearHistory()
-        XCTAssertNil(second.notice)
-        pending.perform(second)
-        await second.noteLeaving().value
+        second.library.clearHistory(in: range, only: visit.id)
+        try XCTUnwrap(second.library.notice).perform(second.library)
+        XCTAssertEqual(first.profile.history, [visit])
+        second.library.clearHistory(in: range, only: visit.id)
+        let pending = try XCTUnwrap(second.library.notice)
+        first.library.clearHistory()
+        XCTAssertNil(second.library.notice)
+        pending.perform(second.library)
+        await second.tabManager.noteLeaving().value
         let reopened = await fixture.browser()
-        XCTAssertTrue(reopened.history.isEmpty)
+        XCTAssertTrue(reopened.profile.history.isEmpty)
     }
 
     func testHistoryClearForgetsPicturesOfDisconnectedWindowsAcrossLaunches() async throws {
@@ -238,15 +238,15 @@ final class BrowserRetentionTests: XCTestCase {
         defer { fixture.remove() }
         let original = await fixture.browser()
         let second = fixture.launch(sceneID: "second", sharing: original)
-        await second.finishRestoration()
+        await second.tabManager.finishRestoration()
         let file = fixture.directory.appending(path: "LaunchPicture.second.jpg")
         try LocalPageFixture.pixel.write(to: file)
         let key = "browser.launchPicture.v1.second"
         fixture.defaults.set(Data(#"{"url":"https://visit.example/","top":320}"#.utf8), forKey: key)
         // Start a new process with only the original window connected.
         let reopened = await fixture.browser()
-        reopened.clearHistory(in: Date.distantPast..<Date.distantFuture)
-        await reopened.noteLeaving().value
+        reopened.library.clearHistory(in: Date.distantPast..<Date.distantFuture)
+        await reopened.tabManager.noteLeaving().value
         XCTAssertNil(fixture.defaults.data(forKey: key))
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
@@ -283,28 +283,28 @@ final class BrowserRetentionTests: XCTestCase {
         XCTAssertNotNil(icons.kept(for: "first.test"))
         let pending = Task { await icons.keep(from: second, for: "second.test", since: icons.generation) }
         await fulfillment(of: [started], timeout: 15)
-        let firstVisit = try XCTUnwrap(browser.history.first)
+        let firstVisit = try XCTUnwrap(browser.profile.history.first)
         let day = try XCTUnwrap(Calendar.current.dateInterval(of: .day, for: firstVisit.lastVisitedAt))
-        browser.clearHistory(in: day.start..<day.end, only: firstVisit.id)
-        browser.clearHistory()
+        browser.library.clearHistory(in: day.start..<day.end, only: firstVisit.id)
+        browser.library.clearHistory()
         response.continuation.yield(LocalPageFixture.pixel)
         response.continuation.finish()
         let late = await pending.value
         XCTAssertNil(late)
-        await browser.noteLeaving().value
+        await browser.tabManager.noteLeaving().value
 
         let reopened = await fixture.browser()
-        XCTAssertTrue(reopened.history.isEmpty)
-        XCTAssertTrue(reopened.pastSearches.isEmpty)
+        XCTAssertTrue(reopened.profile.history.isEmpty)
+        XCTAssertTrue(reopened.profile.pastSearches.isEmpty)
         let disk = SiteIcons(directory: iconDirectory, fetch: { _ in nil })
         let cleared = await disk.keep(from: first, for: "first.test", since: disk.generation)
         let discarded = await disk.keep(from: second, for: "second.test", since: disk.generation)
         XCTAssertNil(cleared)
         XCTAssertNil(discarded)
         XCTAssertFalse(FileManager.default.fileExists(atPath: preview.path))
-        XCTAssertEqual(reopened.bookmarks, [bookmark])
-        XCTAssertEqual(reopened.readingList, [bookmark])
-        XCTAssertEqual(reopened.shortcuts.map(\.address), [first.absoluteString])
+        XCTAssertEqual(reopened.profile.bookmarks, [bookmark])
+        XCTAssertEqual(reopened.profile.readingList, [bookmark])
+        XCTAssertEqual(reopened.profile.shortcuts.map(\.address), [first.absoluteString])
         XCTAssertTrue(FileManager.default.fileExists(atPath: download.path))
     }
 
@@ -316,22 +316,22 @@ final class BrowserRetentionTests: XCTestCase {
             let mode = data.httpCookieStore
             await mode.setCookie(try cookie("one", domain: "first.test"))
             await mode.setCookie(try cookie("two", domain: "second.test"))
-            let all = await browser.websiteData()
+            let all = await browser.library.websiteData()
             XCTAssertEqual(Set(all.map(\.displayName)), ["first.test", "second.test"])
-            browser.clearHistory()
+            browser.library.clearHistory()
             let afterHistory = await mode.allCookies()
             XCTAssertEqual(Set(afterHistory.map(\.name)), ["one", "two"])
 
             let first = try XCTUnwrap(all.first { $0.displayName == "first.test" })
-            await browser.clearWebsiteData(for: [first])
-            let afterOneSite = await browser.websiteData()
+            await browser.library.clearWebsiteData(for: [first])
+            let afterOneSite = await browser.library.websiteData()
             XCTAssertEqual(afterOneSite.map(\.displayName), ["second.test"])
             let survivors = await mode.allCookies()
             XCTAssertEqual(survivors.map(\.name), ["two"])
 
-            await browser.clearWebsiteData()
+            await browser.library.clearWebsiteData()
             let reopened = await fixture.browser(data: data)
-            let afterAllSites = await reopened.websiteData()
+            let afterAllSites = await reopened.library.websiteData()
             let cookies = await mode.allCookies()
             XCTAssertTrue(afterAllSites.isEmpty)
             XCTAssertTrue(cookies.isEmpty)
@@ -344,8 +344,8 @@ final class BrowserRetentionTests: XCTestCase {
             defer { fixture.remove() }
             let local = try LocalPageFixture { _ in ("text/html", Data("<title>Storage fixture</title>".utf8)) }
             let browser = await fixture.browser(data: data)
-            await browser.prepareContentRules()
-            let tab = browser.newTab(url: try local.url("/storage"))
+            await browser.privacy.prepareContentRules()
+            let tab = browser.tabManager.newTab(url: try local.url("/storage"))
             // Detached, the tab's web content process drops to a background role and is suspended with its storage
             // write pending. Keep the tab's page on screen from its first load.
             var window: UIWindow?
@@ -359,15 +359,15 @@ final class BrowserRetentionTests: XCTestCase {
                 return localStorage.getItem("fixture") + ":" + await (await cache.match("/cached")).text();
                 """, contentWorld: .page)
             XCTAssertEqual(written as? String, "kept:kept")
-            browser.clearHistory()
-            let records = await browser.websiteData()
+            browser.library.clearHistory()
+            let records = await browser.library.websiteData()
             let types = records.reduce(into: Set<String>()) { $0.formUnion($1.dataTypes) }
             XCTAssertTrue(types.contains(WKWebsiteDataTypeLocalStorage))
             XCTAssertTrue(types.contains(WKWebsiteDataTypeFetchCache))
 
-            await browser.clearWebsiteData()
+            await browser.library.clearWebsiteData()
             let reopened = await fixture.browser(data: data)
-            let after = await reopened.websiteData()
+            let after = await reopened.library.websiteData()
             XCTAssertFalse(after.contains { $0.dataTypes.contains(WKWebsiteDataTypeLocalStorage) })
             XCTAssertFalse(after.contains { $0.dataTypes.contains(WKWebsiteDataTypeFetchCache) })
             XCTAssertNotNil(view.window, "The tab's page was off screen, so WebKit could suspend its web content process")

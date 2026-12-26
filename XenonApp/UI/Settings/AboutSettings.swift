@@ -2,7 +2,7 @@ import SwiftUI
 import XenonCore
 
 struct AboutSettings: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @State private var replaysHighlights = false
     @State private var replaysWalkthrough = false
     /// Opens what changed in this version, in a tab behind Settings.

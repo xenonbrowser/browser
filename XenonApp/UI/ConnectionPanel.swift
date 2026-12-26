@@ -36,7 +36,7 @@ extension BrowserTab {
 /// Whether the page's connection is secure, its certificates, its site data and the ways to its tools and Website Settings.
 /// The lock in the address field and the page menu's Connection item both open it.
 struct ConnectionPanel<Tools: View>: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.showSheet) private var showSheet

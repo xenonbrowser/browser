@@ -6,7 +6,7 @@ import XenonCore
 /// Page actions stay local to their tab. Window actions appear only once in a split.
 struct BrowserNotices: View {
     @Environment(\.noticeMotion) private var noticeMotion
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.showSheet) private var showSheet
     @Environment(\.openReportedFix) private var openReportedFix
     @State private var reportedFix: String?
@@ -16,9 +16,9 @@ struct BrowserNotices: View {
     @State private var slowTransfer: DownloadStore.Transfer.ID?
 
     var body: some View {
-        let primary = browser.selectedTabID == tab.id
+        let primary = browser.tabManager.selectedTabID == tab.id
         VStack(spacing: 0) {
-            if primary, browser.notice != nil {
+            if primary, browser.library.notice != nil {
                 LibraryNotice()
             } else if primary, let id = browser.interruptedSession {
                 let dismiss: @MainActor () -> Void = { if browser.interruptedSession == id { browser.interruptedSession = nil } }
@@ -48,7 +48,7 @@ struct BrowserNotices: View {
         }
         .frame(maxWidth: 420)
         .padding(.horizontal, 8)
-        .animation(noticeMotion, value: browser.notice?.id)
+        .animation(noticeMotion, value: browser.library.notice?.id)
         .animation(noticeMotion, value: openReportedFix == nil ? nil : reportedFix)
         .animation(noticeMotion, value: browser.interruptedSession)
         .animation(noticeMotion, value: tab.loadCutShort)
@@ -196,18 +196,18 @@ struct BrowserNotices: View {
 /// A save or removal can be undone over a page or inside the library.
 struct LibraryNotice: View {
     @Environment(\.noticeMotion) private var noticeMotion
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
 
     var body: some View {
         ZStack {
-            if let notice = browser.notice {
-                let dismiss: @MainActor () -> Void = { if browser.notice?.id == notice.id { browser.notice = nil } }
+            if let notice = browser.library.notice {
+                let dismiss: @MainActor () -> Void = { if browser.library.notice?.id == notice.id { browser.library.notice = nil } }
                 NoticePill(symbol: notice.section.symbol, trigger: notice.id, dismiss: dismiss) {
                     Text(notice.kind.title)
                     BrowserControl(title: notice.action, symbol: "arrow.uturn.backward", feedback: .actionOwned) {
-                        guard browser.notice?.id == notice.id else { return }
-                        browser.notice = nil
-                        notice.perform(browser)
+                        guard browser.library.notice?.id == notice.id else { return }
+                        browser.library.notice = nil
+                        notice.perform(browser.library)
                     }
                     BrowserControl(dismissing: "Dismiss", action: dismiss)
                 }
@@ -215,7 +215,7 @@ struct LibraryNotice: View {
                                 dismiss: dismiss)
             }
         }
-        .animation(noticeMotion, value: browser.notice?.id)
+        .animation(noticeMotion, value: browser.library.notice?.id)
     }
 }
 
@@ -261,7 +261,7 @@ extension View {
 
 /// Keep a timer attached to one event across layout changes. Progress can disappear without cancelling its work.
 private struct NoticeLifetime: ViewModifier {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.scenePhase) private var scenePhase
     let kind: NoticeKind?
     let event: [AnyHashable]
@@ -347,7 +347,7 @@ private struct NoticePill<Content: View>: View {
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     @Environment(\.noticeEdge) private var edge
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag = CGSize.zero
     let symbol: String?
     var trigger: UUID?
@@ -432,23 +432,23 @@ private struct NoticePill<Content: View>: View {
 struct UndoCloseButton: View {
     @Environment(\.noticeMotion) private var noticeMotion
     @Environment(\.noticeEdge) private var edge
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     var includeRecent = false
     /// The overview must capture the source and freeze its cards before restoring the tab.
     var perform: ((() -> Void) -> Void)?
 
     var body: some View {
-        let count = browser.undoTabs.count
-        let last = includeRecent && count == 0 ? browser.recentlyClosed.first : nil
+        let count = browser.tabManager.undoTabs.count
+        let last = includeRecent && count == 0 ? browser.tabManager.recentlyClosed.first : nil
         let title = last != nil ? "Reopen last closed tab" : count == 1 ? "Undo close tab" : "Undo close \(count) tabs"
-        let trigger = browser.undoTabs.first?.id ?? last?.id
-        let dismiss: @MainActor () -> Void = { if browser.undoTabs.first?.id == trigger { browser.dismissUndo() } }
+        let trigger = browser.tabManager.undoTabs.first?.id ?? last?.id
+        let dismiss: @MainActor () -> Void = { if browser.tabManager.undoTabs.first?.id == trigger { browser.tabManager.dismissUndo() } }
         ZStack {
             if trigger != nil {
                 Button {
                     let restore = {
-                        if let last { browser.reopen(last) } else { browser.undoClose() }
+                        if let last { browser.tabManager.reopen(last) } else { browser.tabManager.undoClose() }
                     }
                     if let perform { perform(restore) } else { withAnimation(motion) { restore() } }
                 } label: {
