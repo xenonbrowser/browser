@@ -115,8 +115,9 @@ shares the name's tests.
 
 For other listed iPad journeys, `main`'s [recording](#hosted-regression) must show a miss on every
 edited line and another test must account for each edit. Insertions use the neighbouring lines.
-The comparison ignores blank lines, comments, imports, closing braces, standalone attributes and
-plain stored properties without an initializer. Calls, initializers and computed properties still count.
+The comparison ignores blank lines, comments, imports, brace indentation, standalone attributes
+and plain stored properties without an initializer. Moving a closing brace across code can change
+which statements run, so that edit stays unclaimed. Calls, initializers and computed properties still count.
 Missing or changed recorded lines, new or deleted files and unavailable maps cannot prove a miss.
 
 `pnpm test --dry-run` and Changes print comparison counts. `pruned` means a proven miss, `hit` includes

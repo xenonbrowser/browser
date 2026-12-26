@@ -162,7 +162,12 @@ const boilerplate = /^\s*(?:(?:@\w+(?:\([^()]*\))?|import\s+[\w.]+|\}+|(?:(?:pub
 function edits(diff, before, after) {
   const code = (lines, first, count) => Array.from({ length: count }, (_, i) => first + i)
     .filter(line => !boilerplate.test(lines[line - 1] ?? ""));
+  const closings = (lines, first, count) => lines.slice(first - 1, first - 1 + count)
+    .reduce((total, line) => total + (/^\s*(}+)\s*(?:\/\/.*)?$/.exec(line)?.[1].length ?? 0), 0);
   return hunks(diff).flatMap(([from, removed, to, added]) => {
+    // Reindentation keeps the same closing braces in this hunk. Moving one across unchanged
+    // code changes its scope. No base line proves a miss for that edit, so leave it unclaimed.
+    if (closings(before, from, removed) !== closings(after, to, added)) return [[]];
     const replaced = code(before, from, removed).map(line => [line]);
     if (replaced.length || !code(after, to, added).length) return replaced;
     return [removed ? [from - 1, from + removed] : [from, from + 1]];

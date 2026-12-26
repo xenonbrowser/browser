@@ -852,12 +852,12 @@ test("queue manifest survives the output limit and workers refuse a missing sele
 
 test("queue pruning distinguishes boilerplate, executable gaps, startup and feature hits", t => {
   const path = "XenonApp/Browser/FeedbackConfiguration.swift";
-  const source = "import SwiftUI\n@MainActor\nstruct Feedback {\n    let title: String\n    func load() {\n        start()\n        send()\n    }\n}\n";
+  const source = "import SwiftUI\n@MainActor\nstruct Feedback {\n    let title: String\n    func load() {\n        start()\n        send()\n        if ready {\n            save()\n        }\n        publish()\n    }\n}\n";
   const { dir, commit, landing, dispatch } = queueStack(t, { [path]: source });
   const id = "XenonUITests/SettingsUITests/testMarkAllAsReadClearsEveryUpdatedReport";
   const other = "XenonUITests/SettingsUITests/testInstalledFixMovesItsOpenedReportToArchived";
   const tests = Object.fromEntries(Array.from({ length: 20 }, (_, i) =>
-    [i === 0 ? id : i === 1 ? other : "test" + i, { [path]: i === 1 ? [] : [[6, i ? 6 : 7]] }]));
+    [i === 0 ? id : i === 1 ? other : "test" + i, { [path]: i === 1 ? [] : [[6, i ? 6 : 11]] }]));
   mkdirSync(join(dir, ".cache"));
   writeFileSync(join(dir, ".cache/1.json"), JSON.stringify({ commit: landing, devices: [{ modelName: "iPad", tests }] }));
   commit("launch", { [path]: source.replace("start()", "launch()") });
@@ -876,6 +876,8 @@ test("queue pruning distinguishes boilerplate, executable gaps, startup and feat
   const gap = dispatch("off").queue.selected;
   assert.ok(gap.pruning.unclaimed > 0);
   assert.ok(gap.pad.includes(other), "a gap on an executable edit cannot prove the recorded journey missed");
+  commit("move publish inside the condition", { [path]: source.replace("        }\n        publish()", "        publish()\n        }") });
+  assert.ok(dispatch("off").queue.selected.pad.includes(id), "moving a brace changes whether publish runs");
 });
 
 test("queue declaration owners follow a Swift extension across files and widen on unknown code", t => {
