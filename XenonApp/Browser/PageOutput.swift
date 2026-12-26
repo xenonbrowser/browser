@@ -301,7 +301,10 @@ extension BrowserTab {
               root.presentedViewController == nil else { return }
         presentedDocument = document
         if markup {
-            document.preview(from: root)
+            let preview = QLPreviewController()
+            preview.dataSource = document
+            preview.delegate = document
+            document.show(preview, from: root)
         } else {
             document.export(from: root)
         }
@@ -369,53 +372,19 @@ private extension UIScrollView {
     var hidesContent: Bool { contentSize.height > bounds.height + Self.panelSlack }
 }
 
-/// Markup's color picker opens inside Quick Look's view, below its bars. In an iPhone Duo's side rail those covered the
-/// picker's Close button, so they stay at the top and bottom.
-private class DocumentPreview: QLPreviewController {
-    @available(iOS 27.1, *)
-    override var preferredVerticalBarBehavior: UIVerticalBarBehavior { .disabled }
-}
-
-/// Quick Look offers Share at the top until an editable picture has loaded, then sets new buttons with Markup, at the
-/// bottom on an iPhone. Without the first Share, nothing moves.
-private final class PicturePreview: DocumentPreview {
-    var onGone: (@MainActor () -> Void)?
-
-    deinit {
-        if let onGone { Task { @MainActor in onGone() } }
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        guard navigationController?.isBeingPresented == true else { return }
-        navigationItem.rightBarButtonItems?.forEach { $0.isHidden = true }
-    }
-
-    /// Quick Look sets the same bottom buttons again just after they appear. Animated, that blurs Markup out and back.
-    override func setToolbarItems(_ items: [UIBarButtonItem]?, animated: Bool) {
-        let names = { (items: [UIBarButtonItem]?) in (items ?? []).map { $0.accessibilityLabel ?? $0.title } }
-        super.setToolbarItems(items, animated: animated && names(items) != names(toolbarItems))
-    }
-}
-
 /// Only an explicit save or share survives dismissal.
 final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate,
                                   UIDocumentPickerDelegate, @unchecked Sendable {
     let file: URL
     @MainActor private var retained: PageDocument?
     @MainActor private weak var presenter: UIViewController?
-    /// Counts the edits Quick Look has saved, which it reports from its file queue.
-    private let saves = OSAllocatedUnfairLock(initialState: 0)
-    @MainActor private var savesBeforeLeaving = 0
-    @MainActor private var left = false
+    /// Quick Look reports a saved edit from its file queue, before it dismisses on the main thread.
+    private let edited = OSAllocatedUnfairLock(initialState: false)
     @MainActor private weak var controller: UIViewController?
-    @MainActor var editable = true
-    /// Takes over from offering an edited page for saving. A cancelled document closes unedited.
-    @MainActor var onClose: ((_ edited: Bool) -> Void)?
 
-    nonisolated init(data: Data, type: UTType = .pdf, name: String = "Page") throws {
+    nonisolated init(data: Data, type: UTType = .pdf) throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        file = directory.appending(path: name).appendingPathExtension(for: type)
+        file = directory.appending(path: "Page").appendingPathExtension(for: type)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         do {
             try data.write(to: file, options: [.atomic, .completeFileProtection])
@@ -473,48 +442,16 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         }
     }
 
-    @MainActor func preview(from root: UIViewController) {
-        guard root.presentedViewController == nil else {
-            _ = close(edited: false)
-            return
-        }
-        let picture = file.pathExtension != UTType.pdf.preferredFilenameExtension
-        let editor = picture && editable ? PicturePreview() : nil
-        editor?.onGone = { [weak self] in self?.finish() }
-        let preview = editor ?? DocumentPreview()
-        preview.dataSource = self
-        preview.delegate = self
-        guard picture else { return show(preview, from: root) }
-        // On its own, Quick Look opens a picture with its controls hidden. In a navigation bar it shows them, and a tap
-        // still hides them. Leaving saves the drawing, so the way out is Done.
-        let bar = UINavigationController(rootViewController: preview)
-        bar.modalPresentationStyle = .fullScreen
-        let done = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak bar] _ in bar?.dismiss(animated: true) })
-        done.accessibilityLabel = "Done"
-        preview.navigationItem.leftBarButtonItem = done
-        show(bar, from: root)
-    }
-
     @MainActor func cancel() {
-        // Done has closed the picture, and the drawing it saved may cover something private.
-        guard !left else { return }
         // A dismissal callback must never present a second controller over the private lock.
         presenter = nil
+        edited.withLock { $0 = false }
         // Quick Look opens through a picture of its own beside its view, so what holds both is hidden.
         controller?.viewIfLoaded?.isHidden = true
         controller?.presentationController?.containerView?.isHidden = true
         controller?.presentingViewController?.dismiss(animated: false)
         controller = nil
         retained = nil
-        _ = close(edited: false)
-    }
-
-    /// The handler may hold the document, and the file stays as long as the document does, so it runs once and goes.
-    @MainActor private func close(edited: Bool) -> Bool {
-        guard let onClose else { return false }
-        self.onClose = nil
-        onClose(edited)
-        return true
     }
 
     @MainActor func finishSharing() { retained = nil }
@@ -530,33 +467,13 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         file as NSURL
     }
     func previewController(_ controller: QLPreviewController,
-                           editingModeFor item: any QLPreviewItem) -> QLPreviewItemEditingMode {
-        editable ? .updateContents : .disabled
-    }
+                           editingModeFor item: any QLPreviewItem) -> QLPreviewItemEditingMode { .updateContents }
     nonisolated func previewController(_ controller: QLPreviewController, didUpdateContentsOf item: any QLPreviewItem) {
-        saves.withLock { $0 += 1 }
-        Task { @MainActor in finishIfSaved() }
-    }
-    func previewControllerWillDismiss(_ controller: QLPreviewController) {
-        savesBeforeLeaving = saves.withLock { $0 }
+        edited.withLock { $0 = true }
     }
     func previewControllerDidDismiss(_ controller: QLPreviewController) {
-        guard controller is PicturePreview else { return finish() }
-        left = true
-        finishIfSaved()
-    }
-    /// Closed from a navigation bar, Quick Look saves on its way out and often reports that after it has gone from the
-    /// screen. It says nothing when there was nothing to save, but its controller lasts until no report can follow.
-    @MainActor private func finishIfSaved() {
-        if left, saves.withLock({ $0 }) > savesBeforeLeaving { finish() }
-    }
-    @MainActor private func finish() {
         retained = nil
-        // A saved picture's controller can still go away later, and must not offer it again.
-        let root = presenter
-        presenter = nil
-        let edited = saves.withLock { $0 } > 0
-        if !close(edited: edited), edited, let root { export(from: root) }
+        if edited.withLock({ $0 }), let presenter { export(from: presenter) }
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { retained = nil }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { retained = nil }

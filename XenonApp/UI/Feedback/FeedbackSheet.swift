@@ -53,7 +53,6 @@ struct FeedbackModalView: View {
                     FeedbackComposerView(
                         store: activeStore,
                         tab: page,
-                        sourceTab: tab,
                         snapshotProvider: { snapshotProvider(page?.isPrivate == true ? nil : page) },
                         onDone: { dismiss() },
                         transfer: $transfer
@@ -149,8 +148,6 @@ struct FeedbackComposerView: View {
     @Environment(\.dismiss) private var dismiss
     let store: XenonFeedbackStore
     let tab: BrowserTab?
-    /// The tab the report was opened over, even when the report isn't about its page.
-    let sourceTab: BrowserTab?
     let snapshotProvider: () -> XenonDiagnosticsSnapshot
     var onDone: (() -> Void)?
 
@@ -179,12 +176,7 @@ struct FeedbackComposerView: View {
         store.versionPreview(snapshot: prepared?.review.requestID == draft.requestId ? prepared?.snapshot : nil) ?? ""
     }
     @State private var thumbnails: [UUID: UIImage] = [:]
-    /// Set until an edit has reached the draft, so Send can't take the unmarked original.
-    @State private var opened: PageDocument?
-    @State private var opening: Task<Void, Never>?
-    @State private var savingMarkup = false
-    @State private var unavailable = false
-    @State private var saveFailed = false
+    @State private var preview: PreparedFeedbackImage?
 
     private var draft: XenonFeedbackDraft { store.draft }
     private var isPageMode: Bool { draft.mode == .pageProblem }
@@ -239,7 +231,7 @@ struct FeedbackComposerView: View {
                             send()
                         }
                     }
-                    .disabled(transfer != nil || opened != nil || !store.canSend || (review != nil && reviewedSnapshot == nil))
+                    .disabled(transfer != nil || !store.canSend || (review != nil && reviewedSnapshot == nil))
                     .accessibilityIdentifier("feedback.sendButton")
                 }
                 .sheetRail()
@@ -255,15 +247,9 @@ struct FeedbackComposerView: View {
             Button("Cancel", role: .cancel) {}
         }
         .sheet(isPresented: $askingToFollow) { followSheet }
-        .background { AttachmentPresenter(document: opened) }
-        .onDisappear { opening?.cancel() }
-        .alert("Screenshot Unavailable", isPresented: $unavailable) {
-            Button("OK", role: .cancel) {}
-        }
-        .alert("Couldn’t save markup", isPresented: $saveFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Your original attachment is unchanged.")
+        .fullScreenCover(item: $preview) { attachment in
+            ScreenshotMarkup(store: store, attachment: attachment)
+                .browserPalette(theme)
         }
         .sheet(item: $email) { draft in
             if MFMailComposeViewController.canSendMail() {
@@ -517,9 +503,7 @@ struct FeedbackComposerView: View {
 
     private var attachments: some View {
         HStack(spacing: 4) {
-            if savingMarkup {
-                ProgressView().frame(width: 44, height: 44).accessibilityLabel("Saving markup")
-            } else if transfer != nil {
+            if transfer != nil {
                 ProgressView().frame(width: 44, height: 44).accessibilityLabel("Attaching screenshots")
                 BrowserControl(dismissing: "Cancel attachment", symbol: "xmark.circle", action: cancelTransfer)
             } else if store.isEditable && remainingImageSlots > 0 {
@@ -546,7 +530,6 @@ struct FeedbackComposerView: View {
         }
         .foregroundStyle(theme.tint)
         .animation(motion, value: transfer != nil)
-        .animation(motion, value: savingMarkup)
     }
 
     private var detailsSection: some View {
@@ -617,41 +600,6 @@ struct FeedbackComposerView: View {
         }
     }
 
-    /// Quick Look needs a file, so it gets a protected copy that goes away with it. The draft changes only on save.
-    private func open(_ image: PreparedFeedbackImage) {
-        guard opened == nil else { return }
-        opening?.cancel()
-        opening = Task {
-            let data = await store.imageData(for: image)
-            let type = UTType(mimeType: image.contentType) ?? .image
-            let document = await Task.detached { data.flatMap { try? PageDocument(data: $0, type: type, name: "Screenshot") } }.value
-            // A report that has gone away has nothing left to close the picture and delete its copy.
-            guard !Task.isCancelled, opened == nil, store.draft.images.contains(image) else { return }
-            guard let document else { return unavailable = true }
-            if let sourceTab, sourceTab.isPrivate {
-                // The tab may have locked while the copy was written. From here its lock hides the picture at once.
-                guard !browser.privacy.isLocked(sourceTab) else { return }
-                sourceTab.presentedDocument = document
-            }
-            document.editable = store.isEditable
-            document.onClose = { edited in Task { await close(document, image, edited: edited) } }
-            opened = document
-        }
-    }
-
-    private func close(_ document: PageDocument, _ image: PreparedFeedbackImage, edited: Bool) async {
-        defer { opened = nil }
-        guard edited else { return }
-        savingMarkup = true
-        defer { savingMarkup = false }
-        let data = await Task.detached { try? Data(contentsOf: document.file) }.value
-        if let data, await store.replaceImage(image, with: data) {
-            browser.haptics.play(.tap)
-        } else {
-            saveFailed = store.draft.images.contains(image)
-        }
-    }
-
     private func cancelTransfer() {
         transfer?.cancel()
         transfer = nil
@@ -661,7 +609,7 @@ struct FeedbackComposerView: View {
     private func attachedThumbnailTile(_ image: PreparedFeedbackImage) -> some View {
         ZStack(alignment: .topTrailing) {
             Button {
-                open(image)
+                preview = image
             } label: {
                 if let uiImage = thumbnails[image.id] {
                     Image(uiImage: uiImage)
@@ -675,7 +623,6 @@ struct FeedbackComposerView: View {
             .buttonStyle(BrowserIconButtonStyle(size: CGSize(width: 80, height: 80)))
             .background(theme.mist)
             .clipShape(RoundedRectangle(cornerRadius: 10))
-            .allowsHitTesting(opened == nil)
             .accessibilityLabel("View screenshot")
             .help("View screenshot")
 
@@ -962,27 +909,6 @@ private struct FeedbackMessageField: UIViewRepresentable {
             let height = placeholder.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
             placeholder.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
         }
-    }
-}
-
-/// Shows Quick Look over the report, and takes it along when the report goes away.
-private struct AttachmentPresenter: UIViewControllerRepresentable {
-    let document: PageDocument?
-
-    final class Coordinator { var document: PageDocument? }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
-
-    func updateUIViewController(_ controller: UIViewController, context: Context) {
-        guard context.coordinator.document !== document else { return }
-        context.coordinator.document = document
-        document?.preview(from: controller)
-    }
-
-    static func dismantleUIViewController(_ controller: UIViewController, coordinator: Coordinator) {
-        coordinator.document?.cancel()
     }
 }
 

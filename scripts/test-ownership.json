@@ -75,7 +75,7 @@
       "@pageAttachment",
       "@panelAttachment",
       "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupSavesTheSelectedAreaInTheAttachment",
-      "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupLeavesTheDuoRailToItsColorPicker",
+      "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupOpensItsColorPickerOverTheDuoRail",
       "XenonUITests/EdgeToolbarUITests/testPrivateLockClosesAnOpenFeedbackScreenshot",
       "XenonUITests/EdgeToolbarUITests/testPastedImagesAttachToTheReportUpToTheLimit"
     ],
@@ -309,9 +309,6 @@
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkup",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkupThatIsStillOpening",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesExport",
-      "XenonTests/BrowserSessionTests/testClosingAnOpenedAttachmentDeletesItsCopy",
-      "XenonTests/BrowserSessionTests/testClosedPictureWaitsForItsDrawing",
-      "XenonTests/BrowserSessionTests/testOpeningPictureShowsShareOnlyWhereItStays",
       "XenonTests/BrowserSessionTests/testMarkupSavedFromQuickLooksFileQueueOffersTheEditedPDF"
     ],
     "UI/ReaderAppearance": [
@@ -756,6 +753,9 @@
     ],
     "UI/Feedback/ReportStatusPanel": [
       "@reportJourneys"
+    ],
+    "UI/Feedback/ScreenshotMarkup": [
+      "@feedbackImages"
     ],
     "SupportStore": [
       "XenonTests/SupportStoreTests",

@@ -438,21 +438,22 @@ final class EdgeToolbarUITests: BrowserUITests {
         paste.tap()
     }
 
-    private var openedScreenshot: XCUIElement { app.otherElements["QLPreviewControllerView"].firstMatch }
+    private var openedScreenshot: XCUIElement { app.images["Attached screenshot"].firstMatch }
 
-    private var screenshotMarkup: XCUIElement { app.switches["Markup"].firstMatch }
+    private var screenshotControls: XCUIElement { app.navigationBars["Screenshot"].firstMatch }
 
-    private func openScreenshot(_ thumbnail: XCUIElement) -> Bool {
-        // A tap waits until the report has the drawing saved from the last picture.
-        guard thumbnail.appears(), settles({ thumbnail.isHittable }) else { return false }
+    private var screenshotMarkup: XCUIElement { app.buttons["Markup"].firstMatch }
+
+    private func openScreenshot(_ thumbnail: XCUIElement) {
+        XCTAssertTrue(thumbnail.appears())
         thumbnail.waitForRest()
-        // Quick Look shows its bars before the picture. It offers Markup, and answers taps, once the picture has loaded.
-        return SystemView.quickLook.shows(openedScreenshot) { thumbnail.tap() }
-            && screenshotMarkup.appears(within: pageStartTimeout)
+        thumbnail.tap()
+        XCTAssertTrue(openedScreenshot.appears(), "An attached screenshot must open for inspection")
+        openedScreenshot.waitForRest()
     }
 
     private func closeScreenshot() {
-        app.navigationBars["Screenshot"].buttons["Done"].tap()
+        app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(openedScreenshot.disappears())
     }
 
@@ -597,7 +598,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         current.tap()
         XCTAssertTrue(app.staticTexts["Screenshots 1/3"].appears(), "The page never reached the draft")
         let thumbnail = app.buttons["View screenshot"].firstMatch
-        XCTAssertTrue(openScreenshot(thumbnail))
+        openScreenshot(thumbnail)
         XCTAssertTrue(settles { showsGreen() }, "The attachment must show the current green page, not a white tab preview")
         closeScreenshot()
         let remove = app.buttons["Remove screenshot"].firstMatch
@@ -609,7 +610,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(whole.appears())
         whole.tap()
         XCTAssertTrue(thumbnail.appears(), "Whole Page must attach the image to the draft")
-        XCTAssertTrue(openScreenshot(thumbnail))
+        openScreenshot(thumbnail)
         XCTAssertTrue(settles {
             guard let center = displayedColor(in: { image in
                 CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
@@ -620,13 +621,16 @@ final class EdgeToolbarUITests: BrowserUITests {
 
     func testFeedbackMarkupSavesTheSelectedAreaInTheAttachment() throws {
         XCUIDevice.shared.orientation = .portrait
+        // PencilKit turns black ink white in dark mode, where it would not cover anything on a white page.
+        XCUIDevice.shared.appearance = .dark
+        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         _ = try launchOntoReadingFixture()
         reportCurrentPage()
         app.buttons["Attach Current Page Screenshot"].tap()
         app.buttons["Current View"].firstMatch.tap()
         let thumbnail = app.buttons["View screenshot"].firstMatch
-        XCTAssertTrue(openScreenshot(thumbnail))
+        openScreenshot(thumbnail)
         // A thin upright strip of blank page, which the line below crosses. The pen's colour is whatever was used last.
         func blank() -> Bool {
             guard let strip = displayedColor(in: { screen in
@@ -635,15 +639,14 @@ final class EdgeToolbarUITests: BrowserUITests {
             return min(strip.red, strip.green, strip.blue) > 250
         }
         XCTAssertTrue(settles { blank() }, "The fixture must leave the middle of the page blank")
-        let controls = app.navigationBars["Screenshot"]
-        XCTAssertTrue(controls.appears(), "The picture must open with its controls")
+        XCTAssertTrue(screenshotControls.appears(), "The picture must open with its controls")
         openedScreenshot.tap()
-        XCTAssertTrue(controls.disappears(), "A tap must hide the controls")
+        XCTAssertTrue(screenshotControls.disappears(), "A tap must hide the controls")
         openedScreenshot.tap()
-        XCTAssertTrue(controls.appears(), "Another tap must bring them back")
+        XCTAssertTrue(screenshotControls.appears(), "Another tap must bring them back")
         screenshotMarkup.tap()
+        XCTAssertTrue(app.otherElements["Drawing-Palette"].appears(), "Markup must bring its pens")
         let window = app.windows.firstMatch
-        XCTAssertTrue(settles { !screenshotMarkup.exists || screenshotMarkup.value as? String == "1" }, "Markup must bring its pens")
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
         XCTAssertTrue(settles { !blank() }, "The pen must draw across the middle")
@@ -651,31 +654,42 @@ final class EdgeToolbarUITests: BrowserUITests {
         closeScreenshot()
         thumbnail.waitForRest()
         XCTAssertTrue(app.staticTexts["Screenshots 1/3"].exists)
-        XCTAssertTrue(openScreenshot(thumbnail))
+        openScreenshot(thumbnail)
         XCTAssertTrue(settles { !blank() }, "The line must still be visible after reopening the saved image")
         attachScreenshot(named: "Reopened markup")
     }
 
-    func testFeedbackMarkupLeavesTheDuoRailToItsColorPicker() throws {
+    func testFeedbackMarkupOpensItsColorPickerOverTheDuoRail() throws {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         _ = try launchOntoReadingFixture()
         try requireDuoCover()
         reportCurrentPage()
         app.buttons["Attach Current Page Screenshot"].tap()
         app.buttons["Current View"].firstMatch.tap()
-        XCTAssertTrue(openScreenshot(app.buttons["View screenshot"].firstMatch))
-        let controls = app.navigationBars["Screenshot"]
-        let title = controls.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Screenshot'")).firstMatch
-        let done = controls.buttons["Done"]
-        // In the side rail, Quick Look's buttons covered the Close of the color picker that Markup opens below them.
-        XCTAssertEqual(done.frame.midY, title.frame.midY, accuracy: 8)
+        openScreenshot(app.buttons["View screenshot"].firstMatch)
         screenshotMarkup.tap()
-        // The pens add Undo and more to the bar.
-        XCTAssertTrue(controls.buttons["More"].appears())
-        for button in controls.buttons.allElementsBoundByIndex {
-            XCTAssertEqual(button.frame.midY, title.frame.midY, accuracy: 8, button.label)
+        let palette = app.otherElements["Drawing-Palette"]
+        XCTAssertTrue(palette.appears())
+        let done = app.buttons["Done"].firstMatch, undo = app.buttons["Undo"].firstMatch
+        XCTAssertTrue(undo.appears())
+        for button in [done, undo, screenshotMarkup] {
+            XCTAssertGreaterThan(button.frame.minX, windowFrame.width * 0.8, "\(button.label) belongs in the side rail")
         }
         attachScreenshot(named: "Marking up on a Duo")
+        let colors = app.buttons["Color picker"].firstMatch
+        // The cover opens with the pens folded into one.
+        if !colors.isHittable { palette.tap() }
+        XCTAssertTrue(settles { colors.isHittable })
+        colors.waitForRest()
+        colors.tap()
+        let close = app.buttons["close"].firstMatch
+        XCTAssertTrue(close.appears(), "The color wheel must open the color picker")
+        close.waitForRest()
+        attachScreenshot(named: "Color picker over the Duo rail")
+        XCTAssertFalse(done.isHittable, "The color picker must cover the rail's buttons")
+        close.tap()
+        XCTAssertTrue(close.disappears())
+        XCTAssertTrue(settles { done.isHittable })
     }
 
     func testPrivateLockClosesAnOpenFeedbackScreenshot() throws {
@@ -693,12 +707,16 @@ final class EdgeToolbarUITests: BrowserUITests {
         message.tap()
         XCTAssertTrue(app.keyboards.keys.firstMatch.appears())
         paste(into: message)
-        XCTAssertTrue(openScreenshot(app.buttons["View screenshot"].firstMatch))
+        openScreenshot(app.buttons["View screenshot"].firstMatch)
+        // The pens have a window of their own.
+        screenshotMarkup.tap()
+        let palette = app.otherElements["Drawing-Palette"]
+        XCTAssertTrue(palette.appears())
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(app.staticTexts["Private Browsing Is Locked"].appears(), "The private tab must come back locked")
         XCTAssertFalse(openedScreenshot.exists, "The lock must close the picture over it")
-        // A preview stuck while opening covers the screen but is missing from the element tree.
+        XCTAssertFalse(palette.exists, "The lock must put the pens away")
         XCTAssertTrue(settles {
             guard let center = displayedColor(in: { screen in
                 CGRect(x: screen.width / 2, y: screen.height / 2, width: 1, height: 1)

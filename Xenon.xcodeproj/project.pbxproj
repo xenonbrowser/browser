@@ -125,6 +125,7 @@
 		BC4D61B63EB36E4D3DDC2925 /* AuroraIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 1AA328622BC0E23D7F6C0878 /* AuroraIcon.icon */; };
 		BE2DE026CBB8028F53BE003A /* DownloadStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89D0C31901A80D90F46D102A /* DownloadStoreTests.swift */; };
 		BF05066B39E0B1D50784DC0B /* SpectrumIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0A489174BA356C3A4F901B46 /* SpectrumIcon.icon */; };
+		C11C175161C1BFFD3F81D23F /* ScreenshotMarkup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53793A6897FE9D7B027AC99A /* ScreenshotMarkup.swift */; };
 		C253D58F6A90037F78FCA7CC /* FeedbackSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 219644B0B6E468399D8C411C /* FeedbackSheet.swift */; };
 		C3A2C91D676D885DE3DCA134 /* BrowserEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1EE8C2EC843D925CFC641EC /* BrowserEntry.swift */; };
 		C4D7A88AD10C933A313673FB /* EclipseIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 7B001ABFF41FFA2910C9F496 /* EclipseIcon.icon */; };
@@ -288,6 +289,7 @@
 		4F12997A92C599430AB3BF46 /* PageToolsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageToolsTests.swift; sourceTree = "<group>"; };
 		513143EAB6E211958A5639C1 /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
 		517D5EF6E1156AA8BBA976FD /* BrowserNotices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserNotices.swift; sourceTree = "<group>"; };
+		53793A6897FE9D7B027AC99A /* ScreenshotMarkup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotMarkup.swift; sourceTree = "<group>"; };
 		5B0E1A4044555AFEA82BA35D /* SettingsSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSurface.swift; sourceTree = "<group>"; };
 		5D00118FF7CB0ECACB5BD52A /* OpenLink.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = OpenLink.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5EAF36244C078EA59C0FFBE3 /* LibraryUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryUITests.swift; sourceTree = "<group>"; };
@@ -611,6 +613,7 @@
 				219644B0B6E468399D8C411C /* FeedbackSheet.swift */,
 				09171AB2C52248172CFBA724 /* MyReportsView.swift */,
 				D9C4779477BB89AB070AF73C /* ReportStatusPanel.swift */,
+				53793A6897FE9D7B027AC99A /* ScreenshotMarkup.swift */,
 			);
 			path = Feedback;
 			sourceTree = "<group>";
@@ -1368,6 +1371,7 @@
 				2BB82F712289DA148205C7E1 /* ProfileSettings.swift in Sources */,
 				A3432A181CAC2C298053CBEC /* ReaderAppearance.swift in Sources */,
 				8F537D83D4F11DE98F70D5DB /* ReportStatusPanel.swift in Sources */,
+				C11C175161C1BFFD3F81D23F /* ScreenshotMarkup.swift in Sources */,
 				30B950B30DE27E0D642E63B5 /* SettingsSurface.swift in Sources */,
 				A05AB0CA3200A808CDE2D413 /* SettingsView.swift in Sources */,
 				DDE0A2874BD5AB5D5D6D3A77 /* ShieldsPanel.swift in Sources */,
