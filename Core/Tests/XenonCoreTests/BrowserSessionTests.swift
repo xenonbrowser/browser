@@ -898,16 +898,16 @@ final class BrowserSessionTests: XCTestCase {
             }
             return seen
         }
-        // Once the window has settled, choosing the other edge slides the address there.
+        // Once the window has settled, choosing the other edge slides the address there. Stop at the bottom, which
+        // moves with the window's inset before the window has its new size.
         var choice = bottom
         let deadline = ContinuousClock.now + .seconds(10)
         while try await heights(after: {
             choice = choice == top ? bottom : top
             fixture.defaults.set(choice, forKey: AddressPosition.openKey)
-        }).count < 5 {
+        }).count < 5 || choice == top {
             guard ContinuousClock.now < deadline else { return XCTFail("The address never slid to its other edge") }
         }
-        fixture.defaults.set(choice == top ? bottom : top, forKey: AddressPosition.foldedKey)
         // It may be placed again as the window's edges are read, but never drawn on the way.
         let resized = try await heights { window.frame.size = CGSize(width: 466, height: 678) }
         XCTAssertLessThanOrEqual(resized.count, 3, "The address slid through \(resized)")

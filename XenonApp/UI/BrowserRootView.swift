@@ -15,9 +15,10 @@ struct BrowserRootView: View {
     /// How often the tab overview has been asked for. One asked for while the last still fades out starts
     /// afresh: brought back as it left, it would stand over the page unseen and take every touch.
     @State private var overviewShowings = 0
-    /// The window's sizes once they have had a moment to settle. Until then nothing animates: when the app opens, or
-    /// a Duo does, the controls are in their places, not on their way there.
-    @State private var settledSizes: [CGSize]?
+    private struct WindowMetrics: Equatable { var window, workspace: CGSize, bottom: CGFloat }
+    /// The window's measurements once they have had a moment to settle. Until then nothing animates: when the app
+    /// opens, or a Duo does, the controls are in their places, not on their way there.
+    @State private var settledMetrics: WindowMetrics?
     @State private var sheet: BrowserSheet.Presentation?
     /// A report alert's tap: one report's details, or My Reports for a bundled alert.
     private enum ReportRequest: Equatable { case list, item(UUID), details(UUID) }
@@ -338,7 +339,7 @@ struct BrowserRootView: View {
 
     private var offersHighlights: Bool {
         // Let the browser appear first. Startup suppresses the sheet's bottom-up transition.
-        settledSizes != nil && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
+        settledMetrics != nil && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
             sheet == nil && !pageControls.values.contains(where: \.editingAddress)
     }
 
@@ -360,8 +361,11 @@ struct BrowserRootView: View {
 
     private var workspace: some View {
         GeometryReader { proxy in
-            // The window and the space in it take a new size one after the other, in either order.
-            let sizes = [viewportSize, windowSize(in: proxy)]
+            // A window takes its new bottom inset and sizes one after the other, in any order. A keyboard's inset is
+            // left out: the controls move with it.
+            let bottom = proxy.safeAreaInsets.bottom
+            let metrics = WindowMetrics(window: viewportSize, workspace: windowSize(in: proxy),
+                                        bottom: BrowserLayout.hasKeyboard(safeBottom: bottom) ? settledMetrics?.bottom ?? bottom : bottom)
             let splitTab = browser.tabManager.splitTab
             let layout = BrowserLayout(size: proxy.size, division: Self.division(in: proxy), split: splitTab != nil)
             // A single website can span the fold. Keep its interactive chrome in
@@ -467,12 +471,12 @@ struct BrowserRootView: View {
             .onChange(of: browser.tabManager.tabs.map(\.id)) { _, ids in
                 if let sheet, sheet.destination != .tabs, let tab = sheet.tab, !ids.contains(tab.id) { self.sheet = nil }
             }
-            .transaction { if settledSizes != sizes { $0.disablesAnimations = true } }
-            .task(id: sizes) {
+            .transaction { if settledMetrics != metrics { $0.disablesAnimations = true } }
+            .task(id: metrics) {
                 // ponytail: the system moves the status cluster and the window's edges over the first frames and
                 // says nothing when it is done; a second covers it. A signal from the system is the upgrade.
                 guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
-                settledSizes = sizes
+                settledMetrics = metrics
             }
         }
         .background {
