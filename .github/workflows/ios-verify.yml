@@ -33,8 +33,8 @@ on:
         description: On GetMac, run the selected iPhone tests on a runner of their own, beside the iPad tests
         type: boolean
         default: false
-      duo:
-        description: On GetMac, also run the tests that need an iPhone Duo, on a runner of their own
+      legacyDuo:
+        description: The selected release revision still uses a separate command for Duo tests
         type: boolean
         default: false
       ref:
@@ -49,8 +49,7 @@ permissions:
 jobs:
   verify:
     name: >-
-      ${{ matrix.shard == 'duo' && 'iPhone Duo tests'
-      || matrix.shard == 'handset' && 'iPhone affected tests'
+      ${{ matrix.shard == 'handset' && 'iPhone affected tests'
       || matrix.shard == 'checks' && 'package and bundle checks'
       || inputs.regression && format('simulator {0} of {1}', matrix.shard, inputs.background && 5 || 3)
       || 'build and affected tests' }}
@@ -59,22 +58,16 @@ jobs:
       # failed entry. Main and manual regressions still finish every shard for coverage and health reports.
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        # An iPhone Duo folds only on iOS 27.3 with Xcode 27.3. GitHub's image has that Xcode, so main's last Mac also
-        # runs the Duo tests. On GetMac only the golden-gate image has it. In four trials of the whole queue job there,
-        # one waited 22 minutes for the iPad tests to start and one lost its runner, so only the Duo tests use it, on a
-        # runner of their own (XEN-528). A queue run that selects iPad and iPhone tests gives the iPhone tests a second
-        # tahoe runner, because one runner took over an hour to run both in turn (XEN-726).
+        # The last regression shard and the queue's handset job run Duo after iPhone. Without a
+        # handset job, shard 0 runs every selected device with its single simulator build.
         shard: >-
-          ${{ fromJSON(inputs.background && '[1,2,3,4,5]'
-          || format('[{0}{1}{2}]', inputs.regression && '1,2,3' || '0', inputs.handset && ',"handset"'
-          || (!inputs.regression && inputs.checks && ',"checks"') || '', inputs.duo && ',"duo"' || '')) }}
-    runs-on: ${{ inputs.background && 'xcode-27' || matrix.shard == 'duo' && 'getmac-golden-gate-rc' || 'getmac-tahoe-rc' }}
+          ${{ fromJSON(inputs.background && '[1,2,3,4,5]' || inputs.regression && '[1,2,3]'
+          || inputs.handset && '[0,"handset"]' || inputs.checks && '[0,"checks"]' || '[0]') }}
+    runs-on: ${{ inputs.background && 'xcode-27' || 'getmac-golden-gate-rc' }}
     timeout-minutes: ${{ inputs.regression && 120 || 90 }}
     env:
       XENON_QUEUE: ${{ inputs.queue }}
-      XENON_DUO_XCODE: /Applications/Xcode_27.3.app/Contents/Developer
-      # The device whose selected tests this runner takes. Empty takes both, as the scripts of an older release commit do.
-      PART: ${{ matrix.shard == 'duo' && 'duo' || matrix.shard == 'handset' && 'handset' || inputs.handset && 'pad' || '' }}
+      PART: ${{ matrix.shard == 'handset' && 'handset' || inputs.handset && 'pad' || '' }}
     steps:
       # GetMac's npm cache sends Brotli even when pnpm doesn't request it, so pnpm can't decode metadata.
       # Remove this step once the cache honours Accept-Encoding.
@@ -89,9 +82,8 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
-          # A base can be several commits older, so it needs the history (0).
-          fetch-depth: ${{ inputs.base != '' && '0' || '1' }}
+          # A release selects a main commit, and an affected run compares against an earlier base.
+          fetch-depth: ${{ (inputs.ref != '' || inputs.base != '') && '0' || '1' }}
           persist-credentials: false
       # GetMac's image has 30 simulator runtimes, and macOS builds a missing dyld cache for half of them as soon as the
       # machine boots. That took all four cores for minutes and held the first simulator boot for up to four (XEN-508).
@@ -100,13 +92,11 @@ jobs:
         run: |
           version=$(sed -n "s/.*xcode-version: '\(.*\)'/\1/p" .github/actions/setup-ios/action.yml)
           export KEEP="com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}"
-          version=${XENON_DUO_XCODE#*Xcode_} version=${version%%.app*}
-          export DUO="com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}"
           nohup bash -c '
             runtimes=$(xcrun simctl runtime list -j | jq -r ".[] | [.identifier, .runtimeIdentifier, .build] | @tsv")
             if grep -q "$KEEP[[:space:]]" <<< "$runtimes"; then
               while read -r id runtime build; do
-                [ "$runtime" = "$KEEP" ] || [ "$runtime" = "$DUO" ] || compgen -G "/Library/Developer/CoreSimulator/Caches/dyld/*/$runtime.$build" > /dev/null ||
+                [ "$runtime" = "$KEEP" ] || compgen -G "/Library/Developer/CoreSimulator/Caches/dyld/*/$runtime.$build" > /dev/null ||
                   xcrun simctl runtime delete "$id" &
               done <<< "$runtimes"
               wait
@@ -134,6 +124,13 @@ jobs:
             sleep 2
           done
           echo "::warning::Runtimes of other platforms remain: ${others//$'\n'/ }"
+      - name: Keep the workflow's Xcode pin when testing an older release commit
+        env:
+          SHA: ${{ inputs.ref }}
+        run: |
+          mkdir -p .build
+          cp -R .github/actions/setup-ios .build/setup-ios
+          if [ -n "$SHA" ]; then git switch --detach "$SHA"; fi
       - uses: ./.github/actions/setup-ci
       # A release fallback at a pinned ref keeps its single ordinary GetMac runner.
       - name: Check which inputs the changes touch
@@ -152,7 +149,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/AdblockFFI.xcframework
-          key: adblock-${{ runner.arch }}-${{ hashFiles('Core/AdblockFFI/**', 'rust-toolchain.toml', 'scripts/third-party.sh', '.github/actions/setup-ios/action.yml') }}
+          key: adblock-${{ runner.arch }}-${{ hashFiles('Core/AdblockFFI/**', 'rust-toolchain.toml', 'scripts/third-party.sh', '.build/setup-ios/action.yml') }}
       # setup-ios pins the Xcode version. Rename the key when the build step below changes how it compiles the catalog.
       - name: Restore the compiled icon catalog
         if: matrix.shard != 'checks'
@@ -161,25 +158,23 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/icon-catalog
-          key: icon-catalog-${{ runner.arch }}-${{ hashFiles('XenonApp/Resources/**/*.icon/**', 'XenonApp/Resources/**/*.xcassets/**', 'project.yml', 'scripts/actool', 'scripts/app-icon-bitmaps.m', '.github/actions/setup-ios/action.yml') }}
+          key: icon-catalog-${{ runner.arch }}-${{ hashFiles('XenonApp/Resources/**/*.icon/**', 'XenonApp/Resources/**/*.xcassets/**', 'project.yml', 'scripts/actool', 'scripts/app-icon-bitmaps.m', '.build/setup-ios/action.yml') }}
       - name: Let the icon compiler use that folder
         if: matrix.shard != 'checks'
         run: mkdir -p .build/icon-catalog
-      - uses: ./.github/actions/setup-ios
+      - uses: ./.build/setup-ios
         with:
           verify-project: ${{ matrix.shard != 'checks' || steps.changed.outputs.package != 'false' }}
         env:
           ADBLOCK_RESTORED: ${{ steps.adblock.outputs.cache-hit }}
-      # GitHub's image lacks this iOS. XENON_IOS keeps the iPhone tests on the version that setup-ios selected.
-      - name: Download the iOS that folds an iPhone Duo
-        if: inputs.background && matrix.shard == 5
+      - name: Use the simulator runtime for the selected SDK
+        if: matrix.shard != 'checks'
         run: |
-          echo "XENON_IOS=$(xcrun --sdk iphonesimulator --show-sdk-version)" >> "$GITHUB_ENV"
-          export DEVELOPER_DIR=$XENON_DUO_XCODE
           version=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          # Without it the tests that fold the Duo fail, and the iPhone tests still run.
-          grep -q "^iOS $version " <<< "$(xcrun simctl list runtimes)" || xcodebuild -downloadPlatform iOS ||
-            echo "::error::Could not download iOS $version for the iPhone Duo tests."
+          echo "XENON_IOS=$version" >> "$GITHUB_ENV"
+          if ! grep -Fq "iOS $version (" <<< "$(xcrun simctl list runtimes available)"; then
+            xcodebuild -downloadPlatform iOS -buildVersion "$version"
+          fi
       # They boot and load their first pages beside the build, once the runtimes are gone.
       - name: Start the simulators the selected tests need
         if: inputs.base != '' && !inputs.background && matrix.shard != 'checks'
@@ -215,7 +210,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/swiftpm
-          key: swiftpm-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved', '.github/actions/setup-ios/action.yml', 'rust-toolchain.toml', 'Core/AdblockFFI/**', 'scripts/third-party.sh', 'patches/**') }}
+          key: swiftpm-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved', '.build/setup-ios/action.yml', 'rust-toolchain.toml', 'Core/AdblockFFI/**', 'scripts/third-party.sh', 'patches/**') }}
       - name: Run the Swift package tests on macOS
         id: packageTests
         if: *package-tests
@@ -290,6 +285,7 @@ jobs:
             sleep 1
           done
       - name: Run the simulator tests
+        id: simulators
         if: matrix.shard != 'checks'
         env:
           BASE: ${{ inputs.base }}
@@ -301,13 +297,21 @@ jobs:
           TEST_RUNNER_XENON_HOSTED: "1"
           RECORD_COVERAGE: ${{ inputs.background }}
         run: |
-          if [ "$SHARD" = duo ]; then
-            node scripts/xenon-tests.mjs ci-duo "$BASE" "$RUNNER_TEMP/XenonDerivedData"
-          elif [ -n "$BASE" ]; then
+          if [ -n "$BASE" ]; then
             node scripts/xenon-tests.mjs ci-affected "$BASE" ${PART:+"$PART"} "$RUNNER_TEMP/XenonDerivedData"
           else
             node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"
           fi
+      # Older release scripts omit Duo from ci-affected and ci-shard. Keep both reports with the same build.
+      - name: Run the separate Duo command of an older release
+        if: ${{ !cancelled() && inputs.legacyDuo && (matrix.shard == 0 || matrix.shard == 3) && steps.build.outcome == 'success' && steps.simulators.outcome != 'skipped' }}
+        env:
+          BASE: ${{ inputs.base }}
+          FAILED_TESTS: ${{ inputs.failed }}
+          TEST_RUNNER_XENON_HOSTED: "1"
+        run: |
+          if [ -f .build/test-health.json ]; then mv .build/test-health.json .build/xenon-results/test-health.json; fi
+          node scripts/xenon-tests.mjs ci-duo "$BASE" "$RUNNER_TEMP/XenonDerivedData"
       # A merge that bypassed the queue, or changes that add up, show here on the commit that landed. This runs last so
       # that a failure keeps the test results. The coverage build holds extra code, so the queue alone checks the code.
       - name: Compare the size of the app's files on main with the recorded one

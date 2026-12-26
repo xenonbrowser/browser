@@ -572,7 +572,7 @@ function queueRunner(cwd, event = "merge_group") {
   writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
   return (change, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
     { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), CHANGE: change,
-      STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", DEVELOPER_DIR: "", XENON_DUO_XCODE: "newer",
+      STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", DEVELOPER_DIR: "", XENON_IOS: "27.3",
       GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: event } });
 }
 
@@ -627,7 +627,7 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
   // The fixture has no simulators to boot, so the early start leaves the iPad to xcodebuild and never asks for an iPhone.
   cli(edited, "ci-warm", "landed");
   assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")),
-    { "name=iPad Pro 11-inch (M5),OS=latest": null });
+    { "name=iPad Pro 11-inch (M5),OS=27.3": null });
   cli(edited, "ci-affected", "landed", cwd);
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + method);
   // A release adds the tests main left failing, each on the device it failed on, unless they are gone.
@@ -639,26 +639,29 @@ test("the merge queue runs the tests its base commit selects and accepts a chang
   assert.match(readFileSync(join(cwd, "actions"), "utf8"), /iPad.*\n.*iPhone.*\n$/);
   delete process.env.FAILED_TESTS;
   assert.equal(cli(edited, "selects-devices", "landed"), "handset=false\nduo=false\n");
-  // A test that folds the Duo also keeps its iPad run. The Duo has a Mac of its own, with an Xcode that can fold it.
-  for (const file of ["actions", "toolchains"]) rmSync(join(cwd, file));
+  rmSync(join(cwd, ".build/xenon-results"), { recursive: true });
+  // Without a handset job, the first Mac must also exercise the hinge and cover with the same products.
+  for (const file of ["actions", "toolchains", "consumed"]) rmSync(join(cwd, file));
   writeFileSync(join(cwd, "UITests/FormsUITests.swift"), suite("old", "unfold"));
-  assert.equal(cli(edited, "selects-devices", "landed"), "handset=false\nduo=true\n");
-  process.env.XENON_IOS = "27.2";
-  t.after(() => delete process.env.XENON_IOS);
   cli(edited, "ci-affected", "landed", cwd);
-  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/FormsUITests/testFold");
-  cli(edited, "ci-warm", "landed", "duo");
-  assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")), { "name=iPhone Duo,OS=latest": null });
-  cli(edited, "ci-duo", "landed", cwd);
-  assert.deepEqual(readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n"),
-    ["-only-testing:XenonUITests/FormsUITests/testFold", "-only-testing:XenonUITests/FormsUITests/testCover"]);
-  assert.match(readFileSync(join(cwd, "actions"), "utf8"), /^[^\n]*iPad[^\n]*,OS=27\.2\n[^\n]*iPhone Duo,OS=latest\n$/);
-  assert.deepEqual(readFileSync(join(cwd, "toolchains"), "utf8").trim().split("\n"), ["selected", "newer"]);
+  const pad = "name=iPad Pro 11-inch (M5),OS=27.3", duo = "name=iPhone Duo,OS=27.3";
+  assert.deepEqual(readFileSync(join(cwd, "actions"), "utf8").trim().split("\n"),
+    [pad, duo].map(device => "test-without-building platform=iOS Simulator," + device));
+  const spec = join(cwd, "Build/Products/Fixture.xctestrun");
+  assert.deepEqual(readFileSync(join(cwd, "consumed"), "utf8").trim().split("\n"), [spec, spec]);
+  const results = join(cwd, ".build/xenon-results");
+  const bundles = readdirSync(results, { recursive: true }).filter(name => name.endsWith("tests.xcresult"));
+  assert.deepEqual(bundles.map(bundle => readFileSync(join(results, bundle, "ran"), "utf8").trim()).sort(), [
+    "-only-testing:XenonUITests/FormsUITests/testFold",
+    "-only-testing:XenonUITests/FormsUITests/testFold\n-only-testing:XenonUITests/FormsUITests/testCover",
+  ]);
+  cli(edited, "ci-warm", "landed");
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")), { [pad]: null, [duo]: null });
   // On the Duo, a test that fails and then skips its retry has not recovered.
   Object.assign(process.env, { FAILED_ID: "testCover", RETRY_SKIPS: "yes" });
   t.after(() => { for (const key of ["FAILED_ID", "RETRY_SKIPS"]) delete process.env[key]; });
-  assert.throws(() => cli(edited, "ci-duo", "landed", cwd), /No test executed for XenonUITests\/FormsUITests\/testCover/);
-  assert.match(readFileSync(join(cwd, "toolchains"), "utf8"), /newer\nnewer\n$/);
+  assert.throws(() => cli(edited, "ci-affected", "landed", cwd), /No test executed for XenonUITests\/FormsUITests\/testCover/);
+  assert.match(readFileSync(join(cwd, "toolchains"), "utf8"), /selected\nselected\n$/);
   for (const key of ["FAILED_ID", "RETRY_SKIPS"]) delete process.env[key];
   rmSync(join(cwd, "selectors"));
   cli("Core/Sources/XenonCore/CertificateSummary.swift", "ci-affected", "landed", cwd);
@@ -770,16 +773,18 @@ test("overlap and shared or unknown iOS inputs keep the cumulative plan on eithe
   assert.equal(dispatch().queue.selected.handset.length, 5);
 });
 
-test("a shadow-only failure is reported even when a focused retry skips it", t => {
+for (const device of ["pad", "duo"]) test(`a shadow-only failure on ${device} is reported even when a focused retry skips it`, t => {
   const cwd = simulatorFixture(t);
   mkdirSync(join(cwd, "Build/Products"), { recursive: true });
   writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
-  const selected = { pad: [focusMethod], handset: [], duo: [], pad273: [] };
-  const result = spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-affected", "landed", cwd],
+  const shadow = { pad: [], handset: [], duo: [] };
+  const selected = { ...shadow, [device]: [focusMethod] };
+  const part = device === "duo" ? "handset" : "pad";
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-affected", "landed", part, cwd],
     { cwd, encoding: "utf8", env: { ...standInEnv(cwd), STALL_TEST: "none", FAILED_ID: focusMethod, RETRY_SKIPS: "true",
-      GITHUB_EVENT_NAME: "merge_group", GITHUB_STEP_SUMMARY: "", XENON_QUEUE: JSON.stringify({ selected, shadow: { ...selected, pad: [] } }) } });
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.stderr.includes("::warning::Incremental selection would miss a failure on pad: " + focusMethod), result.stderr);
+      GITHUB_EVENT_NAME: "merge_group", GITHUB_STEP_SUMMARY: "", XENON_QUEUE: JSON.stringify({ selected, shadow }) } });
+  assert.ok(result.stderr.includes(`::warning::Incremental selection would miss a failure on ${device}: ${focusMethod}`), result.stderr);
+  assert.equal(result.status, device === "duo" ? 1 : 0, result.stderr);
 });
 
 test("device replay keeps shared journeys on iPad in the queue and preserves release destinations", t => {
@@ -820,7 +825,10 @@ test("compact owners select the rail and keyboard cases without promoting other 
 
 test("the merge queue splits the iPhone tests onto a Mac of their own only beside iPad tests", t => {
   const cwd = simulatorFixture(t), cli = queueRunner(cwd);
-  const both = "XenonApp/UI/AddressField.swift";
+  writeFileSync(join(cwd, "UITests/EdgeToolbarUITests.swift"), `final class EdgeToolbarUITests: BrowserUITests {
+    func testEachDuoDisplayKeepsItsOwnBrowserLayout() { XCTSkipUnless(open, "Requires the Duo cover") }
+}`);
+  const both = "Core/Sources/XenonCore/BrowserLayout.swift";
   const ran = (change, ...part) => {
     for (const file of ["actions", "selectors"]) rmSync(join(cwd, file), { force: true });
     cli(change, "ci-affected", "landed", ...part, cwd);
@@ -832,14 +840,14 @@ test("the merge queue splits the iPhone tests onto a Mac of their own only besid
     return Object.keys(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")));
   };
   const pad = "iPad Pro 11-inch (M5)", handset = "iPhone 18 Pro";
-  assert.equal(cli(both, "selects-devices", "landed"), "handset=true\nduo=false\n");
+  assert.equal(cli(both, "selects-devices", "landed"), "handset=true\nduo=true\n");
   // The two parts together must execute the same selection as an unsplit run.
   const together = ran(both);
-  assert.deepEqual(together.devices, [pad, handset]);
-  assert.deepEqual(ran(both, "handset"), { devices: [handset], last: together.last });
+  assert.deepEqual(together.devices, [pad, handset, "iPhone Duo"]);
+  assert.deepEqual(ran(both, "handset"), { devices: [handset, "iPhone Duo"], last: together.last });
   assert.deepEqual(ran(both, "pad").devices, [pad]);
-  assert.deepEqual(warmed("handset"), [`name=${handset},OS=latest`]);
-  assert.deepEqual(warmed("pad"), [`name=${pad},OS=latest`]);
+  assert.deepEqual(warmed("handset"), [`name=${handset},OS=27.3`, "name=iPhone Duo,OS=27.3"]);
+  assert.deepEqual(warmed("pad"), [`name=${pad},OS=27.3`]);
   assert.throws(() => ran(both, "phone"), /optional pad or handset/);
   // The first Mac takes the iPhone tests when it has no iPad tests.
   const phoneOnly = "UITests/EdgeToolbarUITests.swift";
@@ -852,9 +860,10 @@ test("the merge queue splits the iPhone tests onto a Mac of their own only besid
   assert.deepEqual(ran(phoneOnly).devices, [handset]);
 });
 
-test("CI routes the favorite menu test to iPad iOS 27.3 and skips it on iOS 27.2", t => {
+test("CI keeps the favorite menu on the standard iPad for direct, suite and release selections", t => {
   const cwd = simulatorFixture(t), cli = queueRunner(cwd), git = join(cwd, "git");
   const favoriteMenu = "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible";
+  assert.deepEqual(affected([".github/actions/setup-ios/action.yml"]), [favoriteMenu]);
   const other = "XenonUITests/StartPageUITests/testTheStartPageShowsTheSectionsChosenForIt";
   const suite = (menuCall, otherCall = "check") => `final class StartPageUITests: BrowserUITests {
     @MainActor func testFavoriteMenuKeepsTheTitleAndRemovalVisible() throws { ${menuCall}() }
@@ -867,52 +876,21 @@ test("CI routes the favorite menu test to iPad iOS 27.3 and skips it on iOS 27.2
     merge-base) exit 128 ;;
     ls-tree) printf '100644 blob %s\\t%s\\0' "$(cat head)" "$CHANGE" ;;
     diff) case "$*" in *landed*) printf '%s\\0' "$CHANGE" ;; *) exit 128 ;; esac ;;`));
-  process.env.XENON_IOS = "27.2";
-  t.after(() => delete process.env.XENON_IOS);
-  // Directly selecting the favorite menu test sends it to the iOS 27.3 runner alone.
-  assert.equal(cli(path, "selects-devices", "landed"), "handset=false\nduo=true\n");
+  const selectors = () => readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n");
+  assert.equal(cli(path, "selects-devices", "landed"), "handset=false\nduo=false\n");
   cli(path, "ci-affected", "landed", cwd);
-  assert.equal(existsSync(join(cwd, "selectors")), false);
-  assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/xenon-results/assignment.json"), "utf8")).pad, []);
-  cli(path, "ci-warm", "landed", "duo");
-  assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")),
-    { "name=iPad Pro 11-inch (M5),OS=latest": null });
-  cli(path, "ci-duo", "landed", cwd);
-  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + favoriteMenu);
-  assert.match(readFileSync(join(cwd, "actions"), "utf8"), /^[^\n]*iPad Pro 11-inch \(M5\),OS=latest\n$/);
-  assert.equal(readFileSync(join(cwd, "toolchains"), "utf8").trim(), "newer");
-  // Retries of the iOS 27.3 iPad test keep the newer Xcode toolchain.
-  Object.assign(process.env, { FAILED_ID: "testFavoriteMenuKeepsTheTitleAndRemovalVisible" });
-  t.after(() => delete process.env.FAILED_ID);
-  assert.throws(() => cli(path, "ci-duo", "landed", cwd), /Check .*tests\.xcresult/);
-  assert.match(readFileSync(join(cwd, "toolchains"), "utf8"), /newer\nnewer\nnewer\n$/);
-  delete process.env.FAILED_ID;
-  // Whole-suite selection skips the favorite menu test on iOS 27.2 and runs it on iOS 27.3.
-  for (const file of ["actions", "toolchains", "selectors", "exclusions"]) rmSync(join(cwd, file), { force: true });
+  assert.deepEqual(selectors(), ["-only-testing:" + favoriteMenu]);
   writeFileSync(join(cwd, path), suite("old") + "\n// layout change\nprivate let extra = 1\n");
-  assert.equal(cli(path, "selects-devices", "landed"), "handset=false\nduo=true\n");
   cli(path, "ci-affected", "landed", cwd);
-  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/StartPageUITests");
-  assert.equal(readFileSync(join(cwd, "exclusions"), "utf8").trim(), "-skip-testing:" + favoriteMenu);
-  assert.match(readFileSync(join(cwd, "actions"), "utf8"), /^[^\n]*iPad Pro 11-inch \(M5\),OS=27\.2\n$/);
-  assert.equal(readFileSync(join(cwd, "toolchains"), "utf8").trim(), "selected");
-  cli(path, "ci-duo", "landed", cwd);
-  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + favoriteMenu);
-  assert.match(readFileSync(join(cwd, "actions"), "utf8"), /OS=27\.2\n[^\n]*iPad Pro 11-inch \(M5\),OS=latest\n$/);
-  assert.deepEqual(readFileSync(join(cwd, "toolchains"), "utf8").trim().split("\n"), ["selected", "newer"]);
-  // A release's failed-tests list routes the favorite menu test to iOS 27.3 too.
-  for (const file of ["actions", "toolchains", "selectors", "exclusions"]) rmSync(join(cwd, file), { force: true });
+  assert.deepEqual(selectors(), ["-only-testing:XenonUITests/StartPageUITests"]);
+  assert.equal(existsSync(join(cwd, "exclusions")), false);
   writeFileSync(join(cwd, path), suite("old", "changed"));
   process.env.FAILED_TESTS = JSON.stringify([{ id: favoriteMenu, phone: false }]);
   t.after(() => delete process.env.FAILED_TESTS);
-  const release = queueRunner(cwd, "workflow_dispatch");
-  release(path, "ci-affected", "landed", cwd);
-  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + other);
-  assert.equal(existsSync(join(cwd, "exclusions")), false);
-  release(path, "ci-duo", "landed", cwd);
-  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + favoriteMenu);
-  assert.deepEqual(readFileSync(join(cwd, "toolchains"), "utf8").trim().split("\n"), ["selected", "newer"]);
-  delete process.env.FAILED_TESTS;
+  queueRunner(cwd, "workflow_dispatch")(path, "ci-affected", "landed", cwd);
+  assert.deepEqual(selectors().sort(), [favoriteMenu, other].map(id => "-only-testing:" + id));
+  assert.deepEqual(readFileSync(join(cwd, "actions"), "utf8").trim().split("\n"),
+    Array(3).fill("test-without-building platform=iOS Simulator,name=iPad Pro 11-inch (M5),OS=27.3"));
 });
 
 test("package-only changes avoid simulators and WebKit owners keep their hosted cases", () => {
@@ -1203,19 +1181,12 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
     [...source.matchAll(/^    (?:@MainActor )?func (test\w+)\([\s\S]*?^    \}$/gm)]
       .filter(([body]) => /requireDuoCover|simulatorHinge/.test(body)).map(([, name]) => `XenonUITests/${file.slice(0, -6)}/${name}`));
   assert.ok(direct.length);
-  for (const id of total === 5 ? direct : []) assert.ok(shards.at(-1).duo.includes(id), id);
-  assert.deepEqual(shards.slice(0, total === 5 ? -1 : undefined).flatMap(s => s.duo), [], "One Mac boots a Duo");
-  const favoriteMenu = "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible";
-  const startShard = shards.find(s => s.pad.includes("XenonUITests/StartPageUITests"));
-  assert.deepEqual(startShard.skipPad, [favoriteMenu]);
-  assert.deepEqual(shards.filter(s => s !== startShard).flatMap(s => s.skipPad ?? []), []);
-  assert.deepEqual(shards.at(-1).pad273 ?? [], total === 5 ? [favoriteMenu] : []);
-  assert.deepEqual(shards.slice(0, total === 5 ? -1 : undefined).flatMap(s => s.pad273 ?? []), []);
+  for (const id of direct) assert.ok(shards.at(-1).duo.includes(id), id);
+  assert.deepEqual(shards.slice(0, -1).flatMap(s => s.duo), [], "One Mac boots a Duo");
   const fallback = regressionShards([...files, ["Extra.swift", "class Other: XCTestCase {}"]], total);
   assert.deepEqual(fallback.flatMap(s => s.pad).sort(), ["XenonTests", "XenonUITests"]);
   assert.deepEqual(fallback.flatMap(s => s.handset), expectedPhone);
-  assert.deepEqual(fallback[1].skipPad, [favoriteMenu]);
-  assert.deepEqual(fallback.at(-1).pad273 ?? [], total === 5 ? [favoriteMenu] : []);
+  assert.deepEqual(fallback.at(-1).duo, shards.at(-1).duo);
 });
 
 test("the release split reduces the longest first pass from GetMac run 50067331497", () => {
@@ -1598,26 +1569,37 @@ test("a step that fails leaves no job behind, and its job never reaches this mac
 
 // Runs the workflow's own simulator steps in order, as Actions would, on stubbed tools. The runtime removal finishes
 // only once a later step waits for it, and the warm-up only once the step after the build does.
-// GetMac has a runner of its own for the iPhone Duo. On main the last Mac downloads the iOS that folds one, and its iPhone
-// keeps the built version. GitHub's Macs drop the other platforms' runtimes, and a copy that macOS mounts meanwhile, even
-// when the first list fails.
-for (const [name, inputs, shard, expected] of [
+// GitHub's Macs drop other platforms, including a copy macOS mounts meanwhile, even when the first list fails.
+for (const [name, inputs, shard, expected, outcome = "success"] of [
   ["the merge queue", { base: "landed", background: false }, 0,
     ["removed old", "ci-warm landed", "warmed", "ci-affected landed"]],
   ["the merge queue's iPad run", { base: "landed", background: false, handset: true }, 0,
     ["removed old", "ci-warm landed pad", "warmed", "ci-affected landed pad"]],
   ["the merge queue's iPhone run", { base: "landed", background: false, handset: true }, "handset",
     ["removed old", "ci-warm landed handset", "warmed", "ci-affected landed handset"]],
-  ["the merge queue's Duo run", { base: "landed", background: false, handset: true }, "duo",
-    ["removed old", "ci-warm landed duo", "warmed", "ci-duo landed"]],
   ["a release's full regression", { base: "", background: false }, 1, ["removed old", "ci-shard 1 3"]],
-  ["a release's Duo run", { base: "", background: false }, "duo", ["removed old", "ci-duo"]],
-  ["main", { base: "", background: true }, 1, ["removed tv", "removed tv-copy", "ci-shard 1 5"]],
+  ["a legacy release with affected tests", { base: "landed", background: false, legacyDuo: true }, 0,
+    ["removed old", "ci-warm landed", "warmed", "ci-affected landed", "ci-duo landed"]],
+  ["a legacy release with full regression", { base: "", background: false, legacyDuo: true }, 3,
+    ["removed old", "ci-shard 3 3", "ci-duo"]],
+  ["a legacy release after a failed test", { base: "", background: false, legacyDuo: true }, 3,
+    ["removed old", "ci-shard 3 3", "ci-duo"], "failure"],
+  ["main with an unavailable runtime", { base: "", background: true }, 2,
+    ["removed tv", "removed tv-copy", "-downloadPlatform iOS -buildVersion 27.3", "ci-shard 2 5"]],
+  ["main with a missing runtime", { base: "", background: true }, 1,
+    ["removed tv", "removed tv-copy", "-downloadPlatform iOS -buildVersion 27.3", "ci-shard 1 5"]],
   ["main's last Mac", { base: "", background: true }, 5,
-    ["removed tv", "removed tv-copy", "-downloadPlatform iOS", "ci-shard 5 5"]],
+    ["removed tv", "removed tv-copy", "ci-shard 5 5"]],
 ]) test(`simulator tests wait for the runtime removal and the warm-up in ${name}`, async t => {
   const called = machineTools(t), root = join(import.meta.dirname, "..");
-  const { dir: temp, run } = standInShell(t, ["cat", "grep", "jq", "nohup", "sed", "touch"]);
+  const { dir: temp, run } = standInShell(t, ["cat", "grep", "jq", "mv", "nohup", "sed", "touch"]);
+  const action = ".github/actions/setup-ios";
+  mkdirSync(join(temp, action), { recursive: true });
+  writeFileSync(join(temp, action, "action.yml"), readFileSync(join(root, action, "action.yml")));
+  if (inputs.legacyDuo) {
+    mkdirSync(join(temp, ".build/xenon-results"), { recursive: true });
+    writeFileSync(join(temp, ".build/test-health.json"), "original");
+  }
   const hold = file => `until [ -f "$RUNNER_TEMP/${file}" ]; do /bin/sleep 0.05; done`;
   const stub = (name, body) => writeFileSync(join(temp, name), "#!/bin/bash\n" + body, { mode: 0o755 });
   stub("xcrun", `if [ -z "$KEEP" ] && [[ "$*" == *"runtime list"* ]]; then
@@ -1627,9 +1609,14 @@ for (const [name, inputs, shard, expected] of [
     exit
   fi
   case "$*" in
-    *"runtime list"*) printf '{"duo":{"identifier":"duo","runtimeIdentifier":"%s","build":"1"},"kept":{"identifier":"kept","runtimeIdentifier":"%s","build":"1"},"old":{"identifier":"old","runtimeIdentifier":"old","build":"1"}}' "$DUO" "$KEEP" ;;
-    *show-sdk-version) [ -n "$DEVELOPER_DIR" ] && echo 27.3 || echo 27.2 ;;
-    *"list runtimes") echo "iOS 27.2 (27.2 - 24B8117)" ;;
+    *"runtime list"*) printf '{"kept":{"identifier":"kept","runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-27-3","build":"1"},"old":{"identifier":"old","runtimeIdentifier":"old","build":"1"}}' ;;
+    *show-sdk-version) echo 27.3 ;;
+    *"list runtimes"*)
+      case "$SHARD/$TOTAL" in
+        1/5) ;;
+        2/5) if [ "$4" != available ]; then echo "iOS 27.3 (27.3 - 24C12) (unavailable, runtime profile not found)"; fi ;;
+        *) echo "iOS 27.3 (27.3 - 24C12)" ;;
+      esac ;;
     *"runtime delete"*) [ -n "$FOREGROUND" ] || ${hold("waiting")}; echo "removed \${@: -1}" >> "$RUNNER_TEMP/order" ;;
   esac`);
   stub("xcodebuild", `echo "$*" >> "$RUNNER_TEMP/order"`);
@@ -1646,16 +1633,22 @@ for (const [name, inputs, shard, expected] of [
     .filter(step => /runtime delete|runtimes-ready|downloadPlatform|xenon-tests\.mjs ci-/.test(step))
     .filter(step => {
       const condition = step.match(/^        if: (?:\$\{\{ )?(.*?)(?: \}\})?$/m)?.[1] ?? "true";
-      return new Function("inputs", "matrix", "return " + condition)(inputs, { shard });
+      // Actions adds success() to a step condition that lacks a status function.
+      const afterTests = step.includes("xenon-tests.mjs ci-duo");
+      if (afterTests && outcome !== "success" && !/\b(?:always|cancelled|failure|success)\(/.test(condition)) return false;
+      const results = { build: { outcome: "success" }, simulators: { outcome } };
+      return new Function("inputs", "matrix", "steps", "cancelled", "return " + condition)(
+        inputs, { shard }, results, () => outcome === "cancelled");
     });
   for (const [index, step] of steps.entries()) {
     const script = step.match(/^        run: \|\n((?:          .*\n|\n)+)/m)[1].replace(/^ {10}/gm, "");
     // An absolute path would run this machine's tool instead of the stand-in.
     assert.doesNotMatch(script, /\/(?:xcrun|xcodebuild|sudo|node|sleep)\b/);
-    await run(script, { cwd: root, env: { RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), BASE: inputs.base, SHARD: shard, PART: part,
-      TOTAL: inputs.background ? "5" : "3", DEVELOPER_DIR: "", XENON_DUO_XCODE: "/Applications/Xcode_27.3.app/Contents/Developer",
+    await run(script, { cwd: temp, env: { RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), BASE: inputs.base, SHARD: shard, PART: part,
+      TOTAL: inputs.background ? "5" : "3", DEVELOPER_DIR: "",
       FOREGROUND: script.includes("nohup") ? "" : String(index) } }).finally(() => assert.deepEqual(called(), []));
   }
   assert.deepEqual(readFileSync(join(temp, "order"), "utf8").trim().split("\n"), expected);
-  if (shard === 5) assert.equal(readFileSync(join(temp, "env"), "utf8"), "XENON_IOS=27.2\n");
+  if (inputs.legacyDuo) assert.equal(readFileSync(join(temp, ".build/xenon-results/test-health.json"), "utf8"), "original");
+  assert.equal(readFileSync(join(temp, "env"), "utf8"), "XENON_IOS=27.3\n");
 });

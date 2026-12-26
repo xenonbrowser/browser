@@ -31,6 +31,7 @@
       "@shortRail",
       "@webFields"
     ],
+    "favoriteMenu": "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible",
     "topAddress": "XenonUITests/StartPageUITests/testTopAddressLeavesTheStartPageMarkClear",
     "resizeHighlight": "XenonUITests/SettingsUITests/testResizingKeepsTheSecondHighlightInView",
     "sessions": [
@@ -637,7 +638,7 @@
       "@typing"
     ],
     "UI/FavoriteEditor": [
-      "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible",
+      "@favoriteMenu",
       "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
     ],
     "UI/PageErrorView": [
@@ -1021,6 +1022,9 @@
     ]
   },
   "files": {
+    ".github/actions/setup-ios/action.yml": [
+      "@favoriteMenu"
+    ],
     "scripts/release-notes.mjs": [
       "@sampleNotes"
     ],

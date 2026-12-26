@@ -5,10 +5,10 @@ import { join, resolve } from "node:path";
 import { changedPaths, gitIn } from "@maudecode/ci/lib/suites.js";
 import { testCoverage } from "./ui-test-coverage.mjs";
 import {
-  run, fast, checkout, duo, full, buildLocalTests, builtTests, warmSimulator, simulate, receipt, validate
+  run, fast, checkout, simulator, duo, full, buildLocalTests, builtTests, warmSimulator, simulate, receipt, validate
 } from "./sim-runner.mjs";
 import {
-  hosted, ui, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, queuePlan, withDuo, focus, splitPad273
+  hosted, ui, phone, regressionShards, packageInput, bundleInput, uiSources, changedPlan, queuePlan, focus
 } from "./test-selection.mjs";
 import { failedSelection, readBundle, describe, recurring, reportHealth } from "./xcresult-health.mjs";
 
@@ -62,20 +62,15 @@ async function main([mode, ...args]) {
     if (!id) throw new Error("Result bundle lacks a device ID");
     return simulate(failedSelection(report.tests), "id=" + id);
   }
-  // The Mac that ends main's regression also holds the newer iOS that the Duo needs, and its iPhone must not move to it.
-  const os = process.env.XENON_IOS || "latest";
-  const pad = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=" + os;
-  const padLatest = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=latest";
-  const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=" + os;
+  const pad = simulator(process.env.XENON_IPAD, "iPad Pro 11-inch (M5)");
+  const handset = simulator(process.env.XENON_IPHONE, "iPhone 18 Pro");
   const affected = base => changedPlan(base, JSON.parse(process.env.FAILED_TESTS || "[]"));
-  const ciAffected = async base => queue?.selected ?? splitPad273(await affected(base));
-  // Tells the merge queue which Macs to start beside the first one. That one takes the iPhone tests when it has no iPad
-  // tests, and keeps the size check either way (XEN-726).
+  const ciAffected = base => queue?.selected ?? affected(base);
   if (mode === "selects-devices") {
     const dispatch = process.env.GITHUB_EVENT_NAME === "merge_group" && process.env.QUEUE_MODE
       ? await queuePlan(args[0], process.env.ENTRY_BASE, process.env.QUEUE_MODE) : undefined;
-    const { pad, handset, duo, pad273 } = dispatch?.selected ?? await ciAffected(args[0]);
-    const devices = { handset: pad.length > 0 && handset.length > 0, duo: duo.length > 0 || pad273.length > 0 };
+    const { pad, handset, duo } = dispatch?.selected ?? await ciAffected(args[0]);
+    const devices = { handset: pad.length > 0 && handset.length > 0, duo: duo.length > 0 };
     if (dispatch) {
       const { suites, selected, shadow } = dispatch;
       const outputs = { ...devices, suites: JSON.stringify(suites), queue: JSON.stringify({ selected, shadow }),
@@ -86,43 +81,35 @@ async function main([mode, ...args]) {
     console.log("handset=" + devices.handset);
     return console.log("duo=" + devices.duo);
   }
-  const assigned = shard => [
-    [shard.pad, pad, shard.skipPad?.length ? { skip: shard.skipPad } : {}, "pad"],
-    [shard.handset, handset, {}, "handset"],
-    [shard.pad273 ?? [], padLatest, { xcode273: true }, "pad273"],
-    [shard.duo, duo, {}, "duo"],
-  ].filter(([selection]) => selection.length);
-  // On GetMac the iOS 27.3 tests (Duo and iPad 27.3) have a runner of their own, and so do the iPhone tests when the queue names a part.
-  const part = (selection, only) => only === "duo"
-    ? { ...selection, pad: [], handset: [], skipPad: [] }
-    : only ? { ...selection, pad: [], handset: [], duo: [], pad273: [], skipPad: [], [only]: selection[only],
-      ...(only === "pad" ? { skipPad: selection.skipPad } : {}) }
-    : { ...selection, duo: [], pad273: [] };
+  // A split queue run keeps Duo with the handset. Otherwise one Mac takes all selected destinations.
+  const assigned = (shard, only) => [
+    [shard.pad, pad, "pad"],
+    [shard.handset, handset, "handset"],
+    [shard.duo, duo, "duo"],
+  ].filter(([selection, , key]) => selection.length && (!only || only === (key === "pad" ? "pad" : "handset")));
   // CI starts this before the build. It holds the test lock, so ci-affected waits for it (XEN-508).
   if (mode === "ci-warm") {
     const [base, only] = args;
     if (!base) throw new Error("Expected a base commit");
     const warmed = {};
-    for (const [, device] of assigned(part(await ciAffected(base), only))) warmed[device] = await warmSimulator(device) ?? null;
+    for (const [, device] of assigned(await ciAffected(base), only)) warmed[device] = await warmSimulator(device) ?? null;
     mkdirSync(".build", { recursive: true });
     return writeFileSync(warmedDevices, JSON.stringify(warmed));
   }
-  if (["ci-shard", "ci-affected", "ci-duo"].includes(mode)) {
+  if (["ci-shard", "ci-affected"].includes(mode)) {
     const products = args.pop();
     const [index, total] = args.map(Number);
-    const only = mode === "ci-duo" ? "duo" : args[1];
-    if (mode === "ci-duo" ? args.length !== 1
-      : mode === "ci-affected" ? !args[0] || args.length > 2 || ![undefined, "pad", "handset"].includes(only)
+    const only = mode === "ci-affected" ? args[1] : undefined;
+    if (mode === "ci-affected" ? !args[0] || args.length > 2 || ![undefined, "pad", "handset"].includes(only)
       : args.length !== 2 || !Number.isInteger(index) || index < 1 || index > total) {
       throw new Error("Expected a base commit with an optional pad or handset, or shard index and total shards, then DerivedData");
     }
-    // Without a base, the iOS 27.3 runner takes every test that needs it.
-    const shard = mode === "ci-shard" ? regressionShards(uiSources(), total)[index - 1]
-      : part(args[0] ? await ciAffected(args[0]) : splitPad273(withDuo({ pad: [hosted, ui], handset: [] })), only);
+    const shard = mode === "ci-shard" ? regressionShards(uiSources(), total)[index - 1] : await ciAffected(args[0]);
+    const destinations = assigned(shard, only);
     const build = builtTests(resolve(products), { ...checkout(), shard: mode === "ci-shard" ? index : only ?? "affected" });
     // A package-only change selects no simulator tests, and in the whole-bundle fallback only one Mac runs UI
     // tests. Preserve an empty assignment explicitly for the artifact check.
-    if (!assigned(shard).length) {
+    if (!destinations.length) {
       mkdirSync(".build/xenon-results", { recursive: true });
       writeFileSync(".build/xenon-results/assignment.json", JSON.stringify({ ...build, ...shard }));
       return;
@@ -133,11 +120,11 @@ async function main([mode, ...args]) {
     // xcodebuild passes it to the UI tests as XENON_COVERAGE.
     if (profiles) process.env.TEST_RUNNER_XENON_COVERAGE = profiles;
     const ready = existsSync(warmedDevices) ? JSON.parse(readFileSync(warmedDevices, "utf8")) : {};
-    for (const [selection, device, options, key] of assigned(shard)) {
+    for (const [selection, device, key] of destinations) {
       const warmed = device in ready ? ready[device] : await warmSimulator(device), first = reports.length;
       if (profiles) mkdirSync(profiles, { recursive: true });
       try {
-        await simulate(selection, device, { ...build, ...options }, 2, reports);
+        await simulate(selection, device, build, 2, reports);
       } catch (error) {
         errors.push(error);
       }

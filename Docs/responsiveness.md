@@ -25,8 +25,9 @@ CI runs the checks in stages. [Testing and CI](testing.md#merge-queue) has the d
 
 - A pull request's `CI Gate` covers the tooling and site checks. It never builds the app or boots a simulator.
 - For a PR that selects the iOS suite, the merge queue runs the responsiveness script, builds the app and runs the
-  affected tests on the simulators they need. iPad, iPhone and iPhone Duo tests run on GetMac
-  [jobs of their own](testing.md#merge-queue). Package tests run when their inputs change.
+  affected tests on the simulators they need. The [GetMac jobs](testing.md#merge-queue) split iPad and iPhone
+  work when both are selected. Duo tests reuse the iPhone build when present, or the primary build otherwise.
+  Package tests run when their inputs change.
 - `main` runs the responsiveness script, the package tests and the full simulator regression on five GitHub-hosted
   Macs. One push tests at a time and only the newest waiting push runs next, so a commit between them can go without
   a full run.
