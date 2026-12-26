@@ -106,7 +106,7 @@ final class BrowserPrivacyTests: XCTestCase {
     func testAFailedPageSharesTheDestinationItCouldNotOpen() throws {
         let earlier = try XCTUnwrap(URL(string: "https://earlier.example/"))
         let destination = try XCTUnwrap(URL(string: "https://failed.example/article"))
-        let tab = BrowserTab(url: earlier, websiteDataStore: .nonPersistent())
+        let tab = BrowserTab(url: earlier, websiteDataStore: .nonPersistent()).hosted()
         let view = tab.displayWebView()
         let attempt = try XCTUnwrap(view.loadHTMLString("", baseURL: nil))
         tab.webView(view, didStartProvisionalNavigation: attempt)
@@ -142,7 +142,7 @@ final class BrowserPrivacyTests: XCTestCase {
         await check(PrivacySettings(upgradeConnections: true), .automaticFallbackToHTTP)
         await check(PrivacySettings(upgradeConnections: false), .keepAsRequested)
         await check(PrivacySettings(shieldLevel: .off, upgradeConnections: true), .keepAsRequested)
-        tab.isExcepted = { $0.host == url.host }
+        tab.standIn.isExcepted = { $0.host == url.host }
         await check(PrivacySettings(upgradeConnections: true), .keepAsRequested)
     }
 
@@ -233,17 +233,17 @@ final class BrowserPrivacyTests: XCTestCase {
         // Leaving an empty start page discards its view. This request belongs to a live site.
         let tab = browser.tabManager.newTab(isPrivate: true, url: URL(string: "https://video.example/call"))
         let view = tab.displayWebView()
-        XCTAssertEqual(tab.permission(in: view, host: host), .prompt)
-        XCTAssertEqual(tab.permission(in: view, host: ""), .deny)
+        XCTAssertEqual(tab.dialogs.permission(in: view, host: host), .prompt)
+        XCTAssertEqual(tab.dialogs.permission(in: view, host: ""), .deny)
         browser.tabManager.newTab()
-        XCTAssertEqual(tab.permission(in: view, host: host), .deny)
+        XCTAssertEqual(tab.dialogs.permission(in: view, host: host), .deny)
         browser.tabManager.openInSplitView(tab)
-        XCTAssertEqual(tab.permission(in: view, host: host), .prompt)
+        XCTAssertEqual(tab.dialogs.permission(in: view, host: host), .prompt)
         fixture.defaults.set(true, forKey: PrivacyController.privateLockKey)
-        XCTAssertEqual(tab.permission(in: view, host: host), .deny)
+        XCTAssertEqual(tab.dialogs.permission(in: view, host: host), .deny)
         browser.tabManager.close(tab)
         fixture.defaults.set(false, forKey: PrivacyController.privateLockKey)
-        XCTAssertEqual(tab.permission(in: view, host: host), .deny)
+        XCTAssertEqual(tab.dialogs.permission(in: view, host: host), .deny)
     }
 
     func testLocationChoiceBelongsToOneSiteInVisibleRegularTabs() async throws {
@@ -255,18 +255,18 @@ final class BrowserPrivacyTests: XCTestCase {
         browser.privacy.updateSite(for: declined) { $0.location = false }
         let regular = browser.tabManager.newTab(url: allowed), view = regular.displayWebView()
         await completedNavigation(of: regular) { view.loadHTMLString("Maps", baseURL: allowed) }
-        var decision = await regular.locationPermission(in: view, host: "www.maps.example")
+        var decision = await regular.dialogs.locationPermission(in: view, host: "www.maps.example")
         XCTAssertEqual(decision, .grant)
-        decision = await regular.locationPermission(in: view, host: "ads.maps.example")
+        decision = await regular.dialogs.locationPermission(in: view, host: "ads.maps.example")
         XCTAssertEqual(decision, .deny)
-        decision = await regular.locationPermission(in: view, host: "video.example")
+        decision = await regular.dialogs.locationPermission(in: view, host: "video.example")
         XCTAssertEqual(decision, .prompt)
 
         let secret = browser.tabManager.newTab(isPrivate: true, url: allowed), secretView = secret.displayWebView()
-        decision = await regular.locationPermission(in: view, host: "www.maps.example")
+        decision = await regular.dialogs.locationPermission(in: view, host: "www.maps.example")
         XCTAssertEqual(decision, .deny, "A hidden tab")
         for host in ["www.maps.example", "ads.maps.example"] {
-            decision = await secret.locationPermission(in: secretView, host: host)
+            decision = await secret.dialogs.locationPermission(in: secretView, host: host)
             XCTAssertEqual(decision, .prompt, "A private tab must not learn a regular tab's choice")
         }
         XCTAssertFalse(browser.privacy.siteHasOwnSettings(allowed, in: secret))
@@ -274,7 +274,7 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(browser.privacy.site(for: allowed).location, true, "Resetting a private tab's site keeps the regular choice")
         browser.tabManager.select(regular)
         browser.noteBackgrounding()
-        decision = await regular.locationPermission(in: view, host: "www.maps.example")
+        decision = await regular.dialogs.locationPermission(in: view, host: "www.maps.example")
         XCTAssertEqual(decision, .deny, "A backgrounded window")
     }
 
@@ -289,10 +289,10 @@ final class BrowserPrivacyTests: XCTestCase {
         await completedNavigation(of: tab) { view.loadHTMLString("Source", baseURL: source) }
         let next = try XCTUnwrap(view.loadHTMLString("Maps", baseURL: allowed))
         tab.webView(view, didStartProvisionalNavigation: next)
-        var decision = await tab.locationPermission(in: view, host: "maps.example")
+        var decision = await tab.dialogs.locationPermission(in: view, host: "maps.example")
         XCTAssertEqual(decision, .prompt, "Only a question can answer a page that is on its way out")
         tab.webView(view, didCommit: next)
-        decision = await tab.locationPermission(in: view, host: "maps.example")
+        decision = await tab.dialogs.locationPermission(in: view, host: "maps.example")
         XCTAssertEqual(decision, .grant)
     }
 
@@ -304,24 +304,24 @@ final class BrowserPrivacyTests: XCTestCase {
         let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
         await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
         var reloads = 0
-        tab.siteSettings = { _ in SiteSettings(location: false) }
+        tab.standIn.siteSettings = { _ in SiteSettings(location: false) }
         tab.siteSettingsChanged(from: SiteSettings()) { _ in reloads += 1 }
         XCTAssertEqual(reloads, 0, "The page never asked")
-        tab.siteSettings = { _ in SiteSettings() }
+        tab.standIn.siteSettings = { _ in SiteSettings() }
         // No window shows this view, so WebKit asks the question and Xenon never learns the answer.
-        let decision = await tab.locationPermission(in: view, host: "maps.example")
+        let decision = await tab.dialogs.locationPermission(in: view, host: "maps.example")
         XCTAssertEqual(decision, .prompt)
-        tab.siteSettings = { _ in SiteSettings(location: false) }
+        tab.standIn.siteSettings = { _ in SiteSettings(location: false) }
         tab.siteSettingsChanged(from: SiteSettings()) { _ in reloads += 1 }
         XCTAssertEqual(reloads, 1)
 
         // A question from the page being left says nothing about the one replacing it.
-        tab.siteSettings = { _ in SiteSettings() }
+        tab.standIn.siteSettings = { _ in SiteSettings() }
         let next = try XCTUnwrap(view.loadHTMLString("Next", baseURL: page))
         tab.webView(view, didStartProvisionalNavigation: next)
-        _ = await tab.locationPermission(in: view, host: "maps.example")
+        _ = await tab.dialogs.locationPermission(in: view, host: "maps.example")
         tab.webView(view, didCommit: next)
-        tab.siteSettings = { _ in SiteSettings(location: false) }
+        tab.standIn.siteSettings = { _ in SiteSettings(location: false) }
         tab.siteSettingsChanged(from: SiteSettings()) { _ in reloads += 1 }
         XCTAssertEqual(reloads, 1)
     }
@@ -338,7 +338,7 @@ final class BrowserPrivacyTests: XCTestCase {
             defer { window.isHidden = true }
             await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
             let root = try XCTUnwrap(window.rootViewController)
-            async let decision = tab.locationPermission(in: view, host: "maps.example")
+            async let decision = tab.dialogs.locationPermission(in: view, host: "maps.example")
             if isPrivate {
                 let answer = await decision
                 XCTAssertEqual(answer, .prompt)
@@ -384,7 +384,7 @@ final class BrowserPrivacyTests: XCTestCase {
             let answers = challenge(tab, in: view, signInSpace(method: method))
             XCTAssertTrue(root.presentedViewController is UIAlertController, method)
             XCTAssertEqual(answers.dispositions, [], method)
-            tab.cancelPanel()
+            tab.dialogs.cancelPanel()
             XCTAssertEqual(answers.dispositions, [.performDefaultHandling], method)
             await promptLeaves(root)
         }
@@ -419,7 +419,7 @@ final class BrowserPrivacyTests: XCTestCase {
             leave(tab, view)
             await promptLeaves(root)
             XCTAssertEqual(answers.dispositions, [.performDefaultHandling], name)
-            tab.cancelPanel()
+            tab.dialogs.cancelPanel()
             XCTAssertEqual(answers.dispositions.count, 1, name)
         }
     }
@@ -441,7 +441,7 @@ final class BrowserPrivacyTests: XCTestCase {
         browser.tabManager.select(tab)
         await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
         XCTAssertEqual(answers.dispositions, [])
-        tab.cancelPanel()
+        tab.dialogs.cancelPanel()
     }
 
     /// A server can refuse with nothing to read and no type, as httpbin.org does. That is its page, not a file to save.
@@ -507,7 +507,7 @@ final class BrowserPrivacyTests: XCTestCase {
         }
         let destination = try file.url("/file.bin")
         let (_, tab) = try await filteredPage(fixture, styles: styles)
-        tab.isExcepted = { $0.port == destination.port }
+        tab.standIn.isExcepted = { $0.port == destination.port }
         let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
         let view = tab.displayWebView()
         let window = try showing(view)
@@ -699,7 +699,7 @@ final class BrowserPrivacyTests: XCTestCase {
         await browser.privacy.prepareContentRules()
         let source = try XCTUnwrap(browser.tabManager.selectedTab)
         let blank = try XCTUnwrap(URL(string: "about:blank"))
-        let view = try XCTUnwrap(source.onOpenWindow?(source.displayWebView().configuration, blank, nil))
+        let view = try XCTUnwrap(source.host?.openWindow(source.displayWebView().configuration, url: blank, prompt: nil, from: source))
         let popup = try XCTUnwrap(browser.tabManager.selectedTab)
         XCTAssertEqual(popup.url, blank)
         var loads = 0
@@ -1716,7 +1716,7 @@ final class BrowserPrivacyTests: XCTestCase {
         // The transport has a synthetic HTTPS endpoint. WebKit checks the real loopback import.
         let child = try styles.url("/blocked.css").absoluteString
         tab.stylesheetConfiguration.protocolClasses = [BrowserSessionTests.FixtureSheet.self]
-        tab.stylesheetPolicy = { _, frame, view in
+        tab.standIn.stylesheetPolicy = { _, frame, view in
             try await DarkPages.allowsStylesheet(child, in: frame, of: view)
         }
         return (browser, tab)

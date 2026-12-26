@@ -1,0 +1,1 @@
+{"skip":"Splits the tab's code into smaller parts and moves the scripts it runs in pages into files that CI checks. The browser looks and works as before."}

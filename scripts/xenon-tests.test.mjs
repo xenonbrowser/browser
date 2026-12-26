@@ -529,6 +529,8 @@ test("package-only changes avoid simulators and WebKit owners keep their hosted 
   assert.ok(cookie.pad.includes("XenonTests/BrowserSessionTests/testChefCookieKeepsProfilingOff"));
   assert.ok(cookie.pad.every(id => id.startsWith("XenonTests/BrowserSessionTests/test")));
   assert.deepEqual(cookie.handset, []);
+  const [answers, calledBy] = ["Resources/PageScripts/AnswerCookies.js", "Browser/CookieAnswers.swift"].map(file => plan(["XenonApp/" + file]));
+  assert.deepEqual(answers, calledBy);
   const store = plan(["XenonApp/Browser/BrowserStore.swift"]);
   assert.ok(store.pad.some(id => id.endsWith("/testLaunchDoesNotReadTheLibraryOnMain")));
   assert.ok(store.handset.includes("XenonUITests/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting"));

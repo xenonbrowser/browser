@@ -32,7 +32,7 @@ extension BrowserSessionTests {
         await restored.privacy.removeUnrecordedSite("example.org")
         XCTAssertEqual(restored.profile.history.map(\.url), [other])
         let tab = try XCTUnwrap(restored.tabManager.selectedTab)
-        tab.onNavigation?(tab, hidden, "New visit", true)
+        tab.host?.recordNavigation(of: tab, to: hidden, title: "New visit", countsAsVisit: true)
         XCTAssertEqual(restored.profile.history.map(\.url), [hidden, other])
         XCTAssertEqual(restored.profile.history.first?.visitCount, 1)
         await restored.tabManager.noteLeaving().value
@@ -104,10 +104,10 @@ extension BrowserSessionTests {
         let browser = await fixture.browser()
         let start = try XCTUnwrap(browser.tabManager.selectedTab)
         let other = try XCTUnwrap(URL(string: "https://notexample.org/"))
-        start.onNavigation?(start, other, "Other", true)
+        start.host?.recordNavigation(of: start, to: other, title: "Other", countsAsVisit: true)
         let hidden = try XCTUnwrap(URL(string: "https://news.example.org/article"))
         let page = browser.tabManager.newTab(url: hidden)
-        page.onNavigation?(page, hidden, "News", true)
+        page.host?.recordNavigation(of: page, to: hidden, title: "News", countsAsVisit: true)
         browser.library.toggleBookmark("News", hidden)
         let ranked = await browser.library.suggestions(for: "news.example", in: start).value
         XCTAssertTrue(ranked.pages(besides: []).isEmpty)
@@ -1053,7 +1053,7 @@ extension BrowserSessionTests {
         XCTAssertFalse(fixture.defaults.bool(forKey: "xenon.privacy.excludeAdultSites"))
         XCTAssertFalse(browser.privacy.isUnrecorded(adult))
         XCTAssertFalse(browser.privacy.isUnrecorded(adultTLD))
-        start.onNavigation?(start, adult, "Adult", true)
+        start.host?.recordNavigation(of: start, to: adult, title: "Adult", countsAsVisit: true)
         XCTAssertEqual(browser.profile.history.map(\.url), [adult])
 
         // Enabling the opt-in treats matching domains and adult TLDs as unrecorded without false positives.
@@ -1066,8 +1066,8 @@ extension BrowserSessionTests {
         XCTAssertFalse(browser.privacy.isUnrecorded(safe))
 
         let page = browser.tabManager.newTab(url: adultTLD)
-        page.onNavigation?(page, adultTLD, "Clip", true)
-        start.onNavigation?(start, safe, "Sussex", true)
+        page.host?.recordNavigation(of: page, to: adultTLD, title: "Clip", countsAsVisit: true)
+        start.host?.recordNavigation(of: start, to: safe, title: "Sussex", countsAsVisit: true)
         XCTAssertFalse(browser.profile.history.contains { $0.url == adultTLD })
         XCTAssertTrue(browser.profile.history.contains { $0.url == safe })
 
@@ -1085,7 +1085,7 @@ extension BrowserSessionTests {
         await other.tabManager.finishRestoration()
         browser.privacy.setExcludeAdultSites(false)
         browser.library.clearHistory()
-        start.onNavigation?(start, adult, "Adult", true)
+        start.host?.recordNavigation(of: start, to: adult, title: "Adult", countsAsVisit: true)
         let entry = try XCTUnwrap(browser.profile.history.first)
         browser.library.clearHistory(in: Date.distantPast..<Date.distantFuture, only: entry.id)
         XCTAssertTrue(browser.profile.history.isEmpty)
@@ -1218,7 +1218,7 @@ extension BrowserSessionTests {
             XCTAssertFalse(first.privacy.historyLocked)
             XCTAssertFalse(second.privacy.historyLocked)
             let tab = try XCTUnwrap(first.tabManager.selectedTab)
-            tab.onNavigation?(tab, visited, "Private Diary", true)
+            tab.host?.recordNavigation(of: tab, to: visited, title: "Private Diary", countsAsVisit: true)
             first.search("locked secret query", in: tab)
             try await assertOffersHistory(true, in: first)
             await first.privacy.setHistoryLock(true)
@@ -1360,9 +1360,9 @@ extension BrowserSessionTests {
         await spoken.next { browser.library.toggleBookmark("Secret", url) }
         let bookmarkAction = try XCTUnwrap(browser.library.notice).action
         // Turned off in Settings, so the notice after it is the next one read out.
-        tab.readerUnavailable = true
+        tab.reader.readerUnavailable = true
         window.layoutIfNeeded()
-        tab.readerUnavailable = false
+        tab.reader.readerUnavailable = false
         await spoken.next { browser.tabManager.close([browser.tabManager.newTab(select: false).id, browser.tabManager.newTab(select: false).id]) }
         XCTAssertEqual(spoken.texts, ["Tab closed. Undo button", "Bookmark saved. \(bookmarkAction) button",
                                       "2 tabs closed. Undo button"])
@@ -1407,7 +1407,7 @@ extension BrowserSessionTests {
         let reader = try XCTUnwrap(browser.tabManager.selectedTab)
         fixture.defaults.set(8, forKey: NoticeKind.reader.durationKey)
         let readerTimer = clock.expectSleep("The Reader notice started its timer")
-        reader.readerUnavailable = true
+        reader.reader.readerUnavailable = true
         await fulfillment(of: [readerTimer], timeout: 10)
         XCTAssertEqual(clock.deadlines, [.seconds(8)], "Undo Close started its timer while VoiceOver runs")
         XCTAssertFalse(browser.tabManager.undoTabs.isEmpty)
@@ -1441,7 +1441,7 @@ extension BrowserSessionTests {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = try showingInFront(BrowserRootView(windowScene: scene), of: browser, fixture)
         defer { window.isHidden = true; window.rootViewController = nil }
-        tab.readerUnavailable = true
+        tab.reader.readerUnavailable = true
         window.layoutIfNeeded()
         await spoken.next { Task { await browser.privacy.unlockPrivate() } }
         XCTAssertEqual(spoken.texts, ["Reader isn’t available for this page."])

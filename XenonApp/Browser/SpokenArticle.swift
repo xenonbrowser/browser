@@ -38,7 +38,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             !Task.isCancelled && request == token && tab.documents == document && tab.url == url
                 && tab.isDisplayedInWindow() && !tab.isPrivateLocked()
         }
-        tab.readerUnavailable = false
+        tab.reader.readerUnavailable = false
         let preference = tab.readingVoice
         let articleVoice = await AVSpeechSynthesisVoice.articleVoice(preference: preference)
         guard stillCurrent else { return }
@@ -49,16 +49,16 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             tab.offersVoiceDownload = true
             return
         }
-        let text = await tab.articleText()
+        let text = await tab.reader.articleText()
         guard stillCurrent else { return }
-        guard let text, !text.isEmpty else { tab.readerUnavailable = true; return }
+        guard let text, !text.isEmpty else { tab.reader.readerUnavailable = true; return }
         _ = controls
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(.playback, mode: .spokenAudio)
             try audio.setActive(true)
         } catch {
-            tab.readerUnavailable = true
+            tab.reader.readerUnavailable = true
             return
         }
         startSpeaking(text, using: articleVoice)

@@ -562,7 +562,7 @@ struct FeedbackComposerView: View {
         var visibleAreaOnly = false
         importImages(.png, visibleAreaOnly: { visibleAreaOnly }, sources: [{
             guard let tab, tab.url == draft.pageContext?.url else { return nil }
-            guard wholePage else { return await tab.captureFeedbackSnapshot() }
+            guard wholePage else { return await tab.snapshots.captureFeedbackSnapshot() }
             let capture = await tab.captureWholePageForFeedback()
             visibleAreaOnly = capture?.visibleAreaOnly == true
             return capture?.png

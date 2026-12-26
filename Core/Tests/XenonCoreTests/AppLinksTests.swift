@@ -236,15 +236,15 @@ final class LinkConsentTests: XCTestCase {
         first.profile.linkRules.otherSites = .allow
         let url = URL(string: "https://handoff.example/article")!
         XCTAssertEqual(tab.linkVerdict(url), .open(nil))
-        tab.onAppFound?(url)
+        tab.host?.noteAppFound(for: url, from: tab)
         XCTAssertEqual(second.profile.linkRules.sites["handoff.example"]?.choice, .allow)
         XCTAssertEqual(tab.linkVerdict(url), .open(nil))
         second.profile.linkRules.setSiteChoice(.deny, for: "handoff.example")
-        tab.onAppFound?(url)
+        tab.host?.noteAppFound(for: url, from: tab)
         let other = URL(string: "https://late.example/")!
         XCTAssertEqual(tab.linkVerdict(other), .open(nil))
         first.profile.discard(sceneID: "single")
-        tab.onAppFound?(other)
+        tab.host?.noteAppFound(for: other, from: tab)
         await second.tabManager.noteLeaving().value
         let reopened = await fixture.browser()
         XCTAssertEqual(reopened.profile.linkRules.sites["handoff.example"]?.choice, .deny)
@@ -262,7 +262,7 @@ final class LinkConsentTests: XCTestCase {
         for (address, listed) in [("httpd://daemon.example/", false), ("http2://second.example/", false),
                                   ("HTTPS://mixed.example/", true)] {
             let url = try XCTUnwrap(URL(string: address))
-            tab.onAppFound?(url)
+            tab.host?.noteAppFound(for: url, from: tab)
             XCTAssertEqual(browser.profile.linkRules.sites[try XCTUnwrap(url.host)] != nil, listed, address)
         }
     }
@@ -398,9 +398,10 @@ final class LinkConsentTests: XCTestCase {
             let (tab, view, page) = try await openedPage(browser)
             let next = try page.url("/next")
             leave = { await self.completedNavigation(of: tab) { tab.load(next) } }
-            let hand = tab.handLink
-            tab.handLink = { url, app in
-                let handed = await hand(url, app)
+            defer { tab.standIn.handLink = nil }
+            tab.standIn.handLink = { [weak tab, window = tab.standIn.window] url, app in
+                guard let tab else { return false }
+                let handed = await window?.handLink(url, to: app, from: tab) == true
                 answered.fulfill()
                 return handed
             }
@@ -694,10 +695,10 @@ final class LinkConsentTests: XCTestCase {
             let start = try page.url()
             // The frame's link reaches the tab's own decision, which keeps the page.
             let asked = expectation(description: "The frame's link was decided")
-            let decide = tab.linkVerdict
-            tab.linkVerdict = { url in
+            defer { tab.standIn.linkVerdict = nil }
+            tab.standIn.linkVerdict = { [weak tab, window = tab.standIn.window] url in
                 if url.scheme == "x-safari-http" { asked.fulfill() }
-                return decide(url)
+                return tab.flatMap { window?.linkVerdict(for: url, in: $0) } ?? .stay
             }
             let link = "x-safari-" + (try page.url("/next").absoluteString)
             _ = try await view.callAsyncJavaScript(script, arguments: ["link": link], contentWorld: .page)

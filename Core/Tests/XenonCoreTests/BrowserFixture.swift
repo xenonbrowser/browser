@@ -168,7 +168,7 @@ extension XCTestCase {
         await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             MainActor.assumeIsolated { window.rootViewController?.presentedViewController is UIAlertController }
         }, object: nil)], timeout: 15)
-        tab.cancelPanel()
+        tab.dialogs.cancelPanel()
     }
 
     /// Observe the response and publication before acting. WebKit can restore the original address last.
@@ -226,12 +226,12 @@ extension XCTestCase {
                                         during: @MainActor () async throws -> Void,
                                         file: StaticString = #filePath, line: UInt = #line) async rethrows -> Bool {
         let finished = XCTestExpectation(description: "The browser processed the page's navigation")
-        let record = tab.onNavigation
-        tab.onNavigation = { tab, url, title, countsAsVisit in
+        let record = tab.standIn.onNavigation
+        tab.standIn.onNavigation = { tab, url, title, countsAsVisit in
             record?(tab, url, title, countsAsVisit)
             finished.fulfill()
         }
-        defer { tab.onNavigation = record }
+        defer { tab.standIn.onNavigation = record }
         try action()
         if let view = tab.loadedWebView {
             guard await pageProcessAnswers(view, file: file, line: line) else { return false }

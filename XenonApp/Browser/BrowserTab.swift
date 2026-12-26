@@ -1,60 +1,9 @@
 import AVFoundation
 import Combine
 import Foundation
-import Translation
 import UIKit
 import WebKit
 import XenonCore
-
-/// PageHost and the scroll inset already reserve the status band. Exposing it again through
-/// CSS env(safe-area-inset-top) makes edge-to-edge pages reflow whenever the status bar hides.
-private final class TabWebView: WKWebView {
-    /// Colours from left to right.
-    final class Floor: UIView {
-        override class var layerClass: AnyClass { CAGradientLayer.self }
-        var colours: [UIColor] = [] {
-            didSet {
-                guard colours != oldValue, let layer = layer as? CAGradientLayer else { return }
-                (layer.startPoint, layer.endPoint) = (CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5))
-                // A gradient of one colour draws nothing.
-                layer.colors = (colours.count == 1 ? colours + colours : colours).map(\.cgColor)
-            }
-        }
-    }
-
-    override var safeAreaInsets: UIEdgeInsets {
-        var insets = super.safeAreaInsets
-        insets.top = 0
-        return insets
-    }
-
-    /// Continues the page's bottom edge below its end, where the controls stand. WebKit has one colour for
-    /// both ends of a page, and the status band takes that. It scrolls, and is pictured, with the page.
-    let floor = Floor()
-    private var pageSize: NSKeyValueObservation?
-
-    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
-        super.init(frame: frame, configuration: configuration)
-        floor.isUserInteractionEnabled = false
-        scrollView.insertSubview(floor, at: 0)
-        pageSize = scrollView.observe(\.contentSize) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.placeFloor() }
-        }
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        placeFloor()
-    }
-
-    private func placeFloor() {
-        let page = scrollView.contentSize
-        let frame = CGRect(x: 0, y: page.height, width: max(page.width, bounds.width), height: bounds.height)
-        if floor.frame != frame { floor.frame = frame }
-    }
-}
 
 @MainActor
 final class BrowserTab: NSObject, ObservableObject, Identifiable {
@@ -64,7 +13,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var group: UUID?
     @Published var isPinned = false
     private(set) var loadedWebView: WKWebView?
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     private let regularWebsiteDataStore: WKWebsiteDataStore
 
     @Published var title: String
@@ -109,44 +58,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     let willOpenPage = PassthroughSubject<Void, Never>()
     /// One time the connection dropped while the page on screen was still arriving.
     @Published var loadCutShort: UUID?
-    @Published private(set) var isReader = false {
-        didSet {
-            guard oldValue != isReader else { return }
-            if isReader {
-                refreshReaderAppearance()
-            } else {
-                resetReaderFont()
-            }
-        }
-    }
-    @Published private(set) var readerFamily: String?
-    private var requestedFamily: String?
-    private var fontChanges: AnyCancellable?
-    private var fontLookup: Task<Void, Never>?
-    @Published var readerUnavailable = false { didSet { if readerUnavailable { readerFailure = UUID() } } }
-    /// One failed attempt, so the notice for the next one counts as new.
-    private(set) var readerFailure = UUID()
     @Published var offersVoiceDownload = false
-    private var changingReader = false
-    private var manuallyChangedReader = false
-    @Published private var privateReaderSites: Set<String> = []
-    @Published private var privatePopUpBanners: [String: Bool] = [:]
     private var readerEngine: WKUserScript?
-    private static let readerSource = Task.detached { () -> String? in
-        guard let resources = Bundle.main.resourceURL else { return nil }
-        return try? PageTools.readerSource(in: resources)
-    }
     @Published private(set) var isDarkPage = false
     /// Each displayed tab owns its anonymous stylesheet transport, including private windows.
     private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.xenonEphemeral()
-    var stylesheetPolicy = DarkPages.allowsStylesheet
     private var darkPages: DarkPages?
     private var cookieAnswers: WKUserScript?
     private var scriptDefaults: AnyCancellable?
     private var scriptPreparation: Task<Void, Never>?
     private var webProcessWarmup: Task<Void, Never>?
     private var installedScripts: InstalledScripts?
-    private var lastDarkPreference = false
+    private(set) var lastDarkPreference = false
 
     private struct InstalledScripts: Equatable {
         var fingerprinting: Bool
@@ -180,37 +103,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// This tab's own zoom; `nil` follows the Website Settings default for the display.
     @Published var zoom: Double? { didSet { if zoom != oldValue { applyZoom() } } }
     var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
-    enum TranslationState: Equatable {
-        case original, translating(UUID), translated(UUID, showsNotice: Bool), failed(UUID)
-
-        var request: UUID? {
-            switch self {
-            case .translating(let request), .translated(let request, _): request
-            default: nil
-            }
-        }
-    }
-    @Published private(set) var translation = TranslationState.original
-    /// Only a finished translation offers Show Original on the side toolbar. Cancel and Retry stay in the notice.
-    var isTranslated: Bool {
-        if case .translated = translation { true } else { false }
-    }
-    private var translationCleanup: Task<Void, Never>?
     nonisolated static let previewSettingKey = "xenon.appearance.showTabPreviews"
-    @Published private var pagePreview: UIImage?
     /// A native start page has no WebKit snapshot. Keep its position in memory only, without
     /// publishing a browser update for every scroll frame.
     var startPageOffset: CGFloat = 0
     /// The snow on the start page while its tab is out of view.
     var snowpack: Snowpack?
-    /// Whether the first cover has retired. WebKit can still be drawing the document underneath.
-    @Published private(set) var hasDrawn = false
-    /// The page as it was when the app was last left, which the pane shows from a cold start until the page is back.
-    @Published private(set) var launchPicture: UIImage?
-    /// How far down that page was scrolled.
-    private var launchScroll = 0.0
-    private var previewRequest: UUID?
-    private(set) var previewGeneration = 0
     /// How many documents the tab has shown, so that an answer about one that has gone is let go.
     private(set) var documents = 0
     /// How often the tab set out for another page, so that a late answer about an earlier link is let go.
@@ -218,84 +116,34 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var screenshotID: UUID?
     weak var presentedDocument: PageDocument?
     weak var activePrintFormatter: UIPrintFormatter?
-    private weak var panel: UIAlertController?
-    private var answer: (([String]?) -> Void)?
 
-    var requestProfile: ((URL, Bool) -> Bool)?
-    var onBackgroundLink: ((URL) -> Void)?
-    var onNavigation: ((BrowserTab, URL, String, Bool) -> Void)?
-    /// A link asked for a tab of its own; the question it raised, if any, goes along.
-    var onOpenWindow: ((WKWebViewConfiguration, URL, LinkPrompt?) -> WKWebView?)?
-    var onCloseWindow: ((BrowserTab, UUID) -> Void)?
+    /// The window that holds the tab.
+    weak var host: (any BrowserTabHost)?
+    private(set) lazy var snapshots = TabSnapshotController(self)
+    private(set) lazy var reader = TabReaderController(self)
+    private(set) lazy var translator = TabTranslationController(self)
+    private(set) lazy var popUps = TabPopUpController(self)
+    private(set) lazy var dialogs = TabPageDialogs(self)
     /// Only a live WebKit child has an opener. Restoring a tab never restores this permission.
     private var openerID: UUID?
     /// The tab whose tapped link opened this one, kept in memory only. A script's window has none.
     var linkSourceID: UUID?
     private var isCallbackDocument = false
-    var handLink: @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand
-    var cleanLink: (URL) -> URL = { $0 }
-    var shareableURL: URL? { url.map(cleanLink) }
-
-    /// Where a followed link goes; the store answers from Open Links in Apps.
-    var linkVerdict: (URL) -> LinkVerdict = { _ in .stay }
-    /// A site with no known app was taken by one.
-    var onAppFound: ((URL) -> Void)?
     /// The question shown over the page: whether a link opens in another app.
     @Published var linkPrompt: LinkPrompt? {
         didSet { if linkPrompt?.failed == true, oldValue?.failed != true { linkFailure = UUID() } }
     }
     /// One failed link. The same address can fail again later.
     private(set) var linkFailure = UUID()
-    /// A page can keep trying indefinitely. Count attempts but bound the addresses retained in memory.
-    struct BlockedPopUps {
-        var recent: [(id: UUID, url: URL)] = []
-        var count = 0
-        var noticeID: UUID?
-
-        mutating func record(_ url: URL, announce: Bool) {
-            let id = UUID()
-            count += 1
-            recent.insert((id, url), at: 0)
-            if recent.count > 50 { recent.removeLast() }
-            // Keep the existing expiry task and swipe gesture during a burst.
-            if announce && noticeID == nil { noticeID = id }
-        }
-    }
-    @Published private(set) var blockedPopUps = BlockedPopUps()
-    // A back/forward cache restore can commit without a response. Only remember permission
-    // for the lifetime of that history item, never for a URL or across tabs.
-    private let recoverablePages = NSHashTable<WKBackForwardListItem>.weakObjects()
-    private var pendingPopUpRecovery: (navigation: WKNavigation, url: URL, allowed: Bool)?
-    private var inheritsPopUpRestrictions = false
-    private var allowsPopUpRecovery = false
     enum ConnectionPage: Hashable { case blockedPopUps }
     @Published var connectionPath: [ConnectionPage] = []
 
     private func clearPopUps() {
-        if blockedPopUps.count > 0 { blockedPopUps = BlockedPopUps() }
+        popUps.clearPopUps()
         if !connectionPath.isEmpty { connectionPath = [] }
     }
 
     nonisolated static let popUpBannersKey = NoticeKind.popUps.key
-    var popUpBannerOverride: Bool? {
-        guard let host = DomainName.normalize(url?.host) else { return nil }
-        return isPrivate ? privatePopUpBanners[host] : siteSettings(url).popUpBanners
-    }
-
-    var allowsPopUpBanners: Bool {
-        popUpBannerOverride ?? NoticeKind.popUps.enabled(in: defaults)
-    }
-
-    func setPrivatePopUpBanners(_ value: Bool?) {
-        guard isPrivate, let host = DomainName.normalize(url?.host) else { return }
-        privatePopUpBanners[host] = value
-        refreshPopUpBanner()
-    }
-
-    private func refreshPopUpBanner() {
-        if blockedPopUps.noticeID != nil, !allowsPopUpBanners { blockedPopUps.noticeID = nil }
-    }
-
     /// The unlock persists across windows. Only the page that earned it offers to switch.
     @Published var offeredTheme: XenonTheme.Collection?
 
@@ -312,51 +160,21 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// by putting the parameter back needs it, and cleaning it again would reload the page forever.
     /// ponytail: a script opening the same link twice keeps its tracking the second time.
     private var cleanedLoads = Set<URL>()
-    /// The stored choices for a page's site; the store answers.
-    var siteSettings: (URL?) -> SiteSettings = { _ in SiteSettings() }
-    /// Keeps the Dark Page button's choice for a page's site; `nil` follows the Dark Pages setting.
-    var rememberDarkPage: (URL?, Bool?) -> Void = { _, _ in }
-    /// Keeps the answer to a site's location question.
-    var rememberLocation: (URL?, Bool) -> Void = { _, _ in }
     /// The Dark Page button's choices in a private tab, by site. They end with the tab.
     @Published private var privateDarkPages: [String: Bool] = [:]
-    /// A picture of the page being left. It covers the next dark page until Dark Reader has themed it,
-    /// so the loading placeholder never shows, and a reload, dark or not, until the page is rebuilt.
-    private var heldPage: UIView?
-    private var heldPageAddress: URL?
-    /// A reload shows the same page again, so it is held until the page is rebuilt and its pictures drawn.
-    private var heldPageWaitsForPictures = false
-    private var heldPageHeight = 0.0
-    /// While the picture covers a committed page, the band keeps the colour and pinned bar of the page in it.
-    private var heldPageKeepsBand = false
-    /// The covered page's last colour report, applied when the picture lifts.
-    private var heldPageColours: (top: UIColor?, bottom: [UIColor])?
-    private var heldPageDeadline: Task<Void, Never>?
     weak var downloads: DownloadStore?
     var siteIcons = SiteIcons.shared
-    /// The saved Kagi login token, if there is one; the store answers.
-    var waitingForToken: () -> Bool = { false }
-    var kagiToken: () -> String? = { nil }
-    /// Whether this tab's window scene is currently in the background.
-    var isSceneBackgrounded: () -> Bool = { false }
-    /// Whether this tab is currently shown in a pane of its window.
-    var isDisplayedInWindow: () -> Bool = { true }
-    var canShowReports: () -> Bool = { false }
     var focusedReportNote: String?
     private var hasReportMarkers = false
     // Parked pages keep their live document like hidden tabs. Only recovery
     // may distinguish them from locked pages, and it must wait for display.
     enum PageAccess { case available, parked, locked }
-    var pageAccess: () -> PageAccess = { .available }
-    func isPrivateLocked() -> Bool { pageAccess() != .available }
-    /// Whether the reader has turned blocking off for the site at an address; the store answers.
-    var isExcepted: (URL) -> Bool = { _ in false }
     /// The built-in rule list, and the maintained filter lists that block beside it.
     private var ruleList: WKContentRuleList?
     private var filters: [WKContentRuleList] = []
     private var filtersOn = true
     /// The page on screen. WebKit's URL can already name a provisional destination while this one is visible.
-    @Published private var displayedPage: URL? {
+    @Published private(set) var displayedPage: URL? {
         // The Connection panel closes with the page it was opened over.
         didSet { if displayedPage != oldValue { showsConnection = false } }
     }
@@ -372,12 +190,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Nil until the profile's blocking rules arrive. A load submitted before then is held for them.
     @Published private var privacySettings: PrivacySettings?
     private var pendingLoad: PendingLoad?
-    private var reconstruction: WKNavigation?
-    private var currentNavigation: WKNavigation?
-    /// The page that heard a location answer its site's settings don't hold, until that page is replaced.
-    private var unsavedLocationPage: WKNavigation?
+    private(set) var reconstruction: WKNavigation?
+    private(set) var currentNavigation: WKNavigation?
     private let retired = NSHashTable<WKNavigation>.weakObjects()
-    private var coverTimeout: Task<Void, Never>?
     private var processRiskGrace: Task<Void, Never>?
     private var attemptedBundledRecovery = false
     private var attemptedProcessRecovery = false
@@ -425,8 +240,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let marker = navigationMarker
         if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
     }
-    private var finished = false
-    private var hasRenderedDocument = false
+    private(set) var finished = false
+    private(set) var hasRenderedDocument = false
     private var loadedFromForm = false
     /// Whether the reload under way is one Xenon offered, which must never send a form again.
     private var reloadsByAddress = false
@@ -437,7 +252,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// process is the system's doing and it may load again by itself.
     private var processAtRisk = false
     private var backgroundTop: (document: Int, distance: CGFloat)?
-    private let clock: any Clock<Duration>
+    let clock: any Clock<Duration>
+    /// A submitted address waits for the blocking rules or the foreground.
+    var holdsLoad: Bool { pendingLoad != nil }
 
     private struct PendingLoad {
         let url: URL
@@ -553,23 +370,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.userContentController.add(PopUpObserver(), name: "xenonBlockedPopUp")
         configuration.userContentController.add(FieldObserver(), contentWorld: .defaultClient, name: "xenonField")
-        darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
+        darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration) { [weak self] address, frame, view in
+            try await self?.host?.allowsStylesheet(address, in: frame, of: view) == true
+        }
         let webView = TabWebView(frame: .zero, configuration: configuration)
         darkPages?.onThemed = { [weak self, weak webView] pictured in
-            // Only a picture on screen covers a committed document; an earlier report is the outgoing page's.
-            guard let self, webView === loadedWebView, let held = heldPage, held.superview != nil,
-                  pictured || !heldPageWaitsForPictures else { return }
-            guard heldPageKeepsBand else { return releaseHeldPage() }
-            // The rebuilt page decides whether it pins a bar under the band, and reports its colour, before it shows.
-            Task { [weak self] in
-                guard let self else { return }
-                if let pins = await pinnedBars(), heldPage === held { (pinsItsTop, pinsItsBottom, topBar) = pins }
-                if heldPage === held { releaseHeldPage() }
-            }
+            guard let self, webView === loadedWebView else { return }
+            snapshots.pageThemed(pictured: pictured)
         }
         darkPages?.heldHeight = { [weak self, weak webView] in
-            guard let self, webView === loadedWebView, heldPage?.superview != nil, heldPageWaitsForPictures else { return nil }
-            return heldPageHeight
+            guard let self, webView === loadedWebView else { return nil }
+            return snapshots.rebuildingHeight
         }
         darkPages?.onEdges = { [weak self, weak webView] top, bottom in
             guard let self, let webView, webView === loadedWebView else { return }
@@ -578,9 +389,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     UIColor(red: rgb[$0] / 255, green: rgb[$0 + 1] / 255, blue: rgb[$0 + 2] / 255, alpha: 1)
                 }
             }
-            // An empty page reports before its scripts fill it in; the band shows what it reports once it shows.
-            guard !heldPageKeepsBand else { return heldPageColours = (colours(top).first, colours(bottom)) }
-            showEdges(top: colours(top).first, bottom: colours(bottom), in: webView)
+            let (top, bottom) = (colours(top).first, colours(bottom))
+            if !snapshots.keepsBand(from: top, bottom) { showEdges(top: top, bottom: bottom, in: webView) }
         }
         loadedWebView = webView
         syncNavigationMarker()
@@ -596,8 +406,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.applyDarkPagesSetting(ifChanged: true)
-                self.refreshPopUpBanner()
-                self.refreshReaderAppearance()
+                self.popUps.refreshPopUpBanner()
+                self.reader.refreshReaderAppearance()
                 if let view = self.loadedWebView, self.cookieAnswers != nil, !self.answersCookies {
                     self.cookieAnswers = nil
                     self.installScripts(in: view, dark: self.darkPages?.installed ?? false)
@@ -607,10 +417,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             Task { @MainActor in self?.applyDarkPagesSetting(ifChanged: true) }
         }
         webView.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
-            [weak self] (_: WKWebView, _: UITraitCollection) in self?.refreshReaderAppearance()
+            [weak self] (_: WKWebView, _: UITraitCollection) in self?.reader.refreshReaderAppearance()
         }
         installedScripts = nil
-        if url != nil { startCoverDeadline() }
+        if url != nil { snapshots.startCoverDeadline() }
         applyPrivacy(to: webView)
         // A navigation's policy waits for these. Read and install them while the page process starts and the address is typed.
         scriptPreparation?.cancel()
@@ -654,24 +464,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     deinit {
-        coverTimeout?.cancel()
         processRiskGrace?.cancel()
         scriptPreparation?.cancel()
         webProcessWarmup?.cancel()
         observations.forEach { $0.invalidate() }
-    }
-
-    func restoreScroll(_ top: Double) { launchScroll = top }
-
-    func clearLaunchPicture() {
-        launchScroll = 0
-        if launchPicture != nil { launchPicture = nil }
-    }
-
-    func showAtLaunch(_ picture: UIImage, scrolledTo top: Double) {
-        guard !hasDrawn, !isPrivate, previewsEnabled else { return }
-        launchPicture = picture
-        restoreScroll(top)
     }
 
     private func retireNavigation() {
@@ -685,63 +481,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         currentNavigation = nil
         reconstruction = nil
         navigationSuspendedInBackground = false
-        coverTimeout?.cancel()
-        coverTimeout = nil
-        releaseHeldPage()
+        snapshots.cancelCoverDeadline()
+        snapshots.releaseHeldPage()
     }
 
-    // ponytail: the picture is taken when the next page starts loading, so a scroll during that load is not in it.
-    private func holdPage(of webView: WKWebView) {
-        releaseHeldPage()
-        guard hasRenderedDocument, failedNavigation == nil, webView.window != nil else { return }
-        heldPage = webView.snapshotView(afterScreenUpdates: false)
-        heldPageHeight = webView.scrollView.contentSize.height / max(webView.scrollView.zoomScale, 0.01)
-        heldPageAddress = displayedPage
-    }
-
-    /// The picture covers a dark page until it is themed, and a reload of any page until it is rebuilt.
-    /// Native time bounds the hold: a page that never finishes theming shows after 300 ms, and a
-    /// reloaded page still building or drawing its pictures after 1 s.
-    private func showHeldPage(over webView: WKWebView) {
-        guard let picture = heldPage else { return }
-        heldPageWaitsForPictures = heldPageAddress == displayedPage
-        guard lastDarkPreference || heldPageWaitsForPictures, let host = webView.superview else { return releaseHeldPage() }
-        picture.frame = webView.frame
-        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        // Touches stop at the picture: a tap must never land on a page the person cannot see yet.
-        picture.isUserInteractionEnabled = true
-        picture.accessibilityElementsHidden = true
-        host.insertSubview(picture, aboveSubview: webView)
-        let limit = heldPageWaitsForPictures ? 1000 : 300
-        heldPageDeadline = Task { [weak self, clock] in
-            do { try await clock.sleep(for: .milliseconds(limit)) } catch { return }
-            guard !Task.isCancelled else { return }
-            self?.releaseHeldPage()
-        }
-    }
-
-    private func showEdges(top: UIColor?, bottom: [UIColor], in webView: WKWebView?) {
+    func showEdges(top: UIColor?, bottom: [UIColor], in webView: WKWebView?) {
         edgeColour = top
         let middle = bottom.isEmpty ? nil : bottom[bottom.count / 2]
         if floorColour != middle { floorColour = middle }
         (webView as? TabWebView)?.floor.colours = bottom
         webView?.underPageBackgroundColor = top
-    }
-
-    private func releaseHeldPage() {
-        if heldPageKeepsBand {
-            heldPageKeepsBand = false
-            // A page that never reported its colour shows the plain band, as it would without the picture.
-            showEdges(top: heldPageColours?.top, bottom: heldPageColours?.bottom ?? [], in: loadedWebView)
-            heldPageColours = nil
-            notePinnedTop()
-        }
-        heldPageDeadline?.cancel()
-        heldPageDeadline = nil
-        heldPage?.removeFromSuperview()
-        heldPage = nil
-        heldPageAddress = nil
-        heldPageWaitsForPictures = false
     }
 
     /// Pass `started` when the page process reports a navigation it began, which Xenon has already allowed.
@@ -750,11 +499,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard navigation !== currentNavigation else { return }
         if currentNavigation != nil {
             retireNavigation()
-            clearLaunchPicture()
+            snapshots.clearLaunchPicture()
         }
         currentNavigation = navigation
         pickedAddress = picked
-        pendingPopUpRecovery = nil
+        popUps.navigationBegan()
         finished = false
         navigationSuspendedInBackground = false
         if restoring { reconstruction = navigation }
@@ -765,7 +514,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             allowedNavigation = false
         }
         startedNavigation = started
-        startCoverDeadline()
+        snapshots.startCoverDeadline()
     }
 
     private func accepts(_ webView: WKWebView, _ navigation: WKNavigation?) -> Bool {
@@ -782,8 +531,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         } else {
             backgroundTop = nil
         }
-        coverTimeout?.cancel()
-        coverTimeout = nil
+        snapshots.cancelCoverDeadline()
         processRiskGrace?.cancel()
         processRiskGrace = nil
         attemptedBackgroundRecovery = false
@@ -814,7 +562,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func resumeAfterForeground() {
         guard !isSceneBackgrounded() else { return }
         // Unlock and selecting a previously hidden tab both resume here.
-        if isPrivate && isReader { refreshReaderAppearance() }
+        if isPrivate && reader.isReader { reader.refreshReaderAppearance() }
         // Repair only the system's reset to zero, once, on the same document.
         // Leave genuine scrolling, navigation and a changed pane size alone.
         if let top = backgroundTop {
@@ -830,8 +578,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         if pendingLoad != nil {
             resumePendingLoad()
-        } else if !hasDrawn, url != nil, loadedWebView != nil, failedNavigation == nil {
-            startCoverDeadline()
+        } else if !snapshots.hasDrawn, url != nil, loadedWebView != nil, failedNavigation == nil {
+            snapshots.startCoverDeadline()
         }
     }
 
@@ -845,26 +593,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
-    /// Native time advances even when the page's event loop never replies. Do not join the
-    /// WebKit operation on cancellation. Both the deadline and the reply belong to one load.
-    private func startCoverDeadline() {
-        guard !hasDrawn, coverTimeout == nil, !isSceneBackgrounded() else { return }
-        coverTimeout = Task { [weak self, clock] in
-            do { try await clock.sleep(for: .seconds(3)) } catch { return }
-            guard !Task.isCancelled, let self, !hasDrawn, !isSceneBackgrounded() else { return }
-            if committed {
-                revealPage()
-            } else if pendingLoad == nil, currentNavigation != nil, loadedWebView?.isLoading == true {
-                revealPage(preservingLaunchScroll: true)
-            } else {
-                interruptFirstLoad("The page took too long to open.")
-            }
-        }
-    }
-
-    private func interruptFirstLoad(_ message: String) {
+    func interruptFirstLoad(_ message: String) {
         // A retry stopped over the page it covers leaves that page on screen.
-        guard !hasDrawn || !hasRenderedDocument else { return restoreTitle() }
+        guard !snapshots.hasDrawn || !hasRenderedDocument else { return restoreTitle() }
         recovering = reconstruction != nil || pendingLoad?.countsAsVisit == false
         heldForRules = pendingLoad != nil && privacySettings == nil
         pendingLoad = nil
@@ -872,101 +603,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         showNavigationFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut,
                                       userInfo: [NSLocalizedDescriptionKey: message]), destination: url, provisional: true)
     }
-
-    @discardableResult
-    private func restorePosition() -> Bool {
-        guard launchScroll > 0, let scroll = loadedWebView?.scrollView else { return false }
-        let most = max(0, scroll.contentSize.height - scroll.bounds.height)
-        guard most > 0 else { return false }
-        scroll.contentOffset.y = min(launchScroll, most) - scroll.contentInset.top
-        return true
-    }
-
-    private func revealPage(preservingLaunchScroll: Bool = false) {
-        coverTimeout?.cancel()
-        coverTimeout = nil
-        guard !hasDrawn else { return }
-        if !preservingLaunchScroll, failedNavigation == nil { restorePosition() }
-        hasDrawn = true
-        if preservingLaunchScroll {
-            if launchPicture != nil { launchPicture = nil }
-        } else {
-            clearLaunchPicture()
-        }
-        if failedNavigation == nil, loadedWebView?.isLoading == false { capturePagePreview() }
-        #if XENON_DEV
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(500))
-            await self?.recordPostUncoverSnapshot()
-        }
-        #endif
-    }
-
-    private func uncoverFirstPage(in webView: WKWebView) {
-        guard !hasDrawn || launchScroll > 0 else { return }
-        // A fresh tab has no previous page to protect. Let WebKit present incremental content
-        // from commit, even when a deferred script holds DOMContentLoaded. Only restoration
-        // needs to wait for WebKit to lay out the page and reset its scroll position.
-        if reconstruction == nil, launchPicture == nil, launchScroll == 0 {
-            revealPage()
-            return
-        }
-        let document = documents
-        let navigation = currentNavigation
-        webView.callAsyncJavaScript("""
-            return await new Promise(done => {
-              const drawn = () => requestAnimationFrame(() => requestAnimationFrame(() => done(true)));
-              document.readyState === "loading" ? addEventListener("DOMContentLoaded", drawn, { once: true }) : drawn();
-            });
-            """, arguments: [:], in: nil, in: .defaultClient) { [weak self, weak webView] _ in
-            guard let self, let webView, !hasDrawn || launchScroll > 0, documents == document,
-                  currentNavigation === navigation, loadedWebView === webView else { return }
-            if !hasDrawn {
-                revealPage()
-            } else if failedNavigation == nil, restorePosition() || finished {
-                // A drawn frame follows WebKit's return to the top for the new page, so this position holds.
-                // A page too short for it keeps it owed until the load finishes.
-                launchScroll = 0
-            }
-        }
-    }
-
-    #if XENON_DEV
-    private func recordPostUncoverSnapshot() async {
-        guard let webView = loadedWebView else { return }
-        guard !isPrivate, url?.host?.lowercased().contains("xenonbrowser.com") == true else { return }
-        let dom = await diagDOMSnapshot()
-        DiagnosticLog.record("tab[\(shortID)] postUncover+500ms url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) isLoading=\(webView.isLoading) win=\(webView.window != nil) frame=\(NSCoder.string(for: webView.frame)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor)) dom=\(dom)")
-    }
-
-    private func diagDOMSnapshot() async -> String {
-        guard let webView = loadedWebView else { return "no web view" }
-        let script = """
-        (() => {
-          const b = document.body;
-          const r = b ? b.getBoundingClientRect() : null;
-          return JSON.stringify({
-            ready: document.readyState,
-            href: location.href,
-            title: document.title,
-            hasCl: document.querySelector('.cl-single, .cl-feed') !== null,
-            bodyLen: b ? b.innerHTML.length : -1,
-            sheets: document.styleSheets.length,
-            fonts: document.fonts ? [...document.fonts].map(f => f.family + ':' + f.status) : [],
-            bg: b ? getComputedStyle(b).backgroundColor : 'no-body',
-            rect: r ? [Math.round(r.width), Math.round(r.height)] : null,
-            vp: [innerWidth, innerHeight]
-          });
-        })()
-        """
-        do {
-            let value = try await webView.evaluateJavaScript(script, contentWorld: .defaultClient)
-            return (value as? String) ?? "non-string:\(String(describing: value))"
-        } catch {
-            return "JS_ERR:\(error)"
-        }
-    }
-    #endif
 
     var shortID: String { String(id.uuidString.prefix(6)) }
 
@@ -983,7 +619,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil, searchQuery: String? = nil,
               routed: Bool = false) {
-        if !routed, requestProfile?(url, false) == true { return }
+        if !routed, host?.openInProfile(url, from: self, newWindow: false) == true { return }
         willOpenPage.send()
         attemptedProcessRecovery = false
         attemptedBackgroundRecovery = false
@@ -1011,10 +647,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         recovering = false
         heldForRules = false
         loadedFromForm = false
-        clearLaunchPicture()
+        snapshots.clearLaunchPicture()
         followsTap = false
         cleanedLoads = [url]
-        clearPagePreview()
+        snapshots.clearPagePreview()
         let canonical = Self.publicURL(url)
         controls = .shown
         self.url = canonical
@@ -1030,7 +666,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func resumePendingLoad() {
         guard let webView = loadedWebView, let pendingLoad else { return }
         guard !shouldDeferPendingLoad(pendingLoad) else { return }
-        startCoverDeadline()
+        snapshots.startCoverDeadline()
         startPendingLoad(in: webView)
     }
 
@@ -1048,8 +684,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             url = bundled
         } else {
             guard privacySettings != nil else { return }
-            if isPrivate, pendingLoad.url.host?.lowercased() == "kagi.com", waitingForToken() { return }
-            url = isPrivate ? Kagi.signedIn(pendingLoad.url, token: kagiToken()) : pendingLoad.url
+            if isPrivate, pendingLoad.url.host?.lowercased() == "kagi.com", host?.isWaitingForToken == true { return }
+            url = isPrivate ? Kagi.signedIn(pendingLoad.url, token: host?.kagiToken) : pendingLoad.url
         }
         self.pendingLoad = nil
         webProcessWarmup?.cancel()
@@ -1059,7 +695,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         track(navigation, restoring: !pendingLoad.countsAsVisit, picked: pickedAddress)
     }
 
-    private static func publicURL(_ url: URL) -> URL {
+    static func publicURL(_ url: URL) -> URL {
         Kagi.withoutToken(ReleaseNotes.publicURL(for: url))
     }
 
@@ -1068,39 +704,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return ReleaseNotes.bundledURL(for: url, in: directory)
     }
 
-    /// Personalize only the main document of the installed, bundled release.
-    /// Recheck in the isolated world too: WebKit can navigate before execution.
+    /// Marks what this person reported on the installed release's own page.
     func updateReportedNotes() {
         guard !isPrivate, let view = loadedWebView, let raw = view.url,
               raw.scheme == ReleaseNotes.bundledScheme,
               Self.publicURL(raw) == ReleaseNotes.page(BrowserStore.version),
               let reports = FeedbackConfiguration.shared.reports, let build = reports.installed?.build else { return }
-        let notes = canShowReports() && !isSceneBackgrounded() ? reports.reportedNotes : []
+        let notes = host?.canShowReports == true && !isSceneBackgrounded() ? reports.reportedNotes : []
         guard hasReportMarkers || !notes.isEmpty else { return }
         hasReportMarkers = true
-        clearPagePreview()
+        snapshots.clearPagePreview()
         let focus = focusedReportNote ?? ""
         if !notes.isEmpty { focusedReportNote = nil }
-        view.callAsyncJavaScript("""
-            if (location.href !== expected || window !== top) return;
-            const article = document.querySelector('article.cl-single');
-            if (article?.dataset.installed !== build) return;
-            const clear = () => article.querySelectorAll('.cl-reported').forEach(badge => badge.remove());
-            clear();
-            let target;
-            for (const row of article.querySelectorAll('.cl-list > li[id]')) {
-              if (!notes.includes(row.id)) continue;
-              const badge = document.createElement('span');
-              badge.className = 'cl-location cl-reported';
-              badge.textContent = 'You reported this';
-              row.prepend(badge);
-              if (row.id === focus) target = row;
-            }
-            if (target) target.scrollIntoView({block: 'center', behavior: 'instant'});
-            window.addEventListener('pagehide', clear, {once: true});
-            """, arguments: ["expected": raw.absoluteString, "notes": Array(notes), "focus": focus,
-                             "build": "\(build.channel.rawValue):\(build.version):\(build.number)"],
-             in: nil, in: .defaultClient, completionHandler: nil)
+        BundledChangelogSchemeHandler.badgeReported(
+            notes, focus: focus, build: "\(build.channel.rawValue):\(build.version):\(build.number)", in: view, at: raw)
     }
 
     /// The address every control shows: the page on screen, where the person asked to go until that page arrives, or
@@ -1192,57 +809,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
-    var previewsEnabled: Bool { defaults.object(forKey: Self.previewSettingKey) as? Bool != false }
-    var cachedPreview: UIImage? { canKeepPage && previewsEnabled ? pagePreview : nil }
-
-    /// Keep a small image of the page as its pane shows it with this tab, in memory only. `shown` gets that
-    /// image at full size for the launch picture. Presentation never depends on delivery.
-    func capturePagePreview(shown: (@MainActor (UIImage?) -> Void)? = nil) {
-        guard canKeepPage, let webView = loadedWebView else {
-            shown?(nil)
-            return
-        }
-        // The page hangs below its pane's status band, which shows the page's colour.
-        let band = webView.frame.minY
-        let pane = webView.bounds.inset(by: UIEdgeInsets(top: -band, left: 0, bottom: 0, right: 0))
-        // A whole page screenshot holds the page taller than its pane for a moment. Keep the last preview.
-        guard previewsEnabled, (webView.superview as? BrowserWebView.PageHost)?.isPageCovered != true,
-              let rawURL = webView.url, Self.publicURL(rawURL) == self.url, webView.window != nil,
-              shown != nil || !webView.isLoading, pane.width > 1, pane.height > 1 else {
-            shown?(nil)
-            return
-        }
-        let expectedURL = Self.publicURL(rawURL)
-        let configuration = WKSnapshotConfiguration()
-        configuration.rect = pane
-        let scale = max(1, webView.traitCollection.displayScale)
-        let small = min(540 / scale, pane.width)
-        configuration.snapshotWidth = shown == nil ? NSNumber(value: Double(small)) : nil
-        configuration.afterScreenUpdates = false
-        let request = UUID()
-        previewRequest = request
-        // The picture holds what a scrolled page draws above the web view. Below a bar of the page's own the
-        // screen never shows that: the band there is this colour.
-        let backdrop = bandColour
-        let covered = (webView.superview as? BrowserWebView.PageHost)?.band ?? (pinsItsTop ? band : 0)
-        let card = CGSize(width: small, height: small * pane.height / pane.width)
-        let fullSize = shown != nil
-        webView.takeSnapshot(with: configuration) { [weak self, weak webView] snapshot, _ in
-            guard let snapshot else { return }
-            Task { @MainActor in
-                let (image, thumbnail) = await Task.detached(priority: .utility) {
-                    let image = snapshot.over(backdrop, band: covered * snapshot.size.width / pane.width)
-                    return (image, fullSize ? image.preparingThumbnail(of: card) ?? image : image)
-                }.value
-                guard let self, let webView, self.loadedWebView === webView, self.previewRequest == request,
-                      self.url == expectedURL, self.canKeepPage, self.previewsEnabled else { return }
-                self.previewRequest = nil
-                self.pagePreview = thumbnail
-                shown?(image)
-            }
-        }
-    }
-
     /// The colour of the status band above the page, which the tab's preview shows too.
     var bandColour: UIColor {
         guard let webView = loadedWebView else { return .systemBackground }
@@ -1256,12 +822,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let own = webView.underPageBackgroundColor ?? .systemBackground
         let band = PageColour.band(named: webView.themeColor.map(page), own: page(own), dark: isDarkPage)
         return UIColor(red: band.red, green: band.green, blue: band.blue, alpha: 1)
-    }
-
-    func clearPagePreview() {
-        previewGeneration += 1
-        previewRequest = nil
-        pagePreview = nil
     }
 
     /// Reloads the current page, keeping bundled offline changelog pages offline instead of hitting the network.
@@ -1329,12 +889,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A site's stored choice changed while this tab shows it.
     func siteSettingsChanged(from old: SiteSettings, reload: (SettingsReload) -> Void) {
         let new = siteSettings(url)
-        if new.popUpBanners != old.popUpBanners { refreshPopUpBanner() }
+        if new.popUpBanners != old.popUpBanners { popUps.refreshPopUpBanner() }
         let desktopChanged = new.desktop != old.desktop
         if desktopChanged { desktopRequest = nil }
         // WebKit holds a page to the answer it was given, so only a new document follows a changed one.
         // An answer just saved from the page's own question is the one the page has.
-        let heardAnother = old.location != nil || unsavedLocationPage.map { $0 === currentNavigation } == true
+        let heardAnother = old.location != nil || dialogs.heardUnsavedLocation
         let locationChanged = !isPrivate && new.location != old.location && heardAnother
         if desktopChanged || locationChanged, let currentNavigation {
             reload(.page(navigation: currentNavigation, url: url))
@@ -1343,11 +903,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if new.darkPage != old.darkPage {
             applyDarkPagesSetting()
         }
-    }
-
-    /// The language pages are translated into: the stored choice, or the device's own.
-    nonisolated static func translationTarget(_ stored: String) -> Locale.Language {
-        stored.isEmpty ? Locale.current.language : Locale.Language(identifier: stored)
     }
 
     private func desktopSite(for page: URL?) -> Bool { desktopRequest ?? (siteSettings(page).desktop == true) }
@@ -1361,32 +916,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         loadedWebView?.findInteraction?.presentFindNavigator(showingReplace: false)
     }
 
-    func toggleTranslation() {
-        guard !changingReader else { return }
-        if translation.request == nil {
-            translation = .translating(UUID())
-        } else {
-            translation = .original
-            restoreOriginalText()
-        }
-    }
-
-    func dismissTranslationNotice() {
-        switch translation {
-        case .translated(let request, _): translation = .translated(request, showsNotice: false)
-        case .failed: translation = .original
-        default: break
-        }
-    }
-
-    private func restoreOriginalText() {
-        let document = documents
-        translationCleanup = Task { [weak self] in
-            guard let self, documents == document else { return }
-            _ = await run(PageTools.endTranslation)
-        }
-    }
-
     var readingVoice: String { defaults.string(forKey: AVSpeechSynthesisVoice.readingVoiceKey) ?? "" }
 
     /// The first explicit Listen request consumes the offer even when a good voice
@@ -1398,104 +927,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return !hasMatchingVoice
     }
 
-    func articleText() async -> String? {
-        let revision = documents
-        let result = await run(PageTools.articleText) as? String
-        guard revision == documents, !isPrivateLocked(), isDisplayedInWindow() else { return nil }
-        return result
-    }
-
-    var usesAutomaticReader: Bool {
-        guard let host = DomainName.normalize(url?.host) else { return false }
-        return isPrivate ? privateReaderSites.contains(host) : siteSettings(url).reader == true
-    }
-
-    func setPrivateReader(_ enabled: Bool) {
-        guard isPrivate, let host = DomainName.normalize(url?.host) else { return }
-        if enabled { privateReaderSites.insert(host) } else { privateReaderSites.remove(host) }
-    }
-
-    var readerInsets = UIEdgeInsets.zero {
-        didSet { if readerInsets != oldValue { refreshReaderAppearance() } }
-    }
-
-    private func readerAppearance(in view: WKWebView) -> [String: Any] {
-        var values = ReaderAppearance.preferences(defaults, traits: view.traitCollection, family: readerFamily)
-        let zoom = max(0.1, effectiveZoom)
-        values["left"] = readerInsets.left / zoom
-        values["right"] = readerInsets.right / zoom
-        values["topInset"] = readerInsets.top / zoom
-        return values
-    }
-
-    private func resetReaderFont() {
-        fontLookup?.cancel()
-        fontLookup = nil
-        fontChanges = nil
-        requestedFamily = nil
-        if readerFamily != nil { readerFamily = nil }
-    }
-
-    private func refreshReaderAppearance() {
-        guard isReader, !isPrivateLocked(), let view = loadedWebView else { return }
-        let family = ReaderAppearance.installedFamily(in: defaults)
-        if family != requestedFamily {
-            resetReaderFont()
-            if let family {
-                requestedFamily = family
-                fontChanges = NotificationCenter.default.publisher(
-                    for: Notification.Name(kCTFontManagerRegisteredFontsChangedNotification as String))
-                    .receive(on: DispatchQueue.main)
-                    .sink { [weak self] _ in
-                        self?.resetReaderFont()
-                        self?.refreshReaderAppearance()
-                    }
-                // Show the article immediately. Never join a font lookup on the presentation path.
-                fontLookup = Task { [weak self] in
-                    guard await InstalledFontPicker.available(family), !Task.isCancelled,
-                          let self, isReader, !isPrivateLocked() else { return }
-                    readerFamily = family
-                    refreshReaderAppearance()
-                }
-            }
-        }
-        view.callAsyncJavaScript("globalThis.__xenonReader?.apply(appearance)",
-                                 arguments: ["appearance": readerAppearance(in: view)],
-                                 in: nil, in: .defaultClient, completionHandler: nil)
-    }
-
-    func toggleReader(automatically: Bool = false, haptics: BrowserHaptics? = nil) {
-        guard !changingReader, let view = loadedWebView else { return }
-        if automatically {
-            guard !isReader, !manuallyChangedReader, usesAutomaticReader, !isPrivateLocked() else { return }
-        } else {
-            manuallyChangedReader = true
-        }
-        readerUnavailable = false
-        let document = documents
-        let address = view.url?.absoluteString ?? ""
-        let wasReading = isReader
-        let resumesTranslation = translation.request != nil
-        // Reader copies the page’s own words. Restart translation on the resulting page body.
-        if resumesTranslation { toggleTranslation() }
-        changingReader = true
-        Task {
-            await translationCleanup?.value
-            guard document == documents else { return }
-            let reads = try? await view.callAsyncJavaScript(
-                "return " + PageTools.reader,
-                arguments: ["automatic": automatically, "address": address,
-                            "appearance": readerAppearance(in: view)],
-                contentWorld: .defaultClient) as? Bool
-            guard document == documents else { return }
-            changingReader = false
-            if let reads { isReader = reads }
-            readerUnavailable = !automatically && (reads == nil || (!wasReading && !isReader))
-            if isReader != wasReading, !isPrivateLocked(), isDisplayedInWindow() { haptics?.play(.tap) }
-            if resumesTranslation && translation.request == nil { toggleTranslation() }
-        }
-    }
-
     /// Zooms the page through its viewport: a page at 125% is laid out four fifths as wide and shown at 1.25,
     /// so text wraps and `vh` still measures the screen. CSS `zoom` and `WKWebView.pageZoom` both leave a
     /// `100vh` page taller than the screen.
@@ -1503,59 +934,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func applyZoom() {
         let zoom = effectiveZoom
-        Task { _ = await run("(\(Self.zoomScript))(\(zoom))") }
+        Task { _ = await run(PageScripts.app.call("PageZoom", "\(zoom)")) }
     }
-
-    /// Rewrites `<meta name=viewport>` for the zoom and keeps it rewritten as the page loads or changes it.
-    private static let zoomScript = """
-    zoom => {
-      const state = globalThis.xenonZoom ??= { pages: new Map() };
-      state.zoom = zoom;
-      const scaled = content => {
-        const pairs = new Map(content.split(/[,;]/).map(pair => pair.split('=').map(part => part.trim().toLowerCase())));
-        const times = (key, by) => pairs.has(key) && pairs.set(key, parseFloat(pairs.get(key)) * by);
-        const width = pairs.get('width') ?? (pairs.has('initial-scale') ? 'device-width' : '980');
-        if (width === 'device-width') {
-          // With no width, WebKit lays the page out at the device's width over the initial scale.
-          pairs.delete('width');
-          pairs.set('initial-scale', (parseFloat(pairs.get('initial-scale')) || 1) * state.zoom);
-        } else {
-          pairs.set('width', width);
-          times('width', 1 / state.zoom);
-          times('initial-scale', state.zoom);
-        }
-        times('minimum-scale', state.zoom);
-        times('maximum-scale', state.zoom);
-        return [...pairs].filter(pair => pair[0]).map(pair => pair.join('=')).join(', ');
-      };
-      const apply = () => {
-        const metas = [...document.querySelectorAll('meta[name=viewport]')];
-        // ponytail: a page with no viewport of its own is zoomed once it has loaded, so it lays out twice.
-        if (!metas.length && state.zoom !== 1 && document.head && document.readyState !== 'loading') {
-          metas.push(document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport' })));
-        }
-        for (const meta of metas) {
-          const page = state.pages.get(meta);
-          // Anything but what was written here last is the page's own.
-          const own = page && meta.content === page.written ? page.own : meta.content;
-          const written = state.zoom === 1 ? own : scaled(own);
-          state.pages.set(meta, { own, written });
-          if (meta.content !== written) meta.content = written;
-        }
-      };
-      apply();
-      if (state.observer) return;
-      state.observer = new MutationObserver(apply);
-      const watch = node => {
-        state.observer.disconnect();
-        state.observer.observe(node, { subtree: true, childList: true, attributeFilter: ['content'] });
-      };
-      // The head is all that is watched once the page has one for good.
-      if (document.readyState !== 'loading') return watch(document.head ?? document);
-      watch(document);
-      addEventListener('DOMContentLoaded', () => { apply(); watch(document.head ?? document); }, { once: true });
-    }
-    """
 
     /// The Dark Page button and menu item. The choice lasts for the site: as its Website Settings
     /// override in a regular tab, and for the tab's lifetime in a private one.
@@ -1575,12 +955,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func setDarkPageOverride(_ choice: Bool?, for page: URL?) {
-        guard let host = DomainName.normalize(page?.host) else { return }
+        guard let site = DomainName.normalize(page?.host) else { return }
         if isPrivate {
-            privateDarkPages[host] = choice
+            privateDarkPages[site] = choice
             applyDarkPagesSetting()
         } else {
-            rememberDarkPage(page, choice)
+            host?.rememberDarkPage(choice, for: page)
             // Site notifications follow the address, which may already name the next site.
             if page != url { applyDarkPagesSetting(ifChanged: true) }
         }
@@ -1627,7 +1007,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The page scripts' sources, read once off the main actor and kept for every later navigation.
     private func readPageScripts() async -> (reader: String?, consent: String?) {
         guard let darkPages else { return (nil, nil) }
-        let reader = readerEngine == nil ? Self.readerSource : nil
+        let reader = readerEngine == nil ? TabReaderController.readerSource : nil
+        await PageScripts.load()
         await darkPages.prepare()
         let source = answersCookies && cookieAnswers == nil ? await PageTools.consentSource.value : nil
         let engine = await reader?.value
@@ -1670,7 +1051,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func usesFilters(for page: URL?) -> Bool {
-        page.map(isExcepted) != true
+        page.map { host?.isExcepted($0) == true } != true
     }
 
     private func stageTheme(_ wanted: Bool, in view: WKWebView) {
@@ -1680,73 +1061,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private var answersCookies: Bool { defaults.bool(forKey: Self.cookiePopupsKey) }
 
-    func translate(with session: TranslationSession, request: UUID) async {
-        await translate(request: request) { texts, stillCurrent in
-            var answers: [[String]] = []
-            for try await answer in session.translate(batch: texts.map({
-                TranslationSession.Request(sourceText: $0[1], clientIdentifier: $0[0])
-            })) {
-                guard stillCurrent() else { break }
-                answers.append([answer.clientIdentifier ?? "", answer.targetText])
-            }
-            return answers
-        }
-    }
-
-    #if DEBUG && targetEnvironment(simulator)
-    /// The system translator refuses to run in Simulator. UI tests set this to mark each text instead.
-    nonisolated static let simulatedTranslationKey = "xenon.translation.simulated"
-
-    func simulateTranslation(request: UUID) async {
-        await translate(request: request) { texts, _ in texts.map { [$0[0], "Traduit : " + $0[1]] } }
-    }
-    #endif
-
-    /// Shows the page's text translated, a batch at a time, and goes on to what the page adds, until cancelled.
-    /// `answers` turns `[id, text]` pairs into translated pairs and may stop early once `stillCurrent` is false.
-    private func translate(request: UUID,
-                           answers: ([[String]], @MainActor () -> Bool) async throws -> [[String]]) async {
-        guard let webView = loadedWebView else { return }
-        let document = documents
-        func stillCurrent() -> Bool {
-            translation.request == request && documents == document && !Task.isCancelled
-        }
-        await translationCleanup?.value
-        do {
-            while stillCurrent() {
-                let texts = await run(PageTools.textsToTranslate) as? [[String]] ?? []
-                guard stillCurrent() else { return }
-                if texts.isEmpty {
-                    if case .translating = translation { throw TranslationError.nothingToTranslate }
-                    try await Task.sleep(for: .seconds(1))
-                    continue
-                }
-                let translated = try await answers(texts, stillCurrent)
-                guard stillCurrent() else { return }
-                let applied = try await webView.callAsyncJavaScript(
-                    "return " + PageTools.putTranslations, arguments: ["answers": translated], contentWorld: .defaultClient) as? Int
-                guard stillCurrent() else { return }
-                // The page may have replaced every text meanwhile. The next batch takes its new ones.
-                if applied ?? 0 > 0, case .translating = translation { translation = .translated(request, showsNotice: true) }
-            }
-        } catch {
-            guard stillCurrent() else { return }
-            let cancelled = error is CancellationError || (error as? CocoaError)?.code == .userCancelled
-            if #available(iOS 26.0, *), TranslationError.alreadyCancelled ~= error {
-                translation = .original
-            } else {
-                translation = cancelled ? .original : .failed(request)
-            }
-            restoreOriginalText()
-        }
-    }
-
     // ponytail: the page is asked on load and at most five times a second while it scrolls, so a bar that
     // pins without a scroll goes unseen until the next one. A script that reports the change is the upgrade.
     /// Looks again at whether the page holds a bar at its top, and one at its bottom.
     func notePinnedTop() {
         // A page still under the picture is checked once it is rebuilt.
-        guard !heldPageKeepsBand else { return }
+        guard !snapshots.heldPageKeepsBand else { return }
         pinIsStale = true
         guard pinCheck == nil else { return }
         pinCheck = Task {
@@ -1757,7 +1077,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 let settling = !pinIsStale
                 pinIsStale = false
                 let document = documents
-                if let pins = await pinnedBars(), document == documents, !heldPageKeepsBand {
+                if let pins = await pinnedBars(), document == documents, !snapshots.heldPageKeepsBand {
                     if pins.top, topBar != pins.topBar { topBar = pins.topBar }
                     for (edge, pinned) in [(\BrowserTab.pinsItsTop, pins.top), (\.pinsItsBottom, pins.bottom)]
                     where self[keyPath: edge] != pinned {
@@ -1778,53 +1098,25 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
+    /// Takes the page's bars at once, if it is still the `current` one when it answers.
+    func readPinnedBars(while current: () -> Bool) async {
+        if let pins = await pinnedBars(), current() { (pinsItsTop, pinsItsBottom, topBar) = pins }
+    }
+
     /// A bottom bar is looked for only where the web view keeps it clear by its frame.
     private func pinnedBars() async -> (top: Bool, bottom: Bool, topBar: CGFloat)? {
         let host = loadedWebView?.superview as? BrowserWebView.PageHost
         let framed = host?.usesObscuredInsets == false
-        guard let pins = await run("(\(Self.pinnedBarsScript))(\(framed), \(host?.bounds.height ?? 0))") as? [Double],
+        guard let pins = await run(PageScripts.app.call("PinnedBars", "\(framed)", "\(host?.bounds.height ?? 0)")) as? [Double],
               pins.count == 2 else { return nil }
         return (pins[0] >= 0, pins[1] >= 0, pins[0] * (loadedWebView?.bounds.width ?? 0))
     }
 
-    /// How tall a bar fixed or sticky under the top edge of the page's window is, and with `bottom` one over its
-    /// bottom edge, each as a share of the window's width, which holds at any zoom, or -1 for none. Something
-    /// pinned that fills the window, such as a backdrop, is no bar: one as tall as half the `pane`, whose height
-    /// does not change as the page is ended above the controls. A bar can overflow a pinned wrapper of no height,
-    /// so what shows is measured too. WebKit answers for no point outside what shows, and a page resting below
-    /// the status band shows none of its bottom edge (`innerHeight` leaves the band out), so there the page's
-    /// elements are measured instead.
-    // ponytail: the first 3,000 elements are measured, so a bar deeper in a large page goes unseen until the
-    // page scrolls and shows its bottom edge, and a second bar stacked under the top one is not counted in its
-    // height. A script that reports its pinned bars is the upgrade.
-    private static let pinnedBarsScript = """
-    (bottom, pane) => {
-      const tall = element => element.getBoundingClientRect().height;
-      const pinned = hits => {
-        for (const hit of hits) {
-          let element = hit;
-          while (element && element !== document.documentElement
-                 && !['fixed', 'sticky'].includes(getComputedStyle(element).position)) element = element.parentElement;
-          if (element && element !== document.documentElement && tall(element) < (pane || innerHeight) / 2) {
-            return Math.max(tall(element), tall(hit)) / innerWidth;
-          }
-        }
-        return -1;
-      };
-      const height = document.documentElement.clientHeight, middle = innerWidth / 2;
-      const measured = y => Array.from(document.body.getElementsByTagName('*')).slice(0, 3000).filter(element => {
-        const box = element.getBoundingClientRect();
-        return box.top <= y && box.bottom > y && box.left <= middle && box.right > middle;
-      });
-      return [pinned(globalThis.__xenonReportBackground?.() ?? document.elementsFromPoint(middle, 1)),
-              bottom ? pinned(innerHeight < height ? measured(height - 1)
-                                                   : document.elementsFromPoint(middle, height - 1)) : -1];
-    }
-    """
-
     /// Xenon's page tools run apart from the page's own scripts.
-    private func run(_ script: String) async -> Any? {
-        try? await loadedWebView?.evaluateJavaScript(script, contentWorld: .defaultClient)
+    /// Asks for `script` only once the scripts are read: a command can come before the first page does.
+    func run(_ script: @autoclosure () -> String) async -> Any? {
+        await PageScripts.load()
+        return try? await loadedWebView?.evaluateJavaScript(script(), contentWorld: .defaultClient)
     }
 
     /// Names the tab after the page WebKit holds again, once a load that failed or stopped has taken its title.
@@ -1947,8 +1239,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             previousPage: previous == classified.destination ? nil : previous
         )
         controls = .shown
-        clearLaunchPicture()
-        revealPage()
+        snapshots.clearLaunchPicture()
+        snapshots.revealPage()
     }
 
     /// Put this tab's rule lists on its web view for a page at `page`. The built-in list carries the reader's
@@ -1994,18 +1286,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             reader: readerEngine != nil,
             consent: answersCookies && cookieAnswers != nil
         )
-        guard installedScripts != desired else { return }
+        guard PageScripts.loaded, installedScripts != desired else { return }
         let previous = installedScripts
         installedScripts = desired
         let controller = webView.configuration.userContentController
         let privacyScript: WKUserScript? = if let privacySettings,
             privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
             WKUserScript(
-                source: Self.privacyScript(
-                    fingerprintProtection: privacySettings.blockFingerprinting,
-                    sendGlobalPrivacyControl: privacySettings.sendGlobalPrivacyControl,
-                    sendDoNotTrack: privacySettings.sendDoNotTrack
-                ),
+                source: PageScripts.app.call("PrivacySignals", "\(privacySettings.blockFingerprinting)",
+                                             "\(privacySettings.sendGlobalPrivacyControl)", "\(privacySettings.sendDoNotTrack)"),
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: false
             )
@@ -2089,47 +1378,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             }
         ]
     }
-
-    private static func privacyScript(
-        fingerprintProtection: Bool,
-        sendGlobalPrivacyControl: Bool,
-        sendDoNotTrack: Bool
-    ) -> String {
-        """
-    (() => {
-      const define = (object, key, getter) => {
-        try { Object.defineProperty(object, key, { get: getter, configurable: true }); } catch (_) {}
-      };
-      if (\(fingerprintProtection ? "true" : "false")) {
-        // WebKit already rounds the core count to 4 or 8. Leave it and the automation status
-        // alone: a replaced getter makes bot checks, such as Costco's, refuse the page's requests.
-        const original = HTMLCanvasElement.prototype.toDataURL;
-        HTMLCanvasElement.prototype.toDataURL = function(...args) {
-          try {
-            const context = this.getContext('2d');
-            if (context && this.width && this.height) {
-              const pixel = context.getImageData(0, 0, 1, 1);
-            const originalPixel = new Uint8ClampedArray(pixel.data);
-            pixel.data[0] ^= 1;
-            context.putImageData(pixel, 0, 0);
-            const result = original.apply(this, args);
-            pixel.data.set(originalPixel);
-            context.putImageData(pixel, 0, 0);
-            return result;
-          }
-        } catch (_) {}
-        return original.apply(this, args);
-        };
-      }
-      if (\(sendGlobalPrivacyControl ? "true" : "false")) {
-        define(Navigator.prototype, 'globalPrivacyControl', () => true);
-      }
-      if (\(sendDoNotTrack ? "true" : "false")) {
-        define(Navigator.prototype, 'doNotTrack', () => '1');
-      }
-    })();
-    """
-    }
 }
 
 extension BrowserTab: WKNavigationDelegate {
@@ -2139,35 +1387,11 @@ extension BrowserTab: WKNavigationDelegate {
         track(navigation, started: true, picked: historyPick?.navigation === navigation ? historyPick?.address : nil)
         historyPick = nil
         startedNavigation = true
-        holdPage(of: webView)
+        snapshots.holdPage(of: webView)
         // Only the page process reports a load it started.
         if !pageProcessReady { pageProcessReady = true }
         traceNavigation("started", in: webView)
         DiagnosticLog.record("tab[\(shortID)] didStartProvisional url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
-    }
-
-    /// Captures a PNG snapshot of the current regular tab for feedback attachment.
-    /// Private tabs and start pages return `nil`.
-    func captureFeedbackSnapshot() async -> Data? {
-        guard !isPrivate, canKeepPage, let url, let webView = loadedWebView else { return nil }
-        let document = documents
-        let generation = previewGeneration
-        let pair = AsyncStream<UIImage>.makeStream(bufferingPolicy: .bufferingOldest(1))
-        let deadline = Task { [clock] in
-            try? await clock.sleep(for: .seconds(3))
-            pair.continuation.finish()
-        }
-        defer { deadline.cancel() }
-        webView.takeSnapshot(with: nil) { image, _ in
-            if let image { pair.continuation.yield(image) }
-            pair.continuation.finish()
-        }
-        for await image in pair.stream {
-            let data = await Task.detached { image.pngData() }.value
-            guard documents == document, previewGeneration == generation, self.url == url, canKeepPage else { return nil }
-            return data
-        }
-        return nil
     }
 
     func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
@@ -2176,26 +1400,13 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard !committed, accepts(webView, navigation) else { return }
-        let item = webView.backForwardList.currentItem
-        if let response = pendingPopUpRecovery, response.navigation === navigation {
-            // Older WebKit lacks a response navigation ID. Match the final destination too,
-            // ignoring fragments, which aren't sent to the server.
-            let matches = response.url.absoluteString.prefix { $0 != "#" } == webView.url?.absoluteString.prefix { $0 != "#" }
-            allowsPopUpRecovery = matches && response.allowed && !inheritsPopUpRestrictions
-            if let item {
-                if allowsPopUpRecovery { recoverablePages.add(item) } else { recoverablePages.remove(item) }
-            }
-        } else {
-            allowsPopUpRecovery = recoverablePages.contains(item)
-        }
-        pendingPopUpRecovery = nil
+        popUps.pageCommitted(navigation, in: webView)
         committed = true
-        // Until now this page could not ask. Any question came from the page it replaces.
-        if unsavedLocationPage === navigation { unsavedLocationPage = nil }
+        dialogs.pageCommitted(navigation)
         hasRenderedDocument = true
         traceNavigation("committed", in: webView)
-        DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(hasDrawn)")
-        clearPagePreview()
+        DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(snapshots.hasDrawn)")
+        snapshots.clearPagePreview()
         failedNavigation = nil
         url = webView.url.map(Self.publicURL)
         hasReportMarkers = false
@@ -2213,13 +1424,8 @@ extension BrowserTab: WKNavigationDelegate {
         if offeredTheme != nil { offeredTheme = nil }
         if offersVoiceDownload { offersVoiceDownload = false }
         controls = .shown
-        isReader = false
-        readerUnavailable = false
-        changingReader = false
-        manuallyChangedReader = false
-        translation = .original
-        translationCleanup?.cancel()
-        translationCleanup = nil
+        reader.pageReplaced()
+        translator.pageReplaced()
         documents += 1
         (webView.superview as? BrowserWebView.PageHost)?.seatPage()
         faviconURL = nil
@@ -2234,15 +1440,12 @@ extension BrowserTab: WKNavigationDelegate {
         } else {
             isDarkPage = lastDarkPreference
         }
-        showHeldPage(over: webView)
-        if heldPage?.superview != nil {
-            heldPageKeepsBand = true
-        } else {
+        if !snapshots.showHeldPage(over: webView) {
             showEdges(top: nil, bottom: [], in: webView)
             pinsItsTop = false
             pinsItsBottom = false
         }
-        uncoverFirstPage(in: webView)
+        snapshots.uncoverFirstPage(in: webView)
         applyZoom()
     }
 
@@ -2268,23 +1471,17 @@ extension BrowserTab: WKNavigationDelegate {
         noteDisplayedPage(in: webView)
         if title != resolvedTitle { title = resolvedTitle }
         if rawURL.scheme == ReleaseNotes.bundledScheme { updateReportedNotes() }
-        onNavigation?(self, url, resolvedTitle, countsAsVisit)
+        host?.recordNavigation(of: self, to: url, title: resolvedTitle, countsAsVisit: countsAsVisit)
         // Wait for the committed document's end scripts, including Readability.
-        if committed, displayedPage == url, usesAutomaticReader { toggleReader(automatically: true) }
+        if committed, displayedPage == url, reader.usesAutomaticReader { reader.toggleReader(automatically: true) }
         notePinnedTop()
-        // WebKit can return the new page to the top after the load finishes, on its first drawn frame.
-        if hasDrawn, launchScroll > 0 { uncoverFirstPage(in: webView) }
-        if hasDrawn { capturePagePreview() }
+        snapshots.pageFinished(in: webView)
         guard rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme else { return }
         let iconGeneration = siteIcons.generation
         let document = documents
         Task {
             // The icon a site offers for a home screen, and the one it shows in a tab.
-            let script = """
-            [document.querySelector('link[rel~=apple-touch-icon][href]'),
-             Array.from(document.querySelectorAll('link[rel~=icon][href]')).pop()].map(link => link ? link.href : '')
-            """
-            let links = ((try? await webView.evaluateJavaScript(script)) as? [String] ?? []).map { link in
+            let links = ((try? await webView.evaluateJavaScript(PageScripts.app.call("IconLinks"))) as? [String] ?? []).map { link in
                 URL(string: link).flatMap { $0.isHTTPOrHTTPS ? $0 : nil }
             }
             guard documents == document else { return }
@@ -2322,7 +1519,7 @@ extension BrowserTab: WKNavigationDelegate {
         retireNavigation()
         pendingLoad = nil
         documents += 1
-        clearPagePreview()
+        snapshots.clearPagePreview()
         if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme, !attemptedBundledRecovery {
             attemptedBundledRecovery = true
             if isSceneBackgrounded() || !isDisplayedInWindow() {
@@ -2424,7 +1621,7 @@ extension BrowserTab: WKNavigationDelegate {
         withError error: any Error
     ) {
         guard accepts(webView, navigation) else { return }
-        releaseHeldPage()
+        snapshots.releaseHeldPage()
         restoreDisplayedPage(in: webView)
         // A link that became a download interrupts its page load (WebKit error 102); the page stays.
         let restoring = navigation != nil && reconstruction === navigation
@@ -2486,11 +1683,7 @@ extension BrowserTab: WKNavigationDelegate {
             self?.showNavigationFailure(nsErr, destination: failedURL, provisional: false)
         }
         // Text can have arrived before its first paint, but text in a hidden body is nothing to read.
-        webView.evaluateJavaScript("""
-            performance.getEntriesByName("first-contentful-paint").length > 0
-                || !!document.body?.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-                && !!document.body.innerText.trim()
-            """, in: nil, in: .defaultClient) { [weak self, weak webView] answer in
+        webView.evaluateJavaScript(PageScripts.app.call("ReadableText"), in: nil, in: .defaultClient) { [weak self, weak webView] answer in
             guard let self, let webView, readableDeadline != nil, documents == document,
                   accepts(webView, navigation) else { return }
             readableDeadline?.cancel()
@@ -2570,7 +1763,7 @@ extension BrowserTab: WKNavigationDelegate {
         if #available(iOS 18.4, *), navigationAction.navigationType == .linkActivated,
            !navigationAction.shouldPerformDownload, BrowserEntry.web(url),
            navigationAction.modifierFlags.contains(.command) || navigationAction.buttonNumber.contains(.init(rawValue: 4)) {
-            onBackgroundLink?(url)
+            host?.openInBackground(url, from: self)
             return (.cancel, preferences)
         }
         // Only a fresh top-level GET tap may leave its store. WebKit retains
@@ -2578,7 +1771,7 @@ extension BrowserTab: WKNavigationDelegate {
         if navigationAction.navigationType == .linkActivated, !navigationAction.shouldPerformDownload,
            navigationAction.targetFrame?.isMainFrame != false, navigationAction.request.httpMethod == "GET",
            navigationAction.request.httpBody == nil, navigationAction.request.httpBodyStream == nil,
-           BrowserEntry.web(url), requestProfile?(cleanLink(url), navigationAction.targetFrame == nil) == true {
+           BrowserEntry.web(url), host?.openInProfile(cleanLink(url), from: self, newWindow: navigationAction.targetFrame == nil) == true {
             return (.cancel, preferences)
         }
         if navigationAction.shouldPerformDownload, !isPrivate, !loadedFromForm, canKeepPage,
@@ -2646,7 +1839,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     /// WebKit owns forms, history, downloads and subframes. Only replace a top-level link.
-    private func linkDestination(for action: WKNavigationAction, url: URL) -> URL {
+    func linkDestination(for action: WKNavigationAction, url: URL) -> URL {
         guard action.targetFrame?.isMainFrame != false, !action.shouldPerformDownload,
               action.request.httpMethod == "GET",
               action.navigationType == .linkActivated || (action.navigationType == .other && !loadedFromForm)
@@ -2657,7 +1850,7 @@ extension BrowserTab: WKNavigationDelegate {
 
     /// Sends a followed link to another app when Open Links in Apps says so. One that stays may
     /// come back with the question to show over its page.
-    private func route(_ url: URL) async -> (handed: Bool, prompt: LinkPrompt?) {
+    func route(_ url: URL) async -> (handed: Bool, prompt: LinkPrompt?) {
         switch linkVerdict(url) {
         case .stay:
             return (false, nil)
@@ -2665,16 +1858,14 @@ extension BrowserTab: WKNavigationDelegate {
             return (false, prompt)
         case .open(let app):
             // A web link falls back to its page. Another app's link has nowhere else to go, so say none took it.
-            guard await handLink(url, app) else {
+            guard await host?.handLink(url, to: app, from: self) == true else {
                 return (false, url.isHTTPOrHTTPS ? nil : .unopened(url, catalog: LinkApp.catalog))
             }
-            if app == nil { onAppFound?(url) }
+            if app == nil { host?.noteAppFound(for: url, from: self) }
             return (true, nil)
         }
     }
-}
 
-extension BrowserTab {
     /// What WebKit cannot show, and what a server marks as an attachment, is downloaded.
     func webView(_ webView: WKWebView,
                  decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -2708,7 +1899,7 @@ extension BrowserTab {
                 navigation = currentNavigation
             }
             if let navigation, accepts(webView, navigation), !committed {
-                pendingPopUpRecovery = (navigation, final, PopUpObserver.allowsRecovery(from: navigationResponse.response))
+                popUps.note(navigationResponse.response, at: final, for: navigation)
             }
             await preparePageScripts(for: final, in: webView)
             if loadedWebView === webView { allowedResponse = true }
@@ -2724,56 +1915,14 @@ extension BrowserTab {
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
         downloads?.track(download, fromForm: loadedFromForm)
     }
-}
 
-extension BrowserTab: WKUIDelegate {
-    func permission(in view: WKWebView, host: String) -> WKPermissionDecision {
-        guard loadedWebView === view, isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(),
-              !host.isEmpty else { return .deny }
-        // Let WebKit own the origin-specific decision and changes to system consent. A private
-        // tab's nonpersistent data store never consults or writes the regular permission store.
-        return .prompt
-    }
-
-    func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
-                 initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
-        permission(in: webView, host: origin.host)
-    }
-
-    @available(iOS 27.0, *)
-    func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
-                 initiatedBy frame: WKFrameInfo) async -> WKPermissionDecision {
-        await locationPermission(in: webView, host: origin.host)
-    }
-
-    /// WebKit forgets the answer to its own prompt with the page, so Xenon asks for a regular tab and keeps the choice
-    /// in the site's settings. A private tab leaves the question to WebKit, and neither reads nor writes that choice.
-    func locationPermission(in view: WKWebView, host: String) async -> WKPermissionDecision {
-        let decision = permission(in: view, host: host)
-        guard decision == .prompt, !isPrivate else { return decision }
-        unsavedLocationPage = currentNavigation
-        // While another page loads, the one being left can still ask, and WebKit without
-        // https://bugs.webkit.org/show_bug.cgi?id=306286 names the next page's site for it. Never answer that from a saved choice.
-        guard committed else { return .prompt }
-        let site = URL(string: "https://\(host)/")
-        if let allowed = siteSettings(site).location { return allowed ? .grant : .deny }
-        // WebKit can ask over a sheet that is already open. That answer lasts as long as the page.
-        guard answer == nil, presenter(over: view) != nil else { return .prompt }
-        let answer = await withCheckedContinuation { continuation in
-            ask(view, title: "Allow “\(host)” to use your current location?",
-                choices: [("Don’t Allow", .cancel, "deny"), ("Allow", .default, "allow")]) {
-                continuation.resume(returning: $0?.first)
-            }
-        }
-        // Leaving the page or locking it dismisses the question unanswered.
-        guard let answer else { return .deny }
-        unsavedLocationPage = nil
-        rememberLocation(site, answer == "allow")
-        return answer == "allow" && permission(in: view, host: host) == .prompt ? .grant : .deny
+    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                 completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        dialogs.signIn(to: challenge, in: webView, completionHandler: completionHandler)
     }
 
     func endPageInteraction() {
-        if isReader { resetReaderFont() }
+        if reader.isReader { reader.resetReaderFont() }
         dismissPageOutput()
         if SpokenArticle.shared.tabID == id { SpokenArticle.shared.stop() }
         endDocumentPrompts()
@@ -2784,160 +1933,40 @@ extension BrowserTab: WKUIDelegate {
     /// The document is going away or behind a lock, so nothing it asked for stays on offer.
     private func endDocumentPrompts() {
         clearPopUps()
-        cancelPanel()
+        dialogs.cancelPanel()
+    }
+}
+
+extension BrowserTab: WKUIDelegate {
+    func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+                 initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+        dialogs.permission(in: webView, host: origin.host)
     }
 
-    /// Dismisses the page's modal only. A tab moving to another window keeps its document and blocked pop-ups.
-    func cancelPanel() {
-        panel?.dismiss(animated: false)
-        finishPanel(nil)
-    }
-
-    /// Dismisses the page's modal once its tab has left both panes. Panes swap tabs one at a time, so this looks after both.
-    func cancelHiddenPanel() {
-        guard panel != nil else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !isDisplayedInWindow() else { return }
-            cancelPanel()
-        }
-    }
-
-    private func finishPanel(_ values: [String]?) {
-        let completion = answer
-        answer = nil
-        panel = nil
-        completion?(values)
-    }
-
-    /// An origin as a panel names it, without the port its scheme implies.
-    private static func originTitle(_ scheme: String, _ host: String, _ port: Int) -> String {
-        let implied = port == 0 || port == defaultPort(scheme)
-        let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-        return "\(scheme)://\(name)\(implied ? "" : ":\(port)")"
-    }
-
-    private static func defaultPort(_ scheme: String?) -> Int { scheme == "https" ? 443 : 80 }
-
-    private static let passwordMethods = [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest,
-                                          NSURLAuthenticationMethodNTLM]
-
-    /// Asks for the name and password a server wants before it sends the page. Only the page's own server may ask, so a
-    /// picture or frame from another one cannot borrow the prompt. WebKit keeps the answer in memory with the tab's store.
-    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
-                 completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        let space = challenge.protectionSpace
-        guard Self.passwordMethods.contains(space.authenticationMethod), !space.isProxy(),
-              let page = webView.url, page.scheme == space.protocol, page.host?.lowercased() == space.host.lowercased(),
-              (page.port ?? Self.defaultPort(page.scheme)) == space.port else {
-            return completionHandler(.performDefaultHandling, nil)
-        }
-        let refused = challenge.previousFailureCount > 0
-        let scheme = page.scheme ?? "http"
-        let message = [refused ? "The user name or password is incorrect." : nil,
-                       scheme == "https" ? nil : "Your password will be sent without encryption."].compactMap(\.self)
-        ask(webView, title: Self.originTitle(scheme, space.host, space.port),
-            message: message.isEmpty ? nil : message.joined(separator: " "),
-            choices: [("Cancel", .cancel, nil), ("Sign In", .default, "")],
-            fields: [
-                {
-                    $0.placeholder = "User Name"
-                    $0.accessibilityLabel = "User Name"
-                    $0.text = refused ? challenge.proposedCredential?.user : nil
-                    $0.textContentType = .username
-                    $0.autocapitalizationType = .none
-                    $0.autocorrectionType = .no
-                },
-                {
-                    $0.placeholder = "Password"
-                    $0.accessibilityLabel = "Password"
-                    $0.textContentType = .password
-                    $0.isSecureTextEntry = true
-                }
-            ]) { typed in
-            if let typed {
-                completionHandler(.useCredential, URLCredential(user: typed[0], password: typed[1], persistence: .forSession))
-            } else {
-                // The server's own page appears. Default handling would send a refused password again, without end.
-                completionHandler(refused ? .useCredential : .performDefaultHandling, nil)
-            }
-        }
-    }
-
-    private func ask(_ view: WKWebView, frame: WKFrameInfo, message: String, cancel: Bool,
-                     input: String? = nil, completion: @escaping (String?) -> Void) {
-        let origin = frame.securityOrigin
-        let title = origin.host.isEmpty ? "This page" : Self.originTitle(origin.protocol, origin.host, origin.port)
-        ask(view, title: title, message: message, choices: (cancel ? [("Cancel", .cancel, nil)] : []) + [("OK", .default, "")],
-            fields: input.map { text in [{ $0.text = text }] } ?? []) { completion($0?.first) }
-    }
-
-    /// The controller that can show a visible page's question now.
-    private func presenter(over view: WKWebView) -> UIViewController? {
-        guard loadedWebView === view, isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(),
-              let presenter = view.window?.rootViewController, presenter.presentedViewController == nil else { return nil }
-        return presenter
-    }
-
-    /// A sheet on its way out, such as the Library after it opened this page.
-    private func closingSheet(over view: WKWebView) -> (any UIViewControllerTransitionCoordinator)? {
-        guard let sheet = view.window?.rootViewController?.presentedViewController, sheet.isBeingDismissed else { return nil }
-        return sheet.transitionCoordinator
-    }
-
-    /// Shows the panel now, or once a closing sheet has gone, unless the page's question ended meanwhile.
-    private func show(_ alert: UIAlertController, over view: WKWebView) {
-        if let presenter = presenter(over: view) {
-            presenter.present(alert, animated: true)
-        } else if let sheet = closingSheet(over: view) {
-            sheet.animate(alongsideTransition: nil) { [weak self] _ in
-                DispatchQueue.main.async {
-                    guard let self, self.panel === alert else { return }
-                    self.show(alert, over: view)
-                }
-            }
-        } else {
-            finishPanel(nil)
-        }
-    }
-
-    /// Answers with the chosen action's value, or the text typed in each field. `nil` when it goes unanswered.
-    private func ask(_ view: WKWebView, title: String, message: String? = nil,
-                     choices: [(title: String, style: UIAlertAction.Style, answer: String?)],
-                     fields: [(UITextField) -> Void] = [], completion: @escaping ([String]?) -> Void) {
-        guard answer == nil else { completion(nil); return }
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        for field in fields { alert.addTextField(configurationHandler: field) }
-        for choice in choices {
-            alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { [weak self, weak alert] _ in
-                guard let self, let alert, panel === alert else { return }
-                finishPanel(choice.answer.map { value in
-                    fields.isEmpty ? [value] : (alert.textFields ?? []).map { $0.text ?? "" }
-                })
-            })
-        }
-        answer = completion
-        panel = alert
-        show(alert, over: view)
+    @available(iOS 27.0, *)
+    func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
+                 initiatedBy frame: WKFrameInfo) async -> WKPermissionDecision {
+        await dialogs.locationPermission(in: webView, host: origin.host)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
-        ask(webView, frame: frame, message: message, cancel: false) { _ in completionHandler() }
+        dialogs.ask(webView, frame: frame, message: message, cancel: false) { _ in completionHandler() }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
-        ask(webView, frame: frame, message: message, cancel: true) { completionHandler($0 != nil) }
+        dialogs.ask(webView, frame: frame, message: message, cancel: true) { completionHandler($0 != nil) }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void) {
-        ask(webView, frame: frame, message: prompt, cancel: true, input: defaultText ?? "", completion: completionHandler)
+        dialogs.ask(webView, frame: frame, message: prompt, cancel: true, input: defaultText ?? "", completion: completionHandler)
     }
 
     func webViewDidClose(_ webView: WKWebView) {
         guard webView === loadedWebView, let openerID else { return }
-        onCloseWindow?(self, openerID)
+        host?.closeWindow(of: self, returningTo: openerID)
     }
 
     /// Tells the page's host about a field that takes focus, before the keyboard rises for it.
@@ -2955,194 +1984,16 @@ extension BrowserTab: WKUIDelegate {
         }
     }
 
-    /// The controller retains its handler. Resolve the tab through the reporting view's weak delegate.
-    @MainActor private final class PopUpObserver: NSObject, WKScriptMessageHandler {
-        // Recovery loads a fresh tab without an opener. Every enforced CSP must allow
-        // both opening a window and dropping the sandbox it would otherwise inherit.
-        static func allowsRecovery(from response: URLResponse) -> Bool {
-            guard let http = response as? HTTPURLResponse else { return false }
-            guard let policies = http.value(forHTTPHeaderField: "Content-Security-Policy") else { return true }
-            for policy in policies.lowercased().split(separator: ",") {
-                for directive in policy.split(separator: ";") {
-                    let tokens = directive.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" || $0 == "\r" || $0 == "\u{c}" })
-                    guard tokens.first == "sandbox" else { continue }
-                    guard tokens.contains("allow-popups"), tokens.contains("allow-popups-to-escape-sandbox") else { return false }
-                    break // The first occurrence of a directive wins within a policy.
-                }
-            }
-            return true
-        }
-
-        // A blocked open never reaches createWebViewWith. Observe WebKit's result, leaving its
-        // WindowProxy, target resolution and user activation alone. A tapped noopener also returns null.
-        static let script = WKUserScript(source: #"""
-            (() => {
-              const open = window.open;
-              window.open = function(...args) {
-                const active = navigator.userActivation.isActive;
-                const result = Reflect.apply(open, this, args);
-                if (result === null && !active && args[0]) {
-                  try {
-                    const target = String(args[1] ?? '').toLowerCase();
-                    if (!['_self', '_parent', '_top'].includes(target)) {
-                      const url = new URL(args[0], document.baseURI);
-                      window.webkit.messageHandlers.xenonBlockedPopUp.postMessage(url.href);
-                    }
-                  } catch {}
-                }
-                return result;
-              };
-            })();
-            """#, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-
-        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            // A frame may have been denied by its sandbox. Even a direct message from it
-            // must not offer to reopen the destination outside that sandbox.
-            guard message.frameInfo.isMainFrame, let view = message.webView,
-                  let tab = view.uiDelegate as? BrowserTab,
-                  view === tab.loadedWebView, tab.committed, tab.allowsPopUpRecovery, !tab.isPrivateLocked(),
-                  let address = message.body as? String, address.utf8.count <= 16_384,
-                  let url = URL(string: address), BrowserEntry.web(url) else { return }
-            let announce = tab.allowsPopUpBanners && !tab.showsConnection
-            tab.blockedPopUps.record(url, announce: announce)
-        }
-    }
-
-    @discardableResult
-    func dismissPopUp(_ id: UUID) -> Bool {
-        guard blockedPopUps.noticeID == id else { return false }
-        blockedPopUps.noticeID = nil
-        return true
-    }
-
-    func openPopUp(_ id: UUID, fromNotice: Bool = false) async -> Bool {
-        guard let view = loadedWebView, isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded() else { return false }
-        if fromNotice {
-            guard dismissPopUp(id) else { return false }
-            if blockedPopUps.count > 1 {
-                controls = .shown
-                connectionPath = [.blockedPopUps]
-                showsConnection = true
-                return true
-            }
-        }
-        guard let pending = blockedPopUps.recent.first(where: { $0.id == id }) else { return false }
-        let destination = cleanLink(pending.url)
-        let document = documents
-        let source = view.url
-        var prompt: LinkPrompt?
-        if destination.host != source?.host {
-            let result = await route(destination)
-            if result.handed { return true }
-            prompt = result.prompt
-        }
-        guard documents == document, committed, view === loadedWebView, view.url == source,
-              isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(),
-              // A lock that came and went while the app answered took the offer with it.
-              blockedPopUps.recent.contains(where: { $0.id == id }),
-              let child = onOpenWindow?(view.configuration, destination, prompt) else { return false }
-        // Unlike a live WebKit window, this request was cancelled before a child existed.
-        child.load(URLRequest(url: destination))
-        return true
-    }
-
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        guard navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
-        var prompt: LinkPrompt?
-        let destination = linkDestination(for: navigationAction, url: url)
-        if url.host != webView.url?.host, case .ask(let question) = linkVerdict(destination) { prompt = question }
-        // WebKit carries an opener's sandbox into the auxiliary window across navigations.
-        // A subframe can add restrictions we cannot establish from the main response.
-        let mainFrame = (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame == true
-        let restricted = webView !== loadedWebView || !committed || !allowsPopUpRecovery || !mainFrame
-        let child = onOpenWindow?(configuration, url, prompt)
-        let tab = child?.uiDelegate as? BrowserTab
-        tab?.inheritsPopUpRestrictions = restricted
-        // Only a tapped link lets Back close the new tab and return here; window.open never does.
-        if navigationAction.navigationType == .linkActivated { tab?.linkSourceID = id }
-        return child
-    }
-}
-
-@MainActor
-private final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler {
-    private let tabShortID: String
-    private let isPrivate: Bool
-    private var requests: [ObjectIdentifier: Task<Void, Never>] = [:]
-
-    init(tabShortID: String, isPrivate: Bool) {
-        self.tabShortID = tabShortID
-        self.isPrivate = isPrivate
-    }
-
-    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
-        let id = ObjectIdentifier(urlSchemeTask)
-        let url = urlSchemeTask.request.url
-        requests[id] = Task {
-            defer { requests[id] = nil }
-            // The distributor lookup can stall. Never hold a local page waiting for it.
-            let feedback = FeedbackConfiguration.shared
-            let preview = feedback.preview
-            let isTestFlight = feedback.reports?.installed.map { $0.build.channel == .testflight } ?? BrowserApplication.profile.isTestFlight
-            let resource = await Task.detached { () -> ReleaseNotes.BundledResource? in
-                guard let url, let directory = FeedbackConfiguration.changelog(preview: preview) else { return nil }
-                return ReleaseNotes.bundledResource(for: url, in: directory, isTestFlight: isTestFlight)
-            }.value
-            guard !Task.isCancelled else { return }
-            respond(to: urlSchemeTask, with: resource)
-        }
-    }
-
-    private func respond(to urlSchemeTask: any WKURLSchemeTask, with resource: ReleaseNotes.BundledResource?) {
-        guard let url = urlSchemeTask.request.url, let resource,
-              let response = HTTPURLResponse(
-                  url: url,
-                  statusCode: 200,
-                  httpVersion: "HTTP/1.1",
-                  headerFields: [
-                      "Content-Type": resource.mimeType,
-                      "Content-Length": "\(resource.data.count)",
-                      "Access-Control-Allow-Origin": "*",
-                      "Referrer-Policy": "no-referrer",
-                      "Content-Security-Policy": "script-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'",
-                  ]
-              )
-        else {
-            DiagnosticLog.record("tab[\(tabShortID)] schemeHandler 404 url=\(DiagnosticLog.redacted(urlSchemeTask.request.url, isPrivate: isPrivate))")
-            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
-            return
-        }
-        DiagnosticLog.record("tab[\(tabShortID)] schemeHandler 200 url=\(DiagnosticLog.redacted(url, isPrivate: isPrivate)) mime=\(resource.mimeType) bytes=\(resource.data.count)")
-        urlSchemeTask.didReceive(response)
-        urlSchemeTask.didReceive(resource.data)
-        urlSchemeTask.didFinish()
-    }
-
-    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
-        requests.removeValue(forKey: ObjectIdentifier(urlSchemeTask))?.cancel()
+        popUps.openWindow(configuration, for: navigationAction, from: webView)
     }
 }
 
 private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
-}
-
-private extension UIImage {
-    /// The image drawn over `colour`, which shows wherever the image is clear and across its top `band`.
-    func over(_ colour: UIColor, band: CGFloat) -> UIImage {
-        let format = UIGraphicsImageRendererFormat.preferred()
-        format.scale = scale
-        format.opaque = true
-        return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            colour.setFill()
-            context.fill(CGRect(origin: .zero, size: size))
-            draw(at: .zero)
-            context.fill(CGRect(x: 0, y: 0, width: size.width, height: band))
-        }
-    }
 }
