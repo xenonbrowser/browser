@@ -130,6 +130,7 @@ final class BrowserSessionTests: XCTestCase {
         await neighbor.tabManager.finishRestoration()
         let other = try XCTUnwrap(profiles.assign(id, to: "one"))
         await other.tabManager.finishRestoration()
+        XCTAssertEqual(other.profile.defaults.string(forKey: BrowserTab.darkPagesKey), "Off")
         XCTAssertTrue(other.profile.bookmarks.isEmpty)
         XCTAssertNil(other.tabManager.selectedTab?.url)
         XCTAssertEqual(other.profile.preferences.searchEngine, BrowserPreferences().searchEngine)

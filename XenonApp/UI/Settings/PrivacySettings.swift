@@ -204,7 +204,7 @@ private struct UnrecordedSitesSettings: View {
 struct PrivateBrowsingSettings: View {
     @Environment(BrowserStore.self) private var browser
     @AppStorage(PrivacyController.privateBlockingKey) private var blocks = true
-    @AppStorage(BrowserTab.privateDarkPagesKey) private var darkPages = false
+    @AppStorage(BrowserTab.privateDarkPagesKey) private var darkPages: DarkPageMode?
 
     var body: some View {
         Form {
@@ -221,8 +221,11 @@ struct PrivateBrowsingSettings: View {
             }
             Section {
                 Toggle(SettingsPage.Control.blockAdsAndTrackers, isOn: $blocks)
-                settingToggle(SettingsPage.Control.darkPages, isOn: $darkPages,
-                    "Turns bright pages dark in private tabs even in Light Mode. Turn this off to follow Website Settings.")
+            }
+            Section {
+                darkPagePicker($darkPages, privateTabs: true)
+                    .settingHelp(SettingsPage.Control.privateDarkPages, picker: true,
+                        "Use Website Settings follows your usual choices, including individual sites. Match Appearance follows Xenon’s light or dark appearance. Changes for one site in a private tab last until you close it.")
             }
             Section {
                 PrivateLockToggle()

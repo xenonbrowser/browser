@@ -188,6 +188,7 @@ final class BrowserProfiles: ObservableObject {
         let id = UUID()
         let item = Identity(id: id, name: name ?? suggestedName, symbol: symbol, picture: picture, locked: locked)
         var next = catalog
+        DarkPageMode.prepare(preferences(for: id), existing: false)
         next.ids.insert(id)
         next.identities = (next.identities ?? []) + [item]
         catalog = next
