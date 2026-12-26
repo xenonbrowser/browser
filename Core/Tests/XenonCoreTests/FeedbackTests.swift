@@ -1356,6 +1356,23 @@ extension FeedbackTests {
     }
 
     @MainActor
+    func testRetryHoldsTheUnsentReportNoticeInPlace() async throws {
+        let failed = (Data(), 500, [String: String]())
+        try await following(registration + [failed, failed, failed, failed]) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Unknown delivery" }
+            var shown: [Bool] = []
+            transport.duringReport = { shown.append(store.mayHaveArrived && store.error != nil) }
+            await store.send()
+            XCTAssertEqual(shown, [false, false], "A first send has nothing to warn about yet")
+            XCTAssertTrue(store.mayHaveArrived)
+            shown = []
+            await store.send()
+            XCTAssertEqual(shown, [true, true], "The form must not collapse while a retry is on its way")
+        }
+    }
+
+    @MainActor
     func testInterruptedConfirmationPreservesPartialDeliveryAfterForget() async throws {
         let failed = (Data(), 500, [String: String]())
         let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())

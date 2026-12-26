@@ -209,6 +209,8 @@ struct FeedbackComposerView: View {
         .animation(motion, value: store.confirmation != nil)
         .animation(motion, value: draft.images.map(\.id))
         .animation(motion, value: draft.includeDiagnostics)
+        .animation(motion, value: store.error)
+        .animation(motion, value: store.mayHaveArrived)
         .toolbar {
             if store.confirmation == nil {
                 ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
@@ -332,9 +334,9 @@ struct FeedbackComposerView: View {
                 }
             }
 
-            if (store.reviewingLegacyReport && store.isEditable) || store.canDiscardRetry {
+            if store.mayHaveArrived {
                 Section {
-                    if store.canDiscardRetry {
+                    if store.isLocked {
                         Text("This report may already have arrived. Discarding removes only this device’s draft. It won’t cancel a delivery or tell you whether it was received.")
                     } else {
                         Text(store.alreadyReceived
@@ -349,6 +351,7 @@ struct FeedbackComposerView: View {
                                 dismiss()
                             }
                         }
+                        .disabled(!store.canDiscard)
                 }
             }
             if store.canResumePrivateReport {
