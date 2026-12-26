@@ -436,8 +436,8 @@ extension BrowserSessionTests {
         await fulfillment(of: [deleted], timeout: 5)
     }
 
-    /// Quick Look moves Share from the top to the toolbar once an editable picture has loaded.
-    func testOpeningPictureNeverShowsShareWhereItWillNotStay() async throws {
+    /// Quick Look offers Share alone until the picture has loaded, then places it again beside Markup.
+    func testOpeningPictureShowsShareOnlyWhereItStays() async throws {
         let root = UIViewController()
         let window = try hosting(root)
         defer {
@@ -445,16 +445,22 @@ extension BrowserSessionTests {
             window.isHidden = true
             window.rootViewController = nil
         }
-        let picture = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).pngData { $0.fill(CGRect(x: 0, y: 0, width: 60, height: 60)) }
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).pngData {
+            $0.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+        }
         try PageDocument(data: picture, type: .png).preview(from: root)
         let preview = try XCTUnwrap((root.presentedViewController as? UINavigationController)?.topViewController)
-        var shownEarly = false
-        for _ in 0..<900 where (preview.toolbarItems ?? []).isEmpty {
-            shownEarly = shownEarly || preview.navigationItem.rightBarButtonItems?.contains { !$0.isHidden } == true
+        func shown() -> [String] {
+            let items = (preview.navigationItem.rightBarButtonItems ?? []) + (preview.toolbarItems ?? [])
+            return items.filter { !$0.isHidden }.compactMap { $0.accessibilityLabel ?? $0.title }
+        }
+        var early: Set<String> = []
+        for _ in 0..<900 where !shown().contains("Markup") {
+            early.formUnion(shown())
             await ScreenRefreshes.wait(1)
         }
-        XCTAssertFalse((preview.toolbarItems ?? []).isEmpty, "The loaded picture must offer its tools")
-        XCTAssertFalse(shownEarly, "Share must first appear where it stays")
+        XCTAssertTrue(Set(shown()).isSuperset(of: ["Markup", "Share"]), "The loaded picture must offer its tools")
+        XCTAssertEqual(early, [], "A button must not appear before it has its place")
     }
 
     private func checkLockedOutput(markup: Bool, opened: Bool = true) async throws {

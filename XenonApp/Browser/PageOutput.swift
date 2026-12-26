@@ -369,12 +369,12 @@ private extension UIScrollView {
     var hidesContent: Bool { contentSize.height > bounds.height + Self.panelSlack }
 }
 
-/// Quick Look offers Share at the top until an editable picture has loaded, then moves it down beside Markup. On an
-/// iPhone Duo the button slides the length of the rail. Left out at the top, it appears once, where it stays.
+/// Quick Look offers Share at the top until an editable picture has loaded, then sets new buttons with Markup, at the
+/// bottom on an iPhone. On an iPhone Duo, Share slid the length of the rail. Without the first one, nothing moves.
 private final class PicturePreview: QLPreviewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        guard (toolbarItems ?? []).isEmpty else { return }
+        guard navigationController?.isBeingPresented == true else { return }
         navigationItem.rightBarButtonItems?.forEach { $0.isHidden = true }
     }
 }
