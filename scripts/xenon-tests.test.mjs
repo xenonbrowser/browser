@@ -489,7 +489,7 @@ test("each extension source runs the hosted tests of what it shares with the app
 });
 
 test("profile navigation follows the switcher and settings entry points", () => {
-  const paths = ["BrowserChrome", "TabOverview", "ProfileSettings", "SettingsView"].map(name => "XenonApp/UI/" + name + ".swift");
+  const paths = ["BrowserChrome", "TabOverview", "ProfileSettings", "Settings/SettingsView"].map(name => "XenonApp/UI/" + name + ".swift");
   const gear = "XenonUITests/EdgeToolbarUITests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar";
   const manage = "XenonUITests/SettingsUITests/testManageProfilesFromSettings";
   for (const path of paths) {

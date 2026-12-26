@@ -457,32 +457,59 @@
       "XenonUITests/TabOverviewUITests/testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice",
       "XenonUITests/AddressUITests/testAPageCutShortStaysAndOffersToLoadTheRest"
     ],
-    "UI/SettingsView": [
-      "@manageProfiles",
-      "@quickProfiles",
-      "@holidays",
-      "@notificationsHighlight",
+    "UI/Settings/AboutSettings": [
       "@replayHighlights",
-      "XenonUITests/SettingsUITests/testCustomSearchEngineIsAddedEditedAndRemoved",
-      "XenonUITests/SettingsUITests/testUnrecordedSitesEditor",
-      "@launch",
+      "XenonUITests/SettingsUITests/testAcknowledgementsCreditAComponentWithItsLicence",
+      "@settings"
+    ],
+    "UI/Settings/AppearanceSettings": [
+      "@holidays",
       "@settings",
-      "@search",
+      "XenonUITests/SettingsUITests/testBackgroundChoicesOpenWhileReorderingStartSections",
+      "XenonUITests/StartPageUITests/testTheStartPageShowsTheSectionsChosenForIt",
+      "XenonUITests/SettingsUITests/testPrivateThemeOpensSupportForNonSubscribers",
+      "XenonUITests/SettingsUITests/testLockedBrowserThemeOpensSupportWithoutSelectingIt",
+      "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
+    ],
+    "UI/Settings/BrowsingSettings": [
+      "@notificationsHighlight",
+      "XenonUITests/SettingsUITests/testCustomSearchEngineIsAddedEditedAndRemoved",
       "@website",
-      "@overflow",
       "@readingVoice",
-      "@contextual",
-      "XenonUITests/SettingsUITests/testContextualButtonsKeepChoicesForEachContext",
+      "XenonUITests/SettingsUITests/testReportNotificationChoicesStayIndependent"
+    ],
+    "UI/Settings/PrivacySettings": [
+      "XenonUITests/SettingsUITests/testUnrecordedSitesEditor",
+      "@privacyHelp",
+      "XenonUITests/SettingsUITests/testPrivateBrowsingControlsDefaultToCurrentBehavior"
+    ],
+    "UI/Settings/SettingsSurface": [
+      "@settings",
       "@aboveHelp",
       "@privacyHelp",
       "@closeHelp",
-      "XenonTests/BrowserSessionTests/testSkySheetShowsRowsBelowTheSafeArea",
+      "XenonTests/BrowserSessionTests/testSkySheetShowsRowsBelowTheSafeArea"
+    ],
+    "UI/Settings/SettingsView": [
+      "@manageProfiles",
+      "@quickProfiles",
+      "@launch",
+      "@settings",
+      "@search",
       "XenonUITests/LibraryUITests/testBookmarkEditorFromSettingsNeedsNoOpenTab",
-      "XenonUITests/SettingsUITests/testBackgroundChoicesOpenWhileReorderingStartSections",
-      "XenonUITests/StartPageUITests/testTheStartPageShowsTheSectionsChosenForIt",
       "XenonUITests/SettingsUITests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
-      "XenonUITests/SettingsUITests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications",
-      "XenonUITests/SettingsUITests/testReportNotificationChoicesStayIndependent"
+      "XenonUITests/SettingsUITests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
+    ],
+    "UI/Settings/SupportSettings": [
+      "XenonUITests/SettingsUITests/testSupportXenonOpensFromSettingsWithoutAnAccount",
+      "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
+    ],
+    "UI/Settings/ToolbarSettings": [
+      "@search",
+      "@overflow",
+      "@contextual",
+      "XenonUITests/SettingsUITests/testContextualButtonsKeepChoicesForEachContext",
+      "XenonUITests/SettingsUITests/testBackgroundChoicesOpenWhileReorderingStartSections"
     ],
     "UI/OpenLinksInApps": [
       "@link",
