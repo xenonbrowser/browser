@@ -171,12 +171,18 @@ jobs:
       - name: Use the simulator runtime for the selected SDK
         if: matrix.shard != 'checks'
         run: |
-          echo "XENON_XCODE=$(xcodebuild -version | xargs | tr ' ' '-')" >> "$GITHUB_ENV"
           version=$(xcrun --sdk iphonesimulator --show-sdk-version)
           echo "XENON_IOS=$version" >> "$GITHUB_ENV"
           if ! grep -Fq "iOS $version (" <<< "$(xcrun simctl list runtimes available)"; then
             xcodebuild -downloadPlatform iOS -buildVersion "$version"
           fi
+      - name: Identify the Xcode build for the compilation cache
+        if: matrix.shard != 'checks' && inputs.ref == ''
+        id: compiler
+        shell: bash
+        run: |
+          version=$(xcodebuild -version | xargs | tr ' ' '-')
+          echo "prefix=xcode-v1-${{ runner.arch }}-$version-" >> "$GITHUB_OUTPUT"
       # GitHub archives paths relative to the workspace. Keep that path portable, then clone the
       # inputs before warm-up or SwiftPM writes to .build. A symlink alone resolves to the runner's path.
       - name: Restore Xcode compilation results
@@ -186,10 +192,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.COMPILATION_CACHE_DIR }}
-          key: xcode-v1-${{ runner.arch }}-${{ env.XENON_XCODE }}-${{ hashFiles('Package.resolved') }}-${{ hashFiles('project.yml') }}
+          key: ${{ steps.compiler.outputs.prefix }}${{ hashFiles('Package.resolved') }}-${{ hashFiles('project.yml') }}
           restore-keys: |
-            xcode-v1-${{ runner.arch }}-${{ env.XENON_XCODE }}-${{ hashFiles('Package.resolved') }}-
-            xcode-v1-${{ runner.arch }}-${{ env.XENON_XCODE }}-
+            ${{ steps.compiler.outputs.prefix }}${{ hashFiles('Package.resolved') }}-
+            ${{ steps.compiler.outputs.prefix }}
       - name: Give both Macs the same physical build paths
         if: steps.compilation.outcome == 'success'
         run: |
