@@ -524,6 +524,7 @@ public final class XenonFeedbackStore {
     public private(set) var draft: XenonFeedbackDraft
     public private(set) var pendingBody: Data?
     public private(set) var isSending = false
+    private var retrying = false
     public var alreadyReceived: Bool { draft.alreadyReceived == true }
     public private(set) var error: String?
     public private(set) var imageError: String?
@@ -1108,7 +1109,9 @@ public final class XenonFeedbackStore {
         let revision = isLocked ? rememberAt : choice == .always && reports?.always == false ? reports?.preferenceRevision : nil
         let id = draft.requestId
         isSending = true
-        error = nil
+        retrying = isLocked
+        // A retry keeps the last answer on screen until the next one replaces it.
+        if !retrying { error = nil }
         defer { isSending = false }
 
         var attachmentData: [Data] = []
@@ -1135,6 +1138,13 @@ public final class XenonFeedbackStore {
             persist()
         }
 
+        // Another window must neither send nor discard this report until it is answered.
+        guard reports?.beginSending(id) != false else {
+            error = "This report can’t be retried right now. Try again later."
+            return
+        }
+        defer { reports?.endSending(id) }
+
         requestedFollow = follow
         receiptUnavailable = false
         let outcome: FeedbackDeliveryOutcome
@@ -1143,21 +1153,19 @@ public final class XenonFeedbackStore {
             guard let reports, pendingOrigin == nil || pendingOrigin == client.endpoint.origin,
                   mayHavePosted || reports.canEnroll,
                   let payload = try? JSONDecoder().decode(FeedbackSubmissionPayload.self, from: body),
-                  payload.requestId == id.uuidString.lowercased(),
-                  let result = await reports.deliver(payload, attachments: attachmentData, attestor: attestor,
-                                                     retry: mayHavePosted, id: id, authorize: { [self] in
-                      guard checkRevision(), draft.requestId == id, isLocked else { return false }
-                      if preparingFollow {
-                          preparingFollow = false
-                          persist()
-                      }
-                      return true
-                  }) else {
+                  payload.requestId == id.uuidString.lowercased() else {
                 error = "This report can’t be retried right now. Try again later."
                 return
             }
-            defer { reports.endSending(id) }
-            outcome = result
+            outcome = await reports.deliver(payload, attachments: attachmentData, attestor: attestor,
+                                            retry: mayHavePosted, authorize: { [self] in
+                guard checkRevision(), draft.requestId == id, isLocked else { return false }
+                if preparingFollow {
+                    preparingFollow = false
+                    persist()
+                }
+                return true
+            })
             if case .confirmed(let sent) = outcome, sent.follow == .accepted {
                 confirmedRequest = id
                 receiptUnavailable = !(await reports.confirm(sent, id: id, date: nowProvider(),
@@ -1192,6 +1200,7 @@ public final class XenonFeedbackStore {
             if follow { await reports?.finish(id, origin: origin) }
         case .conflict:
             pendingBody = nil
+            error = nil
             // A conflict confirms this ID is in use. Never offer the same draft under a fresh ID.
             reviewingLegacyReport = true
             draft.alreadyReceived = true
@@ -1216,14 +1225,17 @@ public final class XenonFeedbackStore {
         }
     }
 
-    public var canDiscardFollowRetry: Bool {
-        isLocked && pendingFollow == true && !isSending && reports?.isSending(draft.requestId) != true
+    /// An earlier send of this report may have arrived. Holds through a retry, but not through the first send.
+    public var mayHaveArrived: Bool { reviewingLegacyReport || (isLocked && (!isSending || retrying)) }
+
+    public var canDiscard: Bool {
+        mayHaveArrived && !isSending && reports?.isSending(draft.requestId) != true
     }
 
     @discardableResult
     public func discardLegacyReport() -> Bool {
-        guard (reviewingLegacyReport && isEditable) || canDiscardFollowRetry, checkRevision() else { return false }
-        if canDiscardFollowRetry, let reports {
+        guard canDiscard, checkRevision() else { return false }
+        if isLocked, pendingFollow == true, let reports {
             let id = draft.requestId
             let origin = pendingOrigin
             Task { await reports.finish(id, origin: origin) }

@@ -1103,11 +1103,11 @@ public final class FeedbackReports {
     }
 
     func deliver(_ payload: FeedbackSubmissionPayload, attachments: [Data], attestor: FeedbackAttestor,
-                 retry: Bool, id: UUID, authorize: @escaping @MainActor @Sendable () -> Bool) async -> FeedbackDeliveryOutcome? {
-        guard sending.insert(id).inserted else { return nil }
-        return await archive.deliver(payload, attachments: attachments, attestor: attestor, retry: retry, authorize: authorize)
+                 retry: Bool, authorize: @escaping @MainActor @Sendable () -> Bool) async -> FeedbackDeliveryOutcome {
+        await archive.deliver(payload, attachments: attachments, attestor: attestor, retry: retry, authorize: authorize)
     }
 
+    func beginSending(_ id: UUID) -> Bool { sending.insert(id).inserted }
     func endSending(_ id: UUID) { sending.remove(id) }
     func isSending(_ id: UUID) -> Bool { sending.contains(id) }
 
