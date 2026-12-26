@@ -39,7 +39,7 @@ export function testCoverage(profiles, app) {
       try {
         llvm(["llvm-profdata", "merge", "-sparse", ...files.map(file => join(profiles, file)), "-o", merged]);
         tests[id] = coveredLines(llvm(["llvm-cov", "export", "-format=lcov", "-instr-profile=" + merged, join(app, "Xenon.debug.dylib")]),
-          process.cwd());
+          process.env.XENON_BUILD_ROOT || process.cwd());
       } catch (error) {
         console.warn("::warning::No coverage for " + id + ": " + error.message.split("\n")[0]);
       }

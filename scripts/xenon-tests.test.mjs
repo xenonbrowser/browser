@@ -1394,9 +1394,9 @@ test("a recording shard maps each UI test to the app lines all its launches ran 
       fs.writeFileSync(args.at(-1), String(args.filter(arg => arg.endsWith(".profraw")).length));
     } else if (args[0] === "llvm-cov") {
       const second = fs.readFileSync(args.find(arg => arg.startsWith("-instr-profile=")).slice(15), "utf8") === "2" ? 1 : 0;
-      const file = (path, ...lines) => ["SF:" + process.cwd() + "/" + path, ...lines.map(line => "DA:" + line), "end_of_record"];
+      const file = (path, ...lines) => ["SF:/private/tmp/xenon-ci/src/" + path, ...lines.map(line => "DA:" + line), "end_of_record"];
       console.log([...file("XenonApp/UI/Forms.swift", "3,1", "4,2", "7,1", "8,0", "9,1", "20," + second),
-        ...file("Core/Sources/XenonCore/Unused.swift", "1,0"), ...file(".build/Package/Library.swift", "1,1")].join("\\n"));
+        ...file("Core/Sources/XenonCore/Forms.swift", "1,0", "2,1"), ...file(".build/Package/Library.swift", "1,1")].join("\\n"));
     } else {
       console.log(JSON.stringify({ devices: [{ deviceId: "leased", modelName: "iPad", osVersion: "27.2" }],
         testNodes: ["testPair", "testBroken"].map(name => ({ nodeType: "Test Case", result: "Passed", durationInSeconds: 1,
@@ -1405,7 +1405,7 @@ test("a recording shard maps each UI test to the app lines all its launches ran 
   `);
   const shard = record => spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
     { cwd, encoding: "utf8", env: { ...standInEnv(cwd), XENON_IPAD: "",
-      GITHUB_STEP_SUMMARY: "", RECORD_COVERAGE: record } });
+      GITHUB_STEP_SUMMARY: "", XENON_BUILD_ROOT: "/private/tmp/xenon-ci/src", RECORD_COVERAGE: record } });
   const output = join(cwd, ".build/ui-coverage.json");
   assert.equal(shard("false").status, 0);
   assert.equal(existsSync(output), false);
@@ -1413,7 +1413,8 @@ test("a recording shard maps each UI test to the app lines all its launches ran 
   assert.equal(recorded.status, 0, recorded.stderr);
   // LLVM does not count lines 5 and 6, so no test claims them. Line 8 did not run.
   assert.deepEqual(JSON.parse(readFileSync(output, "utf8")), { commit: "fixture", shard: 2, devices: [{ modelName: "iPad",
-    osVersion: "27.2", tests: { "XenonUITests/FormsUITests/testPair": { "XenonApp/UI/Forms.swift": [[3, 4], [7, 7], [9, 9], [20, 20]] } } }] });
+    osVersion: "27.2", tests: { "XenonUITests/FormsUITests/testPair": { "XenonApp/UI/Forms.swift": [[3, 4], [7, 7], [9, 9], [20, 20]],
+      "Core/Sources/XenonCore/Forms.swift": [[2, 2]] } } }] });
   assert.match(recorded.stderr, /::warning::No recorded app code for XenonUITests\/FormsUITests\/testBroken/);
 });
 

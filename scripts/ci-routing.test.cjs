@@ -149,6 +149,33 @@ test("queue dispatch sees both bases and only the queue measures app size agains
   }
 });
 
+test("only main shard 1 fills the compilation cache and only simulator builds restore it", () => {
+  const steps = readFileSync(".github/workflows/ios-verify.yml", "utf8").split(/^      - /mu);
+  const enabled = (action, context) => {
+    const step = steps.find(s => s.includes(`uses: actions/cache/${action}@`) && s.includes("path: ${{ env.COMPILATION_CACHE_DIR }}"));
+    const condition = step?.match(/^        if: (.*)$/mu)?.[1] ?? (step ? "true" : "false");
+    return new Function(...Object.keys(context), `return ${condition}`)(...Object.values(context));
+  };
+  for (const [event_name, shard, restore, save] of [
+    ["push", 1, true, true], ["push", 2, true, false], ["merge_group", 0, true, false],
+    ["merge_group", "handset", true, false], ["merge_group", "checks", false, false],
+    ["workflow_dispatch", 1, false, false],
+  ]) {
+    const context = { github: { event_name, ref: event_name === "push" ? "refs/heads/main" : "other" },
+      inputs: { background: event_name === "push" }, matrix: { shard },
+      steps: { compilation: { outputs: { "cache-hit": "false" } }, budget: { outputs: { save: "true" } } } };
+    assert.equal(enabled("restore", context), restore, `restore ${event_name} ${shard}`);
+    assert.equal(enabled("save", context), save, `save ${event_name} ${shard}`);
+    if (save) {
+      context.steps.budget.outputs.save = "false";
+      assert.equal(enabled("save", context), false, "over budget");
+      context.steps.budget.outputs.save = "true";
+      context.steps.compilation.outputs["cache-hit"] = "true";
+      assert.equal(enabled("save", context), false, "immutable hit");
+    }
+  }
+});
+
 test("a draft becoming ready starts CI alongside the usual pull request events", () => {
   const ci = readFileSync(".github/workflows/ci.yml", "utf8");
   const events = ci.match(/^  pull_request:\n    types: \[(.*)\]$/mu)?.[1].split(/,\s*/u) ?? [];
