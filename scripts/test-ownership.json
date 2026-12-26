@@ -665,7 +665,7 @@
     "Browser/FeedbackPreviewServer": [
       "@reportJourneys"
     ],
-    "UI/FeedbackSheet": [
+    "UI/Feedback/FeedbackSheet": [
       "@reportJourneys",
       "@website",
       "@feedbackImages",
@@ -674,6 +674,12 @@
       "XenonUITests/EdgeToolbarUITests/testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress",
       "XenonUITests/SettingsUITests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
       "XenonUITests/SettingsUITests/testGeneralFeedbackLetsYouOptOutOfTriage"
+    ],
+    "UI/Feedback/MyReportsView": [
+      "@reportJourneys"
+    ],
+    "UI/Feedback/ReportStatusPanel": [
+      "@reportJourneys"
     ],
     "SupportStore": [
       "XenonTests/SupportStoreTests",
