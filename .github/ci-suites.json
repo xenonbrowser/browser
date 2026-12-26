@@ -18,7 +18,9 @@
     {"paths": [".github/pull_request_template.md"], "suites": []},
     {"paths": [".github/app-size.json", ".github/actions/setup-ios/**"], "suites": ["ios"]},
     {"paths": [".github/workflows/ios-verify.yml"], "suites": ["ios", "tooling"]},
-    {"paths": [".github/workflows/tool-updates.yml", ".github/workflows/ci-runner-retry.yml", ".github/workflows/release.yml", ".github/workflows/distribution.yml", ".github/workflows/ios-publish.yml", ".github/workflows/testflight-*.yml", ".github/workflows/release-freeze.yml", ".github/actions/resolve-release-notes/**", ".github/actionlint.yaml", ".githooks/**", ".github/ci-suites.json"], "suites": ["tooling"]},
+    {"paths": [".github/workflows/rust-verify.yml"], "suites": ["rust"]},
+    {"paths": [".github/workflows/site-verify.yml"], "suites": ["site"]},
+    {"paths": [".github/workflows/tooling-verify.yml", ".github/workflows/tool-updates.yml", ".github/workflows/ci-runner-retry.yml", ".github/workflows/release.yml", ".github/workflows/distribution.yml", ".github/workflows/ios-publish.yml", ".github/workflows/testflight-*.yml", ".github/workflows/release-freeze.yml", ".github/actions/resolve-release-notes/**", ".github/actionlint.yaml", ".githooks/**", ".github/ci-suites.json"], "suites": ["tooling"]},
     {"paths": [".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json"], "suites": ["tooling", "site"]},
     {"paths": [".github/workflows/ci.yml"], "suites": ["tooling", "rust", "site"]},
     {"paths": [".github/actions/setup-ci/**", ".github/actions/run-node-tests/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"], "suites": "*"}

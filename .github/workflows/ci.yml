@@ -181,66 +181,25 @@ jobs:
       duo: ${{ needs.changes.outputs.duo == 'true' }}
 
   tooling:
-    name: tooling / suite routing
+    name: tooling
     needs: changes
     if: needs.changes.outputs.tooling == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-ci
-      - name: Enforce browser responsiveness
-        run: node scripts/check-responsiveness.mjs
-      - name: Check dependency pins and vendored assets offline
-        run: node scripts/tool-updates.cjs --verify
-      # Every script test but the two that need a Mac, which ios-verify.yml runs. Node expands the pattern.
-      - name: Test the tooling scripts
-        uses: ./.github/actions/run-node-tests
-        with:
-          name: routing
-          files: scripts/!(third-party|app-icon-bitmaps).test.{mjs,cjs}
+    permissions: { contents: read }
+    uses: ./.github/workflows/tooling-verify.yml
 
   rust:
-    name: rust / filter converter
+    name: rust
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # rustup installs the toolchain that rust-toolchain.toml pins.
-      - name: Test the ad filter converter
-        run: cargo test --locked --manifest-path Core/AdblockFFI/Cargo.toml
+    permissions: { contents: read }
+    uses: ./.github/workflows/rust-verify.yml
 
   site:
-    name: site / build
+    name: site
     needs: changes
     if: needs.changes.outputs.site == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-ci
-      - id: playwright
-        name: Read pinned Playwright version
-        run: echo "version=$(node -p "require('./node_modules/playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright.outputs.version }}
-      - name: Install pinned Chromium for browser reflow audit
-        run: pnpm exec playwright-core install --with-deps chromium-headless-shell
-      - name: Build and test the site
-        uses: ./.github/actions/run-node-tests
-        with:
-          name: site
-          files: site/build.test.mjs
+    permissions: { contents: read }
+    uses: ./.github/workflows/site-verify.yml
 
   gate:
     name: CI Gate
