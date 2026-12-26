@@ -34,6 +34,8 @@ public final class SyncModel {
 
     public private(set) var stage = Stage.loading
     public private(set) var work: Work?
+    /// The control that started the work, which shows how it goes.
+    public private(set) var origin = ""
     public private(set) var problem: SyncProblem?
     public private(set) var ending: Ending?
     public private(set) var methods: SyncAccount.Methods?
@@ -246,6 +248,9 @@ public final class SyncModel {
             if stage == .connected, overview == nil { await refresh() }
         }
     }
+
+    /// Names the control about to start work. Work under way keeps its own.
+    public func begin(at control: String) { if work == nil { origin = control } }
 
     /// Gives up waiting. What a service may already have done is found again at the next sign-in.
     public func stop() {

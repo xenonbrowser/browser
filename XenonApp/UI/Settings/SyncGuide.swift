@@ -166,6 +166,7 @@ struct SyncGuide: View {
         if isNew {
             Button("Delete Account", role: .destructive) {
                 sync.stop()
+                sync.begin(at: checks ? "Back to the Kit" : "Not Now")
                 sync.erase(deletingAccount: true) { [haptics = browser.haptics] in
                     haptics.play(.discard)
                     dismiss()
@@ -282,7 +283,7 @@ struct SyncGuide: View {
             }
             if returning, sync.methods?.email == true {
                 VStack(spacing: 8) { SyncEmailFields(sync: sync, attaching: false) }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 16).padding(.vertical, sync.emailChallenge == nil ? 0 : 10)
                     .frame(minHeight: SyncGuideButton.height)
                     .xenonPanel(radius: SyncGuideButton.height / 2)
                     .id(WalkthroughRoom.field)
@@ -363,16 +364,15 @@ struct SyncGuide: View {
         WalkthroughHeading(title: "Unlock your bookmarks", detail: "You’re signed in. Now show that this device is yours.")
         SyncMessages(sync: sync, inForm: false)
         VStack(spacing: 8) {
-            Button("Use Another Device", systemImage: "ipad.and.iphone") { sync.askAnotherDevice(name: deviceName) }
+            SyncButton("Use Another Device", systemImage: "ipad.and.iphone", sync: sync) { sync.askAnotherDevice(name: deviceName) }
                 .buttonStyle(SyncGuideButton(rank: .main))
             Button("Use Recovery Kit", systemImage: "key.horizontal") {
                 sync.dismissProblem()
                 recovering = true
             }
-            .buttonStyle(SyncGuideButton(rank: .other))
-            Button("I Have Neither") { departure = .startOver }.buttonStyle(SyncGuideButton(rank: .quiet))
+            .buttonStyle(SyncGuideButton(rank: .other)).disabled(sync.work != nil)
+            SyncButton("I Have Neither", sync: sync) { departure = .startOver }.buttonStyle(SyncGuideButton(rank: .quiet))
         }
-        .disabled(sync.work != nil)
     }
 
     @ViewBuilder private var recover: some View {
@@ -380,18 +380,18 @@ struct SyncGuide: View {
         SyncMessages(sync: sync, inForm: false)
         VStack(spacing: 14) { SyncKitFields(text: $kitText, submit: unlockWithKit) }.padding(16).xenonPanel().disabled(sync.work != nil)
         VStack(spacing: 8) {
-            Button("Unlock", systemImage: "lock.open", action: unlockWithKit).buttonStyle(SyncGuideButton(rank: .main))
+            SyncButton("Unlock", systemImage: "lock.open", sync: sync, action: unlockWithKit).buttonStyle(SyncGuideButton(rank: .main))
                 .disabled(kitText.isEmpty)
             Button("Back") {
                 sync.dismissProblem()
                 recovering = false
             }
-            .buttonStyle(SyncGuideButton(rank: .quiet))
+            .buttonStyle(SyncGuideButton(rank: .quiet)).disabled(sync.work != nil)
         }
-        .disabled(sync.work != nil)
     }
 
     private func unlockWithKit() {
+        sync.begin(at: "Unlock")
         sync.recover(with: kitText, name: deviceName) { [haptics = browser.haptics] in haptics.play(.tap) }
     }
 
@@ -417,10 +417,10 @@ struct SyncGuide: View {
             SyncMessages(sync: sync, inForm: false)
             SyncPhrase(phrase: phrase, alignment: .center).padding(18).xenonPanel()
             VStack(spacing: 8) {
-                Button("They Match", systemImage: "checkmark") { sync.acceptKey() }.buttonStyle(SyncGuideButton(rank: .main))
+                SyncButton("They Match", systemImage: "checkmark", sync: sync) { sync.acceptKey() }.buttonStyle(SyncGuideButton(rank: .main))
                 Button("They Don’t Match", systemImage: "xmark") { sync.abandonPairing(mismatch: true) }.buttonStyle(SyncGuideButton(rank: .other))
+                    .disabled(sync.work != nil)
             }
-            .disabled(sync.work != nil)
         }
     }
 
@@ -430,11 +430,10 @@ struct SyncGuide: View {
         WalkthroughHeading(title: "Save your recovery kit", detail: "It’s your spare key. If you lose your devices, only this kit brings your bookmarks back. We can’t do it for you.")
         SyncMessages(sync: sync, inForm: false)
         VStack(spacing: 8) {
-            Button("Save to Files", systemImage: "folder") { savesFile = true }.buttonStyle(SyncGuideButton(rank: .main))
-            Button("Copy for a Password Manager", systemImage: "doc.on.doc", action: copy).buttonStyle(SyncGuideButton(rank: .other))
-            Button("Not Now") { leaving = true }.buttonStyle(SyncGuideButton(rank: .quiet))
+            SyncButton("Save to Files", systemImage: "folder", sync: sync) { savesFile = true }.buttonStyle(SyncGuideButton(rank: .main))
+            Button("Copy for a Password Manager", systemImage: "doc.on.doc", action: copy).buttonStyle(SyncGuideButton(rank: .other)).disabled(sync.work != nil)
+            SyncButton("Not Now", sync: sync) { leaving = true }.buttonStyle(SyncGuideButton(rank: .quiet))
         }
-        .disabled(sync.work != nil)
         DisclosureGroup("Show the Kit", isExpanded: $showsKit) {
             // The app switcher keeps a picture of what is on screen.
             Text(phase == .background ? "" : sync.kit?.text ?? "")
@@ -474,17 +473,21 @@ struct SyncGuide: View {
                            detail: copied ? "The kit is copied for two minutes. Paste it somewhere safe, then open or paste that saved copy here."
                                : "Open the file you saved, so you know that it works when you need it.")
         SyncMessages(sync: sync, inForm: false)
-        VStack(spacing: 14) { SyncKitFields(text: $kitText) { confirm(kitText) } }.padding(16).xenonPanel().disabled(sync.work != nil)
+        VStack(spacing: 14) { SyncKitFields(text: $kitText, submit: checkCopy) }.padding(16).xenonPanel().disabled(sync.work != nil)
         VStack(spacing: 8) {
-            Button("Check", systemImage: "checkmark") { confirm(kitText) }.buttonStyle(SyncGuideButton(rank: .main))
+            SyncButton("Check", systemImage: "checkmark", sync: sync, action: checkCopy).buttonStyle(SyncGuideButton(rank: .main))
                 .disabled(kitText.isEmpty)
-            Button("Back to the Kit") {
+            SyncButton("Back to the Kit", sync: sync) {
                 sync.dismissProblem()
                 checks = false
             }
             .buttonStyle(SyncGuideButton(rank: .quiet))
         }
-        .disabled(sync.work != nil)
+    }
+
+    private func checkCopy() {
+        sync.begin(at: "Check")
+        confirm(kitText)
     }
 
     @ViewBuilder private var done: some View {
@@ -513,6 +516,8 @@ struct SyncGuideButton: ButtonStyle {
             .padding(.horizontal, rank == .quiet ? 10 : 18).padding(.vertical, rank == .quiet ? 6 : 10)
             .frame(maxWidth: .infinity, minHeight: Self.height)
             .foregroundStyle(rank == .main ? AnyShapeStyle(theme.canvas) : AnyShapeStyle(theme.ink))
+            // For a spinner, which takes no foreground style.
+            .tint(rank == .main ? theme.paper : theme.ink)
             .background {
                 if rank != .quiet { RoundedRectangle(cornerRadius: Self.height / 2).fill(rank == .main ? theme.tint : theme.panel) }
             }

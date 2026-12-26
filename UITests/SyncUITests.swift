@@ -50,7 +50,16 @@ final class SyncUITests: BrowserUITests {
             press("Next")
             app.staticTexts[title].waitForFrame { abs($0.midX - self.app.frame.midX) <= 1 }
         }
-        signIn("Create with Passkey", as: "New Person")
+        let (started, next) = (app.buttons["Create with Passkey"].firstMatch, app.buttons["Continue with Apple"].firstMatch)
+        XCTAssertTrue(next.appears())
+        let places = [started.frame, next.frame]
+        press("Create with Passkey")
+        let busy = app.buttons["Signing In"].firstMatch
+        XCTAssertTrue(app.alerts.buttons["New Person"].appears() && busy.appears(), "The button that was tapped says what it does")
+        busy.waitForRest()
+        attachScreenshot(named: "Signing in")
+        XCTAssertEqual([busy.frame, next.frame], places, "Signing in adds nothing to the page")
+        app.alerts.buttons["New Person"].tap()
         XCTAssertTrue(app.staticTexts["Save your recovery kit"].appears(), "The keys are made without another question")
         press("Save to Files")
         let save = app.buttons["Save"].firstMatch

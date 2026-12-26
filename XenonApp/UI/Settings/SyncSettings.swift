@@ -126,9 +126,10 @@ struct SyncSettings: View {
                 manage
                 SyncExportButton(sync: sync)
             }
-            Button(SettingsPage.Control.disconnect, systemImage: "xmark.circle", role: .destructive) { leaving = .disconnect }.listItemTint(.red)
+            // Leaving never waits for other work.
+            SyncButton(SettingsPage.Control.disconnect, systemImage: "xmark.circle", role: .destructive, waits: false, sync: sync) { leaving = .disconnect }
+                .listItemTint(.red)
                 .accessibilityIdentifier("Disconnect account")
-                .disabled(sync.work == .leaving)
         }
     }
 
@@ -142,20 +143,19 @@ struct SyncSettings: View {
         if sync.accessLost {
             Section {
                 SyncWarning("This device has no access to the account anymore. Disconnect, then sign in to join again.")
-                Button("Check Again", systemImage: "arrow.clockwise") { sync.retryAccess() }.disabled(sync.work != nil)
+                SyncButton("Check Again", systemImage: "arrow.clockwise", sync: sync) { sync.retryAccess() }
             }
         } else if let overview = sync.overview {
             if overview.needsNewKeys {
                 Section {
                     SyncWarning("A device was removed. Change the keys so it can’t read anything new. You get a new recovery kit.")
-                    Button("Change Keys", systemImage: "key.2.on.ring") { sync.changeKeys { [haptics = browser.haptics] in haptics.play(.tap) } }.disabled(sync.work != nil)
+                    SyncButton("Change Keys", systemImage: "key.2.on.ring", sync: sync) { sync.changeKeys { [haptics = browser.haptics] in haptics.play(.tap) } }
                 }
             } else if overview.kit != .confirmed {
                 Section {
                     SyncWarning("You have no checked recovery kit. If you lose your devices now, your bookmarks are lost too.")
                     // Only a new kit can still be shown. One that was saved can be checked on its own page.
-                    Button("Make a Recovery Kit", systemImage: "key.horizontal") { sync.replaceKit { [haptics = browser.haptics] in haptics.play(.tap) } }
-                        .disabled(sync.work != nil)
+                    SyncButton("Make a Recovery Kit", systemImage: "key.horizontal", sync: sync) { sync.replaceKit { [haptics = browser.haptics] in haptics.play(.tap) } }
                 }
             }
         }
@@ -177,25 +177,30 @@ struct SyncSettings: View {
                         if let name = request.name { Text(name).font(.headline) }
                         SyncPhrase(phrase: request.phrase)
                         HStack {
-                            BrowserControl(title: "Approve", symbol: "checkmark", feedback: .actionOwned) {
-                                sync.answer(request, approving: true) { [haptics = browser.haptics] in haptics.play(.tap) }
-                            }
+                            SyncControl(name: "Approve " + request.id, sync: sync) { name in
+                                BrowserControl(title: "Approve", symbol: "checkmark", feedback: .actionOwned) {
+                                    sync.begin(at: name)
+                                    sync.answer(request, approving: true) { [haptics = browser.haptics] in haptics.play(.tap) }
+                                }
                                 .foregroundStyle(theme.tint)
-                            BrowserControl(title: "Decline", symbol: "xmark", feedback: .actionOwned) {
-                                sync.answer(request, approving: false) { [haptics = browser.haptics] in haptics.play(.discard) }
                             }
+                            SyncControl(name: "Decline " + request.id, sync: sync) { name in
+                                BrowserControl(title: "Decline", symbol: "xmark", feedback: .actionOwned) {
+                                    sync.begin(at: name)
+                                    sync.answer(request, approving: false) { [haptics = browser.haptics] in haptics.play(.discard) }
+                                }
                                 .foregroundStyle(.red)
+                            }
                         }
                     }
                     .accessibilityElement(children: .contain)
                 }
                 if SyncScanner.isSupported, sync.server == nil {
-                    Button("Scan Its Code", systemImage: "qrcode.viewfinder") { scanning = true }
+                    SyncButton("Scan Its Code", systemImage: "qrcode.viewfinder", sync: sync) { scanning = true }
                 }
             } header: {
                 SettingHelpLabel(title: "Asks to Join", explanation: "Approve only a device you hold, and only if it shows these letters and numbers. It can then read everything in the account.")
             }
-            .disabled(sync.work != nil)
         }
     }
 
@@ -229,7 +234,62 @@ struct SyncWarning: View {
     }
 }
 
-/// What is under way, and what went wrong with the last thing.
+/// A button that starts work with the account. While the work lasts the button says so in its own place, and a tap gives up waiting.
+struct SyncButton: View {
+    @Environment(\.multilineTextAlignment) private var alignment
+    let title: String
+    let symbol: String?
+    var role: ButtonRole?
+    /// Whether it stays off while something else is under way.
+    var waits = true
+    let sync: SyncModel
+    let action: () -> Void
+
+    init(_ title: String, systemImage symbol: String? = nil, role: ButtonRole? = nil, waits: Bool = true, sync: SyncModel, action: @escaping () -> Void) {
+        (self.title, self.symbol, self.role, self.waits, self.sync, self.action) = (title, symbol, role, waits, sync, action)
+    }
+
+    private var work: SyncModel.Work? { sync.origin == title ? sync.work : nil }
+
+    var body: some View {
+        let work = work
+        Button(role: role) {
+            if work != nil { return sync.stop() }
+            sync.begin(at: title)
+            action()
+        } label: {
+            if let work {
+                Label { Text(work.title) } icon: { ProgressView() }
+                    .frame(maxWidth: .infinity, alignment: alignment == .center ? .center : .leading)
+                    .overlay(alignment: .trailing) {
+                        if work != .leaving { Image(systemName: "xmark").font(.footnote.weight(.semibold)).accessibilityHidden(true) }
+                    }
+            } else if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
+        }
+        .disabled(work == .leaving || work == nil && waits && sync.work != nil)
+        .accessibilityHint(work == nil || work == .leaving ? "" : "Stops waiting")
+    }
+}
+
+/// An icon that starts work. While the work lasts, its place shows that instead.
+struct SyncControl<Control: View>: View {
+    let name: String
+    let sync: SyncModel
+    /// Builds the icon, whose action begins at the name it is given.
+    @ViewBuilder let control: (String) -> Control
+
+    var body: some View {
+        if let work = sync.work, sync.origin == name {
+            Button { sync.stop() } label: { ProgressView() }
+                .buttonStyle(BrowserIconButtonStyle())
+                .accessibilityLabel(work.title).accessibilityHint("Stops waiting")
+        } else {
+            control(name).disabled(sync.work != nil)
+        }
+    }
+}
+
+/// What went wrong with the last thing.
 struct SyncMessages: View {
     @EnvironmentObject private var profiles: BrowserProfiles
     @EnvironmentObject private var scene: BrowserScene
@@ -246,17 +306,7 @@ struct SyncMessages: View {
     }
 
     var body: some View {
-        if let work = sync.work {
-            row {
-                HStack {
-                    ProgressView().padding(.trailing, 4)
-                    Text(work.title)
-                    Spacer()
-                    if work != .leaving { BrowserControl(dismissing: "Stop") { sync.stop() } }
-                }
-                .accessibilityElement(children: .contain)
-            }
-        } else if let other = sync.takenBy.flatMap(profiles.resolve) {
+        if let other = sync.takenBy.flatMap(profiles.resolve) {
             row {
                 SyncWarning("The profile \(other.name) already uses this account. An account connects to one profile on each device.")
                 Button("Switch to \(other.name)", systemImage: "arrow.left.arrow.right") {
@@ -435,11 +485,10 @@ struct SyncMethods: View {
 
     var body: some View {
         ForEach(only ?? [.passkey] + (sync.methods?.providers ?? []).map { .provider($0) }, id: \.self) { method in
-            Button(title(method.title), systemImage: method.symbol) {
+            SyncButton(title(method.title), systemImage: method.symbol, sync: sync) {
                 if let system { choose(method, system) }
             }
         }
-        .disabled(sync.work != nil)
         .task(id: loads) { if loads { await sync.loadMethods() } }
     }
 }
@@ -461,8 +510,10 @@ struct SyncEmailFields: View {
                     code = ""
                     sync.forgetCode()
                 }
-                BrowserControl(title: "Continue", symbol: "checkmark", feedback: .silent, action: enter)
-                    .disabled(code.filter(\.isNumber).count < 6 || sync.work != nil)
+                SyncControl(name: "Continue", sync: sync) {
+                    BrowserControl(title: $0, symbol: "checkmark", feedback: .silent, action: enter)
+                        .disabled(code.filter(\.isNumber).count < 6)
+                }
             }
         } else if attaching || sync.methods?.email == true {
             HStack {
@@ -470,8 +521,10 @@ struct SyncEmailFields: View {
                     .keyboardType(.emailAddress).textContentType(.emailAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .onSubmit(send)
-                BrowserControl(title: "Send code", symbol: "paperplane", feedback: .silent, action: send)
-                    .disabled(!address.contains("@") || sync.work != nil)
+                SyncControl(name: "Send code", sync: sync) {
+                    BrowserControl(title: $0, symbol: "paperplane", feedback: .silent, action: send)
+                        .disabled(!address.contains("@"))
+                }
             }
         }
     }
@@ -479,10 +532,12 @@ struct SyncEmailFields: View {
     private func send() {
         guard address.contains("@") else { return }
         code = ""
+        sync.begin(at: "Send code")
         sync.sendCode(to: address, attaching: attaching)
     }
     private func enter() {
         address = ""
+        sync.begin(at: "Continue")
         sync.enter(code: code)
     }
 }
@@ -501,26 +556,28 @@ struct SyncServerSheet: View {
             Form {
                 SyncMessages(sync: sync)
                 Section {
-                    TextField("https://sync.example.com", text: $address).keyboardType(.URL).textContentType(.URL)
-                        .accessibilityLabel("Server address").onChange(of: address) { problem = nil }
-                    TextField("Email address", text: $email).keyboardType(.emailAddress).textContentType(.username)
-                        .accessibilityIdentifier("Server email")
-                    SecureField("Password", text: $password).textContentType(.password)
+                    Group {
+                        TextField("https://sync.example.com", text: $address).keyboardType(.URL).textContentType(.URL)
+                            .accessibilityLabel("Server address").onChange(of: address) { problem = nil }
+                        TextField("Email address", text: $email).keyboardType(.emailAddress).textContentType(.username)
+                            .accessibilityIdentifier("Server email")
+                        SecureField("Password", text: $password).textContentType(.password)
+                    }
+                    .disabled(sync.work != nil)
                     if let problem { SyncWarning(problem) }
-                    Button("Connect", systemImage: "link") {
+                    SyncButton("Connect", systemImage: "link", sync: sync) {
                         start { sync.connect(to: $0, email: email, password: password, name: UIDevice.current.name) }
                         password = ""
                     }
-                    .disabled(address.isEmpty || email.isEmpty || password.isEmpty)
-                    Button("Ask Another Device", systemImage: "ipad.and.iphone") {
+                    .disabled(sync.work == nil && (address.isEmpty || email.isEmpty || password.isEmpty))
+                    SyncButton("Ask Another Device", systemImage: "ipad.and.iphone", sync: sync) {
                         start { sync.askAnotherDevice(of: $0, email: email, name: UIDevice.current.name) }
                     }
-                    .disabled(address.isEmpty || email.isEmpty)
+                    .disabled(sync.work == nil && (address.isEmpty || email.isEmpty))
                 } header: {
                     SettingHelpLabel(title: "Your Server", explanation: "For people who run Xenon Sync themselves. Everyone else can close this page.")
                 }
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .disabled(sync.work != nil)
             }
             .settingsPage(SettingsPage.Control.useYourOwnServer)
             .toolbar { ToolbarItem(placement: .cancellationAction) { BrowserControl(dismissing: "Close") { dismiss() } } }
@@ -623,7 +680,11 @@ private struct SyncDepartureDialog: ViewModifier {
             if removing { await browser.library.removeAllBookmarks() }
             browser.haptics.play(.discard)
         }
-        if way == .disconnect { sync.disconnect(finally: finally) } else {
+        if way == .disconnect {
+            sync.stop()
+            sync.begin(at: way.action)
+            sync.disconnect(finally: finally)
+        } else {
             sync.erase(deletingAccount: way == .delete, finally: finally)
         }
     }
@@ -673,7 +734,7 @@ private struct SyncKitPage: View {
                         Label("Check Saved Kit", systemImage: "checkmark.seal")
                     }
                 }
-                Button("Make New Kit", systemImage: "doc.badge.plus") { replacing = true }.disabled(sync.work != nil)
+                SyncButton("Make New Kit", systemImage: "doc.badge.plus", sync: sync) { replacing = true }
             }
         }
         .settingsPage(SettingsPage.Control.recoveryKit)
@@ -712,8 +773,9 @@ private struct SyncKitEntry: View {
         .hidesKeyboard()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                BrowserControl(title: "Check", symbol: "checkmark", feedback: .actionOwned, action: check)
-                    .disabled(text.isEmpty || sync.work != nil)
+                SyncControl(name: "Check", sync: sync) {
+                    BrowserControl(title: $0, symbol: "checkmark", feedback: .actionOwned, action: check).disabled(text.isEmpty)
+                }
             }
         }
         .onChange(of: sync.overview?.kit) { _, kit in if kit == .confirmed { dismiss() } }
@@ -721,7 +783,10 @@ private struct SyncKitEntry: View {
         .onDisappear { text = "" }
     }
 
-    private func check() { sync.confirmKit(text) { [haptics = browser.haptics] in haptics.play(.tap) } }
+    private func check() {
+        sync.begin(at: "Check")
+        sync.confirmKit(text) { [haptics = browser.haptics] in haptics.play(.tap) }
+    }
 }
 
 /// A saved kit, from its file or pasted. A complete one goes to `submit` at once.
@@ -785,8 +850,7 @@ private struct SyncExportButton: View {
     @State private var asking = false
 
     var body: some View {
-        Button(SettingsPage.Control.exportAccountData, systemImage: "square.and.arrow.up") { asking = true }
-            .disabled(sync.work != nil)
+        SyncButton(SettingsPage.Control.exportAccountData, systemImage: "square.and.arrow.up", sync: sync) { asking = true }
             .confirmationDialog("Export account data?", isPresented: $asking, titleVisibility: .visible) {
                 Button("Export") { sync.export { file = SyncFile(data: $0) } }
             } message: { Text("The file isn’t encrypted. Anyone who gets it can read what is in it.") }
@@ -818,19 +882,27 @@ private struct SyncDevices: View {
                         }
                         Spacer()
                         if let current = device.name {
-                            BrowserControl(title: "Rename " + current, symbol: "pencil") {
-                                name = current
-                                renaming = device
+                            SyncControl(name: "Rename " + device.id, sync: sync) { control in
+                                BrowserControl(title: "Rename " + current, symbol: "pencil") {
+                                    sync.begin(at: control)
+                                    name = current
+                                    renaming = device
+                                }
                             }
                         }
                         if !device.isThis {
-                            BrowserControl(confirming: "Remove " + (device.name ?? "unknown device")) { removing = device }.foregroundStyle(.red)
+                            SyncControl(name: "Remove " + device.id, sync: sync) { control in
+                                BrowserControl(confirming: "Remove " + (device.name ?? "unknown device")) {
+                                    sync.begin(at: control)
+                                    removing = device
+                                }
+                                .foregroundStyle(.red)
+                            }
                         }
                     }
                     .accessibilityElement(children: .contain)
                 }
             }
-            .disabled(sync.work != nil)
         }
         .settingsPage(SettingsPage.Control.devices)
         .alert("Rename Device", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { device in
@@ -882,10 +954,9 @@ private struct SyncManagement: View {
                     if let overview = sync.overview {
                         LabeledContent("Devices", value: "\(overview.devices.count) of \(inventory.deviceLimit)")
                     }
-                    Button(SettingsPage.Control.eraseAccountData, systemImage: "eraser", role: .destructive) { leaving = .startOver }.listItemTint(.red)
-                    Button(SettingsPage.Control.deleteAccount, systemImage: "trash", role: .destructive) { leaving = .delete }.listItemTint(.red)
+                    SyncButton(SettingsPage.Control.eraseAccountData, systemImage: "eraser", role: .destructive, sync: sync) { leaving = .startOver }.listItemTint(.red)
+                    SyncButton(SettingsPage.Control.deleteAccount, systemImage: "trash", role: .destructive, sync: sync) { leaving = .delete }.listItemTint(.red)
                 }
-                .disabled(sync.work != nil)
             } else {
                 Section {
                     SyncMethods(sync: sync) { method, system in sync.signIn(with: method, creating: false, using: system) }
@@ -928,10 +999,9 @@ private struct SyncManagement: View {
             LabeledContent(title, value: detail ?? "")
             // The last one stays, or nobody could sign in again.
             if inventory.strongMethods > 1 {
-                BrowserControl(confirming: "Remove " + title) { removing = removal }.foregroundStyle(.red)
+                remove(title, removal)
             }
         }
-        .disabled(sync.work != nil)
     }
 
     private func email(_ inventory: SyncAccount.Inventory) -> some View {
@@ -939,14 +1009,23 @@ private struct SyncManagement: View {
             if inventory.email {
                 HStack {
                     LabeledContent("Email Address", value: "Added")
-                    BrowserControl(confirming: "Remove email address") { removing = .email }.foregroundStyle(.red)
+                    remove("email address", .email)
                 }
             }
             SyncEmailFields(sync: sync, attaching: true)
         } header: {
             SettingHelpLabel(title: "Email", explanation: "A code sent to this address signs in for 15 minutes. It can’t change the account. A new address replaces the present one.")
         }
-        .disabled(sync.work != nil)
+    }
+
+    private func remove(_ title: String, _ removal: SyncAccount.Removal) -> some View {
+        SyncControl(name: "Remove \(removal)", sync: sync) { control in
+            BrowserControl(confirming: "Remove " + title) {
+                sync.begin(at: control)
+                removing = removal
+            }
+            .foregroundStyle(.red)
+        }
     }
 }
 
