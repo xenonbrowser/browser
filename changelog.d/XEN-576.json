@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Fixed", "summary": "The Christmas theme no longer keeps the motion sensor running while a website or your tabs cover the snow."},
+  {"category": "Fixed", "summary": "Snow that settled on a start page is still there when you come back to its tab."}
+]}

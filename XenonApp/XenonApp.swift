@@ -474,9 +474,6 @@ private struct ProfileScene: View {
     @Environment(\.browserAnimation) private var motion
     @AppStorage(XenonTheme.Collection.privateKey) private var privateTheme: XenonTheme.Collection?
     @AppStorage(XenonTheme.Collection.groundKey) private var background: XenonTheme.Collection?
-    @AppStorage(Snowfall.Amount.key) private var amount = Snowfall.Amount.medium
-    @AppStorage(Snowfall.Amount.settlesKey) private var settles = true
-    @AppStorage(Snowfall.Amount.movementKey) private var movement = true
     @State private var snow = SnowMotion()
     @State private var date = XenonTheme.Collection.appearanceDate
     @State private var themePreview: XenonTheme.Collection?
@@ -500,9 +497,6 @@ private struct ProfileScene: View {
         let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
         let preview = themePreview?.available.palette.previewingBackground
         let regular = preview?.collection ?? appearance.regular(christmasWeek: christmasWeek)
-        let snowing = regular == .christmas && motion != nil && amount != .off
-        let playback = snow.playback(enabled: snowing, phase: phase)
-        let followsDevice = playback.running && movement
         let privatePalette = SupportStore.shared.privatePalette(matching: regular, selection: privateTheme)
         let visible = Appearance(profile: browser.profile.id, regular: regular, privateTheme: privateTheme,
                                  background: background, style: appearance.style)
@@ -535,16 +529,7 @@ private struct ProfileScene: View {
             .environment(\.profileThemePreview, $themePreview)
             .environment(\.christmasWeek, christmasWeek)
             .environment(\.regularCollection, regular)
-            .environment(\.snowpack, playback.owner)
-            .environment(\.snowRunning, playback.running)
-            .environment(\.snowAmount, amount)
-            .environment(\.snowSettles, settles)
-            .task(id: followsDevice) {
-                snow.resetMotion()
-                if followsDevice {
-                    try? await snow.observeMovement(relativeTo: scene.browserWindow)
-                }
-            }
+            .modifier(SnowPlayback(snow: snow, isChristmas: regular == .christmas) { scene.browserWindow })
             .environment(\.privateBrowserTheme, privatePalette)
             .onChange(of: visible) { before, after in
                 guard scene.browser === browser else { return }

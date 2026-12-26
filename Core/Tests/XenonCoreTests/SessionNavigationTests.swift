@@ -2039,27 +2039,4 @@ extension BrowserSessionTests {
         XCTAssertEqual(browser.recentlyClosed.map(\.url), [page])
     }
 }
-
-/// Waits for the screen to refresh, which is what an animation is drawn on.
-@MainActor private final class ScreenRefreshes: NSObject {
-    private var left: Int
-    private let done: CheckedContinuation<Void, Never>
-
-    private init(_ count: Int, done: CheckedContinuation<Void, Never>) {
-        (left, self.done) = (count, done)
-    }
-
-    static func wait(_ count: Int) async {
-        await withCheckedContinuation { done in
-            CADisplayLink(target: ScreenRefreshes(count, done: done), selector: #selector(refreshed)).add(to: .main, forMode: .common)
-        }
-    }
-
-    @objc private func refreshed(_ link: CADisplayLink) {
-        left -= 1
-        guard left == 0 else { return }
-        link.invalidate()
-        done.resume()
-    }
-}
 #endif

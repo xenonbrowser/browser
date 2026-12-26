@@ -1,10 +1,12 @@
 #if !SWIFT_PACKAGE && os(iOS)
+import CoreMotion
 import StoreKit
 import StoreKitTest
 import SwiftUI
 import UIKit
 import XCTest
 import XenonCore
+import os
 @testable import Xenon
 
 @MainActor
@@ -279,6 +281,96 @@ final class SupportStoreTests: XCTestCase {
         tab.url = nil
         start = try settled()
         XCTAssertEqual(start.fields, 1, "Returning to the start page must bring the snow back")
+    }
+
+    /// Christmas start pages in a window, with a stand-in for the motion sensor, which a simulator doesn't have.
+    private func snowStage(_ panes: [BrowserTab]) throws -> SnowStage {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let fixture = try BrowserFixture()
+        fixture.defaults.set(Snowfall.Amount.heavy.rawValue, forKey: Snowfall.Amount.key)
+        let stage = SnowStage(panes: panes, defaults: fixture.defaults)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: SnowStage.Window(stage: stage))
+        window.frame = CGRect(origin: .zero, size: snowBounds)
+        window.isHidden = false
+        addTeardownBlock { @MainActor in
+            window.isHidden = true
+            window.rootViewController = nil
+            fixture.remove()
+        }
+        stage.window = window
+        return stage
+    }
+
+    private func wait(for state: String, file: StaticString = #filePath, line: UInt = #line,
+                      _ condition: @MainActor () -> Bool) async {
+        let ceiling = ContinuousClock.now.advanced(by: .seconds(15))
+        while !condition() {
+            guard ContinuousClock.now < ceiling else {
+                return XCTFail("Not within 15 s: \(state)", file: file, line: line)
+            }
+            await ScreenRefreshes.wait(1)
+        }
+    }
+
+    func testTheMotionSensorRunsOnlyWhileAStartPageShowsItsSnow() async throws {
+        let start = BrowserTab(websiteDataStore: .nonPersistent()), site = BrowserTab(websiteDataStore: .nonPersistent())
+        site.url = try XCTUnwrap(URL(string: "https://example.com/"))
+        let stage = try snowStage([start])
+        await wait(for: "the sensor runs on the start page") { stage.sensors == 1 }
+        stage.panes = [site]
+        await wait(for: "the sensor stops behind a website") { stage.sensors == 0 }
+        stage.panes = [site, start]
+        await wait(for: "the sensor runs with a start page beside a website") { stage.sensors == 1 }
+        stage.isCovered = true
+        await wait(for: "the sensor stops under the tab overview") { stage.sensors == 0 }
+        stage.isCovered = false
+        await wait(for: "the sensor runs again once the tab overview closes") { stage.sensors == 1 }
+        start.url = site.url
+        await wait(for: "the sensor stops when the start page opens a website") { stage.sensors == 0 }
+    }
+
+    func testMovementSnowReduceMotionAndTheBackgroundEachStopTheMotionSensor() async throws {
+        let stage = try snowStage([BrowserTab(websiteDataStore: .nonPersistent())])
+        let defaults = stage.defaults
+        let switches: [(name: String, off: () -> Void, on: () -> Void)] = [
+            ("movement", { defaults.set(false, forKey: Snowfall.Amount.movementKey) },
+             { defaults.set(true, forKey: Snowfall.Amount.movementKey) }),
+            ("snow", { defaults.set(Snowfall.Amount.off.rawValue, forKey: Snowfall.Amount.key) },
+             { defaults.set(Snowfall.Amount.heavy.rawValue, forKey: Snowfall.Amount.key) }),
+            ("Reduce Motion", { stage.reducesMotion = true }, { stage.reducesMotion = false }),
+            ("the background", { stage.phase = .background }, { stage.phase = .active })
+        ]
+        await wait(for: "the sensor runs on the start page") { stage.sensors == 1 }
+        for (name, off, on) in switches {
+            off()
+            await wait(for: "\(name) stops the sensor") { stage.sensors == 0 }
+            on()
+            await wait(for: "the sensor runs again after \(name)") { stage.sensors == 1 }
+        }
+    }
+
+    func testSettledSnowHoldsStillWhileCoveredAndIsThereOnReturn() async throws {
+        let start = BrowserTab(websiteDataStore: .nonPersistent()), site = BrowserTab(websiteDataStore: .nonPersistent())
+        site.url = try XCTUnwrap(URL(string: "https://example.com/"))
+        let stage = try snowStage([start])
+        await wait(for: "snow settles") { stage.settled > 30 }
+
+        stage.isCovered = true
+        // The first refresh draws the cover. Heavy snow would change the drift within the others.
+        await ScreenRefreshes.wait(3)
+        let covered = stage.drift
+        await ScreenRefreshes.wait(60)
+        XCTAssertEqual(stage.drift, covered, "Snow must not fall while nobody can see it")
+        stage.isCovered = false
+        await wait(for: "snow falls again") { stage.drift != covered }
+
+        let before = stage.settled
+        stage.panes = [site]
+        await wait(for: "the start page leaves") { stage.settled == 0 }
+        stage.panes = [start]
+        await wait(for: "the snow returns") { stage.settled > 0 }
+        XCTAssertGreaterThan(stage.settled, before * 3 / 4, "Settled snow must still be there on return")
     }
 
     func testFrostRequiresSustainedSnowAndThawsBeforeAnotherBuildUp() {
@@ -876,6 +968,74 @@ final class SupportStoreTests: XCTestCase {
         await store.purchase(plan) { _ in .pending }
         XCTAssertEqual(store.message, "Waiting for approval.")
         XCTAssertFalse(store.active)
+    }
+}
+
+@MainActor @Observable private final class SnowStage {
+    var panes: [BrowserTab]
+    var isCovered = false
+    var reducesMotion = false
+    var phase = ScenePhase.active
+    @ObservationIgnored let defaults: UserDefaults
+    @ObservationIgnored weak var window: UIWindow?
+    @ObservationIgnored private let running = OSAllocatedUnfairLock(initialState: 0)
+    @ObservationIgnored private(set) lazy var snow = SnowMotion { [running] in
+        let sensor = Sensor()
+        sensor.running = running
+        return sensor
+    }
+
+    init(panes: [BrowserTab], defaults: UserDefaults) { (self.panes, self.defaults) = (panes, defaults) }
+
+    /// How many motion managers are sampling.
+    var sensors: Int { running.withLock { $0 } }
+
+    /// The outline of the snow lying on the first control.
+    var drift: CGPath? {
+        func caps(_ view: UIView) -> [SnowSurface.Layer] { (view as? SnowSurface.Layer).map { [$0] } ?? view.subviews.flatMap(caps) }
+        return window.flatMap { caps($0).first?.flakes.path }
+    }
+
+    /// How many points of that outline stand above the control.
+    var settled: Int {
+        var count = 0
+        drift?.applyWithBlock { if $0.pointee.type != .closeSubpath, $0.pointee.points[0].y < -0.1 { count += 1 } }
+        return count
+    }
+
+    final class Sensor: CMMotionManager, @unchecked Sendable {
+        var running: OSAllocatedUnfairLock<Int>?
+        override var isDeviceMotionAvailable: Bool { true }
+        override var deviceMotion: CMDeviceMotion? { nil }
+        override func startDeviceMotionUpdates() { running?.withLock { $0 += 1 } }
+        override func stopDeviceMotionUpdates() { running?.withLock { $0 -= 1 } }
+    }
+
+    struct Window: View {
+        let stage: SnowStage
+
+        var body: some View {
+            GeometryReader { proxy in
+                let width = proxy.size.width / CGFloat(stage.panes.count)
+                HStack(spacing: 0) {
+                    ForEach(stage.panes) { tab in
+                        SnowSurface(radius: 22).frame(width: width - 20, height: 44).frame(width: width)
+                            .environment(\.snowPane, tab.id)
+                            .id(tab.id)
+                    }
+                }
+                .padding(.top, 40)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .winterWeather(panes: stage.panes.enumerated().map { index, tab in
+                    (tab, CGRect(x: CGFloat(index) * width, y: 0, width: width, height: proxy.size.height))
+                }, orientation: .portrait, visible: !stage.isCovered, exposed: true)
+            }
+            .ignoresSafeArea()
+            .modifier(SnowPlayback(snow: stage.snow, isChristmas: true) { nil })
+            .environment(\.scenePhase, stage.phase)
+            .environment(\._accessibilityReduceMotion, stage.reducesMotion)
+            .defaultAppStorage(stage.defaults)
+        }
     }
 }
 #endif

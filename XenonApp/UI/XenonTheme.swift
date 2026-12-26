@@ -152,12 +152,17 @@ extension XenonTheme {
 }
 
 /// Gravity and inertial force in screen coordinates. Motion never gets stored or published to SwiftUI.
-@MainActor final class SnowMotion {
-    private var acceleration: CGVector?
-    private var kick = Date.distantPast
-    private var jolt = Date.distantPast
-    private var viewRelative = false
+@MainActor @Observable final class SnowMotion {
+    @ObservationIgnored private var acceleration: CGVector?
+    @ObservationIgnored private var kick = Date.distantPast
+    @ObservationIgnored private var jolt = Date.distantPast
+    @ObservationIgnored private var viewRelative = false
+    /// How many panes have snow falling in view. The motion sensor rests while there are none.
+    fileprivate(set) var movingPanes = 0
     fileprivate let surfaces = NSHashTable<SnowSurface.Layer>.weakObjects()
+    private let sensor: @Sendable () -> CMMotionManager
+
+    init(sensor: @escaping @Sendable () -> CMMotionManager = { CMMotionManager() }) { self.sensor = sensor }
 
     /// Inactivity suspends the clocks. Only disabling snow withdraws the scene's owner.
     func playback(enabled: Bool, phase: ScenePhase) -> (owner: SnowMotion?, running: Bool) {
@@ -195,7 +200,7 @@ extension XenonTheme {
     }
 
     @concurrent func observeMovement(relativeTo view: UIView?) async throws {
-        let manager = CMMotionManager()
+        let manager = sensor()
         guard manager.isDeviceMotionAvailable else { return }
         let aligned: Bool
         if #available(iOS 27, *), let view {
@@ -378,6 +383,16 @@ struct Snowpack {
 
     var settled: Int { flakes.count { $0.support != nil } }
 
+    /// A start page that comes back builds its controls again. Its snow stays on those that stand where it settled.
+    mutating func resettle(on ledges: [Ledge]) {
+        func meets(_ a: CGRect, _ b: CGRect) -> Bool {
+            max(abs(a.minX - b.minX), abs(a.minY - b.minY), abs(a.maxX - b.maxX), abs(a.maxY - b.maxY)) < 1
+        }
+        let successors = previous.compactMapValues { old in ledges.first { meets($0.frame, old) }?.id }
+        for i in flakes.indices { flakes[i].support = flakes[i].support.map { successors[$0] ?? $0 } }
+        previous = Dictionary(ledges.map { ($0.id, $0.frame) }, uniquingKeysWith: { _, last in last })
+    }
+
     /// Fresh flakes enter at the upper boundary, even when the page has many rows.
     mutating func precipitate(width: CGFloat, top: CGFloat, amount: Snowfall.Amount, seconds: Double) {
         guard width > 0 else { return }
@@ -552,13 +567,41 @@ struct SnowCap: View {
     }
 }
 
+/// Hands a window's snow to the views that draw it, and lets the device move it.
+struct SnowPlayback: ViewModifier {
+    let snow: SnowMotion
+    let isChristmas: Bool
+    let window: () -> UIWindow?
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.browserAnimation) private var motion
+    @AppStorage(Snowfall.Amount.key) private var amount = Snowfall.Amount.medium
+    @AppStorage(Snowfall.Amount.settlesKey) private var settles = true
+    @AppStorage(Snowfall.Amount.movementKey) private var movement = true
+
+    func body(content: Content) -> some View {
+        let playback = snow.playback(enabled: isChristmas && motion != nil && amount != .off, phase: phase)
+        let followsDevice = playback.running && movement && snow.movingPanes > 0
+        content
+            .environment(\.snowpack, playback.owner)
+            .environment(\.snowRunning, playback.running)
+            .environment(\.snowAmount, amount)
+            .environment(\.snowSettles, settles)
+            .task(id: followsDevice) {
+                snow.resetMotion()
+                if followsDevice {
+                    try? await snow.observeMovement(relativeTo: window())
+                }
+            }
+    }
+}
+
 extension View {
     func winterWeather(panes: [(tab: BrowserTab, frame: CGRect)], orientation: UIInterfaceOrientation,
                        visible: Bool, exposed: Bool) -> some View {
         overlay {
             ForEach(panes, id: \.tab.id) { pane in
                 StartPageWeather(tab: pane.tab) {
-                    SnowField(id: pane.tab.id, orientation: orientation, exposed: exposed && visible)
+                    SnowField(tab: pane.tab, orientation: orientation, exposed: exposed && visible)
                         .opacity(visible ? 1 : 0)
                         .frame(width: pane.frame.width, height: pane.frame.height)
                         .clipped()
@@ -637,13 +680,13 @@ struct SnowSurface: UIViewRepresentable {
 
 /// Advance the registered shape layers. A frame never invalidates a browser control's accessibility tree.
 private struct SnowField: UIViewRepresentable {
-    let id: UUID
+    let tab: BrowserTab
     let orientation: UIInterfaceOrientation
     let exposed: Bool
     @Environment(\.snowpack) private var motion
 
     func makeUIView(context: Context) -> Field {
-        let field = Field()
+        let field = Field(tab: tab)
         field.isUserInteractionEnabled = false
         field.accessibilityElementsHidden = true
         field.clipsToBounds = true
@@ -657,7 +700,6 @@ private struct SnowField: UIViewRepresentable {
         field.collects = context.environment.snowSettles
         field.active = context.environment.snowRunning
         field.orientation = orientation
-        field.id = id
         field.motion = motion
         field.updateClock()
     }
@@ -669,13 +711,17 @@ private struct SnowField: UIViewRepresentable {
         var collects = true
         var exposed = true
         private var surfaces: [SnowSurface.Layer] {
-            motion?.surfaces.allObjects.filter { $0.pane == id && $0.window === window } ?? []
+            motion?.surfaces.allObjects.filter { $0.pane == tab.id && $0.window === window } ?? []
         }
         var active = false
         var orientation = UIInterfaceOrientation.portrait
-        var id = UUID()
-        weak var motion: SnowMotion?
-        private var pack = Snowpack()
+        private let tab: BrowserTab
+        weak var motion: SnowMotion? {
+            willSet { if newValue !== motion { pause() } }
+        }
+        private var pack: Snowpack
+        /// Where the controls stood a frame ago, until a page that came back has come to rest under its snow.
+        private var arriving: [CGRect]?
         private var frost = Snowpack.Frost()
         private var crystals: [CALayer] = []
         private let ice = CALayer()
@@ -689,6 +735,16 @@ private struct SnowField: UIViewRepresentable {
         }
         private var link: CADisplayLink?
         private var last: CFTimeInterval?
+
+        init(tab: BrowserTab) {
+            self.tab = tab
+            pack = tab.snowpack ?? Snowpack()
+            arriving = tab.snowpack == nil ? nil : []
+            tab.snowpack = nil
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -759,6 +815,7 @@ private struct SnowField: UIViewRepresentable {
         }
 
         private func pause() {
+            if link != nil { motion?.movingPanes -= 1 }
             link?.invalidate()
             link = nil
             last = nil
@@ -766,6 +823,8 @@ private struct SnowField: UIViewRepresentable {
 
         func stop() {
             pause()
+            // A tab left on its start page keeps its snow. One that opened a website starts afresh.
+            tab.snowpack = motion != nil && tab.url == nil ? pack : nil
             preparation?.cancel()
             preparation = nil
             frost = .init()
@@ -776,14 +835,14 @@ private struct SnowField: UIViewRepresentable {
             let melt = CATransition()
             melt.type = .fade
             melt.duration = 0.3
-            for surface in motion?.surfaces.allObjects ?? [] where surface.pane == id && surface.flakes.path != nil {
+            for surface in motion?.surfaces.allObjects ?? [] where surface.pane == tab.id && surface.flakes.path != nil {
                 surface.flakes.add(melt, forKey: "melt")
                 surface.flakes.path = nil
             }
         }
 
         func updateClock() {
-            guard motion != nil else {
+            guard let motion else {
                 stop()
                 pack = Snowpack()
                 return
@@ -797,6 +856,7 @@ private struct SnowField: UIViewRepresentable {
             display.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
             display.add(to: .main, forMode: .common)
             link = display
+            motion.movingPanes += 1
         }
 
         @objc private func tick(_ display: CADisplayLink) {
@@ -817,6 +877,12 @@ private struct SnowField: UIViewRepresentable {
                 }
                 caps.append(cap)
                 ledges.append(.init(id: cap.id, frame: rect, radius: radius, draggable: cap.draggable))
+            }
+            if let before = arriving {
+                let frames = ledges.map(\.frame)
+                arriving = frames == before ? nil : frames
+                guard arriving == nil else { return }
+                pack.resettle(on: ledges)
             }
             let force = motion.force(at: .now, orientation: orientation)
             let dt = pack.advance(date: display.timestamp, last: previous, in: bounds.size, amount: amount,
