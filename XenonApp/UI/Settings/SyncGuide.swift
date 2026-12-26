@@ -277,9 +277,9 @@ struct SyncGuide: View {
                            detail: returning ? "Sign in the way you did before." : "A passkey uses Face ID, Touch ID or your passcode, so there’s nothing to remember.")
         SyncMessages(sync: sync, inForm: false)
         VStack(spacing: 8) {
-            // Every page of the tour exists from the start. The service is asked only once this one is at rest, because
-            // its answer makes the page longer.
-            SyncMethods(sync: sync, title: { (returning ? "Continue with " : "Create with ") + $0 }, only: [.passkey], loads: page == .account && !position.paging) { method, system in
+            // Every page of the tour exists from the start. The service is asked only once this one shows, and after a swipe
+            // only once it is at rest, because the answer makes the page longer.
+            SyncMethods(sync: sync, title: { (returning ? "Continue with " : "Create with ") + $0 }, only: [.passkey], loads: page == .account && position.swipeStart == nil) { method, system in
                 sync.signIn(with: method, creating: !returning, using: system)
             }
             .buttonStyle(SyncGuideButton(rank: .main))
