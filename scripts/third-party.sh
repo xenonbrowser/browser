@@ -22,7 +22,8 @@ if [ "$#" = 1 ] && [ "$1" = --build ]; then
             shasum -a 256 rust-toolchain.toml
             shasum -a 256 < "$0"
             echo "$targets"
-            rustc -Vv
+            cargo -Vv
+            "${RUSTC:-rustc}" -Vv
             xcodebuild -version
             printf '%s\n' "${RUSTFLAGS:-}" "${CARGO_ENCODED_RUSTFLAGS:-}" "${IPHONEOS_DEPLOYMENT_TARGET:-}" "${MACOSX_DEPLOYMENT_TARGET:-}"
         } > "$work/inputs"

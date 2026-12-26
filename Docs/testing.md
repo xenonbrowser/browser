@@ -26,8 +26,8 @@ Only set `XENON_IPAD`, `XENON_IPHONE` or `XENON_DUO` to pin a device already lea
 
 Local builds copy an identical AdblockFFI framework from `~/.cache/xenon-adblock/<hash>/` across worktrees.
 Changes to the crate, headers, lockfile, build script, targets or toolchain start a fresh build. CI bypasses
-this local cache. Ordinary UI tests disable Christmas snowfall at launch. Tests that exercise Christmas
-enable it explicitly or use `usingSavedValuesFor` to let Settings change it.
+this local cache. Ordinary UI tests disable Christmas snowfall at launch. Use `configureChristmas()` to
+set the date and both holiday switches, or `configureChristmas(editingPreferences: true)` to edit them in Settings.
 
 `test:focus` takes one or more Xcode identifiers. Quote Swift Testing signatures containing parentheses.
 For a package failure use `xcrun swift test --filter` with the failed test name. Verify it actually ran.

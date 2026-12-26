@@ -1391,7 +1391,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testSnowfallCanStopWithoutDisablingTheChristmasTheme() {
-        configure(["-xenon.appearance.previewDate": "2026-12-24T12:00:00Z", "-xenon.appearance.christmas": "YES"])
+        configureChristmas()
         openSettings()
         openSettingsPage("Browser Theme")
         let christmas = app.switches["Christmas"].firstMatch
@@ -1425,8 +1425,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testAutomaticHolidayThemesRemembersTheChristmasOptOut() {
-        configure(["-xenon.appearance.previewDate": "2026-12-24T12:00:00Z"],
-                  usingSavedValuesFor: ["-xenon.appearance.christmas"])
+        configureChristmas(editingPreferences: true)
         openSettings()
         openSettingsPage("Browser Theme")
         let automatic = app.switches["Automatic Holiday Themes"].firstMatch

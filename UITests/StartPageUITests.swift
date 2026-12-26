@@ -75,8 +75,8 @@ final class StartPageUITests: BrowserUITests {
 
     func testTopAddressLeavesTheStartPageMarkClear() {
         XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.address.folded": "Top", "-xenon.address.open": "Top", "-xenon.start.glow": "YES",
-                   "-xenon.appearance.previewDate": "2026-12-24T12:00:00Z"])
+        configureChristmas()
+        configure(["-xenon.address.folded": "Top", "-xenon.address.open": "Top", "-xenon.start.glow": "YES"])
         let mark = app.buttons["Make Xenon sparkle"]
         XCTAssertTrue(mark.appears())
         let address = app.textFields["Address"].firstMatch

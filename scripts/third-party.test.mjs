@@ -201,7 +201,8 @@ test("local worktrees reuse the same AdblockFFI build until a build input change
   const { cwd, write } = checkout(t);
   const script = join(import.meta.dirname, "third-party.sh");
   const stub = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\n" + body, { mode: 0o755 });
-  stub("cargo", 'echo "$*" >> "$HOME/builds"');
+  stub("cargo", '[ "$1" != -Vv ] || { cat "$HOME/cargo-version"; exit 0; }; echo "$*" >> "$HOME/builds"');
+  write("cargo-version", "first");
   stub("rustc", "echo rustc");
   stub("xcodebuild", `[ "$1" != -version ] || exit 0
     while [ "$1" != -output ]; do shift; done
@@ -210,7 +211,7 @@ test("local worktrees reuse the same AdblockFFI build until a build input change
     for (const file of ["rust-toolchain.toml", "Core/AdblockFFI/Cargo.toml", "Core/AdblockFFI/Cargo.lock"]) write(tree + "/" + file, file);
     write(tree + "/Core/AdblockFFI/src/lib.rs", source);
     const result = spawnSync(script, ["--build"], { cwd: join(cwd, tree), encoding: "utf8",
-      env: { ...standInEnv(cwd), HOME: cwd, CI, ADBLOCK_RESTORED: "" } });
+      env: { ...standInEnv(cwd), HOME: cwd, CI, RUSTC: join(cwd, "rustc"), ADBLOCK_RESTORED: "" } });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readFileSync(join(cwd, tree, ".build/AdblockFFI.xcframework/Info.plist"), "utf8"), source);
     return readFileSync(join(cwd, "builds"), "utf8").trim().split("\n").length;
@@ -220,4 +221,6 @@ test("local worktrees reuse the same AdblockFFI build until a build input change
   assert.equal(build("two", "first"), 3);
   assert.equal(build("two", "changed"), 6);
   assert.equal(build("three", "first", "true"), 9);
+  write("cargo-version", "next");
+  assert.equal(build("four", "first"), 12);
 });
