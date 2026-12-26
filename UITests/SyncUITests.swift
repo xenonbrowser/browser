@@ -36,6 +36,8 @@ final class SyncUITests: BrowserUITests {
         let answer = app.alerts.buttons[person]
         XCTAssertTrue(answer.appears())
         answer.tap()
+        // A leaving alert still takes the touches meant for the page under it.
+        XCTAssertTrue(answer.disappears(), "The sign-in screen did not close")
     }
 
     /// The tour leads someone new to an account without an email address, and saving the kit is all it takes to finish.
@@ -132,7 +134,13 @@ final class SyncUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Unlock your bookmarks"].exists, "Nothing is erased without it")
     }
 
-    /// The artwork gives way before anyone has to scroll the text under it. On a Duo this holds folded and unfolded.
+    /// The guide's side-by-side pages, which hold the page's own scroll view.
+    private func pager(showing text: String) -> XCUIElement {
+        app.scrollViews.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// The artwork gives way before anyone has to scroll the text under it. Every page gets the same room, or a swipe
+    /// that crosses from one to the next would move both under the finger. On a Duo this holds folded and unfolded.
     func testTourPagesFitWithoutScrolling() {
         let hinge = simulatorHinge()
         XCUIDevice.shared.orientation = .portrait
@@ -146,6 +154,7 @@ final class SyncUITests: BrowserUITests {
             }
             let footer = app.buttons["I Already Have an Account"].firstMatch
             XCTAssertTrue(settles { footer.isHittable && footer.frame.minY > windowFrame.midY }, "The display did not finish unfolding")
+            var room = CGRect.null
             for last in ["You can set up your account now.", "Tide Times", "Add your other devices"] {
                 let end = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", last)).firstMatch
                 XCTAssertTrue(end.appears(), "Missing \(last)")
@@ -153,6 +162,9 @@ final class SyncUITests: BrowserUITests {
                 attachScreenshot(named: last + (unfolded ? ", unfolded" : ""))
                 XCTAssertLessThanOrEqual(end.frame.maxY, footer.frame.minY,
                                          "\(last) is cut off\(unfolded ? " on the unfolded display" : "")")
+                let pages = pager(showing: last).frame
+                if !room.isNull { XCTAssertEqual(pages.maxY, room.maxY, accuracy: 0.5, "\(last) moves as it is swiped in") }
+                room = pages
                 press("Next")
             }
             for other in ["I Already Have an Account", "I’m New Here"] {
@@ -162,6 +174,8 @@ final class SyncUITests: BrowserUITests {
                 attachScreenshot(named: "Account, " + other + (unfolded ? ", unfolded" : ""))
                 XCTAssertLessThanOrEqual(end.frame.maxY, app.buttons["Back"].firstMatch.frame.minY,
                                          "The ways to sign in are cut off\(unfolded ? " on the unfolded display" : "")")
+                XCTAssertEqual(pager(showing: "Use Your Own Server").frame.maxY, room.maxY, accuracy: 0.5,
+                               "The ways to sign in move as they are swiped in")
                 press(other)
             }
             for _ in 0..<3 { press("Back") }
@@ -185,9 +199,7 @@ final class SyncUITests: BrowserUITests {
         openSettingsPage("Xenon Sync")
         press("I Already Have an Account")
         signIn("Continue with Passkey", as: "Alex Rivera")
-        let other = app.buttons["Switch to Work"].firstMatch
-        XCTAssertTrue(other.appears(), "The refusal offers the profile that has the account")
-        other.tap()
+        press("Switch to Work")
         XCTAssertTrue(settles { account.exists && account.label == "Alex Rivera" })
     }
 }

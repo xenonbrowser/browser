@@ -179,21 +179,13 @@ struct SyncGuide: View {
 
     private func tour(_ room: WalkthroughRoom) -> some View {
         VStack(spacing: 0) {
-            WalkthroughPager(position: $position, pages: Page.allCases, rebuilds: true, move: move) { item, size in
-                tourPage(item, size: size, room: room)
+            WalkthroughPager(position: $position, pages: Page.allCases, rebuilds: true, move: move) { item, _ in
+                tourPage(item, room: room)
             }
+            // The same height below every page. The page in view changes mid-swipe, and must not move the pages with it.
             if !room.isTyping {
-                VStack(spacing: 0) {
-                    if page != .account {
-                        Button(SettingsPage.Control.haveAccount) {
-                            returning = true
-                            show(.account)
-                        }
-                        .buttonStyle(SyncGuideButton(rank: .quiet))
-                    }
-                    WalkthroughNavigation(page: page, pages: Page.allCases, hasEarlier: page != .meet, finish: nil, move: move)
-                }
-                .walkthroughFooter(in: room)
+                WalkthroughNavigation(page: page, pages: Page.allCases, hasEarlier: page != .meet, finish: nil, move: move)
+                    .walkthroughFooter(in: room)
             }
         }
     }
@@ -208,7 +200,22 @@ struct SyncGuide: View {
         browser.haptics.play(.tap)
     }
 
-    private func tourPage(_ item: Page, size: CGSize, room: WalkthroughRoom) -> some View {
+    /// The way past the tour stands on the page itself, so it leaves with it. The last page needs the height.
+    private func tourPage(_ item: Page, room: WalkthroughRoom) -> some View {
+        VStack(spacing: 0) {
+            GeometryReader { space in tourLesson(item, size: space.size, room: room) }
+            if item != .account {
+                Button(SettingsPage.Control.haveAccount) {
+                    returning = true
+                    show(.account)
+                }
+                .buttonStyle(SyncGuideButton(rank: .quiet))
+                .padding(.leading, room.artworkWidth)
+            }
+        }
+    }
+
+    private func tourLesson(_ item: Page, size: CGSize, room: WalkthroughRoom) -> some View {
         WalkthroughPage(size: size, room: room,
                         artHeight: artHeight(item == .meet ? 0.44 : 0.27, of: size.height, most: item == .meet ? 330 : 240),
                         missed: UIApplication.shared.hideKeyboard) { art in
@@ -270,8 +277,9 @@ struct SyncGuide: View {
                            detail: returning ? "Sign in the way you did before." : "A passkey uses Face ID, Touch ID or your passcode, so there’s nothing to remember.")
         SyncMessages(sync: sync, inForm: false)
         VStack(spacing: 8) {
-            // Every page of the tour exists from the start. The service is asked only once this one shows.
-            SyncMethods(sync: sync, title: { (returning ? "Continue with " : "Create with ") + $0 }, only: [.passkey], loads: page == .account) { method, system in
+            // Every page of the tour exists from the start. The service is asked only once this one is at rest, because
+            // its answer makes the page longer.
+            SyncMethods(sync: sync, title: { (returning ? "Continue with " : "Create with ") + $0 }, only: [.passkey], loads: page == .account && !position.paging) { method, system in
                 sync.signIn(with: method, creating: !returning, using: system)
             }
             .buttonStyle(SyncGuideButton(rank: .main))

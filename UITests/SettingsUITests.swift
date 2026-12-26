@@ -924,7 +924,8 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(title.appears())
         title.waitForRest()
         captureHighlight("Expanded window")
-        XCTAssertTrue(title.isHittable, "The selected page must stay on screen after resizing")
+        // Nothing takes touches while the system fades the inner display in.
+        XCTAssertTrue(settles { title.isHittable }, "The selected page must stay on screen after resizing")
         let close = app.buttons["Close What’s New"].frame
         let next = app.buttons["Next"].frame
         XCTAssertEqual(title.frame.midX, (close.midX + next.midX) / 2, accuracy: 8,
