@@ -36,6 +36,43 @@ extension BrowserSessionTests {
         XCTAssertFalse(tab.isDarkPage, "The button's choice belongs to the outgoing document's site")
     }
 
+    func testPrivateDarkPageFollowsAppearanceAfterCancelledNavigation() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Match System", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body>Article</body>".utf8)) }
+        let page = try local.url()
+        let tab = browser.tabManager.newTab(isPrivate: true)
+        let view = tab.displayWebView()
+        let window = try showing(view, style: .dark)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(page) }
+        tab.toggleDarkPage()
+        XCTAssertFalse(tab.isDarkPage)
+        let destination = try XCTUnwrap(URL(string: "https://download.example/"))
+        browser.privacy.updateSite(for: destination) { $0.darkPage = false }
+        let next = try XCTUnwrap(view.loadHTMLString("Next", baseURL: destination))
+        tab.webView(view, didStartProvisionalNavigation: next)
+        tab.url = destination
+        tab.toggleDarkPage()
+        XCTAssertTrue(tab.isDarkPage)
+        XCTAssertNil(tab.darkPageOverride(for: page))
+        view.stopLoading()
+        tab.webView(view, didFailProvisionalNavigation: next, withError: URLError(.cancelled))
+        tab.url = page
+        let light = expectation(description: "The page left on screen follows appearance again")
+        let subscription = tab.$isDarkPage.first { !$0 }.sink { _ in light.fulfill() }
+        defer { subscription.cancel() }
+        window.overrideUserInterfaceStyle = .light
+        await fulfillment(of: [light], timeout: 10)
+        // The address may already show the download. Only one document committed.
+        XCTAssertEqual(tab.documents, 1)
+        let text = try await view.evaluateJavaScript("document.body.textContent") as? String
+        XCTAssertEqual(text, "Article")
+    }
+
     func testPreparingAnotherNavigationKeepsTheCurrentThemeUntilCommit() async {
         let configuration = WKWebViewConfiguration()
         let bridge = DarkPages(configuration: configuration, network: .ephemeral)
@@ -463,9 +500,20 @@ extension BrowserSessionTests {
         _ = try await reloaded(secret)
         XCTAssertTrue(secret.isDarkPage, "A private tab keeps its choice while it is open")
         XCTAssertNil(browser.privacy.site(for: page).darkPage, "A private choice leaves no site setting behind")
-        browser.privacy.updateSite(for: page) { $0.darkPage = false }
-        _ = try await reloaded(secret)
-        XCTAssertFalse(secret.isDarkPage, "Website Settings overrides a private tab's own choice")
+        XCTAssertEqual(secret.darkPageOverride(for: page), true)
+        XCTAssertTrue(browser.privacy.siteHasOwnSettings(page, in: secret))
+        browser.privacy.resetSite(for: secret)
+        XCTAssertFalse(secret.isDarkPage)
+        XCTAssertFalse(browser.privacy.siteHasOwnSettings(page, in: secret))
+        tab.setDarkPageOverride(true, for: page)
+        XCTAssertTrue(secret.isDarkPage, "Private tabs inherit Website Settings until overridden")
+        secret.setDarkPageOverride(false, for: page)
+        XCTAssertFalse(secret.isDarkPage)
+        XCTAssertTrue(tab.isDarkPage)
+        browser.privacy.resetSite(for: secret)
+        XCTAssertTrue(secret.isDarkPage)
+        XCTAssertEqual(browser.privacy.site(for: page).darkPage, true)
+        tab.setDarkPageOverride(nil, for: page)
 
         browser.tabManager.select(tab)
         // The same fixture under another name is another site.
@@ -705,6 +753,27 @@ extension BrowserSessionTests {
         XCTAssertEqual(local.count("/"), 1)
     }
 
+    func testDarkPageUpgradePreservesImplicitAndPrivateChoices() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("1.0.0", forKey: "xenon.version")
+        fixture.defaults.set(true, forKey: BrowserTab.privateDarkPagesKey)
+        let browser = fixture.launch()
+        defer { browser.tabManager.noteLeaving() }
+        XCTAssertEqual(fixture.defaults.string(forKey: BrowserTab.darkPagesKey), "Match System")
+        XCTAssertEqual(fixture.defaults.string(forKey: BrowserTab.privateDarkPagesKey), "On")
+        let site = try XCTUnwrap(URL(string: "https://excluded.example/"))
+        let tab = browser.tabManager.newTab(isPrivate: true)
+        browser.privacy.updateSite(for: site) { $0.darkPage = false }
+        XCTAssertEqual(tab.inheritedDarkPage(for: site), .off, "Upgrading must keep saved exclusions in private tabs")
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        fixture.defaults.set(false, forKey: BrowserTab.privateDarkPagesKey)
+        let reopened = fixture.launch()
+        defer { reopened.tabManager.noteLeaving() }
+        XCTAssertEqual(fixture.defaults.string(forKey: BrowserTab.darkPagesKey), "Off")
+        XCTAssertNil(fixture.defaults.object(forKey: BrowserTab.privateDarkPagesKey))
+    }
+
     func testDarkPageDefaultsAndZoomFollowTheCurrentSite() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -712,11 +781,16 @@ extension BrowserSessionTests {
         await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Light</body>".utf8)) }
         let page = try local.url()
-        for (choice, privateMode, style) in [("On", false, UIUserInterfaceStyle.light), ("Off", true, .light),
-                                              ("Match System", false, .dark), ("Match System", false, .light)] {
+        let cases: [(String, String?, UIUserInterfaceStyle, Bool)] = [
+            ("On", nil, .light, true), ("Off", nil, .dark, false),
+            ("Match System", nil, .dark, true), ("Match System", nil, .light, false),
+            ("Off", "On", .light, true), ("On", "Off", .dark, false),
+            ("On", "Match System", .light, false), ("Off", "Match System", .dark, true)
+        ]
+        for (choice, privateChoice, style, expectedDark) in cases {
             fixture.defaults.set(choice, forKey: BrowserTab.darkPagesKey)
-            fixture.defaults.set(privateMode, forKey: BrowserTab.privateDarkPagesKey)
-            let tab = browser.tabManager.newTab(isPrivate: privateMode)
+            fixture.defaults.set(privateChoice, forKey: BrowserTab.privateDarkPagesKey)
+            let tab = browser.tabManager.newTab(isPrivate: privateChoice != nil)
             let view = tab.displayWebView()
             let window = try showing(view, style: style)
             defer { window.isHidden = true; window.rootViewController = nil }
@@ -733,7 +807,7 @@ extension BrowserSessionTests {
             XCTAssertEqual(tab.effectiveZoom, 1)
             let applied = try await view.evaluateJavaScript(
                 "getComputedStyle(document.body).backgroundColor !== 'rgb(255, 255, 255)'", contentWorld: .defaultClient)
-            XCTAssertEqual(applied as? Bool, privateMode || choice == "On" || style == .dark)
+            XCTAssertEqual(applied as? Bool, expectedDark, "Regular \(choice), private \(privateChoice ?? "unset"), style \(style)")
             browser.tabManager.close(tab)
         }
     }

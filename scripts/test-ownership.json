@@ -214,7 +214,12 @@
       "@moreMarkup",
       "@toolbarListen"
     ],
+    "darkPageTour": "XenonUITests/SettingsUITests/testWelcomeDarkPagesChangeCarriesIntoWebsiteSettings",
     "darkPages": [
+      "XenonTests/BrowserSessionTests/testPrivateDarkPageFollowsAppearanceAfterCancelledNavigation",
+      "XenonTests/BrowserSessionTests/testDarkPageUpgradePreservesImplicitAndPrivateChoices",
+      "XenonTests/BrowserSessionTests/testDarkPageButtonKeepsItsChoiceForTheSite",
+      "XenonTests/BrowserSessionTests/testDarkPageDefaultsAndZoomFollowTheCurrentSite",
       "XenonTests/BrowserSessionTests/testLiveSchemeObservationInEitherScriptOrder",
       "XenonTests/BrowserSessionTests/testPrivateDarkPageReevaluatesLateStylesAndAppearance",
       "XenonTests/BrowserPrivacyTests/testTurningOffDarkPagesRemovesAnOutstandingPreload",
@@ -511,6 +516,7 @@
       "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
     ],
     "UI/Settings/BrowsingSettings": [
+      "@darkPageTour",
       "@notificationsHighlight",
       "XenonUITests/SettingsUITests/testCustomSearchEngineIsAddedEditedAndRemoved",
       "@website",
@@ -518,6 +524,7 @@
       "XenonUITests/SettingsUITests/testReportNotificationChoicesStayIndependent"
     ],
     "UI/Settings/PrivacySettings": [
+      "XenonUITests/SettingsUITests/testPrivateDarkPagesCanReturnToWebsiteSettings",
       "XenonUITests/SettingsUITests/testUnrecordedSitesEditor",
       "@privacyHelp",
       "XenonUITests/SettingsUITests/testPrivateBrowsingControlsDefaultToCurrentBehavior"
@@ -627,6 +634,7 @@
       "XenonUITests/EdgeToolbarUITests/testToolbarTrayScrollsFromAButtonWithoutAddingIt"
     ],
     "UI/OnboardingWalkthrough": [
+      "@darkPageTour",
       "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
       "XenonUITests/SettingsUITests/testWalkthroughPowerFeaturesPageOnFromYoureSet",
       "XenonUITests/SettingsUITests/testWalkthroughTabLayoutCarriesIntoSettings",
@@ -662,6 +670,7 @@
       "XenonTests/BrowserSessionTests/testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights"
     ],
     "UI/ShieldsPanel": [
+      "XenonTests/BrowserSessionTests/testOpenSitePanelTracksDarkPageDefaultsFromAnotherWindow",
       "@filters",
       "@siteLocation",
       "@websiteProfile",

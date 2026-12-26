@@ -1,0 +1,4 @@
+{"entries":[
+  {"category":"Changed","summary":"Choose Dark Pages in the welcome walkthrough or Website Settings. It starts off for new users and keeps your current choice if you already use Xenon."},
+  {"category":"Fixed","summary":"Dark Page changes for a site in a private tab now stay in that tab, including when you reset the site."}
+]}

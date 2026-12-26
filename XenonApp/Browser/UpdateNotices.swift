@@ -7,6 +7,7 @@ import XenonCore
 final class UpdateNotices {
     private typealias Keys = BrowserStore.Keys
 
+    let previouslyInstalled: Bool
     let needsWalkthrough: Bool
     private let defaults: UserDefaults
     let replayHighlights: [ReleaseNotes.Highlight]
@@ -32,9 +33,10 @@ final class UpdateNotices {
         self.defaults = defaults
         let last = defaults.string(forKey: Keys.version)
         let legacyInstall = last == nil && defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty == false
+        previouslyInstalled = last != nil || legacyInstall
         // An upgrade has already used Xenon, even if it predates version tracking.
         if defaults.object(forKey: Keys.walkthroughSeen) == nil {
-            defaults.set(last != nil || legacyInstall, forKey: Keys.walkthroughSeen)
+            defaults.set(previouslyInstalled, forKey: Keys.walkthroughSeen)
         }
         let running = BrowserStore.version
         var history = ReleaseNotes.HighlightHistory(
