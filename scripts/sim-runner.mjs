@@ -93,8 +93,10 @@ const testTimeouts = ["-test-timeouts-enabled", "YES", "-default-test-execution-
   "-maximum-test-execution-time-allowance", "180"];
 
 function simulatorArgs(build, device, selection) {
+  const skipped = (build.skip ?? []).filter(id => selection.some(parent => id.startsWith(parent + "/")));
   return ["test-without-building", "-xctestrun", build.xctestrun, "-destination", "platform=iOS Simulator," + device,
-    "-parallel-testing-enabled", "NO", ...build.shard ? testTimeouts : [], ...selection.map(id => "-only-testing:" + id)];
+    "-parallel-testing-enabled", "NO", ...build.shard ? testTimeouts : [],
+    ...selection.map(id => "-only-testing:" + id), ...skipped.map(id => "-skip-testing:" + id)];
 }
 
 function localRecoveryEnv() {
@@ -269,7 +271,7 @@ function restartSimulator(destination) {
 
 export async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports, recovery, retried = false) {
   // Retries name the simulator by its ID, so the build carries this on to them.
-  if (device === duo) build = { ...build, duo: true };
+  if (device === duo) build = { ...build, duo: true, xcode273: true };
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
@@ -289,11 +291,12 @@ export async function simulate(selection, device, build = buildLocalTests(), ret
     delete env.TEST_POOL_WATCH_SPRINGBOARD;
     delete env.TEST_POOL_WATCH_APP;
   }
-  if (build.duo) {
-    // Only Xcode 27.3 can fold a Duo. CI names it here, because it builds with the version the archives use.
-    if (process.env.XENON_DUO_XCODE) env.DEVELOPER_DIR = process.env.XENON_DUO_XCODE;
-    delete env.TEST_RUNNER_XENON_COVERAGE;
+  if (build.xcode273 && process.env.XENON_DUO_XCODE) {
+    // Only Xcode 27.3 can fold a Duo or avoid the iOS 27.2 Favorites long-press idle stall (XEN-248).
+    // CI names it here, because it builds with the version the archives use.
+    env.DEVELOPER_DIR = process.env.XENON_DUO_XCODE;
   }
+  if (build.duo) delete env.TEST_RUNNER_XENON_COVERAGE;
   const [status, signal, stalled] = build.shard ? await runWatched(args, env)
     : await once(spawn("xcodebuild", args, { stdio: "inherit", env }), "close");
   if (stalled) {

@@ -24,6 +24,38 @@ const phoneOwners = new Set(ownership.phoneOwners);
 export const phone = groups.phone;
 const { phoneOnly, phoneSmoke, hostedSmoke, uiSmoke } = groups;
 const session = hosted + "/BrowserSessionTests";
+// On iPadOS 27.2, a tile with both .contextMenu and .draggable stalls XCTest's idle wait for 60 s per menu
+// interaction (~326 s total), exceeding the 2-minute CI test timeout (XEN-727). Apple fixed this in iOS 27.3 (~30 s,
+// 0 stalls). Run it on iPad iOS 27.3 alongside the Duo tests until XEN-248 moves CI to Xcode 27.3.
+export const padIOS273 = [ui + "/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible"];
+
+function pad273Tests(files) {
+  return padIOS273.filter(id => {
+    const [, suite, method] = id.split("/");
+    return files.some(([file, source]) => file === suite + ".swift" && source.includes(`func ${method}(`));
+  });
+}
+
+// Separate iPad tests that require iOS 27.3 from the iOS 27.2 iPad selection, skipping them when a parent suite stays.
+export function splitPad273(selection, files = uiSources()) {
+  const newer = pad273Tests(files).filter(id => selection.pad.some(parent => id === parent || id.startsWith(parent + "/")));
+  if (!newer.length) return { ...selection, pad273: [] };
+  const pad = selection.pad.filter(id => !newer.includes(id));
+  const skipPad = newer.filter(id => pad.some(parent => id.startsWith(parent + "/")));
+  return { ...selection, pad, pad273: newer, ...(skipPad.length ? { skipPad } : {}) };
+}
+
+function assignPad273(shards, files, total) {
+  const moved = [];
+  for (const shard of shards) {
+    const split = splitPad273(shard, files);
+    shard.pad = split.pad;
+    if (split.skipPad?.length) shard.skipPad = split.skipPad;
+    moved.push(...split.pad273);
+  }
+  if (total === 5 && moved.length) shards.at(-1).pad273 = moved;
+  return shards;
+}
 
 // Mean first-attempt seconds per iPad UI method across GetMac runs 50055995952
 // and 50067331497, rounded by class. Count new tests even before they have timings.
@@ -51,7 +83,7 @@ export function regressionShards(files, total) {
     if (declarations.length !== 1 || declarations[0][1] !== name || !name.endsWith("UITests") || !count) {
       // New file conventions must not silently drop any UI tests.
       shards[1].pad.push(ui);
-      return shards;
+      return assignPad273(shards, files, total);
     }
     const cost = total === 3 ? count * (getMacSeconds[name] ?? 35) : count;
     classes.push({ id: ui + "/" + name, cost });
@@ -72,7 +104,7 @@ export function regressionShards(files, total) {
     shards[index].pad.push(id);
     loads[index] += cost;
   }
-  return shards;
+  return assignPad273(shards, files, total);
 }
 
 // Drop a child only when the parent selector really runs it.

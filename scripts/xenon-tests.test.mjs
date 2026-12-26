@@ -459,6 +459,70 @@ test("the merge queue splits the iPhone tests onto a Mac of their own only besid
   assert.deepEqual(ran(phoneOnly).devices, [handset]);
 });
 
+test("CI routes the favorite menu test to iPad iOS 27.3 and skips it on iOS 27.2", t => {
+  const cwd = simulatorFixture(t), cli = queueRunner(cwd), git = join(cwd, "git");
+  const favoriteMenu = "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible";
+  const other = "XenonUITests/StartPageUITests/testTheStartPageShowsTheSectionsChosenForIt";
+  mkdirSync(join(cwd, "Build/Products"), { recursive: true });
+  writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
+  const suite = (menuCall, otherCall = "check") => `final class StartPageUITests: BrowserUITests {
+    @MainActor func testFavoriteMenuKeepsTheTitleAndRemovalVisible() throws { ${menuCall}() }
+    func testTheStartPageShowsTheSectionsChosenForIt() { ${otherCall}() }
+}`;
+  const path = "UITests/StartPageUITests.swift";
+  writeFileSync(join(cwd, "original"), suite("old"));
+  writeFileSync(join(cwd, path), suite("new"));
+  writeFileSync(git, readFileSync(git, "utf8").replace('case "$1" in', `case "$1" in
+    merge-base) exit 128 ;;
+    ls-tree) printf '100644 blob %s\\t%s\\0' "$(cat head)" "$CHANGE" ;;
+    diff) case "$*" in *landed*) printf '%s\\0' "$CHANGE" ;; *) exit 128 ;; esac ;;`));
+  process.env.XENON_IOS = "27.2";
+  t.after(() => delete process.env.XENON_IOS);
+  // Directly selecting the favorite menu test sends it to the iOS 27.3 runner alone.
+  assert.equal(cli(path, "selects-devices", "landed"), "handset=false\nduo=true\n");
+  cli(path, "ci-affected", "landed", cwd);
+  assert.equal(existsSync(join(cwd, "selectors")), false);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/xenon-results/assignment.json"), "utf8")).pad, []);
+  cli(path, "ci-warm", "landed", "duo");
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")),
+    { "name=iPad Pro 11-inch (M5),OS=latest": null });
+  cli(path, "ci-duo", "landed", cwd);
+  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + favoriteMenu);
+  assert.match(readFileSync(join(cwd, "actions"), "utf8"), /^[^\n]*iPad Pro 11-inch \(M5\),OS=latest\n$/);
+  assert.equal(readFileSync(join(cwd, "toolchains"), "utf8").trim(), "newer");
+  // Retries of the iOS 27.3 iPad test keep the newer Xcode toolchain.
+  Object.assign(process.env, { FAILED_ID: "testFavoriteMenuKeepsTheTitleAndRemovalVisible" });
+  t.after(() => delete process.env.FAILED_ID);
+  assert.throws(() => cli(path, "ci-duo", "landed", cwd), /Check .*tests\.xcresult/);
+  assert.match(readFileSync(join(cwd, "toolchains"), "utf8"), /newer\nnewer\nnewer\n$/);
+  delete process.env.FAILED_ID;
+  // Whole-suite selection skips the favorite menu test on iOS 27.2 and runs it on iOS 27.3.
+  for (const file of ["actions", "toolchains", "selectors", "exclusions"]) rmSync(join(cwd, file), { force: true });
+  writeFileSync(join(cwd, path), suite("old") + "\n// layout change\nprivate let extra = 1\n");
+  assert.equal(cli(path, "selects-devices", "landed"), "handset=false\nduo=true\n");
+  cli(path, "ci-affected", "landed", cwd);
+  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:XenonUITests/StartPageUITests");
+  assert.equal(readFileSync(join(cwd, "exclusions"), "utf8").trim(), "-skip-testing:" + favoriteMenu);
+  assert.match(readFileSync(join(cwd, "actions"), "utf8"), /^[^\n]*iPad Pro 11-inch \(M5\),OS=27\.2\n$/);
+  assert.equal(readFileSync(join(cwd, "toolchains"), "utf8").trim(), "selected");
+  cli(path, "ci-duo", "landed", cwd);
+  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + favoriteMenu);
+  assert.match(readFileSync(join(cwd, "actions"), "utf8"), /OS=27\.2\n[^\n]*iPad Pro 11-inch \(M5\),OS=latest\n$/);
+  assert.deepEqual(readFileSync(join(cwd, "toolchains"), "utf8").trim().split("\n"), ["selected", "newer"]);
+  // A release's failed-tests list routes the favorite menu test to iOS 27.3 too.
+  for (const file of ["actions", "toolchains", "selectors", "exclusions"]) rmSync(join(cwd, file), { force: true });
+  writeFileSync(join(cwd, path), suite("old", "changed"));
+  process.env.FAILED_TESTS = JSON.stringify([{ id: favoriteMenu, phone: false }]);
+  t.after(() => delete process.env.FAILED_TESTS);
+  cli(path, "ci-affected", "landed", cwd);
+  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + other);
+  assert.equal(existsSync(join(cwd, "exclusions")), false);
+  cli(path, "ci-duo", "landed", cwd);
+  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + favoriteMenu);
+  assert.deepEqual(readFileSync(join(cwd, "toolchains"), "utf8").trim().split("\n"), ["selected", "newer"]);
+  delete process.env.FAILED_TESTS;
+});
+
 test("package-only changes avoid simulators and WebKit owners keep their hosted cases", () => {
   assert.deepEqual(plan(["Core/Sources/XenonCore/CertificateSummary.swift"]), { native: true, pad: [], handset: [], swift: true });
   const cookie = plan(["XenonApp/Browser/CookieAnswers.swift", "Core/Tests/XenonCoreTests/SessionNavigationTests.swift"]);
@@ -764,9 +828,17 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
   assert.ok(direct.length);
   for (const id of total === 5 ? direct : []) assert.ok(shards.at(-1).duo.includes(id), id);
   assert.deepEqual(shards.slice(0, total === 5 ? -1 : undefined).flatMap(s => s.duo), [], "One Mac boots a Duo");
+  const favoriteMenu = "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible";
+  const startShard = shards.find(s => s.pad.includes("XenonUITests/StartPageUITests"));
+  assert.deepEqual(startShard.skipPad, [favoriteMenu]);
+  assert.deepEqual(shards.filter(s => s !== startShard).flatMap(s => s.skipPad ?? []), []);
+  assert.deepEqual(shards.at(-1).pad273 ?? [], total === 5 ? [favoriteMenu] : []);
+  assert.deepEqual(shards.slice(0, total === 5 ? -1 : undefined).flatMap(s => s.pad273 ?? []), []);
   const fallback = regressionShards([...files, ["Extra.swift", "class Other: XCTestCase {}"]], total);
   assert.deepEqual(fallback.flatMap(s => s.pad).sort(), ["XenonTests", "XenonUITests"]);
   assert.deepEqual(fallback.flatMap(s => s.handset), expectedPhone);
+  assert.deepEqual(fallback[1].skipPad, [favoriteMenu]);
+  assert.deepEqual(fallback.at(-1).pad273 ?? [], total === 5 ? [favoriteMenu] : []);
 });
 
 test("the release split reduces the longest first pass from GetMac run 50067331497", () => {
