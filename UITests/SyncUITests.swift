@@ -123,6 +123,32 @@ final class SyncUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Unlock your bookmarks"].exists, "Nothing is erased without it")
     }
 
+    /// The artwork gives way before anyone has to scroll the text under it. On a Duo this holds folded and unfolded.
+    func testTourPagesFitWithoutScrolling() {
+        let hinge = simulatorHinge()
+        XCUIDevice.shared.orientation = .portrait
+        openAccountOfWork()
+        press("Set Up Xenon Sync")
+        for unfolded in hinge == nil ? [false] : [false, true] {
+            if unfolded {
+                let folded = windowFrame.width
+                hinge?.setValue(CGFloat.pi, forKey: "angle")
+                app.windows.firstMatch.waitForFrame { $0.width > folded }
+            }
+            for last in ["You can set up your account now.", "Tide Times", "Add your other devices"] {
+                let end = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", last)).firstMatch
+                XCTAssertTrue(end.appears(), "Missing \(last)")
+                end.waitForRest()
+                attachScreenshot(named: last + (unfolded ? ", unfolded" : ""))
+                XCTAssertLessThanOrEqual(end.frame.maxY, app.buttons["I Already Have an Account"].firstMatch.frame.minY,
+                                         "\(last) is cut off\(unfolded ? " on the unfolded display" : "")")
+                if last != "Add your other devices" { press("Next") }
+            }
+            press("Back")
+            press("Back")
+        }
+    }
+
     /// A connected device lets this one in. The account then belongs to this profile alone.
     func testJoinedAccountIsRefusedToAnotherProfile() {
         openAccountOfWork()

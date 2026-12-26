@@ -59,11 +59,15 @@ struct WhatsNewSheet: View {
     }
 
     private var content: some View {
-        GeometryReader { space in
-            let compact = lessonAxis(in: space.size, window: window) == .horizontal
+        WalkthroughSurface { space in
+            let room = {
+                var room = space
+                room.compact = lessonAxis(in: space.size, window: window) == .horizontal
+                return room
+            }()
             VStack(spacing: 0) {
                 WalkthroughPager(position: $position, pages: highlights, rebuilds: true, move: move) { item, size in
-                    page(item, size: size, compact: compact, top: space.safeAreaInsets.top)
+                    page(item, size: size, room: room)
                 }
                 HStack(spacing: 0) {
                     BrowserControl(dismissing: "Close What’s New") { dismiss() }
@@ -74,7 +78,7 @@ struct WhatsNewSheet: View {
                 .padding(12)
                 .frame(maxWidth: 464)
                 .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { navigationHeight = $0 }
-                .padding(.leading, compact ? space.size.width * 0.36 : 0)
+                .padding(.leading, room.artworkWidth)
             }
         }
         .foregroundStyle(theme.ink)
@@ -89,10 +93,10 @@ struct WhatsNewSheet: View {
         browser.haptics.play(.tap)
     }
 
-    private func page(_ highlight: ReleaseNotes.Highlight, size: CGSize, compact: Bool, top: CGFloat) -> some View {
+    private func page(_ highlight: ReleaseNotes.Highlight, size: CGSize, room: WalkthroughRoom) -> some View {
         let turn: ((Int) -> Void)? = highlights.count > 1 ? { move($0) } : nil
         return WalkthroughPage(
-            size: size, compact: compact, top: top,
+            size: size, room: room,
             // Budget artwork from the window, never the sheet height it helps determine.
             artHeight: window.usesBottomSheet ? min(104, max(44, window.size.height * 0.08)) : 104,
             move: turn,

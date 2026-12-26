@@ -64,15 +64,11 @@ struct SyncGuide: View {
     }
 
     var body: some View {
-        GeometryReader { space in
-            let compact = space.size.standsLessonBesideArtwork()
+        WalkthroughSurface { room in
             ZStack {
                 switch step {
-                case .tour:
-                    // The keyboard comes and goes under one field here. Turning the page for it would lose the field.
-                    let whole = CGSize(width: space.size.width, height: space.size.height + space.safeAreaInsets.bottom)
-                    tour(space, compact: whole.standsLessonBesideArtwork())
-                default: later(step, space, compact: compact)
+                case .tour: tour(room.withoutKeyboard)
+                default: later(step, room)
                 }
             }
             .id(step)
@@ -179,10 +175,10 @@ struct SyncGuide: View {
 
     // MARK: The tour
 
-    private func tour(_ space: GeometryProxy, compact: Bool) -> some View {
+    private func tour(_ room: WalkthroughRoom) -> some View {
         VStack(spacing: 0) {
             WalkthroughPager(position: $position, pages: Page.allCases, rebuilds: true, move: move) { item, size in
-                tourPage(item, size: size, compact: compact, top: space.safeAreaInsets.top)
+                tourPage(item, size: size, room: room)
             }
             VStack(spacing: 0) {
                 if page != .account {
@@ -194,10 +190,7 @@ struct SyncGuide: View {
                 }
                 WalkthroughNavigation(page: page, pages: Page.allCases, hasEarlier: page != .meet, finish: nil, move: move)
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 12)
-            .frame(maxWidth: 464)
-            .padding(.leading, compact ? space.size.width * 0.36 : 0)
+            .walkthroughFooter(in: room)
         }
     }
 
@@ -211,8 +204,8 @@ struct SyncGuide: View {
         browser.haptics.play(.tap)
     }
 
-    private func tourPage(_ item: Page, size: CGSize, compact: Bool, top: CGFloat) -> some View {
-        WalkthroughPage(size: size, compact: compact, top: top,
+    private func tourPage(_ item: Page, size: CGSize, room: WalkthroughRoom) -> some View {
+        WalkthroughPage(size: size, room: room,
                         artHeight: artHeight(item == .meet ? 0.44 : 0.27, of: size.height, most: item == .meet ? 330 : 240),
                         missed: UIApplication.shared.hideKeyboard) { art in
             switch item {
@@ -314,9 +307,9 @@ struct SyncGuide: View {
         min(most, max(124, height * (textSize.isAccessibilitySize ? share * 0.6 : share)))
     }
 
-    private func later(_ step: Step, _ space: GeometryProxy, compact: Bool) -> some View {
-        WalkthroughPage(size: space.size, compact: compact, top: space.safeAreaInsets.top,
-                        artHeight: artHeight(step == .ask || step == .check || step == .recover ? 0.18 : 0.29, of: space.size.height),
+    private func later(_ step: Step, _ room: WalkthroughRoom) -> some View {
+        WalkthroughPage(size: room.size, room: room,
+                        artHeight: artHeight(step == .ask || step == .check || step == .recover ? 0.18 : 0.29, of: room.size.height),
                         missed: UIApplication.shared.hideKeyboard) { _ in
             WalkthroughSymbol(name: symbol(step))
         } lesson: {
