@@ -369,6 +369,16 @@ private extension UIScrollView {
     var hidesContent: Bool { contentSize.height > bounds.height + Self.panelSlack }
 }
 
+/// Quick Look offers Share at the top until an editable picture has loaded, then moves it down beside Markup. On an
+/// iPhone Duo the button slides the length of the rail. Left out at the top, it appears once, where it stays.
+private final class PicturePreview: QLPreviewController {
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        guard (toolbarItems ?? []).isEmpty else { return }
+        navigationItem.rightBarButtonItems?.forEach { $0.isHidden = true }
+    }
+}
+
 /// Only an explicit save or share survives dismissal.
 final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate,
                                   UIDocumentPickerDelegate, @unchecked Sendable {
@@ -447,10 +457,11 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
             _ = close(edited: false)
             return
         }
-        let preview = QLPreviewController()
+        let picture = file.pathExtension != UTType.pdf.preferredFilenameExtension
+        let preview = picture && editable ? PicturePreview() : QLPreviewController()
         preview.dataSource = self
         preview.delegate = self
-        guard file.pathExtension != UTType.pdf.preferredFilenameExtension else { return show(preview, from: root) }
+        guard picture else { return show(preview, from: root) }
         // On its own, Quick Look opens a picture with its controls hidden. In a navigation bar it shows them, and a tap
         // still hides them. Leaving saves the drawing, so the way out is Done.
         let bar = UINavigationController(rootViewController: preview)
