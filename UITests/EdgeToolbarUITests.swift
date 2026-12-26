@@ -355,9 +355,20 @@ final class EdgeToolbarUITests: BrowserUITests {
         close.tap()
         XCTAssertTrue(explanation.disappears())
         XCTAssertTrue(slot.appears())
+        let tabs = items["toolbar.slot.tabs"].firstMatch
+        let destination = tabs.frame
+        let moveUp = slot.frame.midY > destination.midY
+        slot.coordinate(withNormalizedOffset: center).press(forDuration: 0.3, thenDragTo: tabs.coordinate(withNormalizedOffset: center))
+        XCTAssertTrue(settles { destination.contains(CGPoint(x: destination.midX, y: slot.frame.midY)) },
+                      "Send Feedback must move past Tabs without leaving the toolbar")
+        slot.waitForRest()
+        attachScreenshot(named: "Reordered TestFlight shortcut")
         settings.tap()
         let buttons = app.buttons["Toolbar Buttons"]
         XCTAssertTrue(buttons.appears())
+        let preview = items["Toolbar preview"].firstMatch
+        let firstPair = moveUp ? "Handle, Send Feedback" : "Handle, Show Tabs"
+        XCTAssertTrue((preview.value as? String)?.contains(firstPair) == true, "Settings must show the new toolbar order")
         buttons.tap()
         XCTAssertTrue(app.navigationBars["Toolbar Buttons"].appears())
         attachScreenshot(named: "TestFlight toolbar settings")

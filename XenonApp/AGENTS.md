@@ -118,7 +118,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Step or route | Check against the current feature |
 | --- | --- |
 | Welcome | Start page mark and artwork, address field, page menu and reload symbols, search and swipe across the address bar to switch tabs |
-| TestFlight only | Highlight Send Feedback once per installation, in the first walkthrough or, for an existing install, over the regular start page or website in front. An interrupted tour skips a lesson already seen. Settings replay includes it every time. The side toolbar opens a short sheet that expands into a page report or general feedback, including This Page for the start page. |
+| TestFlight only | Highlight Send Feedback once per installation, in the first walkthrough or, for an existing install, over the regular start page or website in front. An interrupted tour skips a lesson already seen. Settings replay includes it every time, highlighting the chosen slot even after reordering. Drag Send Feedback within the rail or reorder it in Toolbar Buttons. Tapping it in either editor explains why it cannot be removed. The side toolbar opens a short sheet that expands into a page report or general feedback, including This Page for the start page. |
 | Hide the toolbars | Handle or edge swipe, bottom bar swipe, scrolling, the selected edge tab or address pill that restores the toolbars and the current display’s Hide Toolbars choice |
 | Your tabs | Tab count, overview, swipe to close and private browsing history |
 | The page menu | Reader, Find on Page, Translate, Share, Add to Reading List and Website Settings titles and symbols |

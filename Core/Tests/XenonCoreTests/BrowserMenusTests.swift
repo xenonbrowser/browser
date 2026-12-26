@@ -152,7 +152,8 @@ struct BrowserMenusTests {
 
     @Test func switchingBuildsReservesFeedbackWithoutLosingRegularButtons() {
         let full = "feedback,tabs,share,search,find,reader,history,backForward,handle"
-        let beta = ToolbarButton.layout(full, room: 9, bar: false, testFlight: true, overflow: "feedback")
+        let order = ToolbarButton.Order(full, overflow: "feedback", testFlight: true)
+        let beta = ToolbarButton.layout(order.pinnedValue, room: 9, bar: false, testFlight: true, overflow: order.moreValue)
         #expect(beta.shown == [.tabs, .share, .search, .find, .reader, .history, .backForward, .handle, .feedback])
         #expect(!beta.hasMenu)
         let store = ToolbarButton.layout(full, room: 8, bar: false, testFlight: false, overflow: "feedback")
@@ -175,7 +176,19 @@ struct BrowserMenusTests {
         let reordered = beta.replacingToolbar("share,handle,tabs").saving(over: saved)
         #expect(reordered.pinned == [.share, .feedback, .handle, .tabs])
 
-        let full = beta.replacingToolbar("tabs,share,search,find,reader,history,backForward,handle")
+        let moved = beta.replacingToolbar("feedback,tabs,handle,share")
+        #expect(moved.pinned == [.feedback, .tabs, .handle, .share])
+        #expect(moved.saving(over: saved) == saved)
+        let loaded = ToolbarButton.Order(saved.toolbarValue, testFlight: true, feedbackIndex: moved.feedbackIndex)
+        let short = ToolbarButton.layout(loaded.pinnedValue, room: 2, bar: false, testFlight: true, overflow: "")
+        #expect(short.shown == [.feedback, .handle])
+        #expect(short.left == [.tabs, .share])
+        let seven = moved.replacingToolbar("feedback,tabs,share,search,find,reader,history,handle,settings")
+        #expect(seven.used == 7)
+        let last = ToolbarButton.insert(.reload, at: 1, into: seven.pinned, canInsert: seven.canPin)
+        #expect(seven.replacingToolbar(last).pinned == [.feedback, .reload, .tabs, .share, .search, .find, .reader, .history, .handle, .settings])
+        let full = beta.replacingToolbar("tabs,share,search,find,reader,history,backForward,handle,feedback")
+        #expect(full.pinned.suffix(3) == [.backForward, .handle, .feedback])
         let restored = full.saving(over: saved)
         #expect(restored.more == [.backForward, .feedback])
         let reopened = ToolbarButton.Order(restored.toolbarValue, overflow: restored.moreValue, testFlight: true)

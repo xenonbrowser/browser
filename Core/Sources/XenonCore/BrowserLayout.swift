@@ -766,8 +766,8 @@ extension StoredOrder {
 
     public static func canAdd(_ item: Self, to shown: [Self]) -> Bool { !shown.contains(item) }
 
-    public static func insert(_ item: Self, at index: Int, into shown: [Self]) -> String {
-        guard canAdd(item, to: shown), (0...shown.count).contains(index) else { return store(shown) }
+    public static func insert(_ item: Self, at index: Int, into shown: [Self], canInsert: ((Self) -> Bool)? = nil) -> String {
+        guard canInsert?(item) ?? canAdd(item, to: shown), (0...shown.count).contains(index) else { return store(shown) }
         var edited = shown
         edited.insert(item, at: index)
         return store(edited)
@@ -884,19 +884,22 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
         var remaining = min(limit, room - (feedback ? 1 : 0))
         var shown: [ToolbarButton] = []
         var left: [ToolbarButton] = []
-        for button in buttons where !testFlight || button != .feedback {
-            if button.weight <= remaining {
+        for button in buttons {
+            if testFlight && button == .feedback {
+                if feedback { shown.append(button) }
+            } else if button.weight <= remaining {
                 shown.append(button)
                 remaining -= button.weight
             } else {
                 left.append(button)
             }
         }
-        if feedback { shown.append(.feedback) }
+        if feedback && !shown.contains(.feedback) { shown.append(.feedback) }
         return (shown, left)
     }
 
     public static let overflowKey = "xenon.pill.overflow"
+    public static let feedbackIndexKey = "xenon.pill.testFlightFeedbackIndex"
 
     /// Permanent menu choices stay in their own order. Pinning an action takes precedence.
     public static func overflow(_ buttons: [Self], excluding pinned: [Self]) -> [Self] {
@@ -909,28 +912,38 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
         // Keep the full toolbar order, including the slot lent to More. A button
         // deliberately moved to More no longer has a slot in this list.
         private let saved: [ToolbarButton]
-        public let pinned: [ToolbarButton]
+        private let regular: [ToolbarButton]
         public let more: [ToolbarButton]
-        /// Shown after the editable buttons, even if the window sends it to More.
+        /// Required in TestFlight, but movable. A missing position means the end of the rail.
         public let locked: ToolbarButton?
+        public let feedbackIndex: Int?
 
-        public init(_ raw: String, overflow: String = "", testFlight: Bool = false) {
+        public init(_ raw: String, overflow: String = "", testFlight: Bool = false, feedbackIndex: Int? = nil) {
             let fixed: ToolbarButton? = testFlight ? .feedback : nil
             locked = fixed
+            self.feedbackIndex = testFlight ? feedbackIndex.map { max(0, $0) } : nil
             let buttons = ToolbarButton.named(raw).filter { $0 != fixed }
             saved = ToolbarButton.fitting(buttons, room: ToolbarButton.limit).shown
             let items = ToolbarButton.named(overflow).filter { $0 != fixed }
             if ToolbarButton.overflow(items, excluding: saved).isEmpty {
-                pinned = saved
+                regular = saved
                 more = []
             } else {
                 let fit = ToolbarButton.fitting(saved, room: ToolbarButton.limit - 1)
-                pinned = fit.shown
+                regular = fit.shown
                 // Prepend a newly displaced action, but honor a later reorder in Settings.
                 more = fit.left.filter { !items.contains($0) } + ToolbarButton.overflow(items, excluding: fit.shown)
             }
         }
 
+        public var pinned: [ToolbarButton] {
+            guard let locked else { return regular }
+            var buttons = regular
+            buttons.insert(locked, at: min(regular.count, max(0, feedbackIndex ?? regular.count)))
+            return buttons
+        }
+
+        public var used: Int { regular.reduce(0) { $0 + $1.weight } }
         public var toolbarValue: String { ToolbarButton.store(saved) }
         public var pinnedValue: String { ToolbarButton.store(pinned) }
         public var moreValue: String { ToolbarButton.store(more) }
@@ -956,14 +969,16 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
         }
 
         public func canPin(_ item: ToolbarButton) -> Bool {
-            item != locked && !more.contains(item) && ToolbarButton.canAdd(item, to: pinned, capacity: capacity)
+            item != locked && !more.contains(item) && ToolbarButton.canAdd(item, to: regular, capacity: capacity)
         }
 
         public func keeping(_ item: ToolbarButton, inMore keep: Bool) -> Self {
             guard item != .handle, item != locked, more.contains(item) != keep else { return self }
             let items = keep ? more + [item] : more.filter { $0 != item }
-            if keep && pinned.contains(item) {
-                return Self(ToolbarButton.remove(item, from: saved), overflow: ToolbarButton.store(items), testFlight: locked != nil)
+            if keep && regular.contains(item) {
+                let index = feedbackIndex.map { pinned.prefix($0).filter { $0 != item }.count }
+                return Self(ToolbarButton.remove(item, from: saved), overflow: ToolbarButton.store(items),
+                            testFlight: locked != nil, feedbackIndex: index)
             }
             return replacingMore(ToolbarButton.store(items))
         }
@@ -971,18 +986,24 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
         public func replacingMore(_ updated: String) -> Self {
             let items = ToolbarButton.named(updated)
             // Removing the displaced action itself cancels its return.
-            let retained = saved.filter { pinned.contains($0) || items.contains($0) }
-            return Self(ToolbarButton.store(retained), overflow: updated, testFlight: locked != nil)
+            let retained = saved.filter { regular.contains($0) || items.contains($0) }
+            return Self(ToolbarButton.store(retained), overflow: updated, testFlight: locked != nil, feedbackIndex: feedbackIndex)
         }
 
         public func replacingToolbar(_ updated: String) -> Self {
-            var buttons = ToolbarButton.stored(updated)
-            if let displaced = saved.first(where: { !pinned.contains($0) }),
+            let edited = ToolbarButton.named(updated)
+            let index = locked.flatMap { edited.firstIndex(of: $0) }
+            let position = index == edited.indices.last ? nil : index
+            var buttons = ToolbarButton.fitting(edited.filter { $0 != locked }, room: ToolbarButton.limit).shown
+            if buttons == regular {
+                return Self(toolbarValue, overflow: moreValue, testFlight: locked != nil, feedbackIndex: position)
+            }
+            if let displaced = saved.first(where: { !regular.contains($0) }),
                ToolbarButton.canAdd(displaced, to: buttons) {
                 let trailingHandle = saved.last == .handle && buttons.last == .handle
                 buttons.insert(displaced, at: buttons.count - (trailingHandle ? 1 : 0))
             }
-            return Self(ToolbarButton.store(buttons), overflow: moreValue, testFlight: locked != nil)
+            return Self(ToolbarButton.store(buttons), overflow: moreValue, testFlight: locked != nil, feedbackIndex: position)
         }
     }
 
