@@ -132,9 +132,69 @@ struct BrowserMenusTests {
         #expect(beta.shown == [.tabs, .handle, .feedback])
         #expect(beta.left == [.search, .share])
         #expect(ToolbarButton.fitting(custom, room: 3, bar: true, testFlight: true).shown == [.tabs, .handle, .search, .share])
-        #expect(ToolbarButton.fitting(custom, room: 3).shown == [.tabs, .handle, .search, .share])
+        #expect(ToolbarButton.fitting(custom, room: 3).shown == [.tabs, .handle, .search, .feedback])
         #expect(ToolbarButton.fitting("", room: 1, testFlight: true).shown == [.feedback])
         #expect(ToolbarButton.fitting("", room: 0, testFlight: true).shown.isEmpty)
+    }
+
+    @Test func feedbackCanMoveBetweenTheToolbarAndMoreOutsideTestFlight() {
+        let initial = ToolbarButton.Order(ToolbarButton.standard)
+        let added = initial.replacingToolbar(ToolbarButton.insert(.feedback, at: 0, into: initial.pinned))
+        #expect(added.pinned == [.feedback, .backForward, .handle, .share, .tabs])
+        let moved = added.replacingToolbar(ToolbarButton.move([.feedback], to: 4, in: added.pinned))
+        #expect(moved.pinned == [.backForward, .handle, .share, .tabs, .feedback])
+        let short = ToolbarButton.layout(moved.pinnedValue, room: 4, bar: false, testFlight: false, overflow: "")
+        #expect(short.left == [.tabs, .feedback])
+        let kept = moved.keeping(.feedback, inMore: true)
+        #expect(kept.pinned == initial.pinned)
+        #expect(kept.more == [.feedback])
+        #expect(kept.keeping(.feedback, inMore: false) == initial)
+    }
+
+    @Test func switchingBuildsReservesFeedbackWithoutLosingRegularButtons() {
+        let full = "feedback,tabs,share,search,find,reader,history,backForward,handle"
+        let order = ToolbarButton.Order(full, overflow: "feedback", testFlight: true)
+        let beta = ToolbarButton.layout(order.pinnedValue, room: 9, bar: false, testFlight: true, overflow: order.moreValue)
+        #expect(beta.shown == [.tabs, .share, .search, .find, .reader, .history, .backForward, .handle, .feedback])
+        #expect(!beta.hasMenu)
+        let store = ToolbarButton.layout(full, room: 8, bar: false, testFlight: false, overflow: "feedback")
+        #expect(store.shown == [.feedback, .tabs, .share, .search, .find, .reader, .history, .handle])
+        #expect(store.left == [.backForward])
+    }
+
+    @Test func editingInTestFlightPreservesTheOptionalShortcutAcrossBuilds() {
+        let standard = ToolbarButton.Order(ToolbarButton.standard)
+        let edited = ToolbarButton.Order(standard.toolbarValue, testFlight: true)
+            .replacingToolbar("tabs,handle,share").saving(over: standard)
+        let store = ToolbarButton.layout(edited.toolbarValue, room: 9, bar: false, testFlight: false, overflow: edited.moreValue)
+        #expect(store.shown == [.tabs, .handle, .share])
+        #expect(!store.hasMenu)
+
+        let saved = ToolbarButton.Order("tabs,feedback,handle,share")
+        let beta = ToolbarButton.Order(saved.toolbarValue, testFlight: true)
+        #expect(!beta.canPin(.feedback))
+        #expect(beta.keeping(.feedback, inMore: true) == beta)
+        let reordered = beta.replacingToolbar("share,handle,tabs").saving(over: saved)
+        #expect(reordered.pinned == [.share, .feedback, .handle, .tabs])
+
+        let moved = beta.replacingToolbar("feedback,tabs,handle,share")
+        #expect(moved.pinned == [.feedback, .tabs, .handle, .share])
+        #expect(moved.saving(over: saved) == saved)
+        let loaded = ToolbarButton.Order(saved.toolbarValue, testFlight: true, feedbackIndex: moved.feedbackIndex)
+        let short = ToolbarButton.layout(loaded.pinnedValue, room: 2, bar: false, testFlight: true, overflow: "")
+        #expect(short.shown == [.feedback, .handle])
+        #expect(short.left == [.tabs, .share])
+        let seven = moved.replacingToolbar("feedback,tabs,share,search,find,reader,history,handle,settings")
+        #expect(seven.used == 7)
+        let last = ToolbarButton.insert(.reload, at: 1, into: seven.pinned, canInsert: seven.canPin)
+        #expect(seven.replacingToolbar(last).pinned == [.feedback, .reload, .tabs, .share, .search, .find, .reader, .history, .handle, .settings])
+        let full = beta.replacingToolbar("tabs,share,search,find,reader,history,backForward,handle,feedback")
+        #expect(full.pinned.suffix(3) == [.backForward, .handle, .feedback])
+        let restored = full.saving(over: saved)
+        #expect(restored.more == [.backForward, .feedback])
+        let reopened = ToolbarButton.Order(restored.toolbarValue, overflow: restored.moreValue, testFlight: true)
+        #expect(reopened == full)
+        #expect(reopened.saving(over: restored) == restored)
     }
 
     @Test func theFirstPermanentShortcutMovesOnlyTheLastActionToMore() {

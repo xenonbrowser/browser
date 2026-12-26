@@ -328,6 +328,63 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(slot.disappears())
     }
 
+    func testTestFlightFeedbackStaysLockedInBothToolbarEditors() {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "handle,tabs", "-xenon.pill.overflow": "feedback"])
+        let items = app.descendants(matching: .any)
+        XCTAssertTrue(app.buttons["Send Feedback"].appears())
+        let handle = items["Toolbar handle"].firstMatch
+        handle.waitForRest()
+        handle.press(forDuration: toolbarHold)
+        let settings = app.buttons["Toolbar Settings"]
+        XCTAssertTrue(settings.appears())
+        settings.waitForRest()
+        attachScreenshot(named: "TestFlight toolbar editor")
+        let slot = items["toolbar.slot.feedback"].firstMatch
+        XCTAssertTrue(slot.exists, "Editing must keep the reserved Send Feedback slot")
+        XCTAssertEqual(slot.label, "Send Feedback")
+        XCTAssertFalse(slot.isEnabled)
+        let explanation = app.staticTexts["You can’t remove Send Feedback from the toolbar in TestFlight builds."]
+        let close = app.buttons["Close help"]
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        slot.coordinate(withNormalizedOffset: center).tap()
+        XCTAssertTrue(explanation.appears(), "Tapping the locked shortcut should explain why it stays")
+        XCTAssertTrue(close.appears(), "Show inline help next to the shortcut instead of a modal alert")
+        close.waitForRest()
+        attachScreenshot(named: "Why Send Feedback stays")
+        close.tap()
+        XCTAssertTrue(explanation.disappears())
+        XCTAssertTrue(slot.appears())
+        let tabs = items["toolbar.slot.tabs"].firstMatch
+        let destination = tabs.frame
+        let moveUp = slot.frame.midY > destination.midY
+        slot.coordinate(withNormalizedOffset: center).press(forDuration: 0.3, thenDragTo: tabs.coordinate(withNormalizedOffset: center))
+        XCTAssertTrue(settles { destination.contains(CGPoint(x: destination.midX, y: slot.frame.midY)) },
+                      "Send Feedback must move past Tabs without leaving the toolbar")
+        slot.waitForRest()
+        attachScreenshot(named: "Reordered TestFlight shortcut")
+        settings.tap()
+        let buttons = app.buttons["Toolbar Buttons"]
+        XCTAssertTrue(buttons.appears())
+        let preview = items["Toolbar preview"].firstMatch
+        let firstPair = moveUp ? "Handle, Send Feedback" : "Handle, Show Tabs"
+        XCTAssertTrue((preview.value as? String)?.contains(firstPair) == true, "Settings must show the new toolbar order")
+        buttons.tap()
+        XCTAssertTrue(app.navigationBars["Toolbar Buttons"].appears())
+        attachScreenshot(named: "TestFlight toolbar settings")
+        // The live toolbar behind the sheet still has its enabled Send Feedback button.
+        let feedback = app.collectionViews.buttons["Send Feedback"].firstMatch
+        XCTAssertTrue(feedback.appears(), "Settings must list Send Feedback among the included buttons")
+        XCTAssertFalse(feedback.isEnabled, feedback.debugDescription)
+        feedback.coordinate(withNormalizedOffset: center).tap()
+        XCTAssertTrue(explanation.appears(), "The locked Settings row should give the same explanation")
+        XCTAssertTrue(close.appears())
+        close.waitForRest()
+        attachScreenshot(named: "Why Send Feedback stays in Settings")
+        feedback.coordinate(withNormalizedOffset: center).tap()
+        XCTAssertTrue(explanation.disappears())
+    }
+
     func testCustomizeToolbarFromTheHandle() {
         configure(["-xenon.pill.bottom": "NO"])
         // The launch's start page already shows every standard button at rest.

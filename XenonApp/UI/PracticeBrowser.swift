@@ -157,7 +157,7 @@ struct PracticeBrowser: View {
     }
 
     private func practiceCustomization() {
-        practiceButtons = ToolbarButton.Order("handle,tabs")
+        practiceButtons = ToolbarButton.Order("handle,tabs", testFlight: browser.profile.isTestFlight)
         withAnimation(motion) { customizing = true }
         browser.haptics.play(.open)
     }

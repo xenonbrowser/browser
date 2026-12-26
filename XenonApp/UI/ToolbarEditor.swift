@@ -2,11 +2,13 @@ import SwiftUI
 import XenonCore
 
 /// Both lists are saved together for edits from the handle, Settings and What’s New.
-struct ToolbarButtonPreferences: DynamicProperty {
+@MainActor struct ToolbarButtonPreferences: DynamicProperty {
+    @Environment(BrowserStore.self) private var browser
     @AppStorage(ToolbarButton.key) private var stored: String?
     @AppStorage(ToolbarOptions.bottomKey) private var bottom = false
     @Environment(\.hasMultipleProfiles) private var multipleProfiles
     @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
+    @AppStorage(ToolbarButton.feedbackIndexKey) private var feedbackIndex: Int?
 
     // A custom toolbar (including an explicit removal) always wins. The
     // default keeps Tabs at the end and does not duplicate a saved More item.
@@ -14,13 +16,26 @@ struct ToolbarButtonPreferences: DynamicProperty {
         ToolbarButton.standard(offeringProfiles: multipleProfiles && !bottom, overflow: overflow)
     }
 
-    func resetToolbar() { stored = nil }
+    func resetToolbar() {
+        if browser.profile.isTestFlight { feedbackIndex = nil }
+        stored = nil
+    }
 
     var order: ToolbarButton.Order {
-        get { ToolbarButton.Order(stored ?? standard, overflow: overflow) }
+        get {
+            ToolbarButton.Order(stored ?? standard, overflow: overflow, testFlight: browser.profile.isTestFlight,
+                                feedbackIndex: feedbackIndex)
+        }
         nonmutating set {
-            if stored != newValue.toolbarValue { stored = newValue.toolbarValue }
-            if overflow != newValue.moreValue { overflow = newValue.moreValue }
+            if newValue.locked != nil {
+                let previous = order
+                feedbackIndex = newValue.feedbackIndex
+                // Moving only the required shortcut must leave an automatic toolbar automatic.
+                if previous.toolbarValue == newValue.toolbarValue && previous.more == newValue.more { return }
+            }
+            let updated = newValue.saving(over: ToolbarButton.Order(stored ?? standard, overflow: overflow))
+            if stored != updated.toolbarValue { stored = updated.toolbarValue }
+            if overflow != updated.moreValue { overflow = updated.moreValue }
         }
     }
 
@@ -61,7 +76,10 @@ struct ToolbarEditor<Resting: View>: View {
     @State private var scroll: CGFloat = 0
     private let side = BrowserLayout.editingSlot
     private var saved: [ToolbarButton] { order.pinned }
-    private var buttons: [ToolbarButton] { layout?.shown.filter { $0 != .feedback } ?? saved }
+    private var buttons: [ToolbarButton] {
+        guard let layout else { return saved }
+        return saved.filter { $0 == order.locked || layout.shown.contains($0) }
+    }
     private var showsMore: Bool { layout?.hasMenu ?? !order.more.isEmpty }
     private var slotCount: Int { buttons.count + (showsMore ? 1 : 0) }
 
@@ -118,6 +136,7 @@ struct ToolbarEditor<Resting: View>: View {
         }
         .frame(width: pane.width, height: pane.height)
         .coordinateSpace(name: space)
+        .modifier(SettingHelpPresenter())
         // Keep the modal trait on the editor itself. On its own it reaches each child, and the hidden backdrop
         // then surfaces as an unlabeled alert.
         .accessibilityElement(children: .contain)
@@ -168,7 +187,7 @@ struct ToolbarEditor<Resting: View>: View {
     }
 
     private var choices: [ToolbarButton] {
-        let available = ToolbarButton.overflow(ToolbarButton.allCases, excluding: buttons + order.more)
+        let available = ToolbarButton.overflow(order.choices, excluding: buttons + order.more)
         return editingMore ? order.more + available : available
     }
 
@@ -287,27 +306,33 @@ struct ToolbarEditor<Resting: View>: View {
     private func slot(_ item: ToolbarButton, index: Int) -> some View {
         // Allow a swipe to reveal clipped slots. A hold lifts one for editing instead.
         let overflows = CGFloat(slotCount) * side > pane.height
-        return TimelineView(.animation(minimumInterval: 1 / 30, paused: motion == nil)) { time in
-            let angle = sin(time.date.timeIntervalSinceReferenceDate * 26 + Double(index) * .pi)
-            glyph(item)
-                .rotationEffect(.degrees(motion == nil ? 0 : angle * 2))
-                .overlay {
-                    if motion == nil { Circle().strokeBorder(.primary).padding(5) }
+        return Group {
+            if item == order.locked {
+                glyph(item).lockedToolbarItem(item.title)
+            } else {
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: motion == nil)) { time in
+                    let angle = sin(time.date.timeIntervalSinceReferenceDate * 26 + Double(index) * .pi)
+                    glyph(item)
+                        .rotationEffect(.degrees(motion == nil ? 0 : angle * 2))
+                        .overlay {
+                            if motion == nil { Circle().strokeBorder(.primary).padding(5) }
+                        }
                 }
+                .editorButton(item, action: item == .handle ? "Done" : "Remove from Toolbar") {
+                    if item == .handle { done() } else { remove(item) }
+                }
+            }
         }
         .contentShape(Rectangle())
         .highPriorityGesture(moveGesture(item), isEnabled: !overflows)
         .gesture(TilePickup(space: space, enabled: overflows) { point, ended in
             trackPickup(item, at: point, ended: ended)
         })
-        .editorButton(item, action: item == .handle ? "Done" : "Remove from Toolbar") {
-            if item == .handle { done() } else { remove(item) }
-        }
         .accessibilityIdentifier("toolbar.slot." + item.rawValue)
         .accessibilityActions {
             if index > 0 { Button("Move Up") { drop(item, at: index - 1) } }
             if index + 1 < buttons.count { Button("Move Down") { drop(item, at: index + 1) } }
-            if item != .handle {
+            if item != .handle && item != order.locked {
                 Button("Keep in More") { moveToMore(item) }
             }
         }
@@ -322,7 +347,7 @@ struct ToolbarEditor<Resting: View>: View {
     private func finishDrag(_ item: ToolbarButton, at point: CGPoint) {
         if let target = index(for: item, at: point) {
             drop(item, at: target)
-        } else if buttons.contains(item), frames.tray.contains(point) {
+        } else if item != order.locked, buttons.contains(item), frames.tray.contains(point) {
             if editingMore { moveToMore(item) } else { remove(item) }
         }
     }
@@ -350,7 +375,7 @@ struct ToolbarEditor<Resting: View>: View {
         let positions = others.indices.filter { buttons.contains(others[$0]) }
         let destination = index < positions.count ? positions[index] : positions.last.map { $0 + 1 } ?? 0
         commit(saved.contains(item) ? ToolbarButton.move([item], to: destination, in: saved)
-                                    : ToolbarButton.insert(item, at: destination, into: saved))
+                                    : ToolbarButton.insert(item, at: destination, into: saved, canInsert: order.canPin))
     }
 
     private func remove(_ item: ToolbarButton) {
@@ -361,6 +386,21 @@ struct ToolbarEditor<Resting: View>: View {
         guard updated != order.pinnedValue else { return }
         order = order.replacingToolbar(updated)
         browser.haptics.play(.tap)
+    }
+}
+
+extension View {
+    func lockedToolbarItem(_ title: String) -> some View {
+        opacity(0.4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue("Required in TestFlight")
+            .accessibilityAddTraits(.isButton)
+            .disabled(true)
+            // The outer slot owns reordering. A tap only explains the restriction.
+            .overlay {
+                SettingHelpButton(explanation: "You can’t remove Send Feedback from the toolbar in TestFlight builds.")
+            }
     }
 }
 
