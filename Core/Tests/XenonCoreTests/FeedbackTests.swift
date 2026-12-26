@@ -22,6 +22,7 @@ private final class StubTransport: @unchecked Sendable {
 
     var duringNegotiation: (@MainActor @Sendable () throws -> Void)?
     var duringFeed: (@MainActor @Sendable () async -> Void)?
+    var duringReport: (@MainActor @Sendable () async throws -> Void)?
     var depth = 0
     private var failures: [URLError.Code]
 
@@ -43,6 +44,7 @@ private final class StubTransport: @unchecked Sendable {
         }
         if request.httpMethod == "OPTIONS" { try await duringNegotiation?() }
         if request.isBucketPage { await duringFeed?() }
+        if request.httpMethod == "POST", request.url?.lastPathComponent == "feedback" { try await duringReport?() }
         let response = HTTPURLResponse(
             url: request.url ?? URL(string: "https://intake.example.com")!,
             statusCode: next.1,
@@ -1298,6 +1300,58 @@ extension FeedbackTests {
             XCTAssertTrue(next.isEditable)
             XCTAssertTrue(next.draft.notes.isEmpty)
             XCTAssertEqual(transport.requests.count, 5)
+        }
+    }
+
+    @MainActor
+    func testUnconfirmedReportWithoutFollowingCanBeDiscarded() async throws {
+        let defaults = makeIsolatedDefaults()
+        let directory = makeTemporaryDirectory()
+        let failed = (Data(), 500, [String: String]())
+        let photo = try fixtureImage()
+        try await following(registration + [failed, failed], defaults: defaults, directory: directory) { _, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Unknown delivery" }
+            await store.addImage(photo)
+            let file = store.imageURL(for: try XCTUnwrap(store.draft.images.first))
+            let id = store.draft.requestId
+            await store.send()
+            XCTAssertTrue(store.isLocked)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+            XCTAssertTrue(store.discardLegacyReport(), "An unsent report must not trap the composer")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+            for next in [store, await launch()] {
+                XCTAssertTrue(next.isEditable)
+                XCTAssertFalse(next.draft.hasContent)
+                XCTAssertNotEqual(next.draft.requestId, id)
+            }
+        }
+    }
+
+    @MainActor
+    func testReportBeingSentCannotBeDiscardedFromAnyWindow() async throws {
+        let failed = (Data(), 500, [String: String]())
+        for (choice, negotiation) in [(FeedbackFollowChoice.never, []), (.once, [negotiate])] {
+            let defaults = makeIsolatedDefaults()
+            let directory = makeTemporaryDirectory()
+            try await following(negotiation + registration + [failed, failed],
+                                defaults: defaults, directory: directory) { transport, _, launch in
+                let store = await launch()
+                store.edit { $0.notes = "On its way" }
+                store.followChoice = choice
+                var attempts = 0
+                transport.duringReport = {
+                    attempts += 1
+                    let other = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory, reports: store.reports)
+                    XCTAssertTrue(other.isLocked)
+                    XCTAssertFalse(other.discardLegacyReport(), "\(choice)")
+                    XCTAssertFalse(store.discardLegacyReport(), "\(choice)")
+                }
+                await store.send()
+                XCTAssertGreaterThan(attempts, 0)
+                let other = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory, reports: store.reports)
+                XCTAssertTrue(other.discardLegacyReport(), "\(choice)")
+            }
         }
     }
 

@@ -332,9 +332,9 @@ struct FeedbackComposerView: View {
                 }
             }
 
-            if (store.reviewingLegacyReport && store.isEditable) || store.canDiscardFollowRetry {
+            if (store.reviewingLegacyReport && store.isEditable) || store.canDiscardRetry {
                 Section {
-                    if store.canDiscardFollowRetry {
+                    if store.canDiscardRetry {
                         Text("This report may already have arrived. Discarding removes only this device’s draft. It won’t cancel a delivery or tell you whether it was received.")
                     } else {
                         Text(store.alreadyReceived

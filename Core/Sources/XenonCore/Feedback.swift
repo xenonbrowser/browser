@@ -1135,6 +1135,13 @@ public final class XenonFeedbackStore {
             persist()
         }
 
+        // Another window must neither send nor discard this report until it is answered.
+        guard reports?.beginSending(id) != false else {
+            error = "This report can’t be retried right now. Try again later."
+            return
+        }
+        defer { reports?.endSending(id) }
+
         requestedFollow = follow
         receiptUnavailable = false
         let outcome: FeedbackDeliveryOutcome
@@ -1143,21 +1150,19 @@ public final class XenonFeedbackStore {
             guard let reports, pendingOrigin == nil || pendingOrigin == client.endpoint.origin,
                   mayHavePosted || reports.canEnroll,
                   let payload = try? JSONDecoder().decode(FeedbackSubmissionPayload.self, from: body),
-                  payload.requestId == id.uuidString.lowercased(),
-                  let result = await reports.deliver(payload, attachments: attachmentData, attestor: attestor,
-                                                     retry: mayHavePosted, id: id, authorize: { [self] in
-                      guard checkRevision(), draft.requestId == id, isLocked else { return false }
-                      if preparingFollow {
-                          preparingFollow = false
-                          persist()
-                      }
-                      return true
-                  }) else {
+                  payload.requestId == id.uuidString.lowercased() else {
                 error = "This report can’t be retried right now. Try again later."
                 return
             }
-            defer { reports.endSending(id) }
-            outcome = result
+            outcome = await reports.deliver(payload, attachments: attachmentData, attestor: attestor,
+                                            retry: mayHavePosted, authorize: { [self] in
+                guard checkRevision(), draft.requestId == id, isLocked else { return false }
+                if preparingFollow {
+                    preparingFollow = false
+                    persist()
+                }
+                return true
+            })
             if case .confirmed(let sent) = outcome, sent.follow == .accepted {
                 confirmedRequest = id
                 receiptUnavailable = !(await reports.confirm(sent, id: id, date: nowProvider(),
@@ -1216,14 +1221,14 @@ public final class XenonFeedbackStore {
         }
     }
 
-    public var canDiscardFollowRetry: Bool {
-        isLocked && pendingFollow == true && !isSending && reports?.isSending(draft.requestId) != true
+    public var canDiscardRetry: Bool {
+        isLocked && !isSending && reports?.isSending(draft.requestId) != true
     }
 
     @discardableResult
     public func discardLegacyReport() -> Bool {
-        guard (reviewingLegacyReport && isEditable) || canDiscardFollowRetry, checkRevision() else { return false }
-        if canDiscardFollowRetry, let reports {
+        guard (reviewingLegacyReport && isEditable) || canDiscardRetry, checkRevision() else { return false }
+        if canDiscardRetry, pendingFollow == true, let reports {
             let id = draft.requestId
             let origin = pendingOrigin
             Task { await reports.finish(id, origin: origin) }
