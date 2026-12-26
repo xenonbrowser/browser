@@ -662,6 +662,9 @@
     "Browser/FeedbackConfiguration": [
       "@reportJourneys"
     ],
+    "Browser/FeedbackPreviewServer": [
+      "@reportJourneys"
+    ],
     "UI/FeedbackSheet": [
       "@reportJourneys",
       "@website",
