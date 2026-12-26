@@ -58,13 +58,16 @@ test("the iOS setup or the recorded app size runs only the iOS suite", () => {
   }
 });
 
-test("the iOS verify workflow runs its tooling test and the iOS suite", () => {
+test("each suite's verify workflow runs only its own suite (plus tooling for ios-verify)", () => {
   assert.deepEqual(select(config, [".github/workflows/ios-verify.yml"]).selected, ["ios", "tooling"]);
+  assert.deepEqual(select(config, [".github/workflows/tooling-verify.yml"]).selected, ["tooling"]);
+  assert.deepEqual(select(config, [".github/workflows/rust-verify.yml"]).selected, ["rust"]);
+  assert.deepEqual(select(config, [".github/workflows/site-verify.yml"]).selected, ["site"]);
 });
 
 test("the suites file, a release workflow, lint config or hook change runs only the tooling suite", () => {
   const release = [".github/workflows/release.yml", ".github/workflows/distribution.yml", ".github/workflows/ios-publish.yml", ".github/workflows/testflight-internal.yml", ".github/workflows/testflight-public.yml", ".github/workflows/release-freeze.yml"];
-  for (const path of [".github/ci-suites.json", ".github/workflows/tool-updates.yml", ".github/workflows/ci-runner-retry.yml", ...release, ...filesUnder(".github/actions/resolve-release-notes"), ".github/actionlint.yaml", ...filesUnder(".githooks")]) {
+  for (const path of [".github/ci-suites.json", ".github/workflows/tooling-verify.yml", ".github/workflows/tool-updates.yml", ".github/workflows/ci-runner-retry.yml", ...release, ...filesUnder(".github/actions/resolve-release-notes"), ".github/actionlint.yaml", ...filesUnder(".githooks")]) {
     assert.deepEqual(select(config, [path]).selected, ["tooling"], path);
   }
 });
