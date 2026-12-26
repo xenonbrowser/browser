@@ -191,20 +191,6 @@ public enum ContentBlockerRuleGenerator {
         return json
     }
 
-    public static func makeData(
-        settings: PrivacySettings,
-        exceptions: [String] = []
-    ) throws -> Data {
-        Data(try makeJSON(settings: settings, exceptions: exceptions).utf8)
-    }
-
-    public static func makeJSON(
-        preferences: BrowserPreferences,
-        exceptions: [String] = []
-    ) throws -> String {
-        try makeJSON(settings: preferences.privacy, exceptions: exceptions)
-    }
-
     private static func rules(
         settings: PrivacySettings,
         exceptions: [String]
