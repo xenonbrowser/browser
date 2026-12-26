@@ -1,4 +1,5 @@
 import BackgroundTasks
+import Darwin
 import UIKit
 import FeedbackIntakeClient
 import Foundation
@@ -197,6 +198,71 @@ struct FeedbackConfiguration {
     func composer() -> XenonFeedbackStore {
         XenonFeedbackStore(endpoint: endpoint, transport: transport, device: device, defaults: defaults,
                            directory: directory, reports: reports)
+    }
+}
+
+extension XenonDiagnosticsSnapshot {
+    /// What a report says about the window it is sent from and, for a page problem, about its page.
+    @MainActor
+    init(of tab: BrowserTab?, in browser: BrowserStore, window: BrowserWindow, folded: Bool, layouts: LayoutPreferences) {
+        let device = UIDevice.current, defaults = browser.profile.defaults
+        let style = layouts.style(on: window.display)
+        let side = defaults.object(forKey: ToolbarOptions.rightKey) as? Bool ?? true ? "Right" : "Left"
+        let shape = "\(folded ? "duo-fold" : window.layout.rawValue), \(browser.splitTab != nil ? "split" : "single")"
+        // Classic Browser places its own controls, so the places saved for Xenon's would describe another window.
+        let controls = switch style {
+        case .classic: "Browser Layout: \(style.rawValue)"
+        case .xenon: "Toolbar: \(defaults.bool(forKey: ToolbarOptions.bottomKey) ? "Bottom" : side), "
+            + "Address: \(layouts.address(window.layout).wrappedValue)"
+        }
+        let appearance = defaults.string(forKey: SettingsView.appearanceKey) ?? SettingsView.appearances[0]
+
+        var siteShields: Bool?
+        var siteOverrides: String?
+        var activeModes: [String] = []
+        if let tab {
+            if !tab.isPrivate, let url = tab.url {
+                siteShields = browser.shieldsAreEnabled(for: url)
+                siteOverrides = browser.site(for: url).diagnosticSummary
+            }
+            if tab.isDarkPage { activeModes.append("Dark Page") }
+            if tab.isReader { activeModes.append("Reader") }
+            if tab.isTranslated { activeModes.append("Translated") }
+            if tab.isDesktopSite { activeModes.append("Desktop") }
+            if tab.isPrivate { activeModes.append("Private") }
+        }
+
+        self.init(
+            appVersion: BrowserStore.version,
+            buildNumber: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?",
+            osVersion: "\(device.systemName) \(device.systemVersion)",
+            deviceModel: Self.hardwareIdentifier(),
+            viewportSummary: "\(Int(window.size.width.rounded()))x\(Int(window.size.height.rounded())) (\(shape))",
+            // A name the user typed stays out of the report.
+            searchEngineName: browser.preferences.searchEngine.isBuiltIn ? browser.preferences.searchEngine.displayName : "Custom",
+            privacy: browser.preferences.privacy,
+            filterListVersions: browser.filterLists.compiledVersions(),
+            privacyError: browser.privacyError,
+            layoutSummary: "\(controls), Hide: \(layouts.hiding(window.layout).wrappedValue), Appearance: \(appearance)",
+            siteShieldsEnabled: siteShields,
+            siteOverridesSummary: siteOverrides,
+            activePageModes: activeModes,
+            lastPageError: tab?.lastError,
+            devDiagnosticLogTail: DiagnosticLog.isEnabled ? String(DiagnosticLog.text.suffix(4_000)) : nil
+        )
+    }
+
+    private static func hardwareIdentifier() -> String {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
+            return simulated
+        }
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        return withUnsafePointer(to: &systemInfo.machine) { ptr in
+            ptr.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMELEN)) {
+                String(cString: $0)
+            }
+        }
     }
 }
 
