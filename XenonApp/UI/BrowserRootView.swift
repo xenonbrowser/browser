@@ -104,7 +104,8 @@ struct BrowserRootView: View {
                 open(entry)
             }
         }
-        .onChange(of: browser.libraryDestination, initial: true) { _, destination in
+        // A library page asked for from outside waits for a report to close.
+        .onChange(of: sheet?.feedback == nil ? browser.libraryDestination : nil, initial: true) { _, destination in
             guard let destination, let tab = browser.selectedTab else { return }
             browser.libraryDestination = nil
             sheet = .init(destination: destination, tab: tab)
@@ -152,6 +153,7 @@ struct BrowserRootView: View {
             browser.requestedReportFix = nil
             guard refreshReports, let reports = feedbackStore.reports, let note = reports.fix(for: id) else { return }
             reports.acknowledgeFixes()
+            sheet = nil
             revealPage()
             browser.showReleaseNotes(focusing: note)
         }
@@ -161,7 +163,10 @@ struct BrowserRootView: View {
             guard refreshReports else { return }
             // Settings is also reachable from an empty tab overview, which stays.
             dismissCovers()
-            sheet = .init(destination: .feedback, tab: nil, feedback: .stillHappening(report))
+            var next = BrowserSheet.Presentation(destination: .feedback, tab: nil, feedback: .stillHappening(report))
+            // My Reports can also open from a report’s confirmation. Start over in the sheet that is up.
+            if let sheet { next.id = sheet.id }
+            sheet = next
         }
         .onChange(of: refreshReports ? feedbackStore.reports?.reportedNotes : nil) { _, _ in
             for tab in browser.tabs where tab.url == ReleaseNotes.page(BrowserStore.version) {
@@ -228,7 +233,8 @@ struct BrowserRootView: View {
     private func dismissCovers() {
         browser.showsWalkthrough = false
         settings.isPresented = false
-        sheet = nil
+        // A link from another app must not throw away a report someone is writing.
+        if sheet?.feedback == nil { sheet = nil }
     }
 
     /// My Reports, or one report's details. With no tab in front, it opens over the empty tab overview, which stays.
@@ -280,8 +286,7 @@ struct BrowserRootView: View {
                                   stillHappening: presentation.feedback?.report) { page in
                     XenonDiagnosticsSnapshot(of: page, in: browser, window: browserWindow, folded: hasActiveFold, layouts: layouts)
                 }
-                // My Reports can also open from this sheet’s confirmation. Start over with the new report.
-                .id(presentation.id)
+                .id(presentation.report)
             case .shields:
                 if let tab, browser.tabs.contains(where: { $0 === tab }) {
                     SiteSettingsPanel(tab: tab) {
@@ -760,7 +765,10 @@ struct BrowserWindow: Equatable {
 
 enum BrowserSheet: String, Identifiable {
     struct Presentation: Identifiable {
-        let id = UUID()
+        /// Kept to change what the sheet shows without closing it.
+        var id = UUID()
+        /// New for every report, so one never starts with another’s draft.
+        let report = UUID()
         let destination: BrowserSheet
         /// Only a followed report and general feedback can open without one, over an empty tab overview.
         let tab: BrowserTab?

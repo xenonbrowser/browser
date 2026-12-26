@@ -534,7 +534,7 @@
     ],
     "UI/FavoriteEditor": [
       "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible",
-      "XenonTests/SiteIconsTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
+      "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
     ],
     "UI/PageErrorView": [
       "XenonTests/SupportStoreTests/testErrorPagesTakeThePanesThemeAndCertificateWarningsStayAmber",

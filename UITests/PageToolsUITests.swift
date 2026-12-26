@@ -529,5 +529,10 @@ final class PageToolsUITests: BrowserUITests {
         report.tap()
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
         XCTAssertTrue(app.staticTexts[url.absoluteString].appears())
+        // A link from another app opens behind the report instead of closing it.
+        awaitFixtureResponse(for: "/saved") { app.open(url.appending(path: "saved")) }
+        XCTAssertTrue(app.staticTexts[url.absoluteString].isHittable)
+        app.navigationBars["Report a Problem"].buttons["Close"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Saved destination"].appears())
     }
 }
