@@ -177,27 +177,27 @@ final class LinkConsentTests: XCTestCase {
         var attempts = 0
         let first = await fixture.browser(handLink: { _, _ in attempts += 1; return true })
         let second = fixture.launch(sceneID: "second", sharing: first)
-        await second.finishRestoration()
-        let source = try XCTUnwrap(first.selectedTab)
+        await second.tabManager.finishRestoration()
+        let source = try XCTUnwrap(first.tabManager.selectedTab)
         let app = LinkApp(name: "Fixture", sites: ["sample.test"], schemes: ["sample"])
         for address in ["sample://item", "https://sample.test/maps/item"] {
             let url = try XCTUnwrap(URL(string: address))
-            guard case .ask(let prompt) = first.linkRules.verdict(for: url, catalog: [app], installed: ["Fixture"])
+            guard case .ask(let prompt) = first.profile.linkRules.verdict(for: url, catalog: [app], installed: ["Fixture"])
             else { return XCTFail("Expected an initial prompt") }
             source.linkPrompt = prompt
-            if prompt.isScheme { second.linkRules.otherSchemes = .deny }
+            if prompt.isScheme { second.profile.linkRules.otherSchemes = .deny }
             else {
-                second.linkRules.sites["sample.test/maps"] = LinkRule(opens: true)
-                second.linkRules.setSiteChoice(.ask, for: "sample.test/maps")
+                second.profile.linkRules.sites["sample.test/maps"] = LinkRule(opens: true)
+                second.profile.linkRules.setSiteChoice(.ask, for: "sample.test/maps")
             }
             XCTAssertNil(source.linkPrompt)
             let opened = await first.open(prompt, in: app, always: true)
             XCTAssertFalse(opened)
         }
         XCTAssertEqual(attempts, 0)
-        XCTAssertNil(first.linkRules.schemes["sample"])
-        XCTAssertNil(first.linkRules.sites["sample.test"])
-        await first.noteLeaving().value
+        XCTAssertNil(first.profile.linkRules.schemes["sample"])
+        XCTAssertNil(first.profile.linkRules.sites["sample.test"])
+        await first.tabManager.noteLeaving().value
     }
 
     func testAlwaysOpenDoesNotOverrideANewerDefaultOrCoveringSiteRule() async throws {
@@ -205,25 +205,25 @@ final class LinkConsentTests: XCTestCase {
         defer { fixture.remove() }
         weak var other: BrowserStore?
         let first = await fixture.browser(handLink: { url, _ in
-            if url.scheme == "sample" { other?.linkRules.otherSchemes = .deny }
+            if url.scheme == "sample" { other?.profile.linkRules.otherSchemes = .deny }
             else if url.host == "nested.example.test" {
-                other?.linkRules.sites["example.test"] = LinkRule(opens: false)
-            } else { other?.linkRules.otherSites = .deny }
+                other?.profile.linkRules.sites["example.test"] = LinkRule(opens: false)
+            } else { other?.profile.linkRules.otherSites = .deny }
             return true
         })
         let second = fixture.launch(sceneID: "second", sharing: first)
         other = second
-        await second.finishRestoration()
+        await second.tabManager.finishRestoration()
         let app = LinkApp(name: "Fixture", sites: ["sample.test", "nested.example.test"], schemes: ["sample"])
         for address in ["sample://item", "https://nested.example.test/page", "https://sample.test/page"] {
             let url = try XCTUnwrap(URL(string: address))
-            guard case .ask(let prompt) = first.linkRules.verdict(for: url, catalog: [app], installed: ["Fixture"])
+            guard case .ask(let prompt) = first.profile.linkRules.verdict(for: url, catalog: [app], installed: ["Fixture"])
             else { return XCTFail("Expected a choice for \(address)") }
             let opened = await first.open(prompt, in: app, always: true)
             XCTAssertTrue(opened)
-            XCTAssertEqual(second.linkRules.verdict(for: url, catalog: [app], installed: ["Fixture"]), .stay)
+            XCTAssertEqual(second.profile.linkRules.verdict(for: url, catalog: [app], installed: ["Fixture"]), .stay)
         }
-        await first.noteLeaving().value
+        await first.tabManager.noteLeaving().value
     }
 
     func testLateAppDiscoveryCannotOverrideAnotherWindowsDenialOrSurviveRetirement() async throws {
@@ -231,24 +231,24 @@ final class LinkConsentTests: XCTestCase {
         defer { fixture.remove() }
         let first = await fixture.browser()
         let second = fixture.launch(sceneID: "second", sharing: first)
-        await second.finishRestoration()
-        let tab = try XCTUnwrap(first.selectedTab)
-        first.linkRules.otherSites = .allow
+        await second.tabManager.finishRestoration()
+        let tab = try XCTUnwrap(first.tabManager.selectedTab)
+        first.profile.linkRules.otherSites = .allow
         let url = URL(string: "https://handoff.example/article")!
         XCTAssertEqual(tab.linkVerdict(url), .open(nil))
         tab.onAppFound?(url)
-        XCTAssertEqual(second.linkRules.sites["handoff.example"]?.choice, .allow)
+        XCTAssertEqual(second.profile.linkRules.sites["handoff.example"]?.choice, .allow)
         XCTAssertEqual(tab.linkVerdict(url), .open(nil))
-        second.linkRules.setSiteChoice(.deny, for: "handoff.example")
+        second.profile.linkRules.setSiteChoice(.deny, for: "handoff.example")
         tab.onAppFound?(url)
         let other = URL(string: "https://late.example/")!
         XCTAssertEqual(tab.linkVerdict(other), .open(nil))
         first.profile.discard(sceneID: "single")
         tab.onAppFound?(other)
-        await second.noteLeaving().value
+        await second.tabManager.noteLeaving().value
         let reopened = await fixture.browser()
-        XCTAssertEqual(reopened.linkRules.sites["handoff.example"]?.choice, .deny)
-        XCTAssertNil(reopened.linkRules.sites["late.example"])
+        XCTAssertEqual(reopened.profile.linkRules.sites["handoff.example"]?.choice, .deny)
+        XCTAssertNil(reopened.profile.linkRules.sites["late.example"])
     }
 
     /// Only a web link has a site to turn off. A scheme that merely starts like one follows its own rule.
@@ -256,14 +256,14 @@ final class LinkConsentTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        let tab = try XCTUnwrap(browser.selectedTab)
-        browser.linkRules.otherSites = .allow
-        browser.linkRules.otherSchemes = .allow
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        browser.profile.linkRules.otherSites = .allow
+        browser.profile.linkRules.otherSchemes = .allow
         for (address, listed) in [("httpd://daemon.example/", false), ("http2://second.example/", false),
                                   ("HTTPS://mixed.example/", true)] {
             let url = try XCTUnwrap(URL(string: address))
             tab.onAppFound?(url)
-            XCTAssertEqual(browser.linkRules.sites[try XCTUnwrap(url.host)] != nil, listed, address)
+            XCTAssertEqual(browser.profile.linkRules.sites[try XCTUnwrap(url.host)] != nil, listed, address)
         }
     }
 
@@ -275,17 +275,17 @@ final class LinkConsentTests: XCTestCase {
         var attempts: [URL] = []
         var available = false
         let browser = await fixture.browser(handLink: { url, _ in attempts.append(url); return available })
-        let source = browser.newTab(select: false)
-        browser.openInSplitView(source)
-        let primary = browser.selectedTabID
+        let source = browser.tabManager.newTab(select: false)
+        browser.tabManager.openInSplitView(source)
+        let primary = browser.tabManager.selectedTabID
         for (address, different) in [("https://sample.test/story", "https://second.test"),
                                      ("sample://item", "second://item")] {
             let url = try XCTUnwrap(URL(string: address))
             let second = try XCTUnwrap(URL(string: different))
             func verdict(_ url: URL) async -> LinkVerdict {
-                let current = browser.linkRules.verdict(for: url, catalog: [app, other], installed: ["Fixture", "Other"])
-                await browser.noteLeaving().value
-                let restored = await fixture.browser().linkRules.verdict(for: url, catalog: [app, other], installed: ["Fixture", "Other"])
+                let current = browser.profile.linkRules.verdict(for: url, catalog: [app, other], installed: ["Fixture", "Other"])
+                await browser.tabManager.noteLeaving().value
+                let restored = await fixture.browser().profile.linkRules.verdict(for: url, catalog: [app, other], installed: ["Fixture", "Other"])
                 XCTAssertEqual(restored, current)
                 return restored
             }
@@ -309,15 +309,15 @@ final class LinkConsentTests: XCTestCase {
             let always = await verdict(url)
             XCTAssertEqual(always, .open(prompt.isScheme ? nil : app))
             guard case .ask = await verdict(second) else { return XCTFail("Choices must stay separate") }
-            browser.linkRules.remember(opens: false, in: app, for: prompt)
+            browser.profile.linkRules.remember(opens: false, in: app, for: prompt)
             let staying = await verdict(url)
             XCTAssertEqual(staying, .stay)
-            browser.linkRules = LinkRules()
+            browser.profile.linkRules = LinkRules()
             let reset = await verdict(url)
             XCTAssertEqual(reset, .ask(prompt))
             XCTAssertEqual(attempts, [url, url, url])
-            XCTAssertEqual(browser.selectedTabID, primary)
-            XCTAssertEqual(browser.splitTabID, source.id)
+            XCTAssertEqual(browser.tabManager.selectedTabID, primary)
+            XCTAssertEqual(browser.tabManager.splitTabID, source.id)
             attempts.removeAll()
             available = false
         }
@@ -331,21 +331,21 @@ final class LinkConsentTests: XCTestCase {
             handed.append("\(app?.name ?? "none") \(url.absoluteString)")
             return true
         }
-        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
         let post = URL(string: "https://www.reddit.com/r/swift/comments/1")!
         await deliver(post, to: scene)
         XCTAssertEqual(handed, ["Apollo \(post)"])
-        XCTAssertEqual(browser.tabs.map(\.url), [nil], "The page must not load as well")
+        XCTAssertEqual(browser.tabManager.tabs.map(\.url), [nil], "The page must not load as well")
 
         // An app that sends the link straight back cannot show it. Handing it over again would never end.
         // Apollo is given the site without "www." and returns it that way.
         let returned = URL(string: "https://reddit.com/r/swift/comments/1")!
         await deliver(returned, to: scene)
         XCTAssertEqual(handed.count, 1)
-        XCTAssertEqual(browser.tabs.map(\.url), [returned])
+        XCTAssertEqual(browser.tabManager.tabs.map(\.url), [returned])
         await deliver(post, to: scene)
         XCTAssertEqual(handed.count, 2, "Only the returned link stays")
-        await browser.noteLeaving().value
+        await browser.tabManager.noteLeaving().value
     }
 
     func testApolloIsGivenTheThreadBehindAShareLink() async throws {
@@ -359,14 +359,14 @@ final class LinkConsentTests: XCTestCase {
             handed.append(url)
             return true
         }
-        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
         await deliver(share, to: scene)
         XCTAssertEqual(handed, [thread])
-        XCTAssertEqual(browser.tabs.map(\.url), [nil])
+        XCTAssertEqual(browser.tabManager.tabs.map(\.url), [nil])
 
         // Open in the question's card takes the same way.
-        browser.linkRules.setSiteChoice(.ask, for: "reddit.com")
-        guard case .ask(let prompt) = browser.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
+        browser.profile.linkRules.setSiteChoice(.ask, for: "reddit.com")
+        guard case .ask(let prompt) = browser.profile.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
         else { return XCTFail("The site asks") }
         let opened = await browser.open(prompt, in: prompt.apps.first, always: true)
         XCTAssertTrue(opened)
@@ -376,8 +376,8 @@ final class LinkConsentTests: XCTestCase {
         answer = nil
         await deliver(share, to: scene)
         XCTAssertEqual(handed.count, 2)
-        XCTAssertEqual(browser.tabs.map(\.url), [share])
-        await browser.noteLeaving().value
+        XCTAssertEqual(browser.tabManager.tabs.map(\.url), [share])
+        await browser.tabManager.noteLeaving().value
     }
 
     /// The lookup takes a request, so the person may have gone elsewhere before it answers.
@@ -394,7 +394,7 @@ final class LinkConsentTests: XCTestCase {
                 await leave()
                 return answer
             })
-            browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+            browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
             let (tab, view, page) = try await openedPage(browser)
             let next = try page.url("/next")
             leave = { await self.completedNavigation(of: tab) { tab.load(next) } }
@@ -431,11 +431,11 @@ final class LinkConsentTests: XCTestCase {
         })
         _ = await LinkApp.loadedCatalog()
         let share = URL(string: "https://www.reddit.com/r/swift/s/abc")!
-        guard case .ask(let prompt) = browser.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
+        guard case .ask(let prompt) = browser.profile.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
         else { return XCTFail("The site asks") }
         let opened = await browser.open(prompt, in: prompt.apps.first, always: true) { asked }
         XCTAssertFalse(opened)
-        XCTAssertNil(browser.linkRules.sites["reddit.com"])
+        XCTAssertNil(browser.profile.linkRules.sites["reddit.com"])
     }
 
     func testALookupThatTakesTooLongCountsAsNone() async throws {
@@ -452,10 +452,10 @@ final class LinkConsentTests: XCTestCase {
             XCTAssertTrue(Task.isCancelled, "Only the deadline ends the lookup")
             return nil
         })
-        await browser.finishRestoration()
+        await browser.tabManager.finishRestoration()
         _ = await LinkApp.loadedCatalog()
         let share = URL(string: "https://www.reddit.com/r/swift/s/abc")!
-        guard case .ask(let prompt) = browser.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
+        guard case .ask(let prompt) = browser.profile.linkRules.verdict(for: share, catalog: LinkApp.catalog, installed: ["Apollo"])
         else { return XCTFail("The site asks") }
         let opening = Task { await browser.open(prompt, in: prompt.apps.first, always: false) }
         await fulfillment(of: [clock.started], timeout: 15)
@@ -471,19 +471,19 @@ final class LinkConsentTests: XCTestCase {
             XCTFail("\(url) left Xenon")
             return true
         }
-        browser.linkRules.otherSites = .allow
-        browser.linkRules.offered["Apollo"] = true
-        browser.linkRules.sites["never.example"] = LinkRule(opens: false)
-        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
-        browser.linkRules.setSiteChoice(.ask, for: "reddit.com")
+        browser.profile.linkRules.otherSites = .allow
+        browser.profile.linkRules.offered["Apollo"] = true
+        browser.profile.linkRules.sites["never.example"] = LinkRule(opens: false)
+        browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        browser.profile.linkRules.setSiteChoice(.ask, for: "reddit.com")
         for (address, app) in [("https://unknown.example/", nil), ("https://never.example/", nil),
                                ("https://www.reddit.com/r/swift", "Apollo")] as [(String, String?)] {
             await deliver(URL(string: address)!, to: scene)
-            let tab = try XCTUnwrap(browser.selectedTab)
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
             XCTAssertEqual(tab.url?.absoluteString, address)
             XCTAssertEqual(tab.linkPrompt?.apps.first?.name, app, address)
         }
-        await browser.noteLeaving().value
+        await browser.tabManager.noteLeaving().value
     }
 
     func testALinkFromAnotherAppLoadsWhenItsAppCannotTakeIt() async throws {
@@ -491,12 +491,12 @@ final class LinkConsentTests: XCTestCase {
         defer { fixture.remove() }
         var attempts = 0
         let (scene, browser, _) = await incoming(fixture) { _, _ in attempts += 1; return false }
-        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
         let post = URL(string: "https://www.reddit.com/r/swift")!
         await deliver(post, to: scene)
         XCTAssertEqual(attempts, 1)
-        XCTAssertEqual(browser.tabs.map(\.url), [post])
-        await browser.noteLeaving().value
+        XCTAssertEqual(browser.tabManager.tabs.map(\.url), [post])
+        await browser.tabManager.noteLeaving().value
     }
 
     /// iOS refuses to open another app from the background, so the link waits for the window.
@@ -505,7 +505,7 @@ final class LinkConsentTests: XCTestCase {
         defer { fixture.remove() }
         var handed: [URL] = []
         let (scene, browser, _) = await incoming(fixture) { url, _ in handed.append(url); return true }
-        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
         let post = URL(string: "https://www.reddit.com/r/swift")!
         scene.receive(post)
         let opening = browser.open(try XCTUnwrap(browser.pendingEntry))
@@ -515,11 +515,11 @@ final class LinkConsentTests: XCTestCase {
         await opening?.value
         await settle(browser)
         XCTAssertEqual(handed, [])
-        XCTAssertEqual(browser.tabs.map(\.url), [nil])
+        XCTAssertEqual(browser.tabManager.tabs.map(\.url), [nil])
         browser.returnToForeground()
         await settle(browser)
         XCTAssertEqual(handed, [post])
-        await browser.noteLeaving().value
+        await browser.tabManager.noteLeaving().value
     }
 
     func testOnlyALinkFromAnotherAppFollowsItsRuleAfterTheProfileQuestion() async throws {
@@ -529,10 +529,10 @@ final class LinkConsentTests: XCTestCase {
         let (scene, browser, profiles) = await incoming(fixture) { url, _ in handed.append(url); return true }
         let work = profiles.create(name: "Work")
         profiles.setWebsite("www.reddit.com", profile: work.uuidString)
-        browser.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+        browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
         let post = URL(string: "https://www.reddit.com/r/swift")!
         let saved = Bookmark(title: "Saved", url: post)
-        browser.keepBookmark(saved, imported: true)
+        browser.library.keepBookmark(saved, imported: true)
         // A saved page was chosen in Xenon, so it loads. The same page sent by another app leaves.
         for (link, expected) in [(BrowserEntry.link("bookmark/\(saved.id)"), []), (post, [post])] {
             await deliver(link, to: scene)
@@ -540,7 +540,7 @@ final class LinkConsentTests: XCTestCase {
             browser.profilePrompt = nil
             await settle(browser)
             XCTAssertEqual(handed, expected)
-            XCTAssertEqual(browser.tabs.map(\.url), [post])
+            XCTAssertEqual(browser.tabManager.tabs.map(\.url), [post])
         }
         await profiles.remove(work)
     }
@@ -557,15 +557,15 @@ final class LinkConsentTests: XCTestCase {
             tried.fulfill()
             return false
         })
-        browser.linkRules.schemes["maps"] = .allow
-        await browser.prepareContentRules()
+        browser.profile.linkRules.schemes["maps"] = .allow
+        await browser.privacy.prepareContentRules()
         let page = try LocalPageFixture { _ in ("text/html", Data("""
             <p>Call +44 20 7946 0958 or +33 1 70 36 39 50.</p>
             <p>Musterstraße 1, 10115 Berlin</p>
             <a id=map href="maps:?q=Musterstra%C3%9Fe%201%2C%2010115%20Berlin">Map</a>
             """.utf8)) }
         let url = try page.url()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         await completedNavigation(of: tab) { tab.load(url) }
         XCTAssertTrue(attempts.isEmpty)
@@ -587,7 +587,7 @@ final class LinkConsentTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser(handLink: { _, _ in false })
-        browser.linkRules.otherSchemes = .allow
+        browser.profile.linkRules.otherSchemes = .allow
         let (tab, view, _) = try await openedPage(browser)
         for address in ["httpd://example.com/", "http2://example.com/"] {
             tab.linkPrompt = nil
@@ -642,7 +642,7 @@ final class LinkConsentTests: XCTestCase {
                 link.click();
                 """)
         }
-        XCTAssertEqual(browser.selectedTab?.url, try page.url("/article?q=swift"))
+        XCTAssertEqual(browser.tabManager.selectedTab?.url, try page.url("/article?q=swift"))
         XCTAssertEqual(page.count("/article?q=swift"), 1)
         XCTAssertEqual(page.count("/article?q=swift&utm_source=mail"), 0)
     }
@@ -651,11 +651,11 @@ final class LinkConsentTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let page = try LocalPageFixture { _ in
             ("text/html", Data("<script>if (!location.search) location.replace('/needs?utm_source=site')</script>".utf8))
         }
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         _ = tab.displayWebView()
         let answered = page.nextResponse(for: "/needs?utm_source=site")
         tab.load(try page.url("/needs?utm_source=mail"))
@@ -731,10 +731,10 @@ final class LinkConsentTests: XCTestCase {
     }
 
     private func openedPage(_ browser: BrowserStore) async throws -> (BrowserTab, WKWebView, LocalPageFixture) {
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let page = try LocalPageFixture { _ in ("text/html", Data("<p>Page</p>".utf8)) }
         let url = try page.url()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         await completedNavigation(of: tab) { tab.load(url) }
         return (tab, view, page)

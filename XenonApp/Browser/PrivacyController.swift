@@ -1,0 +1,512 @@
+import Foundation
+import LocalAuthentication
+import WebKit
+import XenonCore
+
+/// Content blocking, site settings, unrecorded sites and the locks of one window.
+@MainActor @Observable
+final class PrivacyController {
+    @ObservationIgnored private unowned let browser: BrowserStore
+    private let profile: BrowserStore.Profile
+    private typealias Keys = BrowserStore.Keys
+
+    init(browser: BrowserStore) {
+        self.browser = browser
+        profile = browser.profile
+    }
+
+    private(set) var privacyError: String?
+    /// Whether a locked private side has been opened since the app last left the screen.
+    private(set) var privateUnlocked = false {
+        didSet {
+            // Disabling the shared lock also makes other windows' private tabs available.
+            if !privateIsLocked {
+                if privacyUpdateTask == nil, !privacyUpdateNeeded {
+                    applyPendingSettingsReloads()
+                }
+                browser.tabManager.resumeDisplayedTabs()
+            }
+            browser.endBlend?()
+        }
+    }
+
+    private(set) var unrecordedSitesUnlocked = false
+    private(set) var historyUnlocked = false { didSet { browser.library.invalidateSuggestions() } }
+    private(set) var unlockedPrivateTabIDs: Set<UUID> = []
+    @ObservationIgnored private var lockGeneration = 0
+
+    static let unrecordedSitesLockKey = "xenon.unrecordedSites.lock"
+    static let excludeAdultSitesKey = "xenon.privacy.excludeAdultSites"
+    static let historyLockKey = "xenon.privacy.lockHistory"
+    static let privateLockKey = "xenon.private.lock"
+    static let privateBlockingKey = "xenon.private.block"
+    static let alwaysOpenPrivateKey = "xenon.private.alwaysOpen"
+    static let showFavoritesInPrivateKey = "xenon.private.showFavorites"
+    @ObservationIgnored private var privacyUpdateTask: Task<Void, Never>?
+    @ObservationIgnored private var privacyUpdateNeeded = false
+    @ObservationIgnored private var pendingSettingsReloads: [UUID: BrowserTab.SettingsReload] = [:]
+    @ObservationIgnored private var currentRuleList: WKContentRuleList?
+    @ObservationIgnored private var currentRuleJSON: String?
+    @ObservationIgnored private(set) var rulesReady = false
+
+    /// Open the first page with cached rules and built-in shields. Compile missing lists as it loads.
+    func startContentRules() {
+        guard !browser.retired else { return }
+        if profile.initialFiltersTask == nil {
+            profile.initialFiltersTask = Task { [profile] in
+                await profile.filterLists.load(compiling: false, settings: profile.preferences.privacy)
+                guard !profile.disposed else { return }
+                profile.filtersReady = true
+                profile.updatePrivacy()
+                // Let built-in shields unlock waiting restored pages before compiling missing filter lists.
+                for window in profile.windows.allObjects { await window.privacy.privacyUpdateTask?.value }
+                // Category changes during lookup could not schedule their own rebuild. Rules from an older converter need one.
+                if profile.filters.isEmpty || !profile.filterLists.isCurrent(profile.preferences.privacy) {
+                    _ = await profile.filterLists.rebuild(profile.preferences.privacy).value
+                }
+            }
+        } else if profile.filtersReady, !rulesReady, privacyUpdateTask == nil {
+            // A window joining after the cache read can start while missing lists compile.
+            schedulePrivacyUpdate()
+        }
+    }
+
+    func prepareContentRules() async {
+        guard !browser.retired else { return }
+        startContentRules()
+        await profile.initialFiltersTask?.value
+        await privacyUpdateTask?.value
+    }
+
+    /// A daily refresh never holds a page that can already open with the local edition.
+    func refreshFilters() async {
+        let browser = browser
+        await prepareContentRules()
+        guard !browser.retired else { return }
+        await profile.filterLists.refresh(settings: profile.preferences.privacy)
+    }
+
+    func setFilter(_ source: FilterLists.Source, enabled: Bool) async {
+        guard !browser.retired else { return }
+        profile.filterLists.setEnabled(enabled, for: source)
+        profile.applyFilters()
+        _ = await profile.filterLists.rebuild(profile.preferences.privacy).value
+    }
+
+    deinit {
+        privacyUpdateTask?.cancel()
+    }
+
+    var alwaysOpenPrivateTabs: Bool {
+        profile.flag(Self.alwaysOpenPrivateKey)
+    }
+
+    func setAlwaysOpenPrivateTabs(_ enabled: Bool) {
+        guard !browser.retired else { return }
+        profile.setFlag(enabled, Self.alwaysOpenPrivateKey)
+    }
+
+    var showsFavoritesInPrivate: Bool {
+        profile.flag(Self.showFavoritesInPrivateKey, unset: true)
+    }
+
+    func showsFavorites(in tab: BrowserTab) -> Bool {
+        !tab.isPrivate || showsFavoritesInPrivate
+    }
+
+    func setShowsFavoritesInPrivate(_ enabled: Bool) {
+        guard !browser.retired else { return }
+        profile.setFlag(enabled, Self.showFavoritesInPrivateKey)
+        profile.invalidateSuggestions()
+    }
+
+    func site(for url: URL?) -> SiteSettings {
+        DomainName.normalize(url?.host).flatMap { profile.siteSettings[$0] } ?? SiteSettings()
+    }
+
+    /// Change a site's settings and bring its open tabs in line. A site back on the defaults is forgotten.
+    func updateSite(for url: URL?, _ change: (inout SiteSettings) -> Void) {
+        guard !browser.retired else { return }
+        guard let host = DomainName.normalize(url?.host) else { return }
+        var settings = profile.siteSettings[host] ?? SiteSettings()
+        let before = settings
+        change(&settings)
+        profile.siteSettings[host] = settings == SiteSettings() ? nil : settings
+        browser.persist(profile.siteSettings, key: Keys.sites)
+        for window in profile.windows.allObjects {
+            for tab in window.tabManager.tabs where DomainName.normalize(tab.url?.host) == host {
+                tab.siteSettingsChanged(from: before) { window.privacy.reloadForSettings(tab, request: $0) }
+            }
+        }
+    }
+
+    func forgetSite(_ host: String) {
+        updateSite(for: URL(string: "https://\(host)/")) { $0 = SiteSettings() }
+    }
+
+    /// Ask for the device owner before showing private tabs. A device with no way to ask opens them.
+    /// Private tabs stay behind the lock until the device's owner is confirmed.
+    var privateIsLocked: Bool {
+        !privateUnlocked && profile.flag(Self.privateLockKey)
+    }
+
+    /// Whether `tab` is a private tab whose page and title stay out of sight until the owner is confirmed.
+    /// Newly created private search tabs stay unlocked until backgrounding while existing private tabs stay locked.
+    func isLocked(_ tab: BrowserTab) -> Bool {
+        tab.isPrivate && privateIsLocked && !unlockedPrivateTabIDs.contains(tab.id)
+    }
+
+    /// Leaves one new private tab in sight while the tabs already open stay behind the lock.
+    func unlock(_ tab: BrowserTab) { unlockedPrivateTabIDs.insert(tab.id) }
+
+    func forgetClosed(_ ids: Set<UUID>) {
+        for id in ids { pendingSettingsReloads.removeValue(forKey: id) }
+        unlockedPrivateTabIDs.subtract(ids)
+    }
+
+    func unlockPrivate() async {
+        let browser = browser
+        if await confirmOwner("Show your private tabs") {
+            privateUnlocked = true
+            unlockedPrivateTabIDs.removeAll()
+        }
+        withExtendedLifetime(browser) {}
+    }
+
+    func relock() {
+        lockGeneration += 1
+        unrecordedSitesUnlocked = false
+        historyUnlocked = false
+        relockPrivate()
+    }
+
+    private func relockPrivate() {
+        privateUnlocked = false
+        unlockedPrivateTabIDs.removeAll()
+        if privateIsLocked {
+            for tab in browser.tabManager.tabs where tab.isPrivate {
+                tab.endPageInteraction()
+                tab.clearPagePreview()
+            }
+        }
+    }
+
+    func setPrivateLock(_ enabled: Bool) async {
+        await setLock(enabled, key: Self.privateLockKey, reason: "Turn off the private browsing lock") { window in
+            if window === self {
+                window.privateUnlocked = true
+                window.unlockedPrivateTabIDs.removeAll()
+            } else {
+                window.relockPrivate()
+            }
+        }
+    }
+
+    func setUnrecordedSitesLock(_ enabled: Bool) async {
+        await setLock(enabled, key: Self.unrecordedSitesLockKey, reason: "Turn off the Unrecorded Sites lock") { window in
+            window.unrecordedSitesUnlocked = window === self
+        }
+    }
+
+    var historyLocked: Bool {
+        !historyUnlocked && profile.flag(Self.historyLockKey)
+    }
+
+    func unlockHistory() async {
+        let browser = browser
+        if await confirmOwner("Show your browsing history") { historyUnlocked = true }
+        withExtendedLifetime(browser) {}
+    }
+
+    func setHistoryLock(_ enabled: Bool) async {
+        await setLock(enabled, key: Self.historyLockKey, reason: "Turn off the History lock") { window in
+            window.historyUnlocked = window === self
+            window.browser.library.invalidateSuggestions()
+        }
+    }
+
+    private func setLock(_ enabled: Bool, key: String, reason: String, update: (PrivacyController) -> Void) async {
+        let browser = browser
+        if !enabled {
+            guard await confirmOwner(reason) else { return }
+        }
+        guard !browser.retired else { return }
+        profile.setFlag(enabled, key)
+        for window in profile.windows.allObjects {
+            window.privacy.lockGeneration += 1
+            update(window.privacy)
+        }
+    }
+
+    private func confirmOwner(_ reason: String) async -> Bool {
+        let generation = lockGeneration
+        return await profile.authenticateOwner(reason) && generation == lockGeneration
+    }
+
+    var unrecordedSitesLocked: Bool {
+        !unrecordedSitesUnlocked && profile.flag(Self.unrecordedSitesLockKey)
+    }
+
+    func unlockUnrecordedSites() async {
+        if await confirmOwner("Show your Unrecorded Sites") { unrecordedSitesUnlocked = true }
+    }
+
+    var excludeAdultSites: Bool {
+        profile.flag(Self.excludeAdultSitesKey)
+    }
+
+    func setExcludeAdultSites(_ enabled: Bool) {
+        guard !browser.retired else { return }
+        profile.setFlag(enabled, Self.excludeAdultSitesKey)
+        profile.invalidateSuggestions()
+        guard enabled else { return }
+        if profile.hydrateLibrary != nil { profile.purgedAdultSites = true }
+        let before = profile.history.count
+        profile.history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
+        if profile.history.count != before {
+            browser.persist(profile.history, key: Keys.history)
+        }
+        for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.history) }
+        profile.purgeClosedTabs()
+        if AdultSiteList.bundled.current == nil {
+            Task { [weak self] in
+                await AdultSiteList.loading.value
+                self?.profile.reconcileAdultSiteExclusion()
+            }
+        }
+    }
+
+    func isUnrecorded(_ url: URL?) -> Bool {
+        Self.isUnrecorded(url?.host, manual: profile.unrecordedSites, excludeAdultSites: excludeAdultSites)
+    }
+
+    func isManuallyUnrecorded(_ url: URL?) -> Bool {
+        Self.matches(url?.host, in: profile.unrecordedSites)
+    }
+
+    func isAutomaticallyUnrecorded(_ url: URL?) -> Bool {
+        excludeAdultSites && AdultSiteList.matchesBundled(url?.host)
+    }
+
+    nonisolated static func isUnrecorded(_ host: String?, manual: Set<String>, excludeAdultSites: Bool) -> Bool {
+        matches(host, in: manual) || (excludeAdultSites && AdultSiteList.matchesBundled(host))
+    }
+
+    func addUnrecordedSite(_ host: String) {
+        guard !browser.retired else { return }
+        guard !Self.matches(host, in: profile.unrecordedSites), let host = DomainName.normalize(host) else { return }
+        profile.unrecordedSites.insert(host)
+        browser.persist(Array(profile.unrecordedSites).sorted(), key: Keys.unrecordedSites)
+        // A launch read may finish even after the user removes the new rule.
+        if profile.hydrateLibrary != nil { profile.removedHosts.insert(host) }
+        profile.history.removeAll { Self.matches($0.url.host, in: [host]) }
+        browser.persist(profile.history, key: Keys.history)
+        for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.history) }
+        profile.purgeClosedTabs()
+        browser.haptics.play(.libraryChange)
+    }
+
+    func resumeRecording(for host: String) async {
+        guard let host = DomainName.normalize(host) else { return }
+        await removeUnrecordedSites(profile.unrecordedSites.filter { host.isHost(within: $0) })
+    }
+
+    func removeUnrecordedSite(_ host: String) async {
+        await removeUnrecordedSites([host])
+    }
+
+    private func removeUnrecordedSites(_ sites: Set<String>) async {
+        let browser = browser
+        guard !browser.retired else { return }
+        guard !sites.isEmpty else { return }
+        if unrecordedSitesLocked {
+            guard await confirmOwner("Remove a website from Unrecorded Sites") else { return }
+        }
+        // Keep the persisted rule until both activity stores are clean. A restart
+        // before then replays the purge, even for a removal during launch.
+        let generation = lockGeneration
+        profile.purgeClosedTabs()
+        await profile.hydrateLibrary?.value
+        await profile.snapshots.finish(includingPictures: false)
+        guard generation == lockGeneration, !sites.isDisjoint(with: profile.unrecordedSites) else { return }
+        profile.unrecordedSites.subtract(sites)
+        browser.persist(Array(profile.unrecordedSites).sorted(), key: Keys.unrecordedSites)
+        browser.haptics.play(.libraryChange)
+    }
+
+    /// Existing private-tab preferences allow devices without a passcode. A profile always requires proof.
+    static func authenticate(_ reason: String, ifUnavailable fallback: Bool) async -> Bool {
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return fallback }
+        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true
+    }
+
+    func setAutomaticReader(_ enabled: Bool, for tab: BrowserTab) {
+        if tab.isPrivate {
+            tab.setPrivateReader(enabled)
+        } else {
+            updateSite(for: tab.url) { $0.reader = enabled ? true : nil }
+        }
+    }
+
+    func setPopUpBanners(_ value: Bool?, for tab: BrowserTab) {
+        if tab.isPrivate {
+            tab.setPrivatePopUpBanners(value)
+        } else {
+            updateSite(for: tab.url) { $0.popUpBanners = value }
+        }
+    }
+
+    /// The site controls speak for the page they are used on last, over the zoom its tab was given from the page menu.
+    func setZoom(_ value: Double?, for tab: BrowserTab) {
+        updateSite(for: tab.url) { $0.zoom = value }
+        tab.zoom = nil
+    }
+
+    /// Whether a site has a setting of its own, its content blockers included.
+    func siteHasOwnSettings(_ url: URL?, in tab: BrowserTab? = nil) -> Bool {
+        guard let host = DomainName.normalize(url?.host) else { return false }
+        var settings = profile.siteSettings[host] ?? SiteSettings()
+        if let tab, tab.isPrivate {
+            settings.reader = tab.usesAutomaticReader ? true : nil
+            settings.popUpBanners = tab.popUpBannerOverride
+            settings.location = nil
+        }
+        return settings != SiteSettings() || profile.shieldExceptions.contains(host)
+    }
+
+    /// Put the tab's site back on the settings every site gets, leaving every other site as it is.
+    func resetSite(for tab: BrowserTab) {
+        guard let host = DomainName.normalize(tab.url?.host) else { return }
+        if tab.isPrivate {
+            tab.setPrivateReader(false)
+            tab.setPrivatePopUpBanners(nil)
+            updateSite(for: tab.url) { $0 = SiteSettings(reader: $0.reader, popUpBanners: $0.popUpBanners, location: $0.location) }
+        } else {
+            forgetSite(host)
+        }
+        tab.zoom = nil
+        if profile.shieldExceptions.contains(host) { toggleShields(for: tab, feedback: .silent) }
+    }
+
+    func shieldsAreEnabled(for url: URL?) -> Bool {
+        guard profile.preferences.privacy.shieldLevel != .off else { return false }
+        guard let host = url?.host else { return true }
+        return !isExcepted(host)
+    }
+
+    func toggleShields(for tab: BrowserTab, feedback: BrowserHaptics.Feedback = .actionOwned) {
+        guard !browser.retired else { return }
+        guard let host = DomainName.normalize(tab.url?.host) else { return }
+        let wasEnabled = shieldsAreEnabled(for: tab.url)
+        if profile.shieldExceptions.contains(host) {
+            profile.shieldExceptions.remove(host)
+        } else {
+            profile.shieldExceptions.insert(host)
+        }
+        browser.persist(Array(profile.shieldExceptions).sorted(), key: Keys.shieldExceptions)
+        tab.loadedWebView?.stopLoading()
+        profile.updatePrivacy(reload: tab)
+        // A parent domain's exception can still cover this site.
+        if feedback == .actionOwned, allowsBlocking(isPrivate: tab.isPrivate), wasEnabled != shieldsAreEnabled(for: tab.url) {
+            browser.haptics.play(.tap)
+        }
+    }
+
+    func refreshPrivacy() {
+        profile.updatePrivacy(reload: browser.tabManager.selectedTab)
+    }
+
+    func schedulePrivacyUpdate(reload tabToReload: BrowserTab? = nil) {
+        if let tabToReload, tabToReload.loadedWebView != nil { pendingSettingsReloads[tabToReload.id] = .privacy }
+        privacyUpdateNeeded = true
+        guard !browser.retired, profile.filtersReady, privacyUpdateTask == nil else { return }
+        privacyUpdateTask = Task { [weak browser] in
+            guard let browser else { return }
+            await browser.privacy.applyPendingPrivacyUpdates()
+        }
+    }
+
+    func cancelUpdate() { privacyUpdateTask?.cancel() }
+
+    private func applyPendingPrivacyUpdates() async {
+        let browser = browser
+        defer { privacyUpdateTask = nil }
+        while privacyUpdateNeeded, !browser.retired, !Task.isCancelled {
+            privacyUpdateNeeded = false
+            let settings = profile.preferences.privacy
+            let exceptions = Array(profile.shieldExceptions)
+            do {
+                let json = try await Task.detached(priority: .userInitiated) {
+                    try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: exceptions)
+                }.value
+                if currentRuleJSON != json {
+                    currentRuleList = try await profile.filterLists.builtInRules(json)
+                    currentRuleJSON = json
+                }
+                if privacyError != nil { privacyError = nil }
+            } catch {
+                if !Task.isCancelled { privacyError = error.localizedDescription }
+            }
+            guard !browser.retired, !Task.isCancelled else { return }
+            guard !privacyUpdateNeeded else { continue }
+            rulesReady = true
+            applyPrivacyToTabs()
+            applyPendingSettingsReloads()
+        }
+    }
+
+    private func applyPendingSettingsReloads() {
+        guard !pendingSettingsReloads.isEmpty else { return }
+        let reload = pendingSettingsReloads
+        pendingSettingsReloads.removeAll()
+        for tab in browser.tabManager.tabs {
+            if let request = reload[tab.id] { reloadForSettings(tab, request: request) }
+        }
+    }
+
+    private func reloadForSettings(_ tab: BrowserTab, request: BrowserTab.SettingsReload) {
+        guard tab.loadedWebView != nil else { return }
+        // A pending privacy refresh already covers a desktop change, even if the page moves on.
+        if case .privacy = pendingSettingsReloads[tab.id] { return }
+        // A privacy change can finish after the window has locked again.
+        if isLocked(tab) {
+            pendingSettingsReloads[tab.id] = request
+        } else {
+            tab.applySettingsReload(request)
+        }
+    }
+
+    func applyPrivacyToTabs() {
+        guard !browser.retired else { return }
+        for tab in browser.tabManager.tabs { configure(tab) }
+    }
+
+    func cleanLink(_ url: URL, isPrivate: Bool) -> URL {
+        guard url.query != nil, shieldsAreEnabled(for: url), allowsBlocking(isPrivate: isPrivate) else { return url }
+        return profile.preferences.privacy.cleanedLink(url, rules: profile.filterLists.linkRules)
+    }
+
+    private func allowsBlocking(isPrivate: Bool) -> Bool {
+        !isPrivate || profile.flag(Self.privateBlockingKey, unset: true)
+    }
+
+    func configure(_ tab: BrowserTab) {
+        let blocks = allowsBlocking(isPrivate: tab.isPrivate)
+        let privacy = profile.preferences.privacy
+        tab.configurePrivacy(
+            ruleList: blocks ? currentRuleList : nil,
+            filters: !blocks || privacy.shieldLevel == .off ? [] : profile.activeFilters,
+            settings: privacy
+        )
+    }
+
+    func isExcepted(_ host: String) -> Bool {
+        Self.matches(host, in: profile.shieldExceptions)
+    }
+
+    nonisolated private static func matches(_ host: String?, in sites: Set<String>) -> Bool {
+        guard !sites.isEmpty, let host = DomainName.normalize(host) else { return false }
+        return DomainName.matches(host, in: sites)
+    }
+}

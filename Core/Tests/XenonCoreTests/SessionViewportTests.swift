@@ -31,7 +31,7 @@ extension BrowserSessionTests {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let coordinator = BrowserWebView.Coordinator(tab: tab)
         let scroll = FlungScroll(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
         scroll.contentSize = CGSize(width: 400, height: 20_000)
@@ -59,8 +59,8 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         let local = try LocalPageFixture { _ in ("text/html", Data("<a href='/next'>Next</a>".utf8)) }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let first = try local.url()
         await completedNavigation(of: tab) { tab.load(first); _ = tab.displayWebView() }
         let view = try XCTUnwrap(tab.loadedWebView)
@@ -126,9 +126,9 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try tallPage(pinned: true)
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showingPane(of: tab, keepsBarsBelowTop: keepsBarsBelowTop)
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -170,9 +170,9 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try tallPage(pinned: true)
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showingPane(of: tab)
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -226,7 +226,7 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set(dark ? "On" : "Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("""
             <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
             <style>html,body{margin:0;height:100%;overflow:hidden;position:relative}html{background:#f4f5f5}
@@ -236,7 +236,7 @@ extension BrowserSessionTests {
             footer{position:absolute;bottom:0;width:100%;height:50px;background:#7a1f1f}</style>
             <div id="app"></div>
             """.utf8)) }
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showingPane(of: tab)
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -296,8 +296,8 @@ extension BrowserSessionTests {
         if #available(iOS 26, *), framedOnly { throw XCTSkip("Runs before iOS 26, where the web view is framed") }
         fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showingPane(of: tab, keepsBarsBelowTop: false)
         window.layoutIfNeeded()
@@ -324,13 +324,13 @@ extension BrowserSessionTests {
             defer { fixture.remove() }
             fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
             let browser = await fixture.browser()
-            await browser.prepareContentRules()
-            if isPrivate { browser.newTab(isPrivate: true) }
-            let tab = try XCTUnwrap(browser.selectedTab)
+            await browser.privacy.prepareContentRules()
+            if isPrivate { browser.tabManager.newTab(isPrivate: true) }
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
             XCTAssertEqual(tab.isPrivate, isPrivate)
             let window = UIWindow(windowScene: scene)
             window.rootViewController = UIHostingController(rootView:
-                BrowserRootView(windowScene: scene).environmentObject(browser).defaultAppStorage(fixture.defaults))
+                BrowserRootView(windowScene: scene).environment(browser).defaultAppStorage(fixture.defaults))
             let restoreKey = makingKey(window)
             defer { restoreKey() }
             let page = try local.url()
@@ -359,14 +359,14 @@ extension BrowserSessionTests {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("""
             <!doctype html><meta name="viewport" content="width=device-width,interactive-widget=resizes-content">
             <style>html,body{margin:0;height:100%;overflow:hidden}#shell{height:100%;overflow-y:auto}
             input{display:block;height:44px;font-size:18px}</style>
             <div id="shell"><div style="height:calc(100vh - 160px)"></div><input></div>
             """.utf8)) }
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showingPane(of: tab)
         let restoreKey = makingKey(window)
@@ -486,14 +486,14 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("""
             <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
             <style>body{margin:0;height:300vh}nav{position:fixed;top:0;left:0;right:0;height:44px;background:navy}
             button{position:absolute;left:25%;width:50%;height:44px;border:0;border-radius:0;background:lime}</style>
             <nav><button></button></nav><main>Cameras</main>
             """.utf8)) }
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showingPane(of: tab, lower: true)
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -538,14 +538,14 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
-        await browser.prepareContentRules()
+        await browser.privacy.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("""
             <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
             <style>body{margin:0;height:300vh}aside{height:25px;background:black}
             nav{position:sticky;top:0;height:42px;background:navy;color:white}</style>
             <aside></aside><nav>Shop</nav><main>Cameras</main>
             """.utf8)) }
-        let tab = try XCTUnwrap(browser.selectedTab)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
         let window = try showingPane(of: tab)
         defer { window.isHidden = true; window.rootViewController = nil }

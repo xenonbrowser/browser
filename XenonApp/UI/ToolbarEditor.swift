@@ -41,7 +41,7 @@ extension ToolbarButton {
 
 /// The page and the walkthrough supply different storage. Neither needs a second set of editing rules.
 struct ToolbarEditor<Resting: View>: View {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     @Binding var order: ToolbarButton.Order
     @State private var editingMore = false
@@ -409,7 +409,7 @@ private struct TilePickup: UIGestureRecognizerRepresentable {
 /// A press starts on touch-down. Crossing the pill's drag threshold disarms it
 /// until lift-off, even if the finger returns to the starting point.
 private struct ToolbarHold: ViewModifier {
-    @EnvironmentObject private var browser: BrowserStore
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     @GestureState private var pressing = false
     @State private var preparing = false

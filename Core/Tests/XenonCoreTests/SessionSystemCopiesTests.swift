@@ -162,9 +162,9 @@ extension BrowserSessionTests {
             let copies = try SystemCopies(fixture)
             defer { copies.fail(nil) }
             let browser = fixture.launch(systemLibrary: copies.library(), authenticateOwner: { _ in true })
-            await browser.finishRestoration()
+            await browser.tabManager.finishRestoration()
             let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
-            browser.toggleBookmark("Clinic", URL(string: "https://clinic.example/")!)
+            browser.library.toggleBookmark("Clinic", URL(string: "https://clinic.example/")!)
             await browser.profile.indexing?.value
             XCTAssertEqual(copies.widgetTitles, ["Clinic"])
             XCTAssertEqual(copies.indexedTitles, ["Clinic"])
@@ -175,7 +175,7 @@ extension BrowserSessionTests {
             XCTAssertTrue(saved)
             await browser.profile.indexing?.value
             XCTAssertEqual(browser.profile.systemCopies, .withdrawing, "\(adapter)")
-            browser.toggleBookmark("Diary", URL(string: "https://diary.example/")!)
+            browser.library.toggleBookmark("Diary", URL(string: "https://diary.example/")!)
             await browser.profile.indexing?.value
             XCTAssertEqual(copies.widgetTitles, adapter == .widget ? ["Clinic"] : [], "\(adapter)")
             XCTAssertEqual(copies.indexedTitles, adapter == .spotlight ? ["Clinic"] : [], "\(adapter)")
@@ -197,13 +197,13 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         let copies = try SystemCopies(fixture)
         let browser = fixture.launch(systemLibrary: copies.library(), authenticateOwner: { _ in true })
-        await browser.finishRestoration()
+        await browser.tabManager.finishRestoration()
         let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
-        browser.toggleReadingList("Clinic notes", URL(string: "https://clinic.example/notes")!)
-        browser.toggleReadingList("Recipes", URL(string: "https://recipes.example/")!)
+        browser.library.toggleReadingList("Clinic notes", URL(string: "https://clinic.example/notes")!)
+        browser.library.toggleReadingList("Recipes", URL(string: "https://recipes.example/")!)
         await browser.profile.indexing?.value
-        let notes = try XCTUnwrap(browser.readingList.first { $0.title == "Clinic notes" })
-        let recipes = try XCTUnwrap(browser.readingList.first { $0.title == "Recipes" })
+        let notes = try XCTUnwrap(browser.profile.readingList.first { $0.title == "Clinic notes" })
+        let recipes = try XCTUnwrap(browser.profile.readingList.first { $0.title == "Recipes" })
         var earlier = BrowserEntry.ReadingChange(id: recipes.id, read: true)
         earlier.date = .now.addingTimeInterval(-3600)
         try earlier.save(in: copies.incoming)
@@ -222,14 +222,14 @@ extension BrowserSessionTests {
         copies.fail(nil)
         let relaunched = fixture.launch(systemLibrary: copies.library(), authenticateOwner: { _ in true })
         let again = BrowserProfiles(original: relaunched.profile, support: fixture.directory)
-        await relaunched.finishRestoration()
+        await relaunched.tabManager.finishRestoration()
         await relaunched.profile.indexing?.value
         XCTAssertEqual(relaunched.profile.systemCopies, .withdrawn)
         XCTAssertEqual(copies.widgetTitles, [])
         relaunched.activate()
         await relaunched.profile.importing?.value
-        XCTAssertNotNil(relaunched.readingList.first { $0.id == recipes.id }?.readAt, "A change from before the lock applies")
-        XCTAssertNil(relaunched.readingList.first { $0.id == notes.id }?.readAt)
+        XCTAssertNotNil(relaunched.profile.readingList.first { $0.id == recipes.id }?.readAt, "A change from before the lock applies")
+        XCTAssertNil(relaunched.profile.readingList.first { $0.id == notes.id }?.readAt)
         XCTAssertTrue(try BrowserEntry.ReadingChange.pending(in: copies.incoming).isEmpty)
 
         // A stale change the unlock cannot delete keeps its cutoff, so it never applies once storage recovers.
@@ -249,7 +249,7 @@ extension BrowserSessionTests {
         copies.freezeIncoming(false)
         relaunched.activate()
         await relaunched.profile.importing?.value
-        XCTAssertNil(relaunched.readingList.first { $0.id == notes.id }?.readAt)
+        XCTAssertNil(relaunched.profile.readingList.first { $0.id == notes.id }?.readAt)
         XCTAssertTrue(try BrowserEntry.ReadingChange.pending(in: copies.incoming).isEmpty)
     }
 
@@ -259,8 +259,8 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         let copies = try SystemCopies(fixture)
         let browser = fixture.launch(systemLibrary: copies.library())
-        await browser.finishRestoration()
-        browser.toggleBookmark("Clinic", URL(string: "https://clinic.example/")!)
+        await browser.tabManager.finishRestoration()
+        browser.library.toggleBookmark("Clinic", URL(string: "https://clinic.example/")!)
         await browser.profile.indexing?.value
         let file = BrowserEntry.widgetFile(in: copies.incoming)
         let snapshot = try Data(contentsOf: file)
@@ -282,12 +282,12 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         let copies = try SystemCopies(fixture)
         let browser = fixture.launch(systemLibrary: copies.library())
-        await browser.finishRestoration()
+        await browser.tabManager.finishRestoration()
         await browser.profile.indexing?.value
         var titles: [String] = []
         for adapter in [SystemCopies.Adapter.widget, .spotlight] {
             copies.fail(adapter)
-            browser.toggleBookmark("\(adapter)", URL(string: "https://\(adapter).example/")!)
+            browser.library.toggleBookmark("\(adapter)", URL(string: "https://\(adapter).example/")!)
             await browser.profile.indexing?.value
             XCTAssertEqual(adapter == .widget ? copies.widgetTitles : copies.indexedTitles, titles, "\(adapter)")
             copies.fail(nil)
@@ -307,8 +307,8 @@ extension BrowserSessionTests {
         fixture.defaults.set("Opal", forKey: XenonTheme.Collection.privateKey)
         let copies = try SystemCopies(fixture)
         let browser = fixture.launch(systemLibrary: copies.library())
-        await browser.finishRestoration()
-        browser.toggleBookmark("Clinic", URL(string: "https://clinic.example/")!)
+        await browser.tabManager.finishRestoration()
+        browser.library.toggleBookmark("Clinic", URL(string: "https://clinic.example/")!)
         await browser.profile.indexing?.value
         await browser.profile.widgetPainted()
         XCTAssertEqual(try BrowserEntry.widgetSnapshot(in: copies.incoming).appearance, .init(theme: "Default", christmas: true))
