@@ -7,10 +7,10 @@ import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { git, SEMVER_RE, SHA_RE } from "./cli.mjs";
 
-const registry = "Config/Features.json";
+export const registry = "Config/Features.json";
 export const pipelineManifest = ".github/feature-flags.json";
 const generated = "Config/DevFeatures.xcconfig";
-const flag = id => "XENON_FEATURE_" + id;
+export const flag = id => "XENON_FEATURE_" + id;
 const pageFlag = id => "XENON_HIGHLIGHT_" + id.replaceAll("-", "_").toUpperCase();
 const ticket = value => typeof value === "string" && /^XEN-[1-9]\d*$/u.test(value);
 const text = value => typeof value === "string" && value.trim().length > 0;
@@ -51,6 +51,11 @@ function declarations(entries) {
     if (resolution !== undefined) {
       requireValue(["activated", "cancelled"].includes(resolution?.outcome) &&
         text(resolution.approval) && text(resolution.evidence), id + " needs an outcome, owner approval and evidence");
+      if (resolution.retirement !== undefined) {
+        const { revision, cleanup, digest } = resolution.retirement ?? {};
+        requireValue(feature.root && resolution.outcome === "activated" && Number.isSafeInteger(revision) && revision > 0 &&
+          ticket(cleanup) && /^[a-f0-9]{64}$/u.test(digest), id + " invalid Store retirement evidence");
+      }
     }
     if (feature.config !== undefined) {
       requireValue(text(feature.config) && /^[A-Za-z0-9_-]+\.xcconfig$/u.test(feature.config), id + " invalid Dev config");
@@ -100,8 +105,8 @@ function declarations(entries) {
 // The owned trees are outside both the synchronized app folder and SwiftPM's
 // automatic source discovery. Only these explicit build inputs enter a target.
 const trees = "Core/Sources/Features";
-const mirrors = "Core/Sources/XenonCore/GeneratedFeatures";
-const json = value => JSON.stringify(value, null, 2) + "\n";
+export const mirrors = "Core/Sources/XenonCore/GeneratedFeatures";
+export const json = value => JSON.stringify(value, null, 2) + "\n";
 
 function extensionTargets() {
   const spec = readFileSync("project.yml", "utf8");
@@ -147,13 +152,45 @@ function catalogNames(path) {
   return names;
 }
 
+// Permanent settings use the same restricted substitutions as their Dev overrides.
+function substitutions(feature) {
+  const { id } = feature;
+  const setting = new RegExp("^(XENON_" + id + "_[A-Z0-9_]+)\\s*=\\s*(.*)$");
+  const config = feature.config ? readFileSync(join("Config", feature.config), "utf8") : "";
+  const settings = {};
+  for (const line of config.split("\n").map(line => line.trim())) {
+    if (!line || line.startsWith("//")) continue;
+    const match = setting.exec(line);
+    requireValue(match && !["XENON_EXCLUDED_FILES", "XENON_PENDING_CONDITIONS"].includes(match[1]) &&
+      !line.endsWith("\\"), id + " unsupported Dev override: " + line);
+    if (feature.resolution?.retirement) {
+      requireValue(!match[2].includes("//") && !/["\\]/u.test(match[2]) && !(match[1] in settings),
+        id + " simplify this setting manually before retirement: " + line);
+      settings[match[1]] = match[2];
+    }
+  }
+  return settings;
+}
+
 function treeInputs(features, generate) {
   const targets = {}, core = new Map(), exclusions = new Map();
   const roots = new Set([...features.values()].filter(f => f.root && !f.resolution).map(f => f.root));
   if (existsSync(trees)) {
     for (const entry of children(trees)) requireValue(roots.has(join(trees, entry.name)), "Unowned feature root " + entry.name);
   }
-  if (!roots.size) return { targets, core, exclusions };
+  const settings = {};
+  for (const feature of features.values()) {
+    if (!feature.resolution?.retirement) continue;
+    for (const [key, value] of Object.entries(substitutions(feature))) {
+      requireValue(!(key in settings), "Conflicting promoted setting " + key);
+      settings[key] = value;
+    }
+    for (const target of feature.extensions ?? []) {
+      const path = "Extensions/" + target + "/" + feature.id;
+      if (existsSync(path)) (targets[target] ??= { sources: [] }).sources.push({ path });
+    }
+  }
+  if (!roots.size) return { targets, core, exclusions, settings };
   const used = new Set(globSync(["XenonApp/**/*", "Extensions/**/*", "Core/Sources/XenonCore/**/*.swift",
     "Core/Tests/**/*.swift", "HostedTests/**/*.swift", "UITests/**/*.swift"])
     .filter(path => !path.startsWith(mirrors + "/")).map(path => basename(path).toLowerCase()));
@@ -161,13 +198,7 @@ function treeInputs(features, generate) {
   for (const feature of features.values()) {
     const { root, id, extensions = [], resolution } = feature;
     if (!root || resolution) continue;
-    const setting = new RegExp("^XENON_" + id + "_[A-Z0-9_]+\\s*=");
-    const config = feature.config ? readFileSync(join("Config", feature.config), "utf8") : "";
-    for (const line of config.split("\n").map(line => line.trim())) {
-      requireValue(!line || line.startsWith("//") || (setting.test(line) &&
-        !/^XENON_(?:EXCLUDED_FILES|PENDING_CONDITIONS)\s*=/u.test(line) && !line.endsWith("\\")),
-        id + " unsupported Dev override: " + line);
-    }
+    substitutions(feature);
     const files = [], excluded = [];
     exclusions.set(id, excluded);
     function walk(path, target, resources = false) {
@@ -229,7 +260,7 @@ function treeInputs(features, generate) {
     }
   }
   if (changed) declarations([...features.values()]);
-  return { targets, core, exclusions, changed };
+  return { targets, core, exclusions, changed, settings };
 }
 
 // SwiftPM does not inherit project exclusions. Give it one guarded source per
@@ -298,7 +329,7 @@ function checkSources(pending, features, requireConnections) {
   }
 }
 
-const decisionsPath = "Config/FeatureReleases.json";
+export const decisionsPath = "Config/FeatureReleases.json";
 
 function plan(readJSON) {
   const features = declarations(readJSON(registry));
@@ -428,6 +459,18 @@ function checkHistory(current, base) {
   transition(previous, current, approvals, base);
   for (const [id, { feature: { activation, resolution } }] of current) {
     if (resolution?.outcome !== "activated" || previous.get(id)?.feature.resolution) continue;
+    const before = previous.get(id);
+    const enrolled = before?.feature.root && git(["ls-tree", "--name-only", base, "--", pipelineManifest]);
+    if (resolution.retirement || enrolled) {
+      const retained = { ...current.get(id).feature };
+      delete retained.resolution;
+      if (retained.highlights) retained.highlights = retained.highlights.map(({ internal, distribution, ...page }) => page);
+      requireValue(isDeepStrictEqual(before?.feature, retained) && retained.root && !before.decision.hold && !before.decision.deferral &&
+        before.decision.completed.length === before.feature.prerequisites.length &&
+        enrolled && existsSync(pipelineManifest) && resolution.retirement,
+        id + " needs an eligible Pipeline retirement");
+      continue;
+    }
     const note = "changelog.d/" + activation + ".json";
     requireValue(!git(["ls-tree", "--name-only", base, "--", note]) &&
       read(note).entries?.some(entry => text(entry.summary)), id + " needs a new release note");
@@ -441,7 +484,7 @@ function descriptor({ id, name, reason, owner, activation, prerequisites, resolu
 
 // Pipeline imports declarations only. The presence of this reviewed projection
 // opts the dispatch tree into the authenticated build contract.
-function manifest(rows) {
+export function manifest(rows) {
   return { version: 1, features: [...rows].filter(({ feature }) => !feature.resolution).map(({ feature }) => {
     const { id, name, reason, owner, activation, prerequisites } = descriptor(feature);
     return { id: id.toLowerCase(), name, rationale: reason, owner, activationTicket: activation, prerequisites };
@@ -527,6 +570,26 @@ function filePage(feature, file) {
   return feature.highlights?.find(page => page.files?.includes(file))?.id;
 }
 
+// Only a confirmed publication consumes an introduction. Project the private
+// history down to build identities for the exact approved pages in this edition.
+export function firstHighlights(snapshot, entries, publications) {
+  const internal = snapshot.variant === "internalOnly";
+  const first = [];
+  for (const { featureId, sourceId, highlights = [] } of entries) {
+    if (!snapshot.included.includes(featureId)) continue;
+    for (const id of highlights) {
+      const rows = publications.filter(p => (internal ? p.channel === "internal" : ["beta", "store"].includes(p.channel)) &&
+        p.delta.some(n => n.featureId === featureId && n.sourceId === sourceId && n.highlights?.includes(id)));
+      if (rows.length) {
+        const [{ version, number }] = rows.sort((a, b) =>
+          a.version.localeCompare(b.version, "en", { numeric: true }) || Number(a.number) - Number(b.number));
+        first.push({ featureId, id, version, number });
+      }
+    }
+  }
+  return first;
+}
+
 // A reservation pins both the reviewed registry and the variant. Never infer a
 // launch from the feature's current availability, a tag or the age of its code.
 function introductions(feature, snapshot, edition, dev = false) {
@@ -585,7 +648,7 @@ export function buildFeatures({ generate = false, base, ids, snapshot, edition }
       for (const page of feature.highlights ?? []) pending.set(pageFlag(page.id), feature);
     }
   }
-  const { targets, exclusions, core, changed } = treeInputs(features, generate);
+  const { targets, exclusions, core, changed, settings } = treeInputs(features, generate);
   checkSources(pending, features, Boolean(base));
   if (base) checkHistory(current, base);
   if (existsSync(pipelineManifest)) {
@@ -602,7 +665,7 @@ export function buildFeatures({ generate = false, base, ids, snapshot, edition }
   } else requireValue(readFileSync(generated, "utf8") === dev, "Run pnpm xcodegen generate");
   const selected = snapshot ? snapshot.included.map(id => id.toUpperCase()) : ids ?? [];
   const { files, config } = override(features, exclusions, selection(features, selected), { snapshot, edition });
-  const settings = files.length ? { XENON_EXCLUDED_FILES: files.join(" "), EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) $(XENON_EXCLUDED_FILES)" } : {};
+  if (files.length) Object.assign(settings, { XENON_EXCLUDED_FILES: files.join(" "), EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) $(XENON_EXCLUDED_FILES)" });
   return { settings, targets, config };
 }
 
@@ -751,6 +814,10 @@ export function checkObservations(features, observed, dev = false) {
 if (import.meta.main) {
   const [mode, input, sha, version, channel] = process.argv.slice(2);
   if (mode === "create") createFeature(process.argv.slice(3));
+  else if (mode === "retire") import("./retire.mjs").then(module => module.retire(process.argv.slice(3))).catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
   else if (mode === "pipeline") process.stdout.write(json(manifest(plan(read).values())));
   else if (mode === "catalog") {
     const features = [...plan(read).values()].map(({ feature }) => descriptor(feature));
@@ -772,6 +839,6 @@ if (import.meta.main) {
   } else if (mode === "release" && ["internal", "release"].includes(channel)) {
     const features = releaseFeatures(input, { sha, version, variant: channel === "internal" ? channel : "" });
     if (!features.length) console.log("No registered features for " + version + " " + channel + " " + sha);
-  } else throw new Error('Use create ID "Name" [options], catalog, select [IDs], swift-flags [IDs], check [base], ' +
+  } else throw new Error('Use create ID "Name" [options], retire ID --dry-run|--apply DIGEST|--verify BASE, catalog, select [IDs], swift-flags [IDs], check [base], ' +
     "inspect <app> [dev|distribution|selected IDs] or release <dispatch SHA> <selected SHA> <version> <internal|release>");
 }

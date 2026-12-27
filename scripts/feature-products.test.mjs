@@ -393,3 +393,150 @@ test("cancelling a feature cannot put its resources back into distribution or er
   writeFileSync(join(dir, "Config/FeatureReleases.json"), JSON.stringify([{ id: "ALPHA", decision: "exclude", completed: [], review: "2.0.0" }]));
   assert.throws(() => run(process.execPath, "scripts/lib/features.mjs", "check", "HEAD"), /history/);
 });
+
+function shippedReader(t) {
+  const repo = reader(t);
+  const { dir, run, feature, commit, generate } = repo;
+  const load = path => JSON.parse(readFileSync(join(dir, path), "utf8"));
+  const decisions = load("Config/FeatureReleases.json");
+  decisions.at(-1).completed = ["XEN-33"];
+  const features = load("Config/Features.json");
+  features.at(-1).highlights = [{ id: "offline", approval: "Owner approved the reader page" }];
+  features.at(-1).proof.push({ highlight: "offline", path: "Contents/MacOS/Xenon", contains: "offline-control" });
+  const main = "XenonApp/main.swift";
+  const source = readFileSync(join(dir, main), "utf8").replace("registerReader()", `#if os(macOS)
+registerReader()
+#if XENON_HIGHLIGHT_OFFLINE
+print("offline-control")
+#endif
+#endif
+#else
+print("fallback")`);
+  commit("Connect the reader page", {
+    [main]: source, "Config/FeatureReleases.json": JSON.stringify(decisions), "Config/Features.json": JSON.stringify(features),
+    ".github/feature-flags.json": feature("pipeline"),
+    ".github/feature-notes.json": JSON.stringify([{ featureId: "reader", sourceId: "reader.launch", approved: true, summary: "Read offline." }]),
+    ".gitignore": "node_modules/\nbuild/\n/Core/Sources/XenonCore/GeneratedFeatures/\n",
+  });
+  generate();
+  const sha = commit("Ship the reviewed declaration");
+  const repository = "xenonbrowser/browser", featureId = "reader", appleBuildId = "apple-reader";
+  const product = { appId: "42", bundleId: "dev.kil.xenon", platform: "IOS", version: "2.0.0", number: "9", sha };
+  const storeAt = "2026-05-01T00:00:00Z", archiveSha256 = "a".repeat(64), snapshotId = "snapshot-9";
+  const build = { ...product, variant: "distribution", included: [featureId] };
+  const origin = { repository, repositoryId: "123", runId: "99", revision: 5 };
+  const evidence = { ...origin, ...product, featureId, appleBuildId, snapshotId, archiveSha256, storeAt, observedAt: storeAt };
+  const flag = { ...load(".github/feature-flags.json").features.at(-1), availability: "distribution", hold: null, retired: false };
+  const cleanup = { state: "outstanding", evidence, ticket: { key: "XEN-34" }, problem: null };
+  const current = { repository, status: "current", revision: 6, head: sha, sha, flag, cleanup };
+  const archive = {
+    snapshot: { ...origin, ...build, id: snapshotId, flags: [{ id: featureId, included: true, availability: "distribution", hold: null }] },
+    receipt: { ...build, snapshotId, archiveSha256, verifiedAt: storeAt },
+  };
+  const detail = { verified: true, apple: { id: appleBuildId, ...product, storeAt }, archive };
+  const delta = [{ featureId, sourceId: "reader.launch", highlights: ["offline"] }];
+  const publications = ["internal", "beta", "store"].map((channel, i) => ({ channel, version: product.version, number: String(7 + i), delta }));
+  const replies = { current, detail, publications };
+  // Only the CLI gets the synthetic transport. Neither XcodeGen nor a child build can contact Pipeline.
+  mkdirSync(join(dir, "build"), { recursive: true });
+  writeFileSync(join(dir, "build/transport.mjs"), `
+    import { readFileSync } from "node:fs";
+    const { current, detail, publications, next } = JSON.parse(readFileSync("build/replies.json"));
+    delete process.env.GITHUB_ACTIONS;
+    Object.assign(process.env, { PIPELINE_ORIGIN: "https://pipeline.invalid", PIPELINE_TOKEN: "fixture" });
+    let reads = 0;
+    globalThis.fetch = async (url, options) => {
+      const { origin, pathname, searchParams } = new URL(url);
+      if (origin !== process.env.PIPELINE_ORIGIN || searchParams.get("repository") !== current.repository ||
+          options.headers.authorization !== "Bearer fixture" || (options.method ?? "GET") !== "GET") throw Error("unexpected request");
+      if (pathname === "/api/feature-flags" && searchParams.get("featureId") === "reader")
+        return Response.json(reads++ && next ? next : current);
+      if (pathname === "/api/releases/builds" && searchParams.get("build") === "apple-apple-reader") return Response.json({ detail });
+      if (pathname === "/api/release-notes/history") return Response.json({ publications });
+      throw Error("unexpected route");
+    };
+  `);
+  const retire = (...args) => {
+    writeFileSync(join(dir, "build/replies.json"), JSON.stringify(replies));
+    return run(process.execPath, "--import", "./build/transport.mjs", "scripts/lib/features.mjs", "retire", "READER", ...args);
+  };
+  return { ...repo, sha, retire, replies, load, main, source };
+}
+
+test("retire preserves the enabled product and leaves other flags selectable", t => {
+  const { dir, retire, git, feature, run, build, observed, commit, sha, load, replies } = shippedReader(t);
+  let preview;
+  assert.doesNotThrow(() => { preview = retire("--dry-run"); }, "verified Store cleanup must return a reviewable diff");
+  assert.match(preview, /-#if XENON_FEATURE_READER\n/u);
+  assert.match(preview, /-print\("fallback"\)/u);
+  assert.equal(git("status", "--porcelain"), "");
+  const token = preview.match(/--apply ([a-f0-9]{64})/u)[1];
+  const product = (...options) => {
+    const { app, flags } = build(...options);
+    return { flags, output: run(join(app, "Contents/MacOS/Xenon")), share: run(join(app, alpha.proof[2].path)),
+      text: readFileSync(join(app, "Contents/Resources/Reader.txt"), "utf8"), probes: observed(app) };
+  };
+  writeFileSync(join(dir, "build/Reader.xcconfig"), feature("select", "READER") + "\n");
+  const before = product("-xcconfig", "build/Reader.xcconfig");
+  assert.deepEqual(before.flags, ["XENON_FEATURE_READER"]);
+  assert.deepEqual(before.probes.at(-1), [true, true, true, true, true, false, true]);
+  retire("--apply", token);
+  const head = commit("Retire the shipped reader");
+  feature("check", sha);
+  retire("--verify", sha);
+  assert.deepEqual(product(), { ...before, flags: [] });
+  assert.equal(feature("swift-flags", "BETA"), "-Xswiftc -DXENON_FEATURE_BETA");
+  assert.deepEqual(load("Config/Features.json").at(-1).highlights, [{ id: "offline", approval: "Owner approved the reader page",
+    internal: { version: "2.0.0", number: "7" }, distribution: { version: "2.0.0", number: "8" } }]);
+  assert.throws(() => feature(...create), /duplicate/);
+  assert.throws(() => retire("--dry-run"), /resolved|retired/);
+  const pinned = { declared: ["alpha", "beta", "reader"], included: ["reader"], revision: 5,
+    flags: [{ id: "alpha", availability: "dev", included: false }, { id: "beta", availability: "dev", included: false },
+      ...replies.detail.archive.snapshot.flags] };
+  assert.match(run(process.execPath, "-e",
+    'require("./scripts/lib/features.mjs").releaseFeatures(process.argv[1], { sha: process.argv[1], version: "2.0.0", variant: "" }, undefined, JSON.parse(process.argv[2]))',
+    sha, JSON.stringify(pinned)), /READER .*include/u);
+  replies.current.flag.hold = "rollback before merge";
+  assert.throws(() => retire("--verify", sha), /Distribution/);
+  replies.current.flag.hold = null;
+  replies.current.revision++;
+  assert.throws(() => retire("--verify", sha), /changed|revision/);
+  assert.equal(git("rev-parse", "HEAD"), head);
+});
+
+test("retire refuses ambiguous Swift, local edits and a rollback during generation without writing", t => {
+  const { dir, git, retire, replies, main, source, commit } = shippedReader(t);
+  let preview;
+  assert.doesNotThrow(() => { preview = retire("--dry-run"); }, "verified Store cleanup must return a reviewable diff");
+  const token = preview.match(/--apply ([a-f0-9]{64})/u)[1];
+  const { current, detail } = replies;
+  for (const override of [{ availability: "internal" }, { hold: "wait" }, { availability: "dev" }]) {
+    replies.current = { ...current, flag: { ...current.flag, ...override } };
+    assert.throws(() => retire("--apply", token), /Distribution/);
+  }
+  replies.current = current;
+  replies.current.cleanup.state = "quarantined";
+  assert.throws(() => retire("--apply", token), /Store cleanup/);
+  replies.current.cleanup.state = "outstanding";
+  detail.archive.receipt.included = [];
+  assert.throws(() => retire("--apply", token), /receipt/);
+  detail.archive.receipt.included = ["reader"];
+  detail.apple.storeAt = null;
+  assert.throws(() => retire("--apply", token), /Store/);
+  detail.apple.storeAt = current.cleanup.evidence.storeAt;
+  replies.next = { ...current, revision: 7, flag: { ...current.flag, availability: "dev" } };
+  assert.throws(() => retire("--apply", token), /Distribution|changed/);
+  delete replies.next;
+  assert.throws(() => retire("--apply", "0".repeat(64)), /changed/);
+  assert.equal(git("status", "--porcelain"), "");
+  assert.throws(() => retire(), /--dry-run/);
+  assert.throws(() => retire("--dry-run", "--apply", token), /--dry-run/);
+  assert.equal(git("status", "--porcelain"), "");
+  const ambiguous = source.replace("#if XENON_FEATURE_READER", "#if XENON_FEATURE_READER && os(macOS)");
+  writeFileSync(join(dir, main), ambiguous);
+  assert.throws(() => retire("--apply", token), /clean/);
+  assert.equal(readFileSync(join(dir, main), "utf8"), ambiguous);
+  replies.current.head = commit("Require manual handling");
+  assert.throws(() => retire("--dry-run"), /main.swift.*manual/);
+  assert.equal(git("status", "--porcelain"), "");
+});
