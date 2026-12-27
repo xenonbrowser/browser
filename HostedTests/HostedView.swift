@@ -460,7 +460,7 @@ extension HostedView {
     /// SwiftUI's side taps, holds and drags need a full contact stream. Use the simulator's
     /// UIKit event queue for this key window only, as in WebKit's iOS test runner.
     func gesture(in window: UIWindow, from start: CGPoint, to end: CGPoint? = nil,
-                 holdingUntil name: String? = nil) async throws {
+                 holdingUntil name: String? = nil, whilePressed: (() async throws -> Void)? = nil) async throws {
         let application = UIApplication.shared
         let contextSelector = NSSelectorFromString("_contextId")
         let enqueueSelector = NSSelectorFromString("_enqueueHIDEvent:")
@@ -471,7 +471,10 @@ extension HostedView {
         let context = unsafeBitCast(method_getImplementation(contextMethod), to: Context.self)(window, contextSelector)
         let enqueue = unsafeBitCast(method_getImplementation(enqueueMethod), to: Enqueue.self)
         guard context != 0, window.isKeyWindow, window.bounds.contains(window.convert(start, from: window.screen.coordinateSpace))
-        else { return XCTFail("Gesture needs a point in the hosted key window") }
+        else {
+            XCTFail("Gesture needs a point in the hosted key window. Got \(start) for \(window.frame)")
+            throw CancellationError()
+        }
 
         func symbol(_ name: String) throws -> UnsafeMutableRawPointer {
             try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2), name), name)
@@ -506,6 +509,7 @@ extension HostedView {
         var current = start
         send(.began, at: start)
         defer { send(.ended, at: current) }
+        try await whilePressed?()
         if let name { try await awaitElement(name, in: window) }
         guard let end else {
             try await commitDisplay(of: window)
