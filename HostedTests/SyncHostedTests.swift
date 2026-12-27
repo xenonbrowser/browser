@@ -29,12 +29,6 @@ final class SyncHostedTests: HostedView {
         return account
     }
 
-    private func answer(_ choice: String, in window: UIWindow) async throws {
-        let alert = try await presentedController(UIAlertController.self, in: window)
-        try HostedAccessibility.tap(choice, in: alert)
-        try await awaitCondition("Dismissed \(choice)") { alert.viewIfLoaded?.window == nil }
-    }
-
     private func signIn(_ method: String, as name: String, in window: UIWindow) async throws {
         try await press(method, in: window)
         try await answer(name, in: window)

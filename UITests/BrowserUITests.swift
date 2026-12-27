@@ -187,7 +187,7 @@ private final class ScenarioChannel {
 @MainActor
 class BrowserUITests: XCTestCase {
     static let fixtureScroll = 320
-    static let fixtureBarHeight = 56
+    static let fixtureBarHeight = LocalPageFixture.fixtureBarHeight
     private static var tracedCommits = 0
     var origin: LocalPageFixture?
     private var running: XCUIApplication?
@@ -322,15 +322,7 @@ class BrowserUITests: XCTestCase {
     /// Launches onto a page laid out like a mail client: one screen tall, with its messages in a scrolling panel.
     /// A `fixed` panel keeps its height on a taller screen, so a whole page screenshot cannot open it up.
     func launchOntoPanelPage(fixed: Bool = false) throws {
-        let local = try LocalPageFixture { _ in
-            ("text/html", Data("""
-                <!doctype html><meta name="viewport" content="width=device-width"><title>Inbox</title>
-                <body style="margin:0;height:100vh;display:flex;flex-direction:column;font:20px -apple-system">
-                <header style="padding:20px;background:#dde">Inbox</header><main style="flex:1;overflow-y:auto">
-                \((1...60).map { "<p style='margin:0;padding:18px;border-bottom:1px solid #ccc'>Message \($0)</p>" }.joined())
-                \(fixed ? "<script>document.querySelector('main').style.flex = `0 0 ${innerHeight * .8}px`</script>" : "")
-                """.utf8))
-        }
+        let local = try LocalPageFixture.panel(fixed: fixed)
         origin = local
         launchOntoRestoredPage(try local.url("/"), title: "Inbox")
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Message 1"].appears(), "The panel did not draw")
@@ -936,13 +928,7 @@ class BrowserUITests: XCTestCase {
           main.querySelector('button').onclick=()=>{note.value='Edited';scrollTo(0,320);show()};
           addEventListener('scroll', show);
         }
-        if(location.pathname=='/pinned'||location.pathname=='/tabbar'){
-          document.body.insertAdjacentHTML('afterbegin','<header style="position:fixed;top:0;left:0;right:0;height:44px;background:#ddd">Site bar</header>');
-          document.body.insertAdjacentHTML('beforeend','<nav style="position:fixed;bottom:0;left:0;right:0;height:\(Self.fixtureBarHeight)px;display:flex;background:#ddd"><button style="flex:1">Shop</button><button style="flex:1">Deals</button><button style="flex:1">Account</button></nav><p id="chose" style="position:fixed;top:120px;left:20px"></p>');
-          if(location.pathname=='/tabbar')document.querySelector('header').insertAdjacentHTML('beforeend','<button style="position:absolute;top:0;left:50%;height:44px;transform:translateX(-50%)">Menu</button>');
-          for(const tab of document.querySelectorAll('header button,nav button'))tab.onclick=()=>document.getElementById('chose').textContent='Chose '+tab.textContent;
-        }
-        if(location.pathname=='/tabbar')document.documentElement.style.overflow=document.body.style.overflow='hidden';
+        \(LocalPageFixture.siteBars)
         if(location.pathname=='/reader-scroll'){
           const main=document.querySelector('main');
           main.insertAdjacentHTML('afterbegin','<article><p>A long paragraph that gives Reader the prose it needs to identify and display the article.</p></article>');

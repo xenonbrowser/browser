@@ -255,6 +255,13 @@ class HostedView: BrowserSessionTestCase {
         return try XCTUnwrap(match)
     }
 
+    func answer(_ choice: String, in window: UIWindow, inspect: ((UIAlertController) -> Void)? = nil) async throws {
+        let alert = try await presentedController(UIAlertController.self, in: window)
+        inspect?(alert)
+        try HostedAccessibility.tap(choice, in: alert)
+        try await awaitCondition("Dismissed \(choice)") { alert.viewIfLoaded?.window == nil }
+    }
+
     /// Wait for a committed display transaction, even when the run loop never goes idle.
     func commitDisplay(of window: UIWindow) async throws {
         let link = UIUpdateLink(windowScene: try XCTUnwrap(window.windowScene))
@@ -407,19 +414,26 @@ extension HostedView {
         _ = try await requireElementScrolling(name, in: window)
         try await commitDisplay(of: window)
         let view = try frontView(in: window)
-        // Self-sizing cells can correct the scroll offset after the first layout.
+        let row = try await settledElement(name, in: view) { $0.accessibilityTraits.contains(.button) }
+        let frame = row.accessibilityFrame
+        XCTAssertTrue(HostedAccessibility.activate(row), name)
+        return frame
+    }
+
+    /// Self-sizing rows and sliding controls can move after their first layout.
+    @discardableResult
+    func settledElement(_ name: String, in view: NSObject, matching matches: @escaping (NSObject) -> Bool = { _ in true },
+                        file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         var frame = CGRect.null
         var changed = ContinuousClock.now
-        let row = try await control(name, in: view, matching: { element in
-            guard element.accessibilityTraits.contains(.button), !element.accessibilityFrame.isEmpty else { return false }
+        return try await control(name, in: view, matching: { element in
+            guard matches(element), !element.accessibilityFrame.isEmpty else { return false }
             if element.accessibilityFrame != frame {
                 frame = element.accessibilityFrame
                 changed = .now
             }
             return changed.duration(to: .now) >= .milliseconds(150)
-        })
-        XCTAssertTrue(HostedAccessibility.activate(row), name)
-        return frame
+        }, file: file, line: line)
     }
 
     func closeSettings(in window: UIWindow, searched: Bool = false) async throws {

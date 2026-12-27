@@ -8,6 +8,29 @@ final class LocalPageFixture: @unchecked Sendable {
     typealias Response = (mime: String, body: Data)
     static let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII=")!
 
+    static func panel(fixed: Bool) throws -> LocalPageFixture {
+        try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width"><title>Inbox</title>
+                <body style="margin:0;height:100vh;display:flex;flex-direction:column;font:20px -apple-system">
+                <header style="padding:20px;background:#dde">Inbox</header><main style="flex:1;overflow-y:auto">
+                \((1...60).map { "<p style='margin:0;padding:18px;border-bottom:1px solid #ccc'>Message \($0)</p>" }.joined())
+                \(fixed ? "<script>document.querySelector('main').style.flex = `0 0 ${innerHeight * .8}px`</script>" : "")
+                """.utf8))
+        }
+    }
+
+    static let fixtureBarHeight = 56
+    static let siteBars = """
+        if(location.pathname=='/pinned'||location.pathname=='/tabbar'){
+          document.body.insertAdjacentHTML('afterbegin','<header style="position:fixed;top:0;left:0;right:0;height:44px;background:#ddd">Site bar</header>');
+          document.body.insertAdjacentHTML('beforeend','<nav style="position:fixed;bottom:0;left:0;right:0;height:\(fixtureBarHeight)px;display:flex;background:#ddd"><button style="flex:1">Shop</button><button style="flex:1">Deals</button><button style="flex:1">Account</button></nav><p id="chose" style="position:fixed;top:120px;left:20px"></p>');
+          if(location.pathname=='/tabbar')document.querySelector('header').insertAdjacentHTML('beforeend','<button style="position:absolute;top:0;left:50%;height:44px;transform:translateX(-50%)">Menu</button>');
+          for(const tab of document.querySelectorAll('header button,nav button'))tab.onclick=()=>document.getElementById('chose').textContent='Chose '+tab.textContent;
+        }
+        if(location.pathname=='/tabbar')document.documentElement.style.overflow=document.body.style.overflow='hidden';
+        """
+
     static func blockedPopUps(timeout: TimeInterval) throws -> LocalPageFixture {
         try LocalPageFixture(timeout: timeout) { path in
             let html = switch path {

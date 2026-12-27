@@ -47,8 +47,8 @@ that needs the wider run, give the reason explicitly, for example
 The guard leaves CI, failed-test retries and explicit phone, integration, UI and full runs unchanged.
 
 `test:focus` takes one or more Xcode identifiers. Quote Swift Testing signatures containing parentheses.
-It runs shared tests once on iPad, even when they can fold a Duo. It sends the compact rail and keyboard
-tests to iPhone and Duo-only tests to Duo, including those in a named suite. Mixed selections build once.
+It runs shared tests once on iPad, even when they can fold a Duo. The compact rail runs in a hosted phone-landscape
+window. The runner sends keyboard tests to iPhone and Duo-only tests to Duo, including those in a named suite. Mixed selections build once.
 Put `--phone` or `--duo` before the selectors to run them on that device alone. For example, to exercise a fold, run
 `pnpm test:focus --duo XenonUITests/EdgeToolbarUITests/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload`.
 
@@ -88,8 +88,8 @@ adding simulator targets. The merge queue always builds the app and the simulato
   Changes to `project.yml` still select smoke and bundle checks.
 
 `pnpm test` and the merge queue use the same device rules. The compact layout and viewport owners in
-`phoneOwners` select the iPhone rail and keyboard tests. Direct edits to those tests and the hosted
-viewport tests also keep their iPhone coverage. Shared profile, feedback, help and highlight journeys
+`phoneOwners` select the hosted rail on iPad and the keyboard tests on iPhone. Direct edits to the
+keyboard and hosted viewport tests also keep their iPhone coverage. Shared profile, feedback, help and highlight journeys
 stay on iPad. Affected releases keep the broader iPhone owner, smoke and journey lists. Full regression
 uses its own fixed iPhone selection.
 
