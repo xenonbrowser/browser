@@ -401,7 +401,8 @@ struct AddressResolutionTests {
         // The token comes out of the link as Kagi hands it over, with or without a query placeholder.
         #expect(Kagi.token(from: " https://kagi.com/search?token=Ab-1_2.x&q=%s\n") == "Ab-1_2.x")
         #expect(Kagi.token(from: "Ab-1_2.x") == "Ab-1_2.x")
-        for other in ["", "https://kagi.com/search?q=cats", "https://example.com/?token=abc", "two words"] {
+        for other in ["", "https://kagi.com/search?q=cats", "http://kagi.com/search?token=abc",
+                      "https://example.com/?token=abc", "two words"] {
             #expect(Kagi.token(from: other) == nil)
         }
 
@@ -418,6 +419,14 @@ struct AddressResolutionTests {
         #expect(Kagi.signedIn(translate, token: "Ab-1") == translate)
 
         #expect(Kagi.withoutToken(signed) == search)
+        for base in ["HTTPS://kagi.com/search", "http://kagi.com/search", "hTtPs://translate.kagi.com/search"] {
+            let link = try #require(URL(string: "\(base)?token=secret"))
+            #expect(Kagi.withoutToken(link).absoluteString == base)
+        }
+        let secure = try #require(URL(string: "HtTpS://kagi.com/search"))
+        let plain = try #require(URL(string: "http://kagi.com/search"))
+        #expect(Kagi.signedIn(secure, token: "Ab-1").query == "token=Ab-1")
+        #expect(Kagi.signedIn(plain, token: "Ab-1") == plain)
         let foreign = try #require(URL(string: "https://example.com/?token=abc"))
         #expect(Kagi.withoutToken(foreign) == foreign)
     }
