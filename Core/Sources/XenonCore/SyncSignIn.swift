@@ -1,4 +1,4 @@
-#if XENON_ACCOUNTS
+#if XENON_FEATURE_SYNC
 import AuthenticationServices
 
 /// The two system screens a sign-in needs. Tests answer for the person.

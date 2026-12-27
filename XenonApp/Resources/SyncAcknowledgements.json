@@ -1,0 +1,11 @@
+[
+  {
+    "id": "libsodium",
+    "name": "libsodium",
+    "use": "Encryption for a Xenon Account",
+    "copyright": "© 2013-2026 Frank Denis",
+    "url": "https://github.com/jedisct1/libsodium",
+    "license": "ISC License",
+    "licenseFile": "ISC.json"
+  }
+]

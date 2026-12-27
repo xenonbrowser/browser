@@ -1,4 +1,5 @@
-#if XENON_ACCOUNTS && (DEBUG || XENON_DEV)
+#if XENON_FEATURE_SYNC
+#if DEBUG || XENON_DEV
 import Foundation
 
 /// The hosted account service, inside the app. It answers the same requests with the same rules, so tests, UI tests
@@ -463,4 +464,5 @@ extension SyncPreview {
         }
     }
 }
+#endif
 #endif

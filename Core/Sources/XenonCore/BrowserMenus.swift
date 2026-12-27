@@ -119,7 +119,7 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     // Search uses declaration order for equally named controls. Offer general site choices before private overrides.
-    #if XENON_ACCOUNTS
+    #if XENON_FEATURE_SYNC
     case sync
     #endif
     case profiles, search, privacy, websiteSettings, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
@@ -130,7 +130,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        #if XENON_ACCOUNTS
+        #if XENON_FEATURE_SYNC
         case .sync: "Xenon Sync"
         #endif
         case .search: "Search"
@@ -161,7 +161,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
 
     public var symbol: String {
         switch self {
-        #if XENON_ACCOUNTS
+        #if XENON_FEATURE_SYNC
         case .sync: "arrow.triangle.2.circlepath"
         #endif
         case .search: "magnifyingglass"
@@ -193,7 +193,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     /// The names of the controls on the pages. Settings and its search both read them here, so they always agree.
     /// A control named for its page uses the page's title.
     public enum Control {
-        #if XENON_ACCOUNTS
+        #if XENON_FEATURE_SYNC
         public static let setUpSync = "Set Up Xenon Sync"
         public static let haveAccount = "I Already Have an Account"
         public static let useYourOwnServer = "Use Your Own Server"
@@ -290,7 +290,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                         (Control.excludeAdultSites, ["adult", "nsfw", "unrecorded", "history"]),
                         (Control.lockHistory, ["history", "face id", "touch id", "passcode"]),
                         (Control.websiteData, ["cookies", "storage"]), (Control.clearHistoryAndWebsiteData, [])]
-        #if XENON_ACCOUNTS
+        #if XENON_FEATURE_SYNC
         case .sync: [(Control.setUpSync, ["create account", "sign up", "bookmarks", "encryption"]),
                      (Control.haveAccount, ["log in", "sign in", "passkey", "apple", "google", "github", "email"]),
                      (Control.useYourOwnServer, ["self-hosted"]), (Control.devices, ["account", "approve", "pair", "qr code"]),

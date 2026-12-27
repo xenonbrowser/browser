@@ -1,4 +1,4 @@
-#if XENON_ACCOUNTS
+#if XENON_FEATURE_SYNC
 import Foundation
 
 /// Why something about a Xenon Account did not work. It never holds what a service wrote or what was sent, so it

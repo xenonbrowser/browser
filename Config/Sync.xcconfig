@@ -1,0 +1,14 @@
+// Included only by the generated Dev settings while Sync is pending.
+XENON_SYNC_CAMERA_USE = , and scan codes yourself in Xenon
+XENON_SYNC_FACE_ID_USE = , and to confirm sensitive changes
+
+// SwiftPM resolves the pinned binary for Mac tests. Only Dev imports and links its iOS slice.
+// ArchiveIntermediates/<scheme> puts the products three levels deeper than a normal build.
+SODIUM_ROOT_NO = $(BUILD_DIR)/../..
+SODIUM_ROOT_YES = $(BUILD_DIR)/../../../../..
+SODIUM_SLICE[sdk=iphoneos*] = ios-arm64_arm64e
+SODIUM_SLICE[sdk=iphonesimulator*] = ios-arm64_arm64e_x86_64-simulator
+SODIUM_PATH = $(SODIUM_ROOT_$(DEPLOYMENT_LOCATION):standardizepath)/SourcePackages/checkouts/swift-sodium/Clibsodium.xcframework/$(SODIUM_SLICE)
+SWIFT_INCLUDE_PATHS = $(inherited) "$(SODIUM_PATH)/Headers"
+SODIUM_LINK_Xenon = "$(SODIUM_PATH)/libsodium.a"
+OTHER_LDFLAGS = $(inherited) $(SODIUM_LINK_$(PRODUCT_MODULE_NAME))

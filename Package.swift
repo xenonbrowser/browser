@@ -32,12 +32,11 @@ let package = Package(
                 .product(name: "SwiftASN1", package: "swift-asn1"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "CryptoExtras", package: "swift-crypto"),
-                .product(name: "Clibsodium", package: "swift-sodium")
+                // Only package tests on the Mac. Dev builds select the iOS slice in Config/Sync.xcconfig.
+                .product(name: "Clibsodium", package: "swift-sodium", condition: .when(platforms: [.macOS]))
             ],
             path: "Core/Sources/XenonCore",
-            resources: [.copy("Resources/PageScripts")],
-            // Config/Accounts.xcconfig does the same for the app, and Xenon Dev passes it to both.
-            swiftSettings: [.define("XENON_ACCOUNTS", .when(configuration: .debug))]
+            resources: [.copy("Resources/PageScripts")]
         ),
         .testTarget(
             name: "XenonCoreTests",

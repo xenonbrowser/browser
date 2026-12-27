@@ -23,6 +23,9 @@ struct BrowserFixture {
     let defaults: RecordingDefaults
     let directory: URL
     let ruleStore: WKContentRuleListStore
+    #if XENON_FEATURE_SYNC
+    var syncAccount: @Sendable (SyncService.Hosted, String) -> SyncAccount = SyncModel.keychainAccount
+    #endif
 
     init() throws {
         defaults = try XCTUnwrap(RecordingDefaults(suiteName: name))
@@ -63,8 +66,7 @@ struct BrowserFixture {
         kagi: KagiSession = KagiSession(read: { nil }, write: { _ in }),
         authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
         handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false },
-        redirect: @escaping @MainActor (URL) async -> URL? = { _ in nil },
-        syncAccount: @escaping @Sendable (SyncService.Hosted, String) -> SyncAccount = SyncModel.keychainAccount
+        redirect: @escaping @MainActor (URL) async -> URL? = { _ in nil }
     ) -> BrowserStore {
         let profile = sharing?.profile ?? BrowserStore.Profile(
             updates: updates, defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
@@ -77,7 +79,9 @@ struct BrowserFixture {
             handLink: handLink, redirect: redirect,
             authenticateOwner: authenticateOwner
         )
+        #if XENON_FEATURE_SYNC
         if sharing == nil { profile.reachAccounts(by: syncAccount) }
+        #endif
         return profile.connect(sceneID)
     }
 

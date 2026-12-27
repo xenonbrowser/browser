@@ -1,4 +1,4 @@
-#if XENON_ACCOUNTS
+#if XENON_FEATURE_SYNC
 import Foundation
 
 /// A request to join that another device has to approve. It lives in memory: the service forgets it in minutes.

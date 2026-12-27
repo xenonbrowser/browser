@@ -1,3 +1,4 @@
+#if XENON_FEATURE_SYNC
 import Foundation
 import Testing
 @testable import XenonCore
@@ -553,3 +554,4 @@ extension SyncFixture {
         try #require((try json("protocol-v1")["offers"] as? [String: [String: Any]])?["hosted"])
     }
 }
+#endif

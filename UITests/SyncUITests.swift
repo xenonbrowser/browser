@@ -1,3 +1,4 @@
+#if XENON_FEATURE_SYNC
 import XCTest
 
 /// Xenon Accounts against the simulated service inside the app, whose people are made up.
@@ -125,3 +126,4 @@ final class SyncUITests: BrowserUITests {
         }
     }
 }
+#endif

@@ -1,4 +1,4 @@
-#if XENON_ACCOUNTS
+#if XENON_FEATURE_SYNC
 import Foundation
 
 /// Where a profile's account lives: Xenon's own service, or a Xenon Sync server someone runs.

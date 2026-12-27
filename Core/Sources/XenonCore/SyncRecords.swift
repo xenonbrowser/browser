@@ -1,4 +1,4 @@
-#if XENON_ACCOUNTS
+#if XENON_FEATURE_SYNC
 import Foundation
 
 /// The one paper copy of an account's key. Whoever holds it and can sign in to the account can read everything in it.

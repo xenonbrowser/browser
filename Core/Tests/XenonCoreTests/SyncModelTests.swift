@@ -1,3 +1,4 @@
+#if XENON_FEATURE_SYNC
 import Foundation
 import Testing
 @testable import XenonCore
@@ -222,3 +223,4 @@ struct SyncModelTests {
         #expect(work.model.hosted == .staging && work.model.stage == .signedOut)
     }
 }
+#endif

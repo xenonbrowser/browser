@@ -1,1 +1,27 @@
-[]
+[
+  {
+    "id": "SYNC",
+    "kind": "inseparable-multi-pr",
+    "reason": "An account without collection sync and an open service would leave people holding a recovery kit for an unusable account. Exclude every build of the next release after 1.9.1 regardless of version. Review at planning for the following release or completion of prerequisites, whichever comes first. Only a later release with XEN-89 complete and fresh owner approval on XEN-767 may activate Sync.",
+    "owner": "XEN-770",
+    "activation": "XEN-767",
+    "prerequisites": ["XEN-89", "XEN-765"],
+    "config": "Sync.xcconfig",
+    "files": ["Accounts.xcassets", "SyncAcknowledgements.json", "ISC.json"],
+    "proof": [
+      {"path": "Xenon", "contains": "Set Up Xenon Sync"},
+      {"path": "Xenon", "contains": "Save your recovery kit"},
+      {"path": "Xenon", "contains": "browser.syncService.v1"},
+      {"path": "Xenon", "contains": "browser.syncAccount.v1"},
+      {"path": "Xenon", "contains": "$argon2id$v="},
+      {"path": "Xenon", "contains": "dev.kil.xenon.sync."},
+      {"path": "Xenon", "contains": "api/xenon/v1/accounts/"},
+      {"path": "Xenon", "contains": "api/xenon/v1/version"},
+      {"path": "Xenon", "contains": "api/xenon/v1/auth/requests"},
+      {"path": "Assets.car", "contains": "SyncIcon"},
+      {"path": "Assets.car", "contains": "GoogleMark"},
+      {"path": "Info.plist", "contains": "and scan codes yourself in Xenon"},
+      {"path": "Info.plist", "contains": "and to confirm sensitive changes"}
+    ]
+  }
+]

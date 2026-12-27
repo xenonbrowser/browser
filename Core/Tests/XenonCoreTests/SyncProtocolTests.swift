@@ -1,3 +1,4 @@
+#if XENON_FEATURE_SYNC
 import CryptoKit
 import Foundation
 import Testing
@@ -150,3 +151,4 @@ struct SyncProtocolTests {
         #expect(key.isValidSignature(try SyncCrypto.decode(try #require(vector["signature"] as? String)), for: message))
     }
 }
+#endif

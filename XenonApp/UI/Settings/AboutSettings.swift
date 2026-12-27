@@ -109,7 +109,11 @@ private struct Acknowledgements: View {
     }
 
     nonisolated private static func bundled() -> [Acknowledgement] {
-        Bundle.main.decodeJSON([Acknowledgement].self, resource: "Acknowledgements", fallback: [])
+        var entries = Bundle.main.decodeJSON([Acknowledgement].self, resource: "Acknowledgements", fallback: [])
+        #if XENON_FEATURE_SYNC
+        entries += Bundle.main.decodeJSON([Acknowledgement].self, resource: "SyncAcknowledgements", fallback: [])
+        #endif
+        return entries
     }
 }
 
