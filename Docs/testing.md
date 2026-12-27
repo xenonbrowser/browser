@@ -93,6 +93,20 @@ viewport tests also keep their iPhone coverage. Shared profile, feedback, help a
 stay on iPad. Affected releases keep the broader iPhone owner, smoke and journey lists. Full regression
 uses its own fixed iPhone selection.
 
+### Starting a UI scenario
+
+On a Debug simulator, the first eligible method launches Xenon. Later ones ask that process to
+retire its stores, clear website data and downloads, replace its launch defaults and connect a
+fresh browser. The runner waits for a unique acknowledgement. A failed reset fails the test.
+The next method starts cold after a failure, a process exit or an incompatible launch.
+
+Keep cold-start requirements in `BrowserUITests.warmCandidate`. Restoration checks, first runs,
+process-wide settings and relaunch journeys need a new process. A single fixture page used
+only to set up another interaction can load in a fresh store in the same process. The runner also
+forces cold launches for coverage and failed-method retries. For a new journey that measures
+motion, configure `["-xenon.fastMotion": "NO"]` before opening the app. This keeps the normal
+window and spring speeds. Leave Reduce Motion unchanged.
+
 ### Which UI journeys run
 
 The local preview and merge queue use the same `queue` rules in `scripts/test-ownership.json`.
@@ -463,7 +477,7 @@ Find the test that would catch the regression and extend it first. Give each add
   property in a Swift Testing suite. Cleanup is automatic. Read picture colours with `pixels(width:height:drawing:)`.
 - For a gesture, real keyboard or accessibility interaction, extend the matching `UITests/*UITests.swift`
   class. Use `BrowserUITests` actions, and `attachScreenshot(named:)` to keep a picture. Call
-  `configure(["-xenon.tabs.layout": "Tiles"])` or `seedLibrary` before first touching `app`. The first access launches once. Only use `relaunch` or `relaunchUsingSavedValue`
+  `configure(["-xenon.tabs.layout": "Tiles"])` or `seedLibrary` before first touching `app`. The first access starts the scenario. Only use `relaunch` or `relaunchUsingSavedValue`
   when persistence across a restart is the behavior under test. A launch argument hides edits to its value, so
   edit a saved choice on a launch without it. Give a preference other tests read a launch argument in
   `BrowserUITests`, and let the test that edits it opt out with `usingSavedValuesFor`, so nothing needs

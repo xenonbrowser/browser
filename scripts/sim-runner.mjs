@@ -393,6 +393,9 @@ export async function simulate(selection, device, build, retries = 0, reports, r
     delete env.TEST_POOL_WATCH_SPRINGBOARD;
     delete env.TEST_POOL_WATCH_APP;
   }
+  // Profile recording needs one process per method, even on a Duo that omits the LLVM path.
+  // A failed-method batch may contain more than one method.
+  if (env.RECORD_COVERAGE === "true" || retried || recovery?.retry) env.TEST_RUNNER_XENON_COLD = "1";
   if (build.duo) delete env.TEST_RUNNER_XENON_COVERAGE;
   let status, signal, stalled;
   if (build.shard) [status, signal, stalled] = await runWatched(args, env);

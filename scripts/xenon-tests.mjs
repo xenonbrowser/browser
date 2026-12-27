@@ -293,6 +293,7 @@ async function main([mode, ...args], lockWaitSeconds) {
   }
   if (!preview(mode, destinations, owners, local.broadReason)) return;
   const build = buildLocalTests(checkout(), local);
+  if (mode === "failed") process.env.TEST_RUNNER_XENON_COLD = "1";
   for (const [ids, device] of destinations) await simulate(ids, device, build);
 }
 
