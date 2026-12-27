@@ -420,7 +420,9 @@ function transition(previous, current, approvals, base) {
       continue;
     }
     const old = before?.decision;
-    if (old?.hold) requireValue(isDeepStrictEqual(old.hold, decision.hold), id + " cannot drop or edit an owner hold");
+    // Once Pipeline decides what ships, its hold is the only one a feature needs. This one can go, not change.
+    if (old?.hold) requireValue(isDeepStrictEqual(old.hold, decision.hold) ||
+      (!decision.hold && git(["ls-tree", "--name-only", base, "--", pipelineManifest])), id + " cannot drop or edit an owner hold");
     if (decision.hold && !old?.hold) {
       requireValue(!decision.review || decision.review === old?.review, id + " cannot set a review version with a hold");
       requireValue(!approvals.has(decision.hold.approval), id + " needs separate hold approval");

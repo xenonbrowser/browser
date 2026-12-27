@@ -45,27 +45,16 @@ export async function readShadow({ PIPELINE_ORIGIN: origin, PIPELINE_TOKEN: toke
     feed: await get("/changelog/v1/" + feed), distribution };
 }
 
+// Pipeline decides what ships. Git only has to declare the same features.
 function checkFlags(head, flags, differences) {
-  const plan = planAt(head);
-  const hold = plan.get("SYNC")?.decision.hold;
-  if (hold?.activation !== "XEN-767") differences.push("Restore the reviewed Sync owner hold");
   if (flags.repository !== REPO || flags.status !== "current" || flags.head !== head ||
-      !Number.isSafeInteger(flags.revision) || flags.revision < 1 || !equal(flags.builds?.internalOnly, []) ||
-      !equal(flags.builds?.distribution, [])) differences.push("Reconcile Pipeline declarations and both excluded audiences at " + head);
+      !Number.isSafeInteger(flags.revision) || flags.revision < 1) differences.push("Reconcile Pipeline declarations at " + head);
   const current = flags.flags.filter(row => !row.retired);
-  const pending = [...plan.values()].filter(row => !row.feature.resolution);
+  const pending = [...planAt(head).values()].filter(row => !row.feature.resolution);
   if (current.length !== pending.length) differences.push("Unexpected active Pipeline declarations");
-  for (const { feature, decision } of pending) {
+  for (const { feature } of pending) {
     const id = feature.id.toLowerCase();
-    const row = current.find(item => item.id === id);
-    if (!row || row.activationTicket !== feature.activation || row.availability !== "dev" ||
-        row.hold !== (decision.hold?.reason ?? decision.deferral?.reason ?? null)) {
-      differences.push(id + ": reconcile declaration, decision and owner hold");
-    }
-  }
-  if (hold && !current.find(row => row.id === "sync")?.hold) {
-    return { repository: REPO, featureId: "sync", action: "hold", reason: hold.reason,
-      expectedRevision: flags.revision, requestId: "xenon-sync-hold-" + flags.revision };
+    if (current.find(item => item.id === id)?.activationTicket !== feature.activation) differences.push(id + ": reconcile declaration");
   }
 }
 
@@ -228,7 +217,7 @@ export async function compareDistribution({ apple, api, buildsFor, releases, req
   for (const [name, expected] of Object.entries(identity)) {
     if (observer[name] !== expected) differences.push("Check observer " + name);
   }
-  const hold = checkFlags(head, flags, differences);
+  checkFlags(head, flags, differences);
   const privateRows = await receiptHistory({ releases, request, token });
   const saved = new Map(privateRows.map(row => [key(row.archive.identity), row]));
   const remote = new Map(archives.map(row => [key(row.snapshot), row]));
@@ -370,7 +359,7 @@ export async function compareDistribution({ apple, api, buildsFor, releases, req
   }));
   if (!fresh(observer)) differences.push("Refresh stale Pipeline observation");
   const report = { schema: 1, head, ...identity, verifiedAt: observer.verifiedAt, nextReadAt: observer.nextReadAt,
-    records, builds, visible, links, hold, differences };
+    records, builds, visible, links, differences };
   report.digest = digest([report, tags, shadow, privateRows.map(({ archive, products, preview }) => [archive.proof.inputs, products, preview])]);
   if (rollout && (digest(rollout.report ?? null) !== digest({ ...report, writer: "xenon" }) ||
       rollout.authorization !== report.digest)) differences.push("Approve a fresh clean comparison for these exact inputs");

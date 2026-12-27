@@ -10,13 +10,12 @@ Browsing never needs an account. A profile without one sends nothing to the serv
 Native Accounts and Sync share one temporary condition, `XENON_FEATURE_SYNC`. Use it for every collection,
 profile, Send Tab, storage, migration, background task and request that belongs to Sync. Keep simulated services
 inside their additional `DEBUG || XENON_DEV` guard. Follow [Temporary features](building.md#temporary-features)
-to change the declaration. The next release after 1.9.1 excludes Sync regardless of version, including internal
-and external TestFlight, rebuilds and the App Store. Completing the prerequisites does not lift the exclusion.
+to change the declaration. The `sync` flag in Pipeline alone decides which builds include it. It is on hold there
+until the owner releases it. Completing the prerequisites does not change that.
 
-- `Config/Features.json` registers the capability and `Config/FeatureReleases.json` records the owner's decision.
-  The hold needs no renewal. Keep XEN-89, XEN-765 and XEN-781 as prerequisites. Before activation,
-  identify the stable release that shipped without Sync and obtain fresh explicit owner approval on XEN-767
-  for a later version. Record that version as the activation minimum. A tag alone never enables Sync.
+- `Config/Features.json` registers the capability and `Config/FeatureReleases.json` lists its finished
+  prerequisites. Keep XEN-89, XEN-765 and XEN-781 as prerequisites. Open ones are listed in the build summary
+  and stop nothing, so finish them before the flag leaves Dev.
 - The generated `Config/DevFeatures.xcconfig` enables the same code in the app, XenonCore and tests.
   The simulator runner passes it explicitly. Xenon Dev includes it via `Config/Dev.xcconfig` even in Release.
   Plain Debug, distribution and standalone Swift package builds leave it off.

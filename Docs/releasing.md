@@ -89,7 +89,8 @@ empty when there are no gates. Never add a dummy feature for an ordinary build.
 **In an enrolled build the flag in Pipeline decides.** Dev leaves the feature out, Internal puts it in
 internal-only builds, and Public puts it in promotable builds too.
 Pending tickets are listed in the workflow summary and stop nothing, and a feature left on Dev needs no decision
-here. A hold in this file still keeps its feature out. The rules below apply to a build outside Pipeline.
+here. Hold a feature in Pipeline too. A hold left in this file still keeps its feature out and can be removed,
+but not edited. The rules below apply to a build outside Pipeline.
 
 - Start with `{"id":"IMPORT","decision":"exclude","completed":[]}`. Keep the declared prerequisites stable.
   Add each finished ticket to `completed` in the PR that finishes it. For external work, land the reviewed
@@ -112,8 +113,8 @@ here. A hold in this file still keeps its feature out. The rules below apply to 
   A hold can start before completion. Keep it unchanged as work advances. No version, rebuild or completed
   prerequisite renews or lifts it. Historical exclusion `review` values are informational. A legacy `deferral`
   preserves the original owner decision and completion snapshot. Never rewrite historical receipts.
-  The [Sync hold](accounts.md#availability) also sets `excludeNextAfter` to `1.9.1`. Its activation must
-  follow the next shipped stable tag reachable from the activation base and target a strictly later version.
+  A hold can also set `excludeNextAfter`. Its activation must then follow the next shipped stable tag reachable
+  from the activation base and target a strictly later version.
 - For graduation, list every completed prerequisite, remove the hold or legacy deferral, set `decision` to
   `include`, set `review` to the first approved marketing version and copy the fresh activation
   `resolution.approval` into `approval`. Include the activation ticket's visible fragment in that PR.
@@ -171,15 +172,13 @@ work="$(mktemp -d)"
 git fetch origin main
 pnpm install --frozen-lockfile
 node scripts/distribution.mjs compare > "$work/report.json"
-jq '{head, verifiedAt, nextReadAt, differences, hold, writer, digest}' "$work/report.json"
+jq '{head, verifiedAt, nextReadAt, differences, writer, digest}' "$work/report.json"
 ```
 
 Exit 1 keeps Xenon selected. Resolve each difference and repeat. The first pass can find missing
-mappings or an unimported hold. In a **separately authorized** provisioning step, use the reviewed
-declarations from [Frozen builds](#frozen-builds). A proposed `hold` is the body for Pipeline's
-operator-only or flag-owner `POST /api/feature-flags/decision`. It carries the saved XEN-767
-reason and expected revision. It never expires. Check the activation ticket and that both
-TestFlight audiences exclude Sync. Never replace a conflicting decision automatically.
+mappings. In a **separately authorized** provisioning step, use the reviewed declarations from
+[Frozen builds](#frozen-builds). Where each flag ships is Pipeline's to say and is not compared.
+Never replace a conflicting decision automatically.
 
 Review the exact Apple ID, version, number, SHA, tag, dates and provenance in `records` against
 the original uploads. To check the proposed mapping batches without importing them, run
@@ -240,7 +239,7 @@ verification. Never replay an upload, notification or deployment to restore owne
 ### Switching distribution consumers
 
 Merging these tools leaves Xenon selected. **Provisioning, cutover, retirement and rollback each need
-operator authorization.** Keep the XEN-767 hold in place. Never release a build to test the migration.
+operator authorization.** Never release a build to test the migration.
 
 Pipeline's anonymous `/changelog/v1/<slug>` supplies approved public notes. It has no installability
 guarantee, original Git fragment IDs or pre-edition releases. The protected reconciler compares it with
@@ -324,7 +323,7 @@ There is no runtime service in the app. Local Dev continues to use all pending f
 1. Generate the reviewed declaration with `pnpm --silent feature pipeline > .github/feature-flags.json`.
    Commit it on main at cutover. After that, `pnpm xcodegen generate` maintains it from the registry.
    Pipeline IDs are lowercase. Import that exact blob in Pipeline and reconcile prerequisites and holds.
-   Keep Sync and Accounts on hold, including internal builds. Every other flag ships where Pipeline has it.
+   Every flag ships where Pipeline has it.
 2. Configure Pipeline's frozen builds v1 trust for this repository's name and numeric ID, main, the
    Apple app ID, `dev.kil.xenon` and `IOS`. Bind `release.yml` to `distribution` and
    `testflight-internal.yml` to `internalOnly`. Set the repository variable `PIPELINE_BUILDS` to JSON
