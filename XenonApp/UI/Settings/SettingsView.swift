@@ -35,15 +35,17 @@ struct SettingsView: View {
     @State private var pageWidth: CGFloat?
     @Environment(\.browserAnimation) private var motion
     @State private var path: NavigationPath
+    let fromPrivate: Bool
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
     let reports: FeedbackReports?
     var onSendFeedback: (() -> Void)?
 
-    init(page: SettingsPage? = nil, onShowPage: @escaping () -> Void,
+    init(page: SettingsPage? = nil, fromPrivate: Bool = false, onShowPage: @escaping () -> Void,
          onShowReleaseNotes: @escaping () -> Void,
          reports: FeedbackReports? = nil, onSendFeedback: (() -> Void)? = nil) {
         _path = State(initialValue: NavigationPath(page.map { [$0] } ?? []))
+        self.fromPrivate = fromPrivate
         self.onShowPage = onShowPage
         self.onShowReleaseNotes = onShowReleaseNotes
         self.reports = reports
@@ -290,7 +292,7 @@ struct SettingsView: View {
         case .bookmarks: library(.bookmarks)
         case .readingList: library(.reading)
         case .history: library(.history)
-        case .downloads: DownloadsList()
+        case .downloads: DownloadsList(isPrivate: fromPrivate)
         case .tabGroups: TabGroupSettings()
         case .importExport: ImportExportSettings()
         case .browserTheme:

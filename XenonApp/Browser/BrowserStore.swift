@@ -22,6 +22,25 @@ final class BrowserStore {
         let defaultBrowser: DefaultBrowser
         let id: UUID?
         let downloads: DownloadStore
+        private(set) var privateDownloads: DownloadStore?
+
+        func downloads(for tab: BrowserTab) -> DownloadStore {
+            guard tab.isPrivate else { return downloads }
+            if let privateDownloads { return privateDownloads }
+            let store = DownloadStore(privateSession: UUID())
+            privateDownloads = store
+            return store
+        }
+
+        /// Parked windows still own their tabs. Discarded windows no longer count.
+        @discardableResult
+        func endPrivateDownloadsIfNeeded() -> Task<Void, Never>? {
+            guard let store = privateDownloads,
+                  !windows.allObjects.contains(where: { $0.tabManager.tabs.contains(where: \.isPrivate) }) else { return nil }
+            privateDownloads = nil
+            return store.retire()
+        }
+
         /// Windows share the downloads, so they also share what has been read out about them.
         let announcer = NoticeAnnouncer()
         let articles: OfflineArticleStore
@@ -339,6 +358,7 @@ final class BrowserStore {
             sync.close()
             #endif
             for window in windows.allObjects { retireOwner(of: window.session) }
+            await endPrivateDownloadsIfNeeded()?.value
             siteIcons.clear()
             initialFiltersTask?.cancel()
             importing?.cancel()
@@ -354,6 +374,7 @@ final class BrowserStore {
                 window.suspendWorkspace()
                 windows.remove(window)
             }
+            if !disposed { endPrivateDownloadsIfNeeded() }
         }
 
         /// A disconnect is temporary. Only UIKit discarding a session retires its state.
@@ -555,7 +576,7 @@ final class BrowserStore {
         guard !discarded else { return }
         parked = false
         leftAt = nil
-        for tab in tabManager.tabs { tab.downloads = profile.downloads }
+        for tab in tabManager.tabs { tab.downloads = profile.downloads(for: tab) }
         // Closing the last tab leaves the overview open until we leave this
         // profile. Resume on a start page before the window takes the store.
         if tabManager.tabs.isEmpty { tabManager.insertTab().wantsAddressFocus = false }
@@ -1047,7 +1068,7 @@ final class BrowserStore {
     func bind(_ tab: BrowserTab) {
         tab.host = self
         tab.updates = profile.updates
-        tab.downloads = profile.downloads
+        tab.downloads = profile.downloads(for: tab)
         tab.siteIcons = profile.siteIcons
         if privacy.rulesReady { privacy.configure(tab) }
     }

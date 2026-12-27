@@ -4,7 +4,7 @@ import UserNotifications
 import WebKit
 import XenonCore
 
-/// Files the web views download, kept in the app's Documents/Downloads folder, which Files also shows.
+/// One profile's persistent downloads or one private session's WebKit transfers.
 @MainActor
 final class DownloadStore: NSObject, ObservableObject {
     struct Transfer: Identifiable {
@@ -37,6 +37,12 @@ final class DownloadStore: NSObject, ObservableObject {
     /// One finished download. A file can come back under the address of one that was deleted.
     private(set) var completion = UUID()
     static let folder = URL.documentsDirectory.appending(path: "Downloads")
+    private nonisolated static let privateRoot = URL.temporaryDirectory.appending(path: "XenonPrivateDownloads")
+    // Launch starts this once. The first private reservation waits for it off the UI path,
+    // so a slow sweep can never remove files belonging to the new launch.
+    static let privateCleanup = Task<Void, Never>.detached(priority: .utility) {
+        try? FileManager.default.removeItem(at: privateRoot)
+    }
     private let disk: DownloadFiles
     let sessionID: String
     /// The profile's cookies and sign-ins, for retrying a transfer that needs them.
@@ -70,10 +76,17 @@ final class DownloadStore: NSObject, ObservableObject {
     }
 
     init(directory: URL = DownloadStore.folder, profileID: UUID? = nil, journal: UserDefaults? = nil) {
-        disk = DownloadFiles(directory: directory)
+        disk = DownloadFiles(directory: directory, isPrivate: false)
         let persistent = directory == Self.folder
         sessionID = Self.identifier(for: persistent ? nil : profileID ?? UUID())
         self.journal = persistent ? .standard : journal
+        super.init()
+    }
+
+    init(privateSession: UUID) {
+        disk = DownloadFiles(directory: Self.privateRoot.appending(path: privateSession.uuidString), isPrivate: true)
+        sessionID = Self.identifier(for: privateSession)
+        journal = nil
         super.init()
     }
 
@@ -95,15 +108,25 @@ final class DownloadStore: NSObject, ObservableObject {
     }
 
     func dispose() async {
+        await retire().value
+    }
+
+    /// Revoke access immediately. WebKit cancellation and file removal can finish after the UI moves on.
+    func retire() -> Task<Void, Never> {
         disposed = true
         let active = transfers.compactMap(\.download)
         transfers.removeAll()
+        inventoryGeneration += 1
+        files.removeAll()
+        completed = nil
         retries.removeAll()
-        for download in active { _ = await download.cancel() }
         if connected { session.invalidateAndCancel() }
         backgroundCompletion?()
         backgroundCompletion = nil
-        await disk.dispose()
+        return Task { [disk] in
+            for download in active { _ = await download.cancel() }
+            await disk.dispose()
+        }
     }
 
     /// The failures that need WebKit, with their messages. An older version rewrites only `sessionID`'s own entry, so
@@ -111,7 +134,7 @@ final class DownloadStore: NSObject, ObservableObject {
     private var webKitKey: String { sessionID + ".webkit" }
 
     private func rememberFailures() {
-        guard !disposed else { return }
+        guard !disposed, let journal else { return }
         var failures: [String: String] = [:]
         var needsWebKit: [String: String] = [:]
         for item in transfers {
@@ -122,14 +145,14 @@ final class DownloadStore: NSObject, ObservableObject {
             failures[address] = failure
             needsWebKit[address] = item.needsWebKit ? failure : nil
         }
-        journal?.set(failures, forKey: sessionID)
-        journal?.set(needsWebKit, forKey: webKitKey)
+        journal.set(failures, forKey: sessionID)
+        journal.set(needsWebKit, forKey: webKitKey)
     }
 
     /// Decide before WebKit sends the request. A form, authenticated page, or response already
     /// being downloaded stays with WebKit. Never copy a tab's headers into a system session.
     func begin(_ request: URLRequest, in view: WKWebView) async -> Bool {
-        guard request.httpMethod == "GET", request.httpBody == nil, request.httpBodyStream == nil,
+        guard !disk.isPrivate, request.httpMethod == "GET", request.httpBody == nil, request.httpBodyStream == nil,
               let url = request.url, BrowserEntry.web(url), url.query == nil, url.fragment == nil,
               url.scheme == "https" || url.host == "127.0.0.1",
               request.value(forHTTPHeaderField: "Authorization") == nil,
@@ -214,6 +237,7 @@ final class DownloadStore: NSObject, ObservableObject {
     }
 
     func refresh() async {
+        guard !disposed else { return }
         inventoryRequested = true
         inventoryGeneration += 1
         let generation = inventoryGeneration
@@ -363,6 +387,7 @@ extension DownloadStore: WKDownloadDelegate {
         transfers[index].name = URL(filePath: suggestedFilename).lastPathComponent
         do {
             try Self.requireFile(response)
+            if disk.isPrivate { await Self.privateCleanup.value }
             let (destination, temporary) = try await disk.reserve(suggestedFilename, mimeType: response.mimeType)
             // The user may have cancelled while the disk actor was reserving a name.
             guard let current = transfers.firstIndex(where: { $0.download === download && $0.failure == nil }) else {
@@ -497,6 +522,7 @@ enum DownloadOpening<Pass> {
 /// Keeps filesystem operations and in-flight filename reservations in one serial executor.
 private actor DownloadFiles {
     let directory: URL
+    let isPrivate: Bool
     private var disposed = false
     private var reserved: [URL: URL] = [:]
 
@@ -504,9 +530,13 @@ private actor DownloadFiles {
         disposed = true
         for file in reserved.values { discard(file) }
         reserved.removeAll()
+        if isPrivate { discard(directory) }
     }
 
-    init(directory: URL) { self.directory = directory }
+    init(directory: URL, isPrivate: Bool) {
+        self.directory = directory
+        self.isPrivate = isPrivate
+    }
 
     func inventory() -> [URL] {
         let found = (try? FileManager.default.contentsOfDirectory(
@@ -530,7 +560,14 @@ private actor DownloadFiles {
 
     func reserve(_ suggestedFilename: String, mimeType: String? = nil) throws -> (URL, URL) {
         guard !disposed else { throw CancellationError() }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let protection: [FileAttributeKey: Any] = isPrivate ? [.protectionKey: FileProtectionType.complete] : [:]
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: protection)
+        if isPrivate {
+            var folder = directory
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
+        }
         // The server names the file; only its last path component is trusted.
         let name = URL(filePath: suggestedFilename).lastPathComponent
         let wanted = directory.appending(path: AddableFile.name(
@@ -545,7 +582,8 @@ private actor DownloadFiles {
         }
         // WebKit can leave a truncated file at its destination on failure. Publish
         // atomically only after success, without ever deleting a Files user's file.
-        let temporary = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let temporary = isPrivate ? directory.appending(path: "." + UUID().uuidString)
+                                  : FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         reserved[destination] = temporary
         return (destination, temporary)
     }
@@ -565,6 +603,9 @@ private actor DownloadFiles {
         guard !disposed else { throw CancellationError() }
         guard let temporary = reserved[destination] else { throw CocoaError(.fileNoSuchFile) }
         defer { release(destination) }
+        if isPrivate {
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: temporary.path)
+        }
         try FileManager.default.moveItem(at: temporary, to: destination)
     }
 

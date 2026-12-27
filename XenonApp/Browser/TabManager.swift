@@ -481,11 +481,13 @@ final class TabManager {
         }
 
         for tab in tabs where ids.contains(tab.id) {
+            if tab.isPrivate && !transferring { tab.downloads = nil }
             if transferring { tab.dialogs.cancelPanel() } else { tab.endPageInteraction() }
             tab.snapshots.clearPagePreview()
         }
         browser.privacy.forgetClosed(ids)
         tabs = remaining
+        if !transferring { profile.endPrivateDownloadsIfNeeded() }
         if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }
         if selectedTabID != successor?.id { selectedTabID = successor?.id }
         if splitTabID != nextSplit { splitTabID = nextSplit }

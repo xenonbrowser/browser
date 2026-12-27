@@ -303,6 +303,8 @@ final class PageToolsHostedTests: HostedView {
         try await press("Downloads", in: window)
         let retry = "Retry \(name)"
         try await awaitElement(retry, in: window)
+        let regular = host.browser.profile.downloads
+        XCTAssertTrue(regular.transfers.isEmpty, "Private failure appeared in regular Downloads")
         XCTAssertNil(accessible("No downloads", in: window))
         let resent = fixture.nextResponse(for: file)
         try await press(retry, in: window)
@@ -312,15 +314,50 @@ final class PageToolsHostedTests: HostedView {
         let row = try await settledElement("\(name), \(size)", in: window)
         XCTAssertNil(accessible(retry, in: window))
         XCTAssertEqual(fixture.count(file), 2)
-        let downloads = host.browser.profile.downloads
+        let downloads = try XCTUnwrap(tab.downloads)
         let saved = try XCTUnwrap(downloads.files.first { $0.lastPathComponent == name })
         XCTAssertEqual(try Data(contentsOf: saved), bytes)
+        await regular.refresh()
+        XCTAssertFalse(regular.files.contains(saved), "Private retry published into regular Downloads")
         let frame = row.accessibilityFrame
         try await gesture(in: window, from: CGPoint(x: frame.maxX - 12, y: frame.midY),
                           to: CGPoint(x: frame.midX, y: frame.midY))
         try await press("Delete", in: window)
         try await awaitCondition("Deleted the completed download") {
             !downloads.files.contains(saved) && self.accessible(name + ",", in: window, prefix: true) == nil
+        }
+    }
+
+    func testPrivateResponseDownloadEndsWithLastPrivateTab() async throws {
+        let bytes = Data("Private attachment".utf8)
+        let fixture = try LocalPageFixture { path in
+            if path == "/notes.bin" { return ("application/octet-stream", bytes) }
+            return ("text/html", Data("<a href='/notes.bin'>Notes</a>".utf8))
+        }
+        let host = try await HostedBrowser(in: self)
+        let tabs = host.browser.tabManager
+        let first = tabs.newTab(isPrivate: true)
+        try await host.load(fixture)
+        let downloads = try XCTUnwrap(first.downloads)
+        let view = try XCTUnwrap(first.loadedWebView)
+        _ = try await view.evaluateJavaScript("document.links[0].click()")
+        try await awaitCondition("Attachment finished") { downloads.completed != nil }
+        let file = try XCTUnwrap(downloads.completed)
+        let directory = file.deletingLastPathComponent()
+        let regular = host.browser.profile.downloads
+        await regular.refresh()
+        XCTAssertTrue(regular.files.isEmpty, "Private response published into regular Downloads")
+        XCTAssertEqual(directory.deletingLastPathComponent().lastPathComponent, "XenonPrivateDownloads")
+        XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        let second = tabs.newTab(isPrivate: true)
+        tabs.close(first)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        let remaining = try XCTUnwrap(second.downloads)
+        await remaining.refresh()
+        XCTAssertEqual(remaining.files, [file])
+        tabs.close(second)
+        try await awaitCondition("Private records and directory removed") {
+            remaining.files.isEmpty && remaining.completed == nil && !FileManager.default.fileExists(atPath: directory.path)
         }
     }
 

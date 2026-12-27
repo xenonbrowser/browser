@@ -40,7 +40,7 @@ struct BrowserNotices: View {
                     if !tab.isPrivate, let openReportedFix, let reports = browser.profile.updates.reports {
                         fixNotice(reports, open: openReportedFix)
                     }
-                    downloadNotice
+                    if !tab.isPrivate || !browser.privacy.privateIsLocked { downloadNotice }
                 }
             }
             // Undo expires on its own timer, so a notice that waits for an answer must not take its place.
