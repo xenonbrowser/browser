@@ -10,8 +10,9 @@ import { reportProduct, reserveBuild, verifyReservation, workflowBuild } from ".
 import { inspect, releaseFeatures } from "./lib/features.mjs";
 import * as archiveTools from "./archive-notes.mjs";
 import { deployIfChanged, fixEvidence, reconcile, storeBase, publish } from "./distribution.mjs";
-import { history, publication } from "../site/distribution.mjs";
+import { history, publication, unpack } from "../site/distribution.mjs";
 import { build } from "../site/build.mjs";
+import { stageNotes } from "./lib/pipeline-notes.mjs";
 import { buildNotes } from "./release-notes.mjs";
 import { selectInternalBuild } from "./testflight-internal.mjs";
 import { makeTempRepo, gitEnv, standInEnv } from "./test-helpers.mjs";
@@ -116,12 +117,12 @@ function uploadFixture(t) {
     assert.ok(signal instanceof AbortSignal, "A stalled request would hold the release: " + method + " " + url);
     const { pathname, searchParams } = new URL(url);
     if (method === "POST" && pathname.endsWith("/releases")) {
-      const draft = { id: 17, ...JSON.parse(body) };
+      const draft = { id: 17 + releases.length, ...JSON.parse(body) };
       assert.equal(draft.draft, true);
       releases.push(draft);
       return Response.json(draft, { status: 201 });
     }
-    if (pathname.endsWith("/releases/17/assets")) {
+    if (releases.some(row => pathname.endsWith("/releases/" + row.id + "/assets"))) {
       if (method === "GET") return Response.json(assets.map(a => a.meta));
       const name = searchParams.get("name");
       assert.ok(!assets.some(a => a.meta.name === name));
@@ -143,7 +144,9 @@ function uploadFixture(t) {
     assert.ok(assets.length > 0, "Receipt must be durable before the read-only build starts");
     restoreNotes(installed, decodeReceipt(encodeReceipt(archive), selected), selected);
     verifyPackage(installed, archive.proof, selected);
-    return { ...archive, current: publicationRecord(archive), page: readFileSync(join(installed, "1.6.0.html"), "utf8") };
+    const record = input.variant ? null : publicationRecord(archive);
+    const current = record && !record.pending ? record : unpack([structuredClone(archive.current)])[0];
+    return { ...archive, record, current, page: readFileSync(join(installed, input.version + ".html"), "utf8") };
   };
   function promote() {
     context.state.store = true;
@@ -207,7 +210,7 @@ test("TestFlight selects only the frozen audience and refuses a stale or wider f
   assert.throws(() => resolve("", ["import"], { declared: ["import"] }), /declarations/u);
 });
 
-function pipelineFixture(t, variant = "", completed = []) {
+function pipelineFixture(t, variant = "", completed = [], files = {}) {
   const fixture = gatedUpload(t);
   const { importer, index, change, exclude } = fixture;
   const features = [importer, index];
@@ -216,7 +219,7 @@ function pipelineFixture(t, variant = "", completed = []) {
     activationTicket: activation, prerequisites,
   })) };
   const decisions = features.map(f => ({ ...exclude(f.id), completed: f.prerequisites.filter(key => completed.includes(key)) }));
-  const sha = change(features, decisions, { ".github/feature-flags.json": JSON.stringify(manifest) });
+  const sha = change(features, decisions, { ...files, ".github/feature-flags.json": JSON.stringify(manifest) });
   const identity = { sha, bundleId: "dev.kil.xenon", platform: "IOS", version: "1.6.0", tag: "v1.6.0", number: "7", variant };
   const origin = "https://pipeline.example";
   const env = { GITHUB_SHA: sha, GITHUB_RUN_ID: "9", GITHUB_REPOSITORY_ID: "33", GITHUB_REF: "refs/heads/main",
@@ -976,4 +979,132 @@ test("a partial Store transition with two live selections suppresses availabilit
     storeAt: "2026-02-01T00:00:00Z" }]) };
   assert.equal(fixEvidence([rolledBack, older]).consistent, false);
   assert.deepEqual(available([rolledBack, older]), []);
+});
+
+const launch = { sourceId: "import.launch", featureId: "import", summary: "Open documents.", approved: true };
+const testing = { sourceId: "import.retry", featureId: "import", testing: "Try the private retry switch.", approved: false };
+
+function notesFixture(t, entries = [launch, testing]) {
+  const fixture = pipelineFixture(t, "", ["XEN-13"], {
+    ".github/feature-notes.json": JSON.stringify(entries),
+    "changelog.d/XEN-13.json": JSON.stringify({ entries: [{ category: "Fixed", summary: "Close tabs." }] }),
+  });
+  const { identity, state, prepare, git, sha, context } = fixture;
+  git("tag", "v1.5.0", sha);
+  async function build(number, { internal = false, enabled = true, delta = [], versionNotes = delta,
+    storeNotes = versionNotes, version = identity.version, retry = false } = {}) {
+    const input = { ...identity, version, tag: "v" + version, variant: internal ? "internal" : "", number };
+    const included = enabled ? ["import"] : [];
+    const variant = internal ? "internalOnly" : "distribution";
+    const snapshot = { ...state.build, version, number, id: "snapshot-" + number, runId: number, included, variant,
+      flags: state.flags.map(row => enabled && row.id === "import"
+        ? { ...row, availability: internal ? "internal" : "distribution", included: true }
+        : { ...row, hold: "withheld" }) };
+    const note = ({ sourceId, featureId, summary, testing }) => ({ sourceId, featureId, text: testing ?? summary, highlights: [] });
+    const view = { delta: delta.map(note), versionNotes: versionNotes.map(note) };
+    const preview = { snapshotId: snapshot.id, revision: 4, verified: false,
+      edit: { snapshotId: snapshot.id, revision: 4, runId: number, version, number, variant, included,
+        entries, launches: enabled ? [launch] : [] },
+      internal: view, beta: internal ? null : view, store: internal ? null : { ...view, storeNotes: storeNotes.map(note) } };
+    const { tag, bundleId, platform } = input;
+    const key = { tag, sha: input.sha, bundleId, platform, number, version, variant: input.variant };
+    context.wait = async () => {
+      assert.ok(!retry, "A retry must not ask for a new edition");
+      let edited = false;
+      await stageNotes(key, context, async (path, body) => {
+        if (!body) {
+          assert.equal(path, "?repository=xenonbrowser%2Fbrowser&runId=" + number);
+          return edited ? preview : { ...preview, edit: null, revision: 3 };
+        }
+        assert.equal(body.expectedRevision, 3);
+        assert.equal(body.snapshotId, snapshot.id);
+        assert.deepEqual(body.entries.filter(row => row.featureId), entries);
+        if (version === "1.6.0") assert.ok(body.entries.some(row => !row.featureId && row.summary === "Close tabs."));
+        preview.edit.entries = body.entries;
+        edited = true;
+        return { revision: 4, audit: preview.edit };
+      });
+    };
+    return prepare({ ...input, enrolled: true, reservation: { snapshot }, base: identity.sha,
+      delta: "Private subject (#99)", whatsNew: "Private subject (#99)" });
+  }
+  return { ...fixture, build };
+}
+
+test("Pipeline editions isolate same-version internal and public archives and freeze retries", async t => {
+  const { build } = notesFixture(t);
+  const internal = await build("1", { internal: true, delta: [testing, launch] });
+  assert.match(internal.whatsNew, /Try the private retry switch/u);
+  const publicBuild = await build("2", { delta: [launch] });
+  assert.match(publicBuild.whatsNew, /Open documents/u);
+  assert.match(publicBuild.page, /Close tabs/u);
+  assert.doesNotMatch(JSON.stringify([publicBuild.pages, publicBuild.current, publicBuild.whatsNew]),
+    /private retry|Private subject|import[.]retry|pull\/99/iu);
+  const retry = await build("2", { retry: true });
+  assert.deepEqual(retry.proof, publicBuild.proof);
+  assert.deepEqual(retry.pages, publicBuild.pages);
+});
+
+test("only confirmed introductions leave the tester delta while version and Store history survive", async t => {
+  const { build } = notesFixture(t);
+  const failed = await build("1", { delta: [launch] });
+  const next = await build("2", { delta: [launch] });
+  assert.match(next.whatsNew, /Open documents/u);
+  assert.equal(next.whatsNew, failed.whatsNew);
+  const again = await build("3", { versionNotes: [launch] });
+  assert.doesNotMatch(again.whatsNew, /Open documents|Private subject/u);
+  const anchor = next.current.delta.match(/Open documents[.] <!-- (note-\w+)/u)[1];
+  assert.equal(anchor, "note-" + hash("sha256", JSON.stringify(["42", launch.sourceId])).slice(0, 32));
+  assert.ok(again.current.delta.includes(anchor));
+  const skipped = await build("4", { version: "1.7.0", storeNotes: [launch] });
+  assert.ok(skipped.current.notes.includes(anchor));
+  assert.ok(!skipped.current.delta.includes(anchor));
+  const off = await build("5", { enabled: false });
+  assert.doesNotMatch(JSON.stringify([off.current, off.pages, off.whatsNew]), /Open documents|private retry|Private subject/iu);
+  await assert.rejects(build("6", { delta: [testing] }), /eligible|approved/u);
+  await assert.rejects(build("7", { enabled: false, delta: [launch] }), /eligible|excluded/u);
+});
+
+test("an excluded feature cannot turn a filtered range into a subject or a link", async t => {
+  const { build } = notesFixture(t);
+  const off = await build("1", { enabled: false });
+  assert.doesNotMatch(off.whatsNew, /Private subject/u);
+  assert.match(off.current.delta, /Close tabs/u);
+  assert.doesNotMatch(JSON.stringify([off.current, off.pages]), /Open documents|private retry|Private subject|pull\/99/iu);
+});
+
+test("a pending distribution build keeps even compressed GitHub history private until Apple confirms it", async t => {
+  const fixture = notesFixture(t);
+  const archive = await fixture.build("1", { delta: [launch] });
+  const { record, snapshot } = archive;
+  const release = { tag_name: record.tag, id: 22, ...publication([record]) };
+  assert.doesNotMatch(JSON.stringify([history(release), release.body]), /Open documents|import[.]launch|private retry/iu);
+  const apple = appleFixture(record.version);
+  const releases = [...fixture.releases, release];
+  const site = scratch(t);
+  build(site, { releases });
+  assert.doesNotMatch(readFileSync(join(site, "changelog/index.json"), "utf8"), /1\.6\.0/u);
+  apple.state.beta = "IN_BETA_TESTING";
+  const github = async (method, path, data) => ({ status: 200, data });
+  const observe = () => reconcile({ ...apple, github, releases, request: fixture.context.request, token: "fixture" });
+  await assert.rejects(observe(), /signed feature evidence/u);
+  const dir = scratch(t);
+  writeFileSync(join(dir, "Xenon"), "open-document");
+  writeFileSync(join(dir, "Template.txt"), "file");
+  const observed = inspect(dir, archive.features.map(row => row.feature));
+  const receipt = { ...snapshot, snapshotId: snapshot.id, archiveSha256: "a".repeat(64),
+    verifiedAt: "2026-01-01T00:00:00Z", exportMethod: "app-store-connect" };
+  await archiveTools.saveProducts(archive, { inputs: archive.proof.inputs, receipt, observed }, fixture.context);
+  await observe();
+  assert.match(history(release)[0].delta, /Open documents/u);
+  const retry = data => publish(async method => {
+    assert.equal(method, "GET");
+    return { status: 200, data };
+  }, record, "", fixture.context);
+  await retry(release);
+  await assert.rejects(retry({ ...release, ...publication([{ ...history(release)[0], delta: "Changed." }]) }), /Conflicting published/u);
+  build(site, { releases });
+  const html = readFileSync(join(site, "changelog/1.6.0/index.html"), "utf8");
+  assert.match(html, /Open documents/u);
+  assert.doesNotMatch(JSON.stringify([html, history(release)]), /import[.]|private retry|Private subject/iu);
 });

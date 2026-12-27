@@ -1,7 +1,6 @@
 name: Resolve Xenon's release notes
 description: >-
-  Render the written notes in changelog.d, or list the app's own commits when there are none, so website and tooling
-  changes never appear in the app's notes. Needs a checkout with fetch-depth 0.
+  Render ordinary written changes only. Empty ranges never expose commit subjects.
 inputs:
   tag:
     description: Version being released, such as v1.2.3
@@ -18,7 +17,7 @@ outputs:
     value: ${{ steps.notes.outputs.text }}
   markdown:
     description: Notes as Markdown for the bundled changelog and the GitHub release
-    value: ${{ steps.resolve.outputs.markdown }}
+    value: ${{ steps.notes.outputs.markdown || 'Maintenance and stability improvements.' }}
 runs:
   using: composite
   steps:
@@ -30,20 +29,3 @@ runs:
         tag: ${{ inputs.tag }}
         sha: ${{ inputs.sha }}
         base: ${{ inputs.base }}
-    - id: resolve
-      shell: bash
-      env:
-        PREVIOUS: ${{ steps.notes.outputs.previous }}
-        TAG: ${{ inputs.tag }}
-        SHA: ${{ inputs.sha }}
-        NOTES: ${{ steps.notes.outputs.markdown }}
-      run: |
-        if [[ -z "$NOTES" ]]; then
-          NOTES="$(node scripts/release-notes.mjs --tag "$TAG" --sha "$SHA" --prev "$PREVIOUS")"
-        fi
-        delimiter="EOF_$(openssl rand -hex 12)"
-        {
-          echo "markdown<<$delimiter"
-          printf '%s\n' "$NOTES"
-          echo "$delimiter"
-        } >> "$GITHUB_OUTPUT"

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { formatReleaseNotes, generateReleaseNotes, parseCommitSubject } from "./release-notes.mjs";
+import { featureNotes } from "./lib/pipeline-notes.mjs";
 import { makeTempRepo } from "./test-helpers.mjs";
 
 test("parseCommitSubject keeps app feat/fix/perf commits and drops non-app or internal commits", () => {
@@ -115,10 +116,16 @@ test("Dev builds combine unreleased main with the session, including its pending
   add(4, "Current fix.");
   commit();
   add(5, "Local follow-up.");
+  mkdirSync(join(dir, ".github"));
+  mkdirSync(join(dir, "Config"));
+  writeFileSync(join(dir, "Config/Features.json"), '[{"id":"READER"}]');
+  writeFileSync(join(dir, ".github/feature-notes.json"), JSON.stringify([
+    { sourceId: "read", featureId: "reader", testing: "Try Reader.", approved: false },
+  ]));
   const notes = execFileSync(process.execPath, [join(import.meta.dirname, "release-notes.mjs"), "--dev"],
     { cwd: dir, encoding: "utf8" });
   assert.deepEqual([...notes.matchAll(/^- (.+?) <!-- note-[a-f0-9]{32} -->$/gmu)].map(match => match[1]),
-    ["Shared improvement.", "Recent main fix.", "Current fix.", "Local follow-up."]);
+    ["Try Reader.", "Shared improvement.", "Recent main fix.", "Current fix.", "Local follow-up."]);
 });
 
 test("notes written from commits leave out changes to the package's tests", t => {
@@ -130,4 +137,20 @@ test("notes written from commits leave out changes to the package's tests", t =>
   const notes = execFileSync(process.execPath, [join(import.meta.dirname, "release-notes.mjs"), "--tag", "v1.0.0",
     "--sha", git("rev-parse", "HEAD")], { cwd: dir, encoding: "utf8" });
   assert.deepEqual(notes.match(/^\* .+$/gmu), ["* Block more ads", "* Restore tabs"]);
+});
+
+test("feature note validation rejects ambiguous or unreviewed publication inputs", t => {
+  const cwd = process.cwd();
+  const { dir, commit } = makeTempRepo(t);
+  t.after(() => process.chdir(cwd));
+  process.chdir(dir);
+  const launch = { sourceId: "reader.launch", featureId: "reader", summary: "Read offline.", approved: true };
+  commit("catalog", { "Config/Features.json": '[{"id":"READER"}]', ".github/feature-notes.json": "[]" });
+  for (const invalid of [{ ...launch, featureId: "unknown" }, { ...launch, sourceId: "again" },
+    { ...launch, testing: "one\ntwo", sourceId: "more", summary: undefined, approved: false },
+    { featureId: "reader", sourceId: "test", testing: "Try Reader.", approved: true },
+    { featureId: "reader", sourceId: launch.sourceId, testing: "Try Reader.", approved: false }]) {
+    writeFileSync(".github/feature-notes.json", JSON.stringify([launch, invalid]));
+    assert.throws(() => featureNotes(), /feature note|feature-notes/u);
+  }
 });

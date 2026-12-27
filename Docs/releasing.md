@@ -153,7 +153,7 @@ There is no runtime service in the app. Local Dev continues to use all pending f
    Commit it on main at cutover. After that, `pnpm xcodegen generate` maintains it from the registry.
    Pipeline IDs are lowercase. Import that exact blob in Pipeline and reconcile prerequisites and holds.
    Keep Sync and Accounts on hold, including internal builds. No flag can widen the audience until
-   filtering for both notes and highlights lands.
+   the highlights check also lands and cutover is approved.
 2. Configure Pipeline's frozen builds v1 trust for this repository's name and numeric ID, main, the
    Apple app ID, `dev.kil.xenon` and `IOS`. Bind `release.yml` to `distribution` and
    `testflight-internal.yml` to `internalOnly`. Set the repository variable `PIPELINE_BUILDS` to JSON
@@ -185,6 +185,60 @@ number. Never fall back to current decisions, overwrite a receipt or move the ta
 For rollback, pause dispatches, reconcile outstanding runs and retain their receipts. Restore the reviewed
 Git-only release plan and remove enrollment on both sides together before starting new runs. Keep the
 original workflow and trust available for any unfinished enrolled run until it is reconciled.
+
+### Feature release notes
+
+Keep each ordinary change in its existing `changelog.d/XEN-<number>.json` fragment. Even in a PR
+that adds internal tests for a feature, the ordinary fix stands on its own. For example,
+
+```json
+{"entries":[{"category":"Fixed","summary":"Closing a tab returns to the tab you used last."}]}
+```
+
+If the whole change is private, use a skip reason. Keep all copy tied to a temporary feature in
+`.github/feature-notes.json`, outside the ordinary fragment directory. For example, for a registered
+`READER` flag, two separate changes could be written as follows.
+
+```json
+[
+  {"sourceId":"reader.launch","featureId":"reader","summary":"Read saved pages offline.","approved":true},
+  {"sourceId":"reader.retry","featureId":"reader","testing":"Try opening a saved page again after a download fails.","approved":false}
+]
+```
+
+Use a permanent, unique source ID per change and the lowercase Pipeline flag ID. Reserve `note-` for
+ordinary anchors. Keep the introduction in the catalog across versions, even without fresh commits.
+Set `approved` only after separate owner review of the summary. A withheld summary has
+`approved: false`. A testing-only entry can never be approved. Keep previously published entries
+stable so a rebuild can match its history. The file is public source, so keep secrets out of it.
+Use `node scripts/lib/pipeline-notes.mjs check` for CI validation and `node scripts/release-notes.mjs --dev`
+for local preview. Dev reads the working tree and makes no publication.
+
+**At cutover**, configure the scoped editorial publisher before enabling feature notes. GitHub workflow
+identity can reserve and verify a build. Pipeline grants editorial writes separately. When the trusted
+receipt job writes its create-only `.request.json` asset, the publisher runs the following command
+outside Actions with the exact tag, number, channel (`internal` or `release`) and selected SHA printed
+by that job. Use the reviewed dispatch tools, `GITHUB_TOKEN` with access to the private drafts,
+`PIPELINE_ORIGIN` and a repository-scoped `PIPELINE_TOKEN` with `flagOwner` permission. Never install
+that token in the workflow.
+
+```sh
+node scripts/lib/pipeline-notes.mjs stage "$TAG" "$BUILD" "$CHANNEL" "$SHA"
+```
+
+The publisher matches the run and snapshot, submits the complete edition with optimistic concurrency
+and reads back the saved revision. It writes the preview once as a private `.edition.json` asset.
+The workflow checks every feature line against the pinned catalog and compiled selection. A missing or
+conflicting edition stops signing. Recover a missing response by staging the same request and retrying
+the original workflow. Never overwrite assets or edit the edition after staging. Start a new build
+for changes. During migration a build with no catalog and no included flags needs no editorial handoff.
+
+Pipeline supplies the audience's tester delta, installed version history and cumulative Store history.
+Only confirmed publications consume introductions. A promotable archive always uses public copy.
+Ordinary entries retain the Git ranges above. A pending enrolled release carries only a placeholder
+and its build cursor, including in compressed history. On confirmed availability, reconciliation checks
+the private receipt and signed product before restoring public Markdown. Neither internal copy nor
+editorial records are published. Keep the publisher and private drafts available through rollback.
 
 ## A release that never got a Mac
 

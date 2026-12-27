@@ -92,7 +92,7 @@ export function findPreviousTag(ref, currentTag) {
 }
 
 // Mark immutable source entries before the shared formatter groups and escapes them.
-function fragmentNotes(sha, base, sources) {
+function fragmentEntries(sha, base, sources) {
   const notes = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
   if (!SHA_RE.test(sha) || sourceGit(["rev-parse", "--is-shallow-repository"]) !== "false") {
     throw new Error("A complete release commit and history are required");
@@ -102,27 +102,32 @@ function fragmentNotes(sha, base, sources) {
     ? sourceGit(["diff", "--name-only", "--no-renames", "--diff-filter=A", base, sha, "--", "changelog.d"])
     : sourceGit(["ls-tree", "-r", "--name-only", sha, "--", "changelog.d"]);
   const live = new Map(sources?.filter(s => !s.until).map(s => [s.path, s.entries]));
-  return formatFragments(paths.split("\n"), path =>
+  return collectEntries(paths.split("\n"), path =>
     live.get(path) ?? notes.parseFragment(path, sourceGit(["show", sha + ":" + path])));
 }
 
-function formatFragments(paths, read) {
-  const notes = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
+function collectEntries(paths, read) {
   const entries = [];
   for (const path of paths.filter(name => /^changelog\.d\/[^/]+\.json$/u.test(name))
     .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
-    const parsed = read(path);
-    for (const { category, summary, anchor } of parsed) {
-      entries.push({ category, summary: anchor ? summary + " <!-- " + anchor + " -->" : summary });
-    }
+    entries.push(...read(path));
   }
+  return entries;
+}
+
+function formatEntries(rows) {
+  const notes = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
+  const entries = rows.map(({ category, summary, anchor }) => ({
+    category, summary: anchor ? summary + " <!-- " + anchor + " -->" : summary,
+  }));
   const markdown = notes.format(entries).markdown.replace(/ \\<!-- (note-[a-f0-9]{32}) --\\>$/gmu, " <!-- $1 -->");
   return markdown || "Maintenance and stability improvements.";
 }
 
 // Include changes merged since this branch split, but never merge or edit
 // the checkout. A local change to a fragment wins over its main copy.
-function developmentNotes() {
+async function developmentNotes() {
+  const { devNotes } = await import("./lib/pipeline-notes.mjs");
   const main = sourceGit(["rev-parse", "origin/main"]);
   const base = sourceGit(["merge-base", main, "HEAD"]);
   const previous = findPreviousTag(main);
@@ -149,7 +154,7 @@ function developmentNotes() {
     live.set(path, entries);
     sample.push(...entries.map(e => e.anchor));
   }
-  const body = formatFragments([...live.keys()], path => live.get(path));
+  const body = formatEntries([...collectEntries([...live.keys()], path => live.get(path)), ...devNotes()]);
   // The first sample follows the session. A second can demonstrate that
   // opening the page from Settings also marks every other matching fix.
   const anchors = [...new Set([...sample, ...[...live.values()].flat().map(e => e.anchor)])];
@@ -167,7 +172,7 @@ async function previewBundle(simulator) {
   const preview = simulator ? {
     body: "### New\n- Find a saved bookmark faster. <!-- " + other + " -->\n\n### Fixed\n- Tabs reopen in the right order. <!-- " + anchor + " -->",
     sources: [], sample: [anchor, other],
-  } : developmentNotes();
+  } : await developmentNotes();
   const { body, sources, sample } = preview;
   let releases = [];
   if (!simulator) {
@@ -184,11 +189,19 @@ export function buildSources(sha) {
   return releaseSources(false, sha, { required: true, parseFragment });
 }
 
-// Mirror the preflight range, including the previous version's last rebuild.
-// Historical/manual Markdown gets no guessed identity if the full range differs.
-export function buildNotes({ sha, tag, store, delta, releases, features = [], variant, whatsNew }, sources = buildSources(sha)) {
-  if (!SHA_RE.test(sha) || (store && !SHA_RE.test(store))) throw new Error("Invalid build range");
-  const notes = generateReleaseNotes({ sha, store: store ?? null, sources });
+const lastBuild = release => history(release).at(-1)?.sha ??
+  release.body?.match(/<!-- testflight-build:[\d.]+ ([a-f0-9]{40}) -->\s*$/u)?.[1];
+
+// Match the previous release's processed rebuild, even when its tag is older.
+export function versionEntries({ sha, tag, releases, base, features = [] }, sources) {
+  if (!SHA_RE.test(sha) || (base && !SHA_RE.test(base))) throw new Error("Invalid build range");
+  for (const { feature } of features) {
+    if (feature.resolution) continue;
+    const path = "changelog.d/" + feature.activation + ".json";
+    if (sources.some(s => s.path === path && !s.until && s.entries.length)) {
+      throw new Error(feature.activation + " cannot announce a pending feature in ordinary release notes");
+    }
+  }
   const versions = createRequire(import.meta.url)("@maudecode/ci/lib/release.js");
   const current = versions.parseVersion(tag);
   if (!current) throw new Error("Invalid release tag");
@@ -197,10 +210,31 @@ export function buildNotes({ sha, tag, store, delta, releases, features = [], va
     return other && (current.prerelease.length || !other.prerelease.length) && versions.compareVersions(other, current) < 0;
   }));
   const prior = previous && releases.find(r => r.tag_name === previous && !r.draft);
-  const lastBuild = release => history(release).at(-1)?.sha ??
-    release.body?.match(/<!-- testflight-build:[\d.]+ ([a-f0-9]{40}) -->\s*$/u)?.[1];
   const cursor = prior && lastBuild(prior);
-  const versionNotes = fragmentNotes(sha, cursor || previous, sources);
+  if (cursor) {
+    sourceGit(["merge-base", "--is-ancestor", previous, cursor]);
+    if (base) sourceGit(["merge-base", "--is-ancestor", cursor, base]);
+  }
+  return fragmentEntries(sha, cursor || previous, sources);
+}
+
+// Historical/manual Markdown gets no guessed identity if the full range differs.
+export function buildNotes(input, sources = buildSources(input.sha), installed = versionEntries(input, sources)) {
+  const { sha, tag, store, delta, releases, features = [], variant, whatsNew, edition, base: testerBase } = input;
+  if (!SHA_RE.test(sha) || (store && !SHA_RE.test(store))) throw new Error("Invalid build range");
+  const cumulative = fragmentEntries(sha, store, sources);
+  if (edition) {
+    const shared = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
+    const changes = testerBase ? fragmentEntries(sha, testerBase, sources) : installed;
+    const text = shared.format([...changes, ...edition.tester], input.textLimit).text;
+    if (edition.tester.some(row => !text.split("\n").includes("- " + row.summary))) {
+      throw new Error("Feature missing from What to Test. Shorten this build's notes.");
+    }
+    return { notes: formatEntries([...cumulative, ...edition.store]),
+      delta: formatEntries([...installed, ...edition.installed]), text: text || "New build of " + tag + "." };
+  }
+  const notes = formatEntries(cumulative);
+  const versionNotes = formatEntries(installed);
   const marked = annotateNotes(delta, versionNotes);
   // Version pages include earlier rebuilds. What to Test covers just the new build.
   const release = features.length && !variant && releases.find(r => r.tag_name === tag);
@@ -228,9 +262,13 @@ export function annotateNotes(original, marked) {
 }
 
 export function generateReleaseNotes({ tag, sha, prevTag, store, sources } = {}) {
-  if (store !== undefined) return fragmentNotes(sha, store, sources);
+  if (store !== undefined) return formatEntries(fragmentEntries(sha, store, sources));
   const ref = sha || tag || "HEAD";
   const resolvedPrev = prevTag !== undefined ? prevTag : findPreviousTag(ref, tag);
+  // Only historical backfill predating feature isolation can use commit prose.
+  if (sourceGit(["ls-tree", "--name-only", ref, "--", "Config/Features.json", ".github/feature-notes.json"])) {
+    return formatEntries(fragmentEntries(sourceGit(["rev-parse", ref]), resolvedPrev, sources));
+  }
   const range = resolvedPrev ? `${resolvedPrev}..${ref}` : ref;
   const raw = sourceGit(["log", range, "--first-parent", "--pretty=format:%s", "--", ...APP_PATHS]);
   const subjects = raw ? raw.split("\n") : [];
@@ -247,7 +285,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(0);
   }
   if (values.dev) {
-    process.stdout.write(developmentNotes().body);
+    process.stdout.write((await developmentNotes()).body);
     process.exit(0);
   }
   const { tag, sha, prev } = values;

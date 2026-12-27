@@ -28,10 +28,6 @@ on:
         description: Previous processed commit for a formal rebuild
         type: string
         default: ""
-      subject:
-        description: Fallback for internal tester text
-        type: string
-        default: ""
       build_intent:
         description: Reviewed Pipeline selection from the release dispatch
         type: string
@@ -117,7 +113,7 @@ jobs:
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: node scripts/archive-notes.mjs reserve
       - id: notes
-        if: steps.reserve.outputs.skip != 'true' && steps.reserve.outputs.replay != 'true'
+        if: vars.PIPELINE_BUILDS == ''
         uses: ./.github/actions/resolve-release-notes
         with:
           base: ${{ inputs.base }}
@@ -130,7 +126,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           UPLOADED: ${{ steps.number.outputs.uploaded }}
           WHATS_NEW: ${{ steps.notes.outputs.text }}
-          SUBJECT: ${{ inputs.subject }}
+          PREVIOUS: ${{ inputs.base }}
           BUILD: ${{ steps.number.outputs.build-number }}
           NOTES: ${{ steps.notes.outputs.markdown }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
