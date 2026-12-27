@@ -79,10 +79,7 @@ final class SessionSystemCopiesTests: BrowserSessionTestCase {
         window.rootViewController = sheet
         defer { window.isHidden = true; window.rootViewController = nil }
         window.isHidden = false
-        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { sheet.presentedViewController is UIAlertController }
-        }, object: nil)
-        await fulfillment(of: [shown], timeout: 15)
+        try await rendered("Share refusal alert") { sheet.presentedViewController is UIAlertController }
         let alert = try XCTUnwrap(sheet.presentedViewController as? UIAlertController)
         XCTAssertEqual(alert.title, "Couldn’t save link")
         XCTAssertEqual(alert.message, "There’s no web link in what you shared.")
@@ -95,15 +92,13 @@ final class SessionSystemCopiesTests: BrowserSessionTestCase {
         let page = try XCTUnwrap(URL(string: "https://share.example/page"))
         let sheet = try ShareAction(.open, sharing: [NSItemProvider(object: page as NSURL)])
         defer { sheet.remove() }
-        func receipts(_ count: Int) -> XCTestExpectation {
-            XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                MainActor.assumeIsolated { sheet.receipts().count == count }
-            }, object: nil)
+        func receipts(_ count: Int) async throws {
+            try await rendered("Share receipt count \(count)") { sheet.receipts().count == count }
         }
         sheet.loadViewIfNeeded()
-        await fulfillment(of: [receipts(1)], timeout: 15)
+        try await receipts(1)
         sheet.viewDidDisappear(false)
-        await fulfillment(of: [receipts(0)], timeout: 15)
+        try await receipts(0)
     }
 
     func testControlCenterButtonsOpenTheirDestinationAndNoOther() async throws {

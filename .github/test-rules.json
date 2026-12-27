@@ -404,10 +404,10 @@
       "message": "test-audit ready: wait for the control to rest before deciding from its hittability to swipe. During the slide that brought it in it reads as clipped, and a swipe on a container that fits drags what it lands on."
     },
     "heavy-predicate-wait-per-second": {
-      "paths": ["UITests"],
+      "paths": ["Core/Tests", "HostedTests", "UITests"],
       "multiline": true,
       "patterns": ["\\bXCTNSPredicateExpectation\\b", "\\bexpectation\\(\\s*for:\\s*NSPredicate\\b", "\\.wait\\(\\s*for:\\s*\\\\\\."],
-      "message": "test-audit heavy: XCTest's predicate and key path waits look again only after a whole second, so a state that settles in tenths costs a second at each step. Use settles, which looks every quarter second under the same ceiling, and waitForRest() before reading or tapping something that may still be moving."
+      "message": "test-audit heavy: XCTest predicate and key path waits poll once a second. Prefer an event. In XenonTests use rendered with the original timeout. In UI tests use settles and waitForRest() before reading or tapping a moving control."
     },
     "heavy-disappearance-wait-per-second": {
       "paths": ["UITests"],

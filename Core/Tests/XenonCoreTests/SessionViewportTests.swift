@@ -47,9 +47,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
         defer { window.isHidden = true; window.rootViewController = nil }
         let page = try local.url()
         await completedNavigation(of: tab) { tab.load(page) }
-        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { tab.snapshots.cachedPreview != nil }
-        }, object: nil)], timeout: 15)
+        try await rendered("Load-finish tab preview") { tab.snapshots.cachedPreview != nil }
         let saved = try XCTUnwrap(tab.snapshots.cachedPreview?.cgImage)
         let thumbnail = try pixels { $0.draw(saved, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }[0]
         XCTAssertGreaterThan(thumbnail.red, 200, "The load-finish preview should still be light")
@@ -146,7 +144,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
             // A touch outside the popover belongs to UIKit. The UI journey owns
             // that dismissal. Here the site must keep the setting across surfaces.
             let host = try XCTUnwrap(window.rootViewController)
-            await waitForPageOutput(in: host)
+            try await waitForPageOutput(in: host)
             host.dismiss(animated: false)
             try await rendered("popover closed") { host.presentedViewController == nil }
             try await activate("Website Settings", in: window)
@@ -488,11 +486,11 @@ final class SessionViewportTests: BrowserSessionTestCase {
             let page = try local.url()
             await completedNavigation(of: tab) { tab.load(page) }
             let view = try XCTUnwrap(tab.loadedWebView)
-            await fulfillment(of: [address(in: window, isShown: true)], timeout: 10)
+            try await waitForAddress(in: window, shown: true)
 
             view.becomeFirstResponder()
             _ = try await view.evaluateJavaScript("document.querySelector('input').focus()", contentWorld: .page)
-            await fulfillment(of: [address(in: window, isShown: false)], timeout: 10)
+            try await waitForAddress(in: window, shown: false)
             try offerCode("123456")
 
             let heard = XCTestExpectation(description: "The page heard the code, private \(isPrivate)")
@@ -588,16 +586,14 @@ final class SessionViewportTests: BrowserSessionTestCase {
                                  "keyboardDidShow reveals the field above the Done bar")
     }
 
-    private func address(in window: UIWindow, isShown shown: Bool) -> XCTNSPredicateExpectation {
+    private func waitForAddress(in window: UIWindow, shown: Bool) async throws {
         func shows(_ view: UIView) -> Bool {
             guard !view.isHidden, view.layer.opacity > 0.01 else { return false }
             return view is UITextView || view.subviews.contains(where: shows)
         }
-        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { shows(window) == shown }
-        }, object: nil)
-        expectation.expectationDescription = "The address is \(shown ? "shown" : "tucked away")"
-        return expectation
+        try await rendered("The address is \(shown ? "shown" : "tucked away")", timeout: 10) {
+            shows(window) == shown
+        }
     }
 
     /// What the keyboard's process sends UIKit for a tapped code. UIKit has no public way to do it, so each private
@@ -646,10 +642,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
         defer { pane.window.isHidden = true; pane.window.rootViewController = nil }
         // The page is ended above the controls once its bar is found, a look at the page after it has loaded.
         let ended = CGRect(x: 0, y: 82, width: pane.host.bounds.width, height: pane.host.bounds.height - 82 - 76)
-        let found = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { pane.view.frame == ended }
-        }, object: nil)
-        await fulfillment(of: [found], timeout: 5)
+        try await rendered("Page framed above the controls", timeout: 5) { pane.view.frame == ended }
         XCTAssertEqual(pane.view.frame, ended, "The page runs from the status band to the controls")
         let top = try await overhang(in: pane.view, atTop: true)
         XCTAssertEqual(top, 0, "At the top of the page")
@@ -693,23 +686,19 @@ final class SessionViewportTests: BrowserSessionTestCase {
         let green = [0, 255, 0]
         // How far the document has gone up the screen, whether its scroll or the web view's own frame took it there.
         func scrolled() -> CGFloat { view.scrollView.contentOffset.y - view.frame.minY }
-        func headerStarts(at top: CGFloat) async {
-            let found = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                MainActor.assumeIsolated {
-                    let points = [max(0, top - 2), top + 2, top + 42, top + 46].map { CGPoint(x: window.bounds.midX, y: $0) }
-                    let shown = try? self.shownColours(in: window, at: points)
-                    return shown?.map { self.matches($0, green) } == [top == 0, true, true, false]
-                        && abs(scrolled() - 300) <= 1
-                }
-            }, object: nil)
-            found.expectationDescription = "The header starts \(top)pt down the pane and the document stays where it was"
-            await fulfillment(of: [found], timeout: 15)
+        func headerStarts(at top: CGFloat) async throws {
+            let points = [max(0, top - 2), top + 2, top + 42, top + 46].map { CGPoint(x: window.bounds.midX, y: $0) }
+            try await rendered("The header starts \(top)pt down the pane and the document stays where it was") {
+                guard abs(scrolled() - 300) <= 1 else { return false }
+                let shown = try? self.shownColours(in: window, at: points)
+                return shown?.map { self.matches($0, green) } == [top == 0, true, true, false]
+            }
         }
-        await headerStarts(at: 0)
+        try await headerStarts(at: 0)
         tab.controls = hidden
-        await headerStarts(at: 46)
+        try await headerStarts(at: 46)
         tab.controls = .shown
-        await headerStarts(at: 0)
+        try await headerStarts(at: 0)
     }
 
     func testAHostPillHoldsAFixedHeaderBelowItInALowerPaneAfterScrolling() async throws {
@@ -831,10 +820,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
                 """, contentWorld: .page)
             XCTAssertEqual(settled as? Bool, true)
             // The slide keeps its backdrop until the page reports its settled edge, then hands the band over.
-            let handedOver = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                MainActor.assumeIsolated { coordinator.slidingTo == nil }
-            }, object: nil)
-            await fulfillment(of: [handedOver], timeout: 15)
+            try await rendered("Status band handed back to the page") { coordinator.slidingTo == nil }
             XCTAssertEqual(host.backgroundColor, Self.navy, "The status band ended the slide off the pinned bar's blue")
             XCTAssertTrue(paints.allSatisfy { $0 == Self.navy },
                           "The status band flashed an intermediate colour at the end of the slide: \(paints)")

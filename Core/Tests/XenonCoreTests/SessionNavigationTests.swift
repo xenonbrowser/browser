@@ -1084,7 +1084,7 @@ extension BrowserSessionTests {
                 shown.file = file
             } else {
                 // The binding can change while Quick Look is still opening. UIKit can ignore dismissal then.
-                await waitForPageOutput(in: root)
+                try await waitForPageOutput(in: root)
                 XCTAssertTrue(shown.covers, "The page must stay covered while the preview is visible")
                 root.dismiss(animated: false)
             }
