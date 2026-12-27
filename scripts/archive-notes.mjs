@@ -391,7 +391,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const archive = await prepareNotes(join(temp, "Changelog"), { ...input, number: reservation?.snapshot.number ?? number,
       enrolled: Boolean(client), reservation, uploaded: existing, delta, base: process.env.PREVIOUS,
       whatsNew: variant ? formatInternalWhatsNew({ sha, notesText: whatsNew }) : whatsNew },
-      { ...await releaseHistory(), summary: process.env.GITHUB_STEP_SUMMARY });
+      { ...await releaseHistory(), summary: process.env.GITHUB_STEP_SUMMARY, builds: client });
     if (client && existing) await resumeUploaded(archive);
     const record = variant ? "" : Buffer.from(JSON.stringify(publicationRecord(archive))).toString("base64");
     ios.record(output, { receipt: encodeReceipt(archive), record, "build-number": archive.identity.number, version, attempt,
