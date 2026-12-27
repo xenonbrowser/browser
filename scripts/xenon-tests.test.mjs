@@ -1371,6 +1371,21 @@ test("the responsiveness checker adds no simulator selectors to a storage change
   assert.deepEqual(plan([...paths, ...checks]), { ...plan(paths), checks: ["scripts/third-party.test.mjs"] });
 });
 
+test("local affected checks keep changed scripts and drop deleted ones", t => {
+  const repo = makeTempRepo(t), cwd = simulatorFixture(t, repo);
+  const cli = queueRunner(cwd, "", gitEnv);
+  const deleted = "scripts/feature-products.test.mjs";
+  const kept = "scripts/third-party.test.mjs";
+  repo.commit("base", { [deleted]: "", [kept]: "" });
+  repo.git("branch", "origin/main");
+  rmSync(join(cwd, deleted));
+  writeFileSync(join(cwd, kept), "console.log('bundle checked')");
+  const preview = cli("", "affected", "--dry-run");
+  assert.doesNotMatch(preview, /feature-products/);
+  assert.match(preview, /third-party\.test\.mjs/);
+  assert.match(preview, /0 expanded methods/);
+});
+
 test("CI skips the package and icon checks only when a readable base shows neither input changed", t => {
   const cwd = simulatorFixture(t);
   const cli = (...args) => execFileSync(process.execPath,
@@ -1384,6 +1399,11 @@ test("CI skips the package and icon checks only when a readable base shows neith
   assert.equal(cli("base"), "package=true\nbundle=false");
   writeFileSync(join(cwd, "git"), '#!/bin/sh\nprintf "XenonApp/Resources/GoldIcon.icon/icon.json\\0"\n');
   assert.equal(cli("base"), "package=false\nbundle=true");
+  for (const path of ["Config/Dev.xcconfig", "Config/Features.json", "scripts/feature-products.test.mjs",
+    "scripts/lib/features.mjs", "scripts/lib/cli.mjs", "scripts/pinned-releases.cjs"]) {
+    writeFileSync(join(cwd, "git"), `#!/bin/sh\nprintf "${path}\\0"\n`);
+    assert.equal(cli("base"), "package=false\nbundle=true", path);
+  }
 });
 
 test("a widely used UI helper samples two classes without dropping directly edited cases", () => {

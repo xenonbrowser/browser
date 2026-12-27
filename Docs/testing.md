@@ -282,7 +282,8 @@ The queue warms simulators during the build. Local and CI test builds skip Xcode
 shrinks the icons, but only the first Mac checks the compiled catalog. The queue restores the ad blocker from
 `main`. Both the queue and `main` save icon catalog and SwiftPM cache misses to GitHub. SwiftPM uses
 `.build/swiftpm` so a restore cannot replace the ad blocker, icon catalog or test results. The disposable
-bundle and icon tests run for changes to `XenonApp/Resources/`, `project.yml` or their scripts. On `main`,
+bundle, icon and [feature isolation](building.md#temporary-features) tests run for changes to
+`XenonApp/Resources/`, the project or package spec, build configurations, feature declarations or their scripts. On `main`,
 shard 2 always runs them and the package tests.
 
 A change that selects no simulator test is only built. The first job also compares the built app with its [recorded

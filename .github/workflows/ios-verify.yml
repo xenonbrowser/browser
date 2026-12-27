@@ -214,7 +214,7 @@ jobs:
         if: matrix.shard == 0 || matrix.shard == 2
         run: node scripts/check-responsiveness.mjs
       # Older selected revisions have no shared action. The queue ran these tests on them when their inputs changed.
-      - name: Test built-app verification and small app icons on disposable bundles
+      - name: Test built-app verification, icons and development features on disposable bundles
         id: bundleTests
         if: >-
           hashFiles('.github/actions/run-node-tests/action.yml') != '' &&
@@ -222,7 +222,7 @@ jobs:
         uses: ./.github/actions/run-node-tests
         with:
           name: third-party
-          files: scripts/third-party.test.mjs scripts/app-icon-bitmaps.test.mjs
+          files: scripts/third-party.test.mjs scripts/app-icon-bitmaps.test.mjs ${{ hashFiles('scripts/feature-products.test.mjs') != '' && 'scripts/feature-products.test.mjs' || '' }}
       # Isolate SwiftPM's build tree from the framework, icon catalog and test results under .build.
       # Run inside XENON_BUILD_ROOT when present so GitHub Macs and GetMac share identical SwiftPM paths.
       - name: Restore Swift package products

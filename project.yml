@@ -144,7 +144,7 @@ targets:
           # Xenon Accounts stay out of TestFlight and the App Store until their launch is approved.
           XENON_ACCOUNTS_CATALOG: Accounts.xcassets
           APP_ENTITLEMENTS_FILE: Config/Xenon.entitlements
-          EXCLUDED_SOURCE_FILE_NAMES: ActionController.swift $(XENON_ACCOUNTS_CATALOG)
+          EXCLUDED_SOURCE_FILE_NAMES: $(inherited) ActionController.swift $(XENON_ACCOUNTS_CATALOG)
           SHRINK_APP_ICONS: YES
           # Report following and fix alerts, for TestFlight and the App Store alike. The push
           # values match Xenon.entitlements; Config/Dev.xcconfig turns all of them off.

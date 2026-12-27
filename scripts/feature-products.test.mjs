@@ -1,0 +1,202 @@
+// Exercise the real project generator, Dev override and Xcode's local Swift package build.
+// Use macOS so both entry points can run without a simulator, signing identity or live service.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { makeTempRepo, gitEnv } from "./test-helpers.mjs";
+
+const alpha = {
+  id: "ALPHA", kind: "inseparable-multi-pr", reason: "The reader cannot open documents until the importer lands.",
+  owner: "XEN-11", activation: "XEN-12", prerequisites: ["XEN-13"],
+  files: ["Alpha.txt"], proof: [
+    { path: "Contents/MacOS/Xenon", contains: "alpha-import-started" },
+    { path: "Contents/MacOS/Xenon", contains: "libsqlite3" },
+    { path: "Contents/PlugIns/Share.appex/Contents/MacOS/Share", contains: "alpha-share-started" },
+  ],
+};
+const beta = {
+  ...alpha, id: "BETA", owner: "XEN-21", activation: "XEN-22", prerequisites: ["XEN-23"],
+  files: ["Beta.txt"], proof: [{ path: "Contents/MacOS/Xenon", contains: "beta-index-started" }],
+};
+
+function fixture(t) {
+  const { dir, commit } = makeTempRepo(t);
+  const { XCODE_XCCONFIG_FILE, SDKROOT, ...env } = gitEnv;
+  const run = (cmd, ...args) => execFileSync(cmd, args, {
+    cwd: dir, env, stdio: "pipe", encoding: "utf8", maxBuffer: 8 << 20,
+  }).trim();
+  const cache = join(dir, "node_modules/.cache");
+  mkdirSync(cache, { recursive: true });
+  const pinned = join(process.cwd(), "node_modules/.cache/xcodegen");
+  assert.ok(existsSync(pinned), "Run pnpm xcodegen generate to provision XcodeGen first");
+  symlinkSync(pinned, join(cache, "xcodegen"));
+  mkdirSync(join(dir, "Config"));
+  for (const path of ["scripts/xcodegen.cjs", "scripts/pinned-releases.cjs", "scripts/lib", "Config/Dev.xcconfig", "Config/Accounts.xcconfig"]) {
+    cpSync(path, join(dir, path), { recursive: true });
+  }
+  // No third-party resources or native bridge in this fixture.
+  writeFileSync(join(dir, "scripts/third-party.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const target = (type, sources) => ({
+    type, platform: "macOS", sources: [sources],
+    // Drive the extension's Swift main directly instead of asking macOS to launch an XPC service.
+    settings: {
+      base: { LD_ENTRY_POINT: "_main", GENERATE_INFOPLIST_FILE: "YES", PRODUCT_BUNDLE_IDENTIFIER: "example." + sources },
+      configs: { Release: { EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) Other.swift" } },
+    },
+  });
+  commit("Disposable app", {
+    ".gitignore": "node_modules/\nbuild/\nXenon.xcodeproj/\n",
+    "scripts/third-party.json": '{"filters":[],"packages":[]}',
+    "project.yml": JSON.stringify({
+      name: "Xenon", include: [{ path: "node_modules/.cache/third-party.json", relativePaths: false }],
+      packages: { XenonCore: { path: "." } },
+      targets: {
+        Xenon: { ...target("application", "XenonApp"), dependencies: [{ target: "Share" }, { package: "XenonCore" }] },
+        Share: target("app-extension", "Extensions"),
+      },
+      schemes: { Xenon: { build: { targets: { Xenon: "all" } } } },
+    }),
+    "Package.swift": `// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(name: "XenonCore", products: [.library(name: "XenonCore", targets: ["XenonCore"])],
+  targets: [.target(name: "XenonCore", path: "Core/Sources/XenonCore")])`,
+    "Core/Sources/XenonCore/Import.swift": `#if XENON_FEATURE_ALPHA
+import SQLite3
+public func startImport() { print("alpha-import-started", sqlite3_libversion_number() > 0) }
+#endif`,
+    "Extensions/main.swift": `print("share")
+#if XENON_FEATURE_ALPHA
+print("alpha-share-started")
+#endif`,
+    "XenonApp/main.swift": `import XenonCore
+print("browse")
+#if XENON_FEATURE_ALPHA
+startImport()
+#endif
+#if XENON_FEATURE_BETA
+print("beta-index-started")
+#endif`,
+    "XenonApp/Alpha.txt": "import data", "XenonApp/Beta.txt": "index data",
+    "Config/Features.json": JSON.stringify([alpha, beta]),
+    "Config/FeatureReleases.json": JSON.stringify([alpha, beta].map(({ id }) => ({ id, decision: "exclude", review: "2.0.0" }))),
+  });
+  const generate = () => run(process.execPath, "scripts/xcodegen.cjs", "generate");
+  generate();
+  function build(...args) {
+    const options = ["-project", "Xenon.xcodeproj", "-scheme", "Xenon", "-configuration", "Release",
+      "-derivedDataPath", "build", "-destination", "platform=macOS", "CODE_SIGNING_ALLOWED=NO", ...args];
+    run("xcodebuild", "-quiet", ...options, "build");
+    const targets = JSON.parse(run("xcodebuild", ...options, "-showBuildSettings", "-json"));
+    const settings = targets.find(target => target.target === "Xenon").buildSettings;
+    return {
+      app: join(settings.TARGET_BUILD_DIR, settings.WRAPPER_NAME),
+      // Swift conditions are a set. An xcconfig can inherit a flag and also specify it explicitly.
+      flags: [...new Set((settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS ?? "").split(/\s+/u).filter(value => value.startsWith("XENON_")))],
+      excluded: settings.EXCLUDED_SOURCE_FILE_NAMES.trim().split(/\s+/u).sort(),
+    };
+  }
+  const observed = app => JSON.parse(run(process.execPath, "scripts/lib/features.mjs", "inspect", app))
+    .map(feature => feature.observations.map(probe => probe.present));
+  return { dir, run, commit, build, observed, generate };
+}
+
+test("Dev Release starts the guarded package and extension and includes their resources", t => {
+  const { build, run, observed } = fixture(t);
+  const { app, flags, excluded } = build("-xcconfig", "Config/Dev.xcconfig");
+  assert.equal(run(join(app, "Contents/MacOS/Xenon")), "browse\nalpha-import-started true\nbeta-index-started");
+  assert.equal(run(join(app, alpha.proof[2].path)), "share\nalpha-share-started");
+  assert.deepEqual(flags.sort(), ["XENON_ACCOUNTS", "XENON_DEV", "XENON_FEATURE_ALPHA", "XENON_FEATURE_BETA"]);
+  assert.deepEqual(excluded, ["Other.swift"]);
+  assert.equal(readFileSync(join(app, "Contents/Resources/Alpha.txt"), "utf8"), "import data");
+  assert.deepEqual(observed(app), [[true, true, true, true], [true, true]]);
+});
+
+test("distribution omits feature resources, linked dependency, work and extension hook", t => {
+  const { build, run, observed } = fixture(t);
+  const { app, flags, excluded } = build();
+  assert.equal(run(join(app, "Contents/MacOS/Xenon")), "browse");
+  assert.equal(run(join(app, alpha.proof[2].path)), "share");
+  assert.equal(existsSync(join(app, "Contents/Resources/Alpha.txt")), false);
+  assert.deepEqual(flags, []);
+  assert.deepEqual(excluded, ["Alpha.txt", "Beta.txt", "Other.swift"]);
+  assert.deepEqual(observed(app), [[false, false, false, false], [false, false]]);
+  writeFileSync(join(app, "Contents/Resources/Beta.txt"), "leak");
+  assert.deepEqual(observed(app)[1], [false, true]);
+});
+
+test("graduating one feature enables the full entry point alone in distribution", t => {
+  const { dir, run, commit, build, observed, generate } = fixture(t);
+  const sources = ["Core/Sources/XenonCore/Import.swift", "Extensions/main.swift", "XenonApp/main.swift"];
+  commit("Activate import", {
+    ...Object.fromEntries(sources.map(path => [path, readFileSync(join(dir, path), "utf8")
+      .replace(/#if XENON_FEATURE_ALPHA\n([\s\S]*?)#endif/u, "$1")])),
+    "Config/Features.json": JSON.stringify([{ ...alpha, resolution: {
+      outcome: "activated", approval: "Owner decision on XEN-12", evidence: "Import and Share ran on Release"
+    } }, beta]),
+    "Config/FeatureReleases.json": JSON.stringify([{ id: "ALPHA", decision: "include", review: "2.0.0" },
+      { id: "BETA", decision: "exclude", review: "2.0.0" }]),
+    "changelog.d/XEN-12.json": JSON.stringify({ entries: [{ category: "Added", summary: "Import documents." }] }),
+  });
+  generate();
+  const { app, flags, excluded } = build();
+  assert.equal(run(join(app, "Contents/MacOS/Xenon")), "browse\nalpha-import-started true");
+  assert.equal(run(join(app, alpha.proof[2].path)), "share\nalpha-share-started");
+  assert.equal(existsSync(join(app, "Contents/Resources/Beta.txt")), false);
+  assert.deepEqual(flags, []);
+  assert.deepEqual(excluded, ["Beta.txt", "Other.swift"]);
+  assert.deepEqual(observed(app), [[true, true, true, true], [false, false]]);
+  const check = () => run(process.execPath, "scripts/lib/features.mjs", "check", "HEAD^");
+  check();
+  writeFileSync(join(dir, "changelog.d/XEN-12.json"), '{"skip":"private"}');
+  assert.throws(check, /release note/);
+});
+
+test("project generation refuses undeclared or orphaned gates and incomplete ownership", t => {
+  const { dir, generate } = fixture(t);
+  for (const [change, problem] of [
+    [{ owner: "" }, /owner/], [{ activation: alpha.owner }, /activation/], [{ prerequisites: [] }, /prerequisites/],
+    [{ reason: " " }, /reason/], [{ kind: "fix" }, /inseparable/], [{ id: beta.id }, /duplicate/],
+    [{ proof: [] }, /proof/], [{ files: ["Ghost.txt"] }, /Ghost.txt/],
+    [{ resolution: { outcome: "activated" } }, /approval/],
+  ]) {
+    writeFileSync(join(dir, "Config/Features.json"), JSON.stringify([{ ...alpha, ...change }, beta]));
+    assert.throws(generate, problem);
+  }
+  writeFileSync(join(dir, "Config/Features.json"), JSON.stringify([alpha, beta]));
+  const path = join(dir, "XenonApp/main.swift");
+  const original = readFileSync(path, "utf8");
+  writeFileSync(path, original.replaceAll("XENON_FEATURE_BETA", "XENON_FEATURE_UNKNOWN"));
+  assert.throws(generate, /UNKNOWN/);
+  writeFileSync(path, original + "\n#if XENON_UNLISTED\nprint(1)\n#endif");
+  assert.throws(generate, /UNLISTED/);
+  writeFileSync(path, original);
+  const override = join(dir, "Config/Unregistered.xcconfig");
+  writeFileSync(override, "OTHER_SWIFT_FLAGS = -DXENON_FEATURE_BETA");
+  assert.throws(generate, /misplaced/);
+  writeFileSync(override, "");
+  writeFileSync(path, original.replace(/#if XENON_FEATURE_BETA[\s\S]+/u, ""));
+  assert.throws(generate, /orphan.*BETA/);
+  writeFileSync(path, original);
+  writeFileSync(join(dir, "Config/FeatureReleases.json"), "[]");
+  assert.throws(generate, /release decision/);
+});
+
+test("cancelling a feature cannot put its resources back into distribution or erase its history", t => {
+  const { dir, run, commit, generate } = fixture(t);
+  const path = "XenonApp/main.swift";
+  commit("Cancel indexing", {
+    [path]: readFileSync(join(dir, path), "utf8").replace(/#if XENON_FEATURE_BETA[\s\S]+/u, ""),
+    "Config/Features.json": JSON.stringify([alpha, { ...beta, resolution: {
+      outcome: "cancelled", approval: "Owner decision on XEN-22", evidence: "Removed indexing"
+    } }]),
+  });
+  assert.throws(generate, /Beta.txt/);
+  run("git", "rm", "-q", "XenonApp/Beta.txt");
+  generate();
+  run(process.execPath, "scripts/lib/features.mjs", "check", "HEAD^");
+  writeFileSync(join(dir, "Config/Features.json"), JSON.stringify([alpha]));
+  writeFileSync(join(dir, "Config/FeatureReleases.json"), JSON.stringify([{ id: "ALPHA", decision: "exclude", review: "2.0.0" }]));
+  assert.throws(() => run(process.execPath, "scripts/lib/features.mjs", "check", "HEAD"), /history/);
+});

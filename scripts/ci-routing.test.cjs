@@ -22,7 +22,7 @@ test("a documentation or release-note change runs no suite", () => {
 });
 
 test("an app, package or project change runs only the iOS suite", () => {
-  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core").filter((path) => !path.startsWith("Core/AdblockFFI/")), "HostedTests/ExampleTests.swift", ...filesUnder("Extensions"), ...filesUnder("Config"), "project.yml", "Package.swift", ...filesUnder("patches"), "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"].filter((path) => !pageScripts.includes(path))) {
+  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core").filter((path) => !path.startsWith("Core/AdblockFFI/")), "HostedTests/ExampleTests.swift", ...filesUnder("Extensions"), ...filesUnder("Config"), "project.yml", "Package.swift", ...filesUnder("patches"), "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs", "scripts/feature-products.test.mjs"].filter((path) => !pageScripts.includes(path))) {
     assert.deepEqual(select(config, [path]).selected, ["ios"], path);
   }
 });
@@ -41,7 +41,7 @@ test("the ad filter converter and its toolchain need both their Rust tests and t
 });
 
 test("the scripts Xenon runs in pages, the XcodeGen installer, the icon script and the notes each build bundles need both their tooling tests and the iOS job", () => {
-  for (const path of [...pageScripts, "scripts/pinned-releases.cjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/app-icons.cjs"]) {
+  for (const path of [...pageScripts, "scripts/pinned-releases.cjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/lib/features.mjs", "scripts/app-icons.cjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios", "tooling"], path);
   }
 });
