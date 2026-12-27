@@ -580,6 +580,10 @@
       "@toolbarListen",
       "@readingVoice",
       "@listenRetry",
+      "XenonTests/PageToolsHostedTests/testBackgroundInterruptionPausesAndResumesSpeechOnMain",
+      "XenonTests/PageToolsHostedTests/testRemoteCommandsBelongOnlyToTheActiveArticle",
+      "XenonTests/PageToolsHostedTests/testInterruptionStopsTheFirstVoicePreview",
+      "XenonTests/PageToolsHostedTests/testSpeechCancellationClearsTheCurrentPreview",
       "XenonTests/BrowserSessionTests/testAbandonedListenRetryDoesNotRestoreThePreviousFailure",
       "XenonTests/BrowserSessionTests/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
       "XenonTests/BrowserSessionTests/testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings"
