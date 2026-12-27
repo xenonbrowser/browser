@@ -1217,6 +1217,33 @@ extension BrowserSessionTests {
         }
     }
 
+    func testTerminatedPageReleasesReaderAndTranslationBeforeAnotherCommit() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let page = try article()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab), view = tab.displayWebView()
+        let url = try page.url("/reader-auto")
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        tab.reader.toggleReader()
+        try await rendered("Reader opened") { tab.reader.isReader }
+
+        // End the process in the same actor turn, before Reader's suspended work can finish.
+        tab.reader.toggleReader()
+        XCTAssertTrue(tab.reader.changingReader)
+        try endProcess(of: view)
+        XCTAssertFalse(tab.reader.changingReader)
+        XCTAssertFalse(tab.reader.isReader)
+        tab.translator.toggleTranslation()
+        XCTAssertNotNil(tab.translator.translation.request)
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertEqual(tab.translator.translation, .original)
+        tab.reader.toggleReader()
+        XCTAssertTrue(tab.reader.changingReader)
+        tab.webViewWebContentProcessDidTerminate(view)
+    }
+
     func testPrivateReaderAppliesTheSavedFontOnlyAfterUnlock() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

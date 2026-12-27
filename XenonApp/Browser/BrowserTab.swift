@@ -1432,9 +1432,7 @@ extension BrowserTab: WKNavigationDelegate {
         if offeredTheme != nil { offeredTheme = nil }
         if offersVoiceDownload { offersVoiceDownload = false }
         controls = .shown
-        reader.pageReplaced()
-        translator.pageReplaced()
-        documents += 1
+        replaceDocument()
         (webView.superview as? BrowserWebView.PageHost)?.seatPage()
         faviconURL = nil
         pickedAddress = nil
@@ -1506,8 +1504,17 @@ extension BrowserTab: WKNavigationDelegate {
         }
     }
 
+    /// Invalidate outstanding script replies and release their controls together, even
+    /// when the process ends behind an error and no new navigation will commit.
+    private func replaceDocument() {
+        documents += 1
+        reader.pageReplaced()
+        translator.pageReplaced()
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if loadedWebView === webView {
+            replaceDocument()
             cancelScreenshot()
             endDocumentPrompts()
         }
@@ -1526,7 +1533,6 @@ extension BrowserTab: WKNavigationDelegate {
         hasRenderedDocument = false
         retireNavigation()
         pendingLoad = nil
-        documents += 1
         snapshots.clearPagePreview()
         if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme, !attemptedBundledRecovery {
             attemptedBundledRecovery = true
