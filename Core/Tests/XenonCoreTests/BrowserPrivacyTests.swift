@@ -393,6 +393,39 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertNil(root.presentedViewController, "A hidden tab")
     }
 
+    func testProvisionalSignInUsesOnlyTheDestinationEvenBeforeWebKitUpdatesItsURL() async throws {
+        let destination = try XCTUnwrap(URL(string: "HTTPS://router.example/settings"))
+        let basic = NSURLAuthenticationMethodHTTPBasic
+        let server = signInSpace(port: 443, protocol: "https", method: basic)
+        for previous in [nil, URL(string: "http://old.example:8080/")] {
+            let tab = BrowserTab(isPrivate: true, websiteDataStore: .nonPersistent()).hosted()
+            let view = tab.displayWebView()
+            let window = try showing(view)
+            defer { tab.dialogs.cancelPanel(); window.isHidden = true }
+            let root = try XCTUnwrap(window.rootViewController)
+            if let previous {
+                await completedNavigation(of: tab) { view.loadHTMLString("Earlier", baseURL: previous) }
+            }
+            // Hold the load at the privacy gate so the view still names the old page.
+            tab.load(destination)
+            XCTAssertFalse(tab.committed)
+            XCTAssertEqual(view.url, previous)
+            for other in [signInSpace("old.example", method: basic), signInSpace(port: 8443, protocol: "https", method: basic)] {
+                XCTAssertEqual(challenge(tab, in: view, other).dispositions, [.performDefaultHandling])
+                XCTAssertNil(root.presentedViewController)
+                tab.dialogs.cancelPanel()
+                try await promptLeaves(root)
+            }
+            let answers = challenge(tab, in: view, server)
+            let prompt = root.presentedViewController as? UIAlertController
+            XCTAssertEqual(prompt?.title, "https://router.example")
+            XCTAssertNil(prompt?.message)
+            XCTAssertTrue(answers.dispositions.isEmpty)
+            tab.dialogs.cancelPanel()
+            try await promptLeaves(root)
+        }
+    }
+
     /// Leaving the page takes its sign-in away, and WebKit hears one answer.
     func testServerSignInLeavesWithItsPage() async throws {
         let fixture = try BrowserFixture()

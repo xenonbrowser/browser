@@ -33,9 +33,12 @@ final class TabPageDialogs: TabController {
     private var panel: UIAlertController? { answer?.alert }
     /// The page that heard a location answer its site's settings don't hold, until that page is replaced.
     private var unsavedLocationPage: WKNavigation?
+    /// An allowed main-frame request, including a redirect that WebKit hasn't published yet.
+    var mainFrameDestination: URL?
 
     /// Until now the committed page could not ask. Any question came from the page it replaces.
     func pageCommitted(_ navigation: WKNavigation?) {
+        mainFrameDestination = nil
         if unsavedLocationPage === navigation { unsavedLocationPage = nil }
     }
 
@@ -108,13 +111,17 @@ final class TabPageDialogs: TabController {
     func signIn(to challenge: URLAuthenticationChallenge, in webView: WKWebView,
                 completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let space = challenge.protectionSpace
-        guard Self.passwordMethods.contains(space.authenticationMethod), !space.isProxy(),
-              let page = webView.url, page.scheme == space.protocol, page.host?.lowercased() == space.host.lowercased(),
-              (page.port ?? Self.defaultPort(page.scheme)) == space.port else {
+        guard let tab, tab.loadedWebView === webView, Self.passwordMethods.contains(space.authenticationMethod),
+              !space.isProxy() else { return completionHandler(.performDefaultHandling, nil) }
+        // Never accept both origins. The previous page can still be in the view while the next one signs in.
+        let destination = tab.allowedNavigation ? mainFrameDestination : nil
+        let page = tab.committed ? webView.url ?? tab.url : destination ?? tab.url ?? webView.url
+        guard let page, let scheme = page.scheme?.lowercased(), page.isHTTPOrHTTPS,
+              scheme == space.protocol?.lowercased(), page.host?.lowercased() == space.host.lowercased(),
+              (page.port ?? Self.defaultPort(scheme)) == space.port else {
             return completionHandler(.performDefaultHandling, nil)
         }
         let refused = challenge.previousFailureCount > 0
-        let scheme = page.scheme ?? "http"
         let message = [refused ? "The user name or password is incorrect." : nil,
                        scheme == "https" ? nil : "Your password will be sent without encryption."].compactMap(\.self)
         ask(webView, title: Self.originTitle(scheme, space.host, space.port),

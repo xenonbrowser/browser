@@ -1846,7 +1846,10 @@ extension BrowserTab: WKNavigationDelegate {
         if navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload {
             traceNavigation("policy asked", in: webView)
             await preparePageScripts(for: url, in: webView)
-            if loadedWebView === webView { allowedNavigation = true }
+            if loadedWebView === webView, departure == departures {
+                dialogs.mainFrameDestination = url
+                allowedNavigation = true
+            }
             traceNavigation("policy allowed", in: webView)
         }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
