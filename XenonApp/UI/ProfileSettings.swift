@@ -162,6 +162,7 @@ struct ProfileRow: View {
 }
 
 private struct ProfileEditor: View {
+    @Environment(\.supportStore) private var store
     @Environment(BrowserStore.self) private var browser
     @EnvironmentObject private var profiles: BrowserProfiles
     @EnvironmentObject private var scene: BrowserScene
@@ -200,7 +201,7 @@ private struct ProfileEditor: View {
                     }
                 }
                 Section {
-                    let shown = (chosenTheme ?? savedTheme).available
+                    let shown = (chosenTheme ?? savedTheme).available(in: store)
                     NavigationLink {
                         ThemeSettings(selection: Binding(get: { chosenTheme ?? savedTheme },
                                                          set: { chosenTheme = $0 }),

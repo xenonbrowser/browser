@@ -469,14 +469,40 @@ cancelled runs. GitHub runners need no tracker credentials. See [Main CI repair]
 For copy changes verify screenshots on affected layouts for wrapping, clipping and obscured controls.
 Include the selected tests and evidence in the PR. Required CI still applies to the final head.
 
+## Hosting a screen in XenonTests
+
+Put app-only XCTest suites in `HostedTests/` with the class name as the filename. Xcode tracks the
+folder automatically and Swift Package Manager skips it. Run `pnpm test:focus XenonTests/HostedViewSmokeTests`.
+An edit to one suite selects that suite or its affected methods. Both shared harness files select hosted smoke.
+
+Subclass `HostedView` for the same display waits, accessibility lookup and automatic window cleanup.
+
+```swift
+let host = try await HostedBrowser(in: self)
+let window = try host.mount(.settings(), variant: .init(size: HostedSize.duoInner, style: .dark))
+let row = try await awaitElement("Browser Theme", in: window)
+XCTAssertTrue(HostedAccessibility.activate(row))
+try await awaitElement("Default", in: window)
+```
+
+Use `hostWindow(view, variant:)` for a standalone view. For a screen that reads the browser, mount
+the smallest matching `HostedBrowser.Screen`. Seed its fixture in the initializer's trailing closure.
+Pass `feedbackPreview: FeedbackPreview()` to use the in-process inbox. For site panels, call
+`try await host.load(page)` with a `LocalPageFixture` before mounting. The fixture owns its defaults,
+profile, scene and test files. Dismantle a window before a second layout with `hostedScene.dismantleWindows()`.
+
+Wait for an action's observable result with `awaitElement` or `awaitCondition`. Use
+`requireElementScrolling` for a lazy list and `windowPixels` for point samples from one committed frame.
+Synthetic windows use a local keyboard by default. Set `usesLocalKeyboard: false` only for a keyboard
+check. Keep real gestures, system UI, hinge changes and cold relaunches in XCUITest.
+
 ## Adding a test
 
 Find the test that would catch the regression and extend it first. Choose the first tier that can prove it.
 
 1. Default to `XenonCoreTests` with `swift test` for logic, persistence, networking and presentation policy.
 2. Use `HostedTests/` in `XenonTests` for SwiftUI, UIKit and WebKit layout and wiring. Mount the view with
-   `HostedView` for sizes, Dynamic Type, accessibility, hit testing and pixels. The hosted harness is being
-   introduced separately. Until it lands, use the existing app-hosted fixtures for these contracts.
+   `HostedView` for sizes, Dynamic Type, accessibility, hit testing and pixels. See [Hosting a screen](#hosting-a-screen-in-xenontests).
 3. Extend an existing concrete suite in `UITests/` only when the test must cross one of these boundaries.
 
 | Boundary | What the test needs |
@@ -522,7 +548,7 @@ check runs before push and in Linux tooling CI against the first parent of the m
   so the request and the drawing each get the ceiling and a failure names the stage that stalled.
   Use `disappears()` for transitions away and `settles` for any other state. XCTest's own waits look again only after a
   whole second. Avoid sleeps and retries.
-- Xcode picks up Swift additions, moves and deletions within `XenonApp/` or `UITests/` automatically.
+- Xcode picks up Swift additions, moves and deletions within `XenonApp/`, `HostedTests/` or `UITests/` automatically.
   Run `pnpm xcodegen generate` after changing `project.yml` (including target settings, shared sources
   or resource phases) or adding, moving or deleting files in ordinary groups such as `Core/Tests/XenonCoreTests/`.
   Keep the UI class and filename identical for focused selection. Update the feature mapping in

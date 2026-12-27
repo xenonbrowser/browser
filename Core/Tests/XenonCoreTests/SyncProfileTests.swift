@@ -8,8 +8,10 @@ import os
 @MainActor
 final class SyncProfileTests: XCTestCase {
     /// The keychain items of one installation, and a network that can go away.
-    private final class Device: Sendable {
-        let service = SyncPreview()
+    final class Device: Sendable {
+        let service: SyncPreview
+        init(service: SyncPreview = SyncPreview()) { self.service = service }
+
         let isOffline = OSAllocatedUnfairLock(initialState: false)
         private let stores = OSAllocatedUnfairLock(initialState: [String: SyncMemoryStore]())
 

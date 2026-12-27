@@ -88,6 +88,7 @@ struct StartPageMark: View {
 /// The start page: the sections chosen for it, favorites as tiles and pages as cards, with the full lists a tap
 /// on a heading away. Nothing on it is pulled sideways.
 struct NewTabView: View {
+    @Environment(\.supportStore) private var store
     @Environment(BrowserStore.self) private var browser
     @Environment(\.showSheet) private var show
     @Environment(\.horizontalSizeClass) private var width
@@ -148,7 +149,7 @@ struct NewTabView: View {
     @AppStorage(StartSection.glowKey) private var glow = true
     private var contentTop: CGFloat { topInset + (controlsEdge == .top ? controlsHeight : 0) }
     private var fetchesIcons: Bool { previewInsets == nil && !tab.isPrivate }
-    private var backgroundTheme: XenonTheme { theme.background(ground) }
+    private var backgroundTheme: XenonTheme { theme.background(ground, support: store) }
     @ViewBuilder private var airborneSnow: some View {
         if previewInsets == nil, backgroundTheme.collection == .christmas {
             SnowSurface(resting: tab.url == nil && !tab.editingAddress)

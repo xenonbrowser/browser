@@ -59,9 +59,12 @@ final class SimulatedSignIn {
     private var answer: CheckedContinuation<String?, Never>?
     private(set) var isAsking = false
 
-    var signIn: SyncSignIn {
-        SyncSignIn(passkey: { options in try await SyncPreview.shared.signIn(as: await self.person()).passkey(options) },
-                   page: { start, callback in try await SyncPreview.shared.signIn(as: await self.person()).page(start, callback) })
+    func signIn(using preview: SyncPreview?) -> SyncSignIn {
+        SyncSignIn(passkey: { options in
+            try await (preview ?? .shared).signIn(as: await self.person()).passkey(options)
+        }, page: { start, callback in
+            try await (preview ?? .shared).signIn(as: await self.person()).page(start, callback)
+        })
     }
 
     private func person() async -> String? {

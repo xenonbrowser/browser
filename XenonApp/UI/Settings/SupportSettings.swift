@@ -60,7 +60,7 @@ struct SupportSettings: View {
     @State private var planID: Product.ID?
     @State private var tipID: Product.ID?
     @State private var catalog = AppIconCatalog(categories: [])
-    private let store = SupportStore.shared
+    @Environment(\.supportStore) private var store
 
     init(tipTier: Int? = nil) {
         _wantsTip = State(initialValue: tipTier != nil)

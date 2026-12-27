@@ -85,7 +85,7 @@ struct PrivateThemeLink: View {
     @Environment(\.regularCollection) private var regular
     @AppStorage(XenonTheme.Collection.privateKey) private var selection: XenonTheme.Collection?
     @Environment(\.privateBrowserTheme) private var palette
-    private let store = SupportStore.shared
+    @Environment(\.supportStore) private var store
 
     var body: some View {
         NavigationLink {
@@ -133,7 +133,7 @@ struct ThemeSettings: View {
     var pickingForProfile = false
     @Environment(\.browserTheme) private var theme
     @Environment(\.dynamicTypeSize) private var textSize
-    private let store = SupportStore.shared
+    @Environment(\.supportStore) private var store
 
     // Holiday and private settings write through to the current window.
     // A profile draft must only change its own regular theme selection.
@@ -141,7 +141,7 @@ struct ThemeSettings: View {
 
     private var selected: XenonTheme.Collection? {
         if privateBrowsing, let selection, !store.offers(selection) { return nil }
-        return selection?.available
+        return selection?.available(in: store)
     }
 
     var body: some View {
@@ -281,6 +281,7 @@ struct ThemeSettings: View {
 
 /// A nil background follows the browser theme. An explicit choice survives theme changes.
 struct StartPageSettings: View {
+    @Environment(\.supportStore) private var store
     /// The stack showing this page. Background is pushed as a value on it: see the row below.
     @Binding var path: NavigationPath
     var showsSky = false
@@ -298,9 +299,9 @@ struct StartPageSettings: View {
                 // a loaded iPad, so the main thread never went idle on Background (XEN-264). Push a value instead.
                 Button { path.append(StartPageBackground()) } label: {
                     HStack {
-                        Label { Text(SettingsPage.Control.background) } icon: { theme.background(ground).swatch }
+                        Label { Text(SettingsPage.Control.background) } icon: { theme.background(ground, support: store).swatch }
                         Spacer()
-                        Text(ground?.available.rawValue ?? "Match Theme").foregroundStyle(.secondary)
+                        Text(ground?.available(in: store).rawValue ?? "Match Theme").foregroundStyle(.secondary)
                         DisclosureChevron()
                     }
                     .contentShape(Rectangle())
@@ -369,6 +370,7 @@ extension AppIconCatalog {
 }
 
 struct AppIconSettings: View {
+    @Environment(\.supportStore) private var store
     @State private var catalog = AppIconCatalog(categories: [])
     @State private var selectedID: String?
     @State private var errorMessage: String?
@@ -376,10 +378,10 @@ struct AppIconSettings: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let available = Set(SupportStore.shared.availableIcons(in: catalog).icons.map(\.id))
+        let available = Set(store.availableIcons(in: catalog).icons.map(\.id))
         let free = AppIconCategory(id: "included", title: "Included", icons: catalog.available().icons)
         let sections = [free] + catalog.nonEmptyCategories.filter {
-            $0.requirement != nil && SupportStore.shared.shows($0.requirement)
+            $0.requirement != nil && store.shows($0.requirement)
         }
         let columns = [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 230 : 105), spacing: 10)]
         ScrollView {
@@ -408,11 +410,11 @@ struct AppIconSettings: View {
             catalog = await AppIconCatalog.loadBundled()
             syncSelection()
         }
-        .onChange(of: SupportStore.shared.iconName) { syncSelection() }
+        .onChange(of: store.iconName) { syncSelection() }
     }
 
     private func syncSelection() {
-        selectedID = catalog.selectedIcon(for: UIApplication.shared.alternateIconName)?.id
+        selectedID = catalog.selectedIcon(for: store.installedIconName)?.id
     }
 
     private func choose(_ icon: AppIconEntry) {
@@ -420,7 +422,7 @@ struct AppIconSettings: View {
         errorMessage = nil
         Task {
             do {
-                try await SupportStore.shared.choose(icon, from: catalog)
+                try await store.choose(icon, from: catalog)
                 syncSelection()
             } catch {
                 errorMessage = error.localizedDescription

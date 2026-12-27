@@ -27,13 +27,22 @@ struct BrowserRootView: View {
     @State private var showsDownload = false
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
-    var settings = SettingsView.Presentation()
+    let settings: SettingsView.Presentation
     private var refreshReports: Bool {
         feedbackStore.reports != nil && scenePhase == .active && browser.tabManager.startPageReady &&
             browser.canShowReports
     }
     private var showsSettings: Bool { settings.isPresented }
-    @State private var feedbackStore = FeedbackConfiguration.shared.composer()
+    @State private var feedbackStore: XenonFeedbackStore
+
+    // Reports travel with the composer so the sheet and notification routes use the same inbox.
+    init(windowScene: UIWindowScene?, settings: SettingsView.Presentation = .init(),
+         feedbackStore: XenonFeedbackStore? = nil) {
+        self.windowScene = windowScene
+        self.settings = settings
+        _feedbackStore = State(initialValue: feedbackStore ?? FeedbackConfiguration.shared.composer())
+    }
+
     @State private var viewportSize = CGSize.zero
     @State private var hasActiveFold = false
     @AppStorage(BrowserWindow.foldsKey) private var deviceFolds = false

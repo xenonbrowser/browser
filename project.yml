@@ -157,6 +157,8 @@ targets:
     platform: iOS
     sources:
       - path: Core/Tests/XenonCoreTests
+      - path: HostedTests
+        type: syncedFolder
       - path: Config/Support.storekit
         buildPhase: resources
     dependencies:

@@ -2,16 +2,20 @@ import SwiftUI
 import XenonCore
 
 extension XenonTheme.Collection {
-    static var appearanceDate: Date {
+    static var appearanceDate: Date { appearanceDate(in: .standard) }
+
+    static func appearanceDate(in defaults: UserDefaults) -> Date {
         #if DEBUG && targetEnvironment(simulator)
         // Preview seasonal layouts without changing the simulator's system clock.
-        if let value = UserDefaults.standard.string(forKey: "xenon.appearance.previewDate"),
+        if let value = defaults.string(forKey: "xenon.appearance.previewDate"),
            let date = try? Date(value, strategy: .iso8601) { return date }
         #endif
         return .now
     }
 
-    @MainActor var available: Self { SupportStore.shared.offers(self) ? self : .standard }
+    @MainActor var available: Self { available(in: .shared) }
+
+    @MainActor func available(in store: SupportStore) -> Self { store.offers(self) ? self : .standard }
 
     static func saved(in defaults: UserDefaults) -> Self {
         defaults.string(forKey: themeKey).flatMap(Self.init) ?? .standard
@@ -24,9 +28,9 @@ extension XenonTheme.Collection {
     }
 
     /// Only an explicit theme choice replaces a custom background.
-    func apply(in defaults: UserDefaults = .standard, at date: Date = Self.appearanceDate) {
+    func apply(in defaults: UserDefaults = .standard, at date: Date? = nil) {
         // A deliberate choice (including a discovery) takes effect even during Christmas week.
-        if Self.isChristmasWeek(date), Self.keepsChristmas(in: defaults) {
+        if Self.isChristmasWeek(date ?? Self.appearanceDate(in: defaults)), Self.keepsChristmas(in: defaults) {
             defaults.set(false, forKey: Self.christmasKey)
         }
         defaults.removeObject(forKey: Self.groundKey)
@@ -52,8 +56,8 @@ extension XenonTheme {
     }
 
     /// No override means the start page follows the browser, including a later theme change.
-    @MainActor func background(_ choice: Collection?) -> XenonTheme {
-        ownsBackground ? self : choice?.available.palette ?? self
+    @MainActor func background(_ choice: Collection?, support: SupportStore = .shared) -> XenonTheme {
+        ownsBackground ? self : choice?.available(in: support).palette ?? self
     }
 
     /// Keep the winter landscape behind native content. Other collections keep their plain sheet canvas.
@@ -185,6 +189,12 @@ extension SupportStore {
 }
 
 extension EnvironmentValues {
+    @Entry private var supportOverride: SupportStore?
+    @MainActor var supportStore: SupportStore {
+        get { supportOverride ?? .shared }
+        set { supportOverride = newValue }
+    }
+
     /// The system maps bottom-bar items to the lower end of the vertical rail.
     var bottomSheetRail: Bool {
         if #available(iOS 27.1, *) {
@@ -221,6 +231,7 @@ extension Spring {
 
 /// The landscape behind the start page and the address suggestions shown on it, or a plain ground with Artwork off.
 struct StartBackdrop<Sky: View>: View {
+    @Environment(\.supportStore) private var store
     @Environment(\.browserTheme) private var theme
     @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
     @AppStorage(StartSection.glowKey) private var artwork = true
@@ -236,7 +247,7 @@ struct StartBackdrop<Sky: View>: View {
     var body: some View {
         let edges: Edge.Set = bleeds ? .all : []
         if artwork {
-            let palette = theme.background(ground)
+            let palette = theme.background(ground, support: store)
             Group {
                 if ready {
                     palette.startCanvas(sparse: sparse).overlay(alignment: .top) { sky(palette) }
