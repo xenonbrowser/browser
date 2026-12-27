@@ -158,7 +158,7 @@ test("only main shard 1 fills the compilation cache and only simulator builds re
   };
   for (const [event_name, shard, restore, save] of [
     ["push", 1, true, true], ["push", 2, true, false], ["merge_group", 0, true, false],
-    ["merge_group", "handset", true, false], ["merge_group", "checks", false, false],
+    ["merge_group", "handset", true, false], ["merge_group", "overflow", true, false],
     ["workflow_dispatch", 1, false, false],
   ]) {
     const context = { github: { event_name, ref: event_name === "push" ? "refs/heads/main" : "other" },
@@ -183,34 +183,44 @@ test("a draft becoming ready starts CI alongside the usual pull request events",
 });
 
 // CI Gate needs the whole matrix, so a shard counts only if it is in the list (XEN-726).
-test("the merge queue starts a Mac only for selected jobs and shares the iPhone runner with package checks", () => {
+test("GetMac matrix gates pooled jobs and shares six concurrency groups with release fallback", () => {
   const [ci, verify] = ["ci", "ios-verify"].map((name) => readFileSync(`.github/workflows/${name}.yml`, "utf8"));
   const format = (text, ...values) => text.replace(/\{(\d)\}/gu, (_, index) => values[index]);
   const run = (expression, context) => new Function("fromJSON", "format", ...Object.keys(context), `return ${expression}`)(JSON.parse, format, ...Object.values(context));
   const folded = (key) => verify.match(new RegExp(`^ +${key}: >-\\n +\\$\\{\\{ ([^]*?) \\}\\}$`, "mu"))[1];
-  const wired = (name, outputs) => run(ci.match(new RegExp(`^ {6}${name}: \\$\\{\\{ ((?:needs|github)\\..*) \\}\\}$`, "mu"))?.[1] ?? "false",
-    { github: { event_name: "merge_group" }, needs: { changes: { outputs: { base: "landed", ...outputs } } } });
-  const jobs = (inputs) => run(folded("shard"), { inputs }).map((shard) =>
-    [shard, run(folded("name"), { inputs, matrix: { shard } }), run(verify.match(/^ {4}runs-on: \$\{\{ (.*) \}\}$/mu)[1], { inputs, matrix: { shard } })]);
-  const first = [0, "build and affected tests", "getmac-golden-gate-rc"];
-  const phone = ["handset", "iPhone affected tests", "getmac-golden-gate-rc"];
-  const checks = ["checks", "package and bundle checks", "getmac-golden-gate-rc"];
-  for (const [outputs, expected] of [
-    [{ checks: "true" }, [first, checks]],
-    [{ checks: "true", handset: "true" }, [first, phone]],
-    [{}, [first]], [{ handset: "true" }, [first, phone]],
-  ]) {
-    assert.deepEqual(jobs({ background: false, regression: false, handset: wired("handset", outputs),
-      checks: wired("checks", outputs) }), expected, JSON.stringify(outputs));
+  const include = [{ shard: 0, slot: 4 }, { shard: "handset", slot: 5 }, { shard: "overflow", slot: 6 }];
+  const outputs = { queue: JSON.stringify({ matrix: { include } }) };
+  const queue = run(ci.match(/^      queue: \$\{\{ (needs\..*) \}\}$/mu)[1], { needs: { changes: { outputs } } });
+  const inputs = { background: false, regression: false, queue };
+  const matrix = verify.includes("matrix: >-") ? run(folded("matrix"), { inputs }) : run(folded("shard"), { inputs });
+  assert.deepEqual(matrix, { include });
+  const group = verify.match(/^      group: \$\{\{ (.*) \}\}$/mu)[1];
+  const checks = verify.match(/Check which inputs the changes touch\n +if: (.*)/u)[1];
+  const slots = new Set();
+  const shardId = verify.match(/^      XENON_SHARD: \$\{\{ (.*) \}\}$/mu)[1];
+  for (const job of include) {
+    const context = { inputs, matrix: job };
+    assert.equal(run(checks, context), job.shard === 0);
+    assert.equal(run(shardId, context), job.shard);
+    assert.ok(run(folded("name"), context).endsWith(`(GetMac ${job.slot})`));
+    slots.add(run(group, context));
   }
+  const jobs = inputs => run(folded("matrix"), { inputs }).shard;
   for (const [background, count, runner] of [[true, 5, "xcode-27"], [false, 3, "getmac-golden-gate-rc"]]) {
-    assert.deepEqual(jobs({ background, regression: true, legacyDuo: true }),
-      Array.from({ length: count }, (_, i) => [i + 1, `simulator ${i + 1} of ${count}`, runner]));
+    const inputs = { background, regression: true, legacyDuo: true };
+    assert.deepEqual(jobs(inputs), Array.from({ length: count }, (_, i) => i + 1));
+    for (const shard of jobs(inputs)) {
+      const context = { inputs, matrix: { shard }, github: { run_id: 7, run_attempt: 1 } };
+      assert.equal(run(verify.match(/^    runs-on: \$\{\{ (.*) \}\}$/mu)[1], context), runner);
+      if (background) assert.equal(run(folded("name"), context), `simulator ${shard} of 5`);
+      else slots.add(run(group, context));
+    }
   }
-  assert.deepEqual(jobs({ background: false, regression: false, legacyDuo: true }), [first]);
-  const missing = { base: "" };
-  assert.deepEqual(jobs({ background: false, regression: wired("regression", missing),
-    handset: wired("handset", missing) }).map(([shard]) => shard), [1, 2, 3]);
+  assert.deepEqual([...slots].sort(), [1, 2, 3, 4, 5, 6].map(n => "getmac-" + n));
+  assert.deepEqual(jobs({ ref: "release" }), [0]);
+  assert.ok(slots.has(run(group, { inputs: { ref: "release" }, matrix: { shard: 0 } })));
+  assert.match(verify, /queue: max/u);
+  assert.match(ci, /gate:\n    name: CI Gate\n    needs: \[changes, ios,/u);
 });
 
 // The iOS suite also covers tests, tools and generated files, which nobody using the app can see change.

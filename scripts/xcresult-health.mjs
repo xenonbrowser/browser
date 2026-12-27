@@ -33,10 +33,15 @@ export function selectedCases(results, id) {
 }
 
 // A retried method that now skips failed before reaching its device check: the skip is its outcome there.
-export function verify(results, selection, retried = false) {
+export function verify(results, selection, retried = false, expanded = []) {
   const ran = ["Passed", "Failed", "Expected Failure", ...retried ? ["Skipped"] : []];
   for (const id of selection) {
     const matches = selectedCases(results, id);
+    // A whole class can contain a phone-only method. Even when split, require its explicit
+    // skip and an executed class sibling. Never excuse an absent result or a direct selector.
+    const parent = expanded.find(suite => id.startsWith(suite + "/"));
+    if (parent && matches.some(test => test.result === "Skipped") &&
+        selectedCases(results, parent).some(test => ran.includes(test.result))) continue;
     if (!matches.some(test => ran.includes(test.result))) {
       throw new Error("No test executed for " + id);
     }

@@ -3,6 +3,7 @@ import { existsSync, globSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { gitIn, route, select, selectDiff } from "@maudecode/ci/lib/suites.js";
 import routes from "../.github/ci-suites.json" with { type: "json" };
+import timings from "./getmac-seconds.json" with { type: "json" };
 import ownership from "./test-ownership.json" with { type: "json" };
 import { recordedMaps, changedContracts, coverage } from "./ui-test-coverage.mjs";
 
@@ -35,13 +36,13 @@ const protectedTest = id => !id.startsWith(ui + "/") || required.has(id) ||
 
 const session = hosted + "/BrowserSessionTests";
 
-// Mean first-attempt seconds per iPad UI method across GetMac runs 50055995952
-// and 50067331497, rounded by class. Count new tests even before they have timings.
-const getMacSeconds = {
-  AddressUITests: 51, EdgeToolbarUITests: 28, LibraryUITests: 40, PageToolsUITests: 32,
-  SettingsUITests: 39, StartPageUITests: 67, TabOverviewUITests: 24, ViewportUITests: 36, XenonUITests: 19,
-};
-const uiSeconds = name => getMacSeconds[name] ?? 35;
+// Rounded mean first-attempt iPad seconds from GetMac queue runs 51928399078, 51953468292,
+// 51970382371, 52020897536 and 52026244562. New methods use their class mean.
+const classSeconds = new Map(Object.entries(timings).map(([name, methods]) => {
+  const values = Object.values(methods);
+  return [name, Math.round(values.reduce((a, b) => a + b) / values.length)];
+}));
+const uiSeconds = (name, method) => timings[name]?.[method] ?? classSeconds.get(name) ?? 35;
 
 function sources(target) {
   const directory = target === ui ? "UITests" : "Core/Tests/XenonCoreTests";
@@ -98,14 +99,13 @@ export function estimate(ids) {
       expandedMethodCount += count;
       if (target === ui) {
         uiCount += count;
-        seconds += count * uiSeconds(name);
+        seconds += count * uiSeconds(name, method);
       }
     }
   }
   if (expandedMethodCount > uiCount) {
-    // Spread the hosted iPad time in GetMac run 50067331497 over the current inventory.
-    const total = [...methodCounts(hosted).values()].reduce((a, b) => a + b, 0);
-    seconds += (expandedMethodCount - uiCount) * 435 / Math.max(1, total);
+    // Run 51970382371 executed 306 hosted tests in 376s before focused retries.
+    seconds += (expandedMethodCount - uiCount) * 376 / 306;
   }
   return { expandedMethodCount, uiCount, seconds };
 }
@@ -350,16 +350,66 @@ export function plan(paths, methods = new Map(), {
 
 // Only split an incidental app owner when the existing recordings actually rule out a method.
 // Direct edits and uncertain fixtures retain their own independent selectors.
-function ownerMethods(id) {
+function ownerMethods(id, partition = false) {
   const suite = /^XenonUITests\/(\w+)$/.exec(id)?.[1];
   if (!suite) return id;
   const file = "UITests/" + suite + ".swift";
   if (!existsSync(file)) return id;
   const source = readFileSync(file, "utf8");
   const names = [...testMembers(source).methods.keys()].filter(name => name.startsWith("test"));
-  if (source.includes("XCTSkip") || !names.length || names.length !== methodCounts(ui).get(suite)
+  if ((!partition && source.includes("XCTSkip")) || !names.length || names.length !== methodCounts(ui).get(suite)
       || names.length !== source.match(/\bfunc\s+test\w*\s*\(/g)?.length) return id;
   return names.map(name => id + "/" + name);
+}
+
+// A queue entry always builds once. Reuse the second build for both phones and spare iPad
+// work. Compare the balanced plan with one more build only for a long critical path.
+export function queueShards(selected, slots) {
+  const { pad, handset, duo } = selected;
+  const split = pad.length > 0 && handset.length > 0;
+  const primary = pad.filter(id => !matches(id, ui));
+  const expanded = [];
+  const items = pad.filter(id => matches(id, ui)).flatMap(id => {
+    const methods = ownerMethods(id, true);
+    if (Array.isArray(methods)) expanded.push(id);
+    return methods;
+  }).map(id => ({ id, cost: estimate([id]).seconds })).sort((a, b) => b.cost - a.cost);
+  // Run 51970382371: package 84s, bundle 30s. Budget one second each for size and responsiveness.
+  const fixed = estimate(primary).seconds + 2 + (selected.package ? 84 : 0) + (selected.bundle ? 30 : 0);
+  const phones = estimate(handset).seconds + estimate(duo).seconds;
+  function balance(extra) {
+    const shards = { 0: { pad: [...primary], handset: split ? [] : handset, duo: split ? [] : duo } };
+    const loads = [fixed + (split ? 0 : phones)];
+    if (split) {
+      shards.handset = { pad: [], handset, duo };
+      loads.push(phones);
+    }
+    if (extra) {
+      shards.overflow = { pad: [], handset: [], duo: [] };
+      loads.push(0);
+    }
+    const workers = Object.values(shards);
+    for (const { id, cost } of items) {
+      const next = loads.indexOf(Math.min(...loads));
+      workers[next].pad.push(id);
+      loads[next] += cost;
+    }
+    return { shards, seconds: Math.max(...loads) };
+  }
+  let plan = balance(false);
+  if (plan.seconds > 1800 && slots.length > Object.keys(plan.shards).length) {
+    const wider = balance(true);
+    if (wider.seconds < plan.seconds && wider.shards.overflow.pad.length) plan = wider;
+  }
+  const { shards } = plan;
+  // No partition needed. Preserve the original selectors and their class skip semantics.
+  if (!split && !shards.overflow) {
+    shards[0].pad = pad;
+    expanded.length = 0;
+  }
+  const order = [...new Set([...slots, 4, 5])];
+  const include = Object.keys(shards).map((key, i) => ({ shard: key === "0" ? 0 : key, slot: order[i] }));
+  return { matrix: { include }, shards, expanded };
 }
 
 export function uiSources() {

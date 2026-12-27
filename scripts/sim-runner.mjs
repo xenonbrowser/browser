@@ -434,7 +434,7 @@ export async function simulate(selection, device, build, retries = 0, reports, r
   }
   describe(report);
   // Every test chosen for the Duo must run there, so a skip on a retry is no outcome either.
-  verify(report.tests, selection, retried && !build.duo);
+  verify(report.tests, selection, retried && !build.duo, build.expanded);
   const failed = report.tests.some(t => t.result === "Failed");
   // A failed test can have passing siblings. Infrastructure errors cannot
   // supply reusable evidence, even if Xcode wrote a partial bundle.

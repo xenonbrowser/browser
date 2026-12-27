@@ -72,8 +72,6 @@ jobs:
       queue: ${{ steps.devices.outputs.queue }}
       ios: ${{ steps.select.outputs.ios }}
       tooling: ${{ steps.devices.outputs.tooling || steps.suites.outputs.tooling }}
-      checks: ${{ steps.devices.outputs.package == 'true' || steps.devices.outputs.bundle == 'true' }}
-      handset: ${{ steps.devices.outputs.handset }}
       rust: ${{ steps.devices.outputs.rust || steps.suites.outputs.rust }}
       site: ${{ steps.devices.outputs.site || steps.suites.outputs.site }}
     steps:
@@ -123,7 +121,7 @@ jobs:
           path: node_modules/@maudecode/ci
           persist-credentials: false
       - id: devices
-        name: Select the device, package and bundle jobs for the queue
+        name: Freeze device assignments and reserve GetMac slots for the queue
         if: *queue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -218,8 +216,6 @@ jobs:
       base: ${{ github.event_name == 'merge_group' && needs.changes.outputs.base || '' }}
       regression: ${{ github.event_name != 'merge_group' || needs.changes.outputs.base == '' }}
       background: ${{ github.event_name != 'merge_group' }}
-      checks: ${{ needs.changes.outputs.checks == 'true' }}
-      handset: ${{ needs.changes.outputs.handset == 'true' }}
 
   tooling:
     name: tooling

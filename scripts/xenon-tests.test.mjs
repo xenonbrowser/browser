@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import replays from "./queue-replay.json" with { type: "json" };
 import { runDestinations } from "./sim-runner.mjs";
-import { changedMethods, plan, regressionShards, withDuo } from "./test-selection.mjs";
+import { changedMethods, estimate, plan, queueShards, regressionShards, withDuo } from "./test-selection.mjs";
 import { cases, failedSelection, recurring, verify } from "./xcresult-health.mjs";
 import { gitEnv, makeTempRepo, standInEnv, standInShell } from "./test-helpers.mjs";
 
@@ -227,7 +227,13 @@ test("a passing neighbor or a skipped case cannot satisfy a requested test", () 
     { id: "XenonUITests/Forms/testEdit", result: "Skipped" },
     { id: "XenonUITests/Forms/testEditAgain", result: "Passed" },
   ];
-  verify(results, ["XenonUITests/Forms"]);
+  const suite = ["XenonUITests/Forms"];
+  verify(results, suite);
+  // A class split into methods must account even for its device skips, but a skip alone proves nothing.
+  const expanded = results.map(test => test.id);
+  verify(results, expanded, false, suite);
+  assert.throws(() => verify(results.slice(1), expanded, false, suite), /No test executed/);
+  assert.throws(() => verify(results.slice(0, 1), expanded.slice(0, 1), false, suite), /No test executed/);
   assert.throws(() => verify(results, ["XenonUITests/Forms/testEdit"]), /No test executed/);
   assert.throws(() => verify(results, ["XenonUITests/Forms", "XenonTests"]), /No test executed/);
 });
@@ -395,7 +401,7 @@ test("local focus guard checks whole UI selectors and the combined method limit 
   }
   const atLimit = run(...methods, methods[0]);
   assert.equal(atLimit.status, 0, atLimit.stderr);
-  assert.match(atLimit.stdout, /15 expanded methods.*585s/);
+  assert.match(atLimit.stdout, /15 expanded methods.*345s/);
   const allowed = run("XenonUITests", "--allow-broad", "shared launch fixture");
   assert.equal(allowed.status, 0, allowed.stderr);
   assert.ok(runRecords(cwd).some(r => r.selection.includes("XenonUITests") && r.broadReason === "shared launch fixture"));
@@ -708,17 +714,17 @@ test("a clean review edit reuses only passing methods with intact evidence and m
 });
 
 // Runs one command as a merge queue job does, for a change to one file.
-function queueRunner(cwd, event = "merge_group") {
+function queueRunner(cwd, event = "merge_group", env = {}) {
   mkdirSync(join(cwd, "Build/Products"), { recursive: true });
   writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
   return (change, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), ...args],
     { cwd, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(cwd), CHANGE: change,
       STALL_TEST: "none", XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", DEVELOPER_DIR: "", XENON_IOS: "27.3",
-      GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: event } });
+      GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: event, ...env } });
 }
 
 test("session viewport helpers select only callers that run on each destination", t => {
-  const cwd = simulatorFixture(t), cli = queueRunner(cwd);
+  const cwd = simulatorFixture(t);
   const path = "Core/Tests/XenonCoreTests/SessionViewportTests.swift";
   mkdirSync(join(cwd, "Core/Tests/XenonCoreTests"), { recursive: true });
   const source = `final class SessionViewportTests: BrowserSessionTestCase {
@@ -736,14 +742,17 @@ test("session viewport helpers select only callers that run on each destination"
   const { commit, dispatch } = queueStack(t, { [path]: source });
   commit("prior feature", { "XenonApp/Browser/BrowserHaptics.swift": "edit" });
   commit("viewport helper", { [path]: edited });
-  const { selected, shadow } = dispatch("shadow").queue;
+  const { selected, shadow, shards } = dispatch("shadow").queue;
   for (const device of ["pad", "handset"]) {
-    cli(path, "ci-affected", "landed", device, cwd);
+    const env = { XENON_QUEUE: JSON.stringify({ selected, shadow, shards }), XENON_SHARD: device === "pad" ? "0" : "handset" };
+    queueRunner(cwd, "merge_group", env)(path, "ci-affected", "landed", cwd);
     const expected = device === "pad" ? ["testShared", "testTablet"] : ["testShared"];
     const suite = "XenonTests/SessionViewportTests/";
     const ids = expected.map(name => suite + name);
     for (const plan of [selected, shadow]) assert.deepEqual(plan[device].filter(id => id.startsWith(suite)), ids);
-    assert.deepEqual(readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n"), ids.map(id => "-only-testing:" + id));
+    const model = device === "pad" ? "iPad" : "iPhone";
+    const runs = runRecords(cwd).filter(run => run.device.startsWith("name=" + model));
+    assert.deepEqual(runs.flatMap(run => run.selection).filter(id => id.startsWith(suite)), ids);
   }
 });
 
@@ -823,13 +832,98 @@ function queueStack(t, files = {}) {
     writeFileSync(output, "");
     const log = execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "selects-devices", landing],
       { cwd: dir, encoding: "utf8", stdio: "pipe", env: { ...standInEnv(scratch, gitEnv), GITHUB_EVENT_NAME: "merge_group",
-        RUNNER_TEMP: scratch, GITHUB_SHA: head, GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output, QUEUE_MODE: mode,
+        GITHUB_REPOSITORY: "fixture/browser", GITHUB_RUN_ID: "7", RUNNER_TEMP: scratch, GITHUB_SHA: head, GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output, QUEUE_MODE: mode,
         ENTRY_BASE: mode === "incremental" ? parent : landing, XENON_COVERAGE_CACHE: ".cache" } });
     const values = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map(line => line.split(/=(.*)/s)));
     return { log, ...values, queue: JSON.parse(values.queue || "{}") };
   };
   return { dir, commit, git, landing, dispatch };
 }
+
+test("GetMac estimates distinguish slow and fast methods in the same class", () => {
+  const cost = name => estimate(["XenonUITests/SettingsUITests/test" + name]).seconds;
+  assert.equal(cost("LockedProfileKeepsItsThemeAndAppearance"), 10);
+  assert.equal(cost("ReportNotificationOpensDetailsOverSettings"), 46);
+});
+
+test("GetMac balances a whole Settings class with the phone and reserves concurrent queue and release slots", t => {
+  const path = "UITests/SettingsUITests.swift", source = readFileSync(path, "utf8");
+  const { dir, commit, dispatch } = queueStack(t);
+  commit("whole fixture with compact layout and package work", {
+    [path]: source, "Core/Sources/XenonCore/BrowserLayout.swift": "// layout",
+  });
+  const api = (release, other) => {
+    const jobs = slots => JSON.stringify({ jobs: slots.map(slot => ({ status: "in_progress", name: "ios / tests (GetMac " + slot + ")" })) });
+    writeFileSync(join(dir, ".git/gh"), `#!/bin/sh
+case "$*" in
+  *actions/runs?status=in_progress*) echo '{"workflow_runs":[{"id":4,"path":".github/workflows/release.yml"},{"id":5,"event":"merge_group"},{"id":7,"event":"merge_group"}]}' ;;
+  *runs/4/jobs*) echo '${jobs(release)}' ;;
+  *runs/5/jobs*) echo '${jobs(other)}' ;;
+  *) exit 1 ;;
+esac
+`);
+  };
+  api([1, 2, 3], [4]);
+  const { selected, shards, matrix } = dispatch("off").queue;
+  assert.deepEqual(matrix?.include, [{ shard: 0, slot: 5 }, { shard: "handset", slot: 6 }]);
+  const suite = "XenonUITests/SettingsUITests";
+  assert.ok(selected.pad.includes(suite) && selected.handset.length && selected.package);
+  const methods = [...source.matchAll(/func (test\w+)\(/g)].map(([, name]) => suite + "/" + name);
+  const expected = selected.pad.flatMap(id => id === suite ? methods : id).sort();
+  assert.deepEqual(shards[0].pad.concat(shards.handset.pad).sort(), expected);
+  assert.deepEqual(shards.handset.handset, selected.handset);
+  assert.deepEqual(shards.handset.duo, selected.duo);
+  assert.deepEqual([...shards[0].duo, ...shards[0].handset], []);
+  assert.ok(shards.handset.pad.length && shards.handset.pad.every(id => id.startsWith("XenonUITests/")));
+  const work = ids => estimate(ids).seconds;
+  const delta = work(shards[0].pad) + 86 - work(shards.handset.pad) - work(selected.handset) - work(selected.duo);
+  assert.ok(Math.abs(delta) < 60, "unbalanced loads: " + delta);
+  assert.deepEqual(dispatch("off").queue.shards, shards);
+
+  // With two slots left the mandatory pair must fit even when a third job would shorten it.
+  const large = Array.from({ length: 60 }, (_, i) => "    func testExample" + i + "() {}").join("\n");
+  commit("another class", { "UITests/ExtraUITests.swift": "class ExtraUITests: BrowserUITests {\n" + large + "\n}" });
+  assert.deepEqual(dispatch("off").queue.matrix, matrix);
+  api([1, 2], [4]);
+  const wider = dispatch("off").queue;
+  assert.deepEqual(wider.matrix.include, [...matrix.include, { shard: "overflow", slot: 3 }]);
+  const extra = Array.from({ length: 60 }, (_, i) => "XenonUITests/ExtraUITests/testExample" + i);
+  assert.deepEqual(Object.values(wider.shards).flatMap(job => job.pad).sort(), [...expected, ...extra].sort());
+  api([1, 2, 3], [1, 2, 3]);
+  assert.deepEqual(dispatch("off").queue.matrix.include.map(job => job.shard), [0, "handset"]);
+});
+
+test("GetMac adds overflow only above budget with a free slot and fails closed on unknown capacity", t => {
+  const path = "UITests/SettingsUITests.swift";
+  const { dir, commit, dispatch } = queueStack(t);
+  commit("long iPad fixture", { [path]: readFileSync(path, "utf8") });
+  assert.deepEqual(dispatch("off").queue.matrix?.include.map(job => job.shard), [0]);
+  writeFileSync(join(dir, ".git/gh"), `#!/bin/sh
+case "$*" in *actions/runs?status=in_progress*) echo '{"workflow_runs":[]}' ;; *) exit 1 ;; esac
+`);
+  const { matrix, shards } = dispatch("off").queue;
+  assert.deepEqual(matrix.include.map(job => job.shard), [0, "overflow"]);
+  assert.ok(shards.overflow.pad.length && shards[0].pad.length);
+  assert.deepEqual(shards[0].pad.concat(shards.overflow.pad).sort(),
+    [...readFileSync(path, "utf8").matchAll(/func (test\w+)\(/g)].map(([, name]) => "XenonUITests/SettingsUITests/" + name).sort());
+  commit("small change", { [path]: "final class SettingsUITests: BrowserUITests {\n    func testOne() {}\n}" });
+  assert.deepEqual(dispatch().queue.matrix.include.map(job => job.shard), [0]);
+});
+
+test("a frozen overflow worker warms and executes only its iPad assignment", t => {
+  const cwd = simulatorFixture(t);
+  const overflow = { pad: [focusMethod], handset: [], duo: [] };
+  const selected = { pad: ["XenonTests", focusMethod], handset: [focusMethod + "Phone"], duo: [] };
+  const env = { XENON_QUEUE: JSON.stringify({ selected, shards: { overflow } }), XENON_SHARD: "overflow" };
+  const cli = queueRunner(cwd, "merge_group", env);
+  cli("", "ci-warm", "landed");
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8"))),
+    ["name=iPad Pro 11-inch (M5),OS=27.3"]);
+  cli("", "ci-affected", "landed", cwd);
+  assert.deepEqual(runRecords(cwd).map(run => run.selection), [[focusMethod]]);
+  assert.throws(() => queueRunner(cwd, "merge_group", { ...env, XENON_SHARD: "handset" })("", "ci-warm", "landed"),
+    /Missing frozen/);
+});
 
 test("queue manifest survives the output limit and workers refuse a missing selection", t => {
   const path = "UITests/FormsUITests.swift";
@@ -840,7 +934,8 @@ test("queue manifest survives the output limit and workers refuse a missing sele
   const { queue } = dispatch();
   assert.ok(queue.artifact, "oversized JSON must travel as an artifact");
   const file = join(dir, ".git/queue.json");
-  const { selected } = JSON.parse(readFileSync(file, "utf8"));
+  const { selected, matrix } = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(queue.matrix, matrix);
   assert.equal(selected.pad.filter(id => id.startsWith("XenonUITests/FormsUITests/testForm")).length, 400);
   const check = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "changed-inputs", "HEAD"],
     { cwd: dir, encoding: "utf8", stdio: "pipe", env: { ...gitEnv, GITHUB_EVENT_NAME: "merge_group",
@@ -1044,10 +1139,10 @@ for (const device of ["pad", "duo"]) test(`a shadow-only failure on ${device} is
   writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
   const shadow = { pad: [], handset: [], duo: [] };
   const selected = { ...shadow, [device]: [focusMethod] };
-  const part = device === "duo" ? "handset" : "pad";
-  const result = spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-affected", "landed", part, cwd],
+  const part = device === "duo" ? "handset" : "0";
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-affected", "landed", cwd],
     { cwd, encoding: "utf8", env: { ...standInEnv(cwd), STALL_TEST: "none", FAILED_ID: focusMethod, RETRY_SKIPS: "true",
-      GITHUB_EVENT_NAME: "merge_group", GITHUB_STEP_SUMMARY: "", XENON_QUEUE: JSON.stringify({ selected, shadow }) } });
+      GITHUB_EVENT_NAME: "merge_group", GITHUB_STEP_SUMMARY: "", XENON_SHARD: part, XENON_QUEUE: JSON.stringify({ selected, shadow, shards: { [part]: selected } }) } });
   assert.ok(result.stderr.includes(`::warning::Incremental selection would miss a failure on ${device}: ${focusMethod}`), result.stderr);
   assert.equal(result.status, device === "duo" ? 1 : 0, result.stderr);
 });
@@ -1088,32 +1183,24 @@ test("compact owners select the rail and keyboard cases without promoting other 
   }
 });
 
-test("the merge queue splits the iPhone tests onto a Mac of their own only beside iPad tests", t => {
+test("the pooled iPhone Mac warms and runs its iPad work, phone and Duo in order", t => {
   const cwd = simulatorFixture(t), cli = queueRunner(cwd);
   writeFileSync(join(cwd, "UITests/EdgeToolbarUITests.swift"), `final class EdgeToolbarUITests: BrowserUITests {
     func testEachDuoDisplayKeepsItsOwnBrowserLayout() { XCTSkipUnless(open, "Requires the Duo cover") }
 }`);
   const both = "Core/Sources/XenonCore/BrowserLayout.swift";
-  const ran = (change, ...part) => {
-    for (const file of ["actions", "selectors"]) rmSync(join(cwd, file), { force: true });
-    cli(change, "ci-affected", "landed", ...part, cwd);
-    return { devices: readFileSync(join(cwd, "actions"), "utf8").match(/(?<=name=)[^,]+/g),
-      last: readFileSync(join(cwd, "selectors"), "utf8") };
-  };
-  const warmed = part => {
-    cli(both, "ci-warm", "landed", part);
-    return Object.keys(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")));
-  };
-  const pad = "iPad Pro 11-inch (M5)", handset = "iPhone 18 Pro";
   assert.equal(cli(both, "selects-devices", "landed"), "handset=true\nduo=true\n");
-  // The two parts together must execute the same selection as an unsplit run.
-  const together = ran(both);
-  assert.deepEqual(together.devices, [pad, handset, "iPhone Duo"]);
-  assert.deepEqual(ran(both, "handset"), { devices: [handset, "iPhone Duo"], last: together.last });
-  assert.deepEqual(ran(both, "pad").devices, [pad]);
-  assert.deepEqual(warmed("handset"), [`name=${handset},OS=27.3`, "name=iPhone Duo,OS=27.3"]);
-  assert.deepEqual(warmed("pad"), [`name=${pad},OS=27.3`]);
-  assert.throws(() => ran(both, "phone"), /optional pad or handset/);
+  const selected = plan([both], new Map(), { folding: new Map([
+    ["XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout", true],
+  ]) });
+  const { shards } = queueShards(selected, [4, 5]);
+  const worker = queueRunner(cwd, "merge_group", { XENON_QUEUE: JSON.stringify({ selected, shards }), XENON_SHARD: "handset" });
+  worker(both, "ci-warm", "landed");
+  const warmed = Object.keys(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")));
+  assert.deepEqual(warmed, ["iPad Pro 11-inch (M5)", "iPhone 18 Pro", "iPhone Duo"].map(name => "name=" + name + ",OS=27.3"));
+  worker(both, "ci-affected", "landed", cwd);
+  assert.deepEqual(readFileSync(join(cwd, "actions"), "utf8").match(/(?<=name=)[^,]+/g),
+    ["iPad Pro 11-inch (M5)", "iPhone 18 Pro", "iPhone Duo"]);
   // The first Mac takes the iPhone tests when it has no iPad tests.
   const phoneOnly = "UITests/EdgeToolbarUITests.swift";
   const suite = call => `final class EdgeToolbarUITests: BrowserUITests {
@@ -1122,7 +1209,9 @@ test("the merge queue splits the iPhone tests onto a Mac of their own only besid
   writeFileSync(join(cwd, "original"), suite("old"));
   writeFileSync(join(cwd, phoneOnly), suite("new"));
   assert.equal(cli(phoneOnly, "selects-devices", "landed"), "handset=false\nduo=false\n");
-  assert.deepEqual(ran(phoneOnly).devices, [handset]);
+  rmSync(join(cwd, "actions"));
+  cli(phoneOnly, "ci-affected", "landed", cwd);
+  assert.deepEqual(readFileSync(join(cwd, "actions"), "utf8").match(/(?<=name=)[^,]+/g), ["iPhone 18 Pro"]);
 });
 
 test("CI keeps the favorite menu on the standard iPad for direct, suite and release selections", t => {
@@ -1839,10 +1928,6 @@ test("a step that fails leaves no job behind, and its job never reaches this mac
 for (const [name, inputs, shard, expected, outcome = "success"] of [
   ["the merge queue", { base: "landed", background: false }, 0,
     ["removed old", "ci-warm landed", "warmed", "ci-affected landed"]],
-  ["the merge queue's iPad run", { base: "landed", background: false, handset: true }, 0,
-    ["removed old", "ci-warm landed pad", "warmed", "ci-affected landed pad"]],
-  ["the merge queue's iPhone run", { base: "landed", background: false, handset: true }, "handset",
-    ["removed old", "ci-warm landed handset", "warmed", "ci-affected landed handset"]],
   ["a release's full regression", { base: "", background: false }, 1, ["removed old", "ci-shard 1 3"]],
   ["a legacy release with affected tests", { base: "landed", background: false, legacyDuo: true }, 0,
     ["removed old", "ci-warm landed", "warmed", "ci-affected landed", "ci-duo landed"]],
@@ -1894,7 +1979,6 @@ for (const [name, inputs, shard, expected, outcome = "success"] of [
     fi
     /bin/sleep 0.05`);
   const workflow = readFileSync(join(root, ".github/workflows/ios-verify.yml"), "utf8");
-  const part = new Function("inputs", "matrix", "return " + workflow.match(/^      PART: \$\{\{ (.*) \}\}$/m)[1])(inputs, { shard });
   const steps = workflow.split(/^      - /m)
     .filter(step => /runtime delete|runtimes-ready|downloadPlatform|xenon-tests\.mjs ci-/.test(step))
     .filter(step => {
@@ -1910,7 +1994,7 @@ for (const [name, inputs, shard, expected, outcome = "success"] of [
     const script = step.match(/^        run: \|\n((?:          .*\n|\n)+)/m)[1].replace(/^ {10}/gm, "");
     // An absolute path would run this machine's tool instead of the stand-in.
     assert.doesNotMatch(script, /\/(?:xcrun|xcodebuild|sudo|node|sleep)\b/);
-    await run(script, { cwd: temp, env: { RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), BASE: inputs.base, SHARD: shard, PART: part,
+    await run(script, { cwd: temp, env: { RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), BASE: inputs.base, SHARD: shard,
       TOTAL: inputs.background ? "5" : "3", DEVELOPER_DIR: "",
       FOREGROUND: script.includes("nohup") ? "" : String(index) } }).finally(() => assert.deepEqual(called(), []));
   }
