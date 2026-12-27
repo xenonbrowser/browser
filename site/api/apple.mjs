@@ -26,6 +26,7 @@ async function readBody(request) {
 
 export default {
   async fetch(request) {
+    if (process.env.XENON_PUBLIC_FEED) return new Response(null, { status: 410 });
     if (request.method !== "POST") return new Response(null, { status: 405 });
     const secret = process.env.APPLE_WEBHOOK_SECRET;
     const signature = request.headers.get("x-apple-signature")?.match(/^hmacsha256=([a-fA-F0-9]{64})$/u);

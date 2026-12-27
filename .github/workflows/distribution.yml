@@ -6,6 +6,10 @@ on:
         description: Preview without updating GitHub or Vercel
         type: boolean
         default: true
+      pipeline_refresh:
+        description: Refresh from the selected Pipeline observer
+        type: boolean
+        default: false
       backfill:
         description: Optional reviewed historical mappings as a JSON array
         type: string
@@ -31,13 +35,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
-      - name: Check Apple, update release history and verify the served manifest
+      - name: Reconcile the selected observer and verify the served manifest
+        # Old webhook deliveries and old schedules become inert at cutover.
+        if: inputs.pipeline_refresh == (vars.XENON_DISTRIBUTION != '')
         env:
+          XENON_DISTRIBUTION: ${{ vars.XENON_DISTRIBUTION }}
+          XENON_ROLLOUT: ${{ vars.XENON_ROLLOUT }}
+          PIPELINE_ORIGIN: ${{ vars.PIPELINE_ORIGIN }}
+          PIPELINE_CHANGELOG: ${{ vars.PIPELINE_CHANGELOG }}
+          PIPELINE_TOKEN: ${{ secrets.PIPELINE_RELEASE_READER }}
+          PUBLIC_FEED_WRITE_TOKEN: ${{ inputs.pipeline_refresh && secrets.PUBLIC_FEED_WRITE_TOKEN || '' }}
+          XENON_PUBLIC_FEED: ${{ vars.XENON_PUBLIC_FEED }}
           DRY_RUN: ${{ inputs.dry_run }}
           BACKFILL: ${{ inputs.backfill }}
           GITHUB_TOKEN: ${{ github.token }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          APP_STORE_CONNECT_KEY_ID: ${{ !inputs.pipeline_refresh && secrets.APP_STORE_CONNECT_KEY_ID || '' }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ !inputs.pipeline_refresh && secrets.APP_STORE_CONNECT_ISSUER_ID || '' }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ !inputs.pipeline_refresh && secrets.APP_STORE_CONNECT_PRIVATE_KEY || '' }}
           VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
         run: node scripts/distribution.mjs reconcile

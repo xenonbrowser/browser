@@ -151,7 +151,7 @@ export function sourceLinks(sources = []) {
 }
 
 export function normalizeReleases(raw, links = new Map(), { archive = false } = {}) {
-  const eligible = (Array.isArray(raw) ? raw : [])
+  const eligible = !archive && raw?.schema === "xenon-public-v1" ? feedReleases(raw) : (Array.isArray(raw) ? raw : [])
     .filter(r => r && !r.draft && /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/u.test(normalizeVersion(r.version || r.tag_name || r.tag)))
     .map(r => {
       const version = normalizeVersion(r.version || r.tag_name || r.tag);
@@ -169,7 +169,7 @@ export function normalizeReleases(raw, links = new Map(), { archive = false } = 
       const { body, number, storeAt, publicAt, publicBeta } = selected;
       const status = !consistent && selected.status === "testflight" ? "historical" : selected.status;
       const publishedAt = storeAt || (archive ? r.published_at || r.publishedAt || "" : publicAt);
-      const parsed = parseReleaseBody(body);
+      const parsed = selected.parsed ?? parseReleaseBody(body);
       // A public release can compare against the last Git tag even if it never shipped.
       if (!archive && parsed.compareUrl) {
         const base = `https://github.com/${REPO}`;
@@ -202,8 +202,8 @@ export function normalizeReleases(raw, links = new Map(), { archive = false } = 
         notesHash,
         ...parsed,
       };
-    })
-    .sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0));
+    });
+  rows.sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0));
   const latest = rows.find(r => r.storeAt);
   const badges = { testflight: "TestFlight", historical: "TestFlight only", pre: "Pre-release" };
   for (const row of rows) {
@@ -440,4 +440,43 @@ export function manifestFor(releases) {
     })),
   };
 
+}
+
+// The publisher joins the anonymous Pipeline feed to verified availability,
+// original section order and public links. No GitHub body, upload or receipt
+// is a valid input on this path. Rebuild derived URLs locally.
+export async function publicFeed(url, { allowMissing = false } = {}) {
+  const endpoint = new URL(url);
+  if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+    throw new Error("Expected an anonymous HTTPS changelog feed");
+  }
+  const response = await fetch(url, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000) });
+  if (allowMissing && response.status === 404) return null;
+  if (!response.ok) throw new Error("Public feed HTTP " + response.status);
+  const feed = await response.json();
+  if (feed?.schema !== "xenon-public-v1") throw new Error("Unknown public feed");
+  return feed;
+}
+
+function feedReleases({ versions }) {
+  if (!Array.isArray(versions) || !versions.length || new Set(versions.map(v => v.version)).size !== versions.length) {
+    throw new Error("Incomplete public feed");
+  }
+  return versions.map(({ version, number, channel, releasedAt, publicBeta, active, sections, intro, compareUrl }) => {
+    const store = channel === "store";
+    if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/u.test(version) || !/^\d+(?:\.\d+)*$/u.test(number) ||
+        !["beta", "store"].includes(channel) || !(Date.parse(releasedAt) <= Date.now()) ||
+        typeof publicBeta !== "boolean" || typeof active !== "boolean" || !store && !publicBeta ||
+        !Array.isArray(intro) || !Array.isArray(sections)) throw new Error("Invalid public release");
+    const tag = "v" + version;
+    const base = "https://github.com/" + REPO;
+    const parsed = { intro, sections: sections.map(({ title, items }) => ({ title, items: items.map(({ text, anchor, pr }) => {
+      if (typeof text !== "string" || !text || anchor && !/^note-[a-f0-9]{32}$/u.test(anchor) ||
+          pr != null && !(Number.isSafeInteger(pr) && pr > 0)) throw new Error("Invalid public note");
+      return { text, pr, prUrl: pr ? base + "/pull/" + pr : null, ...(anchor && { anchor }) };
+    }) })), compareUrl };
+    const selected = { number, parsed, publicBeta, publicAt: releasedAt, storeAt: store ? releasedAt : null,
+      status: store ? "store" : active ? "testflight" : "historical" };
+    return { r: {}, tag, version, selected, builds: [] };
+  });
 }

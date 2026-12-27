@@ -89,7 +89,12 @@ release with the same notes, distribution, selected build and publication date. 
 for that comparison: a preview whose push left those files alone is skipped without a request, because every pull
 request, agent branch and merge queue entry asking uses up GitHub's limit for requests without a token.
 
-On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails a production build. Local offline
+After [Pipeline cutover](../Docs/releasing.md#switching-distribution-consumers), set `XENON_PUBLIC_FEED` to the
+verified public snapshot URL. This disables the Apple receiver and uses one anonymous HTTPS read for release
+data, including the ignore check. A failed read stops the build and leaves the last deployment serving.
+Never set a private Pipeline, Apple or GitHub credential on the site in this mode.
+
+Before cutover, on Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails a production build. Local offline
 builds and previews that cannot read GitHub use the sample history in `src/releases.json`.
 
 The public archive, version pages and `/changelog/index.json` require a recorded public TestFlight or App Store
@@ -102,7 +107,9 @@ Use `?channel=all` for all public versions or `?channel=testflight` for public b
 
 From a full checkout with a current `origin/main`, run `node scripts/distribution.mjs fixes`.
 This read-only command checks the remote main SHA and prints one JSON snapshot from public Git history
-and GitHub releases. It needs no Apple credentials. Discard a failed read and refresh before publishing.
+and GitHub releases. After cutover it also requires the protected history reader and handoff settings above.
+Only a verified product that includes a gated feature can establish availability for its owner, prerequisites
+or activation. It needs no Apple credentials. Discard a failed read and refresh before publishing.
 
 - `main` identifies the snapshot. Each row in `changes` identifies one source fragment by its first-parent
   `commit`, `fragment` file name, public `pr` and `anchors`. `state: "present"` supports a fix on main, and so does
@@ -126,7 +133,7 @@ and GitHub releases. It needs no Apple credentials. Discard a failed read and re
   The reviewed backfill below can annotate older records when the complete generated Markdown agrees.
   It cannot rewrite a previously installed archive. Leave ambiguous historical entries unlinked.
 
-## Distribution rollout
+## Legacy distribution rollout
 
 Run this checklist only with rollout approval. Leave TestFlight Public and App Store submission manual.
 The two archive paths use the same numbered build receipt. Signing requires an up-to-date store history.

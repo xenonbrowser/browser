@@ -1533,3 +1533,19 @@ test("only production asks GitHub for releases when a push leaves the site alone
   await assert.rejects(releasesFor({ VERCEL_ENV: "production" }, refused), /403/);
   assert.deepEqual(await releasesFor({ VERCEL_ENV: "production" }, async () => [{ tag_name: "v1.0.0" }]), [{ tag_name: "v1.0.0" }]);
 });
+
+test("Pipeline mode retires signed Apple dispatches and never falls back to GitHub on outage", async t => {
+  const { calls, deliver } = await appleWebhook(t);
+  const env = process.env;
+  env.XENON_PUBLIC_FEED = "https://public.example/changelog/v1/xenon";
+  assert.equal((await deliver(STORE_EVENT)).status, 410);
+  assert.equal((await deliver(STORE_EVENT)).status, 410);
+  assert.equal(calls.length, 0);
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, env.XENON_PUBLIC_FEED);
+    assert.equal(options.redirect, "error");
+    assert.equal(new Headers(options.headers).has("authorization"), false);
+    return new Response(null, { status: 503 });
+  });
+  await assert.rejects(releasesFor(env, async () => [publicRelease("1.0.0", "- Private.")]), /503/u);
+});
