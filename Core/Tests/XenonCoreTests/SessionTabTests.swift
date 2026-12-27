@@ -310,14 +310,6 @@ extension BrowserSessionTests {
         }
     }
 
-    private func panelScroller(in view: UIView) -> UIScrollView? {
-        for child in view.subviews {
-            if let scroll = child as? UIScrollView, scroll.contentSize.height > scroll.bounds.height { return scroll }
-            if let scroll = panelScroller(in: child) { return scroll }
-        }
-        return nil
-    }
-
     /// A document exactly one screen tall, handed over once its inner scroller is on screen.
     private func withPanelPage(_ body: String,
                                check: (BrowserStore, BrowserTab, WKWebView, UIViewController) async throws -> Void) async throws {
@@ -1638,22 +1630,31 @@ extension BrowserSessionTests {
 }
 
 extension BrowserSessionTestCase {
+    func panelScroller(in view: UIView) -> UIScrollView? {
+        for child in view.subviews {
+            if let scroll = child as? UIScrollView, scroll.contentSize.height > scroll.bounds.height { return scroll }
+            if let scroll = panelScroller(in: child) { return scroll }
+        }
+        return nil
+    }
+
+    func visibleMenu(in view: UIView) -> (UIContextMenuInteraction, UIMenu)? {
+        for case let interaction as UIContextMenuInteraction in view.interactions {
+            var presented: UIMenu?
+            interaction.updateVisibleMenu { presented = $0; return $0 }
+            if let presented { return (interaction, presented) }
+        }
+        for child in view.subviews {
+            if let menu = visibleMenu(in: child) { return menu }
+        }
+        return nil
+    }
+
     /// Read the menu UIKit actually presented. Its collection cells don't implement
     /// accessibilityActivate, but each enabled UIAction retains the app's handler.
     func menu(_ title: String, in window: UIWindow, submenu: String? = nil,
               matching matches: @escaping (NSObject) -> Bool = { _ in true },
               file: StaticString = #filePath, line: UInt = #line) async throws -> [UIAction] {
-        func visibleMenu(in view: UIView) -> (UIContextMenuInteraction, UIMenu)? {
-            for case let interaction as UIContextMenuInteraction in view.interactions {
-                var presented: UIMenu?
-                interaction.updateVisibleMenu { presented = $0; return $0 }
-                if let presented { return (interaction, presented) }
-            }
-            for child in view.subviews {
-                if let menu = visibleMenu(in: child) { return menu }
-            }
-            return nil
-        }
         func items(_ menu: UIMenu) -> [UIMenuElement] {
             menu.children.flatMap { child -> [UIMenuElement] in
                 if let group = child as? UIMenu, group.options.contains(.displayInline) { return items(group) }
@@ -1668,12 +1669,12 @@ extension BrowserSessionTestCase {
             if !activated {
                 activated = self.accessible(title, in: window, matching: matches)?.accessibilityActivate() == true
             }
-            presentation = visibleMenu(in: window)
+            presentation = self.visibleMenu(in: window)
             return presentation != nil
         }
         let (interaction, visible) = try XCTUnwrap(presentation, title, file: file, line: line)
         interaction.dismissMenu()
-        try await rendered("Close \(title)") { visibleMenu(in: window) == nil }
+        try await rendered("Close \(title)") { self.visibleMenu(in: window) == nil }
         var entries = items(visible)
         if let submenu {
             let group = try XCTUnwrap(entries.first { $0.title == submenu } as? UIMenu, submenu, file: file, line: line)
@@ -1812,21 +1813,6 @@ extension BrowserSessionTests {
                 self.accessible(title, in: window, prefix: true) == nil
             }
             XCTAssertFalse(browser.profile.updates.owesNotes)
-        }
-    }
-
-    func testSwitchingCollectionsEndsFavoriteReordering() async throws {
-        try await withBrowserWindow(prepare: { fixture in
-            try fixture.write([QuickLink(title: "One", address: "https://one.test"),
-                               QuickLink(title: "Two", address: "https://two.test")], key: BrowserStore.Keys.shortcuts)
-        }) { _, window in
-            try await self.activate("Favorites", in: window)
-            try await self.activate("Reorder Favorites", in: window)
-            try await self.control("Done Reordering", in: window)
-            try await self.activate("Bookmarks", in: window)
-            try await self.control("New Folder", in: window)
-            try await self.activate("Favorites", in: window)
-            try await self.control("Reorder Favorites", in: window)
         }
     }
 

@@ -56,16 +56,16 @@
       "@filledSearch"
     ],
     "startSections": [
-      "XenonUITests/StartPageUITests/testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard",
+      "XenonTests/StartPageHostedTests/testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard",
       "XenonTests/BrowserSessionTests/testTheStartPageShowsTheSectionsChosenForIt",
       "@returnToStart"
     ],
-    "returnToStart": "XenonUITests/StartPageUITests/testReturningFromTheNextTabKeepsTheStartPagePosition",
+    "returnToStart": "XenonTests/StartPageHostedTests/testReturningFromTheNextTabKeepsTheStartPagePosition",
     "translation": [
-      "XenonUITests/PageToolsUITests/testShowOriginalRestoresATranslatedPageFromTheSideToolbar",
+      "XenonTests/PageToolsHostedTests/testShowOriginalRestoresATranslatedPageFromTheSideToolbar",
       "@translationFailure"
     ],
-    "translationFailure": "XenonUITests/PageToolsUITests/testTranslationFailureLeavesThePageAndFormAvailable",
+    "translationFailure": "XenonTests/PageToolsHostedTests/testTranslationFailureLeavesThePageAndFormAvailable",
     "pauseListen": "XenonTests/BrowserSessionTests/testToolbarListenGivesItsPlaceToPauseUntilStopped",
     "pillDrag": "XenonUITests/ViewportUITests/testDraggingTheButtonPillMovesItToTheOtherEdge",
     "reportFromTabs": "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs",
@@ -74,7 +74,7 @@
     "reportNotice": "XenonTests/FeedbackHostedTests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
     "reportFix": "XenonTests/FeedbackHostedTests/testFollowedFixOpensItsInstalledEntry",
     "profileSwitch": "XenonTests/EdgeToolbarHostedTests/testFirstAddressLoadsAfterSwitchingIntoAProfile",
-    "readerReturn": "XenonUITests/PageToolsUITests/testLeavingReaderRestoresTheOriginalPageScrollPosition",
+    "readerReturn": "XenonTests/PageToolsHostedTests/testLeavingReaderRestoresTheOriginalPageScrollPosition",
     "walkthroughPractice": "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
     "reportConsent": "XenonTests/FeedbackHostedTests/testFeedbackFollowChoiceIsVoluntary",
     "startReport": "XenonTests/BrowserSessionTests/testPageReportIdentifiesTheStartPage",
@@ -118,7 +118,7 @@
       "@webFields"
     ],
     "favoriteMenu": "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible",
-    "topAddress": "XenonUITests/StartPageUITests/testTopAddressLeavesTheStartPageMarkClear",
+    "topAddress": "XenonTests/StartPageHostedTests/testTopAddressLeavesTheStartPageMarkClear",
     "resizeHighlight": "XenonUITests/SettingsUITests/testResizingKeepsTheSecondHighlightInView",
     "sessions": [
       "XenonTests/BrowserSessionTests",
@@ -201,11 +201,11 @@
       "XenonTests/BrowserPrivacyTests/testChangingLocationReloadsOnlyAPageThatHeardAnotherAnswer"
     ],
     "serverSignIn": [
-      "XenonUITests/XenonUITests/testServerSignInAsksAgainAfterAWrongPassword",
-      "XenonUITests/XenonUITests/testServerSignInAppearsWhenABookmarkClosesTheLibrary",
-      "XenonUITests/XenonUITests/testPrivateServerSignInStaysInItsTab",
-      "XenonUITests/XenonUITests/testCancellingARefusedServerSignInShowsTheServersPage",
-      "XenonUITests/PageToolsUITests/testPromptShowsTheRequestingOriginAndReturnsTheEditedText",
+      "XenonTests/BrowserFlowHostedTests/testServerSignInAsksAgainAfterAWrongPassword",
+      "XenonTests/BrowserFlowHostedTests/testServerSignInAppearsWhenABookmarkClosesTheLibrary",
+      "XenonTests/BrowserFlowHostedTests/testPrivateServerSignInStaysInItsTab",
+      "XenonTests/BrowserFlowHostedTests/testCancellingARefusedServerSignInShowsTheServersPage",
+      "XenonTests/PageToolsHostedTests/testPromptShowsTheRequestingOriginAndReturnsTheEditedText",
       "XenonTests/BrowserPrivacyTests/testServerSignInAsksOnlyForTheVisiblePagesOwnServer",
       "XenonTests/BrowserPrivacyTests/testServerSignInLeavesWithItsPage",
       "XenonTests/BrowserPrivacyTests/testServerSignInStaysWhileItsPageMovesToTheOtherPane",
@@ -217,14 +217,14 @@
       "XenonTests/SessionViewportTests/testToolbarZoomStaysOpenOverThePageAndSavesForTheSite",
       "XenonTests/ViewportHostedTests/testTappingToolbarZoomAgainDismissesThePopover"
     ],
-    "connectionShare": "XenonUITests/PageToolsUITests/testConnectionSharesThePageWhenThePageMenuHidesShare",
+    "connectionShare": "XenonTests/PageToolsHostedTests/testConnectionSharesThePageWhenThePageMenuHidesShare",
     "connectionZoom": "XenonTests/ViewportHostedTests/testConnectionZoomReplacesTheTabsOwnZoom",
     "lockedFeedback": "XenonTests/EdgeToolbarHostedTests/testTestFlightFeedbackStaysLockedInBothToolbarEditors",
     "rail": "XenonUITests/EdgeToolbarUITests/testCustomizeToolbarFromTheHandle",
     "tabs": "XenonTests/BrowserSessionTests/testTabOverviewSelectsAndClosesAPrivateTab",
     "address": [
       "XenonUITests/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting",
-      "XenonUITests/XenonUITests/testTypingAnAddressSuggestsASiteToOpen",
+      "XenonTests/BrowserFlowHostedTests/testTypingAnAddressSuggestsASiteToOpen",
       "XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService"
     ],
     "launch": "XenonTests/BrowserSessionTests/testLaunchDoesNotReadTheLibraryOnMain",
@@ -266,14 +266,14 @@
       "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveAnEdgeNubClearOfASitesBarsWithTheControlsMovedAside",
       "XenonUITests/ViewportUITests/testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem"
     ],
-    "listenRetry": "XenonUITests/PageToolsUITests/testListenRetryClearsTheUnavailableNoticeOnTheSamePage",
+    "listenRetry": "XenonTests/PageToolsHostedTests/testListenRetryClearsTheUnavailableNoticeOnTheSamePage",
     "listen": "XenonTests/BrowserSessionTests/testListeningMakesRoomOnTheSideToolbar",
     "toolbarListen": [
       "@pauseListen",
       "XenonTests/BrowserSessionTests/testListenKeptInMorePausesWhenThePauseButtonIsOff"
     ],
     "screenshot": "XenonUITests/PageToolsUITests/testFullPageScreenshotOpensShareSheet",
-    "toolbarScreenshot": "XenonUITests/PageToolsUITests/testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet",
+    "toolbarScreenshot": "XenonTests/PageToolsHostedTests/testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet",
     "moreMarkup": "XenonUITests/PageToolsUITests/testMoreToolbarButtonsOpensMarkup",
     "readingVoice": "XenonTests/SettingsHostedTests/testListenVoiceCanFollowSystemSpeech",
     "toolbarPractice": "XenonTests/WalkthroughHostedTests/testUpgradeHighlightsOfferIsolatedToolbarPractice",
@@ -327,7 +327,7 @@
       "@listen",
       "@overflow",
       "@contextual",
-      "XenonUITests/PageToolsUITests/testReaderAndListeningShareTheSideToolbar",
+      "XenonTests/PageToolsHostedTests/testReaderAndListeningShareTheSideToolbar",
       "@editingInReader",
       "@toolbarZoom",
       "@toolbarScreenshot",
@@ -341,7 +341,7 @@
       "XenonTests/SessionDarkPageTests/testPasswordOnNextPageMatchingSystemAppearance"
     ],
     "historyActions": [
-      "XenonUITests/LibraryUITests/testClearLatestDayKeepsEarlierHistory",
+      "XenonTests/LibraryHostedTests/testClearLatestDayKeepsEarlierHistory",
       "XenonTests/BrowserSessionTests/testLockedHistoryHidesVisitsAndToolbarActions"
     ],
     "darkPages": [
@@ -362,7 +362,7 @@
       "XenonTests/BrowserPrivacyTests/testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation",
       "XenonTests/BrowserPrivacyTests/testRulesFromAnOlderConverterProtectTheFirstPageUntilTheirReplacementsAreReady"
     ],
-    "library": "XenonUITests/LibraryUITests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage",
+    "library": "XenonTests/LibraryHostedTests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage",
     "typing": "XenonTests/AddressHostedTests/testTypingReplacesOnlyTheCompletedAddressSuffix",
     "filledSearch": "XenonTests/AddressHostedTests/testFillingInASearchContinuesTypingAtItsEnd",
     "wrappedAddress": "XenonUITests/AddressUITests/testReturnOpensTheAddressEditedOnAWrappedLine",
@@ -372,7 +372,7 @@
     ],
     "addressNavigation": [
       "XenonTests/AddressHostedTests/testPageRedirectPreservesTheAddressEditAndSelectedCompletion",
-      "XenonUITests/StartPageUITests/testOpeningAFavoriteEndsAddressEditing"
+      "XenonTests/StartPageHostedTests/testOpeningAFavoriteEndsAddressEditing"
     ],
     "link": "XenonTests/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRequest",
     "incomingLink": "XenonTests/LinkConsentTests/testALinkFromAnotherAppGoesToItsSitesApp",
@@ -555,8 +555,8 @@
       "@moreMarkup",
       "@pageAttachment",
       "@panelAttachment",
-      "XenonUITests/PageToolsUITests/testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing",
-      "XenonUITests/PageToolsUITests/testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel",
+      "XenonTests/PageToolsHostedTests/testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing",
+      "XenonTests/PageToolsHostedTests/testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel",
       "XenonTests/BrowserSessionTests/testFullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
       "XenonTests/BrowserSessionTests/testScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel",
       "XenonTests/BrowserSessionTests/testScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame",
@@ -610,7 +610,7 @@
     ],
     "Browser/Downloads": [
       "XenonTests/DownloadStoreTests",
-      "XenonUITests/PageToolsUITests/testInterruptedDownloadOffersRetryAndReplacesTheFailure"
+      "XenonTests/PageToolsHostedTests/testInterruptedDownloadOffersRetryAndReplacesTheFailure"
     ],
     "Browser/BrowserHaptics": [
       "@savedSettings",
@@ -627,6 +627,7 @@
       "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection"
     ],
     "Browser/LibraryStore": [
+      "XenonTests/PageToolsHostedTests/testSecondPaneBookmarkKeepsTheFirstFormAndScroll",
       "@historyActions",
       "XenonTests/BrowserSessionTests/testBookmarkConfirmationUndoesTheSaveInThePresentingTab",
       "@launch",
@@ -648,7 +649,7 @@
       "XenonTests/BrowserSessionTests/testHistoryLockHidesHistoryInOtherWindowsAtOnce"
     ],
     "Browser/OfflineArticleStore": [
-      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
+      "XenonTests/PageToolsHostedTests/testReadingOfflineAfterOriginStops"
     ],
     "Browser/UpdateNotices": [
       "@reportNotice",
@@ -713,7 +714,7 @@
       "XenonTests/BrowserSessionTests/testFoldingReloadsAPageWhoseProcessEndedOnceWithoutAnotherVisit",
       "XenonTests/BrowserSessionTests/testFoldingNeverSendsAFormAgain",
       "XenonTests/BrowserSessionTests/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
-      "XenonUITests/XenonUITests/testAutomaticPopUpWaitsForOpenInPrivateTab",
+      "XenonTests/BrowserFlowHostedTests/testAutomaticPopUpWaitsForOpenInPrivateTab",
       "XenonUITests/XenonUITests/testTappedLinksAndSignInWindowsOpenWithoutAPrompt",
       "@siteLocation",
       "@serverSignIn",
@@ -751,7 +752,7 @@
       "@blockedPopUps",
       "XenonTests/BrowserSessionTests/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
       "XenonTests/BrowserSessionTests/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
-      "XenonUITests/XenonUITests/testAutomaticPopUpWaitsForOpenInPrivateTab",
+      "XenonTests/BrowserFlowHostedTests/testAutomaticPopUpWaitsForOpenInPrivateTab",
       "XenonUITests/XenonUITests/testTappedLinksAndSignInWindowsOpenWithoutAPrompt"
     ],
     "Browser/TabPageDialogs": [
@@ -863,7 +864,7 @@
       "@launch",
       "@settings",
       "@search",
-      "XenonUITests/LibraryUITests/testBookmarkEditorFromSettingsNeedsNoOpenTab",
+      "XenonTests/LibraryHostedTests/testBookmarkEditorFromSettingsNeedsNoOpenTab",
       "XenonTests/FeedbackHostedTests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
       "XenonTests/FeedbackHostedTests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
     ],
@@ -889,7 +890,7 @@
     ],
     "UI/NewTabView": [
       "XenonTests/BrowserSessionTests/testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed",
-      "XenonTests/BrowserSessionTests/testSwitchingCollectionsEndsFavoriteReordering",
+      "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
       "@launch",
       "@topAddress",
       "@startSections",
@@ -949,10 +950,10 @@
     ],
     "UI/LibraryView": [
       "@historyActions",
-      "XenonTests/BrowserSessionTests/testSwitchingCollectionsEndsFavoriteReordering",
+      "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
       "@library",
       "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery",
-      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops",
+      "XenonTests/PageToolsHostedTests/testReadingOfflineAfterOriginStops",
       "@previewDownload"
     ],
     "UI/ToolbarEditor": [
@@ -1018,7 +1019,7 @@
     ],
     "UI/BrowserControls": [
       "@pillDrag",
-      "XenonUITests/StartPageUITests/testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar",
+      "XenonTests/StartPageHostedTests/testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar",
       "XenonUITests/TabOverviewUITests/testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs",
       "@settings",
       "@search",
@@ -1136,7 +1137,7 @@
     "BoundedFetch": [
       "@darkPages",
       "XenonTests/DownloadStoreTests",
-      "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
+      "XenonTests/PageToolsHostedTests/testReadingOfflineAfterOriginStops"
     ],
     "BundledJSON": [
       "@link",

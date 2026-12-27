@@ -37,24 +37,13 @@
     "testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured": 19
   },
   "LibraryUITests": {
-    "testBookmarkEditorFromSettingsNeedsNoOpenTab": 24,
-    "testHistoryFromEmptyOverviewSettingsShowsTheChosenPage": 24,
     "testLibraryFilterClosesWithoutDiscardingTheQuery": 24
   },
   "PageToolsUITests": {
-    "testConnectionSharesThePageWhenThePageMenuHidesShare": 14,
-    "testLeavingReaderRestoresTheOriginalPageScrollPosition": 20,
-    "testListenRetryClearsTheUnavailableNoticeOnTheSamePage": 20,
     "testMoreToolbarButtonsOpensMarkup": 19,
-    "testPromptShowsTheRequestingOriginAndReturnsTheEditedText": 21,
-    "testReaderAndListeningShareTheSideToolbar": 27,
     "testReaderChoosesAnInstalledFont": 22,
     "testReaderExplainsWhenThePageHasNoArticle": 25,
-    "testReadingOfflineAfterOriginStops": 36,
-    "testSecondPaneWebsiteSettingsReportItsPrivatePage": 34,
-    "testShowOriginalRestoresATranslatedPageFromTheSideToolbar": 12,
-    "testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet": 14,
-    "testTranslationFailureLeavesThePageAndFormAvailable": 19
+    "testSecondPaneWebsiteSettingsReportItsPrivatePage": 34
   },
   "SettingsUITests": {
     "testAboutReplaysThisReleasesHighlights": 18,
@@ -124,11 +113,7 @@
     "testWebsiteSettingsPanel": 26
   },
   "StartPageUITests": {
-    "testFavoriteMenuKeepsTheTitleAndRemovalVisible": 20,
-    "testOpeningAFavoriteEndsAddressEditing": 17,
-    "testReturningFromTheNextTabKeepsTheStartPagePosition": 23,
-    "testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar": 17,
-    "testTopAddressLeavesTheStartPageMarkClear": 9
+    "testFavoriteMenuKeepsTheTitleAndRemovalVisible": 20
   },
   "TabOverviewUITests": {
     "testClosingTheLastTabInTheListOffersItBack": 18,
@@ -150,15 +135,9 @@
   },
   "XenonUITests": {
     "testAllowedLocationHoldsAfterAReloadAndARelaunch": 22,
-    "testAutomaticPopUpWaitsForOpenInPrivateTab": 20,
-    "testCancellingARefusedServerSignInShowsTheServersPage": 14,
     "testDeclinedLocationHoldsUntilWebsiteSettingsAllowsIt": 20,
-    "testPrivateServerSignInStaysInItsTab": 28,
     "testReturnOpensTheCompletedLocalService": 16,
-    "testServerSignInAppearsWhenABookmarkClosesTheLibrary": 17,
-    "testServerSignInAsksAgainAfterAWrongPassword": 17,
     "testTabsCanCloseAPageWhileItsRendererIsWaiting": 27,
-    "testTappedLinksAndSignInWindowsOpenWithoutAPrompt": 17,
-    "testTypingAnAddressSuggestsASiteToOpen": 14
+    "testTappedLinksAndSignInWindowsOpenWithoutAPrompt": 17
   }
 }

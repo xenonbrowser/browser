@@ -148,9 +148,12 @@ final class HostedBrowser {
     }
 
     func load(_ page: LocalPageFixture, path: String = "/") async throws {
-        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
-        let url = try page.url(path)
         test.addTeardownBlock { withExtendedLifetime(page) {} }
+        try await load(page.url(path))
+    }
+
+    func load(_ url: URL) async throws {
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         // A pending URL cannot start before the profile supplies its privacy settings.
         await browser.privacy.prepareContentRules()
         let webView = tab.displayWebView()
@@ -208,5 +211,23 @@ private extension HostedVariant {
     var browserWindow: BrowserWindow {
         let folds = [HostedSize.duoOuter, HostedSize.duoInner, HostedSize.duoInnerLandscape].contains(size)
         return BrowserWindow(size: size, folds: folds, usesBottomSheet: compact && size.height >= 600)
+    }
+}
+
+extension HostedView {
+    // Mount the browser so both editors, the menu and Reader use the same ToolbarOrderStore.
+    func toolbarBrowser(_ buttons: String = "handle,tabs,settings", more: String = "",
+                         tester: Bool = false, prepare: (UserDefaults) -> Void = { _ in }) async throws -> HostedBrowser {
+        let host = try await HostedBrowser(in: self, feedbackPreview: tester ? FeedbackPreview() : nil) { fixture in
+            let defaults = fixture.defaults
+            defaults.set(false, forKey: ToolbarOptions.bottomKey)
+            defaults.set(buttons, forKey: ToolbarButton.key)
+            defaults.set(more, forKey: ToolbarButton.overflowKey)
+            defaults.set(true, forKey: BrowserStore.Keys.feedbackTipSeen)
+            defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+            prepare(defaults)
+        }
+        if tester { host.profiles.markTestFlight() }
+        return host
     }
 }

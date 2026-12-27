@@ -15,11 +15,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
       - uses: ./.github/actions/setup-ci
-      # PR and queue checkouts are merge commits. Compare with the tree they land on.
-      - name: Check UI test boundaries and remaining migrations
-        run: node scripts/check-ui-tests.mjs HEAD^1
+      - name: Check UI test boundaries
+        run: node scripts/check-ui-tests.mjs
       - name: Enforce browser responsiveness
         run: node scripts/check-responsiveness.mjs
       - name: Check dependency pins and vendored assets offline

@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import WebKit
 import XCTest
+@testable import Xenon
 
 enum HostedSize {
     static let phone = CGSize(width: 390, height: 844)
@@ -255,6 +256,12 @@ class HostedView: BrowserSessionTestCase {
         return try XCTUnwrap(match)
     }
 
+    func dismissShareSheet(in window: UIWindow) async throws {
+        let sheet = try await presentedController(UIActivityViewController.self, in: window)
+        sheet.dismiss(animated: false)
+        try await awaitCondition("Share sheet dismissed") { sheet.presentingViewController == nil }
+    }
+
     func answer(_ choice: String, in window: UIWindow, inspect: ((UIAlertController) -> Void)? = nil) async throws {
         let alert = try await presentedController(UIAlertController.self, in: window)
         inspect?(alert)
@@ -342,6 +349,20 @@ extension HostedView {
         return button
     }
 
+    func contextActions(for row: NSObject, in window: UIWindow) async throws -> [UIAction] {
+        var presentation: (UIContextMenuInteraction, UIMenu)?
+        try await gesture(in: window, from: row.accessibilityActivationPoint, whilePressed: {
+            try await self.awaitCondition("Context menu for \(row.accessibilityLabel ?? "row")") {
+                presentation = self.visibleMenu(in: window)
+                return presentation != nil
+            }
+        })
+        let (interaction, menu) = try XCTUnwrap(presentation)
+        interaction.dismissMenu()
+        try await awaitCondition("Context menu closed") { self.visibleMenu(in: window) == nil }
+        return HostedAccessibility.menuActions(in: menu)
+    }
+
     func pick(_ choice: String, from title: String, in window: UIWindow) async throws {
         try choose(choice, from: await menu(title, in: window))
         try await value(title, equals: choice, in: window)
@@ -372,6 +393,31 @@ extension HostedView {
             XCTAssertTrue(HostedAccessibility.activate(element), title)
         }
         try await toggle(title, isOn: !initial, in: window)
+    }
+
+    func edit(_ tab: BrowserTab, in window: UIWindow) async throws -> UITextView {
+        let label = tab.isPrivate ? "Address, Private Browsing" : "Address"
+        try await awaitElement(label, in: window)
+        let field = try XCTUnwrap(elements(in: window) { $0 is UITextView }.compactMap { $0 as? UITextView }
+            .min { $0.accessibilityFrame.minX < $1.accessibilityFrame.minX })
+        XCTAssertTrue(field.becomeFirstResponder())
+        try await awaitCondition("Editing the selected page's address") {
+            tab.editingAddress && field.isFirstResponder && field.text == tab.editableAddress &&
+                field.selectedRange == NSRange(location: 0, length: tab.editableAddress.utf16.count)
+        }
+        return field
+    }
+
+    func complete(_ field: UITextView, in window: UIWindow) async throws {
+        // Deliver individual edits. Inserting the whole prefix after Clear can
+        // coalesce the change with the preceding replacement in SwiftUI.
+        for character in "wikip" {
+            field.insertText(String(character))
+            try await commitDisplay(of: window)
+        }
+        try await awaitCondition("Only the completed ending is selected") {
+            field.text == "wikipedia.org" && field.selectedRange == NSRange(location: 5, length: 8)
+        }
     }
 
     func field(in window: UIWindow, matching matches: @escaping (UITextField) -> Bool) async throws -> UITextField {

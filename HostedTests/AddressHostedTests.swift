@@ -5,31 +5,6 @@ import XCTest
 import XenonCore
 
 final class AddressHostedTests: HostedView {
-    private func edit(_ tab: BrowserTab, in window: UIWindow) async throws -> UITextView {
-        let label = tab.isPrivate ? "Address, Private Browsing" : "Address"
-        try await awaitElement(label, in: window)
-        let field = try XCTUnwrap(elements(in: window) { $0 is UITextView }.compactMap { $0 as? UITextView }
-            .min { $0.accessibilityFrame.minX < $1.accessibilityFrame.minX })
-        XCTAssertTrue(field.becomeFirstResponder())
-        try await awaitCondition("Editing the selected page's address") {
-            tab.editingAddress && field.isFirstResponder && field.text == tab.editableAddress &&
-                field.selectedRange == NSRange(location: 0, length: tab.editableAddress.utf16.count)
-        }
-        return field
-    }
-
-    private func complete(_ field: UITextView, in window: UIWindow) async throws {
-        // Deliver individual edits. Inserting the whole prefix after Clear can
-        // coalesce the change with the preceding replacement in SwiftUI.
-        for character in "wikip" {
-            field.insertText(String(character))
-            try await commitDisplay(of: window)
-        }
-        try await awaitCondition("Only the completed ending is selected") {
-            field.text == "wikipedia.org" && field.selectedRange == NSRange(location: 5, length: 8)
-        }
-    }
-
     private func replaceSuffix(_ field: UITextView) async throws {
         XCTAssertTrue(field.isFirstResponder)
         field.insertText("x")
@@ -204,9 +179,7 @@ final class AddressHostedTests: HostedView {
     func testSharePresentsTheShareSheetOnAFailedPage() async throws {
         let (window, _) = try await failedPage()
         try await press("Share", in: window)
-        let sheet = try await presentedController(UIActivityViewController.self, in: window)
-        sheet.dismiss(animated: false)
-        try await awaitCondition("Share sheet dismissed") { sheet.presentingViewController == nil }
+        try await dismissShareSheet(in: window)
     }
 
     func testEditingAFailedDestinationKeepsTheAttemptedAddress() async throws {

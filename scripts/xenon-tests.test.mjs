@@ -32,7 +32,7 @@ test("the generated Xcode project builds without adding smoke tests to the selec
 
 test("PR smoke preserves direct edits without expanding shared or unknown inputs to whole targets", () => {
   const path = "UITests/LibraryUITests.swift";
-  const direct = "XenonUITests/LibraryUITests/testBookmarkEditorFromSettingsNeedsNoOpenTab";
+  const direct = "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery";
   for (const shared of ["UITests/BrowserUITests.swift", "Core/Tests/XenonCoreTests/LocalPageFixture.swift",
     "XenonApp/Browser/BrowserStore.swift", "XenonApp/Unknown.swift", "Future/Widget.swift", "project.yml"]) {
     const selected = plan([shared, path], new Map([[path, [direct]]]));
@@ -1072,13 +1072,13 @@ for (const [pr, { paths, direct }] of Object.entries(replays)) test("queue repla
       "XenonTests/BrowserSessionTests/testBackNeverSendsAFormAgainOnceItsProcessEnded"], // #471
   };
   for (const id of [...direct, ...detectors[pr]]) assert.ok(pad.some(parent => id === parent || id.startsWith(parent + "/")), id);
-  // Direct edits and mandatory UI smoke cannot be pruned. Prove both survived
-  // before measuring the reduction among the remaining file-owned journeys.
+  // Ask the selector to prune every eligible journey. The remaining direct edits,
+  // privacy, regression and mandatory checks cannot contribute to the reduction.
   const edits = new Map([...suites].map(([suite, ids]) => ["UITests/" + suite + ".swift", ids]));
-  const full = plan([...paths, ...edits.keys()], edits, { folding: new Map() }).pad;
-  const smoke = affected(["UITests/BrowserUITests.swift"]).filter(id => full.includes(id));
-  for (const id of smoke) assert.ok(pad.includes(id), id);
-  const fixed = new Set([...direct, ...smoke]);
+  const inputs = [...paths, ...edits.keys()];
+  const full = plan(inputs, edits, { folding: new Map() }).pad;
+  const fixed = new Set(plan(inputs, edits, { folding: new Map(), unaffected: () => true }).pad);
+  for (const id of full) if (fixed.has(id) && id.startsWith("XenonUITests/")) assert.ok(pad.includes(id), id);
   const count = ids => ids.filter(id => id.startsWith("XenonUITests/") && !fixed.has(id)).length;
   const before = count(full);
   t.diagnostic("#" + pr + " optional iPad UI " + before + " -> " + count(pad));
@@ -1135,20 +1135,20 @@ test("queue replay of failed #462 → #466 never relies on a failed or rebuilt p
 });
 
 test("a journey owned by both features survives a recording that would prune it from the entry", t => {
-  const path = "XenonApp/UI/LibraryView.swift";
-  const { dir, commit, landing, dispatch } = queueStack(t, { [path]: "history()\nfilter()\n" });
-  const shared = "XenonUITests/LibraryUITests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage";
-  const filter = "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery";
+  const path = "XenonApp/UI/TabSearch.swift";
+  const { dir, commit, landing, dispatch } = queueStack(t, { [path]: "practice()\nsearch()\n" });
+  const shared = "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage";
+  const search = "XenonUITests/TabOverviewUITests/testTabSearchKeepsAMatchReadableAndTappableAboveTheKeyboard";
   mkdirSync(join(dir, ".cache"));
   writeFileSync(join(dir, ".cache/1.json"), JSON.stringify({ commit: landing, devices: [{ modelName: "iPad", tests: {
-    [shared]: { [path]: [[1, 1]] }, [filter]: { [path]: [[2, 2]] },
+    [shared]: { [path]: [[1, 1]] }, [search]: { [path]: [[2, 2]] },
   } }] }));
-  commit("library store", { "XenonApp/Browser/LibraryStore.swift": "store()" });
-  commit("filter", { [path]: "history()\ncloseFilter()\n" });
+  commit("walkthrough", { "XenonApp/UI/OnboardingWalkthrough.swift": "store()" });
+  commit("search", { [path]: "practice()\ncloseSearch()\n" });
   const { selected } = dispatch().queue;
   assert.ok(selected.pad.includes(shared));
-  assert.ok(selected.pad.includes(filter));
-  assert.ok(!selected.pad.some(id => id.endsWith("/testWindowsShareLiveLibraryEditsAndPreferences")));
+  assert.ok(selected.pad.includes(search));
+  assert.ok(!selected.pad.some(id => id.endsWith("/testSkippedWalkthroughStaysClosedAfterRelaunch")));
 });
 
 test("overlap and shared or unknown iOS inputs keep the cumulative plan on either side of a stack", t => {
@@ -1251,10 +1251,10 @@ test("CI keeps the favorite menu on the standard iPad for direct, suite and rele
   const cwd = simulatorFixture(t), cli = queueRunner(cwd), git = join(cwd, "git");
   const favoriteMenu = "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible";
   assert.deepEqual(affected([".github/actions/setup-ios/action.yml"]), [favoriteMenu]);
-  const other = "XenonUITests/StartPageUITests/testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard";
+  const other = "XenonUITests/StartPageUITests/testOtherJourney";
   const suite = (menuCall, otherCall = "check") => `final class StartPageUITests: BrowserUITests {
     @MainActor func testFavoriteMenuKeepsTheTitleAndRemovalVisible() throws { ${menuCall}() }
-    func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() { ${otherCall}() }
+    func testOtherJourney() { ${otherCall}() }
 }`;
   const path = "UITests/StartPageUITests.swift";
   writeFileSync(join(cwd, "original"), suite("old"));
@@ -1554,7 +1554,7 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
   const expectedPhone = [
     ...sessionSuites,
     "XenonUITests/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting",
-    "XenonUITests/XenonUITests/testTypingAnAddressSuggestsASiteToOpen",
+    "XenonTests/BrowserFlowHostedTests/testTypingAnAddressSuggestsASiteToOpen",
     "XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService",
     "XenonUITests/ViewportUITests/testLowWebFieldBottomHidden",
     "XenonUITests/ViewportUITests/testLowWebFieldBottomShown",
@@ -1813,23 +1813,23 @@ test("a recording shard maps each UI test to the app lines all its launches ran 
 
 test("a UI test is left out only when main's recording proves it ran none of the changed code", t => {
   const repo = makeTempRepo(t), { dir: cwd, git } = repo;
-  const path = "XenonApp/UI/LibraryView.swift", uiTest = "UITests/LibraryUITests.swift";
-  const source = ["func history() {", "    open()", "}", "var stored = 1", "var other = 2", "func filter() {", "    close()", "}", "// end"];
-  const body = call => `final class LibraryUITests: BrowserUITests {
-    func testHistoryFromEmptyOverviewSettingsShowsTheChosenPage() { ${call}() }
+  const path = "XenonApp/UI/TabSearch.swift", uiTest = "UITests/TabOverviewUITests.swift";
+  const source = ["func search() {", "    open()", "}", "var stored = 1", "var other = 2", "func practice() {", "    close()", "}", "// end"];
+  const body = call => `final class TabOverviewUITests: BrowserUITests {
+    func testTabSearchKeepsAMatchReadableAndTappableAboveTheKeyboard() { ${call}() }
 }`;
   const commit = (lines, test = "old") => repo.commit("commit", { [path]: lines.join("\n"), [uiTest]: body(test) });
   writeFileSync(join(cwd, ".git/info/exclude"), "/*\n!/XenonApp\n!/UITests\n");
   const recorded = commit(source.with(6, "    shut()"));
-  // Main has moved on since the recording: every line sits two lower and the filter's call is new.
+  // Main has moved on since the recording: every line sits two lower and the practice call is new.
   const main = ["import SwiftUI", "", ...source];
   commit(main);
   git("update-ref", "refs/remotes/origin/main", "HEAD");
-  const history = "XenonUITests/LibraryUITests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage";
-  const filter = "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery";
-  const unrecorded = "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops";
-  const every = [history, filter, unrecorded];
-  const map = { commit: recorded, shard: 1, devices: [{ modelName: "iPad Pro", tests: { [history]: { [path]: [[1, 3]] }, [filter]: { [path]: [[6, 8]] } } }] };
+  const search = "XenonUITests/TabOverviewUITests/testTabSearchKeepsAMatchReadableAndTappableAboveTheKeyboard";
+  const practice = "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage";
+  const smoke = "XenonUITests/TabOverviewUITests/testStackBrowsesSidewaysAndClosesTheCenteredTabUpward";
+  const every = [search, smoke, practice];
+  const map = { commit: recorded, shard: 1, devices: [{ modelName: "iPad Pro", tests: { [search]: { [path]: [[1, 3]] }, [practice]: { [path]: [[6, 8]] } } }] };
   const artifact = (id, name, run = {}) => ({ id, name, expired: false, created_at: "2026-12-22T00:00:00Z",
     workflow_run: { head_branch: "main", head_repository_id: 1, repository_id: 1, ...run } });
   // A fork's map and a pull request's are newer, and neither may be used.
@@ -1854,21 +1854,24 @@ test("a UI test is left out only when main's recording proves it ran none of the
     if (kept.length < output.length) assert.ok(output.includes("main recorded them at " + recorded.slice(0, 8)), output);
     return every.filter(id => kept.includes(id));
   };
-  record(map);
+  const device = map.devices[0];
+  record({ ...map, devices: [{ ...device, tests: { [search]: device.tests[search] } }] });
   assert.deepEqual(selected(main.with(3, "    show()"), "no"), every, "no recording");
-  assert.deepEqual(selected(main.with(3, "    show()")), [history, unrecorded]);
-  assert.deepEqual(selected(main.with(3, "    show()"), "no"), [history, unrecorded], "the saved copy");
+  assert.deepEqual(selected(main.with(3, "    show()")), every, "no recording for the practice journey");
+  record(map);
+  assert.deepEqual(selected(main.with(3, "    show()")), [search, smoke]);
+  assert.deepEqual(selected(main.with(3, "    show()"), "no"), [search, smoke], "the saved copy");
   assert.deepEqual(selected(main.toSpliced(8, 0, "    log()")), every, "beside a line that differs in the recorded commit");
-  assert.deepEqual(selected(main.toSpliced(5, 0, "func added() {}")), [history, unrecorded], "beside one line that ran");
+  assert.deepEqual(selected(main.toSpliced(5, 0, "func added() {}")), [search, smoke], "beside one line that ran");
   assert.deepEqual(selected(main.toSpliced(6, 0, "var added = 3")), every, "between two lines no test ran");
   assert.deepEqual(selected(main.with(5, "var stored = 3").with(3, "    show()")), every, "a line no test ran");
   assert.deepEqual(selected(main.with(8, "    end()")), every, "a line that differs in the recorded commit");
-  assert.deepEqual(selected(main.with(10, "// done")), [unrecorded], "a comment");
+  assert.deepEqual(selected(main.with(10, "// done")), [smoke], "a comment");
   assert.deepEqual(selected(), every, "a deleted file");
   writeFileSync(join(cwd, uiTest), body("edited"));
-  assert.deepEqual(selected(main.with(7, "func filter(_ all: Bool) {")), every, "a test the change edits");
+  assert.deepEqual(selected(main.with(7, "func practice(_ all: Bool) {")), every, "a test the change edits");
   record({ ...map, commit: "0".repeat(40) });
-  assert.deepEqual(selected(main.with(7, "func filter(_ all: Bool) {")), every, "a recorded commit git cannot fetch");
+  assert.deepEqual(selected(main.with(7, "func practice(_ all: Bool) {")), every, "a recorded commit git cannot fetch");
   // The queue leaves out the same tests, for the pull request ahead in the queue too. A release keeps them all.
   record(map);
   const landed = git("rev-parse", "HEAD");
@@ -1882,17 +1885,17 @@ test("a UI test is left out only when main's recording proves it ran none of the
   // A recording of an unfolded journey cannot prune its iPad run. An indirect edit never requests a Duo.
   for (const call of ["old", "simulatorHinge"]) {
     commit(main, call);
-    commit(main.with(7, "func filter(_ all: Bool) {"), call);
+    commit(main.with(7, "func practice(_ all: Bool) {"), call);
     const output = run("yes", "selects-devices", "HEAD^1");
     assert.match(output, /^duo=false$/m);
-    assert.equal(output.includes(history), call === "old", output);
+    assert.equal(output.includes(search), call === "old", output);
   }
   // A fixture edit that cannot be narrowed warns loudly while keeping selects-devices stdout clean.
   writeFileSync(join(cwd, uiTest), body("old").replace("    func ", "    let shared = true\n    func "));
   const expanded = spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "affected", "--dry-run"],
     { cwd, encoding: "utf8", env: { ...standInEnv(cwd), ONLINE: "no", GITHUB_ACTIONS: "true" } });
   assert.equal(expanded.status, 0, expanded.stderr);
-  assert.match(expanded.stderr, /::warning::UITests\/LibraryUITests\.swift could not be narrowed to individual test methods and expanded to XenonUITests\/LibraryUITests/);
+  assert.match(expanded.stderr, /::warning::UITests\/TabOverviewUITests\.swift could not be narrowed to individual test methods and expanded to XenonUITests\/TabOverviewUITests/);
 });
 
 test("default validation reuses a clean success and invalidates it on changed inputs and failure", t => {

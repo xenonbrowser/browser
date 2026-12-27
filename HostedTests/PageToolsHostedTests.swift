@@ -1,0 +1,361 @@
+import UIKit
+import WebKit
+import XCTest
+@testable import Xenon
+import XenonCore
+
+final class PageToolsHostedTests: HostedView {
+    private let portrait = HostedVariant(size: HostedSize.padPortrait)
+
+    private func page(_ fixture: LocalPageFixture, path: String = "/", privateTab: Bool = false,
+                      buttons: String = "tabs,handle,share", more: String = "",
+                      prepare: (UserDefaults) -> Void = { _ in }) async throws -> (UIWindow, WKWebView) {
+        let host = try await toolbarBrowser(buttons, more: more, prepare: prepare)
+        if privateTab { host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false }
+        try await host.load(fixture, path: path)
+        let window = try host.mount(.browser, variant: portrait)
+        let web = try XCTUnwrap(host.browser.tabManager.selectedTab?.loadedWebView)
+        try await awaitCondition("Page mounted") { web.window === window && !web.bounds.isEmpty }
+        return (window, web)
+    }
+
+    func testConnectionSharesThePageWhenThePageMenuHidesShare() async throws {
+        let (window, _) = try await page(article(), buttons: "tabs") { $0.set("share", forKey: "xenon.menu.hidden") }
+        let actions = try await menu("Xenon menu", in: window)
+        XCTAssertFalse(actions.contains { $0.title == "Share" })
+        try await press("Connection is not secure", in: window)
+        try choose("Share", from: await menu("Page Tools", in: window))
+        try await dismissShareSheet(in: window)
+        try await awaitNoElement("Page Tools", in: window)
+    }
+
+    private func screenshot(in window: UIWindow) async throws {
+        try choose("Full Page Screenshot", from: await menu("Xenon menu", in: window, submenu: "More Page Tools"))
+    }
+
+    func testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing() async throws {
+        // The fixture freezes the panel height on load. Give it the final browser viewport first.
+        let host = try await toolbarBrowser()
+        let window = try host.mount(.browser, variant: portrait)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let fixture = try LocalPageFixture.panel(fixed: true)
+        defer { withExtendedLifetime(fixture) {} }
+        await host.browser.privacy.prepareContentRules()
+        let url = try fixture.url()
+        await completedNavigation(of: tab) { tab.load(url) }
+        let web = try XCTUnwrap(tab.loadedWebView)
+        try await awaitCondition("WebKit installed the panel in the browser") {
+            web.window === window && self.panelScroller(in: web.scrollView) != nil
+        }
+        try await settledElement("Xenon menu", in: window)
+        try await screenshot(in: window)
+        try await answer("Share", in: window) { XCTAssertEqual($0.title, "Only the visible area was captured") }
+        try await dismissShareSheet(in: window)
+    }
+
+    func testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel() async throws {
+        let (window, web) = try await page(.panel(fixed: false))
+        let offset = "document.querySelector('main').scrollTop"
+        _ = try await web.evaluateJavaScript("\(offset) = 600")
+        let before = try await web.evaluateJavaScript(offset) as? Int
+        XCTAssertEqual(before, 600)
+        try await screenshot(in: window)
+        try await dismissShareSheet(in: window)
+        let after = try await web.evaluateJavaScript(offset) as? Int
+        XCTAssertEqual(after, before)
+    }
+
+    func testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet() async throws {
+        let host = try await toolbarBrowser("tabs,newPrivateTab,fullPageScreenshot,printPage,exportPDF,markup,listen")
+        let window = try host.mount(.browser, variant: portrait)
+        func checkTools(disabled: Bool) async throws {
+            for name in ["Full Page Screenshot", "Print", "Export PDF", "Markup", "Listen to Page"] {
+                try await control(name, in: window, matching: { $0.accessibilityTraits.contains(.notEnabled) == disabled })
+            }
+        }
+        try await checkTools(disabled: true)
+        host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false
+        try await host.load(article(), path: "/reader-auto")
+        try await checkTools(disabled: false)
+        try await press("Full Page Screenshot", in: window)
+        try await dismissShareSheet(in: window)
+    }
+
+    private func listen(in window: UIWindow) async throws {
+        try choose("Listen to Page", from: await menu("Xenon menu", in: window, submenu: "More Page Tools"))
+    }
+
+    func testReaderAndListeningShareTheSideToolbar() async throws {
+        let (window, web) = try await page(article(), path: "/reader-auto", privateTab: true, more: "reader") {
+            $0.set(true, forKey: "xenon.listen.voiceTipConsidered")
+        }
+        defer { SpokenArticle.shared.stop() }
+        try choose("Show Reader", from: await menu("Xenon menu", in: window))
+        try await control("Hide Reader", in: window, matching: { self.isHittable($0, in: window) })
+        let content = try await web.evaluateJavaScript("document.body.innerText") as? String
+        XCTAssertTrue(try XCTUnwrap(content).contains("3 min read"))
+        try await listen(in: window)
+        for name in ["Pause Listening", "Reader Appearance"] {
+            try await control(name, in: window, matching: { self.isHittable($0, in: window) })
+        }
+        try await press("Stop Listening", in: window)
+        try await press("Reader Appearance", in: window)
+        try await awaitElement("Sepia", in: window)
+        try await control("Increase text size", in: window, matching: { self.isHittable($0, in: window) })
+    }
+
+    func testListenRetryClearsTheUnavailableNoticeOnTheSamePage() async throws {
+        let fixture = try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <main><button onclick="this.replaceWith(document.querySelector('template').content)">Show article</button>
+                <template>\(LocalPageFixture.readerArticle)</template></main>
+                """.utf8))
+        }
+        let (window, web) = try await page(fixture) {
+            $0.set(true, forKey: "xenon.listen.voiceTipConsidered")
+            $0.set(-1, forKey: "xenon.notifications.reader.seconds")
+        }
+        defer { SpokenArticle.shared.stop() }
+        try await listen(in: window)
+        let notice = "Dismiss Reader notice"
+        try await awaitElement(notice, in: window)
+        _ = try await web.evaluateJavaScript("document.querySelector('button').click()")
+        XCTAssertNotNil(accessible(notice, in: window))
+        try await listen(in: window)
+        try await awaitElement("Stop Listening", in: window)
+        try await awaitNoElement(notice, in: window)
+        try await press("Stop Listening", in: window)
+    }
+
+    // WebKit can adjust the offset as it adopts the browser's insets. Scroll in the
+    // mounted document and let it report the position after the next paint.
+    private func scrollArticle(in web: WKWebView) async throws {
+        let offset = try await underHostCeiling("Article scroll position") {
+            try await web.callAsyncJavaScript("""
+                await new Promise(requestAnimationFrame);
+                scrollTo({ top: 320, behavior: 'instant' });
+                await new Promise(requestAnimationFrame);
+                return Math.round(scrollY);
+                """, contentWorld: .page) as? Int
+        }
+        XCTAssertEqual(try XCTUnwrap(offset), 320)
+    }
+
+    func testLeavingReaderRestoresTheOriginalPageScrollPosition() async throws {
+        let fixture = try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <meta name="viewport" content="width=device-width"><main style="height:400vh">
+                \(LocalPageFixture.readerArticle)</main>
+                """.utf8))
+        }
+        let (window, web) = try await page(fixture, privateTab: true)
+        try await settledElement("Xenon menu", in: window)
+        try await scrollArticle(in: web)
+        try choose("Show Reader", from: await menu("Xenon menu", in: window))
+        try await awaitElement("Reader Appearance", in: window)
+        try await press("Hide Reader", in: window)
+        try await awaitNoElement("Hide Reader", in: window)
+        try await awaitNoElement("Reader Appearance", in: window)
+        try await commitDisplay(of: window)
+        let restored = try await web.evaluateJavaScript("scrollY") as? Int
+        XCTAssertEqual(restored, 320)
+    }
+
+    private func simulateTranslation() {
+        let key = "xenon.translation.simulated"
+        let previous = UserDefaults.standard.object(forKey: key) as? Bool
+        addTeardownBlock { UserDefaults.standard.set(previous, forKey: key) }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    func testTranslationFailureLeavesThePageAndFormAvailable() async throws {
+        simulateTranslation()
+        let fixture = try LocalPageFixture { _ in
+            ("text/html", Data("<main style='padding:100px'><input aria-label='Fixture note' value='Keep this note'></main>".utf8))
+        }
+        let (window, web) = try await page(fixture, privateTab: true)
+        func checkForm() async throws {
+            let value = try await web.evaluateJavaScript("""
+                var field = document.querySelector('input'), box = field.getBoundingClientRect();
+                document.elementFromPoint(box.x + 5, box.y + 5) === field && field.value
+                """)
+            XCTAssertEqual(value as? String, "Keep this note")
+        }
+        try await checkForm()
+        let actions = try await menu("Xenon menu", in: window)
+        let translate = try XCTUnwrap(actions.first { $0.title.hasPrefix("Translate to ") })
+        try choose(translate.title, from: actions)
+        try await awaitElement("Couldn’t translate page", in: window)
+        try await awaitElement("Retry Translation", in: window)
+        try await checkForm()
+    }
+
+    func testShowOriginalRestoresATranslatedPageFromTheSideToolbar() async throws {
+        simulateTranslation()
+        let host = try await toolbarBrowser("tabs,handle,translate,share")
+        try await host.load(article())
+        let window = try host.mount(.browser, variant: portrait)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let web = try XCTUnwrap(tab.loadedWebView)
+        try await press("Translate", in: window)
+        try await awaitElement("Dismiss Translation notice", in: window)
+        let translated = try await web.evaluateJavaScript("document.querySelector('main').innerText")
+        XCTAssertEqual(translated as? String, "Traduit : Long article")
+        try await press("Dismiss Translation notice", in: window)
+        try await awaitNoElement("Dismiss Translation notice", in: window)
+        try await awaitElement("Show Original", in: window)
+        XCTAssertNil(accessible("Translate", in: window))
+        try await press("Show Original", in: window)
+        try await awaitNoElement("Show Original", in: window)
+        try await awaitElement("Translate", in: window)
+        await tab.translator.translationCleanup?.value
+        let original = try await web.evaluateJavaScript("document.querySelector('main').innerText")
+        XCTAssertEqual(original as? String, "Long article")
+    }
+
+    func testReadingOfflineAfterOriginStops() async throws {
+        let host = try await HostedBrowser(in: self)
+        host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false
+        var origin: LocalPageFixture? = try article()
+        let stopped = { [weak origin] in origin == nil }
+        let url = try XCTUnwrap(origin).url()
+        try await host.load(url)
+        let window = try host.mount(.browser)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        try await awaitCondition("The active article has its title and URL") {
+            tab.loadedWebView?.window === window && tab.title == "Reading fixture" && tab.url == url
+        }
+        try choose("Add to Reading List", from: await menu("Xenon menu", in: window, submenu: "Library"))
+        let entry = try XCTUnwrap(host.browser.profile.readingList.first { $0.url == url })
+        XCTAssertEqual(entry.title, "Reading fixture")
+        try choose("Reading List", from: await menu("Xenon menu", in: window, submenu: "Library"))
+        let sheet = try await presentedController(UIViewController.self, in: window)
+        func item(_ status: String) async throws -> NSObject {
+            try await control("Reading fixture", in: sheet.view, prefix: true, matching: {
+                $0.accessibilityLabel?.contains(status) == true && !$0.accessibilityFrame.isEmpty
+            })
+        }
+        let online = try await item("Online only")
+        let request = try XCTUnwrap(origin).nextResponse(for: "/")
+        try choose("Save Offline", from: await contextActions(for: online, in: window))
+        await fulfillment(of: [request], timeout: 15)
+        let saved = try await item("Available offline")
+        origin = nil
+        XCTAssertTrue(stopped(), "The offline viewer must have no server to fall back to")
+        XCTAssertTrue(HostedAccessibility.activate(saved))
+        try await awaitElement("Long article", in: window)
+        try await press("Close offline article", in: window)
+        try await awaitNoElement("Close offline article", in: window)
+        let row = try await item("Available offline")
+        try choose("Remove Offline Copy", from: await contextActions(for: row, in: window))
+        _ = try await item("Online only")
+    }
+
+    func testPromptShowsTheRequestingOriginAndReturnsTheEditedText() async throws {
+        let fixture = try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <meta name="viewport" content="width=device-width">
+                <main style="padding:120px"><button onclick="this.textContent=prompt('Name','First') || 'Cancelled'">Ask</button></main>
+                """.utf8))
+        }
+        let (window, web) = try await page(fixture, privateTab: true)
+        // The script cannot return until the native prompt answers.
+        let returned = expectation(description: "The requesting page received the prompt result")
+        web.evaluateJavaScript("document.querySelector('button').click()") { _, error in
+            XCTAssertNil(error)
+            returned.fulfill()
+        }
+        let panel = try await presentedController(UIAlertController.self, in: window)
+        XCTAssertEqual(panel.title, "http://127.0.0.1:\(try XCTUnwrap(fixture.url().port))")
+        XCTAssertEqual(panel.message, "Name")
+        let field = try XCTUnwrap(panel.textFields?.first)
+        XCTAssertEqual(field.text, "First")
+        field.text?.append(" choice")
+        field.sendActions(for: .editingChanged)
+        try await answer("OK", in: window)
+        await fulfillment(of: [returned], timeout: 15)
+        let result = try await web.evaluateJavaScript("document.querySelector('button').textContent")
+        XCTAssertEqual(result as? String, "First choice")
+    }
+
+    func testInterruptedDownloadOffersRetryAndReplacesTheFailure() async throws {
+        let name = "Notes-\(UUID().uuidString).txt", bytes = Data(repeating: 65, count: 16384)
+        let file = "/" + name
+        let fixture = try LocalPageFixture(truncateFirst: file) { path in
+            if path == file { return ("application/octet-stream", bytes) }
+            return ("text/html", Data("<main style='padding:100px'><a download href='\(file)'>Get notes</a></main>".utf8))
+        }
+        let host = try await toolbarBrowser("tabs,newPrivateTab,downloads")
+        let tab = host.browser.tabManager.newTab(isPrivate: true)
+        tab.wantsAddressFocus = false
+        try await host.load(fixture)
+        let window = try host.mount(.browser)
+        let view = try XCTUnwrap(tab.loadedWebView)
+        try await awaitCondition("Private page visible") { view.window === window }
+        let sent = fixture.nextResponse(for: file)
+        _ = try await view.evaluateJavaScript("document.links[0].click()")
+        await fulfillment(of: [sent], timeout: 15)
+        try await press("Downloads", in: window)
+        let retry = "Retry \(name)"
+        try await awaitElement(retry, in: window)
+        XCTAssertNil(accessible("No downloads", in: window))
+        let resent = fixture.nextResponse(for: file)
+        try await press(retry, in: window)
+        try await awaitNoElement(retry, in: window)
+        await fulfillment(of: [resent], timeout: 15)
+        let size = Int64(bytes.count).formatted(.byteCount(style: .file))
+        let row = try await settledElement("\(name), \(size)", in: window)
+        XCTAssertNil(accessible(retry, in: window))
+        XCTAssertEqual(fixture.count(file), 2)
+        let downloads = host.browser.profile.downloads
+        let saved = try XCTUnwrap(downloads.files.first { $0.lastPathComponent == name })
+        XCTAssertEqual(try Data(contentsOf: saved), bytes)
+        let frame = row.accessibilityFrame
+        try await gesture(in: window, from: CGPoint(x: frame.maxX - 12, y: frame.midY),
+                          to: CGPoint(x: frame.midX, y: frame.midY))
+        try await press("Delete", in: window)
+        try await awaitCondition("Deleted the completed download") {
+            !downloads.files.contains(saved) && self.accessible(name + ",", in: window, prefix: true) == nil
+        }
+    }
+
+    func testSecondPaneBookmarkKeepsTheFirstFormAndScroll() async throws {
+        let fixture = try LocalPageFixture { path in
+            let html = path == "/saved" ? "<main>Saved destination</main>" : """
+                <meta name="viewport" content="width=device-width">
+                <main style="height:400vh"><input aria-label="Note" value="Initial"></main>
+                """
+            return ("text/html", Data(html.utf8))
+        }
+        let saved = try fixture.url("/saved")
+        let host = try await toolbarBrowser("tabs,bookmarks,newPrivateTab")
+        let tabs = host.browser.tabManager
+        let primary = tabs.newTab(isPrivate: true)
+        primary.wantsAddressFocus = false
+        try await host.load(fixture)
+        let first = try XCTUnwrap(primary.loadedWebView)
+        let companion = tabs.newTab(isPrivate: true, select: false)
+        tabs.openInSplitView(companion)
+        host.browser.library.toggleBookmark("Saved section", saved)
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padLandscape))
+        let second = try await loadArticle(article(title: "Companion"), in: companion)
+        let mid = window.bounds.midX
+        let button = try await settledElement("Bookmarks", in: window) { $0.accessibilityFrame.midX > mid }
+        _ = try await first.evaluateJavaScript("document.querySelector('input').value = 'Edited'")
+        try await scrollArticle(in: first)
+        let state = "[document.querySelector('input').value, String(Math.round(scrollY))]"
+        let before = try await first.evaluateJavaScript(state) as? [String]
+        XCTAssertEqual(before, ["Edited", "320"])
+        XCTAssertTrue(HostedAccessibility.activate(button))
+        let row = try await control("Saved section,", in: window, prefix: true)
+        await completedNavigation(of: companion) { XCTAssertTrue(HostedAccessibility.activate(row)) }
+        let destination = try await second.evaluateJavaScript("document.body.innerText")
+        XCTAssertEqual(destination as? String, "Saved destination")
+        XCTAssertEqual(second.url, saved)
+        XCTAssertGreaterThan(second.convert(second.bounds, to: window).midX, mid)
+        XCTAssertLessThan(first.convert(first.bounds, to: window).midX, mid)
+        XCTAssertTrue(first.window === window && second.window === window)
+        let after = try await first.evaluateJavaScript(state) as? [String]
+        XCTAssertEqual(after, before)
+    }
+}

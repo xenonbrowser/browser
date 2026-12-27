@@ -141,8 +141,8 @@ PRs and prior decisions first. Audits never change labels, code or release statu
 2. For SwiftUI, UIKit or WebKit layout and wiring, use `HostedView` in `HostedTests/` (`XenonTests`).
 3. Extend a concrete `UITests/` suite only for `cold-relaunch`, `system-ui`, `webkit-gesture`, `duo-hinge` or
    `e2e-smoke`. Register `SuiteName/testMethodName` in [the allowlist](.github/ui-tests.json) and explain why
-   neither cheaper tier can prove it. Never add a suite or a `migrate` entry. Remove migrated methods and their
-   entries together and lower `migrateCap` by the same count. See [Adding a test](Docs/testing.md#adding-a-test).
+   neither cheaper tier can prove it. Never add a suite or another boundary. Remove migrated methods
+   and their entries together. See [Adding a test](Docs/testing.md#adding-a-test).
 
 **Validation.** Read the [native test workflow](Docs/testing.md#native-test-workflow) before adding or changing tests.
 Every agent, including Forge workers, runs `pnpm test:focus` for the behavior it changes. The affected

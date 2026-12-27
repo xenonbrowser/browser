@@ -26,8 +26,8 @@ Only set `XENON_IPAD`, `XENON_IPHONE` or `XENON_DUO` to pin a device already lea
 
 Local builds copy an identical AdblockFFI framework from `~/.cache/xenon-adblock/<hash>/` across worktrees.
 Changes to the crate, headers, lockfile, build script, targets or toolchain start a fresh build. CI bypasses
-this local cache. Ordinary UI tests disable Christmas snowfall at launch. Use `configureChristmas()` to
-set the date and both holiday switches.
+this local cache. Ordinary UI tests disable Christmas snowfall at launch. The hosted start page check sets
+the preview date and both holiday switches in its isolated defaults.
 
 Choose methods that prove each changed contract. After a conflict-only rebase, inspect the resolution
 and the new preview. Keep results only for verified equivalent inputs, devices and coverage. Run the
@@ -517,10 +517,9 @@ Register each UI method under `tests` in [the allowlist](../.github/ui-tests.jso
 `SuiteName/testMethodName`. Supply a `boundary` from the table and a `reason` explaining what neither
 cheaper tier can observe. Keep the ten concrete suite files. `BrowserUITests.swift` holds shared actions only.
 
-The temporary `migrate` entries track existing tests moving to cheaper tiers. Delete the old method and its
-entry in the migration PR and lower `migrateCap` by exactly that count. Never add or swap a migration.
-Run `node scripts/check-ui-tests.mjs` from the repository root to check against `origin/main`. The same
-check runs before push and in Linux tooling CI against the first parent of the merge commit.
+Only the five boundaries above are accepted. When moving a test to a cheaper tier, remove its UI method
+and allowlist entry together and update its ownership selectors. Run `node scripts/check-ui-tests.mjs`
+to compare the allowlist with the Swift declarations. Pre-push and Linux tooling CI run the same check.
 
 ### Fixtures and selection
 
