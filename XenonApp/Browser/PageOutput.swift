@@ -156,14 +156,21 @@ extension BrowserTab {
         // A capture that was cancelled may still be putting the page back.
         await Self.poll { host?.isPageCovered != true }
         guard current(), host?.isPageCovered != true else { throw CancellationError() }
+        // The page can move while it draws, so this is the place to put it back to.
+        let scroll = view.scrollView
+        let (zoom, offset) = (scroll.zoomScale, scroll.contentOffset)
+        // WebKit reports sizes from the page's own process. Just after a load, a rotation or a resize they still
+        // describe the layout before it, or none. A snapshot returns once the page has drawn at its current size.
+        let drawn = WKSnapshotConfiguration()
+        drawn.rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+        _ = try await view.takeSnapshot(configuration: drawn)
+        guard current() else { throw CancellationError() }
         let panels = view.scrollingPanels
         guard !panels.isEmpty, let host else {
             return (try await drawDocument(in: view, current: current), !panels.isEmpty)
         }
         // A page that scrolls inside a panel fits its screen, so give it a screen tall enough for all of the panel.
         let document = documents
-        let scroll = view.scrollView
-        let (zoom, offset) = (scroll.zoomScale, scroll.contentOffset)
         let places = panels.map { (frame: view.frame(ofPanel: $0), offset: $0.contentOffset) }
         // Ends once WebKit has drawn the page, or at once when the capture is cancelled, however long WebKit takes.
         let lengthened = Task { while current() { try? await Task.sleep(for: .milliseconds(50)) } }

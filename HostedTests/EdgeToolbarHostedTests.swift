@@ -212,7 +212,7 @@ final class EdgeToolbarHostedTests: HostedView {
         try await awaitElement("Screenshots 0/3", in: window)
     }
 
-    private func capture(_ choice: String, in window: UIWindow) async throws {
+    private func capture(_ choice: String, in window: UIWindow, begun: () async throws -> Void = {}) async throws {
         try await press("Attach Current Page Screenshot", in: window)
         try await answer(choice, in: window) { alert in
             for option in ["Current View", "Whole Page"] {
@@ -220,15 +220,33 @@ final class EdgeToolbarHostedTests: HostedView {
             }
             XCTAssertNotNil(self.accessible("Screenshots 0/3", in: window))
         }
+        try await begun()
         try await awaitElement("Screenshots 1/3", in: window)
     }
 
     func testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured() async throws {
         let host = try await toolbarBrowser(tester: true)
-        try await host.load(.panel(fixed: true))
+        let hold = DispatchSemaphore(value: 0)
+        defer { hold.signal() }
+        let page = try LocalPageFixture.panel(fixed: true, hold: hold)
+        try await host.load(page)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        // A slow page has not laid itself out for its new size when the capture begins.
+        _ = try await XCTUnwrap(tab.loadedWebView).evaluateJavaScript("""
+            addEventListener('resize', () => {
+              const request = new XMLHttpRequest();
+              request.open('GET', '/hold', false);
+              request.send();
+            }, { once: true }); 0
+            """)
         let window = try host.mount(.browser, variant: portrait)
         try await report(in: window)
-        try await capture("Whole Page", in: window)
+        try await capture("Whole Page", in: window) {
+            try await awaitCondition("Capture begun") { tab.screenshotID != nil }
+            XCTAssertEqual(page.count("/hold"), 1)
+            XCTAssertEqual(page.traffic("/hold").responses, 0, "The page must still be held")
+            hold.signal()
+        }
         let note = "This page scrolls inside a panel, so only the visible area was captured."
         try await awaitElement(note, in: window)
         try await press("Remove screenshot", in: window)

@@ -8,9 +8,11 @@ final class LocalPageFixture: @unchecked Sendable {
     typealias Response = (mime: String, body: Data)
     static let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII=")!
 
-    static func panel(fixed: Bool) throws -> LocalPageFixture {
-        try LocalPageFixture { _ in
-            ("text/html", Data("""
+    /// A script on the page that waits for `/hold` stands still until `hold` is signalled.
+    static func panel(fixed: Bool, hold: DispatchSemaphore? = nil) throws -> LocalPageFixture {
+        try LocalPageFixture { path in
+            if path == "/hold" { _ = hold?.wait(timeout: .now() + 60) }
+            return ("text/html", Data("""
                 <!doctype html><meta name="viewport" content="width=device-width"><title>Inbox</title>
                 <body style="margin:0;height:100vh;display:flex;flex-direction:column;font:20px -apple-system">
                 <header style="padding:20px;background:#dde">Inbox</header><main style="flex:1;overflow-y:auto">
