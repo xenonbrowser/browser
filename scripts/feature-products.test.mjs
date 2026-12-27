@@ -80,7 +80,7 @@ print("beta-index-started")
 #endif`,
     "XenonApp/Alpha.txt": "import data", "XenonApp/Beta.txt": "index data",
     "Config/Features.json": JSON.stringify([alpha, beta]),
-    "Config/FeatureReleases.json": JSON.stringify([alpha, beta].map(({ id }) => ({ id, decision: "exclude", review: "2.0.0" }))),
+    "Config/FeatureReleases.json": JSON.stringify([alpha, beta].map(({ id }) => ({ id, decision: "exclude", completed: [], review: "2.0.0" }))),
   });
   const generate = () => run(process.execPath, "scripts/xcodegen.cjs", "generate");
   generate();
@@ -135,8 +135,8 @@ test("graduating one feature enables the full entry point alone in distribution"
     "Config/Features.json": JSON.stringify([{ ...alpha, resolution: {
       outcome: "activated", approval: "Owner decision on XEN-12", evidence: "Import and Share ran on Release"
     } }, beta]),
-    "Config/FeatureReleases.json": JSON.stringify([{ id: "ALPHA", decision: "include", review: "2.0.0" },
-      { id: "BETA", decision: "exclude", review: "2.0.0" }]),
+    "Config/FeatureReleases.json": JSON.stringify([{ id: "ALPHA", decision: "include", completed: ["XEN-13"], approval: "Owner decision on XEN-12", review: "2.0.0" },
+      { id: "BETA", decision: "exclude", completed: [], review: "2.0.0" }]),
     "changelog.d/XEN-12.json": JSON.stringify({ entries: [{ category: "Added", summary: "Import documents." }] }),
   });
   generate();
@@ -188,6 +188,8 @@ test("cancelling a feature cannot put its resources back into distribution or er
   const path = "XenonApp/main.swift";
   commit("Cancel indexing", {
     [path]: readFileSync(join(dir, path), "utf8").replace(/#if XENON_FEATURE_BETA[\s\S]+/u, ""),
+    "Config/FeatureReleases.json": JSON.stringify([{ id: "ALPHA", decision: "exclude", completed: [], review: "2.0.0" },
+      { id: "BETA", decision: "exclude", completed: [], approval: "Owner decision on XEN-22", review: "2.0.0" }]),
     "Config/Features.json": JSON.stringify([alpha, { ...beta, resolution: {
       outcome: "cancelled", approval: "Owner decision on XEN-22", evidence: "Removed indexing"
     } }]),
@@ -197,6 +199,6 @@ test("cancelling a feature cannot put its resources back into distribution or er
   generate();
   run(process.execPath, "scripts/lib/features.mjs", "check", "HEAD^");
   writeFileSync(join(dir, "Config/Features.json"), JSON.stringify([alpha]));
-  writeFileSync(join(dir, "Config/FeatureReleases.json"), JSON.stringify([{ id: "ALPHA", decision: "exclude", review: "2.0.0" }]));
+  writeFileSync(join(dir, "Config/FeatureReleases.json"), JSON.stringify([{ id: "ALPHA", decision: "exclude", completed: [], review: "2.0.0" }]));
   assert.throws(() => run(process.execPath, "scripts/lib/features.mjs", "check", "HEAD"), /history/);
 });

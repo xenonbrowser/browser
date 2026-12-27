@@ -45,6 +45,15 @@ the decision is unclear. When the named release arrives or the last prerequisite
 expires. Require activation or an explicit owner deferral with a new review point. Never enable work
 automatically or silently switch the selected commit.
 
+Update `completed` in `Config/FeatureReleases.json` in each prerequisite PR. Follow
+[TestFlight feature checks](Docs/releasing.md#testflight-feature-checks) for approval and recovery.
+Run `node scripts/lib/features.mjs check origin/main` and, with the original main dispatch SHA, selected
+full SHA, numeric version and channel (`internal` or `release`), run
+`node scripts/lib/features.mjs release "$DISPATCH" "$SHA" "$VERSION" "$CHANNEL"`.
+Inspect a mismatch with `node scripts/lib/features.mjs inspect "$ARCHIVE/Products/Applications/Xenon.app"`.
+Correct the reviewed inputs or the build before retrying. Recover missing upload evidence from the original
+run only. Never overwrite the private receipt or backfill it from a new archive.
+
 ## What’s New and DevApps
 
 Check the Kanvil ticket for `whats-new` and prior decisions when starting app work and again before a
