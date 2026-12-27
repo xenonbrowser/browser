@@ -103,14 +103,17 @@ function checkReceipt(saved, build, remote, appId, differences) {
   return snapshot.flags.map(({ id, included }) => ({ id, included }));
 }
 
-function anchors(markdown) {
-  return parseReleaseBody(markdown).sections.flatMap(s => s.items).filter(n => n.anchor);
+function noteItems(markdown) {
+  return parseReleaseBody(markdown).sections.flatMap(s => s.items);
 }
 
 // The feed uses opaque anchors even for ordinary Git fragments. Keep the old
 // anchor as the fix target and verify the translation against the private edition.
 function checkFeed(shadow, rows, differences) {
   const { notes, feed, distribution: { appId } } = shadow;
+  const project = ({ sourceId, text, highlights }) => ({
+    anchor: feedAnchor(appId, sourceId), text, highlights: highlights ?? [],
+  });
   const transitions = new Map();
   const seen = new Set();
   for (const p of notes.publications) {
@@ -147,16 +150,17 @@ function checkFeed(shadow, rows, differences) {
     if (archive.identity.variant || !(channel === "beta" ? row.build.publicAt : row.build.storeAt)) {
       differences.push(label + ": private build in public history");
     }
-    const project = entries => entries.map(({ sourceId, text, highlights }) => ({
-      anchor: feedAnchor(appId, sourceId), text, highlights: highlights ?? [],
-    }));
+    if (channel === "store" && !Array.isArray(p.storeNotes)) {
+      differences.push(label + ": missing cumulative Store publication notes");
+      continue;
+    }
     for (const [field, entries] of [["delta", p.versionNotes], ...(channel === "store" ? [["notes", p.storeNotes]] : [])]) {
-      const lines = anchors(row.build[field]);
+      const lines = noteItems(row.build[field]);
       const expected = entries.map(note => ({
         anchor: note.featureId ? "note-" + feedAnchor(appId, note.sourceId) : note.sourceId, text: note.text,
       }));
       const sort = (a, b) => a.anchor.localeCompare(b.anchor);
-      if (!equal(lines.map(({ anchor, text }) => ({ anchor, text })).sort(sort), expected.sort(sort))) {
+      if (lines.some(n => !n.anchor) || !equal(lines.map(({ anchor, text }) => ({ anchor, text })).sort(sort), expected.sort(sort))) {
         differences.push(label + ": " + field + " copy or fix anchors differ");
       }
     }
@@ -166,7 +170,8 @@ function checkFeed(shadow, rows, differences) {
           note.highlights?.some(id => !pages?.some(page => page.id === id))) differences.push(label + ": unapproved feature or highlight");
     }
     const list = transitions.get(p.version) ?? [];
-    list.push({ number: p.number, channel, releasedAt: p.releasedAt, delta: project(p.delta), notes: project(p.versionNotes) });
+    list.push({ number: p.number, channel, releasedAt: p.releasedAt, delta: p.delta.map(project),
+      entries: channel === "store" ? p.storeNotes : p.versionNotes });
     transitions.set(p.version, list);
   }
   for (const [id, { saved, apple }] of rows) {
@@ -179,13 +184,32 @@ function checkFeed(shadow, rows, differences) {
     }
   }
   const versions = [];
+  const destinations = new Map();
   for (const [version, list] of transitions) {
     list.sort((a, b) => Number(a.number) - Number(b.number));
-    const { number, channel, releasedAt, notes } = list.findLast(row => row.channel === "store") ?? list.at(-1);
-    versions.push({ version, number, channel, releasedAt, notes, history: list.map(({ notes, ...row }) => row) });
+    const { number, channel, releasedAt, entries } = list.findLast(row => row.channel === "store") ?? list.at(-1);
+    const selected = feed.versions.find(v => v.version === version);
+    const actual = Map.groupBy(Array.isArray(selected?.notes) ? selected.notes : [], n => n?.anchor);
+    const label = version + "/" + number + " " + channel;
+    const targets = new Map();
+    const notes = entries.map(entry => {
+      const note = project(entry);
+      const matches = actual.get(note.anchor) ?? [];
+      if (matches.length !== 1 || !equal(matches[0], note)) {
+        const reason = !matches.length ? "missing" : matches.length > 1 ? "ambiguous" : "changed";
+        const copy = channel === "store" ? "cumulative Store" : "version";
+        differences.push(label + ": " + reason + " " + copy + " note " + note.anchor);
+      } else if (!entry.featureId) {
+        targets.set(entry.sourceId, note.anchor);
+      }
+      return note;
+    });
+    destinations.set(version, targets);
+    versions.push({ version, number, channel, releasedAt, notes, history: list.map(({ entries, ...row }) => row) });
   }
   versions.sort((a, b) => b.version.localeCompare(a.version, "en", { numeric: true }));
   if (!equal(feed, { schema: 1, versions })) differences.push("Check public feed selection, history, approved notes, anchors and private fields");
+  return destinations;
 }
 
 export async function compareDistribution({ apple, api, buildsFor, releases, request, token, shadow, rollout }) {
@@ -307,10 +331,11 @@ export async function compareDistribution({ apple, api, buildsFor, releases, req
       if (feedVersion && (feedVersion.number !== info.number || feedVersion.channel !== (info.storeAt ? "store" : "beta"))) {
         differences.push(tag + ": public feed would change the visible build");
       }
-      visible.push({ tag, ...info, source: feedVersion ? "feed" : "legacy", notes: digest(body), anchors: anchors(body).map(n => n.anchor) });
+      visible.push({ tag, ...info, source: feedVersion ? "feed" : "legacy", notes: digest(body),
+        anchors: noteItems(body).map(n => n.anchor).filter(Boolean) });
     }
   }
-  checkFeed(shadow, rows, differences);
+  const destinations = checkFeed(shadow, rows, differences);
   // Keep original byte-for-byte notes and anchors for pre-edition history.
   // Only substitute the mapped identities and dates, then ask the real fix consumer.
   const projected = tags.filter(row => row.builds.length).map(({ tag, builds }) => ({
@@ -322,8 +347,20 @@ export async function compareDistribution({ apple, api, buildsFor, releases, req
     })),
   }));
   if (!equal(fixes, fixEvidence(projected))) differences.push("Check mapped fix links, milestones and live availability");
-  const links = fixes.changes.flatMap(change => change.builds.filter(b => b.available).map(b =>
-    ({ pr: change.pr, channel: b.channel, version: b.version, number: b.number, anchors: b.hostedAnchors })));
+  const links = fixes.changes.flatMap(change => change.builds.filter(b => b.available).map(b => {
+    const link = { pr: change.pr, channel: b.channel, version: b.version, number: b.number, anchors: b.hostedAnchors };
+    // The first available build can differ from the one displayed at its version URL.
+    const targets = destinations.get(b.version);
+    if (targets) {
+      link.destinations = [];
+      for (const anchor of b.hostedAnchors) {
+        const target = targets.get(anchor);
+        if (target) link.destinations.push({ anchor, feedAnchor: target });
+        else differences.push(b.version + ": verify selected fix destination for PR #" + change.pr + " " + anchor);
+      }
+    }
+    return link;
+  }));
   if (!observer.fresh || observer.reading || observer.problem || !(Date.parse(observer.verifiedAt) <= Date.now()) ||
       !(Date.now() < Date.parse(observer.nextReadAt))) differences.push("Refresh stale Pipeline observation");
   const report = { schema: 1, head, ...identity, verifiedAt: observer.verifiedAt, nextReadAt: observer.nextReadAt,

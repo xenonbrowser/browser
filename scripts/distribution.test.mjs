@@ -127,12 +127,13 @@ function uploadFixture(t) {
       releases.push(draft);
       return Response.json(draft, { status: 201 });
     }
-    if (releases.some(row => pathname.endsWith("/releases/" + row.id + "/assets"))) {
-      if (method === "GET") return Response.json(assets.map(a => a.meta));
+    const draft = releases.find(row => pathname.endsWith("/releases/" + row.id + "/assets"));
+    if (draft) {
+      if (method === "GET") return Response.json(assets.filter(a => a.draft === draft.id).map(a => a.meta));
       const name = searchParams.get("name");
       assert.ok(!assets.some(a => a.meta.name === name));
       const meta = { id: assets.length + 1, name, state: "uploaded", digest: "sha256:" + hash("sha256", body) };
-      assets.push({ meta, body });
+      assets.push({ draft: draft.id, meta, body });
       return Response.json(meta, { status: 201 });
     }
     assert.equal(method, "GET");
@@ -1181,34 +1182,37 @@ test("a pending distribution build keeps even compressed GitHub history private 
   assert.doesNotMatch(JSON.stringify([html, history(release)]), /import[.]|private retry|Private subject/iu);
 });
 
-function shadowFixture(t, fixture) {
+function shadowFixture(t, fixture, editions) {
   const { commit, sync, held, git, original } = syncHistory(t, fixture);
   const head = commit(sync, held);
   git("update-ref", "refs/remotes/origin/main", head);
   const now = Date.parse("2026-01-10T00:00:00Z");
   t.mock.timers.enable({ apis: ["Date"], now });
   const date = offset => new Date(now + offset).toISOString();
-  const apple = appleFixture(first.version, ["1.4.0", first.version, "1.6.0"]);
-  Object.assign(apple.state, { store: true, group: false,
-    trains: { "1.4.0": ["3"], "1.5.0": ["1", "2"], "1.6.0": ["4"] } });
-  const prior = { ...first, tag: "v1.4.0", version: "1.4.0", number: "3", sha: original, publicAt: date(-3000), active: false };
-  const live = { ...first, sha: original, publicAt: date(-2000), active: false, storeAt: date(0), storeActive: true };
-  const replacement = { ...second, sha: head, delta: "Private replacement." };
-  const records = [prior, live, replacement];
+  const [beta, promoted] = editions?.map(a => a.current) ?? [
+    { ...first, tag: "v1.4.0", version: "1.4.0", number: "3", sha: original }, { ...first, sha: original },
+  ];
+  const prior = { ...beta, publicAt: date(-3000), active: false };
+  const live = { ...promoted, publicAt: date(-2000), active: false, storeAt: date(0), storeActive: true };
+  const current = editions ? [live] : [live, { ...second, sha: head, delta: "Private replacement." }];
+  const records = [prior, ...current];
+  const apple = appleFixture(live.version, [prior.version, live.version]);
+  Object.assign(apple.state, { store: true, storeNumber: live.number, group: false,
+    trains: { [prior.version]: [prior.number], [live.version]: current.map(b => b.number) } });
   live.observation = observation(records);
   const releases = [{ id: 1, tag_name: prior.tag, ...publication([prior]) },
-    { id: 2, tag_name: first.tag, ...publication([live, replacement]) }];
+    { id: 2, tag_name: live.tag, ...publication(current) }, ...(fixture?.releases ?? [])];
   const builds = records.map(({ version, number, sha, tag, publicAt, storeAt, storeActive }) => {
     const id = "build-" + number;
     return { id, version, number, valid: true, present: true, processing: "VALID", inGroup: false,
       internalActive: false, publicActive: false, storeActive: !!storeActive,
-      publicAt: null, storeAt: storeAt ?? null, internalAt: null,
+      publicAt: editions ? publicAt : null, storeAt: storeAt ?? null, internalAt: null,
       mapping: { id, version, number, sha, source: "github/" + tag + "/" + number, tag, publicAt, storeAt } };
   });
   const repository = "xenonbrowser/browser";
   const distribution = { repository, appId: "42", bundleId: "dev.kil.xenon", platform: "IOS", storefront: "us",
     groupId: "g", groupEnabled: true, verifiedAt: date(0), nextReadAt: date(60000), fresh: true, reading: false, problem: null,
-    builds, selections: [{ version: live.version, number: live.number, id: "build-1", live: true, uncertainty: null }] };
+    builds, selections: [{ version: live.version, number: live.number, id: "build-" + live.number, live: true, uncertainty: null }] };
   const flags = { repository, head, status: "current", revision: 2, builds: { internalOnly: [], distribution: [] },
     flags: [{ id: "sync", activationTicket: sync.activation, availability: "dev", hold: held.hold.reason }] };
   const shadow = { distribution, flags, notes: { revision: 0, edits: [], publications: [] },
@@ -1276,45 +1280,99 @@ test("distribution shadow refuses stale, conflicting, unmapped or private eviden
     reason: "Keep Accounts out", expectedRevision: 2, requestId: "xenon-sync-hold-2" });
 });
 
-test("distribution comparison joins the signed highlight and fix anchors to the public edition only", async t => {
+async function promotedShadow(t) {
   const fixture = notesFixture(t, [launch], { id: "offline", approval: "Owner approved" });
-  const highlights = ["offline"];
-  const archive = await fixture.build("4", { delta: [{ ...launch, highlights }] });
-  const { snapshot, identity, current } = archive;
+  const introduction = { ...launch, highlights: ["offline"] };
+  const prior = await fixture.build("3", { delta: [introduction] });
+  fixture.git("tag", prior.identity.tag, prior.identity.sha);
+  const sha = fixture.commit(14, "Pin tabs.");
+  fixture.identity.sha = sha;
+  Object.assign(fixture.state.build, { sha, dispatchSha: sha });
+  const current = await fixture.build("4", { version: "1.7.0", storeNotes: [introduction],
+    publications: [{ version: prior.identity.version, number: "3", channel: "beta", delta: [introduction] }] });
   const dir = scratch(t);
   writeFileSync(join(dir, "Xenon"), "open-document Save a page");
   writeFileSync(join(dir, "Template.txt"), "file");
-  const observed = inspect(dir, archive.features.map(row => row.feature));
-  const receipt = { ...snapshot, snapshotId: snapshot.id, archiveSha256: "a".repeat(64),
-    verifiedAt: "2026-01-01T00:00:00Z", exportMethod: "app-store-connect" };
-  await archiveTools.saveProducts(archive, { inputs: archive.proof.inputs, receipt, observed }, fixture.context);
-  const { compare, releases, shadow } = shadowFixture(t, fixture);
-  const { version, number, sha, tag } = identity;
-  const releasedAt = shadow.distribution.verifiedAt;
-  const id = "build-4";
-  const build = { ...current, publicAt: releasedAt, active: false };
-  const prior = history(releases[1]);
-  prior[0].observation = observation([...history(releases[0]), ...prior, build]);
-  Object.assign(releases[1], publication(prior));
-  releases.push(...fixture.releases, { tag_name: tag, ...publication([build]) });
-  shadow.distribution.builds.push({ ...shadow.distribution.builds[0], id, number, version, publicAt: releasedAt,
-    mapping: { id, number, version, tag, sha, source: "github/v1.6.0/4", publicAt: releasedAt } });
-  shadow.archives.push({ snapshot, receipt });
-  const { edit } = JSON.parse(fixture.assets.find(a => a.meta.name.endsWith(".edition.json")).body);
-  const delta = edit.entries.map(({ sourceId, featureId, summary, highlights = [] }) => ({ sourceId, featureId, text: summary, highlights }));
-  const transition = { version, number, channel: "beta", releasedAt, revision: edit.revision,
-    appleBuildId: id, snapshotId: snapshot.id, delta, versionNotes: delta };
-  shadow.notes = { revision: edit.revision, edits: [edit], publications: [transition] };
-  const notes = delta.map(({ sourceId, text, highlights }) => ({
+  const editions = [prior, current];
+  const result = shadowFixture(t, fixture, editions);
+  const { shadow } = result;
+  const project = rows => rows.map(({ sourceId, text, highlights }) => ({
     anchor: hash("sha256", JSON.stringify(["42", sourceId])).slice(0, 32), text, highlights,
   }));
-  const selection = { number, channel: "beta", releasedAt };
-  shadow.feed.versions.push({ version, ...selection, notes, history: [{ ...selection, delta: notes }] });
+  for (const archive of editions) {
+    const { snapshot, identity, features } = archive;
+    const observed = inspect(dir, features.map(row => row.feature));
+    const receipt = { ...snapshot, snapshotId: snapshot.id, archiveSha256: "a".repeat(64),
+      verifiedAt: "2026-01-01T00:00:00Z", exportMethod: "app-store-connect" };
+    await archiveTools.saveProducts(archive, { inputs: archive.proof.inputs, receipt, observed }, fixture.context);
+    shadow.archives.push({ snapshot, receipt });
+    const { version, number } = identity;
+    const { id, publicAt, storeAt } = shadow.distribution.builds.find(b => b.version === version);
+    const { edit } = fixture.assets.filter(a => a.meta.name.endsWith(".edition.json"))
+      .map(a => JSON.parse(a.body)).find(p => p.snapshotId === snapshot.id);
+    shadow.notes.edits.push(edit);
+    shadow.notes.revision = edit.revision;
+    const delta = edit.entries.filter(e => !storeAt || !e.featureId)
+      .map(({ sourceId, featureId, summary, highlights = [] }) => ({ sourceId, featureId, text: summary, highlights }));
+    const beta = { number, channel: "beta", releasedAt: publicAt };
+    const transition = { version, ...beta, revision: edit.revision, appleBuildId: id, snapshotId: snapshot.id,
+      delta, versionNotes: delta };
+    shadow.notes.publications.push(transition);
+    const row = { version, ...beta, notes: project(delta), history: [{ ...beta, delta: project(delta) }] };
+    shadow.feed.versions.unshift(row);
+    if (storeAt) {
+      const store = { number, channel: "store", releasedAt: storeAt };
+      const storeNotes = [shadow.notes.publications[0].delta[0], ...archive.sources.flatMap(s =>
+        s.entries.map(({ anchor, summary }) => ({ sourceId: anchor, text: summary, highlights: [] })))];
+      shadow.notes.publications.push({ ...transition, ...store, delta: [], storeNotes });
+      Object.assign(row, store);
+      row.history.push({ ...store, delta: [] });
+      // Start with Pipeline's version-only response, even after promotion.
+      return { ...result, row, cumulative: project(storeNotes), source: delta[0].sourceId };
+    }
+  }
+}
+
+test("distribution comparison requires cumulative Store copy after a prior beta", async t => {
+  const { compare, shadow, writes, row, cumulative, source } = await promotedShadow(t);
+  const incomplete = await compare();
+  assert.equal((await compare({ report: incomplete, authorization: incomplete.digest })).writer, "xenon");
+  assert.match(incomplete.differences.join("\n"), /1[.]7[.]0.*4.*cumulative Store/u);
+  assert.ok(incomplete.differences.some(d => d.includes(cumulative[0].anchor)), "identify the omitted beta introduction");
+  assert.match(incomplete.differences.join("\n"), /fix destination for PR #1 /u);
+  row.notes = cumulative;
   const report = await compare();
   assert.deepEqual(report.differences, []);
-  assert.ok(report.visible.at(-1).anchors.includes(delta.find(n => !n.featureId).sourceId));
-  assert.doesNotMatch(JSON.stringify(report), /import\.launch|Private subject|Open documents/u);
-  delta[0].highlights = [];
-  notes[0].highlights = [];
+  assert.ok(report.visible.at(-1).anchors.includes(source));
+  assert.ok(report.visible.at(-1).anchors.includes("note-" + cumulative[0].anchor));
+  const rollout = { report, authorization: report.digest };
+  assert.equal((await compare(rollout)).writer, "pipeline");
+  assert.deepEqual(await compare(), report);
+  assert.deepEqual(writes, []);
+  assert.doesNotMatch(JSON.stringify(report), /import[.]launch|Private subject|Open documents/u);
+  row.history[1].delta = cumulative;
+  assert.match((await compare()).differences.join("\n"), /history/u);
+  row.history[1].delta = [];
+  shadow.notes.publications[0].delta[0].highlights = [];
+  shadow.feed.versions[1].notes[0].highlights = [];
   assert.match((await compare()).differences.join("\n"), /highlight/u);
+});
+
+test("distribution comparison binds available fixes to unique selected feed anchors", async t => {
+  const { compare, row, cumulative, source } = await promotedShadow(t);
+  const [fix] = row.notes;
+  assert.notEqual(source, fix.anchor);
+  row.notes = cumulative;
+  const report = await compare();
+  const link = report.links.find(l => l.pr === 14 && l.channel === "store");
+  assert.deepEqual(link.anchors, [source]);
+  assert.deepEqual(link.destinations, [{ anchor: source, feedAnchor: fix.anchor }]);
+  assert.deepEqual(report.differences, []);
+  const rest = cumulative.filter(n => n.anchor !== fix.anchor);
+  for (const replacement of [[], [{ ...fix, anchor: source }], [fix, fix], [{ ...fix, text: "Wrong fix." }]]) {
+    row.notes = [...rest, ...replacement];
+    const bad = await compare();
+    assert.equal((await compare({ report: bad, authorization: bad.digest })).writer, "xenon");
+    assert.match(bad.differences.join("\n"), /1[.]7[.]0.*fix destination/u);
+  }
 });
