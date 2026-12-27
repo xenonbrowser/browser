@@ -56,7 +56,7 @@ final class TabOverviewHostedTests: HostedView {
         try await press("Tabs", in: window)
         let sheet = try await presentedController(UIViewController.self, in: window)
         let list = try XCTUnwrap(sheet.view)
-        let row = try await control("Closed article", in: list, matching: { self.isHittable($0, in: window) })
+        let row = try await settledElement("Closed article", in: list, matching: { self.isHittable($0, in: window) })
         let frame = row.accessibilityFrame
         try await gesture(in: window, from: CGPoint(x: frame.maxX - 12, y: frame.midY),
                           to: CGPoint(x: frame.minX + 12, y: frame.midY))
@@ -75,7 +75,7 @@ final class TabOverviewHostedTests: HostedView {
 
     func testALongPressOnNewTabOffersToCloseThePagesTabs() async throws {
         let window = try await privateStack()
-        let button = try await awaitElement("New private tab", in: window)
+        let button = try await settledElement("New private tab", in: window)
         let point = button.accessibilityActivationPoint
         let view = try XCTUnwrap(window.hitTest(window.convert(point, from: window.screen.coordinateSpace), with: nil))
         let interaction = try XCTUnwrap(view.interactions.compactMap { $0 as? UIContextMenuInteraction }.first)
@@ -89,9 +89,9 @@ final class TabOverviewHostedTests: HostedView {
         interaction.dismissMenu()
         let title = "Close Private Tab"
         try choose(title, from: HostedAccessibility.menuActions(in: XCTUnwrap(menu)))
-        let alert = try await presentedController(UIAlertController.self, in: window)
-        XCTAssertEqual(alert.title, title + "?")
-        try HostedAccessibility.tap(title, in: alert)
+        try await answer(title, in: window) { alert in
+            XCTAssertEqual(alert.title, title + "?")
+        }
         try await checkEmptyStack(in: window)
     }
 

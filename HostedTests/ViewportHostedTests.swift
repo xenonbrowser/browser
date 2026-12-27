@@ -130,31 +130,22 @@ final class ViewportHostedTests: HostedView {
         let page = try LocalPageFixture { _ in ("text/html", Data(Self.edgesHTML.utf8)) }
         let (window, web) = try await showPage(buttons: ToolbarButton.standard, page: page, size: HostedSize.padPortrait)
         let home = try await controlFrames(in: window, aside: false)
-        let rects = try await web.evaluateJavaScript("""
-            Object.fromEntries(Array.from(document.querySelectorAll('button'), b => {
-                const r = b.getBoundingClientRect(); return [b.textContent, [r.x, r.y, r.width, r.height].map(v => v * visualViewport.scale)]
-            }))
-            """)
-        let buttons = try XCTUnwrap(rects as? [String: [Double]])
-        XCTAssertEqual(Set(buttons.keys), ["Top left", "Top right", "Bottom left", "Bottom right", "Footer"])
-        // A page below the status band starts at a negative scroll offset.
-        // Convert from the scroll view so the hit includes that inset.
-        let targets = buttons.mapValues { rect in
-            web.scrollView.convert(CGRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3]), to: window.screen.coordinateSpace)
+        let targets = ["Top left", "Top right", "Bottom left", "Bottom right", "Footer"]
+        var covered = false
+        for name in targets {
+            let target = try await frame(name, in: web)
+            if home.values.contains(where: { $0.intersects(target) }) {
+                covered = true
+                break
+            }
         }
-        XCTAssertTrue(targets.values.contains { target in home.values.contains { $0.intersects(target) } })
+        XCTAssertTrue(covered, "A target must start under the controls")
         try choose("Move Aside", from: await menu("Xenon menu", in: window))
         let tabs = try XCTUnwrap(home["Tabs"])
         let aside = try await controlFrames(in: window, aside: true, home: tabs)
         XCTAssertNotEqual(home["Tabs"], aside["Tabs"])
-        for (name, target) in targets.sorted(by: { $0.key < $1.key }) {
+        try await tapSiteButtons(in: web, names: targets) { name, target in
             XCTAssertFalse(aside.values.contains { $0.intersects(target) }, name)
-            let point = CGPoint(x: target.midX, y: target.midY)
-            let local = window.convert(point, from: window.screen.coordinateSpace)
-            let hit = try XCTUnwrap(window.hitTest(local, with: nil), "\(name) at \(local) outside \(window.bounds)")
-            XCTAssertTrue(hit.isDescendant(of: web), "\(name) hit \(hit)")
-            try await gesture(in: window, from: point)
-            try await awaitCondition("Tapped " + name) { web.title == "Tapped " + name }
         }
         try await press("Put Back", in: window)
         try await awaitNoElement("Put Back", in: window)
@@ -169,13 +160,13 @@ final class ViewportHostedTests: HostedView {
           button{position:fixed;width:120px;height:44px;top:60px;left:4px}
           .bottom{top:calc(100vh - 92px)} .right{left:calc(100vw - 124px)} .center{left:calc(50vw - 60px)}
         </style>
-        <p id="log" style="position:fixed;top:40%;width:100%;text-align:center">Nothing tapped</p>
+        <p id="chose" style="position:fixed;top:40%;width:100%;text-align:center">Nothing tapped</p>
         <button>Top left</button><button class="right">Top right</button>
         <button class="bottom">Bottom left</button><button class="bottom right">Bottom right</button>
         <button class="bottom center">Footer</button>
         <script>
           for (const b of document.querySelectorAll('button')) {
-            b.onclick = () => document.title = document.getElementById('log').textContent = 'Tapped ' + b.textContent
+            b.onclick = () => document.getElementById('chose').textContent = 'Chose ' + b.textContent
           }
         </script>
         """
