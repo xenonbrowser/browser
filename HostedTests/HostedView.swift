@@ -457,10 +457,62 @@ extension HostedView {
 }
 
 extension HostedView {
+    // Convert CSS document coordinates through the actual scroll view, including its top inset.
+    // Re-read DOM geometry until the site's bar has followed the browser's final layout.
+    func frame(_ name: String, in view: WKWebView, matching ready: @escaping (CGRect) -> Bool = { _ in true },
+               file: StaticString = #filePath, line: UInt = #line) async throws -> CGRect {
+        let screen = try XCTUnwrap(view.window).screen.coordinateSpace
+        let script = """
+            const button = [...document.querySelectorAll('button')].find(b => b.textContent === name);
+            const r = button.getBoundingClientRect(), scale = visualViewport.scale;
+            return [r.x + scrollX, r.y + scrollY, r.width, r.height].map(n => n * scale);
+            """
+        var pending = false
+        var result: Result<CGRect, Error>?
+        try await awaitCondition("Site button \(name) in position", file: file, line: line) {
+            if result != nil { return true }
+            if !pending {
+                pending = true
+                view.callAsyncJavaScript(script, arguments: ["name": name], in: nil, in: .page) { reply in
+                    pending = false
+                    if case let .failure(error) = reply { result = .failure(error); return }
+                    guard case let .success(value) = reply, let r = value as? [Double], r.count == 4 else { return }
+                    let rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
+                    let frame = view.scrollView.convert(rect, to: screen)
+                    if !frame.isEmpty && ready(frame) { result = .success(frame) }
+                }
+            }
+            return false
+        }
+        return try XCTUnwrap(result).get()
+    }
+
+    func tapSiteButtons(in view: WKWebView, names: [String] = ["Shop", "Deals", "Account"],
+                        inspect: ((String, CGRect) -> Void)? = nil) async throws {
+        let window = try XCTUnwrap(view.window)
+        for name in names {
+            let button = try await frame(name, in: view)
+            inspect?(name, button)
+            let point = CGPoint(x: button.midX, y: button.midY)
+            let hit = try XCTUnwrap(window.hitTest(window.convert(point, from: window.screen.coordinateSpace), with: nil))
+            XCTAssertTrue(hit.isDescendant(of: view), "\(name) is covered")
+            try await gesture(in: window, from: point)
+            let tapped = try await underHostCeiling("Tap on \(name)") {
+                try await view.callAsyncJavaScript("""
+                    const output = document.getElementById('chose'), end = performance.now() + 5000;
+                    while (output.textContent !== 'Chose ' + name && performance.now() < end)
+                        await new Promise(requestAnimationFrame);
+                    return output.textContent;
+                    """, arguments: ["name": name], contentWorld: .page) as? String ?? ""
+            }
+            XCTAssertEqual(tapped, "Chose " + name)
+        }
+    }
+
     /// SwiftUI's side taps, holds and drags need a full contact stream. Use the simulator's
     /// UIKit event queue for this key window only, as in WebKit's iOS test runner.
     func gesture(in window: UIWindow, from start: CGPoint, to end: CGPoint? = nil,
-                 holdingUntil name: String? = nil) async throws {
+                 holdingUntil name: String? = nil, whilePressed: (() async throws -> Void)? = nil) async throws {
         let application = UIApplication.shared
         let contextSelector = NSSelectorFromString("_contextId")
         let enqueueSelector = NSSelectorFromString("_enqueueHIDEvent:")
@@ -471,7 +523,10 @@ extension HostedView {
         let context = unsafeBitCast(method_getImplementation(contextMethod), to: Context.self)(window, contextSelector)
         let enqueue = unsafeBitCast(method_getImplementation(enqueueMethod), to: Enqueue.self)
         guard context != 0, window.isKeyWindow, window.bounds.contains(window.convert(start, from: window.screen.coordinateSpace))
-        else { return XCTFail("Gesture needs a point in the hosted key window") }
+        else {
+            XCTFail("Gesture needs a point in the hosted key window. Got \(start) for \(window.frame)")
+            throw CancellationError()
+        }
 
         func symbol(_ name: String) throws -> UnsafeMutableRawPointer {
             try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2), name), name)
@@ -506,6 +561,7 @@ extension HostedView {
         var current = start
         send(.began, at: start)
         defer { send(.ended, at: current) }
+        try await whilePressed?()
         if let name { try await awaitElement(name, in: window) }
         guard let end else {
             try await commitDisplay(of: window)

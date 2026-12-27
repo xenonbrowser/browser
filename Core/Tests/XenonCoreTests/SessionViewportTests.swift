@@ -9,6 +9,27 @@ import os
 @testable import Xenon
 import XenonCore
 
+extension BrowserSessionTestCase {
+    /// Read the rendered CSS height, not just the saved preference. The article is 300vh.
+    func assertViewport(_ view: WKWebView, in window: UIWindow, zoom: Int,
+                        file: StaticString = #filePath, line: UInt = #line) async throws {
+        let height = window.bounds.height
+        let matched = try await underHostCeiling("no viewport at \(zoom)%", file: file, line: line) {
+            try await view.callAsyncJavaScript("""
+                const deadline = performance.now() + 5000;
+                do {
+                    await new Promise(requestAnimationFrame);
+                    const scale = visualViewport.scale;
+                    const vh = document.body.getBoundingClientRect().height * scale / 3;
+                    if (Math.round(scale * 100) === zoom && Math.abs(vh - height) <= 2) return true;
+                } while (performance.now() < deadline);
+                return false;
+                """, arguments: ["zoom": zoom, "height": height], contentWorld: .page) as? Bool ?? false
+        }
+        XCTAssertEqual(matched, true, file: file, line: line)
+    }
+}
+
 final class SessionViewportTests: BrowserSessionTestCase {
     func testFirstTabOverviewShowsThePageThatDarkenedAfterLoading() async throws {
         let fixture = try BrowserFixture()
@@ -49,25 +70,6 @@ final class SessionViewportTests: BrowserSessionTestCase {
         defer { first.isHidden = true; first.rootViewController = nil }
         let opening = try shownColours(in: first, at: [centre], attachment: "First overview frame")[0]
         XCTAssertTrue(matches(opening, visible), "First overview frame \(opening) should match the visible page \(visible)")
-    }
-
-    /// Read the rendered CSS height, not just the saved preference. The article is 300vh.
-    private func assertViewport(_ view: WKWebView, in window: UIWindow, zoom: Int,
-                                file: StaticString = #filePath, line: UInt = #line) async throws {
-        let height = window.bounds.height
-        let matched = try await underHostCeiling("no viewport at \(zoom)%", file: file, line: line) {
-            try await view.callAsyncJavaScript("""
-                const deadline = performance.now() + 5000;
-                do {
-                    await new Promise(requestAnimationFrame);
-                    const scale = visualViewport.scale;
-                    const vh = document.body.getBoundingClientRect().height * scale / 3;
-                    if (Math.round(scale * 100) === zoom && Math.abs(vh - height) <= 2) return true;
-                } while (performance.now() < deadline);
-                return false;
-                """, arguments: ["zoom": zoom, "height": height], contentWorld: .page) as? Bool ?? false
-        }
-        XCTAssertEqual(matched, true, file: file, line: line)
     }
 
     func testAddressFloatsOverTheFullPageAndZoomKeepsItsHeight() async throws {

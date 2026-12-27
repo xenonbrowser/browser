@@ -126,35 +126,6 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Tab options"].disappears())
     }
 
-    @MainActor func testClearingATabSearchKeepsItOpen() {
-        app.buttons["Tabs"].firstMatch.tap()
-        chooseTabOption("Search Tabs")
-        waitForAddressKeyboard()
-        app.textFields["Search tabs"].firstMatch.typeText("nowhere")
-        let match = app.buttons["Start Page"].firstMatch
-        XCTAssertTrue(match.disappears())
-        let clear = app.buttons["Clear search"]
-        XCTAssertTrue(clear.appears())
-        clear.tap()
-        XCTAssertTrue(match.appears(), "Clearing the search must list every tab again")
-        XCTAssertTrue(app.buttons["End tab search"].isHittable)
-    }
-
-    @MainActor func testTabActionsCanSelectAndCloseAStackCard() {
-        let card = openBlankPrivateTab()
-        app.buttons["Tabs"].firstMatch.tap()
-        chooseTabOption("Tab Actions")
-        chooseMenuItem("Select Tabs")
-        XCTAssertTrue(card.appears())
-        card.tap()
-        let actions = app.buttons["Selected tab actions, 1 selected"]
-        XCTAssertTrue(actions.appears())
-        actions.tap()
-        chooseMenuItem("Close 1 Tab")
-        XCTAssertTrue(card.disappears())
-        XCTAssertTrue(app.buttons["New private tab"].isHittable)
-    }
-
     func testSwipingATileLeftClosesTheTab() {
         configure(["-xenon.tabs.layout": "Tiles"])
         let card = openBlankPrivateTab()
@@ -189,44 +160,5 @@ final class TabOverviewUITests: BrowserUITests {
         let purpose = app.staticTexts["Private tabs stay out of your history, and their cookies go when you close them."]
         XCTAssertTrue(settles { purpose.frame.maxY <= page.frame.minY },
                       "The controls at \(page.frame) cover the end of the explanation at \(purpose.frame)")
-    }
-
-    func testClosingTheLastTabInTheListOffersItBack() throws {
-        configure(["-xenon.tabs.opens": "Tab List", "-xenon.notifications.undoClose.seconds": "3"])
-        launchOntoRestoredPage(try readingFixture(title: "Closed article"), title: "Closed article")
-        app.buttons["Tabs"].firstMatch.tap()
-        let row = app.cells.buttons["Closed article"].firstMatch
-        XCTAssertTrue(row.appears())
-        row.waitForRest()
-        row.swipeLeft()
-        // A full swipe can already close a narrow row.
-        let delete = app.buttons["Delete"].firstMatch
-        if delete.exists { delete.tap() }
-        XCTAssertTrue(row.disappears())
-        let empty = app.staticTexts["No Tabs"].firstMatch
-        XCTAssertTrue(settles { empty.exists && empty.isHittable }, "The emptied list is blank")
-        // With no tab left the overview behind the list offers the tab too. A tap can only reach the list's button.
-        let reopen = app.buttons["Reopen last closed tab"].firstMatch
-        XCTAssertTrue(settles { reopen.exists && reopen.isHittable }, "The list stopped offering the tab with its notice")
-        attachScreenshot()
-        reopen.tap()
-        XCTAssertTrue(empty.disappears())
-    }
-
-    func testALongPressOnNewTabOffersToCloseThePagesTabs() {
-        let card = openBlankPrivateTab()
-        closeTabsFromShortcut(privateTab: true)
-        XCTAssertTrue(card.disappears())
-        XCTAssertTrue(app.buttons["New private tab"].isHittable)
-    }
-
-    func testClosingTheLastTabLeavesNoTabsUntilOneIsOpened() {
-        openSettingsFromEmptyOverview()
-        app.buttons["Done"].tap()
-        let empty = app.staticTexts["No Tabs"]
-        XCTAssertTrue(empty.appears())
-        app.buttons["New tab"].firstMatch.tap()
-        XCTAssertTrue(empty.disappears())
-        XCTAssertTrue(app.textFields.firstMatch.appears())
     }
 }

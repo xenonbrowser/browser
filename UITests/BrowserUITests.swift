@@ -450,11 +450,10 @@ class BrowserUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Settings"].appears())
     }
 
-    func closeTabsFromShortcut(privateTab: Bool = false) {
+    func closeTabsFromShortcut() {
         ready(app.buttons["Tabs"].firstMatch).tap()
-        ready(app.buttons[privateTab ? "New private tab" : "New tab"].firstMatch).press(forDuration: 1)
-        let wording = privateTab ? NSPredicate(format: "label == 'Close Private Tab'")
-            : NSPredicate(format: "label == 'Close Tab' OR label MATCHES 'Close All [0-9]+ Tabs'")
+        ready(app.buttons["New tab"].firstMatch).press(forDuration: 1)
+        let wording = NSPredicate(format: "label == 'Close Tab' OR label MATCHES 'Close All [0-9]+ Tabs'")
         let shortcut = ready(app.buttons.matching(wording).firstMatch)
         let title = shortcut.label
         shortcut.tap()
@@ -851,21 +850,6 @@ class BrowserUITests: XCTestCase {
                 + ". Fixture saw \(trace(origin, from: mark))", file: file, line: line)
     }
 
-    /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page
-    /// starts inset below the status band, so its bottom row stands that far up to stay on screen. The footer's
-    /// target is placed down from the top of a window-tall page, which no browser lifts clear of its address as
-    /// it does what a page pins to the bottom.
-    static let edges = ["Top left", "Top right", "Bottom left", "Bottom right", "Footer"]
-    nonisolated private static let edgesHTML = """
-        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Edges</title>
-        <style>html,body{margin:0;height:100%;overflow:hidden}button{position:fixed;width:120px;height:44px}</style>
-        <p id="log" style="position:fixed;top:40%;width:100%;text-align:center">Nothing tapped</p>
-        <button style="top:60px;left:4px">Top left</button><button style="top:60px;right:4px">Top right</button>
-        <button style="bottom:48px;left:4px">Bottom left</button><button style="bottom:48px;right:4px">Bottom right</button>
-        <button style="top:calc(100vh - 92px);left:calc(50% - 60px)">Footer</button>
-        <script>for(const b of document.querySelectorAll('button'))b.onclick=()=>log.textContent='Tapped '+b.textContent</script>
-        """
-
     func waitForAddress(_ address: XCUIElement, toEqual value: String) {
         XCTAssertTrue(settles { address.value as? String == value }, "The address never read as expected")
     }
@@ -959,8 +943,6 @@ class BrowserUITests: XCTestCase {
                 let article = html.replacingOccurrences(of: "<p>Long article</p>", with: LocalPageFixture.readerArticle + "<p>Long article</p>")
                 return ("text/html", Data(article.utf8))
             }
-            if path == "/unreachable" { return nil }
-            if path == "/edges" { return ("text/html", Data(Self.edgesHTML.utf8)) }
             return ("text/html", Data((path == "/primary" ? primary : html).utf8))
         }
         self.origin = origin
