@@ -61,7 +61,12 @@ final class DownloadStore: NSObject, ObservableObject {
     private var inventoryGeneration = 0
 
     static func identifier(for profileID: UUID?) -> String {
-        (Bundle.main.bundleIdentifier ?? "Xenon") + ".downloads." + (profileID?.uuidString ?? "main")
+        let id = (Bundle.main.bundleIdentifier ?? "Xenon") + ".downloads." + (profileID?.uuidString ?? "main")
+        #if DEBUG && targetEnvironment(simulator)
+        // Invalidation is asynchronous. A new delegate must never reconnect to a retiring session.
+        if let scenario = BrowserApplication.scenarioID { return id + "." + scenario.uuidString }
+        #endif
+        return id
     }
 
     init(directory: URL = DownloadStore.folder, profileID: UUID? = nil, journal: UserDefaults? = nil) {

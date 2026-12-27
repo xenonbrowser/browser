@@ -449,6 +449,35 @@ final class BrowserProfiles: ObservableObject {
         return owner(id).downloads
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// Dispose parked profiles too. A late session save must finish before the next domain is installed.
+    func disposeForTesting() async throws {
+        requests.removeAll()
+        focusRevision += 1
+        _ = await erasing?.value
+        let profiles = [original] + Array(loaded.values)
+        parked.removeAll()
+        var folders = [DownloadStore.folder, support.appending(path: "Reading")]
+        for profile in profiles {
+            profile.indexing?.cancel()
+            profile.painting?.cancel()
+            profile.hydrateLibrary?.cancel()
+            profile.loadToken?.cancel()
+            await profile.dispose()
+            await profile.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        }
+        for id in catalog.ids {
+            original.defaults.removePersistentDomain(forName: suite(id))
+            folders += [directory(support, id), directory(original.cachesDirectory, id)]
+        }
+        try await Task.detached { [folders] in
+            for folder in folders where FileManager.default.fileExists(atPath: folder.path) {
+                try FileManager.default.removeItem(at: folder)
+            }
+        }.value
+    }
+    #endif
+
     func endForegroundSession() {
         original.endForegroundSession()
         for profile in loaded.values { profile.endForegroundSession() }

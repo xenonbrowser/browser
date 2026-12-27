@@ -209,7 +209,14 @@ extension EnvironmentValues {
 
 extension Spring {
     /// The curve Xenon's controls move on. What moves beside them, frame by frame, reads it too.
+    #if DEBUG && targetEnvironment(simulator)
+    // A process runs at a single speed, even while its argument domain is replaced.
+    static let fastMotion = ProcessInfo.processInfo.arguments.contains("-xenon.fastMotion") &&
+        UserDefaults.standard.bool(forKey: "xenon.fastMotion")
+    static let browser = Spring.smooth(duration: fastMotion ? 0.1 : 0.3)
+    #else
     static let browser = Spring.smooth(duration: 0.3)
+    #endif
 }
 
 /// The landscape behind the start page and the address suggestions shown on it, or a plain ground with Artwork off.

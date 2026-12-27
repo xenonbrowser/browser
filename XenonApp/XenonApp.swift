@@ -1,3 +1,6 @@
+#if DEBUG && targetEnvironment(simulator)
+import notify
+#endif
 import BackgroundTasks
 import Combine
 import CoreSpotlight
@@ -26,10 +29,16 @@ struct XenonApp: App {
 
     var body: some Scene {
         WindowGroup(id: Self.windowID) {
-            BrowserSceneRoot()
-                .task(id: phase) {
-                    if phase == .active, !Self.testing { await SupportStore.shared.refresh() }
-                }
+            Group {
+                #if DEBUG && targetEnvironment(simulator)
+                ScenarioRoot()
+                #else
+                BrowserSceneRoot()
+                #endif
+            }
+            .task(id: phase) {
+                if phase == .active, !Self.testing { await SupportStore.shared.refresh() }
+            }
         }
         .commands { BrowserCommands() }
         .onChange(of: phase) { _, phase in
@@ -51,11 +60,22 @@ struct XenonApp: App {
 
 /// UIKit owns the persistent identifier, including when a disconnected scene returns.
 final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    static let profiles = BrowserProfiles(original: BrowserStore.Profile(
-        supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes, systemLibrary: SystemLibrary()))
+    private static func makeProfiles() -> BrowserProfiles {
+        BrowserProfiles(original: BrowserStore.Profile(
+            supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes, systemLibrary: SystemLibrary()))
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private(set) static var profiles = makeProfiles()
+    #else
+    static let profiles = makeProfiles()
+    #endif
     static var profile: BrowserStore.Profile { profiles.original }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        listenForScenarios()
+        #endif
         UNUserNotificationCenter.current().delegate = self
         Self.profile.downloads.reconnect()
         Task { await Self.profiles.refreshFocus() }
@@ -69,6 +89,59 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         }
         return true
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private(set) static var scenarioID: UUID?
+    private var resetting = false
+    private lazy var scenarios = URLSession(configuration: .xenonEphemeral())
+
+    /// Only a test runner that launched this process can supply the loopback fixture.
+    private func listenForScenarios() {
+        guard let address = ProcessInfo.processInfo.environment["XENON_SCENARIOS"],
+              let url = URL(string: address), url.scheme == "http", url.host == "127.0.0.1",
+              UUID(uuidString: url.lastPathComponent) != nil else { return }
+        Self.scenarioID = UUID()
+        var token: Int32 = 0
+        notify_register_dispatch(url.lastPathComponent, &token, .main) { [weak self] _ in
+            Task { @MainActor in await self?.resetScenario(from: url) }
+        }
+    }
+
+    private func resetScenario(from url: URL) async {
+        guard !resetting else { return }
+        resetting = true
+        defer { resetting = false }
+        guard let (data, _) = try? await scenarios.data(from: url),
+              let (receipt, arguments) = try? JSONDecoder().decode([String: [String: String]].self, from: data).first,
+              let id = UUID(uuidString: receipt), id != Self.scenarioID,
+              let bundle = Bundle.main.bundleIdentifier,
+              let scene = BrowserScene.activeScenes.allObjects.first, BrowserScene.activeScenes.count == 1,
+              let session = scene.sessionID else { return }
+
+        SpokenArticle.shared.stop()
+        scene.detachScenario()
+        BrowserScene.disconnected.removeAll()
+        Self.deferredEntry = nil
+        do { try await Self.profiles.disposeForTesting() }
+        catch { return } // Never acknowledge a partial reset.
+        let defaults = UserDefaults.standard
+        defaults.removePersistentDomain(forName: bundle)
+        defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+        var domain: [String: Any] = [:]
+        for (key, value) in arguments {
+            // Match the property-list forms accepted by NSArgumentDomain, including hex Data and arrays.
+            let parsed = try? PropertyListSerialization.propertyList(from: Data(value.utf8), format: nil)
+            domain[String(key.dropFirst())] = parsed ?? value
+        }
+        defaults.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
+        Self.scenarioID = id
+        Self.profiles = Self.makeProfiles()
+        Self.profile.downloads.reconnect()
+        if defaults.bool(forKey: "xenon.testFlight") { Self.profiles.markTestFlight() }
+        scene.connectScenario(Self.profiles, session: session)
+        _ = try? await scenarios.data(from: url.appending(path: receipt))
+    }
+    #endif
 
     nonisolated static func releaseChannel() async -> FeedbackMilestone.Release.Channel? {
         #if XENON_DEV && XENON_PREVIEW_FEEDBACK
@@ -202,6 +275,19 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
     }
 }
 
+#if DEBUG && targetEnvironment(simulator)
+/// WindowGroup retains its original content across scene updates. Recreate the root's
+/// observed profiles and presentation state when the scenario changes, not on a profile switch.
+private struct ScenarioRoot: View {
+    @EnvironmentObject private var scene: BrowserScene
+
+    var body: some View {
+        BrowserSceneRoot()
+            .id(ObjectIdentifier(scene.profiles))
+    }
+}
+#endif
+
 final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     private(set) weak var windowScene: UIWindowScene?
     /// Keep the workspace, including private panes, in memory only while UIKit has no scene for it.
@@ -218,7 +304,24 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     private(set) var canBlendProfiles = false
     private(set) var sessionID: String?
     private(set) var didDisconnect = false
+    #if DEBUG && targetEnvironment(simulator)
+    fileprivate private(set) var profiles: BrowserProfiles
+
+    func detachScenario() {
+        endBlend()
+        browserWindow?.endEditing(true)
+        browserWindow?.rootViewController?.dismiss(animated: false)
+        browser = nil
+        canBlendProfiles = false
+    }
+
+    func connectScenario(_ profiles: BrowserProfiles, session: String) {
+        self.profiles = profiles
+        connectBrowser(session, background: false, deferHighlights: false)
+    }
+    #else
     private let profiles: BrowserProfiles
+    #endif
 
     override init() {
         profiles = BrowserApplication.profiles
@@ -240,27 +343,28 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         Self.activeScenes.add(self)
         let newWindow = BrowserApplication.profile.supportsMultipleScenes &&
             !BrowserApplication.profile.knowsScene(session.persistentIdentifier)
-        let connected = profiles.connect(session.persistentIdentifier)
-        if scene.activationState == .background || profiles.isLocked(session.persistentIdentifier) {
-            connected.noteBackgrounding()
-        } else {
-            // Start cached filter lookup and built-in shields as soon as the scene connects,
-            // in parallel with SwiftUI's initial layout pass and session restore.
-            connected.activate()
-        }
-        if !options.urlContexts.isEmpty || !options.userActivities.isEmpty || options.shortcutItem != nil {
-            connected.deferHighlights()
-        }
-
-        connected.haptics.connect(to: windowScene)
-        browser = connected
+        connectBrowser(session.persistentIdentifier, background: scene.activationState == .background,
+                       deferHighlights: !options.urlContexts.isEmpty || !options.userActivities.isEmpty || options.shortcutItem != nil)
         if let item = options.shortcutItem {
             receive(BrowserEntry.link(item.type))
-        } else if newWindow, !connected.isBackgrounded, options.urlContexts.isEmpty, options.userActivities.isEmpty,
+        } else if newWindow, let connected = browser, !connected.isBackgrounded, options.urlContexts.isEmpty, options.userActivities.isEmpty,
                   BrowserApplication.deferredEntry == nil {
             connected.requestProfile(for: BrowserEntry.link("new"))
         }
         Self.disconnected.removeValue(forKey: session.persistentIdentifier)
+    }
+
+    private func connectBrowser(_ session: String, background: Bool, deferHighlights: Bool) {
+        let connected = profiles.connect(session)
+        if background || profiles.isLocked(session) {
+            connected.noteBackgrounding()
+        } else {
+            // Start cached filter lookup and built-in shields in parallel with layout and session restore.
+            connected.activate()
+        }
+        if deferHighlights { connected.deferHighlights() }
+        connected.haptics.connect(to: windowScene)
+        browser = connected
     }
 
     // Keyboard focus can belong to another window in a split layout.
@@ -325,6 +429,9 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        #if DEBUG && targetEnvironment(simulator)
+        if Spring.fastMotion { browserWindow?.layer.speed = 3 }
+        #endif
         if let sessionID, lockVisible || !profiles.isLocked(sessionID) { removeShield() }
         if let (url, identity) = BrowserApplication.deferredEntry, browser != nil {
             BrowserApplication.deferredEntry = nil

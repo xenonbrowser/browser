@@ -1,3 +1,7 @@
+#if DEBUG && targetEnvironment(simulator)
+import notify
+#endif
+import os
 import UIKit
 import XCTest
 
@@ -132,6 +136,42 @@ extension CGRect {
     }
 }
 
+#if DEBUG && targetEnvironment(simulator)
+/// The runner owns the only listener. A launch-specific Darwin notification tells the app to fetch
+/// the next argument domain. A unique receipt prevents a previous reset satisfying this wait.
+@MainActor
+private final class ScenarioChannel {
+    let app: XCUIApplication
+    private let fixture: LocalPageFixture
+    private let endpoint: URL
+    private let payload = OSAllocatedUnfairLock<Data?>(initialState: nil)
+
+    init(_ app: XCUIApplication) throws {
+        self.app = app
+        let path = "/" + UUID().uuidString
+        fixture = try LocalPageFixture { [payload] route in
+            if route == path, let data = payload.withLock({ $0 }) { return ("application/octet-stream", data) }
+            return ("text/plain", Data())
+        }
+        endpoint = try fixture.url(path)
+        app.launchEnvironment["XENON_SCENARIOS"] = endpoint.absoluteString
+    }
+
+    func reset(_ arguments: [String: String]) throws {
+        let receipt = UUID().uuidString
+        let response = fixture.nextResponse(for: endpoint.path + "/" + receipt)
+        let data = try JSONEncoder().encode([receipt: arguments])
+        payload.withLock { $0 = data }
+        defer { payload.withLock { $0 = nil } }
+        try XCTContext.runActivity(named: "Reset Xenon in process") { _ in
+            guard notify_post(endpoint.lastPathComponent) == NOTIFY_STATUS_OK,
+                  XCTWaiter.wait(for: [response], timeout: pageStartTimeout) == .completed
+            else { throw URLError(.timedOut) }
+        }
+    }
+}
+#endif
+
 /// Each XCTest instance owns its launch configuration and its loopback server.
 /// Configure the scenario before the first access to app (including through an action).
 @MainActor
@@ -141,6 +181,7 @@ class BrowserUITests: XCTestCase {
     private static var tracedCommits = 0
     var origin: LocalPageFixture?
     private var running: XCUIApplication?
+    private var seededPageFixture = false
     private var hinge: NSObject?
     private var arguments = [
         // NSArgumentDomain reads <5b5d> and <7b7d> as Data containing an empty JSON array and object.
@@ -186,8 +227,12 @@ class BrowserUITests: XCTestCase {
         MainActor.assumeIsolated { test.closeScenario() }
     }
 
-    private func closeScenario() {
+    func closeScenario() {
         if let run = testRun, run.failureCount + run.unexpectedExceptionCount > 0 {
+            #if DEBUG && targetEnvironment(simulator)
+            Self.channel = nil
+            Self.failed.insert(name)
+            #endif
             // Keep URLs, content and launch arguments out of supplemental diagnostics.
             let state = running.map { String(describing: $0.state) } ?? "not launched"
             let context = XCTAttachment(string: "App \(state), orientation \(XCUIDevice.shared.orientation.rawValue), local fixture \(origin != nil)")
@@ -244,6 +289,9 @@ class BrowserUITests: XCTestCase {
     /// page menu and the address. Pass `commits: false` for a page that waits for an answer before it can commit.
     /// Configure the rest of the scenario first.
     func launchOntoRestoredPage(_ url: URL, title: String, afterBlankTab: Bool = false, commits: Bool = true) {
+        // A synthetic page used to set up another interaction can load in a fresh browser.
+        // A multi-tab restore, or a test of launch itself, needs a real process start.
+        seededPageFixture = !afterBlankTab
         let blank = afterBlankTab ? #"{"title":"New Tab"},"# : ""
         seedLibrary("-browser.session.v1", Data("""
             [\(blank){"title":"\(title)","url":"\(url.absoluteString)","selected":true}]
@@ -268,8 +316,65 @@ class BrowserUITests: XCTestCase {
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Message 1"].appears(), "The panel did not draw")
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    private static var channel: ScenarioChannel?
+    private static var failed = Set<String>()
+
+    // Keep the original frame clock for every journey that measures a transition, including
+    // the two callers of tryLockedChoice. Other tests can configure -xenon.fastMotion NO.
+    private var measuresMotion: Bool {
+        arguments["-xenon.fastMotion"] == "NO" || [
+            #selector(SettingsUITests.testSettingsSearchOpensToolbarsOnTheActiveLayout),
+            #selector(SettingsUITests.testPrivateThemeOpensSupportForNonSubscribers),
+            #selector(SettingsUITests.testSnowfallCanStopWithoutDisablingTheChristmasTheme),
+            #selector(SettingsUITests.testAutomaticHolidayThemesRemembersTheChristmasOptOut),
+            #selector(SettingsUITests.testLockedBrowserThemeOpensSupportWithoutSelectingIt),
+            #selector(SettingsUITests.testLockedAppIconOpensSupportWithoutChangingTheIcon),
+            #selector(SettingsUITests.testSwipingBackFromSupportReturnsToLockedTheme),
+            #selector(SettingsUITests.testSupportXenonOpensFromSettingsWithoutAnAccount),
+            #selector(SettingsUITests.testFeaturesOpensAndReturnsWithoutMoving)
+        ].contains { name.contains(NSStringFromSelector($0)) }
+    }
+
+    private var warmCandidate: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        // UIKit, SupportStore and the feedback service read these once for the process.
+        guard environment["XENON_COLD"] == nil, environment["XENON_COVERAGE"] == nil,
+              !Self.failed.contains(name), !measuresMotion,
+              // BrowserTab caches this launch default. Never reuse a process across trace modes.
+              arguments["-xenon.navigationTrace"] == "YES",
+              arguments["-UIPreferredContentSizeCategoryName"] == nil,
+              arguments["-xenon.appearance.t3Unlocked"] == nil,
+              arguments["-xenon.feedback.preview"] == nil,
+              arguments["-xenon.feedback.activeSession"] == "disabled",
+              arguments["-xenon.walkthrough.seen"] == "YES", arguments["-xenon.notes.owed"] == "NO",
+              arguments["-xenon.version"] != "0.0.0",
+              seededPageFixture || arguments["-browser.session.v1"] == "<5b5d>"
+        else { return false }
+        // These also need the first half of a restart or upgrade to run from a real launch.
+        return ![
+            #selector(SettingsUITests.testSupporterPreviewIsConfinedToXenonDev),
+            #selector(SettingsUITests.testHapticStrengthPersistsWhenOpenedFromSearch),
+            #selector(SettingsUITests.testReaderHighlightSetsTheThemeForArticles),
+            #selector(SettingsUITests.testHighlightEditPersistsInToolbarSettings),
+            #selector(SettingsUITests.testUpgradeHighlightsOfferIsolatedToolbarPractice),
+            #selector(EdgeToolbarUITests.testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch),
+            #selector(EdgeToolbarUITests.testExistingTesterSeesTheTipOverTheRestoredWebsite),
+            #selector(XenonUITests.testAllowedLocationHoldsAfterAReloadAndARelaunch)
+        ].contains { name.contains(NSStringFromSelector($0)) }
+    }
+    #endif
+
     var app: XCUIApplication {
         if let running { return running }
+        #if DEBUG && targetEnvironment(simulator)
+        if warmCandidate, let channel = Self.channel, channel.app.state == .runningForeground {
+            do { try channel.reset(arguments) }
+            catch { XCTFail("Could not reset Xenon for the next scenario: \(error)") }
+            running = channel.app
+            return channel.app
+        }
+        #endif
         let application = XCUIApplication()
         launch(application)
         return application
@@ -280,6 +385,14 @@ class BrowserUITests: XCTestCase {
         // number goes in as a property list.
         application.launchArguments = arguments.sorted { $0.key < $1.key }
             .flatMap { [$0.key, $0.value.hasPrefix("-") ? "<integer>\($0.value)</integer>" : $0.value] }
+        #if DEBUG && targetEnvironment(simulator)
+        Self.channel = nil
+        if running == nil, warmCandidate {
+            do { Self.channel = try ScenarioChannel(application) }
+            catch { XCTFail("Could not start the scenario fixture: \(error)") }
+        }
+        if !measuresMotion { application.launchArguments += ["-xenon.fastMotion", "YES"] }
+        #endif
         // Each launch records the app code it ran under this test's name for the coverage map (XEN-491). Each binary
         // keeps its own file (%m), or one overwrites the other's counters. Continuous mode (%c) keeps the counters on
         // disk, because XCTest ends the app before it could write them on exit.

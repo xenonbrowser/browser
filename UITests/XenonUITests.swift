@@ -2,6 +2,28 @@ import CoreLocation
 import XCTest
 
 final class XenonUITests: BrowserUITests {
+    /// Cross the same boundary as two methods without depending on their order.
+    func testFreshScenarioReplacesPrivateTabsAndLaunchOverrides() {
+        openPrivateTab()
+        let first = app
+        XCTAssertEqual(first.textFields.firstMatch.label, "Address, Private Browsing")
+        closeScenario()
+        launchWithWorkProfile()
+        let next = app
+        let profile = next.buttons["Switch Profile"].firstMatch
+        XCTAssertTrue(profile.appears())
+        XCTAssertEqual(profile.value as? String, "Default")
+        XCTAssertEqual(next.textFields.firstMatch.label, "Address")
+        #if DEBUG && targetEnvironment(simulator)
+        let environment = ProcessInfo.processInfo.environment
+        if environment["XENON_COLD"] == nil && environment["XENON_COVERAGE"] == nil {
+            XCTAssertTrue(first === next, "An eligible scenario relaunched Xenon")
+        } else {
+            XCTAssertFalse(first === next, "A retry or recording reused the app")
+        }
+        #endif
+    }
+
     func testAutomaticPopUpWaitsForOpenInPrivateTab() throws {
         // Stack hides every card but the front one from accessibility.
         // Keep the banner through the layout reads and Open tap, regardless of runner speed.

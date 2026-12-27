@@ -1488,6 +1488,7 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
       const fs = require("node:fs");
       const args = process.argv.slice(2);
       const bundle = args[args.indexOf("-resultBundlePath") + 1];
+      fs.appendFileSync("cold", process.env.TEST_RUNNER_XENON_COLD === "1" ? "1" : "0");
       fs.appendFileSync("calls", JSON.stringify(args) + "\\n");
       fs.mkdirSync(bundle);
       const launch = fs.readFileSync("calls", "utf8").trim().split("\\n").length;
@@ -1590,6 +1591,8 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     else if (outcome === "unrelated") assert.throws(run, /signal abrt\./);
     else assert.throws(run, /Check .*tests\.xcresult/);
     const calls = readFileSync(join(cwd, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    if (outcome === "recovered") assert.equal(readFileSync(join(cwd, "cold"), "utf8"), "011",
+      "Both failed-method batches must run cold");
     const expected = [["XenonUITests"], ["XenonUITests/Forms/one", "XenonUITests/Forms/two"], ["XenonUITests/Forms/two"]];
     if ([...startupOutcomes, "stalled"].includes(outcome)) expected.unshift(expected[0]);
     if (outcome === "stalled") expected.length = 2;
@@ -1646,6 +1649,7 @@ test("a recording shard maps each UI test to the app lines all its launches ran 
   command("xcodebuild", `
     const fs = require("node:fs");
     const profiles = process.env.TEST_RUNNER_XENON_COVERAGE;
+    fs.writeFileSync("cold", process.env.TEST_RUNNER_XENON_COLD ?? "");
     fs.mkdirSync(process.argv[process.argv.indexOf("-resultBundlePath") + 1]);
     for (const name of ["testPair.1.app", "testPair.2.app", "testBroken.3.app"]) {
       if (profiles) fs.writeFileSync(profiles + "/FormsUITests." + name + ".profraw", name);
@@ -1676,6 +1680,7 @@ test("a recording shard maps each UI test to the app lines all its launches ran 
   assert.equal(existsSync(output), false);
   const recorded = shard("true");
   assert.equal(recorded.status, 0, recorded.stderr);
+  assert.equal(readFileSync(join(cwd, "cold"), "utf8"), "1", "Coverage requires a fresh app per method");
   // LLVM does not count lines 5 and 6, so no test claims them. Line 8 did not run.
   assert.deepEqual(JSON.parse(readFileSync(output, "utf8")), { commit: "fixture", shard: 2, devices: [{ modelName: "iPad",
     osVersion: "27.2", tests: { "XenonUITests/FormsUITests/testPair": { "XenonApp/UI/Forms.swift": [[3, 4], [7, 7], [9, 9], [20, 20]],
