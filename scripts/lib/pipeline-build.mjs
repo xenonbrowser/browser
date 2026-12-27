@@ -97,8 +97,6 @@ export async function reserveBuild(client, identity, { uploaded, base = "", prev
       return null;
     }
   }
-  // XEN-861 requires comparison and explicit cutover approval before widening any audience.
-  if (plan.included.length) throw new Error("Pipeline audience expansion requires approved cutover");
   const input = { ...plan, number: saved?.snapshot.number ?? number, approvedNotes };
   // Apple cannot see an abandoned Pipeline reservation. Only this explicit
   // conflict lets a fresh run advance. Never replay an ambiguous write.

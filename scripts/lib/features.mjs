@@ -717,12 +717,10 @@ export function releaseFeatures(dispatch, { sha, version, variant }, summary, sn
         if (compareVersions(version, review) < 0) problems.push(label + "activation approved from " + review);
       }
     } else if (snapshot) {
+      // Where the flag is set in Pipeline decides. Open tickets are shown and stop nothing.
       const row = snapshot.flags.find(item => item.id === id.toLowerCase());
       details.push("Pipeline revision " + snapshot.revision, hold?.reason ?? (row.hold ? "owner hold" : row.availability));
-      if (row.included && pending.length) problems.push(label + "incomplete prerequisites: " + pending.join(", "));
-      if (!pending.length && !hold && !row.hold && row.availability === "dev") {
-        problems.push(label + "all prerequisites complete. An owner decision is required to activate or withhold.");
-      }
+      if (pending.length) details.push("pending " + pending.join(", "));
     } else {
       if (pending.length) details.push("pending " + pending.join(", "));
       if (hold) details.push("owner hold by " + hold.approval + " — " + hold.reason);

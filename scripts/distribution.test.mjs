@@ -200,16 +200,18 @@ test("TestFlight selects only the frozen audience and refuses a stale or wider f
   const { importer, index, pending, change, exclude } = gatedUpload(t);
   const features = [importer, index];
   const complete = change(features, features.map(f => ({ ...exclude(f.id), completed: f.prerequisites })));
-  let sha = pending;
-  const resolve = (variant, included, overrides) => releaseFeatures(sha, { sha, version: "1.6.0", variant }, undefined, {
+  const resolve = (variant, included, overrides, sha = pending) => releaseFeatures(sha, { sha, version: "1.6.0", variant }, undefined, {
     revision: 3, declared: ["import", "index"], included, flags: [
       { id: "import", availability: "distribution", included: true, hold: null },
       { id: "index", availability: "internal", included: Boolean(variant), hold: null },
     ], ...overrides,
   }).map(row => row.decision.decision);
-  assert.throws(() => resolve("", ["import"]), /IMPORT.*prerequisites/u);
-  sha = complete;
-  assert.deepEqual(resolve("", ["import"]), ["include", "exclude"]);
+  // The flag decides, whether its tickets are open or done.
+  const dev = { flags: ["import", "index"].map(id => ({ id, availability: "dev", included: false, hold: null })) };
+  for (const sha of [pending, complete]) {
+    assert.deepEqual(resolve("", ["import"], {}, sha), ["include", "exclude"]);
+    assert.deepEqual(resolve("", [], dev, sha), ["exclude", "exclude"]);
+  }
   assert.deepEqual(resolve("internal", ["import", "index"]), ["include", "include"]);
   assert.throws(() => resolve("", ["import", "index"]), /INDEX.*audience/u);
   assert.throws(() => resolve("internal", ["import"]), /INDEX.*audience/u);
@@ -309,12 +311,12 @@ test("internal builds compare the last proven set, freeze a material change and 
   }
   assert.equal(await reserve([]), null);
   state.build.included = ["index"];
-  await assert.rejects(reserve([]), /approved cutover/u);
-  state.build.included = [];
-  const frozen = await reserve(["index"]);
+  Object.assign(state.flags[1], { availability: "internal", included: true });
+  const frozen = await reserve([]);
   assert.equal(frozen.snapshot.variant, "internalOnly");
+  assert.deepEqual(frozen.snapshot.included, ["index"]);
   state.build.revision++;
-  state.build.included = ["index"];
+  state.build.included = [];
   state.calls.length = 0;
   assert.deepEqual(await reserveBuild(client(), identity), frozen);
   assert.deepEqual(state.calls, ["snapshot"]);
@@ -357,7 +359,6 @@ test("an enabled feature cannot carry an unapproved preview in its signed produc
 
 test("internal product evidence requires the internal-only export and every selected dependency", async t => {
   const { client, state, identity, importer } = pipelineFixture(t, "internal", ["XEN-13"]);
-  // Supply an already enabled product fixture without widening the publisher's audience.
   const snapshot = { ...state.build, version: identity.version, number: identity.number, id: "saved", included: ["import"],
     flags: state.flags.map(row => row.id === "import" ? { ...row, availability: "internal", included: true } : row) };
   state.saved = { snapshot, receipt: null };

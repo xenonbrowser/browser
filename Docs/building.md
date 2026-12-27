@@ -158,8 +158,8 @@ For each image, color or data set include `--proof Assets.car=AssetName`. Never 
 Repeat without `--dry-run` to write the declaration, an `exclude` decision in `Config/FeatureReleases.json` with no completed prerequisites,
 a Dev settings file, a guarded package test file and the owned directories. It runs the existing XcodeGen
 command. Neither command contacts Pipeline or changes release availability. Keep the ID, owner and activation
-ticket stable. Unfinished work stays excluded across releases. Once all prerequisites are complete, a build
-needs an explicit owner hold, activation or cancellation. Follow [TestFlight feature checks](releasing.md#testflight-feature-checks).
+ticket stable. Unfinished work stays excluded across releases. Its flag in Pipeline
+decides which builds include it. Follow [TestFlight feature checks](releasing.md#testflight-feature-checks).
 
 At a known merge commit, `node scripts/lib/features.mjs catalog` emits the import descriptor on stdout.
 Schema version 1 has `schemaVersion` and `features`. Each row contains `id`, `name`, `reason`, `owner`, `activation`
