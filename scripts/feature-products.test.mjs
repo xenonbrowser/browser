@@ -422,18 +422,18 @@ print("fallback")`);
   const sha = commit("Ship the reviewed declaration");
   const repository = "xenonbrowser/browser", featureId = "reader", appleBuildId = "apple-reader";
   const product = { appId: "42", bundleId: "dev.kil.xenon", platform: "IOS", version: "2.0.0", number: "9", sha };
-  const storeAt = "2026-05-01T00:00:00Z", archiveSha256 = "a".repeat(64), snapshotId = "snapshot-9";
+  const publicAt = "2026-05-01T00:00:00Z", archiveSha256 = "a".repeat(64), snapshotId = "snapshot-9";
   const build = { ...product, variant: "distribution", included: [featureId] };
   const origin = { repository, repositoryId: "123", runId: "99", revision: 5 };
-  const evidence = { ...origin, ...product, featureId, appleBuildId, snapshotId, archiveSha256, storeAt, observedAt: storeAt };
+  const evidence = { ...origin, ...product, featureId, appleBuildId, snapshotId, archiveSha256, channel: "testflight", availableAt: publicAt, observedAt: publicAt };
   const flag = { ...load(".github/feature-flags.json").features.at(-1), availability: "distribution", hold: null, retired: false };
   const cleanup = { state: "outstanding", evidence, ticket: { key: "XEN-34" }, problem: null };
   const current = { repository, status: "current", revision: 6, head: sha, sha, flag, cleanup };
   const archive = {
     snapshot: { ...origin, ...build, id: snapshotId, flags: [{ id: featureId, included: true, availability: "distribution", hold: null }] },
-    receipt: { ...build, snapshotId, archiveSha256, verifiedAt: storeAt },
+    receipt: { ...build, snapshotId, archiveSha256, verifiedAt: publicAt },
   };
-  const detail = { verified: true, apple: { id: appleBuildId, ...product, storeAt }, archive };
+  const detail = { verified: true, apple: { id: appleBuildId, ...product, publicAt }, archive };
   const delta = [{ featureId, sourceId: "reader.launch", highlights: ["offline"] }];
   const publications = ["internal", "beta", "store"].map((channel, i) => ({ channel, version: product.version, number: String(7 + i), delta }));
   const replies = { current, detail, publications };
@@ -466,7 +466,7 @@ print("fallback")`);
 test("retire preserves the enabled product and leaves other flags selectable", t => {
   const { dir, retire, git, feature, run, build, observed, commit, sha, load, replies } = shippedReader(t);
   let preview;
-  assert.doesNotThrow(() => { preview = retire("--dry-run"); }, "verified Store cleanup must return a reviewable diff");
+  assert.doesNotThrow(() => { preview = retire("--dry-run"); }, "verified public cleanup must return a reviewable diff");
   assert.match(preview, /-#if XENON_FEATURE_READER\n/u);
   assert.match(preview, /-print\("fallback"\)/u);
   assert.equal(git("status", "--porcelain"), "");
@@ -507,7 +507,7 @@ test("retire preserves the enabled product and leaves other flags selectable", t
 test("retire refuses ambiguous Swift, local edits and a rollback during generation without writing", t => {
   const { dir, git, retire, replies, main, source, commit } = shippedReader(t);
   let preview;
-  assert.doesNotThrow(() => { preview = retire("--dry-run"); }, "verified Store cleanup must return a reviewable diff");
+  assert.doesNotThrow(() => { preview = retire("--dry-run"); }, "verified public cleanup must return a reviewable diff");
   const token = preview.match(/--apply ([a-f0-9]{64})/u)[1];
   const { current, detail } = replies;
   for (const override of [{ availability: "internal" }, { hold: "wait" }, { availability: "dev" }]) {
@@ -516,14 +516,16 @@ test("retire refuses ambiguous Swift, local edits and a rollback during generati
   }
   replies.current = current;
   replies.current.cleanup.state = "quarantined";
-  assert.throws(() => retire("--apply", token), /Store cleanup/);
+  assert.throws(() => retire("--apply", token), /public cleanup/);
   replies.current.cleanup.state = "outstanding";
   detail.archive.receipt.included = [];
   assert.throws(() => retire("--apply", token), /receipt/);
   detail.archive.receipt.included = ["reader"];
-  detail.apple.storeAt = null;
-  assert.throws(() => retire("--apply", token), /Store/);
-  detail.apple.storeAt = current.cleanup.evidence.storeAt;
+  // Internal testers alone, or a date Apple gave for the other channel, prove nothing.
+  detail.apple.storeAt = detail.apple.publicAt;
+  detail.apple.publicAt = null;
+  assert.throws(() => retire("--apply", token), /Public shipment/);
+  detail.apple.publicAt = detail.apple.storeAt;
   replies.next = { ...current, revision: 7, flag: { ...current.flag, availability: "dev" } };
   assert.throws(() => retire("--apply", token), /Distribution|changed/);
   delete replies.next;

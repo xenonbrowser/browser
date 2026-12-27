@@ -237,7 +237,8 @@ history, including the original file names and probes. Never reuse its ID.
 
 #### Retire a shipped flag
 
-For a Pipeline-managed feature, keep the guard through activation and Store shipment. Start a
+For a Pipeline-managed feature, keep the guard until its build is in public TestFlight or
+on the App Store. Start a
 separate cleanup PR from fresh `origin/main` only after the owner reviews the Pipeline cleanup
 ticket. This procedure is for a scaffold created above. A legacy layout needs a manual migration.
 Leave held features, including Sync, alone.
@@ -252,7 +253,7 @@ pnpm feature retire IMPORT --apply <digest-from-preview>
 ```
 
 The preview shows the full patch. Stop there to cancel. Check the cleanup ticket, Distribution
-decision, Store build number and selected source against Pipeline. The CLI checks the Apple build,
+decision, public build number and selected source against Pipeline. The CLI checks the Apple build,
 frozen snapshot and verified archive receipt, regenerates in a disposable directory, and reads the
 decision again before applying the reviewed patch. A changed base, revision, hold, local edit or
 different patch invalidates the preview. If a source is ambiguous, simplify the reported guard to
