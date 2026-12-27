@@ -216,12 +216,20 @@ class BrowserUITests: XCTestCase {
         "-xenon.navigationTrace": "YES"
     ]
 
+    // Suites that declare their layout in the test body defer the default until first access to app.
+    // Other suites can still rotate or fold the device directly after setup.
+    var setsOrientationAtLaunch: Bool { false }
+    var orientation = UIDeviceOrientation.landscapeLeft
+
     // Keep setUp and tearDown synchronous. With an async override XCTest cannot stop a failed test in place, so it
     // exits the runner and relaunches it, and on hosted iPads the next test's launch then waited over a minute for
     // testmanagerd to report the app's process ID (XEN-319). XCTest calls both on the main thread.
     nonisolated override func setUpWithError() throws {
         continueAfterFailure = false
-        MainActor.assumeIsolated { XCUIDevice.shared.orientation = .landscapeLeft }
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated {
+            if !test.setsOrientationAtLaunch { XCUIDevice.shared.orientation = test.orientation }
+        }
     }
 
     nonisolated override func tearDownWithError() throws {
@@ -266,21 +274,35 @@ class BrowserUITests: XCTestCase {
         }
     }
 
+    func launchSettings(_ route: String, reports: [String] = []) {
+        configure(["-xenon.test.initialSettingsRoute": route])
+        if !reports.isEmpty {
+            seedLibrary("-xenon.test.reports", Data(reports.joined(separator: "\n").utf8))
+        }
+    }
+
     func launchWithWorkProfile(website: String? = nil) {
-        XCUIDevice.shared.orientation = .portrait
+        if setsOrientationAtLaunch { orientation = .portrait } else { XCUIDevice.shared.orientation = .portrait }
         // Pin the default order with Profiles. A toolbar edit left behind on a reused simulator would hide it.
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
                    "-xenon.pill.buttons": "backForward,handle,share,profiles,tabs"])
+        seedWorkProfile(website: website)
+    }
+
+    @discardableResult
+    func seedWorkProfile(website: String? = nil, lockingDefault: Bool = false) -> String {
         let id = UUID().uuidString
         if let website {
             seedLibrary("-browser.websiteProfiles.v1", Data("""
                 {"\(website)":{"profile":"\(id)","subdomains":false}}
                 """.utf8))
         }
+        let original = lockingDefault ? #"{"id":null,"name":"Default","symbol":"person.crop.circle","locked":true},"# : ""
         seedLibrary("-browser.profiles.v1", Data("""
             {"ids":["\(id)"],"assignments":{},"removing":[],
-             "identities":[{"id":"\(id)","name":"Work","symbol":"briefcase","locked":false}]}
+             "identities":[\(original){"id":"\(id)","name":"Work","symbol":"briefcase","locked":false}]}
             """.utf8))
+        return id
     }
 
     func seedLibrary(_ key: String, _ data: Data) {
@@ -377,6 +399,7 @@ class BrowserUITests: XCTestCase {
 
     var app: XCUIApplication {
         if let running { return running }
+        if setsOrientationAtLaunch { XCUIDevice.shared.orientation = orientation }
         #if DEBUG && targetEnvironment(simulator)
         if warmCandidate, let channel = Self.channel, channel.app.state == .runningForeground {
             do { try channel.reset(arguments) }
@@ -433,6 +456,9 @@ class BrowserUITests: XCTestCase {
     /// Keep the same proxy so elements queried before the restart still refer to this application.
     func relaunch() throws {
         let application = try XCTUnwrap(running)
+        // An initial route is a one-shot fixture. A restart must exercise ordinary restoration.
+        arguments.removeValue(forKey: "-xenon.test.initialSettingsRoute")
+        arguments.removeValue(forKey: "-xenon.test.reports")
         application.terminate()
         launch(application)
     }

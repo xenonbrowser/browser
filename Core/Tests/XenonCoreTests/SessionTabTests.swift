@@ -795,6 +795,47 @@ extension BrowserSessionTests {
         }
     }
 
+    func testContextualButtonChoicesSurviveDisablingAndReopeningTheToolbar() async throws {
+        // AppStorage resolves its suite when SwiftUI mounts the preferences.
+        struct ReaderChoices: View {
+            var preferences = ContextualButtonPreferences()
+            let apply: (ContextualButtonPreferences) -> Void
+
+            var body: some View {
+                Color.clear.onAppear { apply(preferences) }
+            }
+        }
+
+        let defaults = makeIsolatedDefaults()
+        func mount(_ apply: @escaping (ContextualButtonPreferences) -> Void) async throws {
+            let appeared = expectation(description: "Contextual button preferences loaded")
+            let content = ReaderChoices { choices in
+                apply(choices)
+                appeared.fulfill()
+            }
+            let window = try hosting(UIHostingController(rootView: content.defaultAppStorage(defaults)))
+            defer { window.isHidden = true }
+            await fulfillment(of: [appeared], timeout: 15)
+        }
+        try await mount { choices in
+            XCTAssertTrue(choices.enabled)
+            XCTAssertTrue(choices.visibility(.readerAppearance).wrappedValue)
+            choices.visibility(.readerAppearance).wrappedValue = false
+            choices.enabled = false
+        }
+        try await mount { choices in
+            XCTAssertFalse(choices.enabled)
+            XCTAssertEqual(choices.actions(reader: true, listening: true, aside: false, translated: false), [])
+            choices.enabled = true
+        }
+        try await mount { choices in
+            XCTAssertTrue(choices.enabled)
+            XCTAssertFalse(choices.visibility(.readerAppearance).wrappedValue)
+            XCTAssertEqual(choices.actions(reader: true, listening: true, aside: false, translated: false),
+                           [.pauseResume, .stopListening, .hideReader])
+        }
+    }
+
     func testHapticStrengthScalesControlsAndPullStagesWithoutReplaying() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1146,7 +1187,10 @@ extension BrowserSessionTests {
         XCTAssertFalse(try XCTUnwrap(browser.tabManager.selectedTab).isPrivate)
 
         // Enabled: external links, widget search, and widget bookmark links open in private tabs.
-        fixture.defaults.set(true, forKey: "xenon.private.alwaysOpen")
+        browser.privacy.setAlwaysOpenPrivateTabs(true)
+        let restored = fixture.launch()
+        XCTAssertTrue(restored.privacy.alwaysOpenPrivateTabs)
+        XCTAssertTrue(restored.privacy.showsFavoritesInPrivate)
         let nextExternal = try XCTUnwrap(URL(string: "https://second.example/page"))
         browser.open(nextExternal)
         XCTAssertEqual(browser.tabManager.selectedTab?.url, nextExternal)
@@ -1166,6 +1210,9 @@ extension BrowserSessionTests {
         browser.openLink(secondBookmark, in: regular, prefersBundled: true)
         XCTAssertEqual(browser.tabManager.selectedTab?.url, secondBookmark)
         XCTAssertTrue(try XCTUnwrap(browser.tabManager.selectedTab).isPrivate)
+
+        browser.privacy.setAlwaysOpenPrivateTabs(false)
+        XCTAssertFalse(restored.privacy.alwaysOpenPrivateTabs)
     }
 
     func testShowFavoritesInPrivateSearchControlsPrivateSuggestions() async throws {
@@ -1190,6 +1237,12 @@ extension BrowserSessionTests {
         XCTAssertFalse(hiddenPrivate.sites.contains { $0.host == "favonly.example" })
         let stillRegular = await browser.library.suggestions(for: "favonly", in: regular).value
         XCTAssertTrue(stillRegular.sites.contains { $0.host == "favonly.example" })
+
+        let restored = fixture.launch()
+        XCTAssertFalse(restored.privacy.showsFavoritesInPrivate)
+        XCTAssertFalse(restored.privacy.alwaysOpenPrivateTabs)
+        browser.privacy.setShowsFavoritesInPrivate(true)
+        XCTAssertTrue(restored.privacy.showsFavoritesInPrivate)
     }
 
     /// Two windows on one profile with a visit and a search in its history, locked from the first. The owner answers each

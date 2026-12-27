@@ -139,6 +139,18 @@
       "XenonTests/SupportStoreTests/testTheWidgetChangesForChristmasWeekByItself",
       "XenonTests/SupportStoreTests/testTheWidgetKeepsAPaidThemeUntilStoreKitWithdrawsIt"
     ],
+    "reportState": [
+      "XenonTests/FeedbackTests/testReadingUpdatesArchivesOnlyTheInstalledFixAcrossRestart",
+      "XenonTests/FeedbackTests/testInstalledVersionArchivesAReportOnceItsFixIsOpened",
+      "XenonTests/FeedbackTests/testMarkingSeveralReportsReadKeepsAnUpdateThatArrivedSince",
+      "XenonTests/FeedbackTests/testFollowOnceResetsAndAlwaysSkipsOnlyOneRegularReport",
+      "XenonTests/FeedbackTests/testReportPushFollowsReportAlertsUntilTurnedOffOrNothingIsFollowed"
+    ],
+    "privateChoices": [
+      "XenonTests/BrowserSessionTests/testAlwaysOpenPrivateTabsRoutesLinksWidgetsAndSavedPagesToPrivateTabs",
+      "XenonTests/BrowserSessionTests/testShowFavoritesInPrivateSearchControlsPrivateSuggestions"
+    ],
+    "contextualChoices": "XenonTests/BrowserSessionTests/testContextualButtonChoicesSurviveDisablingAndReopeningTheToolbar",
     "reportJourneys": [
       "@reportFix",
       "XenonUITests/SettingsUITests/testInstalledFixMovesItsOpenedReportToArchived",
@@ -146,7 +158,6 @@
       "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
       "XenonUITests/SettingsUITests/testStillHappeningSendsANewReportAboutAFixWithoutANote",
       "XenonUITests/SettingsUITests/testStillHappeningReplacesSettingsWithTheFilledReport",
-      "XenonUITests/SettingsUITests/testReportNotificationChoicesStayIndependent",
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsFromMyReports",
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsOverSettings",
       "@reportFromTabs",
@@ -371,6 +382,7 @@
       "@connectionZoom"
     ],
     "sampleNotes": [
+      "XenonTests/FeedbackTests/testReadingUpdatesArchivesOnlyTheInstalledFixAcrossRestart",
       "XenonTests/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
       "XenonTests/FeedbackTests/testReportStillInProgressOffersNoInstalledFix",
       "XenonTests/FeedbackTests/testInstalledFixWithoutANoteArchivesItsReportWithNoEntryToOpen",
@@ -589,6 +601,7 @@
       "XenonTests/BrowserRetentionTests/testHistoryClearRevokesAnotherWindowsPendingRemovalUndo"
     ],
     "Browser/PrivacyController": [
+      "@privateChoices",
       "@filters",
       "@privateTabs",
       "@siteLocation",
@@ -727,6 +740,7 @@
       "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/BrowserChrome": [
+      "@contextualChoices",
       "@chrome",
       "@browserLayout",
       "@coveredPage",
@@ -775,13 +789,14 @@
       "XenonUITests/SettingsUITests/testCustomSearchEngineIsAddedEditedAndRemoved",
       "@website",
       "@readingVoice",
-      "XenonUITests/SettingsUITests/testReportNotificationChoicesStayIndependent"
+      "XenonTests/FeedbackTests/testReportPushFollowsReportAlertsUntilTurnedOffOrNothingIsFollowed",
+      "XenonUITests/SettingsUITests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
     ],
     "UI/Settings/PrivacySettings": [
       "XenonUITests/SettingsUITests/testPrivateDarkPagesCanReturnToWebsiteSettings",
       "XenonUITests/SettingsUITests/testUnrecordedSitesEditor",
       "@privacyHelp",
-      "XenonUITests/SettingsUITests/testPrivateBrowsingControlsDefaultToCurrentBehavior"
+      "@privateChoices"
     ],
     "UI/Settings/SettingsSurface": [
       "@lockedFeedback",
@@ -792,6 +807,7 @@
       "XenonTests/BrowserSessionTests/testSkySheetShowsRowsBelowTheSafeArea"
     ],
     "UI/Settings/SettingsView": [
+      "@reportState",
       "@manageProfiles",
       "@quickProfiles",
       "@launch",
@@ -806,11 +822,12 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/ToolbarSettings": [
+      "@contextualChoices",
       "@lockedFeedback",
       "@search",
       "@overflow",
       "@contextual",
-      "XenonUITests/SettingsUITests/testContextualButtonsKeepChoicesForEachContext",
+      "XenonUITests/SettingsUITests/testContextualButtonsShowReaderAndListeningControls",
       "XenonUITests/SettingsUITests/testBackgroundChoicesOpenWhileReorderingStartSections"
     ],
     "UI/OpenLinksInApps": [
@@ -978,9 +995,11 @@
       "XenonUITests/XenonUITests/testRevealedPasswordInRegularTab"
     ],
     "Browser/FeedbackConfiguration": [
+      "@reportState",
       "@reportJourneys"
     ],
     "Browser/FeedbackPreviewServer": [
+      "@reportState",
       "@reportJourneys"
     ],
     "UI/Feedback/FeedbackSheet": [
@@ -993,9 +1012,11 @@
       "XenonUITests/SettingsUITests/testGeneralFeedbackLetsYouOptOutOfTriage"
     ],
     "UI/Feedback/MyReportsView": [
+      "@reportState",
       "@reportJourneys"
     ],
     "UI/Feedback/ReportStatusPanel": [
+      "@reportState",
       "@reportJourneys"
     ],
     "UI/Feedback/ScreenshotMarkup": [
@@ -1066,9 +1087,11 @@
       "@reportJourneys"
     ],
     "FeedbackReports": [
+      "@reportState",
       "@reportJourneys"
     ],
     "Feedback": [
+      "@reportState",
       "@reportJourneys",
       "@feedbackImages",
       "@crashReview"

@@ -1,6 +1,8 @@
 import XCTest
 
 final class SettingsUITests: BrowserUITests {
+    override var setsOrientationAtLaunch: Bool { true }
+
     func testManageProfilesFromSettings() {
         openSettings()
         openSettingsSearchResult("Profiles, in Profiles", typing: "profiles")
@@ -40,9 +42,8 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testSupporterPreviewIsConfinedToXenonDev() throws {
-        XCUIDevice.shared.orientation = .portrait
-        openSettings()
-        openSettingsPage("About")
+        orientation = .portrait
+        launchSettings("about")
         // XCTest fails a hittability check on a row that is still sliding in with its page.
         let notes = app.buttons["Release Notes"].firstMatch
         XCTAssertTrue(notes.appears())
@@ -86,10 +87,9 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testNewProfileOpensTheThemeGalleryWithOnlyDefaultUnlocked() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.appearance.t3Unlocked": "NO"])
-        openSettings()
-        openSettingsPage("Profiles")
+        launchSettings("profiles")
         let add = app.buttons["Add profile"]
         XCTAssertTrue(add.appears())
         add.tap()
@@ -106,11 +106,10 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testActiveProfilePreviewsTheBrowserThemeUntilCancelled() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z"])
+        launchSettings("profiles")
         try XCTSkipUnless(app.frame.width >= 700, "Needs the start page visible above the editor sheet")
-        openSettings()
-        openSettingsPage("Profiles")
         let edit = app.buttons["Edit Default"]
         XCTAssertTrue(edit.appears())
         edit.tap()
@@ -188,8 +187,7 @@ final class SettingsUITests: BrowserUITests {
 
     func testChooseBrowserThemeWhenCreatingAndEditingAProfile() {
         configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z"])
-        openSettings()
-        openSettingsPage("Profiles")
+        launchSettings("profiles")
         let add = app.buttons["Add profile"]
         XCTAssertTrue(add.appears())
         add.tap()
@@ -227,8 +225,9 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testEditProfileSymbolAndShowItInTheAddressBar() {
-        openSettings()
-        openSettingsSearchResult("Profiles, in Profiles", typing: "profiles")
+        seedWorkProfile()
+        launchSettings("profiles")
+        XCTAssertTrue(app.buttons["Switch to Work"].appears())
         let edit = app.buttons["Edit Default"]
         guard edit.appears() else { return XCTFail("Each profile needs a separate editor") }
         let show = app.switches["Show Profile Icon in Address Bar"].firstMatch
@@ -246,12 +245,19 @@ final class SettingsUITests: BrowserUITests {
         let plane = app.buttons["airplane"].firstMatch
         XCTAssertTrue(plane.appears())
         plane.tap()
+        // During the pop the editor toolbar can appear briefly and leave again with the keyboard.
+        XCTAssertTrue(search.disappears())
+        waitForKeyboardDismissal()
         let save = app.buttons["Save profile"]
-        XCTAssertTrue(save.appears())
+        XCTAssertTrue(settles { save.exists && save.isHittable })
+        save.waitForRest()
         save.tap()
+        XCTAssertTrue(save.disappears())
         XCTAssertTrue(edit.appears())
         app.navigationBars["Profiles"].buttons.firstMatch.tap()
-        dismissSearchedSettings()
+        XCTAssertTrue(app.buttons["Search Settings"].appears())
+        app.buttons["Done"].firstMatch.waitForRest()
+        closeWithDone()
         let profile = app.buttons["Address bar profile"].firstMatch
         guard profile.appears() else { return XCTFail("The address bar icon must open the profile switcher") }
         XCTAssertEqual(profile.value as? String, "Default, airplane")
@@ -261,9 +267,8 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testSettingHelpPointsDownWhenThereIsRoomAbove() {
-        XCUIDevice.shared.orientation = .portrait
-        openSettings()
-        openSettingsSearchResult("Scroll Bounce, in Website Settings", typing: "scroll bounce")
+        orientation = .portrait
+        launchSettings("websiteSettings")
         let help = app.buttons["About Scroll Bounce"].firstMatch
         revealSettingsControl(help)
         help.waitForRest()
@@ -281,8 +286,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testPrivacyHelpLeavesTheSwitchUnchanged() throws {
-        openSettings()
-        openSettingsPage("Privacy & Security")
+        launchSettings("privacy")
         let control = app.switches["Global Privacy Control"].firstMatch
         XCTAssertTrue(control.appears())
         let original = try XCTUnwrap(control.value as? String)
@@ -326,8 +330,7 @@ final class SettingsUITests: BrowserUITests {
 
     func testCloseHelpStaysVisibleWhenReadingLargeText() throws {
         configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityL"])
-        openSettings()
-        openSettingsPage("Privacy & Security")
+        launchSettings("privacy")
         let control = app.switches["Global Privacy Control"].firstMatch
         let help = app.buttons["About Global Privacy Control"]
         revealSettingsControl(help)
@@ -414,7 +417,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testWebsiteSettingsExcludesTheCurrentSite() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         _ = try launchOntoReadingFixture()
         openPageMenu()
         chooseMenuItem("More Page Tools", "Website Settings")
@@ -432,9 +435,8 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testCustomSearchEngineIsAddedEditedAndRemoved() {
-        XCUIDevice.shared.orientation = .portrait
-        openSettings()
-        openSettingsSearchResult("Search Engine, in Search", typing: "search engine")
+        orientation = .portrait
+        launchSettings("search")
         let add = app.buttons["Add search engine"]
         XCTAssertTrue(add.appears(), "Search must offer to add an engine")
         add.tap()
@@ -479,8 +481,7 @@ final class SettingsUITests: BrowserUITests {
     func testUnrecordedSitesLockHidesTheEditor() throws {
         configure(["-xenon.unrecordedSites.lock": "YES"])
         seedLibrary("-browser.unrecordedSites.v1", try JSONEncoder().encode(["example.org"]))
-        openSettings()
-        openSettingsPage("Privacy & Security")
+        launchSettings("privacy")
         openSettingsPage("Unrecorded Sites")
         XCTAssertTrue(app.staticTexts["Unrecorded Sites Are Locked"].appears())
         XCTAssertFalse(app.staticTexts["example.org"].exists)
@@ -489,9 +490,8 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testUnrecordedSitesEditor() {
-        XCUIDevice.shared.orientation = .portrait
-        openSettings()
-        openSettingsPage("Privacy & Security")
+        orientation = .portrait
+        launchSettings("privacy")
         captureHighlight("Privacy settings")
         openSettingsPage("Unrecorded Sites")
         let field = app.textFields["Website address"]
@@ -512,10 +512,10 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(host.disappears())
     }
 
-    func testPrivateBrowsingControlsDefaultToCurrentBehavior() {
-        XCUIDevice.shared.orientation = .portrait
-        openSettings()
-        openSettingsPage("Private Browsing")
+    func testPrivateDarkPagesCanReturnToWebsiteSettings() throws {
+        orientation = .portrait
+        configure(["-xenon.site.darkPages": "On"], usingSavedValuesFor: ["-xenon.private.darkPages"])
+        launchSettings("privateBrowsing")
         let alwaysPrivate = app.switches["Always Open Private Tabs"].firstMatch
         let showFavorites = app.switches["Show Favorites in Private Search"].firstMatch
         XCTAssertTrue(alwaysPrivate.appears())
@@ -523,21 +523,6 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(showFavorites.appears())
         XCTAssertEqual(showFavorites.value as? String, "1")
         captureHighlight("Private Browsing settings")
-        alwaysPrivate.setSwitch(on: true)
-        showFavorites.setSwitch(on: false)
-        XCTAssertEqual(alwaysPrivate.value as? String, "1")
-        XCTAssertEqual(showFavorites.value as? String, "0")
-        alwaysPrivate.setSwitch(on: false)
-        showFavorites.setSwitch(on: true)
-        XCTAssertEqual(alwaysPrivate.value as? String, "0")
-        XCTAssertEqual(showFavorites.value as? String, "1")
-    }
-
-    func testPrivateDarkPagesCanReturnToWebsiteSettings() throws {
-        XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.site.darkPages": "On"], usingSavedValuesFor: ["-xenon.private.darkPages"])
-        openSettings()
-        openSettingsPage("Private Browsing")
         let picker = app.buttons["Dark Pages in Private Tabs"]
         revealSettingsControl(picker)
         picker.tap()
@@ -549,11 +534,9 @@ final class SettingsUITests: BrowserUITests {
         attachScreenshot(named: "Private Dark Pages")
     }
 
-    func testContextualButtonsKeepChoicesForEachContext() {
-        XCUIDevice.shared.orientation = .portrait
-        configure([:], usingSavedValuesFor: ["-xenon.toolbars.hiddenContextualButtons"])
-        openSettings()
-        openSettingsPage("Toolbars")
+    func testContextualButtonsShowReaderAndListeningControls() {
+        orientation = .portrait
+        launchSettings("toolbars")
         let contexts = app.buttons["Contextual Buttons"]
         XCTAssertTrue(contexts.appears(), "Toolbars should open a list of button contexts")
         contexts.tap()
@@ -564,16 +547,9 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Reader")
         let appearance = app.switches["Reader Appearance"].firstMatch
         XCTAssertTrue(appearance.appears())
-        // Other tests launch with every button shown, so the choice can stay as this run leaves it.
-        appearance.flipSwitch()
-        let chosen = appearance.value as? String
+        XCTAssertEqual(appearance.value as? String, "1")
         XCTAssertEqual(app.switches["Hide Reader"].firstMatch.value as? String, "1")
         captureHighlight("Reader buttons")
-        app.navigationBars["Reader"].buttons.firstMatch.tap()
-        master.flipSwitch()
-        master.flipSwitch()
-        openSettingsPage("Reader")
-        XCTAssertEqual(appearance.value as? String, chosen)
         app.navigationBars["Reader"].buttons.firstMatch.tap()
         openSettingsPage("Listen to Page")
         XCTAssertTrue(app.switches["Pause and Resume"].firstMatch.appears())
@@ -582,7 +558,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testNotificationsHighlightEditsTheSettingsDuration() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.highlights.pending": "(\"notifications\")", "-xenon.highlights.seen": "()"])
         let duration = app.buttons["Banner Duration"].firstMatch
         guard duration.appears() else { return XCTFail("The Notifications highlight needs the live banner duration") }
@@ -607,7 +583,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testScreenshotHighlightShowsThePageMenuRoute() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.highlights.pending": "(\"full-page-screenshot\")", "-xenon.highlights.seen": "()"])
         let route = app.descendants(matching: .any).matching(
             NSPredicate(format: "label LIKE %@", "*Page Menu*More Page Tools*Full Page Screenshot*")
@@ -622,7 +598,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testUnrecordedSitesHighlightPracticesWithoutChangingTheList() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.highlights.pending": "(\"unrecorded-sites\")", "-xenon.highlights.seen": "()"])
         let toggle = app.switches["Don’t Record"].firstMatch
         guard toggle.appears() else { return XCTFail("Missing Unrecorded Sites preview") }
@@ -639,7 +615,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testContextualHighlightOffersTheSharedSetting() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.highlights.pending": "(\"contextual-buttons\")", "-xenon.highlights.seen": "()"])
         let toggle = app.switches["Show Contextual Buttons"].firstMatch
         XCTAssertTrue(toggle.appears(), "What’s New should let people choose contextual buttons")
@@ -655,9 +631,8 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testListenVoiceCanFollowSystemSpeech() {
-        XCUIDevice.shared.orientation = .portrait
-        openSettings()
-        openSettingsPage("Features")
+        orientation = .portrait
+        launchSettings("features")
         expandSheet()
         let picker = app.buttons["Reading Voice"]
         XCTAssertTrue(picker.appears(), "Listen to Page needs a voice choice")
@@ -681,7 +656,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testToolbarHighlightKeepsChosenActionInMore() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.highlights.pending": "(\"toolbar-overflow\")", "-xenon.highlights.seen": "()",
                    "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share"],
                   usingSavedValuesFor: ["-xenon.pill.overflow"])
@@ -769,7 +744,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testUpgradeHighlightsOfferIsolatedToolbarPractice() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         // The practice and its neighbour keep the pager without mounting every page since 0.0.0.
         // testHighlightsPageBySwipeAndSideTap owns the upgrade itself.
         configure(["-xenon.highlights.pending": "(\"side-toolbar-editor\",\"hidden-toolbars\")",
@@ -804,7 +779,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testProfilesHighlightPracticesWithSampleProfiles() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.highlights.pending": "(\"window-profiles\")", "-xenon.highlights.seen": "()"])
         XCTAssertTrue(app.staticTexts["A profile for each window"].appears())
         app.buttons["Switch to Work"].tap()
@@ -812,7 +787,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testAboutReplaysThisReleasesHighlights() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         openSettings()
         // Search reaches About without scrolling the whole list. Other Settings tests open About from the list.
         openSettingsSearchResult("What’s New, in About", typing: "highlights")
@@ -827,17 +802,12 @@ final class SettingsUITests: BrowserUITests {
     /// The locked Default profile uses T3 Code in Dark. Work, unlocked, uses the Default theme in Light. Launch
     /// arguments reach every profile's store, so each profile gets its own preferences.
     private func launchLockedProfileInItsOwnTheme() {
-        XCUIDevice.shared.orientation = .portrait
-        let work = UUID().uuidString
+        orientation = .portrait
+        let work = seedWorkProfile(lockingDefault: true)
         configure(["-xenon.appearance.t3Unlocked": "YES", "-xenon.appearance.previewDate": "2026-12-27T12:00:00Z",
                    "-xenon.profilePreferences": #"{ original = { "xenon.support.theme" = "T3 Code"; "#
                        + #""xenon.appearance.theme" = "Dark"; }; "\#(work)" = { "xenon.support.theme" = "Default"; "#
                        + #""xenon.appearance.theme" = "Light"; }; }"#])
-        seedLibrary("-browser.profiles.v1", Data("""
-            {"ids":["\(work)"],"assignments":{},"removing":[],
-             "identities":[{"id":null,"name":"Default","symbol":"person.crop.circle","locked":true},
-                           {"id":"\(work)","name":"Work","symbol":"briefcase","locked":false}]}
-            """.utf8))
     }
 
     /// Beside the lock's title and controls, where only the profile's canvas shows.
@@ -858,7 +828,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testHighlightsPageBySwipeAndSideTap() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"])
         let first = app.staticTexts["Make the toolbar yours"]
         let second = app.staticTexts["Choose what stays visible"]
@@ -903,7 +873,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testResizingKeepsTheSecondHighlightInView() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
                    "-xenon.toolbars.width": "34", "-xenon.toolbars.height": "88"])
         let title = app.staticTexts["Choose what stays visible"]
@@ -945,7 +915,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testReaderHighlightSetsTheThemeForArticles() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         // The page under Reader is private, opened from the toolbar in one tap instead of three in the page menu.
         configure(["-xenon.highlights.pending": "(\"reader-appearance\")", "-xenon.highlights.seen": "()",
                    "-xenon.pill.buttons": "tabs,newPrivateTab"])
@@ -969,7 +939,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testHighlightEditPersistsInToolbarSettings() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         // Open the one highlight under test, not the whole upgrade from its first page.
         configure(["-xenon.highlights.pending": "(\"hidden-toolbars\")", "-xenon.highlights.seen": "()"],
                   usingSavedValuesFor: ["-xenon.toolbars.hidden"])
@@ -999,7 +969,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.pill.bottom": "NO",
                    "-xenon.toolbars.height": "80",
                    "-xenon.pill.buttons": "backForward,handle,share,tabs", "-xenon.pill.onRight": "YES"],
@@ -1072,7 +1042,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testWalkthroughPowerFeaturesPageOnFromYoureSet() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES"])
         let dots = app.otherElements["Step 1 of 8"]
         XCTAssertTrue(dots.appears())
@@ -1126,7 +1096,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testWalkthroughTabLayoutCarriesIntoSettings() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"], usingSavedValuesFor: ["-xenon.tabs.layout"])
         showWalkthroughPage("You’re set", number: 8, of: 8)
         app.buttons["Explore power features"].tap()
@@ -1151,7 +1121,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testSkippedWalkthroughStaysClosedAfterRelaunch() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"])
         let welcome = app.staticTexts["Welcome to Xenon"]
         XCTAssertTrue(welcome.appears(), "The first window should welcome a new user")
@@ -1165,7 +1135,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testWalkthroughReplaysFromAboutAndEditsLiveSettings() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         openSettings()
         // Search reaches About without dragging the whole list. testFeedbackPageLeadsWithSendFeedbackWithoutFollowing
         // opens About from the list.
@@ -1194,7 +1164,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testWelcomeDarkPagesChangeCarriesIntoWebsiteSettings() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"], usingSavedValuesFor: ["-xenon.site.darkPages"])
         showWalkthroughPage("Dark Pages", number: 7, of: 8)
         let picker = app.buttons["Dark Pages"]
@@ -1214,7 +1184,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testWelcomeCookieChoiceCarriesIntoPrivacySettings() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"])
         showWalkthroughPage("Privacy", number: 6, of: 8)
         XCTAssertTrue(app.switches["Block Ads and Trackers"].firstMatch.appears())
@@ -1365,8 +1335,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     @MainActor func testBackgroundChoicesOpenWhileReorderingStartSections() {
-        openSettings()
-        app.buttons["Start Page"].firstMatch.tap()
+        launchSettings("startPage")
         XCTAssertTrue(app.navigationBars["Start Page"].appears())
         let background = app.buttons["Background"]
         XCTAssertTrue(background.appears())
@@ -1536,7 +1505,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testUnexpectedCloseOpensCrashReportForReview() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.feedback.activeSession": UUID().uuidString])
         let review = app.buttons["Send Report"]
         guard review.appears() else { return XCTFail("An interrupted foreground session should offer Send Report") }
@@ -1583,10 +1552,10 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
     }
 
-    private func submitSampleReport(_ text: String = "A sample report") {
+    private func submitSampleReport() {
         let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
         message.tap()
-        message.typeText(text)
+        message.typeText("A sample report")
         let send = app.buttons["feedback.sendButton"]
         XCTAssertTrue(settles(within: controlTimeout) { send.isEnabled })
         send.tap()
@@ -1609,7 +1578,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     private func previewFeedback(landscapePad: Bool = false) {
-        if !landscapePad || UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .portrait }
+        if !landscapePad || UIDevice.current.userInterfaceIdiom == .phone { orientation = .portrait }
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
                    "-xenon.feedback.preview": UUID().uuidString])
     }
@@ -1641,16 +1610,14 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("My Reports history")
     }
 
-    private func openAvailableReportList() -> XCUIElement {
+    private func openAvailableReportList(_ messages: [String] = ["Sample fix"], fromSettings: Bool = false) -> XCUIElement {
         previewFeedback()
-        sendFollowedSample("Sample fix")
-        return availableReportRow()
-    }
-
-    private func availableReportRow() -> XCUIElement {
-        let reports = app.buttons["My Reports"].firstMatch
-        XCTAssertTrue(reports.appears())
-        reports.tap()
+        launchSettings(fromSettings ? "feedback" : "myReports", reports: messages)
+        if fromSettings {
+            let reports = app.buttons["My Reports"].firstMatch
+            XCTAssertTrue(reports.appears())
+            reports.tap()
+        }
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fix available")).firstMatch
         XCTAssertTrue(row.appears(), "Missing verified available milestone")
         return row
@@ -1674,17 +1641,12 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testInstalledFixNoticeOpensTheChangeWithoutAlerts() {
-        previewFeedback()
         configure(["-xenon.appearance.theme": "Dark", "-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryXL",
                    "-xenon.feedback.reportAlerts": "NO", "-xenon.feedback.backgroundPush": "NO"])
         // Reports refresh only in My Reports here, so both fixes are known before the notice. The one sent first is
         // the first on the page, which saved order would put second.
-        sendFollowedSample("Sample fix 2")
-        closeWithDone()
-        sendFollowedSample("Sample fix")
-        _ = availableReportRow()
-        app.navigationBars["My Reports"].buttons.firstMatch.tap()
-        closeWithDone()
+        _ = openAvailableReportList(["Sample fix 2", "Sample fix"])
+        app.navigationBars["My Reports"].buttons["Close"].firstMatch.tap()
         let notice = app.staticTexts["You helped make Xenon better"]
         XCTAssertTrue(notice.appears())
         captureHighlight("Installed fix notice")
@@ -1735,11 +1697,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testMarkAllAsReadClearsEveryUpdatedReport() {
-        previewFeedback()
-        sendFollowedSample()
-        closeWithDone()
-        sendFollowedSample("Sample fix")
-        let fixed = availableReportRow()
+        let fixed = openAvailableReportList(["A sample report", "Sample fix for the App Store", "Sample fix"])
         let open = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
         XCTAssertTrue(settles { fixed.value as? String == "Updated" && open.value as? String == "Updated" })
         captureHighlight("Updated reports before Mark All as Read")
@@ -1751,15 +1709,8 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(settles { !fixed.exists && open.exists && open.value as? String != "Updated" })
         XCTAssertTrue(markAll.disappears(), "Nothing is left to mark")
         captureHighlight("Reports after Mark All as Read")
-    }
 
-    /// The preview runs as TestFlight, which can't install an App Store build.
-    func testFixForTheOtherChannelReadsAsComing() {
-        previewFeedback()
-        sendFollowedSample("Sample fix for the App Store")
-        let reports = app.buttons["My Reports"].firstMatch
-        XCTAssertTrue(reports.appears())
-        reports.tap()
+        // The other channel's fix must remain reachable in the active list after marking it read.
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fixed")).firstMatch
         XCTAssertTrue(row.appears(), "A build this channel can't install is not an available fix")
         captureHighlight("Fix on the other channel in the list")
@@ -1772,11 +1723,9 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testStillHappeningSendsANewReportAboutAFixWithoutANote() {
-        previewFeedback()
         configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityM"])
         let sample = "Sample fix without a note"
-        sendFollowedSample(sample)
-        availableReportRow().tap()
+        openAvailableReportList([sample]).tap()
         XCTAssertTrue(app.staticTexts["Your version of Xenon should already have this fix."].appears())
         XCTAssertFalse(app.buttons["View fix"].exists, "A fix without a note has no entry to open")
         captureHighlight("Report with a fix that has no note")
@@ -1804,12 +1753,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testStillHappeningReplacesSettingsWithTheFilledReport() {
-        previewFeedback()
-        sendFollowedSample("Sample fix")
-        closeWithDone()
-        openSettings()
-        openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
-        availableReportRow().tap()
+        openAvailableReportList(fromSettings: true).tap()
         let again = app.buttons["Still Happening"].firstMatch
         XCTAssertTrue(again.appears())
         XCTAssertTrue(app.buttons["View fix"].firstMatch.exists)
@@ -1895,9 +1839,9 @@ final class SettingsUITests: BrowserUITests {
     private let alertTimeout: TimeInterval = 15
 
     /// Sends a followed sample report from the start page.
-    private func sendFollowedSample(_ text: String = "A sample report") {
+    private func sendFollowedSample() {
         openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
-        submitSampleReport(text)
+        submitSampleReport()
         let send = app.buttons["Send Report"].firstMatch
         XCTAssertTrue(send.appears())
         send.tap()
@@ -1977,29 +1921,9 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["No Followed Reports"].exists, "The regular empty group must show report content")
     }
 
-    func testReportNotificationChoicesStayIndependent() {
-        previewFeedback()
-        openSettings()
-        openSettingsSearchResult("Work Started, in Feedback › Notifications", typing: "work started")
-        expandSheet()
-        let started = app.switches["Work Started"].firstMatch
-        captureHighlight("Feedback notification settings")
-        XCTAssertTrue(started.appears(), "Choose milestones before requesting iOS permission")
-        guard started.exists else { return }
-        let master = app.switches["Report Notifications"].firstMatch
-        let initial = master.value as? String
-        started.flipSwitch()
-        XCTAssertEqual(master.value as? String, initial)
-        let push = app.switches["Background Push"].firstMatch
-        revealSettingsControl(push, reading: true)
-        XCTAssertFalse(push.isEnabled, "The preview build has no live relay")
-        captureHighlight("Report privacy choices")
-    }
-
     func testAlwaysFollowHelpFitsBesideOtherInfoButtons() {
         previewFeedback()
-        openSettings()
-        openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
+        launchSettings("feedback")
         let help = app.buttons["About Always Follow Reports"].firstMatch
         XCTAssertTrue(help.appears())
         help.tap()
@@ -2015,8 +1939,7 @@ final class SettingsUITests: BrowserUITests {
 
     func testAlwaysFollowSettingOffersSkipAfterRelaunch() throws {
         previewFeedback()
-        openSettings()
-        openSettingsSearchResult("Always Follow Reports, in Feedback", typing: "always follow")
+        launchSettings("feedback")
         let preference = app.switches["Always Follow Reports"].firstMatch
         XCTAssertTrue(preference.appears())
         preference.setSwitch(on: true)
@@ -2077,8 +2000,20 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Notifications")
         XCTAssertTrue(app.navigationBars["Notifications"].appears())
         XCTAssertTrue(app.switches["Report Notifications"].firstMatch.appears())
-        XCTAssertTrue(app.switches["Work Started"].firstMatch.exists)
         captureHighlight("Feedback notifications")
+        expandSheet()
+        let started = app.switches["Work Started"].firstMatch
+        captureHighlight("Feedback notification settings")
+        XCTAssertTrue(started.appears(), "Choose milestones before requesting iOS permission")
+        guard started.exists else { return }
+        let master = app.switches["Report Notifications"].firstMatch
+        let initial = master.value as? String
+        started.flipSwitch()
+        XCTAssertEqual(master.value as? String, initial)
+        let push = app.switches["Background Push"].firstMatch
+        revealSettingsControl(push, reading: true)
+        XCTAssertFalse(push.isEnabled, "The preview build has no live relay")
+        captureHighlight("Report privacy choices")
     }
 
     // The form is the same from every entry. The TestFlight toolbar reaches it without the About route above.
@@ -2136,8 +2071,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testAcknowledgementsCreditAComponentWithItsLicence() {
-        openSettings()
-        openSettingsPage("About")
+        launchSettings("about")
         openSettingsPage("Acknowledgements")
         // A row reads as the component and what Xenon uses it for.
         openSettingsPage("EasyList and EasyPrivacy, Ad and tracker blocking")

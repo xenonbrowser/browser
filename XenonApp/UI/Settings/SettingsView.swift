@@ -14,6 +14,10 @@ struct SettingsView: View {
         var page: SettingsPage?
         var window = BrowserWindow(size: .zero, folds: false)
         var action: Action?
+        #if DEBUG && targetEnvironment(simulator)
+        // This presentation belongs to the window. Switching profile replaces the workspace only.
+        var initialRoute = UserDefaults.standard.string(forKey: "xenon.test.initialSettingsRoute")
+        #endif
     }
 
     @Environment(BrowserStore.self) private var browser
