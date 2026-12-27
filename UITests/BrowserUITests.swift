@@ -28,6 +28,7 @@ let toolbarHold: TimeInterval = 1.5
 enum SystemView: String {
     case quickLook = "com.apple.quicklook.UIExtension"
     case fontPicker = "com.apple.UIKit.FontPickerUIService"
+    case colorPicker = "com.apple.UIKit.ColorPickerUIService"
 
     /// Xenon has the shared ceiling to ask for the view. Only a process that `action` launched gets the cold-launch
     /// ceiling: one already running says nothing about this request, so the view itself must show under the shared one.
@@ -40,6 +41,12 @@ enum SystemView: String {
         guard settles({ element.exists || startsCold && isRunning() }) else {
             XCTFail("Xenon did not ask iOS for \(rawValue)", file: file, line: line)
             return false
+        }
+        // iOS never shows a color picker whose process took too long to start: 3.9 s was too long in run 52015814393.
+        // The process keeps running, so the next request shows the picker at once.
+        if self == .colorPicker, startsCold, !element.appears() {
+            action()
+            return element.appears()
         }
         return element.appears(within: pageStartTimeout)
     }
@@ -243,7 +250,11 @@ class BrowserUITests: XCTestCase {
             add(context)
         }
         // A failed assertion skips the rest of the test and its `defer`, and the next test needs the Duo closed.
-        hinge?.setValue(CGFloat.zero, forKey: "angle")
+        if hinge != nil {
+            // The next setup would wait for an animation this fold leaves standing, as described at `fold(to:)`.
+            running?.terminate()
+            fold(to: .zero)
+        }
         hinge = nil
         origin = nil
         running = nil
@@ -498,6 +509,16 @@ class BrowserUITests: XCTestCase {
         hinge = device.responds(to: NSSelectorFromString("hinge")) ? device.value(forKey: "hinge") as? NSObject : nil
         XCTAssertNotNil(hinge, "This run cannot fold its iPhone Duo. Run it with Xcode 27.3 or later.", file: file, line: line)
         return hinge
+    }
+
+    /// Folds the Duo flat at zero and opens it at pi. Call `simulatorHinge()` first.
+    ///
+    /// A fold takes away the display that timed the system's own animations, such as PencilKit's pens. They then stand
+    /// still, and XCTest waited a minute for them before each later touch (run 52015814393). It still waits for the app
+    /// to go idle, so a test waits for the element it needs, as it must after any fold.
+    func fold(to angle: CGFloat) {
+        hinge?.setValue(angle, forKey: "angle")
+        running?.setValue(false, forKey: "idleAnimationWaitEnabled")
     }
 
     /// Skips a test of the Duo's cover layout on every other display, and holds the Duo upright. `scripts/test-selection.mjs`

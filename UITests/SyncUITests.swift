@@ -151,7 +151,7 @@ final class SyncUITests: BrowserUITests {
         for unfolded in hinge == nil ? [false] : [false, true] {
             if unfolded {
                 let folded = windowFrame.width
-                hinge?.setValue(CGFloat.pi, forKey: "angle")
+                fold(to: .pi)
                 app.windows.firstMatch.waitForFrame { $0.width > folded }
             }
             let footer = app.buttons["I Already Have an Account"].firstMatch

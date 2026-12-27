@@ -353,7 +353,7 @@ final class SettingsUITests: BrowserUITests {
 
     func testOpeningAnAssignedLinkHerePreservesBackHistory() throws {
         let hinge = simulatorHinge()
-        hinge?.setValue(CGFloat.pi, forKey: "angle")
+        fold(to: .pi)
         launchWithWorkProfile(website: "127.0.0.1")
         let page = try launchOntoReadingFixture(path: "saved")
         let link = page.links["Continue"]
@@ -914,9 +914,9 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Narrow window")
         let narrow = height.frame
         let hinge = simulatorHinge()
-        if let hinge {
+        if hinge != nil {
             let foldedWidth = windowFrame.width
-            hinge.setValue(CGFloat.pi, forKey: "angle")
+            fold(to: .pi)
             app.windows.firstMatch.waitForFrame { $0.width > foldedWidth }
         } else {
             XCUIDevice.shared.orientation = .landscapeLeft
@@ -930,10 +930,10 @@ final class SettingsUITests: BrowserUITests {
         let next = app.buttons["Next"].frame
         XCTAssertEqual(title.frame.midX, (close.midX + next.midX) / 2, accuracy: 8,
                        "Page two should stay centered above its navigation, without a slice of page three")
-        if let hinge {
+        if hinge != nil {
             XCTAssertTrue(height.isHittable, "The inner screen should show both sliders without scrolling")
             XCTAssertLessThanOrEqual(height.frame.maxY, next.minY)
-            hinge.setValue(CGFloat.zero, forKey: "angle")
+            fold(to: .zero)
         }
         XCUIDevice.shared.orientation = .portrait
         title.waitForRest()
