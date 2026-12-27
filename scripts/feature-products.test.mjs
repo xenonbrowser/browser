@@ -2,9 +2,10 @@
 // Use macOS so both entry points can run without a simulator, signing identity or live service.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import { makeTempRepo, gitEnv } from "./test-helpers.mjs";
 
 const alpha = {
@@ -20,6 +21,20 @@ const beta = {
   ...alpha, id: "BETA", owner: "XEN-21", activation: "XEN-22", prerequisites: ["XEN-23"],
   files: ["Beta.txt"], proof: [{ path: "Contents/MacOS/Xenon", contains: "beta-index-started" }],
 };
+
+// Every build shares Xcode's SDK and module caches. Products and intermediates stay in each fixture.
+const derived = mkdtempSync(join(tmpdir(), "xenon-derived-"));
+let distribution, removeDistribution;
+// The first build on a new Mac also loads Xcode's build tools, which can take as long as the build itself.
+// Make it the setup step, so no test's budget depends on running after another one.
+before(() => {
+  distribution = fixture({ after: remove => removeDistribution = remove });
+  distribution.built = distribution.build();
+});
+after(() => {
+  removeDistribution?.();
+  rmSync(derived, { recursive: true, force: true });
+});
 
 function fixture(t) {
   const { dir, commit } = makeTempRepo(t);
@@ -42,7 +57,11 @@ function fixture(t) {
     type, platform: "macOS", sources: [sources],
     // Drive the extension's Swift main directly instead of asking macOS to launch an XPC service.
     settings: {
-      base: { LD_ENTRY_POINT: "_main", GENERATE_INFOPLIST_FILE: "YES", PRODUCT_BUNDLE_IDENTIFIER: "example." + sources },
+      base: {
+        LD_ENTRY_POINT: "_main", GENERATE_INFOPLIST_FILE: "YES", PRODUCT_BUNDLE_IDENTIFIER: "example." + sources,
+        // The product records the settings it was built with. Asking xcodebuild for them starts Xcode a second time.
+        INFOPLIST_KEY_NSHumanReadableCopyright: "$(SWIFT_ACTIVE_COMPILATION_CONDITIONS)|$(EXCLUDED_SOURCE_FILE_NAMES)",
+      },
       configs: { Release: { EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) Other.swift" } },
     },
   });
@@ -85,16 +104,17 @@ print("beta-index-started")
   const generate = () => run(process.execPath, "scripts/xcodegen.cjs", "generate");
   generate();
   function build(...args) {
-    const options = ["-project", "Xenon.xcodeproj", "-scheme", "Xenon", "-configuration", "Release",
-      "-derivedDataPath", "build", "-destination", "platform=macOS", "CODE_SIGNING_ALLOWED=NO", ...args];
-    run("xcodebuild", "-quiet", ...options, "build");
-    const targets = JSON.parse(run("xcodebuild", ...options, "-showBuildSettings", "-json"));
-    const settings = targets.find(target => target.target === "Xenon").buildSettings;
+    run("xcodebuild", "-quiet", "-project", "Xenon.xcodeproj", "-scheme", "Xenon", "-configuration", "Release",
+      "-derivedDataPath", derived, "-destination", "platform=macOS", "CODE_SIGNING_ALLOWED=NO",
+      `SYMROOT=${join(dir, "build")}`, `OBJROOT=${join(dir, "build/objects")}`, ...args, "build");
+    const app = join(dir, "build/Release/Xenon.app");
+    const [flags, excluded] = run("plutil", "-extract", "NSHumanReadableCopyright", "raw", join(app, "Contents/Info.plist"))
+      .split("|").map(values => values.trim().split(/\s+/u));
     return {
-      app: join(settings.TARGET_BUILD_DIR, settings.WRAPPER_NAME),
+      app,
       // Swift conditions are a set. An xcconfig can inherit a flag and also specify it explicitly.
-      flags: [...new Set((settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS ?? "").split(/\s+/u).filter(value => value.startsWith("XENON_")))],
-      excluded: settings.EXCLUDED_SOURCE_FILE_NAMES.trim().split(/\s+/u).sort(),
+      flags: [...new Set(flags.filter(value => value.startsWith("XENON_")))],
+      excluded: excluded.sort(),
     };
   }
   const observed = app => JSON.parse(run(process.execPath, "scripts/lib/features.mjs", "inspect", app))
@@ -134,9 +154,8 @@ test("Dev Release starts the guarded package and extension and includes their re
   assert.deepEqual(observed(app), [[true, true, true, true], [true, true]]);
 });
 
-test("distribution omits feature resources, linked dependency, work and extension hook", t => {
-  const { build, run, observed } = fixture(t);
-  const { app, flags, excluded } = build();
+test("distribution omits feature resources, linked dependency, work and extension hook", () => {
+  const { run, observed, built: { app, flags, excluded } } = distribution;
   assert.equal(run(join(app, "Contents/MacOS/Xenon")), "browse");
   assert.equal(run(join(app, alpha.proof[2].path)), "share");
   assert.equal(existsSync(join(app, "Contents/Resources/Alpha.txt")), false);
