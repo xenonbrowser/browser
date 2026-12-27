@@ -123,11 +123,7 @@ jobs:
         if: steps.reserve.outputs.skip != 'true'
         name: Prepare and check the installed build's changelog
         env:
-          XENON_DISTRIBUTION: ${{ vars.XENON_DISTRIBUTION }}
-          XENON_ROLLOUT: ${{ vars.XENON_ROLLOUT }}
-          PIPELINE_ORIGIN: ${{ vars.PIPELINE_ORIGIN }}
-          PIPELINE_CHANGELOG: ${{ vars.PIPELINE_CHANGELOG }}
-          PIPELINE_TOKEN: ${{ secrets.PIPELINE_RELEASE_READER }}
+          XENON_PUBLIC_FEED: ${{ vars.XENON_PUBLIC_FEED }}
           GITHUB_TOKEN: ${{ github.token }}
           UPLOADED: ${{ steps.number.outputs.uploaded }}
           WHATS_NEW: ${{ steps.notes.outputs.text }}
@@ -155,7 +151,6 @@ jobs:
       verify-project: ${{ inputs.verify-project }}
     secrets:
       ARCHIVE_RECEIPT: ${{ needs.receipt.outputs.receipt }}
-      PIPELINE_RELEASE_READER: ${{ secrets.PIPELINE_RELEASE_READER }}
       IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
       IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
       APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}

@@ -155,16 +155,10 @@ bytes the real product needs. Include the app executable, each extension executa
 dependency load names, registration strings, request paths and plist values. Choose files present in both builds.
 For each image, color or data set include `--proof Assets.car=AssetName`. Never ship probe-only markers.
 
-Repeat without `--dry-run` to write the declaration, an `exclude` decision in `Config/FeatureReleases.json` with no completed prerequisites,
-a Dev settings file, a guarded package test file and the owned directories. It runs the existing XcodeGen
-command. Neither command contacts Pipeline or changes release availability. Keep the ID, owner and activation
-ticket stable. Unfinished work stays excluded across releases. Its flag in Pipeline
-decides which builds include it. Follow [TestFlight feature checks](releasing.md#testflight-feature-checks).
-
-At a known merge commit, `node scripts/lib/features.mjs catalog` emits the import descriptor on stdout.
-Schema version 1 has `schemaVersion` and `features`. Each row contains `id`, `name`, `reason`, `owner`, `activation`
-and `prerequisites`, plus `resolution` for historical entries. Bind it to the source commit outside the descriptor.
-New IDs start Dev only. The catalog carries no permission to enable a feature.
+Repeat without `--dry-run` to generate the declaration, Dev settings, guarded package test,
+owned directories and project. Keep the feature ID stable. Pipeline picks up the generated
+manifest from main and defaults new features to Dev. Only the Pipeline control changes availability.
+See [TestFlight feature checks](releasing.md#testflight-feature-checks).
 
 #### Add an implementation
 
@@ -223,69 +217,21 @@ presence. A mixture, missing executable or missing feature is a failure. Check s
 `codesign -d --entitlements -` on each signed product and inspect compiled assets separately. Record the
 commit, evidence and focused behavior tests in the PR. This check does not authorize an archive or upload.
 
-**Graduate a feature outside Pipeline** only after all prerequisites and explicit owner approval. In the activation PR remove every temporary
-guard for that ID, move its owned inputs out of the temporary tree into the normal targets and keep its declaration and probes.
-Add `"resolution":{"outcome":"activated","approval":"<owner decision reference>","evidence":"<production behavior proof>"}`
-to the declaration, set its release decision to `include` and add a visible entry in
-`changelog.d/<activation ticket>.json`. Regenerate, repeat the checks above and prove production behavior with
-the override absent. Close the activation ticket only after verification on main.
+#### Retiring a flag
 
-**Cancel** by removing the implementation, guards and all dedicated inputs, keeping the exclusion decision and
-recording a resolution with outcome `cancelled`, the decision reference and removal evidence. Regenerate and
-prove absence in both builds. In either case generation removes just that gate. Keep the resolved record as
-history, including the original file names and probes. Never reuse its ID.
+When the first verified build containing the feature reaches public TestFlight or the App Store,
+Pipeline opens a cleanup ticket. Verify the flag still says Public and the ticket matches the build.
+Run `pnpm feature retire IMPORT` in a clean checkout of main. Add `--dry-run` for an optional preview.
+The command reads the repository’s existing scoped Pipeline connection through `PIPELINE_ORIGIN` and
+`PIPELINE_TOKEN`. Agents can instead use `--stdin` with a JSON object keyed by
+`feature-flags` (`get_feature_flag`), `releases/builds` (`get_build_history`) and, for approved pages,
+`release-notes/history` (`release_note_history`).
+Use the feature detail, the matching public Apple build and its publication history. Keep these
+responses private.
 
-#### Retire a shipped flag
-
-For a Pipeline-managed feature, keep the guard until its build is in public TestFlight or
-on the App Store. Start a
-separate cleanup PR from fresh `origin/main` only after the owner reviews the Pipeline cleanup
-ticket. This procedure is for a scaffold created above. A legacy layout needs a manual migration.
-Leave held features, including Sync, alone.
-
-Run from a clean checkout with dependencies and the pinned XcodeGen installed. Outside Actions,
-supply `PIPELINE_ORIGIN` and a repository-scoped `PIPELINE_TOKEN` with release access through the
-operator’s secret manager. The command only reads Pipeline. Never paste its private responses into Git.
-
-```sh
-pnpm feature retire IMPORT --dry-run
-pnpm feature retire IMPORT --apply <digest-from-preview>
-```
-
-The preview shows the full patch. Stop there to cancel. Check the cleanup ticket, Distribution
-decision, public build number and selected source against Pipeline. The CLI checks the Apple build,
-frozen snapshot and verified archive receipt, regenerates in a disposable directory, and reads the
-decision again before applying the reviewed patch. A changed base, revision, hold, local edit or
-different patch invalidates the preview. If a source is ambiguous, simplify the reported guard to
-a standalone `#if XENON_FEATURE_IMPORT` in a separate reviewed change, then preview again.
-
-Review the enabled branches, package imports, extension membership, resources and promoted
-substitutions. Check that only the selected temporary condition and its obsolete fallbacks disappear.
-Keep the historical declaration, probes, approved page IDs, page guards, first introductions and
-note sources. The resolved ID stays reserved. Confirm new editions omit its launch and use the
-original dispatch and selected SHAs with their original snapshots to verify older builds.
-
-Compare the selected product before cleanup with a clean build without the flag after cleanup.
-Run the same behavior tests and product inspection above, compare copied files and linked dependencies,
-and verify independent flags both ways. Include the evidence in the PR. Commit the complete generated
-patch, including the cleanup ticket’s skip fragment. Do not mix in unrelated edits.
-
-Immediately before enqueueing the reviewed PR, fetch main and run these commands on the clean PR head.
-
-```sh
-git fetch origin main
-pnpm feature retire IMPORT --verify origin/main
-```
-
-Require a match with the exact reviewed head and current Pipeline revision. Repeat after any change.
-Keep this check outside Actions. Never auto-merge a cleanup. Until merge, the owner can roll back
-availability or place a hold in Pipeline. Stop, dequeue any pending cleanup and discard the proposal.
-Only resume with a fresh preview and review after the owner restores Distribution.
-
-After the merge, verify the commit on main. The authorized operator imports the **merged default
-branch** manifest in Pipeline against the fresh revision. Confirm the flag is retired, cleanup is
-archived and historical receipts remain readable. A failed import or racing rollback needs
-reconciliation before another build. Never reuse the ID or rewrite old approvals or publications.
+Review the resulting diff in the cleanup PR. Verify the enabled behavior, settings, resources,
+extensions and other flags. Recheck availability before merging and stop if the feature was rolled back.
+Pipeline recognizes the merged removal against the cleanup record. Never reuse the ID.
 
 ## Alternate app icons
 

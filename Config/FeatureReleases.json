@@ -1,7 +1,0 @@
-[
-  {
-    "id": "SYNC",
-    "decision": "exclude",
-    "completed": ["XEN-765"]
-  }
-]

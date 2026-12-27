@@ -1549,3 +1549,22 @@ test("Pipeline mode retires signed Apple dispatches and never falls back to GitH
   });
   await assert.rejects(releasesFor(env, async () => [publicRelease("1.0.0", "- Private.")]), /503/u);
 });
+
+test("Pipeline publishes the selected beta while keeping private builds out and older release links working", async t => {
+  const env = { XENON_PUBLIC_FEED: "https://public.example/changelog/v1/xenon" };
+  const beta = { channel: "beta", number: "3", releasedAt: "2026-01-03T00:00:00Z" };
+  const row = { ...beta, version: "2.0.0", active: true, history: [beta],
+    notes: [{ anchor: "b".repeat(32), text: "Restore closed tabs." }] };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ schema: 1, versions: [row] }));
+  const read = async () => [publicRelease("1.0.0", "- Old change."),
+    recordedRelease("2.0.0", [{ number: "4", sha: "c".repeat(40), notes: "- Internal only." }])];
+  const dir = mkdtempSync(join(tmpdir(), "pipeline-feed-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { releases: await releasesFor(env, read), env: {} });
+  const html = readFileSync(join(dir, "changelog/2.0.0/index.html"), "utf8");
+  assert.match(html, /Restore closed tabs\./u);
+  assert.doesNotMatch(html, /Internal only/u);
+  assert.ok(existsSync(join(dir, "changelog/1.0.0/index.html")));
+  row.history = [{ ...beta, channel: "internal" }];
+  await assert.rejects(releasesFor(env, read), /Invalid public release/u);
+});

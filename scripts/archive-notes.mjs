@@ -366,7 +366,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const operation = process.argv[2];
   const client = workflowBuild(process.env);
   const reservationFile = join(temp, "pipeline-reservation.json");
-  if (process.env.XENON_DISTRIBUTION && !client) throw new Error("Enroll frozen builds before distribution cutover");
+  if (process.env.XENON_PUBLIC_FEED && !client) throw new Error("Enroll frozen builds before distribution cutover");
   if (operation === "reserve" || operation === "prepare") {
     if (sourceGit(["rev-parse", "HEAD"]) !== process.env.GITHUB_SHA) throw new Error("Wrong dispatch commit");
     if (!["true", "false"].includes(uploaded)) throw new Error("Missing Apple upload status");

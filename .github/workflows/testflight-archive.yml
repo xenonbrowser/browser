@@ -18,7 +18,6 @@ on:
       verify-project: { required: true, type: boolean }
     secrets:
       ARCHIVE_RECEIPT: { required: true }
-      PIPELINE_RELEASE_READER: { required: false }
       IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64: { required: false }
       IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: { required: false }
       APP_STORE_CONNECT_KEY_ID: { required: false }
@@ -73,11 +72,7 @@ jobs:
         env:
           # A rerun reads the release list to recheck the reservation. GitHub refuses that read when it is anonymous and
           # the Mac's shared address has used up its hourly quota.
-          XENON_DISTRIBUTION: ${{ vars.XENON_DISTRIBUTION }}
-          XENON_ROLLOUT: ${{ vars.XENON_ROLLOUT }}
-          PIPELINE_ORIGIN: ${{ vars.PIPELINE_ORIGIN }}
-          PIPELINE_CHANGELOG: ${{ vars.PIPELINE_CHANGELOG }}
-          PIPELINE_TOKEN: ${{ secrets.PIPELINE_RELEASE_READER }}
+          XENON_PUBLIC_FEED: ${{ vars.XENON_PUBLIC_FEED }}
           GITHUB_TOKEN: ${{ github.token }}
           ARCHIVE_RECEIPT: ${{ secrets.ARCHIVE_RECEIPT }}
           RESERVED_ATTEMPT: ${{ inputs.attempt }}

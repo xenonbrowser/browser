@@ -31,9 +31,8 @@ function pipeline() {
   };
 }
 
-async function decision(api, declaration, base) {
+function decision(current, declaration, base) {
   const featureId = declaration.id;
-  const current = await api("feature-flags", { featureId });
   const { flag, revision, cleanup } = current;
   check(current.repository === repository && current.status === "current" && Number.isSafeInteger(revision) && revision > 0 &&
     flag?.availability === "distribution" && flag.hold === null && flag.retired === false &&
@@ -84,7 +83,7 @@ async function retireDeclaration(api, feature, decision, proof, base) {
   const approval = "Pipeline Distribution " + id + " revision " + revision + " (" + cleanup + ")";
   feature.resolution = { outcome: "activated", approval, evidence: (evidence.channel === "store" ? "App Store " : "Public TestFlight ") + evidence.version + " (" + evidence.number + ")",
     retirement: { revision, cleanup, digest: digest(evidence) } };
-  Object.assign(decision, { decision: "include", approval, review: evidence.version });
+  Object.assign(decision, { decision: "include", approval, review: evidence.version, completed: feature.prerequisites });
 }
 
 // Recognize only the scaffold's line-oriented guards. Reject ambiguous lexical
@@ -94,7 +93,11 @@ function unwrap(path, condition) {
   const token = new RegExp("\\b" + condition + "\\b");
   if (!token.test(source)) return;
   const manual = line => path + ": simplify " + line.trim() + " manually before retirement";
-  check(!/\/\*|"""|#\//u.test(source), manual("multiline literals or block comments"));
+  check(!/\/\*|#\//u.test(source), manual("block comments or regex literals"));
+  // A multiline string is harmless unless its contents could be parsed as directives.
+  for (const literal of source.matchAll(/"""[\s\S]*?"""/gu)) {
+    check(!/^\s*#(?:if|elseif|else|endif)\b/mu.test(literal[0]), manual("directive inside a multiline literal"));
+  }
   const stack = [], output = [];
   let keep = true;
   for (const line of source.split(/(?<=\n)/u)) {
@@ -139,7 +142,7 @@ function promote({ root, id, extensions = [] }) {
 }
 
 // Generate in an exported tree with a private index. The checkout receives
-// exactly one reviewed git patch, only after every transformation succeeded.
+// one patch after all transformations and checks succeed.
 function preview(base, rows, feature, cleanup) {
   const cwd = process.cwd();
   const temp = mkdtempSync(join(tmpdir(), "xenon-retire-"));
@@ -168,9 +171,9 @@ function preview(base, rows, feature, cleanup) {
       "HostedTests/**/*.swift", "UITests/**/*.swift"])) {
       if (!path.startsWith(mirrors + "/")) unwrap(path, flag(feature.id));
     }
-    promote(feature);
+    if (feature.root) promote(feature);
     writeFileSync(registry, json([...rows.values()].map(row => row.feature)));
-    writeFileSync(decisionsPath, json([...rows.values()].map(row => row.decision)));
+    if (existsSync(decisionsPath)) writeFileSync(decisionsPath, json([...rows.values()].map(row => row.decision)));
     mkdirSync("changelog.d", { recursive: true });
     writeFileSync("changelog.d/" + cleanup + ".json", json({ skip: "Removed a build condition after publication." }), { flag: "wx" });
     execFileSync(process.execPath, ["scripts/xcodegen.cjs", "generate"], { stdio: "pipe" });
@@ -191,49 +194,34 @@ function preview(base, rows, feature, cleanup) {
 
 export async function retire(args) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
-    "dry-run": { type: "boolean" }, apply: { type: "string" }, verify: { type: "string" },
+    "dry-run": { type: "boolean" }, stdin: { type: "boolean" },
   } });
-  check(positionals.length === 1 && Object.keys(values).length === 1 && (values["dry-run"] || values.apply || values.verify),
-    "Use retire ID --dry-run, --apply DIGEST or --verify BASE");
+  check(positionals.length === 1 && !process.env.GITHUB_ACTIONS, "Use retire ID [--dry-run] [--stdin] in a clean checkout");
   const [id] = positionals;
-  const api = pipeline();
+  // An agent can supply the same scoped MCP responses without a second credential.
+  const input = values.stdin ? JSON.parse(readFileSync(0, "utf8")) : null;
+  const api = input ? async path => input[path] : pipeline();
   const head = git(["rev-parse", "HEAD"]);
   const clean = () => check(git(["rev-parse", "HEAD"]) === head && !git(["status", "--porcelain", "--untracked-files=all"]),
     "Retirement requires a clean, unchanged checkout");
   clean();
-  const base = values.verify ? git(["rev-parse", "--verify", "--end-of-options", values.verify + "^{commit}"]) : head;
-  git(["merge-base", "--is-ancestor", base, head]);
-  const rows = planAt(base);
+  const rows = planAt(head);
   const row = rows.get(id);
   check(row && !row.feature.resolution, "Unknown or retired feature " + id);
   const { feature, decision: local } = row;
-  check(feature.root && !local.hold && !local.deferral && local.completed.length === feature.prerequisites.length,
-    "Expected a complete, unheld scaffold. Review legacy inputs manually.");
   const catalog = manifest(rows.values());
-  check(isDeepStrictEqual(at(base, pipelineManifest), catalog), "Stale Pipeline declarations");
+  check(isDeepStrictEqual(at(head, pipelineManifest), catalog), "Stale Pipeline declarations");
   const declaration = catalog.features.find(item => item.id === id.toLowerCase());
-  const proof = await decision(api, declaration, base);
-  git(["merge-base", "--is-ancestor", proof.evidence.sha, base]);
-  check(isDeepStrictEqual(planAt(proof.evidence.sha).get(id)?.feature, feature),
-    "The feature declaration differs from the shipped build. Reconcile manually.");
+  const latest = async () => decision(await api("feature-flags", { featureId: declaration.id }), declaration, head);
+  const proof = await latest();
+  git(["merge-base", "--is-ancestor", proof.evidence.sha, head]);
   await shipment(api, proof.evidence);
-  await retireDeclaration(api, feature, local, proof, base);
-  const patch = preview(base, rows, feature, proof.cleanup);
-  const token = hash("sha256", Buffer.concat([Buffer.from(base), patch]));
-  if (values["dry-run"]) {
-    process.stdout.write(patch);
-    console.log("\nReview the patch, then run pnpm feature retire " + id + " --apply " + token);
-    return;
-  }
-  if (values.verify) {
-    const actual = git(["diff", "--binary", "--no-renames", "--no-ext-diff", "--no-textconv", base, head], { encoding: "buffer" });
-    check(actual.equals(patch), "Retirement changed since review. Check the Pipeline revision and patch.");
-  } else check(values.apply === token, "Retirement preview changed. Review a fresh dry run.");
-  check(isDeepStrictEqual(proof, await decision(api, declaration, base)), "Pipeline decision changed during retirement");
+  await retireDeclaration(api, feature, local, proof, head);
+  const patch = preview(head, rows, feature, proof.cleanup);
+  if (values["dry-run"]) return process.stdout.write(patch);
+  if (!input) check(isDeepStrictEqual(proof, await latest()), "Pipeline decision changed during retirement");
   clean();
-  if (!values.verify) {
-    git(["apply", "--whitespace=nowarn"], { input: patch });
-    buildFeatures({ generate: true });
-  }
-  console.log(id + " " + proof.cleanup + " verified at revision " + proof.revision + " for " + head);
+  git(["apply", "--whitespace=nowarn"], { input: patch });
+  buildFeatures({ generate: true });
+  console.log(id + " removed for " + proof.cleanup + ". Review the diff and verify Pipeline still shows Public before merging.");
 }

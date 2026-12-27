@@ -156,7 +156,7 @@ jobs:
       - name: Record the processed build and verify the public changelog
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          XENON_DISTRIBUTION: ${{ vars.XENON_DISTRIBUTION }}
+          XENON_PUBLIC_FEED: ${{ vars.XENON_PUBLIC_FEED }}
           RECORD: ${{ needs.publish.outputs.record }}
           PREVIOUS: ${{ needs.preflight.outputs.previous-build }}
           VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}

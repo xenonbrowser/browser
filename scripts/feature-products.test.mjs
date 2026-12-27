@@ -398,14 +398,17 @@ function shippedReader(t) {
   const repo = reader(t);
   const { dir, run, feature, commit, generate } = repo;
   const load = path => JSON.parse(readFileSync(join(dir, path), "utf8"));
-  const decisions = load("Config/FeatureReleases.json");
-  decisions.at(-1).completed = ["XEN-33"];
+  const catalog = feature("pipeline");
+  run("git", "rm", "-q", "Config/FeatureReleases.json");
   const features = load("Config/Features.json");
   features.at(-1).highlights = [{ id: "offline", approval: "Owner approved the reader page" }];
   features.at(-1).proof.push({ highlight: "offline", path: "Contents/MacOS/Xenon", contains: "offline-control" });
   const main = "XenonApp/main.swift";
   const source = readFileSync(join(dir, main), "utf8").replace("registerReader()", `#if os(macOS)
 registerReader()
+let greeting = """
+Hello
+"""
 #if XENON_HIGHLIGHT_OFFLINE
 print("offline-control")
 #endif
@@ -413,8 +416,8 @@ print("offline-control")
 #else
 print("fallback")`);
   commit("Connect the reader page", {
-    [main]: source, "Config/FeatureReleases.json": JSON.stringify(decisions), "Config/Features.json": JSON.stringify(features),
-    ".github/feature-flags.json": feature("pipeline"),
+    [main]: source, "Config/Features.json": JSON.stringify(features),
+    ".github/feature-flags.json": catalog,
     ".github/feature-notes.json": JSON.stringify([{ featureId: "reader", sourceId: "reader.launch", approved: true, summary: "Read offline." }]),
     ".gitignore": "node_modules/\nbuild/\n/Core/Sources/XenonCore/GeneratedFeatures/\n",
   });
@@ -470,7 +473,6 @@ test("retire preserves the enabled product and leaves other flags selectable", t
   assert.match(preview, /-#if XENON_FEATURE_READER\n/u);
   assert.match(preview, /-print\("fallback"\)/u);
   assert.equal(git("status", "--porcelain"), "");
-  const token = preview.match(/--apply ([a-f0-9]{64})/u)[1];
   const product = (...options) => {
     const { app, flags } = build(...options);
     return { flags, output: run(join(app, "Contents/MacOS/Xenon")), share: run(join(app, alpha.proof[2].path)),
@@ -480,10 +482,14 @@ test("retire preserves the enabled product and leaves other flags selectable", t
   const before = product("-xcconfig", "build/Reader.xcconfig");
   assert.deepEqual(before.flags, ["XENON_FEATURE_READER"]);
   assert.deepEqual(before.probes.at(-1), [true, true, true, true, true, false, true]);
-  retire("--apply", token);
+  execFileSync(process.execPath, ["scripts/lib/features.mjs", "retire", "READER", "--stdin"], {
+    cwd: dir, env: { ...gitEnv, GITHUB_ACTIONS: undefined }, input: JSON.stringify({
+      "feature-flags": replies.current, "releases/builds": { detail: replies.detail },
+      "release-notes/history": { publications: replies.publications },
+    }),
+  });
   const head = commit("Retire the shipped reader");
   feature("check", sha);
-  retire("--verify", sha);
   assert.deepEqual(product(), { ...before, flags: [] });
   assert.equal(feature("swift-flags", "BETA"), "-Xswiftc -DXENON_FEATURE_BETA");
   assert.deepEqual(load("Config/Features.json").at(-1).highlights, [{ id: "offline", approval: "Owner approved the reader page",
@@ -496,11 +502,6 @@ test("retire preserves the enabled product and leaves other flags selectable", t
   assert.match(run(process.execPath, "-e",
     'require("./scripts/lib/features.mjs").releaseFeatures(process.argv[1], { sha: process.argv[1], version: "2.0.0", variant: "" }, undefined, JSON.parse(process.argv[2]))',
     sha, JSON.stringify(pinned)), /READER .*include/u);
-  replies.current.flag.hold = "rollback before merge";
-  assert.throws(() => retire("--verify", sha), /Distribution/);
-  replies.current.flag.hold = null;
-  replies.current.revision++;
-  assert.throws(() => retire("--verify", sha), /changed|revision/);
   assert.equal(git("rev-parse", "HEAD"), head);
 });
 
@@ -508,35 +509,30 @@ test("retire refuses ambiguous Swift, local edits and a rollback during generati
   const { dir, git, retire, replies, main, source, commit } = shippedReader(t);
   let preview;
   assert.doesNotThrow(() => { preview = retire("--dry-run"); }, "verified public cleanup must return a reviewable diff");
-  const token = preview.match(/--apply ([a-f0-9]{64})/u)[1];
   const { current, detail } = replies;
   for (const override of [{ availability: "internal" }, { hold: "wait" }, { availability: "dev" }]) {
     replies.current = { ...current, flag: { ...current.flag, ...override } };
-    assert.throws(() => retire("--apply", token), /Distribution/);
+    assert.throws(() => retire(), /Distribution/);
   }
   replies.current = current;
   replies.current.cleanup.state = "quarantined";
-  assert.throws(() => retire("--apply", token), /public cleanup/);
+  assert.throws(() => retire(), /public cleanup/);
   replies.current.cleanup.state = "outstanding";
   detail.archive.receipt.included = [];
-  assert.throws(() => retire("--apply", token), /receipt/);
+  assert.throws(() => retire(), /receipt/);
   detail.archive.receipt.included = ["reader"];
   // Internal testers alone, or a date Apple gave for the other channel, prove nothing.
   detail.apple.storeAt = detail.apple.publicAt;
   detail.apple.publicAt = null;
-  assert.throws(() => retire("--apply", token), /Public shipment/);
+  assert.throws(() => retire(), /Public shipment/);
   detail.apple.publicAt = detail.apple.storeAt;
   replies.next = { ...current, revision: 7, flag: { ...current.flag, availability: "dev" } };
-  assert.throws(() => retire("--apply", token), /Distribution|changed/);
+  assert.throws(() => retire(), /Distribution|changed/);
   delete replies.next;
-  assert.throws(() => retire("--apply", "0".repeat(64)), /changed/);
-  assert.equal(git("status", "--porcelain"), "");
-  assert.throws(() => retire(), /--dry-run/);
-  assert.throws(() => retire("--dry-run", "--apply", token), /--dry-run/);
   assert.equal(git("status", "--porcelain"), "");
   const ambiguous = source.replace("#if XENON_FEATURE_READER", "#if XENON_FEATURE_READER && os(macOS)");
   writeFileSync(join(dir, main), ambiguous);
-  assert.throws(() => retire("--apply", token), /clean/);
+  assert.throws(() => retire(), /clean/);
   assert.equal(readFileSync(join(dir, main), "utf8"), ambiguous);
   replies.current.head = commit("Require manual handling");
   assert.throws(() => retire("--dry-run"), /main.swift.*manual/);

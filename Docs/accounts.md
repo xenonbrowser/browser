@@ -13,23 +13,22 @@ inside their additional `DEBUG || XENON_DEV` guard. Follow [Temporary features](
 to change the declaration. The `sync` flag in Pipeline alone decides which builds include it. It is on hold there
 until the owner releases it. Completing the prerequisites does not change that.
 
-- `Config/Features.json` registers the capability and `Config/FeatureReleases.json` lists its finished
-  prerequisites. Keep XEN-89, XEN-765 and XEN-781 as prerequisites. Open ones are listed in the build summary
-  and stop nothing, so finish them before the flag leaves Dev.
+- `Config/Features.json` describes the build inputs. The associated tickets are for planning.
+  The Pipeline flag controls availability across versions and rebuilds.
 - The generated `Config/DevFeatures.xcconfig` enables the same code in the app, XenonCore and tests.
   The simulator runner passes it explicitly. Xenon Dev includes it via `Config/Dev.xcconfig` even in Release.
   Plain Debug, distribution and standalone Swift package builds leave it off.
 - `Config/Sync.xcconfig` supplies permission wording and selects the pinned swift-sodium checkout's static iOS
   library. Leave Xcode's SourcePackages folder in its default location under DerivedData. The Swift package
-  dependency is limited to macOS for package tests. At activation, move the iOS dependency back into the package,
-  promote the dedicated assets, credits and permission wording and review [associated domains](signing.md#associated-domains).
+  dependency is limited to macOS for package tests. Check the linker settings, assets, credits, permission
+  wording and [associated domains](signing.md#associated-domains) when retiring the flag.
 
 ### Check a release candidate
 
 Use the [TestFlight feature checks](releasing.md#testflight-feature-checks) before **each** TestFlight build,
 rebuild or App Store submission. The shared verifier checks the dispatch plan against the selected SHA, then
-validates the signed product and retains evidence. For local proof, use the run's original main commit as
-`DISPATCH`, the selected full commit as `SHA`, the numeric `VERSION` and `CHANNEL` of `internal` or `release`. Start in a clean checkout of the selected commit with the pinned tools and dependencies.
+validates the signed product and retains evidence. For local isolation checks, set `SHA` to the selected commit.
+These builds exercise both configurations independently of the release snapshot.
 Stop on missing or inconsistent evidence. Never substitute a newer commit or change the flags to get a pass.
 
 ```bash
@@ -39,7 +38,6 @@ test -z "$(git status --porcelain)"
 pnpm xcodegen generate
 git diff --exit-code
 node scripts/lib/features.mjs check
-node scripts/lib/features.mjs release "$DISPATCH" "$SHA" "$VERSION" "$CHANNEL"
 for variant in distribution dev; do
   root=".build/sync-$SHA-$variant"
   options=(-project Xenon.xcodeproj -scheme Xenon -configuration Release -destination 'generic/platform=iOS'

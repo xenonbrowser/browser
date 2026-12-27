@@ -21,39 +21,19 @@ same rules before handoff, even if the request never mentioned styling or motion
 Reserve a development-only gate for a large feature that needs several PRs **and** cannot ship safely in
 parts. Keep fixes, refactors, small features and independently shippable changes on the normal path.
 
-Before the first partial merge, record why the feature needs isolation on its Kanvil ticket. Create a final
-ticket titled `Activate <feature> for TestFlight`, link its prerequisites as blockers and record the exclusion
-in the release plan. Keep the activation ticket open until the feature is enabled in the
-distribution configuration on `main`.
+Use [pnpm feature create](Docs/building.md#temporary-features) for an isolated feature directory.
+Keep shared entry points behind the generated Swift condition. Edit `Config/Features.json` for build
+inputs and run `pnpm xcodegen generate` to update the project and Pipeline manifest.
 
-- [Scaffold the feature](Docs/building.md#temporary-features) with `pnpm feature create`. Put its implementation
-  in the owned directories and use plain `#if XENON_FEATURE_<ID>` at shared connections. Run
-  `pnpm xcodegen generate` after changing the tree. Never edit generated package sources.
-- Compile unfinished work only into [Xenon Dev](Docs/building.md#xenon-dev) and explicitly configured development simulators.
-  DevApps also uses Release. A hidden control or runtime channel check cannot isolate unfinished code.
-- Verify the feature works in development and stays out of distribution builds, including feature-only
-  resources, migrations, background work and network requests. Use skip reasons for hidden changes.
-- The flag in Pipeline decides which builds include the feature: Dev, Internal or Public, and a hold keeps it out.
-  Only the owner changes it. After it has shipped, remove the temporary gate, prove the feature works in the
-  distribution configuration and add its release note. Verify activation on `main` before closing the feature.
+**Pipeline decides what ships.** New features start in Dev. Internal adds internal-only TestFlight.
+Public adds the promotable TestFlight build and its App Store promotion. A hold keeps a feature in Dev.
+Leave decisions to the owner. Ticket status, version numbers and release notes never enable features.
+Do not ask for repeat approval, remove guards to activate a feature or maintain a second plan in Git.
 
-**Before every TestFlight build**, including internal builds and same-version rebuilds, check the release
-plan, all open activation tickets and those completed since the previous build of that channel. Verify
-each expected feature against the selected commit and its distribution build settings. Record what's
-included and why each unfinished feature is still excluded.
-
-Stop if a build differs from the flags in Pipeline.
-A feature on Dev or on hold stays out across versions and rebuilds without renewal.
-Never enable work automatically or silently switch the selected commit.
-
-Update `completed` in `Config/FeatureReleases.json` in each prerequisite PR. Follow
-[TestFlight feature checks](Docs/releasing.md#testflight-feature-checks) for approval and recovery.
-Run `node scripts/lib/features.mjs check origin/main` and, with the original main dispatch SHA, selected
-full SHA, numeric version and channel (`internal` or `release`), run
-`node scripts/lib/features.mjs release "$DISPATCH" "$SHA" "$VERSION" "$CHANNEL"`.
-Inspect a mismatch with `node scripts/lib/features.mjs inspect "$ARCHIVE/Products/Applications/Xenon.app"`.
-Correct the reviewed inputs or the build before retrying. Recover missing upload evidence from the original
-run only. Never overwrite the private receipt or backfill it from a new archive.
+For every build, verify the selected commit, frozen flags and actual archive agree. Keep excluded code,
+assets, startup work, release notes and What’s New pages out. Stop on a mismatch. See
+[TestFlight feature checks](Docs/releasing.md#testflight-feature-checks) for the shared workflow.
+After public availability, use the cleanup ticket to [retire a flag](Docs/building.md#retiring-a-flag).
 
 ## What’s New and DevApps
 
