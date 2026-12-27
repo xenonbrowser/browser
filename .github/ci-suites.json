@@ -1,7 +1,7 @@
 {
   "suites": {
-    "ios": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json", "node scripts/xenon-tests.mjs prepush"]},
-    "tooling": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json"]},
+    "ios": {"prePush": ["node scripts/check-ui-tests.mjs", "pnpm exec maudecode-ci rules --config .github/test-rules.json", "node scripts/xenon-tests.mjs prepush"]},
+    "tooling": {"prePush": ["node scripts/check-ui-tests.mjs", "pnpm exec maudecode-ci rules --config .github/test-rules.json"]},
     "rust": {},
     "site": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json", "node --test site/build.test.mjs"]}
   },

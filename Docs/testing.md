@@ -239,7 +239,7 @@ printed for reused results. CI must pass on the current commit.
 Opening, reopening, pushing to or marking a pull request ready for review starts CI. Supersede cancels only
 older unfinished runs for that PR, including a draft run on the same commit.
 
-CI (`.github/workflows/ci.yml`) is a thin router and gate that runs on every pull request, in the merge queue, on every push to `main` and on manual dispatch, calling each suite's reusable workflow (`ios-verify.yml`, `tooling-verify.yml`, `rust-verify.yml`, `site-verify.yml`). It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (a simulator build, the affected tests and Swift package tests for package changes in the [merge queue](#merge-queue), full verification on `main`), the ad filter converter in `Core/AdblockFFI/`, `rust-toolchain.toml` and `rust-verify.yml` run the `rust` suite (`cargo test`, on pull requests too), `site/` and `site-verify.yml` run the `site` suite, non-build runner, selection, health, responsiveness and size scripts, `tooling-verify.yml`, the suites file, release workflows and the Git hook run the `tooling` suite on Linux (including `scripts/check-responsiveness.mjs`), `.github/workflows/ci.yml` runs all Linux suites (`tooling`, `rust`, `site`), test rule and duration configs run `tooling` and `site`, build-coupled scripts (`pinned-releases.cjs`, `release-notes.mjs`, `lib/cli.mjs`, `app-icons.cjs`) and the iOS verify workflow and its setup run the `ios` suite, and shared setup, `run-node-tests`, `package.json`, lockfiles and `.node-version` run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires.
+CI (`.github/workflows/ci.yml`) is a thin router and gate that runs on every pull request, in the merge queue, on every push to `main` and on manual dispatch, calling each suite's reusable workflow (`ios-verify.yml`, `tooling-verify.yml`, `rust-verify.yml`, `site-verify.yml`). It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, UI test sources run both `ios` and `tooling`, the UI test allowlist runs only `tooling`, app changes run the `ios` suite (a simulator build, the affected tests and Swift package tests for package changes in the [merge queue](#merge-queue), full verification on `main`), the ad filter converter in `Core/AdblockFFI/`, `rust-toolchain.toml` and `rust-verify.yml` run the `rust` suite (`cargo test`, on pull requests too), `site/` and `site-verify.yml` run the `site` suite, non-build runner, selection, health, responsiveness and size scripts, `tooling-verify.yml`, the suites file, release workflows and the Git hook run the `tooling` suite on Linux (including `scripts/check-responsiveness.mjs`), `.github/workflows/ci.yml` runs all Linux suites (`tooling`, `rust`, `site`), test rule and duration configs run `tooling` and `site`, build-coupled scripts (`pinned-releases.cjs`, `release-notes.mjs`, `lib/cli.mjs`, `app-icons.cjs`) and the iOS verify workflow and its setup run the `ios` suite, and shared setup, `run-node-tests`, `package.json`, lockfiles and `.node-version` run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires.
 
 ## Merge queue
 
@@ -471,7 +471,32 @@ Include the selected tests and evidence in the PR. Required CI still applies to 
 
 ## Adding a test
 
-Find the test that would catch the regression and extend it first. Give each additional layer a distinct risk.
+Find the test that would catch the regression and extend it first. Choose the first tier that can prove it.
+
+1. Default to `XenonCoreTests` with `swift test` for logic, persistence, networking and presentation policy.
+2. Use `HostedTests/` in `XenonTests` for SwiftUI, UIKit and WebKit layout and wiring. Mount the view with
+   `HostedView` for sizes, Dynamic Type, accessibility, hit testing and pixels. The hosted harness is being
+   introduced separately. Until it lands, use the existing app-hosted fixtures for these contracts.
+3. Extend an existing concrete suite in `UITests/` only when the test must cross one of these boundaries.
+
+| Boundary | What the test needs |
+| --- | --- |
+| `cold-relaunch` | Terminate the app and verify what survives a fresh launch. |
+| `system-ui` | Interact with iOS outside the app, such as SpringBoard notifications, the keyboard viewport, a share sheet or a system picker. |
+| `webkit-gesture` | Deliver real scroll, drag, back-swipe or hardware keyboard input to a web view. |
+| `duo-hinge` | Fold a live window or check the Duo cover display and its status band. |
+| `e2e-smoke` | Exercise one or two canonical journeys per major surface through the running app. |
+
+Register each UI method under `tests` in [the allowlist](../.github/ui-tests.json) as
+`SuiteName/testMethodName`. Supply a `boundary` from the table and a `reason` explaining what neither
+cheaper tier can observe. Keep the ten concrete suite files. `BrowserUITests.swift` holds shared actions only.
+
+The temporary `migrate` entries track existing tests moving to cheaper tiers. Delete the old method and its
+entry in the migration PR and lower `migrateCap` by exactly that count. Never add or swap a migration.
+Run `node scripts/check-ui-tests.mjs` from the repository root to check against `origin/main`. The same
+check runs before push and in Linux tooling CI against the first parent of the merge commit.
+
+### Fixtures and selection
 
 - For logic, add a Swift Testing case or argument to the existing suite in `Core/Tests/XenonCoreTests`.
   See `BrowserMenusTests` for a query matrix.
@@ -484,7 +509,7 @@ Find the test that would catch the regression and extend it first. Give each add
   For WebKit, use `LocalPageFixture` and register for the event before the action that produces it.
 - For defaults or a folder alone, call `makeIsolatedDefaults()` or `makeTemporaryDirectory()`, or keep a `TestStorage`
   property in a Swift Testing suite. Cleanup is automatic. Read picture colours with `pixels(width:height:drawing:)`.
-- For a gesture, real keyboard or accessibility interaction, extend the matching `UITests/*UITests.swift`
+- For a boundary in the table, extend the matching `UITests/*UITests.swift`
   class. Use `BrowserUITests` actions, and `attachScreenshot(named:)` to keep a picture. Call
   `configure(["-xenon.tabs.layout": "Tiles"])` or `seedLibrary` before first touching `app`. The first access starts the scenario. Only use `relaunch` or `relaunchUsingSavedValue`
   when persistence across a restart is the behavior under test. A launch argument hides edits to its value, so
