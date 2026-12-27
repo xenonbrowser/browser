@@ -451,7 +451,7 @@ function syncHistory(t, fixture = uploadFixture(t)) {
     reason: "Accounts need Sync", prerequisites: ["XEN-89", "XEN-765"], files: [],
     proof: [{ path: "Xenon", contains: "sync-account" }] };
   const legacy = { id: old.id, decision: "exclude", review: "1.10.0", completed: ["XEN-765"] };
-  const commit = (feature, decision) => gates([feature], [decision]);
+  const commit = (feature, decision, files) => gates([feature], [decision], files);
   const original = commit(old, legacy);
   const sync = { ...old, prerequisites: [...old.prerequisites, "XEN-781"] };
   const held = { id: old.id, decision: "exclude", completed: legacy.completed,
@@ -503,6 +503,25 @@ test("Sync migration preserves the hold, prerequisite history and later activati
   const approved = attempt(active, include);
   assert.throws(() => check(approved, "1.10.0"), /approved from 2.0.0/u);
   assert.deepEqual(check(approved)[0].decision, include);
+});
+
+test("an app Pipeline decides for can drop its Git hold, and then only the flag keeps the feature out", t => {
+  const { sync, held, git, commit } = syncHistory(t);
+  commit(sync, held);
+  const enrolled = commit(sync, held, { ".github/feature-flags.json": JSON.stringify({ version: 1, features: [] }) });
+  const open = { ...held, hold: undefined };
+  const released = commit(sync, open);
+  const build = (sha, availability, hold = null) => releaseFeatures(sha, { sha, version: "2.0.0", variant: "" }, undefined, {
+    declared: ["sync"], included: availability === "distribution" && !hold ? ["sync"] : [],
+    flags: [{ id: "sync", availability, hold, included: availability === "distribution" && !hold }],
+  })[0].decision.decision;
+  assert.equal(build(released, "distribution"), "include");
+  assert.equal(build(released, "distribution", "Wait"), "exclude");
+  assert.equal(build(released, "dev"), "exclude");
+  assert.throws(() => build(enrolled, "distribution"), /SYNC.*owner hold/u);
+  git("switch", "--detach", enrolled);
+  const edited = commit(sync, { ...held, hold: { ...held.hold, reason: "Edited" } });
+  assert.throws(() => build(edited, "dev"), /cannot drop or edit/u);
 });
 
 test("a legacy deferral remains readable when work finishes after its review version", t => {
@@ -1268,7 +1287,7 @@ test("distribution shadow preserves the selected Store build and binds a reversi
   assert.deepEqual(writes, []);
 });
 
-test("distribution shadow refuses stale, conflicting, unmapped or private evidence and imports an indefinite hold", async t => {
+test("distribution shadow refuses stale, conflicting, unmapped or private evidence", async t => {
   const { compare, shadow, head } = shadowFixture(t);
   const clean = structuredClone(shadow);
   const report = await compare();
@@ -1278,7 +1297,7 @@ test("distribution shadow refuses stale, conflicting, unmapped or private eviden
     [s => { s.distribution.builds[0].mapping = null; }, /v1\.4\.0.*mapping/u],
     [s => { s.distribution.builds[1].inGroup = true; }, /inGroup/u],
     [s => { s.feed.versions.push({ version: first.version, number: second.number }); }, /public feed/u],
-    [s => { s.flags.flags[0].hold = null; }, /sync.*hold/u],
+    [s => { s.flags.flags[0].activationTicket = "XEN-1"; }, /sync.*declaration/u],
   ]) {
     Object.assign(shadow, structuredClone(clean));
     change(shadow);
@@ -1286,9 +1305,6 @@ test("distribution shadow refuses stale, conflicting, unmapped or private eviden
     assert.equal(result.writer, "xenon");
     assert.match(result.differences.join("\n"), expected);
   }
-  const { hold } = await compare();
-  assert.deepEqual(hold, { repository: "xenonbrowser/browser", featureId: "sync", action: "hold",
-    reason: "Keep Accounts out", expectedRevision: 2, requestId: "xenon-sync-hold-2" });
 });
 
 async function promotedShadow(t) {
