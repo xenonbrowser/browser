@@ -166,14 +166,18 @@ jobs:
           version=$(xcrun --sdk iphonesimulator --show-sdk-version)
           echo "XENON_IOS=$version" >> "$GITHUB_ENV"
           # Apple's servers can refuse the download, and CoreSimulator can lose track of one it just received (runs
-          # 52113783146 and 52119636272). Look again before each try, since that runtime may have been installed.
+          # 52113783146, 52119636272 and 52172281360). Confirm the runtime is available after each download, and look
+          # again before retrying in case CoreSimulator registered it late.
+          has_runtime() {
+            grep -Fq "iOS $version (" <<< "$(xcrun simctl list runtimes available)"
+          }
           for _ in 1 2 3; do
-            if grep -Fq "iOS $version (" <<< "$(xcrun simctl list runtimes available)" ||
-              xcodebuild -downloadPlatform iOS -buildVersion "$version"; then
-              exit 0
-            fi
+            if has_runtime; then exit 0; fi
+            xcodebuild -downloadPlatform iOS -buildVersion "$version" || true
+            if has_runtime; then exit 0; fi
             sleep 30
           done
+          if has_runtime; then exit 0; fi
           echo "::error::The iOS $version simulator runtime could not be installed in three tries"
           exit 1
       - name: Identify the Xcode build for the compilation cache

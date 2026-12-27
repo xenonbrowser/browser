@@ -2004,6 +2004,11 @@ for (const [name, inputs, shard, expected, outcome = "success"] of [
   ["main with a missing runtime whose first download fails", { base: "", background: true }, 1,
     ["removed tv", "removed tv-copy", "-downloadPlatform iOS -buildVersion 27.3",
       "-downloadPlatform iOS -buildVersion 27.3", "ci-shard 1 5"]],
+  ["main with a downloaded runtime CoreSimulator hides", { base: "", background: true }, 3,
+    ["removed tv", "removed tv-copy", "-downloadPlatform iOS -buildVersion 27.3",
+      "-downloadPlatform iOS -buildVersion 27.3", "ci-shard 3 5"]],
+  ["main with a runtime CoreSimulator registers after the download finishes", { base: "", background: true }, 4,
+    ["removed tv", "removed tv-copy", "-downloadPlatform iOS -buildVersion 27.3", "ci-shard 4 5"]],
   ["main's last Mac", { base: "", background: true }, 5,
     ["removed tv", "removed tv-copy", "ci-shard 5 5"]],
 ]) test(`simulator tests wait for the runtime removal and the warm-up in ${name}`, async t => {
@@ -2028,20 +2033,33 @@ for (const [name, inputs, shard, expected, outcome = "success"] of [
     *"runtime list"*) printf '{"kept":{"identifier":"kept","runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-27-3","build":"1"},"old":{"identifier":"old","runtimeIdentifier":"old","build":"1"}}' ;;
     *show-sdk-version) echo 27.3 ;;
     *"list runtimes"*)
-      case "$SHARD/$TOTAL" in
-        1/5) ;;
-        2/5) if [ "$4" != available ]; then echo "iOS 27.3 (27.3 - 24C12) (unavailable, runtime profile not found)"; fi ;;
-        *) echo "iOS 27.3 (27.3 - 24C12)" ;;
-      esac ;;
+      if [ -f "$RUNNER_TEMP/runtime-ready" ]; then
+        echo "iOS 27.3 (27.3 - 24C12)"
+      else
+        case "$SHARD/$TOTAL" in
+          1/5|3/5|4/5) ;;
+          2/5) if [ "$4" != available ]; then echo "iOS 27.3 (27.3 - 24C12) (unavailable, runtime profile not found)"; fi ;;
+          *) echo "iOS 27.3 (27.3 - 24C12)" ;;
+        esac
+      fi ;;
     *"runtime delete"*) [ -n "$FOREGROUND" ] || ${hold("waiting")}; echo "removed \${@: -1}" >> "$RUNNER_TEMP/order" ;;
   esac`);
   stub("xcodebuild", `echo "$*" >> "$RUNNER_TEMP/order"
-    [ "$SHARD/$TOTAL" != 1/5 ] || [ "$(grep -c downloadPlatform "$RUNNER_TEMP/order")" = 2 ]`);
+    downloads=$(grep -c downloadPlatform "$RUNNER_TEMP/order")
+    case "$SHARD/$TOTAL" in
+      1/5) [ "$downloads" = 2 ] && touch "$RUNNER_TEMP/runtime-ready" ;;
+      3/5) [ "$downloads" -lt 2 ] || touch "$RUNNER_TEMP/runtime-ready" ;;
+      4/5) ;;
+      *) touch "$RUNNER_TEMP/runtime-ready" ;;
+    esac`);
   stub("node", `echo "\${@:2:$#-2}" "\${@:$#}" | sed "s| $RUNNER_TEMP/.*||" >> "$RUNNER_TEMP/order"
     if [ "$2" = ci-warm ]; then ${hold("waiting-for-warm-up")}; echo warmed >> "$RUNNER_TEMP/order"; fi`);
   stub("sleep", `if [ -n "$FOREGROUND" ]; then
       touch "$RUNNER_TEMP/waiting"
       ! grep -q ci-warm "$RUNNER_TEMP/order" || touch "$RUNNER_TEMP/waiting-for-warm-up"
+      if [ "$SHARD/$TOTAL" = 4/5 ] && grep -q downloadPlatform "$RUNNER_TEMP/order"; then
+        touch "$RUNNER_TEMP/runtime-ready"
+      fi
     fi
     /bin/sleep 0.05`);
   const workflow = readFileSync(join(root, ".github/workflows/ios-verify.yml"), "utf8");
@@ -2065,6 +2083,66 @@ for (const [name, inputs, shard, expected, outcome = "success"] of [
       FOREGROUND: script.includes("nohup") ? "" : String(index) } }).finally(() => assert.deepEqual(called(), []));
   }
   assert.deepEqual(readFileSync(join(temp, "order"), "utf8").trim().split("\n"), expected);
+  if (inputs.background && shard < 5) assert.equal(existsSync(join(temp, "runtime-ready")), true);
   if (inputs.legacyDuo) assert.equal(readFileSync(join(temp, ".build/xenon-results/test-health.json"), "utf8"), "original");
   assert.equal(readFileSync(join(temp, "env"), "utf8"), "XENON_IOS=27.3\n");
+});
+
+test("ci-shard creates a missing simulator for an available runtime before running tests", t => {
+  const cwd = simulatorFixture(t);
+  mkdirSync(join(cwd, "Build/Products"), { recursive: true });
+  writeFileSync(join(cwd, "Build/Products/Fixture.xctestrun"), "");
+  writeFileSync(join(cwd, "UITests/FormsUITests.swift"), "final class FormsUITests: BrowserUITests { func testOne() {} }\n");
+  // Prevent simslim from reaching the network; warm-up still creates the missing simulator before simslim runs.
+  writeFileSync(join(cwd, "curl"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const command = (name, body) => writeFileSync(join(cwd, name), `#!${process.execPath}\n${body}\n`, { mode: 0o755 });
+  command("xcodebuild", `
+    const args = process.argv.slice(2), fs = require("node:fs");
+    const bundle = args[args.indexOf("-resultBundlePath") + 1];
+    fs.mkdirSync(bundle, { recursive: true });
+    if (!fs.existsSync("created.json")) {
+      fs.writeFileSync(bundle + "/report", JSON.stringify({ devices: [{ deviceId: "" }], testNodes: [] }));
+      process.exit(70);
+    }
+    const testNodes = args.filter(arg => arg.startsWith("-only-testing:")).map(arg => ({
+      nodeType: "Test Case", result: "Passed",
+      nodeIdentifierURL: arg.replace("-only-testing:", "test://com.apple.xcode/Xenon/") +
+        (arg.includes("/") ? "/testCase" : "/Suite/testCase"),
+    }));
+    fs.writeFileSync(bundle + "/report", JSON.stringify({
+      devices: [{ deviceId: "created-27-3", modelName: "iPad Pro 11-inch (M5)", osVersion: "27.3" }], testNodes,
+    }));
+  `);
+  command("xcrun", `
+    const args = process.argv.slice(2), fs = require("node:fs");
+    if (args[0] === "simctl" && args[1] === "list" && args[2] === "devices") {
+      const devices = { "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [{ name: "iPad Pro 11-inch (M5)", udid: "old-27-2" }] };
+      if (fs.existsSync("created.json")) {
+        devices["com.apple.CoreSimulator.SimRuntime.iOS-27-3"] = [{ name: "iPad Pro 11-inch (M5)", udid: "created-27-3" }];
+      }
+      console.log(JSON.stringify({ devices }));
+    } else if (args[0] === "simctl" && args[1] === "list" && args[2] === "runtimes") {
+      console.log(JSON.stringify({ runtimes: [{
+        identifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-3", isAvailable: true,
+        supportedDeviceTypes: [
+          { name: "iPad Pro 11-inch (M5) (16GB)", identifier: "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M5-16GB" },
+          { name: "iPad Pro 11-inch (M5)", identifier: "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M5-12GB" },
+        ],
+      }] }));
+    } else if (args[0] === "simctl" && args[1] === "create") {
+      fs.writeFileSync("created.json", JSON.stringify(args.slice(2)));
+      console.log("created-27-3");
+    } else if (args[0] === "xcresulttool") {
+      console.log(fs.readFileSync(args.at(-1) + "/report", "utf8"));
+    }
+  `);
+  execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "1", "5", cwd], {
+    cwd, stdio: "pipe", env: { ...standInEnv(cwd), XENON_IPAD: "", XENON_IPHONE: "", XENON_DUO: "", XENON_IOS: "27.3",
+      RECORD_COVERAGE: "", GITHUB_STEP_SUMMARY: "" },
+  });
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, "created.json"), "utf8")), [
+    "iPad Pro 11-inch (M5)",
+    "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M5-12GB",
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-3",
+  ]);
 });

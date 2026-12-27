@@ -253,6 +253,9 @@ async function recoverIdleStall(path, selection, build, recovery) {
   return simulate(pending, destination, build, 0, undefined, { device, skip });
 }
 
+const matchesRuntime = (os, key) =>
+  typeof key === "string" && (os === "latest" ? /\.iOS-[\d-]+$/.test(key) : key.endsWith(".iOS-" + os.replaceAll(".", "-")));
+
 function simulatorID(destination) {
   const id = destination.match(/^id=(.+)$/)?.[1];
   if (id) return id;
@@ -261,10 +264,29 @@ function simulatorID(destination) {
   const { devices } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "available", "-j"],
     { encoding: "utf8", timeout: 60_000 }));
   const runtime = Object.keys(devices)
-    .filter(key => os === "latest" ? /\.iOS-[\d-]+$/.test(key) : key.endsWith(".iOS-" + os.replaceAll(".", "-")))
+    .filter(key => matchesRuntime(os, key))
     .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
     .find(key => devices[key].some(device => device.name === name));
   return runtime && devices[runtime].find(device => device.name === name).udid;
+}
+
+// CoreSimulator can register a newly downloaded runtime without populating default devices (run 52172281360).
+function createSimulator(destination) {
+  const [, name, os] = destination.match(/^name=([^,]+),OS=(.+)$/) ?? [];
+  if (!name) return;
+  const { runtimes } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "runtimes", "available", "-j"],
+    { encoding: "utf8", timeout: 60_000 }));
+  const runtime = (runtimes ?? [])
+    .filter(item => item.isAvailable !== false && matchesRuntime(os, item.identifier))
+    .sort((a, b) => b.identifier.localeCompare(a.identifier, "en", { numeric: true }))
+    .find(item => item.supportedDeviceTypes?.some(type => type.name === name));
+  if (!runtime) return;
+  const type = runtime.supportedDeviceTypes.find(item => item.name === name).identifier;
+  const created = execFileSync("xcrun", ["simctl", "create", name, type, runtime.identifier],
+    { encoding: "utf8", timeout: 60_000 }).trim();
+  if (!created) return;
+  console.log("Created missing simulator", destination, created);
+  return created;
 }
 
 // A stock first boot starts about 280 simulator processes, and on a 3-core hosted Mac their threads keep every core
@@ -282,7 +304,7 @@ export async function warmSimulator(destination) {
   });
   let id;
   try {
-    id = simulatorID(destination);
+    id = simulatorID(destination) || createSimulator(destination);
     if (!id) throw new Error("no simulator matches " + destination);
     // simslim leaves the simulator booted slim; its stderr names the cause if it cannot.
     execFileSync(install("simslim"), ["on", id, "--profile", "scripts/simslim.json"], { timeout: 600_000 });
