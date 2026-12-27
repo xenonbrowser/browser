@@ -1,32 +1,65 @@
 import AVFoundation
 import Combine
 import MediaPlayer
+import os
 
 /// Speech, the audio session and transport controls have a single owner across all windows.
 @MainActor
 final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
-    static let shared = SpokenArticle()
+    static let shared = SpokenArticle(makeVoice: { AVSpeechSynthesizer() })
+    private let makeVoice: () -> AVSpeechSynthesizer
+
+    init(makeVoice: @escaping () -> AVSpeechSynthesizer) {
+        self.makeVoice = makeVoice
+        super.init()
+    }
+
     private lazy var voice: AVSpeechSynthesizer = {
-        let synthesizer = AVSpeechSynthesizer()
+        let synthesizer = makeVoice()
         synthesizer.delegate = self
         return synthesizer
     }()
     private var request = UUID()
     private var current: AVSpeechUtterance?
+    private var interruptions: AnyCancellable?
     private var interrupted = false
     private var title = ""
     @Published private(set) var tabID: UUID?
     @Published private(set) var paused = false
     @Published private(set) var previewing = false
 
-    private lazy var controls: Void = {
+    private var controls: AnyCancellable?
+
+    private func enableControls() {
+        // MediaPlayer needs a synchronous reply off actor. Invalidate this reading's
+        // handlers together, including commands queued just before a replacement.
+        let active = OSAllocatedUnfairLock(initialState: true)
+        func bind(_ command: MPRemoteCommand,
+                  _ action: @escaping @MainActor @Sendable (SpokenArticle) -> Void) -> () -> Void {
+            let target = command.addTarget { @Sendable [weak self] _ in
+                guard active.withLock({ $0 }) else { return .noActionableNowPlayingItem }
+                Task { @MainActor in
+                    if let self, active.withLock({ $0 }) { action(self) }
+                }
+                return .success
+            }
+            command.isEnabled = true
+            return {
+                command.isEnabled = false
+                command.removeTarget(target)
+            }
+        }
         let commands = MPRemoteCommandCenter.shared()
-        commands.pauseCommand.addTarget { _ in Task { @MainActor in SpokenArticle.shared.pause() }; return .success }
-        commands.playCommand.addTarget { _ in Task { @MainActor in SpokenArticle.shared.resume() }; return .success }
-        commands.stopCommand.addTarget { _ in Task { @MainActor in SpokenArticle.shared.stop() }; return .success }
-        NotificationCenter.default.addObserver(self, selector: #selector(interruption),
-            name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
-    }()
+        let release = [
+            bind(commands.pauseCommand) { $0.pause() },
+            bind(commands.playCommand) { $0.resume() },
+            bind(commands.stopCommand) { $0.stop() }
+        ]
+        controls = AnyCancellable {
+            active.withLock { $0 = false }
+            release.forEach { $0() }
+        }
+    }
 
     func play(_ tab: BrowserTab, haptics: BrowserHaptics? = nil) async {
         guard !Task.isCancelled, tab.isDisplayedInWindow(), !tab.isPrivateLocked() else { return }
@@ -52,7 +85,6 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         let text = await tab.reader.articleText()
         guard stillCurrent else { return }
         guard let text, !text.isEmpty else { tab.reader.readerUnavailable = true; return }
-        _ = controls
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(.playback, mode: .spokenAudio)
@@ -64,6 +96,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         startSpeaking(text, using: articleVoice)
         tabID = tab.id
         title = tab.isPrivate ? "Private Page" : tab.title
+        enableControls()
         haptics?.play(.tap)
         publish()
     }
@@ -77,6 +110,10 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     private func startSpeaking(_ text: String, using selection: AVSpeechSynthesisVoice?) {
+        interruptions = NotificationCenter.default.publisher(
+            for: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.interruption($0) }
         // A short preview uses the synthesizer's managed session. It must not
         // take over the app's media controls or synchronously activate audio.
         voice.usesApplicationAudioSession = !previewing
@@ -107,6 +144,8 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     func stop(haptics: BrowserHaptics? = nil) {
         request = UUID()
         guard current != nil else { return }
+        controls = nil
+        interruptions = nil
         current = nil
         voice.stopSpeaking(at: .immediate)
         haptics?.play(.tap)
@@ -128,7 +167,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         ]
     }
 
-    @objc private func interruption(_ note: Notification) {
+    private func interruption(_ note: Notification) {
         guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, current != nil else { return }
         if type == AVAudioSession.InterruptionType.began.rawValue {
             if previewing { stop(); return }
@@ -143,6 +182,14 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        speechEnded(utterance)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        speechEnded(utterance)
+    }
+
+    private nonisolated func speechEnded(_ utterance: AVSpeechUtterance) {
         let id = ObjectIdentifier(utterance)
         Task { @MainActor in
             if let current, ObjectIdentifier(current) == id { stop() }

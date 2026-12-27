@@ -1,3 +1,6 @@
+import AVFoundation
+import Combine
+import MediaPlayer
 import UIKit
 import WebKit
 import XCTest
@@ -83,6 +86,103 @@ final class PageToolsHostedTests: HostedView {
 
     private func listen(in window: UIWindow) async throws {
         try choose("Listen to Page", from: await menu("Xenon menu", in: window, submenu: "More Page Tools"))
+    }
+
+    // Hold speech until the test delivers the delegate event, independent of installed voices.
+    private final class HeldSpeech: AVSpeechSynthesizer {
+        private(set) var utterance: AVSpeechUtterance?
+
+        override func speak(_ utterance: AVSpeechUtterance) { self.utterance = utterance }
+        override func pauseSpeaking(at boundary: AVSpeechBoundary) -> Bool { utterance != nil }
+        override func continueSpeaking() -> Bool { utterance != nil }
+        override func stopSpeaking(at boundary: AVSpeechBoundary) -> Bool {
+            defer { utterance = nil }
+            return utterance != nil
+        }
+    }
+
+    private func postInterruption(_ type: AVAudioSession.InterruptionType,
+                                  options: AVAudioSession.InterruptionOptions = []) async {
+        await Task.detached {
+            XCTAssertFalse(Thread.isMainThread)
+            NotificationCenter.default.post(name: AVAudioSession.interruptionNotification,
+                object: AVAudioSession.sharedInstance(), userInfo: [
+                    AVAudioSessionInterruptionTypeKey: type.rawValue,
+                    AVAudioSessionInterruptionOptionKey: options.rawValue
+                ])
+        }.value
+    }
+
+    private func playArticle(_ speech: SpokenArticle) async throws {
+        let host = try await toolbarBrowser {
+            $0.set(AVSpeechSynthesisVoice.systemVoice, forKey: AVSpeechSynthesisVoice.readingVoiceKey)
+        }
+        try await host.load(article(), path: "/reader-auto")
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        await speech.play(tab)
+        XCTAssertEqual(speech.tabID, tab.id)
+    }
+
+    func testBackgroundInterruptionPausesAndResumesSpeechOnMain() async throws {
+        let speech = SpokenArticle(makeVoice: { HeldSpeech() })
+        defer { speech.stop() }
+        try await playArticle(speech)
+        let changes = speech.$paused.dropFirst().sink { @Sendable _ in
+            XCTAssertTrue(Thread.isMainThread, "Listening state changed off main")
+        }
+        defer { changes.cancel() }
+        await postInterruption(.began)
+        try await awaitCondition("Interrupted article paused") { speech.paused }
+        await postInterruption(.ended, options: .shouldResume)
+        try await awaitCondition("Interrupted article resumed") { !speech.paused && speech.tabID != nil }
+    }
+
+    func testRemoteCommandsBelongOnlyToTheActiveArticle() async throws {
+        let center = MPRemoteCommandCenter.shared()
+        let commands = [center.playCommand, center.pauseCommand, center.stopCommand]
+        let speech = SpokenArticle(makeVoice: { HeldSpeech() })
+        defer { speech.stop() }
+        try await playArticle(speech)
+        XCTAssertTrue(commands.allSatisfy(\.isEnabled))
+        speech.pause()
+        XCTAssertTrue(speech.paused)
+        XCTAssertTrue(commands.allSatisfy(\.isEnabled))
+        speech.stop()
+        XCTAssertFalse(commands.contains(where: \.isEnabled), "Stopped speech still owns media commands")
+    }
+
+    private func preview(_ speech: SpokenArticle) throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        speech.preview(nil, haptics: BrowserHaptics(defaults: fixture.defaults))
+        XCTAssertTrue(speech.previewing)
+    }
+
+    func testInterruptionStopsTheFirstVoicePreview() async throws {
+        let voice = HeldSpeech()
+        let speech = SpokenArticle(makeVoice: { voice })
+        defer { speech.stop() }
+        try preview(speech)
+        XCTAssertNotNil(voice.utterance)
+        await postInterruption(.began)
+        // Drain the delivery enqueued by the notification before inspecting playback.
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertFalse(speech.previewing, "First preview ignored the interruption")
+        XCTAssertNil(voice.utterance)
+    }
+
+    func testSpeechCancellationClearsTheCurrentPreview() async throws {
+        let voice = HeldSpeech()
+        let speech = SpokenArticle(makeVoice: { voice })
+        defer { speech.stop() }
+        try preview(speech)
+        let utterance = try XCTUnwrap(voice.utterance)
+        try XCTUnwrap(voice.delegate?.speechSynthesizer?(voice, didCancel: utterance),
+                      "Speech cancellation was not handled")
+        try await awaitCondition("Cancelled preview stopped") { !speech.previewing }
+        XCTAssertNil(voice.utterance)
     }
 
     func testReaderAndListeningShareTheSideToolbar() async throws {
