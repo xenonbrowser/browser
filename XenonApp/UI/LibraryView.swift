@@ -659,16 +659,33 @@ private struct TransferProgress: ProgressViewStyle {
 /// Downloads in flight and the files already saved. A file opens in a preview and can be shared from it.
 struct DownloadsList: View {
     @Environment(BrowserStore.self) private var browser
-    @State private var previewed: URL?
+    let isPrivate: Bool
 
     var body: some View {
-        DownloadRows(downloads: browser.profile.downloads, previewed: $previewed)
-            .opensDownload($previewed)
+        if isPrivate && browser.privacy.privateIsLocked {
+            PrivateLock()
+        } else if let downloads = isPrivate ? browser.profile.privateDownloads : browser.profile.downloads {
+            DownloadRows(downloads: downloads, isPrivate: isPrivate)
+                .id(ObjectIdentifier(downloads))
+        } else {
+            Self.empty(isPrivate: true)
+        }
+    }
+
+    private static func empty(isPrivate: Bool) -> some View {
+        ContentUnavailableView {
+            EmptyScene(symbol: "tray.and.arrow.down.fill")
+            Text("No downloads").font(.title2.bold())
+        } description: {
+            Text(isPrivate ? "Private downloads disappear when you close the last private tab. Share a file to keep a copy."
+                           : "Files you download are kept here and in Files.")
+        }
     }
 
     private struct DownloadRows: View {
         @ObservedObject var downloads: DownloadStore
-        @Binding var previewed: URL?
+        let isPrivate: Bool
+        @State private var previewed: URL?
 
         var body: some View {
             Form {
@@ -689,15 +706,11 @@ struct DownloadsList: View {
             }
             .overlay {
                 if downloads.transfers.isEmpty, downloads.files.isEmpty {
-                    ContentUnavailableView {
-                        EmptyScene(symbol: "tray.and.arrow.down.fill")
-                        Text("No downloads").font(.title2.bold())
-                    } description: {
-                        Text("Files you download are kept here and in Files.")
-                    }
+                    DownloadsList.empty(isPrivate: isPrivate)
                 }
             }
             .task { await downloads.refresh() }
+            .opensDownload($previewed)
         }
     }
 }

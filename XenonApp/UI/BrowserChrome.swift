@@ -476,8 +476,10 @@ struct BrowserChrome: View {
                 let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band - topInset)
                 PagePromptLayout(atBottom: !above, toolbar: rail, bar: false,
                                  noticeCenter: hidden ? size.width / 2 : address.midX) {
-                    BrowserNotices(tab: tab, downloads: browser.profile.downloads)
-                        .environment(\.noticeEdge, above ? .top : .bottom)
+                    if let downloads = tab.downloads {
+                        BrowserNotices(tab: tab, downloads: downloads)
+                            .environment(\.noticeEdge, above ? .top : .bottom)
+                    }
                 }
                 .clipped()
                 .padding(.top, topInset)

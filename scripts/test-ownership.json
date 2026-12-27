@@ -610,6 +610,7 @@
     ],
     "Browser/Downloads": [
       "XenonTests/DownloadStoreTests",
+      "XenonTests/PageToolsHostedTests/testPrivateResponseDownloadEndsWithLastPrivateTab",
       "XenonTests/PageToolsHostedTests/testInterruptedDownloadOffersRetryAndReplacesTheFailure"
     ],
     "Browser/BrowserHaptics": [

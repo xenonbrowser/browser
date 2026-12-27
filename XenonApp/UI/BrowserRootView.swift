@@ -339,7 +339,7 @@ struct BrowserRootView: View {
                         if presentation.destination == .report, let reports = feedbackStore.reports {
                             if refreshReports { MyReportsView(reports: reports, reportID: presentation.reportID) }
                         } else {
-                            DownloadsList().settingsPage("Downloads")
+                            DownloadsList(isPrivate: isPrivate).settingsPage("Downloads")
                         }
                     }
                     .toolbar {

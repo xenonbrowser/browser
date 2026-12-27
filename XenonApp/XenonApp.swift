@@ -77,6 +77,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         listenForScenarios()
         #endif
         UNUserNotificationCenter.current().delegate = self
+        _ = DownloadStore.privateCleanup
         Self.profile.downloads.reconnect()
         Task { await Self.profiles.refreshFocus() }
         // Off the launch path, once after an update.
@@ -639,6 +640,7 @@ struct ProfileScene<Content: View>: View {
                 afterSettings = nil
             }) {
                 SettingsView(page: settings.page,
+                             fromPrivate: settings.fromPrivate,
                              onShowPage: { closeSettings(.showPage) },
                              onShowReleaseNotes: { closeSettings(.releaseNotes) },
                              reports: settings.fromPrivate ? nil : reports,
