@@ -5,10 +5,10 @@ import XCTest
 import XenonCore
 
 final class WalkthroughHostedTests: HostedView {
-    private let portrait = HostedVariant(size: HostedSize.padPortrait)
+    private let portrait = HostedVariant.fastPadPortrait
 
     /// Use the actual upgrade cover so Finish and Close must both return control to the workspace.
-    private func highlights(_ ids: [String], variant: HostedVariant = .init(size: HostedSize.padPortrait),
+    private func highlights(_ ids: [String], variant: HostedVariant = .fastPadPortrait,
                             prepare: (UserDefaults) -> Void = { _ in }) async throws -> (HostedBrowser, UIWindow) {
         let host = try await HostedBrowser(in: self) {
             $0.defaults.set(ids, forKey: BrowserStore.Keys.pendingHighlights)

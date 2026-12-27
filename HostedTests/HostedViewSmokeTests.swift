@@ -46,7 +46,7 @@ final class HostedViewSmokeTests: HostedView {
         }
         host.profiles.create(name: "Work")
         host.profiles.showsIcon = true
-        let window = try host.mount(.browser)
+        let window = try host.mount(.browser, variant: .init(fastMotion: true))
         let button = try await awaitElement("Settings", in: window)
         XCTAssertTrue(HostedAccessibility.activate(button))
         try await commitDisplay(of: window)

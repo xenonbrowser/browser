@@ -5,7 +5,7 @@ import XCTest
 import XenonCore
 
 final class FeedbackHostedTests: HostedView {
-    private let portrait = HostedVariant(size: HostedSize.padPortrait)
+    private let portrait = HostedVariant.fastPadPortrait
 
     private func browser(following: Bool = true, interrupted: Bool = false) async throws -> HostedBrowser {
         let host = try await HostedBrowser(in: self, feedbackPreview: FeedbackPreview(), following: following) { fixture in

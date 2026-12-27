@@ -15,8 +15,8 @@ final class ProfileHostedTests: HostedView {
         }
     }
 
-    private func openProfiles(_ host: HostedBrowser, bySearch: Bool = false) async throws -> UIWindow {
-        let window = try host.mount(.browser, variant: portrait)
+    private func openProfiles(_ host: HostedBrowser, variant: HostedVariant, bySearch: Bool = false) async throws -> UIWindow {
+        let window = try host.mount(.browser, variant: variant)
         try await press("Settings", in: window)
         if bySearch {
             try await searchSettings("profiles", in: window)
@@ -30,7 +30,7 @@ final class ProfileHostedTests: HostedView {
 
     func testManageProfilesFromSettings() async throws {
         let host = try await browser()
-        let window = try await openProfiles(host, bySearch: true)
+        let window = try await openProfiles(host, variant: .fastPadPortrait, bySearch: true)
         try await press("Add profile", in: window)
         try await awaitElement("Choose symbol", in: window)
         let create = try await awaitElement("Create profile", in: window)
@@ -80,31 +80,33 @@ final class ProfileHostedTests: HostedView {
 
     func testActiveProfilePreviewsTheBrowserThemeUntilCancelled() async throws {
         let host = try await browser()
-        let window = try await openProfiles(host)
+        // The gallery and the sky behind it must commit on the same clock.
+        let window = try await openProfiles(host, variant: portrait)
         try await press("Edit Default", in: window)
         let row = try await awaitElement(themeRow, in: window)
         // Sample the browser sky above the editor, outside the sheet and its swatches.
         let bounds = window.bounds
         let points = (1...5).map { CGPoint(x: bounds.width * CGFloat($0) / 6, y: bounds.height * 0.05) }
         XCTAssertGreaterThan(row.accessibilityFrame.minY, bounds.height * 0.05)
-        func sky() async throws -> Int {
-            let colors = try await windowPixels(window, at: points)
-            return colors.map(\.blue).sorted()[colors.count / 2]
+        func sky(_ colors: [(red: Int, green: Int, blue: Int)]) -> Int {
+            colors.map(\.blue).sorted()[colors.count / 2]
         }
-        let original = try await sky()
+        let original = sky(try await windowPixels(window, at: points))
+        func matchesOriginal(_ colors: [(red: Int, green: Int, blue: Int)]) -> Bool {
+            abs(sky(colors) - original) < 15
+        }
         try await press(themeRow, in: window)
         for title in ["T3 Code", "Default", "T3 Code"] {
             try await selectTheme(title, in: window)
-            let blue = try await sky()
-            if title == "Default" { XCTAssertLessThan(abs(blue - original), 15) }
-            else { XCTAssertLessThan(blue, original - 35) }
+            _ = try await windowPixels(window, at: points) { colors in
+                title == "Default" ? matchesOriginal(colors) : sky(colors) < original - 35
+            }
         }
         try await back(from: "Browser Theme", in: window)
         try await value(themeRow, equals: "T3 Code", in: window)
         try await press("Cancel", in: window)
         try await awaitNoElement(themeRow, in: window)
-        let restored = try await sky()
-        XCTAssertLessThan(abs(restored - original), 15)
+        _ = try await windowPixels(window, at: points, matching: matchesOriginal)
         XCTAssertEqual(host.profiles.theme(for: nil), .standard)
     }
 
@@ -165,7 +167,7 @@ final class ProfileHostedTests: HostedView {
 
     func testChooseBrowserThemeWhenCreatingAndEditingAProfile() async throws {
         let host = try await browser()
-        let window = try host.mount(.settings(.profiles), variant: portrait)
+        let window = try host.mount(.settings(.profiles), variant: .fastPadPortrait)
         func chooseTheme(_ title: String) async throws {
             try await press(themeRow, in: window)
             try await selectTheme(title, in: window)
@@ -189,7 +191,7 @@ final class ProfileHostedTests: HostedView {
     func testEditProfileSymbolAndShowItInTheAddressBar() async throws {
         let host = try await browser()
         host.profiles.create(name: "Work")
-        let window = try await openProfiles(host)
+        let window = try await openProfiles(host, variant: .fastPadPortrait)
         try await awaitElement("Switch to Work", in: window)
         try await flip("Show Profile Icon in Address Bar", from: false, in: window)
         try await press("Edit Default", in: window)
