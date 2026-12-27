@@ -1893,7 +1893,13 @@ extension FeedbackTests {
         defaults.set(true, forKey: NoticeKind.systemDownload.key)
         await reconcile()
         XCTAssertFalse(registered, "Download alerts never register for push")
+        defaults.set(true, forKey: ReportNotice.started.key)
+        XCTAssertTrue(ReportNotice.started.enabled(in: defaults))
+        XCTAssertFalse(ReportNotice.wantsPush(in: defaults), "Choosing a milestone must not enable report alerts")
         defaults.set(true, forKey: NoticeKind.reportAlertsKey)
+        defaults.set(false, forKey: ReportNotice.started.key)
+        XCTAssertFalse(ReportNotice.started.enabled(in: defaults))
+        XCTAssertTrue(ReportNotice.wantsPush(in: defaults), "Opting out of one milestone must leave the master choice alone")
         await reconcile(false)
         XCTAssertFalse(registered)
         await reconcile()
@@ -3072,6 +3078,36 @@ extension FeedbackTests {
                 XCTAssertEqual(reopened.fix(for: try XCTUnwrap(reopened.items.first?.id)), note)
                 XCTAssertNil(reopened.nextFix, "A later receipt must keep the acknowledgement when earlier reports are forgotten")
             }
+        }
+    }
+
+    @MainActor
+    func testReadingUpdatesArchivesOnlyTheInstalledFixAcrossRestart() async throws {
+        let other = "Sample fix for the App Store"
+        try await followingInstalledFixes(for: ["A sample report", other, "Sample fix"]) { reports, launch, _ in
+            let shown = reports.active
+            XCTAssertTrue(reports.archived.isEmpty)
+            XCTAssertEqual(shown.map(\.hasUpdate), [true, true, true])
+            let future = try XCTUnwrap(shown.first { $0.message == other })
+            let status = try XCTUnwrap(reports.status(of: future))
+            XCTAssertEqual(status.stage, .fixReady)
+            XCTAssertEqual(status.description, "Fixed, coming in a future update")
+            XCTAssertNil(status.release)
+            XCTAssertNil(reports.fix(for: future.id))
+            XCTAssertFalse(reports.hasFix(for: future))
+            XCTAssertFalse(reports.timeline(of: future).contains { $0.status.stage == .available || $0.status.release != nil })
+
+            let marked = await reports.markViewed(shown)
+            XCTAssertTrue(marked)
+            let saved = await launch()
+            XCTAssertEqual(saved.items.map(\.hasUpdate), [false, false, false])
+            XCTAssertEqual(saved.active.map(\.message), [other, "A sample report"])
+            XCTAssertEqual(saved.archived.map(\.message), ["Sample fix"])
+            let fix = try XCTUnwrap(saved.archived.first)
+            XCTAssertEqual(saved.timeline(of: fix).last?.status.stage, .available)
+            let forgotten = await saved.forget(fix)
+            XCTAssertTrue(forgotten)
+            XCTAssertTrue(saved.archived.isEmpty)
         }
     }
 

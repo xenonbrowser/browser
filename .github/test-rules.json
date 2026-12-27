@@ -200,6 +200,18 @@
       "patterns": ["let (\\w+) = [^\\n]*\\[\"toolbar\\.tray\\.(\\w+)\"\\]\\.firstMatch\\s+let (\\w+) = [^\\n]*\\[\"toolbar\\.slot\\.\\2\"\\]\\.firstMatch(?:(?!\\n    \\}|\\b\\3\\.(?:exists|appears\\(|tap\\())[\\s\\S])*?\\b\\1\\.tap\\(\\)"],
       "message": "test-audit leak: check the saved slot before tapping its tray tile. A previous run can stop after adding the button and leave it pinned."
     },
+    "heavy-settings-launch": {
+      "paths": ["UITests/SettingsUITests.swift"],
+      "multiline": true,
+      "patterns": ["func (?:test\\w+|previewFeedback|launchLockedProfileInItsOwnTheme)\\([^\\n]*\\{\\s*XCUIDevice\\.shared\\.orientation\\s*=", "sendFollowedSample\\([^\\n]*\\)\\s*closeWithDone\\(\\)\\s*(?:sendFollowedSample|openSettings)\\("],
+      "message": "test-audit heavy: declare orientation before launch and seed reports through launchSettings for downstream Settings checks. Reserve live rotations and submissions for journeys that exercise them."
+    },
+    "ready-profile-settings-return": {
+      "paths": ["UITests/SettingsUITests.swift"],
+      "multiline": true,
+      "patterns": ["navigationBars\\[\"Profiles\"\\]\\.buttons\\.firstMatch\\.tap\\(\\)\\s*closeWithDone\\(", "plane\\.tap\\(\\)\\s*let save = app\\.buttons\\[\"Save profile\"\\]"],
+      "message": "test-audit ready: wait for the symbol keyboard to leave and the returning Settings toolbar to settle before tapping Done."
+    },
     "ready-modal-toolbar-editor": {
       "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,

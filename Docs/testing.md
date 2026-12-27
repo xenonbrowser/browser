@@ -107,6 +107,13 @@ forces cold launches for coverage and failed-method retries. For a new journey t
 motion, configure `["-xenon.fastMotion": "NO"]` before opening the app. This keeps the normal
 window and spring speeds. Leave Reduce Motion unchanged.
 
+In `SettingsUITests`, set `orientation = .portrait` before the first access to `app` for a portrait
+scenario. The default is landscape. Use `launchSettings("profiles")` with a `SettingsPage` raw value
+when reaching the page is setup. Call `seedWorkProfile()` first if a second profile is needed.
+For report lists, `previewFeedback()` followed by `launchSettings("myReports", reports: ["Sample fix"])`
+uses the local preview intake and the normal verified feed. Launch routes apply once. Keep the
+menu, search, submission and notification journeys on their real entry points.
+
 ### Which UI journeys run
 
 The local preview and merge queue use the same `queue` rules in `scripts/test-ownership.json`.

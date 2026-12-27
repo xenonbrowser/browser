@@ -1317,6 +1317,7 @@ final class SiteIconLifecycleTests: XCTestCase {
 test("the notes each build bundles run the tests that read them, and the coverage reader is only built", () => {
   for (const path of ["scripts/release-notes.mjs", "scripts/lib/cli.mjs"]) {
     assert.deepEqual(plan([path]).pad, [
+      "XenonTests/FeedbackTests/testReadingUpdatesArchivesOnlyTheInstalledFixAcrossRestart",
       "XenonTests/FeedbackTests/testInstalledFixMatchesEachDeviceOnceAcrossReceiptsAndOfflineRestart",
       "XenonTests/FeedbackTests/testReportStillInProgressOffersNoInstalledFix",
       "XenonTests/FeedbackTests/testInstalledFixWithoutANoteArchivesItsReportWithNoEntryToOpen",

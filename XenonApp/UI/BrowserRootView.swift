@@ -69,6 +69,13 @@ struct BrowserRootView: View {
         }
         .environment(\.browserWindow, browserWindow)
         .onChange(of: browserWindow, initial: true) { settings.window = browserWindow }
+        #if DEBUG && targetEnvironment(simulator)
+        .task(id: browser.tabManager.startPageReady) {
+            guard browser.tabManager.startPageReady, let route = settings.initialRoute else { return }
+            settings.initialRoute = nil
+            await launchSettingsScenario(route)
+        }
+        #endif
         .onChange(of: settings.action) { _, action in
             guard let action else { return }
             settings.action = nil
@@ -192,6 +199,29 @@ struct BrowserRootView: View {
     }
 
     private var style: BrowserStyle { layouts.style(on: display) }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private func launchSettingsScenario(_ route: String) async {
+        guard browser.canShowReports, !browser.retired else { return }
+        if let data = UserDefaults.standard.data(forKey: "xenon.test.reports") {
+            // Never send test data to an ordinary intake or manufacture a verified receipt.
+            guard FeedbackConfiguration.shared.preview, let reports = feedbackStore.reports else { return }
+            await reports.load()
+            for message in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+                guard !Task.isCancelled, !browser.retired, browser.canShowReports else { return }
+                feedbackStore.edit { $0.notes = String(message) }
+                feedbackStore.followChoice = .once
+                await feedbackStore.send()
+            }
+        }
+        guard !Task.isCancelled, !browser.retired, browser.canShowReports else { return }
+        if route == "myReports", FeedbackConfiguration.shared.preview {
+            showReports()
+        } else if let page = SettingsPage(rawValue: route) {
+            openSettings(isPrivate: false, tab: browser.tabManager.selectedTab, page: page)
+        }
+    }
+    #endif
 
     private func openSettings(isPrivate: Bool, tab: BrowserTab?, page: SettingsPage? = nil) {
         settings.page = page
