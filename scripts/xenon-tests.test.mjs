@@ -876,7 +876,7 @@ esac
   assert.deepEqual([...shards[0].duo, ...shards[0].handset], []);
   assert.ok(shards.handset.pad.length && shards.handset.pad.every(id => id.startsWith("XenonUITests/")));
   const work = ids => estimate(ids).seconds;
-  const delta = work(shards[0].pad) + 86 - work(shards.handset.pad) - work(selected.handset) - work(selected.duo);
+  const delta = work(shards[0].pad) + 27 - work(shards.handset.pad) - work(selected.handset) - work(selected.duo);
   assert.ok(Math.abs(delta) < 60, "unbalanced loads: " + delta);
   assert.deepEqual(dispatch("off").queue.shards, shards);
 
@@ -896,7 +896,9 @@ esac
 test("GetMac adds overflow only above budget with a free slot and fails closed on unknown capacity", t => {
   const path = "UITests/SettingsUITests.swift";
   const { dir, commit, dispatch } = queueStack(t);
-  commit("long iPad fixture", { [path]: readFileSync(path, "utf8") });
+  // A 12-minute suite (720s) is well below the old 30-minute cap and still warrants a free overflow Mac.
+  const medium = Array.from({ length: 36 }, (_, i) => "    func testCase" + i + "() {}").join("\n");
+  commit("medium iPad fixture", { [path]: "final class SettingsUITests: BrowserUITests {\n" + medium + "\n}" });
   assert.deepEqual(dispatch("off").queue.matrix?.include.map(job => job.shard), [0]);
   writeFileSync(join(dir, ".git/gh"), `#!/bin/sh
 case "$*" in *actions/runs?status=in_progress*) echo '{"workflow_runs":[]}' ;; *) exit 1 ;; esac
@@ -905,7 +907,7 @@ case "$*" in *actions/runs?status=in_progress*) echo '{"workflow_runs":[]}' ;; *
   assert.deepEqual(matrix.include.map(job => job.shard), [0, "overflow"]);
   assert.ok(shards.overflow.pad.length && shards[0].pad.length);
   assert.deepEqual(shards[0].pad.concat(shards.overflow.pad).sort(),
-    [...readFileSync(path, "utf8").matchAll(/func (test\w+)\(/g)].map(([, name]) => "XenonUITests/SettingsUITests/" + name).sort());
+    Array.from({ length: 36 }, (_, i) => "XenonUITests/SettingsUITests/testCase" + i).sort());
   commit("small change", { [path]: "final class SettingsUITests: BrowserUITests {\n    func testOne() {}\n}" });
   assert.deepEqual(dispatch().queue.matrix.include.map(job => job.shard), [0]);
 });
