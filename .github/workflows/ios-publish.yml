@@ -24,16 +24,18 @@ on:
         description: Tag label for the bundled offline changelog, such as v1.0.1.
         required: true
         type: string
-      notes-markdown:
-        description: Markdown release notes for the bundled offline changelog.
-        required: false
-        default: ""
+      base:
+        description: Previous processed commit for a formal rebuild
         type: string
-      whats-new:
-        description: Plain-text TestFlight "What to Test" notes.
-        required: false
         default: ""
+      subject:
+        description: Fallback for internal tester text
         type: string
+        default: ""
+      build_intent:
+        description: Reviewed Pipeline selection from the release dispatch
+        type: string
+        default: ""
       internal-only:
         description: Export for internal TestFlight testers only and isolate its upload variant from releases.
         required: false
@@ -56,18 +58,21 @@ concurrency:
 jobs:
   receipt:
     name: Reserve and verify archive notes
-    permissions: { contents: write }
+    permissions: { contents: write, id-token: write }
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: testflight
     outputs:
       record: ${{ steps.prepare.outputs.record }}
+      archive: ${{ steps.reserve.outputs.skip != 'true' && steps.reserve.outputs.replay != 'true' }}
+      upload-variant: ${{ steps.prepare.outputs.upload-variant }}
       receipt: ${{ steps.prepare.outputs.receipt }}
       build-number: ${{ steps.prepare.outputs.build-number }}
       version: ${{ steps.prepare.outputs.version }}
       attempt: ${{ steps.prepare.outputs.attempt }}
       record-products: ${{ steps.prepare.outputs.record-products }}
     env:
+      PIPELINE_BUILDS: ${{ vars.PIPELINE_BUILDS }}
       BUNDLE_ID: dev.kil.xenon
       VARIANT: ${{ inputs.internal-only && 'internal' || '' }}
       TAG: ${{ inputs.tag }}
@@ -95,18 +100,39 @@ jobs:
           bundle-id: ${{ env.BUNDLE_ID }}
           version: ${{ env.VERSION }}
           commit: ${{ inputs.ref }}
-          variant: ${{ env.VARIANT }}
+          variant: ${{ inputs.internal-only && vars.PIPELINE_BUILDS != '' && format('internal-{0}', github.run_id) || env.VARIANT }}
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      - id: reserve
+        name: Freeze the selected features before rendering notes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BUILD_INTENT: ${{ inputs.build_intent }}
+          PREVIOUS: ${{ inputs.base }}
+          UPLOADED: ${{ steps.number.outputs.uploaded }}
+          BUILD: ${{ steps.number.outputs.build-number }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: node scripts/archive-notes.mjs reserve
+      - id: notes
+        if: steps.reserve.outputs.skip != 'true' && steps.reserve.outputs.replay != 'true'
+        uses: ./.github/actions/resolve-release-notes
+        with:
+          base: ${{ inputs.base }}
+          tag: ${{ inputs.tag }}
+          sha: ${{ inputs.ref }}
       - id: prepare
+        if: steps.reserve.outputs.skip != 'true'
         name: Prepare and check the installed build's changelog
         env:
           GITHUB_TOKEN: ${{ github.token }}
           UPLOADED: ${{ steps.number.outputs.uploaded }}
-          WHATS_NEW: ${{ inputs.whats-new }}
+          WHATS_NEW: ${{ steps.notes.outputs.text }}
+          SUBJECT: ${{ inputs.subject }}
           BUILD: ${{ steps.number.outputs.build-number }}
-          NOTES: ${{ inputs.notes-markdown }}
+          NOTES: ${{ steps.notes.outputs.markdown }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
@@ -114,7 +140,8 @@ jobs:
 
   publish:
     needs: receipt
-    permissions: { contents: read }
+    if: needs.receipt.outputs.archive == 'true'
+    permissions: { contents: read, id-token: write }
     uses: ./.github/workflows/testflight-archive.yml
     with:
       ref: ${{ inputs.ref }}
@@ -122,6 +149,7 @@ jobs:
       version: ${{ needs.receipt.outputs.version }}
       build-number: ${{ needs.receipt.outputs.build-number }}
       attempt: ${{ needs.receipt.outputs.attempt }}
+      upload-variant: ${{ needs.receipt.outputs.upload-variant }}
       internal-only: ${{ inputs.internal-only }}
       verify-project: ${{ inputs.verify-project }}
     secrets:
@@ -161,6 +189,7 @@ jobs:
           VERSION: ${{ needs.receipt.outputs.version }}
           BUILD: ${{ needs.receipt.outputs.build-number }}
           ARCHIVE_RECEIPT: ${{ needs.receipt.outputs.receipt }}
+          PIPELINE_BUILDS: ${{ vars.PIPELINE_BUILDS }}
           PRODUCTS: ${{ needs.publish.outputs.products }}
           PUBLISHED: ${{ needs.publish.result == 'success' }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}

@@ -12,9 +12,10 @@ import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
 import { DESIGN_PIN_RE, SEMVER_RE, SHA_RE, git as sourceGit } from "./lib/cli.mjs";
 import { buildFeatures, checkObservations, inspect, releaseFeatures } from "./lib/features.mjs";
+import { reportProduct, reserveBuild, verifyReservation, workflowBuild } from "./lib/pipeline-build.mjs";
 import { uploadReceipt } from "./upload-receipts.mjs";
 import { buildAppBundle, designFile, designRoot, fetchReleases } from "../site/build.mjs";
-import { appleClient, bundleId as xenonBundleId, storeBase } from "./distribution.mjs";
+import { appleClient, bundleId as xenonBundleId, storeBase, xenonApp } from "./distribution.mjs";
 import { pack, unpack } from "../site/distribution.mjs";
 import { buildNotes, buildSources } from "./release-notes.mjs";
 
@@ -103,6 +104,16 @@ function checkProducts(archive, products) {
     throw new Error("Missing or conflicting signed feature evidence. Recover the original upload proof.");
   }
   checkObservations(features, products.observed);
+  if (archive.snapshot) {
+    const { id, appId, bundleId, platform, sha, version, number, variant, included } = archive.snapshot;
+    const receipt = products.receipt;
+    const expected = { snapshotId: id, appId, bundleId, platform, sha, version, number, variant, included,
+      exportMethod: variant === "internalOnly" ? "app-store-connect-internal" : "app-store-connect" };
+    if (!receipt?.verifiedAt || !/^[a-f0-9]{64}$/u.test(receipt.archiveSha256) ||
+        Object.entries(expected).some(([key, value]) => !isDeepStrictEqual(receipt[key], value))) {
+      throw new Error("Conflicting Pipeline product evidence");
+    }
+  }
   return products;
 }
 
@@ -121,7 +132,15 @@ function checkPlan(archive, features) {
 export async function prepareNotes(directory, input, context) {
   const identity = uploadIdentity(input);
   const dispatch = sourceGit(["rev-parse", "HEAD"]);
-  const features = releaseFeatures(dispatch, identity, context.summary);
+  const { snapshot, receipt } = input.reservation ?? {};
+  if (input.enrolled && !snapshot) throw new Error("Missing Pipeline reservation");
+  if (snapshot && (snapshot.dispatchSha !== dispatch || snapshot.sha !== identity.sha ||
+      snapshot.number !== identity.number || snapshot.version !== identity.tag.slice(1) ||
+      snapshot.variant !== (identity.variant ? "internalOnly" : "distribution") ||
+      snapshot.bundleId !== identity.bundleId || snapshot.platform !== identity.platform)) {
+    throw new Error("Pipeline reservation differs from the archive identity");
+  }
+  const features = releaseFeatures(dispatch, identity, context.summary, snapshot);
   const published = context.releases.filter(r => !r.draft);
   const store = input.uploaded ? undefined : await storeBase(published, context.api, context.lookup);
   let saved;
@@ -132,11 +151,16 @@ export async function prepareNotes(directory, input, context) {
       break;
     }
     verifyInputs(saved, identity);
+    if (!isDeepStrictEqual(saved.snapshot, snapshot)) throw new Error("Conflicting Pipeline reservation");
     checkPlan(saved, features);
-    if (input.uploaded && features.length) {
+    if (input.uploaded && (features.length || snapshot)) {
       saved.proof.products = checkProducts(saved, await uploadReceipt(identity, context, undefined, "products"));
     }
+    if (input.uploaded && snapshot && !isDeepStrictEqual(saved.proof.products.receipt, receipt)) {
+      throw new Error("Original upload differs from the Pipeline receipt");
+    }
     if (input.uploaded || saved.current.store === store) break;
+    if (snapshot) throw new Error("Store base changed after Pipeline reservation. Start a new build.");
     // Apple allocated above every known build and upload. An interrupted
     // attempt reserved this number locally. Preserve it and skip forward.
     identity.number = identity.number.replace(/\d+$/u, part => String(BigInt(part) + 1n));
@@ -161,7 +185,8 @@ export async function prepareNotes(directory, input, context) {
     // Persist the same plain strings and offset table in both. Restore only
     // the publication input, leaving the saved receipt and page bytes intact.
     const archive = { identity, current: pack([current])[0], releases, sources, publishedAt, whatsNew, renderer, pages };
-    if (features.length) Object.assign(archive, { dispatch, features });
+    if (features.length || snapshot) Object.assign(archive, { dispatch, features });
+    if (snapshot) archive.snapshot = snapshot;
     archive.proof = { ...proof, inputs: inputDigest(archive) };
     verifyInputs(archive, identity);
     verifyPackage(directory, archive.proof, identity);
@@ -239,10 +264,10 @@ export function restoreNotes(directory, archive, identity) {
 
 // A failed-job rerun may reuse a successful reservation from an earlier
 // concurrency window. Never upload into a number since taken by another build.
-async function recheckReservation({ identity, current, features, proof }) {
+async function recheckReservation({ identity, current, features, proof, snapshot }) {
   const { bundleId, version, number, sha, variant } = identity;
   const api = appleClient();
-  const next = await ios.buildNumber(api, { bundleId, version, commit: sha, variant });
+  const next = await ios.buildNumber(api, { bundleId, version, commit: sha, variant: uploadVariant(variant, snapshot) });
   if (features && next.uploaded !== Boolean(proof.products)) {
     throw new Error("Dispatch again to verify the original signed feature evidence.");
   }
@@ -251,34 +276,108 @@ async function recheckReservation({ identity, current, features, proof }) {
   if (!valid) throw new Error("Build reservation changed. Dispatch again to reserve the current build.");
 }
 
+function uploadVariant(variant, snapshot) {
+  return variant && snapshot ? "internal-" + snapshot.runId : variant;
+}
+
+// An internal run can select a new number for the same source. Find the last
+// actual upload, not a cancelled reservation or an arbitrary API page's first row.
+async function priorInternal(identity, context) {
+  const { version, sha } = identity;
+  const uploads = await ios.list(context.api, "/v1/apps/" + await xenonApp(context.api) + "/buildUploads", {
+    "filter[cfBundleShortVersionString]": version, "filter[platform]": "IOS",
+  });
+  for (const upload of uploads.sort((a, b) => ios.compareNumbers(b.attributes.cfBundleVersion, a.attributes.cfBundleVersion))) {
+    if (upload.attributes.state?.state === "FAILED") continue;
+    const files = await ios.list(context.api, "/v1/buildUploads/" + upload.id + "/buildUploadFiles");
+    const file = files.find(f => f.attributes.fileName.startsWith(sha + "-internal"));
+    if (!file) continue;
+    const key = { ...identity, number: upload.attributes.cfBundleVersion };
+    const archive = await uploadReceipt(key, context);
+    if (!archive?.snapshot || files.length !== 1 || upload.attributes.state?.state !== "COMPLETE" ||
+        file.attributes.fileName !== ios.uploadFileName(sha, uploadVariant(key.variant, archive.snapshot))) {
+      throw new Error("Recover the original internal upload and its Pipeline proof");
+    }
+    verifyInputs(archive, key);
+    const { receipt } = checkProducts(archive, await uploadReceipt(key, context, undefined, "products"));
+    // Only the dispatch checkout has the internal selector and its CI routing table.
+    const { checkCompletedBuild } = await import("./testflight-internal.mjs");
+    const readiness = await checkCompletedBuild({ version, buildNumber: key.number }, context.api);
+    return { included: receipt.included, readiness };
+  }
+}
+
+// A completed upload has immutable product bytes. Only finish processing and
+// tester text on retry. Never supply another IPA or create another upload.
+async function resumeUploaded(archive) {
+  const { bundleId, version, number, sha, variant } = archive.identity;
+  const api = appleClient();
+  const resume = (method, path, ...args) => {
+    if (path.includes("buildUpload")) throw new Error("Wait for the original Apple build to appear before retrying");
+    return api(method, path, ...args);
+  };
+  await ios.uploadToTestFlight(resume, ios.system, { bundleId, version, buildNumber: number, commit: sha,
+    variant: uploadVariant(variant, archive.snapshot), whatsNew: archive.whatsNew });
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { VERSION: version, BUILD: number, SHA: sha, TAG: tag, NOTES: delta, RUNNER_TEMP: temp,
     BUNDLE_ID: bundleId, VARIANT: variant, UPLOADED: uploaded, WHATS_NEW: whatsNew,
     ARCHIVE_RECEIPT: encoded, GITHUB_OUTPUT: output, GITHUB_RUN_ATTEMPT: attempt } = process.env;
   const input = { bundleId, platform: "IOS", variant, version, number, sha, tag };
   const operation = process.argv[2];
-  if (operation === "prepare") {
+  const client = workflowBuild(process.env);
+  const reservationFile = join(temp, "pipeline-reservation.json");
+  if (operation === "reserve" || operation === "prepare") {
     if (sourceGit(["rev-parse", "HEAD"]) !== process.env.GITHUB_SHA) throw new Error("Wrong dispatch commit");
     if (!["true", "false"].includes(uploaded)) throw new Error("Missing Apple upload status");
-    const archive = await prepareNotes(join(temp, "Changelog"), { ...input, uploaded: uploaded === "true", delta, whatsNew },
+    const existing = uploaded === "true";
+    if (operation === "reserve") {
+      if (!client) process.exit(0);
+      const identity = uploadIdentity(input);
+      if (await xenonApp(appleClient()) !== client.appId) throw new Error("Pipeline app ID differs from Apple");
+      const reservation = await reserveBuild(client, identity, { uploaded: existing, base: process.env.PREVIOUS,
+        previous: variant && !existing ? async () => priorInternal(identity, { api: appleClient(), releases: await fetchReleases() }) : undefined });
+      if (!reservation) {
+        console.log("Skipping a verified internal build with the same source and feature set.");
+        ios.record(output, { skip: true });
+        process.exit(0);
+      }
+      writeFileSync(reservationFile, JSON.stringify(reservation), { flag: "wx", mode: 0o600 });
+      ios.record(output, { replay: existing });
+      process.exit(0);
+    }
+    const { formatInternalWhatsNew } = await import("./testflight-internal.mjs");
+    const reservation = client && JSON.parse(readFileSync(reservationFile, "utf8"));
+    const archive = await prepareNotes(join(temp, "Changelog"), { ...input, number: reservation?.snapshot.number ?? number,
+      enrolled: Boolean(client), reservation, uploaded: existing, delta,
+      whatsNew: variant ? formatInternalWhatsNew({ sha, subject: process.env.SUBJECT, notesText: whatsNew }) : whatsNew },
       { releases: await fetchReleases(), summary: process.env.GITHUB_STEP_SUMMARY });
+    if (client && existing) await resumeUploaded(archive);
     const record = variant ? "" : Buffer.from(JSON.stringify(publicationRecord(archive))).toString("base64");
     ios.record(output, { receipt: encodeReceipt(archive), record, "build-number": archive.identity.number, version, attempt,
+      "upload-variant": uploadVariant(variant, archive.snapshot),
       "record-products": Boolean(archive.features && uploaded === "false") });
   } else {
     const archive = decodeReceipt(encoded, input);
-    checkPlan(archive, releaseFeatures(process.env.GITHUB_SHA, input));
+    if (Boolean(client) !== Boolean(archive.snapshot)) throw new Error("Pipeline enrollment differs from the receipt");
+    checkPlan(archive, releaseFeatures(process.env.GITHUB_SHA, input, undefined, archive.snapshot));
     const expected = operation === "record" ? process.env.GITHUB_SHA : sha;
     if (sourceGit(["rev-parse", "HEAD"]) !== expected) throw new Error("Wrong source commit");
     if (operation === "record") {
       if (process.env.PUBLISHED !== "true") {
-        const next = await ios.buildNumber(appleClient(), { bundleId, version, commit: sha, variant });
+        const next = await ios.buildNumber(appleClient(), { bundleId, version, commit: sha, variant: uploadVariant(variant, archive.snapshot) });
         if (!next.uploaded || next.number !== number) process.exit(0);
       }
       const products = JSON.parse(Buffer.from(process.env.PRODUCTS, "base64"));
       await saveProducts(archive, products, { releases: await fetchReleases() });
     } else if (operation === "restore") {
-      if (sourceGit(["ls-tree", "--name-only", sha, "--", "Config/Features.json"])) buildFeatures();
+      if (client) await verifyReservation(client, archive.snapshot);
+      if (sourceGit(["ls-tree", "--name-only", sha, "--", "Config/Features.json"])) {
+        const ids = archive.snapshot?.included.map(id => id.toUpperCase());
+        const { config } = buildFeatures({ ids });
+        if (client) writeFileSync(join(temp, "Frozen.xcconfig"), config);
+      }
       restoreNotes("XenonApp/Resources/Changelog", archive, input);
       ios.record(output, { previous: previousRelease(archive) });
       if (process.env.RESERVED_ATTEMPT !== attempt) await recheckReservation(archive);
@@ -293,7 +392,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       verifyPackage(join(app, "Changelog"), archive.proof, input);
       if (archive.features) {
         const observed = inspect(app, archive.features.map(row => row.feature));
-        const products = checkProducts(archive, { inputs: archive.proof.inputs, observed });
+        const receipt = client && await reportProduct(client, archive, observed,
+          ios.parsePlist(readFileSync(process.env.EXPORT_OPTIONS, "utf8")), join(temp, "Xenon.xcarchive"));
+        const products = checkProducts(archive, { inputs: archive.proof.inputs, observed, ...(receipt && { receipt }) });
         ios.record(output, { products: Buffer.from(JSON.stringify(products)).toString("base64") });
       }
       // JSON keeps the text on the one line that an output has. testflight-archive.yml reads it with fromJSON.

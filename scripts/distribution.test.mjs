@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { inflateRawSync } from "node:zlib";
-import { releaseFeatures } from "./lib/features.mjs";
+import { reportProduct, reserveBuild, verifyReservation, workflowBuild } from "./lib/pipeline-build.mjs";
+import { inspect, releaseFeatures } from "./lib/features.mjs";
 import * as archiveTools from "./archive-notes.mjs";
 import { deployIfChanged, fixEvidence, reconcile, storeBase, publish } from "./distribution.mjs";
 import { history, publication } from "../site/distribution.mjs";
@@ -180,6 +181,186 @@ function gatedUpload(t, review = "1.6.0") {
   return { ...fixture, build, pending, graduate, active, index, include, later, change, exclude, importer };
 }
 
+test("TestFlight refuses an enrolled build without its frozen reservation before saving notes", async t => {
+  const { pending, prepare, assets } = gatedUpload(t);
+  await assert.rejects(prepare({ sha: pending, enrolled: true }), /Missing Pipeline reservation/u);
+  assert.equal(assets.length, 0);
+});
+
+test("TestFlight selects only the frozen audience and refuses a stale or wider flag set", t => {
+  const { importer, index, pending, change, exclude } = gatedUpload(t);
+  const features = [importer, index];
+  const complete = change(features, features.map(f => ({ ...exclude(f.id), completed: f.prerequisites })));
+  let sha = pending;
+  const resolve = (variant, included, overrides) => releaseFeatures(sha, { sha, version: "1.6.0", variant }, undefined, {
+    revision: 3, declared: ["import", "index"], included, flags: [
+      { id: "import", availability: "distribution", included: true, hold: null },
+      { id: "index", availability: "internal", included: Boolean(variant), hold: null },
+    ], ...overrides,
+  }).map(row => row.decision.decision);
+  assert.throws(() => resolve("", ["import"]), /IMPORT.*prerequisites/u);
+  sha = complete;
+  assert.deepEqual(resolve("", ["import"]), ["include", "exclude"]);
+  assert.deepEqual(resolve("internal", ["import", "index"]), ["include", "include"]);
+  assert.throws(() => resolve("", ["import", "index"]), /INDEX.*audience/u);
+  assert.throws(() => resolve("internal", ["import"]), /INDEX.*audience/u);
+  assert.throws(() => resolve("", ["import"], { declared: ["import"] }), /declarations/u);
+});
+
+function pipelineFixture(t, variant = "", completed = []) {
+  const fixture = gatedUpload(t);
+  const { importer, index, change, exclude } = fixture;
+  const features = [importer, index];
+  const manifest = { version: 1, features: features.map(({ id, reason, owner, activation, prerequisites }) => ({
+    id: id.toLowerCase(), name: id === "IMPORT" ? "Import" : "Index", rationale: reason, owner,
+    activationTicket: activation, prerequisites,
+  })) };
+  const decisions = features.map(f => ({ ...exclude(f.id), completed: f.prerequisites.filter(key => completed.includes(key)) }));
+  const sha = change(features, decisions, { ".github/feature-flags.json": JSON.stringify(manifest) });
+  const identity = { sha, bundleId: "dev.kil.xenon", platform: "IOS", version: "1.6.0", tag: "v1.6.0", number: "7", variant };
+  const origin = "https://pipeline.example";
+  const env = { GITHUB_SHA: sha, GITHUB_RUN_ID: "9", GITHUB_REPOSITORY_ID: "33", GITHUB_REF: "refs/heads/main",
+    GITHUB_REPOSITORY: "xenonbrowser/browser", PIPELINE_BUILDS: JSON.stringify({ origin, audience: "builds", appId: "42" }),
+    ACTIONS_ID_TOKEN_REQUEST_URL: "https://actions.example/token?api-version=1", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "job" };
+  const build = { repository: env.GITHUB_REPOSITORY, appId: "42", bundleId: identity.bundleId, platform: "IOS",
+    dispatchSha: sha, sha, revision: 3, variant: variant ? "internalOnly" : "distribution",
+    declared: ["import", "index"], included: [] };
+  const state = { calls: [], build, flags: build.declared.map(id => ({ id, availability: "dev", hold: null,
+    state: "development", included: false, reason: "In development" })) };
+  const request = async (url, { method, headers, body, redirect, signal }) => {
+    assert.equal(redirect, "error");
+    assert.ok(signal instanceof AbortSignal);
+    if (String(url) === "https://actions.example/token?api-version=1&audience=builds" && headers.authorization === "Bearer job") {
+      return Response.json({ value: "workflow" });
+    }
+    if (headers.authorization !== "Bearer workflow") return new Response(null, { status: 401 });
+    const path = url.slice((origin + "/api/builds/v1/").length);
+    state.calls.push(path);
+    if (state.status) return new Response(null, { status: state.status });
+    if (method === "GET" && path === "snapshot") return state.saved ? Response.json(state.saved) : new Response(null, { status: 404 });
+    if (method === "GET" && path === "preview?sha=" + sha) return Response.json({ build: { ...build, flags: state.flags, blocked: [] } });
+    const input = JSON.parse(body);
+    if (method === "POST" && path === "reserve") {
+      if (input.number === state.abandoned) {
+        return Response.json({ error: "Use a new, higher build number for this app and version" }, { status: 409 });
+      }
+      assert.deepEqual(input, { ...build, version: identity.version, number: "7", approvedNotes: hash("sha256", JSON.stringify([sha, sha, "v1.6.0", variant, ""])) });
+      const snapshot = { ...input, runId: "9", repositoryId: "33", id: "saved", flags: state.flags,
+        workflow: variant ? "testflight-internal.yml" : "release.yml", reservedAt: "2026-01-01T00:00:00Z" };
+      state.saved = { snapshot, receipt: null };
+    } else if (method === "POST" && path === "receipt" && input.snapshotId === state.saved.snapshot.id) {
+      if (state.saved.receipt && state.saved.receipt.archiveSha256 !== input.archiveSha256) return new Response(null, { status: 409 });
+      state.saved.receipt = { ...input, verifiedAt: "2026-01-01T00:01:00Z" };
+    } else throw new Error("Unexpected Pipeline request " + path);
+    return Response.json(state.saved);
+  };
+  return { ...fixture, identity, env, state, client: () => workflowBuild(env, request) };
+}
+
+test("Pipeline dispatch binds reviewed intent and rejects stale source, missing proof and unauthorized builds", async t => {
+  const { env, state, client, identity, pending } = pipelineFixture(t);
+  const reserve = overrides => reserveBuild(client(), { ...identity, ...overrides });
+  assert.equal(selectInternalBuild().sha, identity.sha);
+  env.BUILD_INTENT = JSON.stringify({ ...state.build, version: identity.version });
+  await assert.rejects(reserve({ sha: pending }), /stale Pipeline declarations/u);
+  await assert.rejects(reserveBuild(client(), identity, { uploaded: true }), /original Pipeline run/u);
+  for (const status of [403, 503]) {
+    state.status = status;
+    await assert.rejects(reserve(), new RegExp("HTTP " + status));
+  }
+  delete state.status;
+  const frozen = await reserve();
+  assert.equal(frozen.snapshot.number, "7");
+  assert.ok(!state.calls.some(path => path.startsWith("preview")));
+  env.BUILD_INTENT = JSON.stringify({ ...state.build, revision: 4, version: identity.version });
+  await assert.rejects(reserve(), /dispatch mismatch: revision/u);
+  delete env.PIPELINE_BUILDS;
+  assert.throws(client, /Incomplete Pipeline enrollment/u);
+});
+
+test("a new Pipeline run advances past an abandoned number and keeps its own number on retry", async t => {
+  const { client, state, identity } = pipelineFixture(t);
+  state.abandoned = "6";
+  const reserve = () => reserveBuild(client(), { ...identity, number: "6" });
+  const result = await reserve();
+  assert.equal(result.snapshot.number, "7");
+  assert.deepEqual(await reserve(), result);
+});
+
+test("internal builds compare the last proven set, freeze a material change and never refresh a retry", async t => {
+  const { client, state, identity } = pipelineFixture(t, "internal");
+  const reserve = (included, readiness = { ready: true, state: "VALID" }) =>
+    reserveBuild(client(), identity, { previous: async () => ({ included, readiness }) });
+  for (const state of ["PROCESSING", "MISSING", "EXPIRED"]) {
+    await assert.rejects(reserve([], { ready: false, state }), new RegExp("Recover.*" + state));
+  }
+  assert.equal(await reserve([]), null);
+  state.build.included = ["index"];
+  await assert.rejects(reserve([]), /highlights filtering/u);
+  state.build.included = [];
+  const frozen = await reserve(["index"]);
+  assert.equal(frozen.snapshot.variant, "internalOnly");
+  state.build.revision++;
+  state.build.included = ["index"];
+  state.calls.length = 0;
+  assert.deepEqual(await reserveBuild(client(), identity), frozen);
+  assert.deepEqual(state.calls, ["snapshot"]);
+  await assert.rejects(reserveBuild(client(), identity, { base: "b".repeat(40) }), /approvedNotes/u);
+  await assert.rejects(reserveBuild(client(), { ...identity, number: "8" }), /number changed/u);
+  state.saved.snapshot.number = "9";
+  await assert.rejects(verifyReservation(client(), frozen.snapshot), /reservation mismatch/u);
+});
+
+test("internal product evidence requires the internal-only export and every selected dependency", async t => {
+  const { client, state, identity, importer } = pipelineFixture(t, "internal", ["XEN-13"]);
+  // Supply an already enabled product fixture without widening the publisher's audience.
+  const snapshot = { ...state.build, version: identity.version, number: identity.number, id: "saved", included: ["import"],
+    flags: state.flags.map(row => row.id === "import" ? { ...row, availability: "internal", included: true } : row) };
+  state.saved = { snapshot, receipt: null };
+  const features = releaseFeatures(identity.sha, identity, undefined, snapshot);
+  features[0].feature.proof.push({ path: "Xenon", contains: "libImporter" });
+  const directory = scratch(t);
+  writeFileSync(join(directory, importer.files[0]), "document");
+  writeFileSync(join(directory, "Xenon"), importer.proof[0].contains);
+  const report = internal => reportProduct(client(), { snapshot, features, identity },
+    inspect(directory, features.map(row => row.feature)), { method: "app-store-connect", destination: "export",
+      manageAppVersionAndBuildNumber: false, testFlightInternalTestingOnly: internal }, directory);
+  await assert.rejects(report(true), /libImporter/u);
+  writeFileSync(join(directory, "Xenon"), "open-document libImporter");
+  await assert.rejects(report(false), /export options/u);
+  const product = await report(true);
+  assert.equal(product.exportMethod, "app-store-connect-internal");
+  assert.deepEqual(product.included, ["import"]);
+});
+
+test("Pipeline binds the inspected archive and export to the original private upload proof", async t => {
+  const { state, client, identity, prepare, context, assets } = pipelineFixture(t);
+  const reservation = await reserveBuild(client(), identity);
+  const input = { ...identity, enrolled: true, reservation };
+  await prepare(input);
+  const archive = JSON.parse(assets[0].body);
+  const directory = scratch(t);
+  writeFileSync(join(directory, "Xenon"), "browse");
+  const options = { method: "app-store-connect", destination: "export", manageAppVersionAndBuildNumber: false };
+  const observe = () => inspect(directory, archive.features.map(row => row.feature));
+  const report = extra => reportProduct(client(), archive, observe(), { ...options, ...extra }, directory);
+  await assert.rejects(report({ testFlightInternalTestingOnly: true }), /export options/u);
+  writeFileSync(join(directory, "Template.txt"), "leaked");
+  await assert.rejects(report(), /Template.txt/u);
+  rmSync(join(directory, "Template.txt"));
+  const receipt = await report();
+  assert.deepEqual(receipt.included, []);
+  assert.equal(receipt.exportMethod, "app-store-connect");
+  assert.match(receipt.archiveSha256, /^[0-9a-f]{64}$/u);
+  await archiveTools.saveProducts(archive, { inputs: archive.proof.inputs, observed: observe(), receipt }, context);
+  const retry = await reserveBuild(client(), identity, { uploaded: true });
+  assert.equal((await prepare({ ...input, reservation: retry, uploaded: true })).proof.products.receipt.snapshotId, "saved");
+  writeFileSync(join(directory, "Xenon"), "other bytes");
+  await assert.rejects(report(), /HTTP 409/u);
+  state.saved.receipt = null;
+  await assert.rejects(reserveBuild(client(), identity, { uploaded: true }), /Missing original Pipeline product/u);
+});
+
 test("TestFlight refuses stale activation before reserving a build", async t => {
   const { pending, graduate, build, assets, index, include, later, change } = gatedUpload(t);
   const sha = graduate();
@@ -239,6 +420,11 @@ test("Sync hold survives prerequisite completion and every version on both TestF
   const complete = commit(sync, done);
   for (const [sha, expected] of [[migrated, held], [complete, done]]) {
     checkTestFlightPaths(sha, ([row]) => assert.deepEqual(row.decision, expected));
+  }
+  for (const variant of ["internal", ""]) {
+    assert.throws(() => releaseFeatures(complete, { sha: complete, version: "2.0.0", variant }, undefined, {
+      declared: ["sync"], included: ["sync"], flags: [{ id: "sync", availability: "distribution", included: true }],
+    }), /SYNC.*owner hold/u);
   }
   assert.throws(() => releaseFeatures(complete, { sha: original, version: "2.0.0", variant: "" }), /SYNC.*selected/u);
 });

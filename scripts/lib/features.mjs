@@ -8,6 +8,7 @@ import { isDeepStrictEqual, parseArgs } from "node:util";
 import { git, SEMVER_RE, SHA_RE } from "./cli.mjs";
 
 const registry = "Config/Features.json";
+export const pipelineManifest = ".github/feature-flags.json";
 const generated = "Config/DevFeatures.xcconfig";
 const flag = id => "XENON_FEATURE_" + id;
 const ticket = value => typeof value === "string" && /^XEN-[1-9]\d*$/u.test(value);
@@ -405,6 +406,25 @@ function descriptor({ id, name, reason, owner, activation, prerequisites, resolu
     ...(resolution && { resolution: resolution.outcome }) };
 }
 
+// Pipeline imports declarations only. The presence of this reviewed projection
+// opts the dispatch tree into the authenticated build contract.
+function manifest(rows) {
+  return { version: 1, features: [...rows].filter(({ feature }) => !feature.resolution).map(({ feature }) => {
+    const { id, name, reason, owner, activation, prerequisites } = descriptor(feature);
+    return { id: id.toLowerCase(), name, rationale: reason, owner, activationTicket: activation, prerequisites };
+  }) };
+}
+
+export function buildDeclarations(dispatch, sha) {
+  const expected = manifest(planAt(dispatch).values());
+  for (const ref of new Set([dispatch, sha])) {
+    requireValue(git(["ls-tree", "--name-only", ref, "--", pipelineManifest]) &&
+      isDeepStrictEqual(JSON.parse(git(["show", ref + ":" + pipelineManifest])), expected),
+      "Missing or stale Pipeline declarations at " + ref);
+  }
+  return expected.features.map(row => row.id).sort();
+}
+
 function createFeature(args) {
   const multiple = { type: "string", multiple: true };
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
@@ -434,7 +454,8 @@ function createFeature(args) {
   const parent = lstatSync(trees, { throwIfNoEntry: false });
   requireValue(!parent || parent.isDirectory(), "Invalid feature directory " + trees);
   if (!values["dry-run"]) {
-    const originals = new Map([registry, decisionsPath, generated].map(path => [path, readFileSync(path)]));
+    const originals = new Map([registry, decisionsPath, generated,
+      ...(existsSync(pipelineManifest) ? [pipelineManifest] : [])].map(path => [path, readFileSync(path)]));
     const created = [];
     try {
       mkdirSync(trees, { recursive: true });
@@ -492,6 +513,11 @@ export function buildFeatures({ generate = false, base, ids } = {}) {
   const { targets, exclusions, core, changed } = treeInputs(features, generate);
   checkSources(pending, features, Boolean(base));
   if (base) checkHistory(current, base);
+  if (existsSync(pipelineManifest)) {
+    const catalog = manifest(current.values());
+    if (generate) writeFileSync(pipelineManifest, json(catalog));
+    else requireValue(isDeepStrictEqual(read(pipelineManifest), catalog), "Refresh Pipeline declarations with pnpm xcodegen generate");
+  }
   const dev = override(features, exclusions, new Set([...pending.values()].map(feature => feature.id))).config;
   if (generate) {
     generateCore(core);
@@ -512,12 +538,29 @@ export function swiftTestFlags(ids = []) {
 
 // Reconcile the two immutable trees. A candidate cannot forget a gate by
 // predating its declaration, nor authorize itself with an older decision.
-export function releaseFeatures(dispatch, { sha, version, variant }, summary) {
+export function releaseFeatures(dispatch, { sha, version, variant }, summary, snapshot) {
   requireValue(SHA_RE.test(dispatch) && SHA_RE.test(sha) && SEMVER_RE.test(version) && ["", "internal"].includes(variant),
     "Expected full dispatch and selected SHAs, marketing version and TestFlight variant");
   git(["merge-base", "--is-ancestor", sha, dispatch]);
   const { frozen } = reviewedPlan(dispatch);
   const selected = git(["ls-tree", "--name-only", sha, "--", registry, decisionsPath]) ? planAt(sha) : new Map();
+  if (snapshot) {
+    const ids = manifest(frozen.values()).features.map(row => row.id).sort();
+    requireValue(isDeepStrictEqual(ids, snapshot.declared) && Array.isArray(snapshot.flags) &&
+      isDeepStrictEqual(ids, snapshot.flags.map(row => row.id).sort()) && Array.isArray(snapshot.included) &&
+      new Set(snapshot.included).size === snapshot.included.length && snapshot.included.every(id => ids.includes(id)),
+      "Pipeline declarations differ from the reviewed registry");
+    for (const row of snapshot.flags) {
+      const id = row.id.toUpperCase();
+      const entry = frozen.get(id);
+      const enabled = snapshot.included.includes(row.id);
+      const allowed = row.availability === "distribution" || (variant === "internal" && row.availability === "internal");
+      requireValue(["dev", "internal", "distribution"].includes(row.availability) &&
+        enabled === row.included && enabled === (allowed && !row.hold) &&
+        !(enabled && (entry.decision.hold || entry.decision.deferral)), id + " conflicts with the frozen audience or owner hold");
+      if (enabled) entry.decision = { ...entry.decision, decision: "include" };
+    }
+  }
   const target = version + " " + (variant || "release") + " " + sha;
   const lines = [], problems = [];
   for (const [id, { feature, decision }] of frozen) {
@@ -532,6 +575,13 @@ export function releaseFeatures(dispatch, { sha, version, variant }, summary) {
       if (resolution.outcome === "activated") {
         details.push("approved from " + review);
         if (compareVersions(version, review) < 0) problems.push(label + "activation approved from " + review);
+      }
+    } else if (snapshot) {
+      const row = snapshot.flags.find(item => item.id === id.toLowerCase());
+      details.push("Pipeline revision " + snapshot.revision, hold?.reason ?? (row.hold ? "owner hold" : row.availability));
+      if (row.included && pending.length) problems.push(label + "incomplete prerequisites: " + pending.join(", "));
+      if (!pending.length && !hold && !row.hold && row.availability === "dev") {
+        problems.push(label + "all prerequisites complete. An owner decision is required to activate or withhold.");
       }
     } else {
       if (pending.length) details.push("pending " + pending.join(", "));
@@ -614,6 +664,7 @@ export function checkObservations(features, observed, dev = false) {
 if (import.meta.main) {
   const [mode, input, sha, version, channel] = process.argv.slice(2);
   if (mode === "create") createFeature(process.argv.slice(3));
+  else if (mode === "pipeline") process.stdout.write(json(manifest(plan(read).values())));
   else if (mode === "catalog") {
     const features = [...plan(read).values()].map(({ feature }) => descriptor(feature));
     console.log(json({ schemaVersion: 1, features }).trimEnd());

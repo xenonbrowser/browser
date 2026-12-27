@@ -56,7 +56,7 @@ create-only asset on the unpublished `xenon-archive-receipts-<version>` draft. K
 Never publish, edit or delete them. The app build has read-only repository access. It receives the receipt as
 a workflow secret and verifies the signed archive against it before upload. Internal and release builds
 use separate assets. A retry restores the original HTML and reads static resources from the original
-workflow commit even if the site or App Store history has changed. If the job stopped before Apple
+workflow commit even if the site or App Store history has changed. On an unenrolled build, if the job stopped before Apple
 received the upload and the store base changed, the workflow keeps the old receipt and advances to a
 fresh build number for the same commit. Receipt tooling comes from the main dispatch revision, so the
 selected app commit can predate the tooling. Missing or conflicting evidence stops the retry.
@@ -76,6 +76,10 @@ gh workflow run testflight-public.yml --repo xenonbrowser/browser --ref main -f 
 WebKit and the system provide. Review that value before adding any other cryptography.
 
 ## TestFlight feature checks
+
+Both release workflows reserve the build in `ios-publish.yml` before rendering notes. This also runs when
+CI was reused or a rebuild skipped regression. Until enrollment, follow the Git procedure below. For an
+enrolled build also follow [Frozen builds](#frozen-builds).
 
 Before the first partial merge follow [Temporary features](building.md#temporary-features). The build declaration
 identifies the owner, activation ticket, prerequisites and product probes. A separate reviewed row in
@@ -134,10 +138,53 @@ configuration checks. Run the offline regression cases with
 
 The read-only Mac returns observations and binary digests bound to the original receipt. The dispatch job
 stores them in a separate create-only `.products.json` asset on the same private draft for a new gated upload.
-If evidence storage fails, rerun the failed evidence job with the original outputs. If Apple received the build
+If evidence storage fails, rerun the failed evidence job with the original outputs. For an unenrolled build that Apple received
 after reservation, re-dispatch with the same inputs to verify its saved evidence. Stop if that evidence
 is unavailable or conflicts. A new archive cannot prove an earlier upload. Historical receipts with no
 registered features keep their original format and make no feature claim.
+
+### Frozen builds
+
+Enrollment is a coordinated migration. Until then, leave both the manifest and the repository variable
+absent. A partial setup or a dispatch with Pipeline intent on an unenrolled tree stops the build.
+There is no runtime service in the app. Local Dev continues to use all pending features offline.
+
+1. Generate the reviewed declaration with `pnpm --silent feature pipeline > .github/feature-flags.json`.
+   Commit it on main at cutover. After that, `pnpm xcodegen generate` maintains it from the registry.
+   Pipeline IDs are lowercase. Import that exact blob in Pipeline and reconcile prerequisites and holds.
+   Keep Sync and Accounts on hold, including internal builds. No flag can widen the audience until
+   filtering for both notes and highlights lands.
+2. Configure Pipeline's frozen builds v1 trust for this repository's name and numeric ID, main, the
+   Apple app ID, `dev.kil.xenon` and `IOS`. Bind `release.yml` to `distribution` and
+   `testflight-internal.yml` to `internalOnly`. Set the repository variable `PIPELINE_BUILDS` to JSON
+   with `origin` (HTTPS origin without trailing slash), `audience` (the installation's OIDC audience)
+   and `appId` (decimal string). The workflow requests short-lived GitHub identity tokens.
+   Do not add a token secret. Protect the workflow and the testflight environment.
+3. Keep the shared preflight, release freeze, CI, signing, version, ancestry and tag rules. Both selected
+   and dispatch commits must carry the reviewed manifest. Cuts and automatic patches pass
+   `build_intent`. Direct dispatch and scheduled internal runs preview the selected SHA. Check the
+   feature summary and the private receipt's snapshot, including the pinned notes revision. An
+   internal-only export can include Distribution and internal features. A promotable build can include
+   Distribution features only. Public promotion reuses the same processed build.
+4. Internal uploads use a run-specific variant. A new run compares the last verified internal upload
+   for that version and source with the proposed set. An unchanged set skips the Mac only when Apple
+   reports a valid, unexpired build. Otherwise recover the original run. A changed set
+   requires a new Apple number, even at the same SHA. Use an explicit SHA when no app file changed
+   since the tag. Formal rebuilds still require a newer main commit under shared release preflight.
+
+Retry the original run to reuse its snapshot and number. The notes revision binds the dispatch renderer,
+selected source, tag, channel and previous build boundary. The private receipt freezes the rendered bytes.
+The verifier checks the actual signing export options and every probe and hashes the archive tree
+(relative names, symlink targets and file digests) before reporting the product to Pipeline and uploading.
+Compare the returned receipt with the private product evidence. When Apple already has the upload, rerun
+the original reservation to resume processing without compiling it again. Recover missing private evidence
+from that run's outputs only. If verification succeeded but the upload never began, preserve that snapshot
+and start a new numbered build. Stop on service errors, changed identities, missing evidence or a conflicting
+number. Never fall back to current decisions, overwrite a receipt or move the tag.
+
+For rollback, pause dispatches, reconcile outstanding runs and retain their receipts. Restore the reviewed
+Git-only release plan and remove enrollment on both sides together before starting new runs. Keep the
+original workflow and trust available for any unfinished enrolled run until it is reconciled.
 
 ## A release that never got a Mac
 
