@@ -17,33 +17,8 @@ extension XenonTheme.Collection {
 
     @MainActor func available(in store: SupportStore) -> Self { store.offers(self) ? self : .standard }
 
-    static func saved(in defaults: UserDefaults) -> Self {
-        defaults.string(forKey: themeKey).flatMap(Self.init) ?? .standard
-    }
-
-    /// Whether the winter theme replaces the saved one during Christmas week.
-    static func keepsChristmas(in defaults: UserDefaults) -> Bool {
-        func on(_ key: String) -> Bool { defaults.object(forKey: key) == nil || defaults.bool(forKey: key) }
-        return holiday(duringChristmasWeek: true, automatic: on(holidaysKey), christmas: on(christmasKey)) != nil
-    }
-
-    /// Only an explicit theme choice replaces a custom background.
     func apply(in defaults: UserDefaults = .standard, at date: Date? = nil) {
-        // A deliberate choice (including a discovery) takes effect even during Christmas week.
-        if Self.isChristmasWeek(date ?? Self.appearanceDate(in: defaults)), Self.keepsChristmas(in: defaults) {
-            defaults.set(false, forKey: Self.christmasKey)
-        }
-        defaults.removeObject(forKey: Self.groundKey)
-        defaults.set(rawValue, forKey: Self.themeKey)
-    }
-
-    var requirement: AppIconCategory.Requirement? {
-        switch self {
-        case .standard, .christmas: nil
-        case .t3: .t3Visit
-        case .aurora, .ember, .rewind, .ripple, .orbit: .supporter
-        case .opal, .alloy, .gold, .diamond: .qualifyingTip
-        }
+        save(in: defaults, at: date ?? Self.appearanceDate(in: defaults))
     }
 }
 
@@ -158,29 +133,21 @@ extension SupportStore {
     /// An override needs an active subscription and access to the specific collection.
     /// Keep the saved choice intact across expiry or a refund.
     func privatePalette(matching regular: XenonTheme.Collection, selection: XenonTheme.Collection?) -> XenonTheme {
-        let inherited = offers(regular) ? regular : .standard
-        let selected = active ? selection.flatMap { offers($0) ? $0 : nil } : nil
-        var palette = (selected ?? inherited).privateVariant
-        palette.ownsBackground = selected != nil || palette.collection == .standard || palette.christmasTown
+        let choice = access.privateTheme(matching: regular, selection: selection)
+        var palette = choice.collection.privateVariant
+        palette.ownsBackground = choice.ownsBackground
         return palette
     }
 
     func tipIcon(for collection: XenonTheme.Collection) -> AppIconEntry? {
-        tipIcons.first { $0.id == collection.rawValue + "Icon" }
+        access.tipIcon(for: collection)
     }
 
-    func offers(_ collection: XenonTheme.Collection) -> Bool {
-        switch collection.requirement {
-        case nil: true
-        case .t3Visit: unlockedT3
-        case .supporter: active
-        case .qualifyingTip: tipIcon(for: collection)?.isUnlocked(byTipTier: highestTipTier) == true
-        }
-    }
+    func offers(_ collection: XenonTheme.Collection) -> Bool { access.offers(collection) }
 
     /// The theme someone gets for a saved choice, or nil while StoreKit has yet to say whether it is still unlocked.
     func confirmed(_ collection: XenonTheme.Collection) -> XenonTheme.Collection? {
-        offers(collection) ? collection : resolved ? .standard : nil
+        access.confirmed(collection, resolved: resolved)
     }
 
     var availableThemes: [XenonTheme.Collection] {

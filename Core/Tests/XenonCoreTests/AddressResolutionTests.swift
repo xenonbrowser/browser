@@ -5,6 +5,23 @@ import Testing
 
 @Suite("Address resolution")
 struct AddressResolutionTests {
+    @Test func sectionsPrioritizeOpenTabsAndDeduplicateRecalledAndRemoteSearches() throws {
+        let url = try #require(URL(string: "https://example.org/guide"))
+        let tab = OpenTabCandidate(id: UUID(), title: "Guide", displayHost: "example.org", url: url)
+        let local = AddressSuggestions.LocalResults("guide", visited: [], bookmarks: [.init(title: "Guide", url: url)],
+                                                    favorites: [])
+        #expect(local.pages(besides: []).map(\.url) == [url])
+        let sections = AddressSuggestionSections(typed: "guide", engine: .standard, local: local, openTabs: [tab],
+                                                 pastSearches: ["guide book"], provider: ["Guide", "Guide Book", "guide dog"])
+        #expect(sections.tabs.map(\.id) == [tab.id])
+        #expect(sections.pages.isEmpty)
+        #expect(sections.searches.map(\.query) == ["guide", "guide book", "guide dog"])
+        #expect(sections.searches.map(\.past) == [false, true, false])
+        let direct = AddressSuggestionSections(typed: url.absoluteString, engine: .standard, local: local,
+                                               openTabs: [], pastSearches: [], provider: [])
+        #expect(direct.address == url && direct.pages.isEmpty && direct.searches.isEmpty)
+    }
+
     @Test @MainActor func suggestionTransportHonorsPrivacyAndRecoversWithoutChangingSchemes() async {
         typealias Provider = AddressSuggestions.ProviderResults
         var requests = [URL]()
@@ -475,7 +492,7 @@ struct AddressResolutionTests {
         let engine = try #require(SearchEngine(name: " Find ", searchTemplate: " http://find.example:8080/?q={query}\n"))
         #expect(engine.displayName == "Find")
         var preferences = BrowserPreferences()
-        preferences.searchEngine = engine
+        preferences.saveSearchEngine(engine)
         #expect(BrowserPreferences(searchEngine: engine) == preferences)
         preferences = try JSONDecoder().decode(BrowserPreferences.self, from: JSONEncoder().encode(preferences))
         #expect(preferences.searchEngine == engine)
@@ -484,9 +501,10 @@ struct AddressResolutionTests {
         #expect(AddressSuggestions.ProviderResults.request(for: "cats", engine: engine, enabled: true, isPrivate: false) == nil)
 
         let renamed = try #require(SearchEngine(id: engine.id, name: "Seek", searchTemplate: engine.searchTemplate))
-        preferences.customSearchEngines = [renamed]
+        preferences.saveSearchEngine(renamed)
         #expect(preferences.searchEngine == renamed)
-        preferences.customSearchEngines = []
+        preferences.removeSearchEngines(at: IndexSet(integer: 0))
+        #expect(preferences.customSearchEngines.isEmpty)
         #expect(preferences.searchEngine == .duckDuckGo)
     }
 

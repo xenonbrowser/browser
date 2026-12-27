@@ -15,7 +15,7 @@ struct SyncGuide: View {
     }
 
     private enum Page: Int, CaseIterable { case meet, privacy, plan, account }
-    private enum Step: Hashable { case tour, preparing, unlock, recover, erasing, ask, compare, kit, check, done }
+    private typealias Step = SyncGuideState.Step
 
     @Environment(BrowserStore.self) private var browser
     @EnvironmentObject private var profiles: BrowserProfiles
@@ -52,16 +52,8 @@ struct SyncGuide: View {
     private var page: Page { position.page }
 
     private var step: Step {
-        switch sync.stage {
-        case .loading, .locked, .signedOut: .tour
-        case .signedIn(.empty): .preparing
-        case .signedIn(.erasing): .erasing
-        case .signedIn: recovering ? .recover : .unlock
-        case .waiting: .ask
-        case .comparing: .compare
-        case .connected:
-            if sync.kit != nil { checks ? .check : .kit } else { sync.work == .signingIn ? .preparing : .done }
-        }
+        SyncGuideState.step(stage: sync.stage, recovering: recovering, hasKit: sync.kit != nil,
+                            checks: checks, signingIn: sync.work == .signingIn)
     }
 
     var body: some View {
@@ -150,16 +142,16 @@ struct SyncGuide: View {
     // MARK: Closing
 
     private func close() {
-        switch step {
-        case .preparing, .kit, .check: leaving = true
-        case .ask, .compare:
+        switch step.close {
+        case .confirm: leaving = true
+        case .abandonPairing:
             sync.abandonPairing()
             dismiss()
-        case .tour:
+        case .stopTour:
             sync.stop()
             sync.dismissProblem()
             dismiss()
-        default: dismiss()
+        case .dismiss: dismiss()
         }
     }
 

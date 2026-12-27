@@ -117,10 +117,33 @@ final class FeedbackTests: XCTestCase {
         XCTAssertNil(privateTab.sharedSiteValue(for: .omit))
     }
 
+    func testAttachmentEligibilityRequiresTheOriginalPublicPageAndRoom() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.org"))
+        var draft = XenonFeedbackDraft(mode: .pageProblem, pageContext: .init(url: url, isPrivate: false))
+        XCTAssertTrue(draft.canAttachPage(tabURL: url, isPrivate: false))
+        XCTAssertFalse(draft.canAttachPage(tabURL: url, isPrivate: true))
+        XCTAssertFalse(draft.canAttachPage(tabURL: url.appending(path: "next"), isPrivate: false))
+        let data = try fixtureImage()
+        let shot = try XCTUnwrap(FeedbackImagePreparer.prepare(data, format: .png))
+        draft.images = [shot.image]
+        XCTAssertEqual(draft.remainingImageSlots, 2)
+        XCTAssertFalse(draft.canAttachPage(tabURL: url, isPrivate: false))
+        let photo = try XCTUnwrap(FeedbackImagePreparer.prepare(data, format: .jpeg))
+        draft.images = Array(repeating: photo.image, count: 2)
+        XCTAssertTrue(draft.canAttachPage(tabURL: url, isPrivate: false))
+        draft.images.append(photo.image)
+        XCTAssertEqual(draft.remainingImageSlots, 0)
+        XCTAssertFalse(draft.canAttachPage(tabURL: url, isPrivate: false))
+    }
+
     func testPageProblemDraftValidationAndTitleGeneration() {
         let ctx = XenonPageContext(url: URL(string: "https://news.example.org/story/1")!, isPrivate: false)
         var draft = XenonFeedbackDraft()
+        XCTAssertEqual(draft.selectionSummary, "Optional")
+        draft.areas = [.tabsAndOverview]
+        XCTAssertEqual(draft.selectionSummary, "Tabs & Overview")
         draft.open(mode: .pageProblem, pageContext: ctx)
+        XCTAssertEqual(draft.selectionSummary, "Choose")
 
         XCTAssertEqual(draft.siteSharing, .fullURL)
         XCTAssertFalse(draft.isComplete)
@@ -135,6 +158,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(draft.reportKind, .bug)
         XCTAssertEqual(draft.reportTitle, "news.example.org: Dark Page")
         XCTAssertTrue(draft.reportBody.contains("Site: https://news.example.org/story/1\n"))
+        XCTAssertEqual(draft.selectionSummary, "Dark Page, Other")
         XCTAssertTrue(draft.reportBody.contains("Problem: Dark Page, Other"))
 
         draft.siteSharing = .domainOnly

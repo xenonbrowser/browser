@@ -10,33 +10,24 @@ import XenonCore
     @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
     @AppStorage(ToolbarButton.feedbackIndexKey) private var feedbackIndex: Int?
 
-    // A custom toolbar (including an explicit removal) always wins. The
-    // default keeps Tabs at the end and does not duplicate a saved More item.
-    var standard: String {
-        ToolbarButton.standard(offeringProfiles: multipleProfiles && !bottom, overflow: overflow)
-    }
-
-    func resetToolbar() {
-        if browser.profile.isTestFlight { feedbackIndex = nil }
-        stored = nil
-    }
-
-    var order: ToolbarButton.Order {
+    private var preferences: ToolbarOrderStore {
         get {
-            ToolbarButton.Order(stored ?? standard, overflow: overflow, testFlight: browser.profile.isTestFlight,
-                                feedbackIndex: feedbackIndex)
+            ToolbarOrderStore(stored: stored, overflow: overflow, feedbackIndex: feedbackIndex,
+                              multipleProfiles: multipleProfiles, bottom: bottom, testFlight: browser.profile.isTestFlight)
         }
         nonmutating set {
-            if newValue.locked != nil {
-                let previous = order
-                feedbackIndex = newValue.feedbackIndex
-                // Moving only the required shortcut must leave an automatic toolbar automatic.
-                if previous.toolbarValue == newValue.toolbarValue && previous.more == newValue.more { return }
-            }
-            let updated = newValue.saving(over: ToolbarButton.Order(stored ?? standard, overflow: overflow))
-            if stored != updated.toolbarValue { stored = updated.toolbarValue }
-            if overflow != updated.moreValue { overflow = updated.moreValue }
+            if feedbackIndex != newValue.feedbackIndex { feedbackIndex = newValue.feedbackIndex }
+            if stored != newValue.stored { stored = newValue.stored }
+            if overflow != newValue.overflow { overflow = newValue.overflow }
         }
+    }
+
+    var standard: String { preferences.standard }
+    func resetToolbar() { preferences.resetToolbar() }
+
+    var order: ToolbarButton.Order {
+        get { preferences.order }
+        nonmutating set { preferences.order = newValue }
     }
 
     var binding: Binding<ToolbarButton.Order> {

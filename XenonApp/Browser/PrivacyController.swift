@@ -294,7 +294,7 @@ final class PrivacyController {
 
     func addUnrecordedSite(_ host: String) {
         guard !browser.retired else { return }
-        guard !Self.matches(host, in: profile.unrecordedSites), let host = DomainName.normalize(host) else { return }
+        guard let host = PrivacySettings.newUnrecordedHost(host, existing: profile.unrecordedSites) else { return }
         profile.unrecordedSites.insert(host)
         browser.persist(Array(profile.unrecordedSites).sorted(), key: Keys.unrecordedSites)
         // A launch read may finish even after the user removes the new rule.

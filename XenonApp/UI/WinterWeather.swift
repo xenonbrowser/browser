@@ -438,7 +438,7 @@ struct SnowPlayback: ViewModifier {
     @AppStorage(Snowfall.Amount.movementKey) private var movement = true
 
     func body(content: Content) -> some View {
-        let playback = snow.playback(enabled: isChristmas && motion != nil && amount != .off, phase: phase)
+        let playback = snow.playback(enabled: amount.enabled(isChristmas: isChristmas, motion: motion != nil), phase: phase)
         let followsDevice = playback.running && movement && snow.movingPanes > 0
         content
             .environment(\.snowpack, playback.owner)
@@ -790,22 +790,7 @@ private struct SnowField: UIViewRepresentable {
 /// The sheet and tab-picker backgrounds have no landing surfaces.
 struct Snowfall: View {
     nonisolated init() {}
-
-    enum Amount: String, CaseIterable {
-        case off = "Off", light = "Light", medium = "Medium", heavy = "Heavy"
-        static let key = "xenon.appearance.snowfall"
-        static let settlesKey = "xenon.appearance.snowSettles"
-        static let movementKey = "xenon.appearance.snowMovement"
-
-        var density: Double {
-            switch self {
-            case .off: 0
-            case .light: 0.025
-            case .medium: 0.055
-            case .heavy: 0.11
-            }
-        }
-    }
+    typealias Amount = SnowfallAmount
 
     @Environment(\.snowpack) private var snow
 

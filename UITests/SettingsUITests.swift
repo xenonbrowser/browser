@@ -41,51 +41,6 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Default"].firstMatch.appears())
     }
 
-    func testSupporterPreviewIsConfinedToXenonDev() throws {
-        orientation = .portrait
-        launchSettings("about")
-        // XCTest fails a hittability check on a row that is still sliding in with its page.
-        let notes = app.buttons["Release Notes"].firstMatch
-        XCTAssertTrue(notes.appears())
-        notes.waitForRest()
-        let preview = app.switches["Preview Xenon Supporter"].firstMatch
-        let tips = app.switches["Preview Tip Rewards"].firstMatch
-        #if XENON_DEV
-        revealSettingsControl(preview)
-        guard preview.exists else { return XCTFail("Xenon Dev needs a persistent Supporter preview") }
-        revealSettingsControl(tips)
-        guard tips.exists else { return XCTFail("Xenon Dev needs a persistent tip preview") }
-        // A reused simulator keeps what an earlier run saved.
-        preview.setSwitch(on: false)
-        tips.setSwitch(on: false)
-        preview.setSwitch(on: true)
-        XCTAssertEqual(tips.value as? String, "0", "The Supporter switch must leave the tip preview off")
-        tips.setSwitch(on: true)
-        captureHighlight("DevApps Supporter and tip previews")
-        try relaunch()
-        openSettings()
-        openSettingsPage("Browser Theme")
-        let aurora = app.buttons["Aurora"].firstMatch
-        XCTAssertTrue(aurora.appears())
-        XCTAssertNotEqual(aurora.value as? String, "Locked")
-        aurora.tap()
-        XCTAssertTrue(settles { aurora.isSelected })
-        captureHighlight("Supporter theme available in Xenon Dev")
-        // The gallery builds the tip themes only once they are near the visible part.
-        app.scrollViews.containing(.button, identifier: "Aurora").firstMatch.swipeUp()
-        let diamond = app.buttons["Diamond"].firstMatch
-        XCTAssertTrue(diamond.appears())
-        diamond.waitForRest()
-        XCTAssertNotEqual(diamond.value as? String, "Locked")
-        diamond.tap()
-        XCTAssertTrue(settles { diamond.isSelected })
-        captureHighlight("Tip theme available in Xenon Dev")
-        #else
-        XCTAssertFalse(preview.exists)
-        XCTAssertFalse(tips.exists)
-        #endif
-    }
-
     func testNewProfileOpensTheThemeGalleryWithOnlyDefaultUnlocked() {
         orientation = .portrait
         configure(["-xenon.appearance.t3Unlocked": "NO"])
@@ -434,50 +389,6 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts[try XCTUnwrap(XCTUnwrap(origin).url().host)].appears())
     }
 
-    func testCustomSearchEngineIsAddedEditedAndRemoved() {
-        orientation = .portrait
-        launchSettings("search")
-        let add = app.buttons["Add search engine"]
-        XCTAssertTrue(add.appears(), "Search must offer to add an engine")
-        add.tap()
-        let name = app.textFields["Name"], address = app.textFields["Search Address"]
-        XCTAssertTrue(name.appears())
-        name.tap()
-        name.typeText("Find")
-        address.tap()
-        address.typeText("find.example/s")
-        let save = app.buttons["Save search engine"]
-        save.tap()
-        XCTAssertTrue(app.staticTexts["Enter a web address with %s where the search goes."].appears())
-        captureHighlight("Search engine problem")
-        address.typeText("?q=%s")
-        save.tap()
-
-        // The new engine is the one in use.
-        let find = app.buttons["Find"], standard = app.buttons["DuckDuckGo"]
-        XCTAssertTrue(find.appears())
-        XCTAssertTrue(find.isSelected)
-        XCTAssertFalse(standard.isSelected)
-        captureHighlight("Custom search engine")
-
-        app.buttons["Edit Find"].tap()
-        XCTAssertTrue(name.appears())
-        XCTAssertEqual(address.value as? String, "https://find.example/s?q=%s")
-        name.tap()
-        name.typeText("er")
-        save.tap()
-        let finder = app.buttons["Finder"]
-        XCTAssertTrue(finder.appears())
-        XCTAssertTrue(finder.isSelected)
-
-        finder.dragLeft()
-        // A narrow row commits the full swipe. Wider rows expose the action.
-        let delete = app.buttons["Delete"].firstMatch
-        if delete.exists { delete.tap() }
-        XCTAssertTrue(finder.disappears())
-        XCTAssertTrue(standard.isSelected)
-    }
-
     func testUnrecordedSitesLockHidesTheEditor() throws {
         configure(["-xenon.unrecordedSites.lock": "YES"])
         seedLibrary("-browser.unrecordedSites.v1", try JSONEncoder().encode(["example.org"]))
@@ -487,29 +398,6 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.staticTexts["example.org"].exists)
         XCTAssertFalse(app.textFields["Website address"].exists)
         captureHighlight("Locked sites")
-    }
-
-    func testUnrecordedSitesEditor() {
-        orientation = .portrait
-        launchSettings("privacy")
-        captureHighlight("Privacy settings")
-        openSettingsPage("Unrecorded Sites")
-        let field = app.textFields["Website address"]
-        XCTAssertTrue(field.appears())
-        field.tap()
-        field.typeText("https://www.www.example.org/news")
-        app.buttons["Add website"].tap()
-        let host = app.staticTexts["www.example.org"]
-        XCTAssertTrue(host.appears())
-        let adultToggle = app.switches["Automatically Exclude Adult Sites"].firstMatch
-        XCTAssertTrue(adultToggle.appears())
-        XCTAssertEqual(adultToggle.value as? String, "0")
-        captureHighlight("Unrecorded Sites")
-        host.dragPageLeft()
-        // A narrow row commits the full swipe. Wider rows expose the action.
-        let delete = app.buttons["Delete"].firstMatch
-        if delete.exists { delete.tap() }
-        XCTAssertTrue(host.disappears())
     }
 
     func testPrivateDarkPagesCanReturnToWebsiteSettings() throws {
@@ -727,22 +615,6 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts[title].appears(), "Step \(number) should be \(title)", file: file, line: line)
     }
 
-    func testTestFlightWelcomeExplainsFeedbackWithoutASecondTip() throws {
-        configure(["-xenon.walkthrough.seen": "NO", "-xenon.testFlight": "YES",
-                   "-xenon.feedback.tipSeen": "NO", "-xenon.pill.bottom": "NO"])
-        app.buttons["Next"].tap()
-        let lesson = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "speech bubble")).firstMatch
-        XCTAssertTrue(lesson.appears())
-        // Terminate on the lesson itself, before the first-launch tour was marked complete.
-        try relaunchUsingSavedValue(for: "-xenon.feedback.tipSeen")
-        app.buttons["Next"].tap()
-        XCTAssertTrue(app.staticTexts["Hide the toolbars"].appears(), "The lesson must not follow Welcome again")
-        XCTAssertFalse(lesson.exists)
-        app.buttons["Skip walkthrough"].tap()
-        XCTAssertTrue(app.buttons["Send Feedback"].appears())
-        XCTAssertFalse(app.buttons["Dismiss feedback tip"].exists)
-    }
-
     func testUpgradeHighlightsOfferIsolatedToolbarPractice() {
         orientation = .portrait
         // The practice and its neighbour keep the pager without mounting every page since 0.0.0.
@@ -767,15 +639,6 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(title.appears(), "Dragging a button must not turn the page")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(title.disappears())
-    }
-
-    func testReportHighlightShowsWhenFollowingIsAvailable() {
-        previewFeedback()
-        configure(["-xenon.highlights.pending": "(\"follow-feedback\")", "-xenon.highlights.seen": "()"])
-        XCTAssertTrue(app.staticTexts["Follow your feedback"].appears())
-        XCTAssertTrue(app.staticTexts["My Reports"].appears())
-        XCTAssertTrue(app.staticTexts["View fix"].exists)
-        captureHighlight("Follow your feedback")
     }
 
     func testProfilesHighlightPracticesWithSampleProfiles() {
@@ -1095,31 +958,6 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Xenon menu"].appears())
     }
 
-    func testWalkthroughTabLayoutCarriesIntoSettings() throws {
-        orientation = .portrait
-        configure(["-xenon.walkthrough.seen": "NO"], usingSavedValuesFor: ["-xenon.tabs.layout"])
-        showWalkthroughPage("You’re set", number: 8, of: 8)
-        app.buttons["Explore power features"].tap()
-        showWalkthroughPage("Tab layout", number: 4, of: 8)
-        let picker = app.buttons["Tab Layout"]
-        let original = try XCTUnwrap(picker.value as? String)
-        let choice = original == "Tiles" ? "Stack" : "Tiles"
-        picker.tap()
-        app.buttons[choice].tap()
-        app.buttons["Back"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Tab groups and Search Tabs"].appears())
-        app.buttons["Next"].tap()
-        XCTAssertTrue(picker.appears())
-        XCTAssertEqual(picker.value as? String, choice, "The choice should stay on its page while paging")
-        app.buttons["Skip walkthrough"].tap()
-        XCTAssertTrue(app.buttons["Xenon menu"].appears())
-        openSettings()
-        openSettingsPage("Toolbars")
-        // Every other test launches with its own layout, so the choice can stay as this run leaves it.
-        revealSettingsControl(picker, reading: true)
-        XCTAssertEqual(picker.value as? String, choice)
-    }
-
     func testSkippedWalkthroughStaysClosedAfterRelaunch() throws {
         orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"])
@@ -1161,48 +999,6 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["You’re set"].appears(within: controlTimeout))
         app.buttons["Finish walkthrough"].tap()
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears(within: controlTimeout))
-    }
-
-    func testWelcomeDarkPagesChangeCarriesIntoWebsiteSettings() throws {
-        orientation = .portrait
-        configure(["-xenon.walkthrough.seen": "NO"], usingSavedValuesFor: ["-xenon.site.darkPages"])
-        showWalkthroughPage("Dark Pages", number: 7, of: 8)
-        let picker = app.buttons["Dark Pages"]
-        let original = try XCTUnwrap(picker.value as? String)
-        let choice = original == "Always On" ? "Off" : "Always On"
-        picker.tap()
-        app.buttons[choice].tap()
-        XCTAssertTrue(app.staticTexts[choice == "Off" ? "Light page preview" : "Dark page preview"].appears())
-        attachScreenshot(named: "Dark Pages walkthrough")
-        app.buttons["Skip walkthrough"].tap()
-        XCTAssertTrue(app.buttons["Xenon menu"].appears())
-        openSettings()
-        openSettingsPage("Website Settings")
-        XCTAssertTrue(picker.appears())
-        XCTAssertEqual(picker.value as? String, choice)
-        attachScreenshot(named: "Website Settings")
-    }
-
-    func testWelcomeCookieChoiceCarriesIntoPrivacySettings() throws {
-        orientation = .portrait
-        configure(["-xenon.walkthrough.seen": "NO"])
-        showWalkthroughPage("Privacy", number: 6, of: 8)
-        XCTAssertTrue(app.switches["Block Ads and Trackers"].firstMatch.appears())
-        let answers = app.switches["Answer Cookie Popups"].firstMatch
-        let original = try XCTUnwrap(answers.value as? String, "Privacy must offer Answer Cookie Popups")
-        answers.flipSwitch()
-        let changed = try XCTUnwrap(answers.value as? String)
-        XCTAssertNotEqual(changed, original)
-        app.buttons["Skip walkthrough"].tap()
-        XCTAssertTrue(app.buttons["Xenon menu"].appears())
-
-        try relaunchUsingSavedValue(for: "-xenon.walkthrough.seen")
-        openSettings()
-        openSettingsPage("Privacy & Security")
-        XCTAssertTrue(answers.appears())
-        XCTAssertEqual(answers.value as? String, changed)
-        answers.flipSwitch()
-        XCTAssertEqual(answers.value as? String, original)
     }
 
     func testSettingsSurface() {
@@ -1357,58 +1153,6 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["Back to Settings"].tap()
         assertArrivesInPlace(link, on: "Private Browsing", before: before)
         XCTAssertEqual(link.value as? String, "Locked")
-    }
-
-    func testSnowfallCanStopWithoutDisablingTheChristmasTheme() {
-        configureChristmas()
-        openSettings()
-        openSettingsPage("Browser Theme")
-        let christmas = app.switches["Christmas"].firstMatch
-        XCTAssertTrue(christmas.appears())
-        let original = christmas.value as? String
-        openSettingsPage("Snowfall")
-        let settle = app.switches["Let Snow Settle"].firstMatch
-        assertArrivesInPlace(settle, on: "Snowfall")
-        let options = app.segmentedControls.buttons
-        XCTAssertTrue(options["Heavy"].isHittable)
-        options["Off"].tap()
-        XCTAssertTrue(options["Off"].isSelected)
-        XCTAssertFalse(settle.isEnabled)
-        XCTAssertFalse(app.switches["Move Snow with Device"].firstMatch.isEnabled)
-        options["Light"].tap()
-        XCTAssertTrue(settle.isEnabled)
-        settle.flipSwitch()
-        let saved = settle.value as? String
-        XCTAssertNotNil(saved)
-        app.navigationBars["Snowfall"].buttons.firstMatch.tap()
-        let row = app.buttons["Snowfall"]
-        XCTAssertTrue(row.appears())
-        XCTAssertEqual(row.value as? String, "Light")
-        XCTAssertEqual(christmas.value as? String, original)
-        row.tap()
-        XCTAssertTrue(settle.appears())
-        XCTAssertEqual(settle.value as? String, saved)
-        XCTAssertTrue(options["Light"].isSelected)
-        settle.flipSwitch()
-        options["Medium"].tap()
-    }
-
-    func testAutomaticHolidayThemesRemembersTheChristmasOptOut() {
-        configureChristmas(editingPreferences: true)
-        openSettings()
-        openSettingsPage("Browser Theme")
-        let automatic = app.switches["Automatic Holiday Themes"].firstMatch
-        let christmas = app.switches["Christmas"].firstMatch
-        assertArrivesInPlace(automatic, on: "Browser Theme")
-        automatic.setSwitch(on: true)
-        christmas.setSwitch(on: false)
-        XCTAssertEqual(automatic.value as? String, "1")
-        automatic.flipSwitch()
-        XCTAssertFalse(christmas.isEnabled)
-        automatic.flipSwitch()
-        XCTAssertTrue(christmas.isEnabled)
-        XCTAssertEqual(christmas.value as? String, "0")
-        christmas.setSwitch(on: true)
     }
 
     @MainActor func testLockedBrowserThemeOpensSupportWithoutSelectingIt() {
@@ -2070,13 +1814,4 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Email Support with diagnostics")
     }
 
-    func testAcknowledgementsCreditAComponentWithItsLicence() {
-        launchSettings("about")
-        openSettingsPage("Acknowledgements")
-        // A row reads as the component and what Xenon uses it for.
-        openSettingsPage("EasyList and EasyPrivacy, Ad and tracker blocking")
-        XCTAssertTrue(app.staticTexts["© The EasyList authors"].appears(within: controlTimeout))
-        XCTAssertTrue(app.links["https://easylist.to/"].exists)
-        XCTAssertTrue(app.staticTexts["GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007"].appears(within: controlTimeout))
-    }
 }

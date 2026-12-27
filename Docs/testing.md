@@ -27,7 +27,7 @@ Only set `XENON_IPAD`, `XENON_IPHONE` or `XENON_DUO` to pin a device already lea
 Local builds copy an identical AdblockFFI framework from `~/.cache/xenon-adblock/<hash>/` across worktrees.
 Changes to the crate, headers, lockfile, build script, targets or toolchain start a fresh build. CI bypasses
 this local cache. Ordinary UI tests disable Christmas snowfall at launch. Use `configureChristmas()` to
-set the date and both holiday switches, or `configureChristmas(editingPreferences: true)` to edit them in Settings.
+set the date and both holiday switches.
 
 Choose methods that prove each changed contract. After a conflict-only rebase, inspect the resolution
 and the new preview. Keep results only for verified equivalent inputs, devices and coverage. Run the

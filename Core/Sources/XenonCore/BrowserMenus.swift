@@ -433,3 +433,197 @@ public enum BrowserCommand: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+extension ContextualButton.Context {
+    public var title: String {
+        switch self {
+        case .reader: PageMenuItem.reader.title
+        case .listening: PageMenuItem.listen.title
+        case .moveAside: PageMenuItem.moveAside.title
+        case .translated: PageMenuItem.translate.title
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .reader: PageMenuItem.reader.symbol
+        case .listening: PageMenuItem.listen.symbol
+        case .moveAside: PageMenuItem.moveAside.symbol
+        case .translated: PageMenuItem.translate.symbol
+        }
+    }
+}
+
+extension ContextualButton {
+    public var title: String {
+        switch self {
+        case .hideReader: "Hide Reader"
+        case .readerAppearance: "Reader Appearance"
+        case .pauseResume: "Pause and Resume"
+        case .stopListening: "Stop Listening"
+        case .putBack: "Put Back"
+        case .showOriginal: "Show Original"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .hideReader: PageMenuItem.reader.symbol
+        case .readerAppearance: "textformat.size"
+        case .pauseResume: "pause"
+        case .stopListening: "stop"
+        case .putBack: "arrow.uturn.backward"
+        case .showOriginal: PageMenuItem.translate.symbol
+        }
+    }
+}
+
+extension PageMenuItem {
+    /// The toolbar button for the same action, whose action the menu runs.
+    public var toolbarButton: ToolbarButton? { ToolbarButton.allCases.first { $0.menuItem == self } }
+
+    public var title: String {
+        switch self {
+        case .reader: "Reader"
+        case .listen: "Listen to Page"
+        case .printPage: "Print"
+        case .exportPDF: "Export PDF"
+        case .fullPageScreenshot: "Full Page Screenshot"
+        case .markup: "Markup"
+        case .share: "Share"
+        case .favorite: "Add to Favorites"
+        case .bookmark: "Add Bookmark"
+        case .readingList: "Add to Reading List"
+        case .bookmarks: "Bookmarks"
+        case .find: "Find on Page"
+        case .zoom: "Page Zoom"
+        case .translate: "Translate"
+        case .kagiTranslate: "Translate with Kagi"
+        case .kagiSummary: "Summarize with Kagi"
+        case .darkPage: "Dark Page"
+        case .contentBlockers: "Content Blockers"
+        case .connection: "Connection"
+        case .shields: "Website Settings"
+        case .report: "Report a Problem with This Page"
+        case .favorites: "Favorites"
+        case .downloads: "Downloads"
+        case .tabActions: "Tab Actions"
+        case .desktopSite: "Request Desktop Website"
+        case .hideToolbar: "Hide Toolbar"
+        case .history: "History"
+        case .readingListOpen: "Reading List"
+        case .moveAside: "Move Aside"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .reader: "doc.plaintext"
+        case .listen: "speaker.wave.2"
+        case .printPage: "printer"
+        case .exportPDF: "doc"
+        case .fullPageScreenshot: "camera.viewfinder"
+        case .markup: "pencil.tip"
+        case .share: "square.and.arrow.up"
+        case .favorite: "star"
+        case .bookmark: "bookmark"
+        case .readingList, .readingListOpen: "eyeglasses"
+        case .bookmarks: "book"
+        case .find: "doc.text.magnifyingglass"
+        case .zoom: "plus.magnifyingglass"
+        case .translate: "translate"
+        case .kagiTranslate: "character.bubble"
+        case .kagiSummary: "text.badge.checkmark"
+        case .darkPage: "moon"
+        case .contentBlockers: "shield.slash"
+        case .connection: "lock"
+        case .shields: "globe"
+        case .report: "exclamationmark.bubble"
+        case .favorites: "star"
+        case .downloads: "arrow.down.circle"
+        case .tabActions: "arrow.up.right.square"
+        case .desktopSite: "desktopcomputer"
+        case .hideToolbar: "arrow.down.right.and.arrow.up.left"
+        case .history: "clock"
+        case .moveAside: "arrow.left.arrow.right"
+        }
+    }
+}
+
+extension ToolbarButton {
+    private enum Definition { case menu(PageMenuItem), own(title: String, symbol: String) }
+
+    /// An action the page menu also offers takes its name and symbol from there.
+    private var definition: Definition {
+        switch self {
+        case .backForward: .own(title: "Back and Forward", symbol: "chevron.left.forwardslash.chevron.right")
+        case .handle: .own(title: "Handle", symbol: "minus")
+        case .share: .menu(.share)
+        case .tabs: .own(title: "Show Tabs", symbol: "square.on.square")
+        case .profiles: .own(title: "Switch Profile", symbol: SettingsPage.profiles.symbol)
+        case .search: .own(title: "Search", symbol: "magnifyingglass")
+        case .bookmarks: .menu(.bookmarks)
+        case .newTab: .own(title: "New Tab", symbol: "plus")
+        case .reload: .own(title: "Reload", symbol: "arrow.clockwise")
+        case .history: .menu(.history)
+        case .reader: .menu(.reader)
+        case .find: .menu(.find)
+        case .addBookmark: .menu(.bookmark)
+        case .addReadingList: .menu(.readingList)
+        case .newPrivateTab: .own(title: "New Private Tab", symbol: "hand.raised")
+        case .closeTab: .own(title: "Close Tab", symbol: "xmark")
+        case .copyLink: .own(title: "Copy Link", symbol: "link")
+        case .translate: .menu(.translate)
+        case .darkPage: .menu(.darkPage)
+        case .desktopSite: .menu(.desktopSite)
+        case .contentBlockers: .menu(.contentBlockers)
+        case .hideToolbars: .menu(.hideToolbar)
+        case .settings: .own(title: "Settings", symbol: "gearshape")
+        case .pageMenu: .own(title: "Page Menu", symbol: "slider.horizontal.3")
+        case .favorites: .menu(.favorites)
+        case .downloads: .menu(.downloads)
+        case .siteSettings: .menu(.shields)
+        case .moveAside: .menu(.moveAside)
+        case .feedback: .own(title: "Send Feedback", symbol: "exclamationmark.bubble")
+        case .pageZoom: .menu(.zoom)
+        case .fullPageScreenshot: .menu(.fullPageScreenshot)
+        case .printPage: .menu(.printPage)
+        case .exportPDF: .menu(.exportPDF)
+        case .markup: .menu(.markup)
+        case .listen: .menu(.listen)
+        }
+    }
+
+    public var menuItem: PageMenuItem? {
+        if case .menu(let item) = definition { item } else { nil }
+    }
+
+    public var title: String {
+        switch definition {
+        case .menu(let item): item.title
+        case .own(let title, _): title
+        }
+    }
+
+    public var symbol: String {
+        switch definition {
+        case .menu(let item): item.symbol
+        case .own(_, let symbol): symbol
+        }
+    }
+
+    /// What the button does, where its name leaves that open.
+    public var detail: String? {
+        switch self {
+        case .backForward: "Back and Forward take two toolbar spaces. Forward appears only when there’s a page ahead."
+        case .handle: "Tap to hide the toolbars. Drag to move the buttons. Hold to customize the toolbar."
+        case .moveAside: "Moves the toolbars to their other edges until the next page, or until tapped again."
+        default: nil
+        }
+    }
+
+    /// Buttons that act on a loaded page and wait for one.
+    public var needsPage: Bool {
+        [.share, .reload, .reader, .find, .addBookmark, .addReadingList, .copyLink, .translate, .darkPage,
+         .desktopSite, .contentBlockers, .siteSettings, .pageZoom].contains(self)
+    }
+}

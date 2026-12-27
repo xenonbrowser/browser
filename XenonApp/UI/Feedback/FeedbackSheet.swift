@@ -184,21 +184,8 @@ struct FeedbackComposerView: View {
     private var draft: XenonFeedbackDraft { store.draft }
     private var isPageMode: Bool { draft.mode == .pageProblem }
     private var isPrivateTab: Bool { draft.pageContext?.isPrivate == true || tab?.isPrivate == true }
-    private var remainingImageSlots: Int { max(0, XenonFeedbackDraft.maxImages - draft.images.count) }
-    private var pageShotAttached: Bool {
-        draft.images.contains { $0.contentType == FeedbackImageFormat.png.rawValue }
-    }
     private var canAttachCurrentPage: Bool {
-        isPageMode && !isPrivateTab && tab?.url != nil && tab?.url == draft.pageContext?.url
-            && !pageShotAttached && store.isEditable && remainingImageSlots > 0
-    }
-
-    private var selectedProblemsSummary: String {
-        draft.problems.isEmpty ? "Choose" : draft.problems.map(\.label).joined(separator: ", ")
-    }
-
-    private var selectedAreasSummary: String {
-        draft.areas.isEmpty ? "Optional" : draft.areas.map(\.label).joined(separator: ", ")
+        store.isEditable && draft.canAttachPage(tabURL: tab?.url, isPrivate: isPrivateTab)
     }
 
     var body: some View {
@@ -262,11 +249,11 @@ struct FeedbackComposerView: View {
             }
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $pickedPhotos,
-                      maxSelectionCount: max(1, remainingImageSlots), matching: .images,
+                      maxSelectionCount: max(1, draft.remainingImageSlots), matching: .images,
                       preferredItemEncoding: .current)
         .onChange(of: pickedPhotos) { _, items in
             guard !items.isEmpty else { return }
-            importImages(.jpeg, sources: items.prefix(remainingImageSlots).map { item in
+            importImages(.jpeg, sources: items.prefix(draft.remainingImageSlots).map { item in
                 { try await item.loadTransferable(type: Data.self) }
             })
         }
@@ -509,7 +496,7 @@ struct FeedbackComposerView: View {
             if transfer != nil {
                 ProgressView().frame(width: 44, height: 44).accessibilityLabel("Attaching screenshots")
                 BrowserControl(dismissing: "Cancel attachment", symbol: "xmark.circle", action: cancelTransfer)
-            } else if store.isEditable && remainingImageSlots > 0 {
+            } else if store.isEditable && draft.remainingImageSlots > 0 {
                 BrowserControl(title: "Choose Photo", symbol: "photo.badge.plus", feedback: .silent) {
                     choosingPhotos = true
                 }
@@ -549,7 +536,7 @@ struct FeedbackComposerView: View {
                 categories
             } label: {
                 LabeledContent(isPageMode ? "What went wrong?" : "Area") {
-                    Text(isPageMode ? selectedProblemsSummary : selectedAreasSummary)
+                    Text(draft.selectionSummary)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -574,7 +561,7 @@ struct FeedbackComposerView: View {
 
     private func attachPasted(_ images: [NSItemProvider]) {
         // Read one image past the free places, so the importer reports the limit without loading the rest.
-        importImages(.jpeg, sources: images.prefix(remainingImageSlots + 1).map { image in
+        importImages(.jpeg, sources: images.prefix(draft.remainingImageSlots + 1).map { image in
             {
                 try await withCheckedThrowingContinuation { loaded in
                     _ = image.loadDataRepresentation(for: .image) { data, error in

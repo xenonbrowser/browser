@@ -1,0 +1,93 @@
+import Foundation
+
+public enum SupportPolicy {
+    public static let subscriptions = ["dev.kil.xenon.supporter.monthly", "dev.kil.xenon.supporter.annual"]
+    // A tier is the same purchase in every storefront, regardless of currency or local pricing.
+    public static let tipTiers = [199, 499, 999, 2499, 4999]
+    public static let consumables = tipTiers.map { "dev.kil.xenon.tip.\($0)" }
+
+    public static func tipID(for tier: Int) -> String? {
+        tipTiers.firstIndex(of: tier).map { consumables[$0] }
+    }
+
+    public static func tipTier(_ id: String) -> Int {
+        guard let index = consumables.firstIndex(of: id) else { return 0 }
+        return tipTiers[index]
+    }
+
+    public static func isDevBuild(_ bundleID: String?) -> Bool { bundleID == "dev.kil.xenon.dev" }
+
+    public static func unlocksT3(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.host?.lowercased() == "t3.codes"
+            && (url.port == nil || url.port == 443)
+    }
+
+    // Name only verified rewards, even when a preview shows more.
+    public static func purchaseMessage(_ id: String, verifiedTier: Int, icons: [AppIconEntry]) -> String {
+        let tier = min(tipTier(id), verifiedTier)
+        let names = icons.filter { $0.isUnlocked(byTipTier: tier) }.map(\.title)
+        return names.isEmpty ? "Thank you for the tip!"
+            : "Thank you! Find \(names.formatted()) in Settings under App Icon and Browser Theme."
+    }
+
+    public static func restoreMessage(supporter: Bool, verifiedTier: Int, icons: [AppIconEntry]) -> String {
+        var names = icons.filter { $0.isUnlocked(byTipTier: verifiedTier) }.map(\.title)
+        if supporter { names.insert("Xenon Supporter", at: 0) }
+        return names.isEmpty ? "No purchases to restore." : "Restored \(names.formatted())."
+    }
+}
+
+/// A snapshot of access for the icon and theme pickers. Never used as a purchase receipt.
+public struct SupportAccess: Sendable {
+    public let supporter: Bool
+    public let highestTipTier: Int
+    public let unlockedT3: Bool
+    public let tipIcons: [AppIconEntry]
+
+    public init(supporter: Bool, highestTipTier: Int, unlockedT3: Bool, tipIcons: [AppIconEntry]) {
+        self.supporter = supporter
+        self.highestTipTier = highestTipTier
+        self.unlockedT3 = unlockedT3
+        self.tipIcons = tipIcons
+    }
+
+    public func availableIcons(in catalog: AppIconCatalog) -> AppIconCatalog {
+        catalog.available(supporter: supporter, highestTipTier: highestTipTier, unlockedT3: unlockedT3)
+    }
+
+    public func fallback(for installed: String, in catalog: AppIconCatalog, saved: String?) -> AppIconEntry? {
+        guard catalog.icons.contains(where: { $0.id == installed }),
+              !availableIcons(in: catalog).icons.contains(where: { $0.id == installed }) else { return nil }
+        let free = catalog.available(unlockedT3: unlockedT3)
+        return free.icons.first { $0.id == saved } ?? free.primaryIcon
+    }
+
+    public func tipIcon(for collection: ThemeCollection) -> AppIconEntry? {
+        tipIcons.first { $0.id == collection.rawValue + "Icon" }
+    }
+
+    public func offers(_ collection: ThemeCollection) -> Bool {
+        switch collection.requirement {
+        case nil: true
+        case .t3Visit: unlockedT3
+        case .supporter: supporter
+        case .qualifyingTip: tipIcon(for: collection)?.isUnlocked(byTipTier: highestTipTier) == true
+        }
+    }
+
+    public func confirmed(_ collection: ThemeCollection, resolved: Bool) -> ThemeCollection? {
+        offers(collection) ? collection : resolved ? .standard : nil
+    }
+
+    public func regularTheme(_ saved: ThemeCollection, christmasWeek: Bool, automatic: Bool, christmas: Bool) -> ThemeCollection {
+        ThemeCollection.holiday(duringChristmasWeek: christmasWeek, automatic: automatic, christmas: christmas)
+            ?? (offers(saved) ? saved : .standard)
+    }
+
+    public func privateTheme(matching regular: ThemeCollection, selection: ThemeCollection?)
+        -> (collection: ThemeCollection, ownsBackground: Bool) {
+        let selected = supporter ? selection.flatMap { offers($0) ? $0 : nil } : nil
+        let choice = selected ?? (offers(regular) ? regular : .standard)
+        return (choice, selected != nil || choice == .standard || choice == .christmas)
+    }
+}

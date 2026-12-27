@@ -64,7 +64,7 @@ struct SupportSettings: View {
 
     init(tipTier: Int? = nil) {
         _wantsTip = State(initialValue: tipTier != nil)
-        _tipID = State(initialValue: tipTier.flatMap(SupportStore.tipID(for:)))
+        _tipID = State(initialValue: tipTier.flatMap(SupportPolicy.tipID(for:)))
     }
 
     private var dark: Bool { scheme == .dark }
@@ -234,7 +234,7 @@ struct SupportSettings: View {
             if icon.isUnlocked(byTipTier: store.highestTipTier) {
                 return (icon, "Unlocked")
             }
-            guard let first = store.tips.first(where: { icon.isUnlocked(byTipTier: SupportStore.tipTier($0.id)) })
+            guard let first = store.tips.first(where: { icon.isUnlocked(byTipTier: SupportPolicy.tipTier($0.id)) })
             else { return nil }
             return (icon, "\(first.displayPrice) or more")
         }
@@ -330,7 +330,7 @@ struct SupportSettings: View {
                     if tipping {
                         let additions = catalog.tipIcons.filter {
                             !$0.isUnlocked(byTipTier: store.highestTipTier) &&
-                                $0.isUnlocked(byTipTier: SupportStore.tipTier(product.id))
+                                $0.isUnlocked(byTipTier: SupportPolicy.tipTier(product.id))
                         }
                         if !additions.isEmpty {
                             Text("One payment. Includes \(additions.map(\.title).formatted()).")

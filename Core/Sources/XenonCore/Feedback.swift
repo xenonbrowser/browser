@@ -157,6 +157,20 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     public static let bodyLimit = 8_000
     public static let maxImages = 3
 
+    public var remainingImageSlots: Int { max(0, Self.maxImages - images.count) }
+
+    public func canAttachPage(tabURL: URL?, isPrivate: Bool) -> Bool {
+        mode == .pageProblem && !isPrivate && pageContext?.isPrivate != true && tabURL != nil && tabURL == pageContext?.url
+            && !images.contains { $0.contentType == FeedbackImageFormat.png.rawValue } && remainingImageSlots > 0
+    }
+
+    public var selectionSummary: String {
+        switch mode {
+        case .pageProblem: problems.isEmpty ? "Choose" : problems.map(\.label).joined(separator: ", ")
+        case .general: areas.isEmpty ? "Optional" : areas.map(\.label).joined(separator: ", ")
+        }
+    }
+
     public var requestId: UUID
     public var mode: XenonFeedbackMode
     public var kind: FeedbackKind
@@ -991,7 +1005,7 @@ public final class XenonFeedbackStore {
     func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg, visibleAreaOnly: Bool = false,
                   replacing original: PreparedFeedbackImage? = nil) async -> Bool {
         guard isEditable else { return false }
-        guard original != nil || draft.images.count < XenonFeedbackDraft.maxImages else {
+        guard original != nil || draft.remainingImageSlots > 0 else {
             imageError = "Attach up to \(XenonFeedbackDraft.maxImages) images."
             return false
         }
@@ -999,7 +1013,7 @@ public final class XenonFeedbackStore {
         func stillEditing() -> Bool {
             guard !Task.isCancelled, draft.requestId == requestID, isEditable, checkRevision() else { return false }
             if let original { return draft.images.contains(original) }
-            return draft.images.count < XenonFeedbackDraft.maxImages
+            return draft.remainingImageSlots > 0
         }
         let prepared = await Task.detached { FeedbackImagePreparer.prepare(data, format: format) }.value
         guard stillEditing() else { return false }

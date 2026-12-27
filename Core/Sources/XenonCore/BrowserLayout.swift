@@ -1070,3 +1070,86 @@ public enum StartSection: String, StoredOrder, Identifiable, Sendable {
 
     public var id: Self { self }
 }
+
+/// The address pill sits at the top or the bottom, chosen separately for the folded and the open display.
+public enum AddressPosition {
+    public static let foldedKey = "xenon.address.folded"
+    public static let openKey = "xenon.address.open"
+    public static let choices = ["Top", "Bottom"]
+    public static let foldedDefault = choices[1]
+    public static let openDefault = choices[1]
+}
+
+/// Where the button pill sits, and what the address field offers while it is typed in.
+public enum ToolbarOptions {
+    public static let rightKey = "xenon.pill.onRight"
+    public static let bottomKey = "xenon.pill.bottom"
+    public static let contextualKey = "xenon.toolbars.smartButtons"
+    public static let besideKey = "xenon.address.beside"
+    /// A site's fixed bars stay below the status band, chosen separately for the folded and the open display.
+    public static let clearCameraKey = "xenon.toolbars.clearCamera"
+    public static let clearCameraOpenKey = "xenon.toolbars.clearCamera.open"
+    public static let clearCameraFoldedDefault = true
+    public static let clearCameraOpenDefault = false
+    /// On an iPad, the status bar gives its row to an address at the top.
+    public static let hideStatusBarKey = "xenon.address.hideStatusBar"
+    public static let tabsOpenKey = "xenon.tabs.opens"
+    public static let tabsOpen = ["Tab Overview", "Tab List"]
+    public static let tabLayoutKey = "xenon.tabs.layout"
+    public static let tabLayouts = ["Stack", "Tiles"]
+    public static func stacksTabs(_ layout: String) -> Bool { layout != tabLayouts[1] }
+    public static let suggestionsKey = "xenon.search.suggestions"
+    public static let pastSearchesKey = "xenon.address.pastSearches"
+    public static let openTabsKey = "xenon.address.openTabs"
+    public static let fillInKey = "xenon.address.fillIn"
+    public static let startPageKey = "xenon.address.startPage"
+    public static let standardKeyboardKey = "xenon.address.standardKeyboard"
+}
+
+extension ContextualButton {
+    public func settingVisibility(_ show: Bool, hidden: String) -> String {
+        let excluded = Self.named(hidden)
+        return show ? Self.remove([self], from: excluded) : Self.insert(self, at: excluded.count, into: excluded)
+    }
+}
+
+/// The optional stored value distinguishes an automatic toolbar from a deliberately empty one.
+public struct ToolbarOrderStore: Sendable {
+    public private(set) var stored: String?
+    public private(set) var overflow: String
+    public private(set) var feedbackIndex: Int?
+    private let offeringProfiles: Bool
+    private let testFlight: Bool
+
+    public init(stored: String?, overflow: String, feedbackIndex: Int?, multipleProfiles: Bool, bottom: Bool, testFlight: Bool) {
+        self.stored = stored
+        self.overflow = overflow
+        self.feedbackIndex = feedbackIndex
+        self.offeringProfiles = multipleProfiles && !bottom
+        self.testFlight = testFlight
+    }
+
+    public var standard: String { ToolbarButton.standard(offeringProfiles: offeringProfiles, overflow: overflow) }
+
+    public mutating func resetToolbar() {
+        if testFlight { feedbackIndex = nil }
+        stored = nil
+    }
+
+    public var order: ToolbarButton.Order {
+        get {
+            ToolbarButton.Order(stored ?? standard, overflow: overflow, testFlight: testFlight, feedbackIndex: feedbackIndex)
+        }
+        set {
+            if newValue.locked != nil {
+                let previous = order
+                feedbackIndex = newValue.feedbackIndex
+                // Moving only the required shortcut must leave an automatic toolbar automatic.
+                if previous.toolbarValue == newValue.toolbarValue && previous.more == newValue.more { return }
+            }
+            let updated = newValue.saving(over: ToolbarButton.Order(stored ?? standard, overflow: overflow))
+            stored = updated.toolbarValue
+            overflow = updated.moreValue
+        }
+    }
+}

@@ -4,6 +4,35 @@ import Testing
 
 @Suite("Release notes")
 struct ReleaseNotesTests {
+    @Test func firstLaunchAndLegacyInstallsDistinguishTheTourFromReleaseNotes() {
+        func launch(legacy: Bool, seen: Bool?) -> UpdateNoticeState {
+            UpdateNoticeState(lastVersion: nil, runningVersion: "1.4.0", previousRelease: "1.3.0",
+                              legacyInstall: legacy, walkthroughSeen: seen, seen: [], pending: [],
+                              canEnrollFeedback: false, previouslyOwed: false)
+        }
+        let fresh = launch(legacy: false, seen: nil)
+        #expect(fresh.needsWalkthrough && !fresh.owesNotes)
+        let legacy = launch(legacy: true, seen: nil)
+        #expect(!legacy.needsWalkthrough && legacy.owesNotes)
+        #expect(launch(legacy: true, seen: false).needsWalkthrough)
+    }
+
+    @Test func feedbackEligibilityFiltersBothPendingAndReplayedHighlights() {
+        func launch(canEnroll: Bool) -> UpdateNoticeState {
+            UpdateNoticeState(lastVersion: "1.7.1", runningVersion: "1.7.1", previousRelease: "1.7.0",
+                              legacyInstall: false, walkthroughSeen: true, seen: ["window-profiles"],
+                              pending: ["follow-feedback"], canEnrollFeedback: canEnroll, previouslyOwed: true)
+        }
+        let hidden = launch(canEnroll: false)
+        #expect(hidden.highlights.isEmpty && hidden.owesNotes)
+        #expect(!hidden.replayHighlights.contains { $0.preview == .feedback })
+        #expect(hidden.history.pending.contains("follow-feedback"))
+        let available = launch(canEnroll: true)
+        #expect(available.highlights.map(\.id) == ["follow-feedback"])
+        #expect(available.replayHighlights.contains { $0.preview == .feedback })
+        #expect(!available.owesNotes)
+    }
+
     private let storage = TestStorage()
 
     @Test func theNotesOfAVersionAreOwedAfterAnUpdateAndNotOnAFirstLaunch() {

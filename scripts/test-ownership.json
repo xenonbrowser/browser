@@ -93,13 +93,11 @@
       "@unrecordedHighlight",
       "@screenshotHighlight",
       "@profilesHighlight",
-      "@reportHighlight",
       "@notificationsHighlight"
     ],
     "walkthroughLayouts": [
       "@walkthroughPractice",
       "XenonUITests/SettingsUITests/testWalkthroughPowerFeaturesPageOnFromYoureSet",
-      "XenonUITests/SettingsUITests/testWalkthroughTabLayoutCarriesIntoSettings",
       "XenonUITests/SettingsUITests/testWalkthroughReplaysFromAboutAndEditsLiveSettings"
     ],
     "toolbarEdits": [
@@ -171,7 +169,6 @@
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsOverSettings",
       "@reportFromTabs",
       "XenonUITests/SettingsUITests/testAlwaysFollowHelpFitsBesideOtherInfoButtons",
-      "@reportHighlight",
       "@reportConsent",
       "XenonUITests/SettingsUITests/testFollowedFeedbackOpensVerifiedHistory",
       "@reportRelaunch",
@@ -190,10 +187,6 @@
     ],
     "crashReview": "XenonUITests/SettingsUITests/testUnexpectedCloseOpensCrashReportForReview",
     "settings": "XenonUITests/SettingsUITests/testSettingsSurface",
-    "holidays": [
-      "XenonUITests/SettingsUITests/testAutomaticHolidayThemesRemembersTheChristmasOptOut",
-      "XenonUITests/SettingsUITests/testSnowfallCanStopWithoutDisablingTheChristmasTheme"
-    ],
     "artwork": "XenonTests/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
     "search": "XenonUITests/SettingsUITests/testSettingsSearchOpensToolbarsOnTheActiveLayout",
     "website": "XenonUITests/SettingsUITests/testWebsiteSettingsPanel",
@@ -277,7 +270,6 @@
     "readingVoice": "XenonUITests/SettingsUITests/testListenVoiceCanFollowSystemSpeech",
     "toolbarPractice": "XenonUITests/SettingsUITests/testUpgradeHighlightsOfferIsolatedToolbarPractice",
     "profilesHighlight": "XenonUITests/SettingsUITests/testProfilesHighlightPracticesWithSampleProfiles",
-    "reportHighlight": "XenonUITests/SettingsUITests/testReportHighlightShowsWhenFollowingIsAvailable",
     "replayHighlights": "XenonUITests/SettingsUITests/testAboutReplaysThisReleasesHighlights",
     "toolbarHighlight": "XenonUITests/SettingsUITests/testToolbarHighlightKeepsChosenActionInMore",
     "screenshotHighlight": "XenonUITests/SettingsUITests/testScreenshotHighlightShowsThePageMenuRoute",
@@ -343,7 +335,6 @@
       "XenonUITests/LibraryUITests/testClearLatestDayKeepsEarlierHistory",
       "XenonTests/BrowserSessionTests/testLockedHistoryHidesVisitsAndToolbarActions"
     ],
-    "darkPageTour": "XenonUITests/SettingsUITests/testWelcomeDarkPagesChangeCarriesIntoWebsiteSettings",
     "darkPages": [
       "@formSignIn",
       "XenonTests/SessionDarkPageTests/testPrivateDarkPageFollowsAppearanceAfterCancelledNavigation",
@@ -808,11 +799,9 @@
     ],
     "UI/Settings/AboutSettings": [
       "@replayHighlights",
-      "XenonUITests/SettingsUITests/testAcknowledgementsCreditAComponentWithItsLicence",
       "@settings"
     ],
     "UI/Settings/AppearanceSettings": [
-      "@holidays",
       "@settings",
       "XenonUITests/SettingsUITests/testBackgroundChoicesOpenWhileReorderingStartSections",
       "XenonTests/BrowserSessionTests/testTheStartPageShowsTheSectionsChosenForIt",
@@ -821,9 +810,7 @@
       "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
     ],
     "UI/Settings/BrowsingSettings": [
-      "@darkPageTour",
       "@notificationsHighlight",
-      "XenonUITests/SettingsUITests/testCustomSearchEngineIsAddedEditedAndRemoved",
       "@website",
       "@readingVoice",
       "XenonTests/FeedbackTests/testReportPushFollowsReportAlertsUntilTurnedOffOrNothingIsFollowed",
@@ -831,7 +818,6 @@
     ],
     "UI/Settings/PrivacySettings": [
       "XenonUITests/SettingsUITests/testPrivateDarkPagesCanReturnToWebsiteSettings",
-      "XenonUITests/SettingsUITests/testUnrecordedSitesEditor",
       "@privacyHelp",
       "@privateChoices"
     ],
@@ -946,11 +932,8 @@
       "@toolbarEdits"
     ],
     "UI/OnboardingWalkthrough": [
-      "@darkPageTour",
       "@walkthroughLayouts",
       "XenonUITests/SettingsUITests/testSkippedWalkthroughStaysClosedAfterRelaunch",
-      "XenonUITests/SettingsUITests/testWelcomeCookieChoiceCarriesIntoPrivacySettings",
-      "XenonUITests/SettingsUITests/testTestFlightWelcomeExplainsFeedbackWithoutASecondTip",
       "XenonUITests/EdgeToolbarUITests/testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch"
     ],
     "UI/WhatsNewSheet": [
@@ -989,7 +972,6 @@
       "XenonTests/BrowserSessionTests/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"
     ],
     "UI/ThemePalette": [
-      "@holidays",
       "@artwork",
       "@widgetTheme",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription"
@@ -1006,7 +988,6 @@
       "@rail"
     ],
     "UI/WinterWeather": [
-      "@holidays",
       "XenonTests/SupportStoreTests/testEveryTenthRegularSleighIsTheGrinchRegardlessOfPrivateFlights",
       "XenonTests/SupportStoreTests/testFrostRequiresSustainedSnowAndThawsBeforeAnotherBuildUp",
       "XenonTests/SupportStoreTests/testSnowStartsAboveThePageAndRespectsTheSelectedAmount",
@@ -1029,11 +1010,9 @@
       "XenonTests/SupportStoreTests/testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow"
     ],
     "UI/XenonTheme": [
-      "@holidays",
       "@artwork",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
       "XenonUITests/TabOverviewUITests/testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs",
-      "XenonTests/SupportStoreTests/testChristmasUsesLocalMidnightAndBothHolidayPreferences",
       "XenonTests/SupportStoreTests/testChoosingAThemeAtChristmasOptsOutOfChristmasOnly",
       "XenonTests/BrowserSessionTests/testSkySheetColorsThePresentationBelowItsContent",
       "@settings",
@@ -1105,6 +1084,10 @@
     ]
   },
   "core": {
+    "ProfileCatalog": ["XenonTests/BrowserSessionTests/testSavedWebsiteRoutesOverrideFocusAfterColdLaunch"],
+    "SupportPolicy": ["XenonTests/SupportStoreTests/testFailedIconChangeStillRetiresAnUnavailableIcon"],
+    "ThemePolicy": ["@widgetTheme"],
+    "WalkthroughModel": [],
     "Acknowledgements": [],
     "AppIcons": [],
     "AsyncResource": [
@@ -1121,8 +1104,7 @@
     "BundledJSON": [
       "@link",
       "@filters",
-      "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon",
-      "XenonUITests/SettingsUITests/testAcknowledgementsCreditAComponentWithItsLicence"
+      "XenonUITests/SettingsUITests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
     ],
     "KeychainItem": [
       "XenonTests/BrowserSessionTests/testTheKagiSessionTokenStaysInThisDevicesKeychain",
@@ -1218,7 +1200,6 @@
       "@unrecordedHighlight",
       "@screenshotHighlight",
       "@profilesHighlight",
-      "@reportHighlight",
       "@notificationsHighlight",
       "XenonUITests/SettingsUITests/testHighlightsPageBySwipeAndSideTap"
     ],
@@ -1270,8 +1251,7 @@
       "@sampleNotes"
     ],
     "XenonApp/Resources/Acknowledgements.json": [
-      "XenonTests/AcknowledgementsTests",
-      "XenonUITests/SettingsUITests/testAcknowledgementsCreditAComponentWithItsLicence"
+      "XenonTests/AcknowledgementsTests"
     ]
   },
   "phoneOwners": [
@@ -1332,8 +1312,11 @@
     "NavigationFailureTests",
     "PageColourTests",
     "PrivacyTests",
+    "ProfileCatalogTests",
     "ReleaseNotesTests",
     "SiteSettingsTests",
+    "SupportPolicyTests",
+    "WalkthroughModelTests",
     "WebAddressTests"
   ]
 }

@@ -222,6 +222,8 @@ targets:
     sources:
       - Extensions/Widgets.swift
       # The widget wears the browser's themes.
+      - path: Core/Sources/XenonCore/ThemePolicy.swift
+        group: Extensions
       - path: XenonApp/UI/ThemePalette.swift
         group: Extensions
       - path: Extensions/WidgetArt.xcassets

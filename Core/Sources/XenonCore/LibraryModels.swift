@@ -313,3 +313,23 @@ public final class BrowserSnapshots {
         await writer?.value
     }
 }
+
+public enum HistoryDateRange {
+    /// Both dates are included. The upper bound is the next local midnight, even on a DST change.
+    public static func days(from start: Date, through end: Date, calendar: Calendar = .current) -> Range<Date>? {
+        let lower = calendar.startOfDay(for: start)
+        guard let upper = calendar.dateInterval(of: .day, for: end)?.end, lower < upper else { return nil }
+        return lower..<upper
+    }
+
+    public static func grouped(_ entries: [HistoryEntry], calendar: Calendar = .current) -> [Date: [HistoryEntry]] {
+        let visits = entries.flatMap { visit in
+            visit.days.keys.map { date in
+                var row = visit
+                row.lastVisitedAt = date
+                return row
+            }
+        }
+        return Dictionary(grouping: visits) { calendar.startOfDay(for: $0.lastVisitedAt) }
+    }
+}

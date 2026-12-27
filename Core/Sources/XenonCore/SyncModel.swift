@@ -668,4 +668,34 @@ public final class SyncModel {
         }
     }
 }
+
+public enum SyncGuideState {
+    public enum Close: Sendable { case confirm, abandonPairing, stopTour, dismiss }
+
+    public enum Step: Hashable, Sendable {
+        case tour, preparing, unlock, recover, erasing, ask, compare, kit, check, done
+
+        public var close: Close {
+            switch self {
+            case .preparing, .kit, .check: .confirm
+            case .ask, .compare: .abandonPairing
+            case .tour: .stopTour
+            case .unlock, .recover, .erasing, .done: .dismiss
+            }
+        }
+    }
+
+    public static func step(stage: SyncModel.Stage, recovering: Bool, hasKit: Bool, checks: Bool, signingIn: Bool) -> Step {
+        switch stage {
+        case .loading, .locked, .signedOut: .tour
+        case .signedIn(.empty): .preparing
+        case .signedIn(.erasing): .erasing
+        case .signedIn: recovering ? .recover : .unlock
+        case .waiting: .ask
+        case .comparing: .compare
+        case .connected:
+            if hasKit { checks ? .check : .kit } else { signingIn ? .preparing : .done }
+        }
+    }
+}
 #endif

@@ -8,31 +8,11 @@ import WebKit
 /// its defaults, session slots, WebKit store and Keychain item never move during upgrade.
 @MainActor
 final class BrowserProfiles: ObservableObject {
-    struct Identity: Codable, Identifiable, Equatable {
-        let id: UUID?
-        var name: String
-        var symbol = "person.crop.circle"
-        var picture: Data?
-        var locked = false
-        var routingID: String { BrowserProfiles.routingID(id) }
-    }
+    typealias Identity = ProfileIdentity
+    typealias WebsiteRule = WebsiteProfileRule
+    private typealias Catalog = ProfileCatalog
 
-    nonisolated static func routingID(_ id: UUID?) -> String { id?.uuidString ?? "original" }
-
-    private struct Catalog: Codable {
-        var ids: Set<UUID> = []
-        // Optional for catalogs written before profiles could be named.
-        var identities: [Identity]?
-        var showsIcon: Bool?
-        var assignments: [String: UUID] = [:]
-        var beforeFocus: [String: String]?
-        var removing: Set<UUID> = []
-    }
-
-    struct WebsiteRule: Codable, Equatable {
-        var profile: String
-        var subdomains: Bool
-    }
+    nonisolated static func routingID(_ id: UUID?) -> String { Identity.routingID(id) }
 
     private static let websiteKey = "browser.websiteProfiles.v1"
     private static let focusKey = "browser.focusProfile.v1"
@@ -47,11 +27,7 @@ final class BrowserProfiles: ObservableObject {
     private var focusRevision = 0
     var focus: Identity? { focusID.flatMap(resolve) }
 
-    func resolve(_ key: String) -> Identity? {
-        if key == "original" { return identity(nil) }
-        guard let id = UUID(uuidString: key), catalog.ids.contains(id) else { return nil }
-        return identity(id)
-    }
+    func resolve(_ key: String) -> Identity? { catalog.resolve(key) }
 
     func setFocus(_ key: String?) {
         focusRevision += 1
@@ -79,20 +55,12 @@ final class BrowserProfiles: ObservableObject {
         websites[host] = WebsiteRule(profile: profile, subdomains: subdomains)
     }
 
-    // Walk label boundaries from most specific to least. Unlike content settings,
-    // "www" and the bare domain remain distinct unless the user opts in.
     func matchingWebsite(_ host: String, excludingExact: Bool = false) -> String? {
-        DomainName.suffixes(of: host).lazy.map(String.init).first { key in
-            guard let rule = websites[key] else { return false }
-            return (key == host ? !excludingExact : rule.subdomains) && resolve(rule.profile) != nil
-        }
+        catalog.matchingWebsite(host, in: websites, excludingExact: excludingExact)
     }
 
     func preferred(for host: String?, in scene: String, excludingExact: Bool = false) -> Identity {
-        if let host, let key = matchingWebsite(host, excludingExact: excludingExact),
-           let rule = websites[key], let target = resolve(rule.profile) { return target }
-        let key = slot(scene)
-        return focus ?? catalog.beforeFocus?[key].flatMap(resolve) ?? identity(catalog.assignments[key])
+        catalog.preferred(for: host, in: slot(scene), websites: websites, focus: focusID, excludingExact: excludingExact)
     }
 
     private static let key = "browser.profiles.v1"
@@ -164,21 +132,12 @@ final class BrowserProfiles: ObservableObject {
     }
     #endif
 
-    func identity(_ id: UUID?) -> Identity {
-        catalog.identities?.first { $0.id == id }
-            ?? Identity(id: id, name: id.map { "Profile " + $0.uuidString.prefix(4) } ?? "Default")
-    }
-
+    func identity(_ id: UUID?) -> Identity { catalog.identity(id) }
     var hasAlternatives: Bool { !catalog.ids.isEmpty }
-
-    var choices: [Identity] {
-        [identity(nil)] + catalog.ids.map { identity($0) }.sorted {
-            $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
-    }
+    var choices: [Identity] { catalog.choices }
 
     func available(_ name: String, excluding current: Identity? = nil) -> Bool {
-        !name.isEmpty && !choices.contains { $0 != current && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+        catalog.available(name, excluding: current)
     }
 
     var showsIcon: Bool {
@@ -186,11 +145,7 @@ final class BrowserProfiles: ObservableObject {
         set { catalog.showsIcon = newValue }
     }
 
-    var suggestedName: String {
-        var number = catalog.ids.count + 2
-        while !available("Profile \(number)") { number += 1 }
-        return "Profile \(number)"
-    }
+    var suggestedName: String { catalog.suggestedName }
 
     @discardableResult
     func create(name: String? = nil, symbol: String = "person.crop.circle", picture: Data? = nil, locked: Bool = false) -> UUID {

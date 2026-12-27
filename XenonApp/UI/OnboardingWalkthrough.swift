@@ -30,72 +30,12 @@ struct OnboardingWalkthrough: View {
 
     private var step: Step { position.page }
 
-    private var essentials: [Step] {
-        [Step.welcome, .feedback, .toolbars, .tabs, .menu, .search, .privacy, .darkPages, .finish]
-            .filter { $0 != .feedback || (teachesFeedback && browser.profile.isTestFlight) }
+    private typealias Step = WalkthroughFlow.Step
+    private var flow: WalkthroughFlow {
+        WalkthroughFlow(testFlight: browser.profile.isTestFlight, teachesFeedback: teachesFeedback)
     }
-
-    private var steps: [Step] { Step.power.contains(step) ? Step.power : essentials }
-
-    private enum Step: Hashable {
-        case welcome, feedback, toolbars, tabs, menu, search, privacy, darkPages, finish
-        case moveButtons, bangs, groups, tabLayout, website, lock, links, customize
-
-        static let power: [Step] = [.moveButtons, .bangs, .groups, .tabLayout, .website, .lock, .links, .customize]
-
-        var title: String {
-            switch self {
-            case .welcome: "Welcome to Xenon"
-            case .feedback: FeedbackTip.title
-            case .toolbars: "Hide the toolbars"
-            case .tabs: "Your tabs"
-            case .menu: "The page menu"
-            case .search: "Search"
-            case .privacy: "Privacy"
-            case .darkPages: SettingsPage.Control.darkPages
-            case .finish: "You’re set"
-            case .moveButtons: "Move the buttons"
-            case .bangs: "Bangs"
-            case .groups: "Tab groups and Search Tabs"
-            case .tabLayout: "Tab layout"
-            case .website: SettingsPage.websiteSettings.title
-            case .lock: "Lock private tabs"
-            case .links: SettingsPage.openLinks.title
-            case .customize: "Make it yours"
-            }
-        }
-
-        var symbol: String {
-            switch self {
-            case .toolbars: ToolbarButton.hideToolbars.symbol
-            case .tabs: ToolbarButton.tabs.symbol
-            case .menu: ToolbarButton.pageMenu.symbol
-            case .search: "magnifyingglass"
-            case .privacy: "shield.lefthalf.filled"
-            case .darkPages: PageMenuItem.darkPage.symbol
-            case .moveButtons: "arrow.up.and.down.and.arrow.left.and.right"
-            case .bangs: "exclamationmark.circle"
-            case .groups: SettingsPage.tabGroups.symbol
-            case .tabLayout: "square.grid.2x2"
-            case .website: SettingsPage.websiteSettings.symbol
-            case .lock: "lock"
-            case .links: SettingsPage.openLinks.symbol
-            case .customize: SettingsPage.browserTheme.symbol
-            default: "checkmark"
-            }
-        }
-
-        var practice: PracticeBrowser.Lesson? {
-            switch self {
-            case .welcome: .welcome
-            case .toolbars: .toolbars
-            case .tabs: .tabs
-            case .menu: .menu
-            case .moveButtons: .moveButtons
-            default: nil
-            }
-        }
-    }
+    private var essentials: [Step] { flow.essentials }
+    private var steps: [Step] { flow.steps(at: step) }
 
     private var style: BrowserStyle { layouts.style(on: window.display) }
     private var bar: Bool { atBottom || style == .classic }
@@ -177,13 +117,7 @@ struct OnboardingWalkthrough: View {
     }
 
     private func move(_ distance: Int) {
-        let target = (steps.firstIndex(of: step) ?? 0) + distance
-        guard distance != 0 else { return }
-        if step == .moveButtons && target == -1 {
-            show(.finish)
-        } else if steps.indices.contains(target) {
-            show(steps[target])
-        }
+        if let target = flow.destination(from: step, by: distance) { show(target) }
     }
 
     private func show(_ destination: Step) {
@@ -348,6 +282,61 @@ struct FeedbackTip: View {
                     .offset(x: onRight ? offset : -offset)
             }
             .accessibilityHidden(true)
+        }
+    }
+}
+
+@MainActor private extension WalkthroughFlow.Step {
+    var title: String {
+        switch self {
+        case .welcome: "Welcome to Xenon"
+        case .feedback: FeedbackTip.title
+        case .toolbars: "Hide the toolbars"
+        case .tabs: "Your tabs"
+        case .menu: "The page menu"
+        case .search: "Search"
+        case .privacy: "Privacy"
+        case .darkPages: SettingsPage.Control.darkPages
+        case .finish: "You’re set"
+        case .moveButtons: "Move the buttons"
+        case .bangs: "Bangs"
+        case .groups: "Tab groups and Search Tabs"
+        case .tabLayout: "Tab layout"
+        case .website: SettingsPage.websiteSettings.title
+        case .lock: "Lock private tabs"
+        case .links: SettingsPage.openLinks.title
+        case .customize: "Make it yours"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .toolbars: ToolbarButton.hideToolbars.symbol
+        case .tabs: ToolbarButton.tabs.symbol
+        case .menu: ToolbarButton.pageMenu.symbol
+        case .search: "magnifyingglass"
+        case .privacy: "shield.lefthalf.filled"
+        case .darkPages: PageMenuItem.darkPage.symbol
+        case .moveButtons: "arrow.up.and.down.and.arrow.left.and.right"
+        case .bangs: "exclamationmark.circle"
+        case .groups: SettingsPage.tabGroups.symbol
+        case .tabLayout: "square.grid.2x2"
+        case .website: SettingsPage.websiteSettings.symbol
+        case .lock: "lock"
+        case .links: SettingsPage.openLinks.symbol
+        case .customize: SettingsPage.browserTheme.symbol
+        default: "checkmark"
+        }
+    }
+
+    var practice: PracticeBrowser.Lesson? {
+        switch self {
+        case .welcome: .welcome
+        case .toolbars: .toolbars
+        case .tabs: .tabs
+        case .menu: .menu
+        case .moveButtons: .moveButtons
+        default: nil
         }
     }
 }

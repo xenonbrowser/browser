@@ -17,19 +17,6 @@ extension UIApplication: IconApplication {}
 @MainActor @Observable
 final class SupportStore {
     static let shared = SupportStore()
-    private static let subscriptions = ["dev.kil.xenon.supporter.monthly", "dev.kil.xenon.supporter.annual"]
-    // A tier is the same purchase in every storefront, regardless of currency or local pricing.
-    private nonisolated static let tipTiers = [199, 499, 999, 2499, 4999]
-    private nonisolated static let consumables = tipTiers.map { "dev.kil.xenon.tip.\($0)" }
-
-    nonisolated static func tipID(for tier: Int) -> String? {
-        tipTiers.firstIndex(of: tier).map { consumables[$0] }
-    }
-
-    nonisolated static func tipTier(_ id: String) -> Int {
-        guard let index = consumables.firstIndex(of: id) else { return 0 }
-        return tipTiers[index]
-    }
 
     private static let t3Key = "xenon.appearance.t3Unlocked"
     private let defaults: UserDefaults
@@ -57,8 +44,7 @@ final class SupportStore {
 
     /// A local cosmetic unlock, independent of purchases. Never store the visited URL here.
     func unlockAppearance(for url: URL) -> Bool {
-        guard !unlockedT3, url.scheme?.lowercased() == "https", url.host?.lowercased() == "t3.codes",
-              url.port == nil || url.port == 443 else { return false }
+        guard !unlockedT3, SupportPolicy.unlocksT3(url) else { return false }
         unlockedT3 = true
         defaults.set(true, forKey: Self.t3Key)
         return true
@@ -68,7 +54,7 @@ final class SupportStore {
     private var verifiedTipTier = 0
     var highestTipTier: Int {
         #if XENON_DEV
-        if Self.canPreview, previewTips, let top = Self.tipTiers.last { return top }
+        if Self.canPreview, previewTips, let top = SupportPolicy.tipTiers.last { return top }
         #endif
         return verifiedTipTier
     }
@@ -81,7 +67,7 @@ final class SupportStore {
     }
 
     #if XENON_DEV
-    static let canPreview = Bundle.main.bundleIdentifier == "dev.kil.xenon.dev"
+    static let canPreview = SupportPolicy.isDevBuild(Bundle.main.bundleIdentifier)
     private static let supporterPreviewKey = "xenon.dev.previewSupporter"
     private static let tipPreviewKey = "xenon.dev.previewTips"
     var previewSupporter: Bool {
@@ -158,10 +144,10 @@ final class SupportStore {
         loading = true
         defer { loading = false }
         let products = AppStore.canMakePayments
-            ? (try? await fetch(Self.subscriptions + Self.consumables)) ?? []
+            ? (try? await fetch(SupportPolicy.subscriptions + SupportPolicy.consumables)) ?? []
             : []
-        plans = Self.subscriptions.compactMap { id in products.first { $0.id == id && $0.type == .autoRenewable } }
-        tips = Self.consumables.compactMap { id in products.first { $0.id == id && $0.type == .consumable } }
+        plans = SupportPolicy.subscriptions.compactMap { id in products.first { $0.id == id && $0.type == .autoRenewable } }
+        tips = SupportPolicy.consumables.compactMap { id in products.first { $0.id == id && $0.type == .consumable } }
     }
 
     func purchase(_ product: Product, using buy: (Product) async throws -> Product.PurchaseResult) async {
@@ -174,10 +160,7 @@ final class SupportStore {
             case .success(.verified(let transaction)):
                 await deliver(transaction)
                 if product.type == .consumable {
-                    let tier = min(Self.tipTier(product.id), verifiedTipTier)
-                    let names = tipIcons.filter { $0.isUnlocked(byTipTier: tier) }.map(\.title)
-                    message = names.isEmpty ? "Thank you for the tip!"
-                        : "Thank you! Find \(names.formatted()) in Settings under App Icon and Browser Theme."
+                    message = SupportPolicy.purchaseMessage(product.id, verifiedTier: verifiedTipTier, icons: tipIcons)
                 }
             case .pending:
                 pendingID = product.id
@@ -192,7 +175,7 @@ final class SupportStore {
     }
 
     private func deliver(_ transaction: Transaction) async {
-        guard Self.subscriptions.contains(transaction.productID) || Self.consumables.contains(transaction.productID)
+        guard SupportPolicy.subscriptions.contains(transaction.productID) || SupportPolicy.consumables.contains(transaction.productID)
         else { return }
         if pendingID == transaction.productID {
             pendingID = nil
@@ -209,9 +192,7 @@ final class SupportStore {
         message = nil
         try await AppStore.sync()
         await refresh()
-        var names = tipIcons.filter { $0.isUnlocked(byTipTier: verifiedTipTier) }.map(\.title)
-        if accessUntil != nil { names.insert("Xenon Supporter", at: 0) }
-        message = names.isEmpty ? "No purchases to restore." : "Restored \(names.formatted())."
+        message = SupportPolicy.restoreMessage(supporter: accessUntil != nil, verifiedTier: verifiedTipTier, icons: tipIcons)
     }
 
     // Only derive availability. Replaying a finished tip must never deliver another item or credit.
@@ -220,8 +201,8 @@ final class SupportStore {
         for await case .verified(let transaction) in Transaction.all {
             if Task.isCancelled { return 0 }
             guard transaction.productType == .consumable, transaction.revocationDate == nil else { continue }
-            highest = max(highest, tipTier(transaction.productID))
-            if highest == tipTiers.last { break }
+            highest = max(highest, SupportPolicy.tipTier(transaction.productID))
+            if highest == SupportPolicy.tipTiers.last { break }
         }
         return highest
     }
@@ -247,7 +228,7 @@ final class SupportStore {
         async let history = Self.highestVerifiedTipTier()
         var validUntil: Date?
         for await case .verified(let transaction) in Transaction.currentEntitlements {
-            guard Self.subscriptions.contains(transaction.productID), transaction.productType == .autoRenewable,
+            guard SupportPolicy.subscriptions.contains(transaction.productID), transaction.productType == .autoRenewable,
                   transaction.revocationDate == nil, !transaction.isUpgraded else { continue }
             var deadline = transaction.expirationDate
             if let status = await transaction.subscriptionStatus, status.state == .inGracePeriod {
@@ -275,8 +256,12 @@ final class SupportStore {
         await restoreFreeIconIfNeeded()
     }
 
+    var access: SupportAccess {
+        SupportAccess(supporter: active, highestTipTier: highestTipTier, unlockedT3: unlockedT3, tipIcons: tipIcons)
+    }
+
     func availableIcons(in catalog: AppIconCatalog) -> AppIconCatalog {
-        catalog.available(supporter: active, highestTipTier: highestTipTier, unlockedT3: unlockedT3)
+        access.availableIcons(in: catalog)
     }
 
     func choose(_ icon: AppIconEntry, from catalog: AppIconCatalog) async throws {
@@ -308,13 +293,9 @@ final class SupportStore {
         let app = application()
         guard app.alternateIconName != nil, app.applicationState == .active else { return }
         let catalog = await AppIconCatalog.loadBundled()
-        let free = catalog.available(unlockedT3: unlockedT3)
         guard !changingIcon, let name = app.alternateIconName,
-              catalog.icons.contains(where: { $0.id == name }),
-              !availableIcons(in: catalog).icons.contains(where: { $0.id == name }) else { return }
-        let saved = defaults.string(forKey: Self.freeIconKey)
-        let fallback = free.icons.first { $0.id == saved } ?? free.primaryIcon
-        guard let fallback else { return }
+              let fallback = access.fallback(for: name, in: catalog, saved: defaults.string(forKey: Self.freeIconKey))
+        else { return }
         do {
             try await install(fallback)
         } catch {

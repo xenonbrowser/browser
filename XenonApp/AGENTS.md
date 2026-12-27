@@ -144,6 +144,6 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 Use the real Settings bindings. Verify replay preserves choices, a change survives dismissal, and an ordinary relaunch
 leaves the browser available. Run `testSkippedWalkthroughStaysClosedAfterRelaunch`,
 `testWalkthroughReplaysFromAboutAndEditsLiveSettings`, `testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage`,
-`testWalkthroughPowerFeaturesPageOnFromYoureSet`, `testWalkthroughTabLayoutCarriesIntoSettings` and the affected
+`testWalkthroughPowerFeaturesPageOnFromYoureSet`, the `WalkthroughModelTests` package suite and the affected
 feature tests.
 Record the steps checked and any needed corrections in the PR. Keep this list in sync when adding or removing steps.

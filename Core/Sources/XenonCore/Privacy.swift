@@ -285,3 +285,54 @@ public enum ContentBlockerRuleGenerator {
         }.sorted()
     }
 }
+
+/// Raw values preserve choices saved by earlier versions. Only the labels changed.
+public enum DarkPageMode: String, CaseIterable, Sendable {
+    public static let key = "xenon.site.darkPages"
+    public static let privateKey = "xenon.private.darkPages"
+    case off = "Off", match = "Match System", on = "On"
+
+    public var title: String {
+        switch self {
+        case .off: "Off"
+        case .match: "Match Appearance"
+        case .on: "Always On"
+        }
+    }
+
+    public func enabled(darkAppearance: Bool) -> Bool {
+        self == .on || (self == .match && darkAppearance)
+    }
+
+    public static func prepare(_ defaults: UserDefaults, existing: Bool) {
+        if defaults.object(forKey: Self.key) == nil {
+            defaults.set((existing ? Self.match : .off).rawValue, forKey: Self.key)
+        }
+        // The old switch meant force on or inherit. Inheritance has no stored value.
+        let key = Self.privateKey
+        if let old = defaults.object(forKey: key) as? Bool {
+            defaults.set(old ? Self.on.rawValue : nil, forKey: key)
+        }
+    }
+}
+
+extension PrivacySettings {
+    public static let cookiePopupsKey = "xenon.privacy.cookiePopups"
+    public static let cookiePopupsDefault = true
+
+    public static func registerDefaults(in defaults: UserDefaults) {
+        defaults.register(defaults: [cookiePopupsKey: cookiePopupsDefault])
+    }
+
+    /// Return the original host for insertion. Only the storage boundary strips a leading www.
+    public static func unrecordedCandidate(_ address: String, existing: Set<String>) -> String? {
+        guard let result = BrowserAddressResolver(savedLink: true).resolveDetailed(address), result.kind == .direct,
+              let host = result.url.host, newUnrecordedHost(host, existing: existing) != nil else { return nil }
+        return host
+    }
+
+    public static func newUnrecordedHost(_ host: String, existing: Set<String>) -> String? {
+        guard let normalized = DomainName.normalize(host), !DomainName.matches(normalized, in: existing) else { return nil }
+        return normalized
+    }
+}
