@@ -7,6 +7,16 @@ import Testing
 
 @Suite("Privacy settings and content blocker rules")
 struct PrivacyTests {
+    @Test func unrecordedSitesStripOnlyOneWWWAndRejectCoveredHosts() throws {
+        let address = "https://www.www.example.org/news"
+        let host = try #require(PrivacySettings.unrecordedCandidate(address, existing: []))
+        let saved = try #require(PrivacySettings.newUnrecordedHost(host, existing: []))
+        #expect(saved == "www.example.org")
+        #expect(PrivacySettings.unrecordedCandidate(address, existing: [saved]) == nil)
+        #expect(PrivacySettings.unrecordedCandidate("a.example.org", existing: ["example.org"]) == nil)
+        #expect(PrivacySettings.unrecordedCandidate("two words", existing: []) == nil)
+    }
+
     @Test(arguments: [
         ("https://example.test/?fbclid=123", "https://example.test/"),
         ("http://example.test:8000/a%2fb?UtM_medium=one&gclid&%75tm_source=x#here", "http://example.test:8000/a%2fb#here"),

@@ -62,23 +62,6 @@ final class SupportStoreTests: XCTestCase {
         return .success(.verified(transaction))
     }
 
-    func testChristmasUsesLocalMidnightAndBothHolidayPreferences() throws {
-        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 9 * 3600))
-        let start = try Date("2026-12-18T15:00:00Z", strategy: .iso8601)
-        let end = try Date("2026-12-25T15:00:00Z", strategy: .iso8601)
-        func holiday(_ date: Date, automatic: Bool = true, christmas: Bool = true) -> XenonTheme.Collection? {
-            let inSeason = XenonTheme.Collection.isChristmasWeek(date, in: zone)
-            return XenonTheme.Collection.holiday(duringChristmasWeek: inSeason, automatic: automatic, christmas: christmas)
-        }
-        XCTAssertNil(holiday(start - 1))
-        XCTAssertEqual(holiday(start), .christmas)
-        XCTAssertEqual(holiday(end - 1), .christmas)
-        XCTAssertNil(holiday(end))
-        XCTAssertNil(holiday(start, automatic: false))
-        XCTAssertNil(holiday(start, christmas: false))
-        XCTAssertEqual(holiday(try Date("2027-12-24T12:00:00Z", strategy: .iso8601)), .christmas)
-    }
-
     func testTheWidgetChangesForChristmasWeekByItself() throws {
         let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 9 * 3600))
         let start = try Date("2026-12-18T15:00:00Z", strategy: .iso8601)

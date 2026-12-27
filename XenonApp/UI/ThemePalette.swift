@@ -1,4 +1,7 @@
 import SwiftUI
+#if !XENON_WIDGET
+import XenonCore
+#endif
 
 extension Bundle {
     /// The app's bundle, whose colors and marks the widget draws with instead of shipping copies.
@@ -10,85 +13,7 @@ extension Bundle {
 
 /// The regular and private palettes, compiled into the app and the widget. Purchases, artwork and effects stay in the app.
 struct XenonTheme {
-    // The same collection is selectable independently in Appearance and Start Page.
-    enum Collection: String, CaseIterable {
-        case christmas = "Christmas"
-        case standard = "Default", aurora = "Aurora", ember = "Ember"
-
-        case rewind = "Rewind", ripple = "Ripple", orbit = "Orbit"
-        case t3 = "T3 Code"
-        case opal = "Opal", alloy = "Alloy", gold = "Gold", diamond = "Diamond"
-
-        static let themeKey = "xenon.support.theme"
-        static let privateKey = "xenon.support.privateTheme"
-        static let groundKey = "xenon.support.background"
-
-        static let holidaysKey = "xenon.appearance.automaticHolidays"
-        static let christmasKey = "xenon.appearance.christmas"
-
-        /// A seasonal overlay never becomes a saved theme or an independent background.
-        static var permanent: [Self] { allCases.filter { $0 != .christmas } }
-
-        static func isChristmasWeek(_ date: Date, in zone: TimeZone = .current) -> Bool {
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = zone
-            let local = calendar.dateComponents([.month, .day], from: date)
-            return local.month == 12 && (19...25).contains(local.day ?? 0)
-        }
-
-        /// The next local midnight when Christmas week starts or ends.
-        static func christmasWeekChange(after date: Date, in zone: TimeZone = .current) -> Date? {
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = zone
-            return [19, 26].compactMap {
-                calendar.nextDate(after: date, matching: DateComponents(month: 12, day: $0, hour: 0), matchingPolicy: .nextTime)
-            }.min()
-        }
-
-        static func holiday(duringChristmasWeek inSeason: Bool, automatic: Bool, christmas: Bool) -> Self? {
-            inSeason && automatic && christmas ? .christmas : nil
-        }
-
-        /// The regular theme the widget shows on a date. Without one it knows, that is Default.
-        static func shown(_ appearance: BrowserEntry.WidgetSnapshot.Appearance?, at date: Date,
-                          in zone: TimeZone = .current) -> Self {
-            guard let appearance else { return .standard }
-            return holiday(duringChristmasWeek: isChristmasWeek(date, in: zone), automatic: appearance.christmas,
-                           christmas: appearance.christmas) ?? Self(rawValue: appearance.theme) ?? .standard
-        }
-
-        var palette: XenonTheme {
-            switch self {
-            case .christmas: .christmas
-            case .standard: .standard
-            case .aurora: .aurora
-            case .ember: .ember
-            case .rewind: .rewind
-            case .ripple: .ripple
-            case .orbit: .orbit
-            case .opal: .opal
-            case .alloy: .alloy
-            case .gold: .gold
-            case .diamond: .diamond
-            case .t3: .t3
-            }
-        }
-
-        var privateVariant: XenonTheme {
-            switch self {
-            case .standard: .privateDefault
-            case .christmas: .privateChristmas
-            default: palette
-            }
-        }
-
-        var markAsset: String {
-            switch self {
-            case .standard, .aurora, .ember: "StartSymbol"
-            default: rawValue + "Symbol"
-            }
-        }
-    }
+    typealias Collection = ThemeCollection
 
     private static func adaptive(_ light: UIColor, _ dark: UIColor) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
@@ -210,5 +135,47 @@ struct XenonTheme {
             .shadow(color: .white.opacity(0.4), radius: 12)
             .shadow(color: secondary.opacity(0.35), radius: 7, y: 5)
             .accessibilityHidden(true)
+    }
+}
+
+extension ThemeCollection {
+    /// The regular theme the widget shows on a date. Without one it knows, that is Default.
+    static func shown(_ appearance: BrowserEntry.WidgetSnapshot.Appearance?, at date: Date,
+                      in zone: TimeZone = .current) -> Self {
+        guard let appearance else { return .standard }
+        return holiday(duringChristmasWeek: isChristmasWeek(date, in: zone), automatic: appearance.christmas,
+                       christmas: appearance.christmas) ?? Self(rawValue: appearance.theme) ?? .standard
+    }
+
+    var palette: XenonTheme {
+        switch self {
+        case .christmas: .christmas
+        case .standard: .standard
+        case .aurora: .aurora
+        case .ember: .ember
+        case .rewind: .rewind
+        case .ripple: .ripple
+        case .orbit: .orbit
+        case .opal: .opal
+        case .alloy: .alloy
+        case .gold: .gold
+        case .diamond: .diamond
+        case .t3: .t3
+        }
+    }
+
+    var privateVariant: XenonTheme {
+        switch self {
+        case .standard: .privateDefault
+        case .christmas: .privateChristmas
+        default: palette
+        }
+    }
+
+    var markAsset: String {
+        switch self {
+        case .standard, .aurora, .ember: "StartSymbol"
+        default: rawValue + "Symbol"
+        }
     }
 }

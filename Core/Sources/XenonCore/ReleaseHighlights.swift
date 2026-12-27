@@ -51,8 +51,8 @@ extension ReleaseNotes {
     }
 
     /// Settings follows the installed release, independent of the last version this installation opened.
-    public static func replayHighlights(running: String, catalog: [Highlight] = highlights) -> [Highlight] {
-        var previous = Bundle.main.object(forInfoDictionaryKey: "XenonPreviousRelease") as? String ?? ""
+    public static func replayHighlights(running: String, previousRelease: String, catalog: [Highlight] = highlights) -> [Highlight] {
+        var previous = previousRelease
         #if XENON_DEV
         // Side-by-side builds use next-version, the patch after the latest tag.
         if previous.isEmpty, var components = versionNumbers(running), components.count == 3 {
@@ -128,5 +128,30 @@ extension ReleaseNotes {
             pending.subtract(offered)
             offered.removeAll()
         }
+    }
+}
+
+/// The installation's launch decision, independent of the active profile and window.
+public struct UpdateNoticeState {
+    public let previouslyInstalled: Bool
+    public let needsWalkthrough: Bool
+    public let highlights: [ReleaseNotes.Highlight]
+    public let replayHighlights: [ReleaseNotes.Highlight]
+    public let history: ReleaseNotes.HighlightHistory
+    public let owesNotes: Bool
+
+    public init(lastVersion: String?, runningVersion: String, previousRelease: String, legacyInstall: Bool,
+                walkthroughSeen: Bool?, seen: [String], pending: [String], canEnrollFeedback: Bool,
+                previouslyOwed: Bool) {
+        previouslyInstalled = lastVersion != nil || legacyInstall
+        needsWalkthrough = !(walkthroughSeen ?? previouslyInstalled)
+        let catalog = ReleaseNotes.highlights.filter { $0.preview != .feedback || canEnrollFeedback }
+        var history = ReleaseNotes.HighlightHistory(seen: seen, pending: pending)
+        highlights = history.update(catalog, running: runningVersion, last: lastVersion, usedBefore: legacyInstall)
+        self.history = history
+        replayHighlights = ReleaseNotes.replayHighlights(running: runningVersion, previousRelease: previousRelease, catalog: catalog)
+        owesNotes = highlights.isEmpty && (previouslyOwed || ReleaseNotes.owed(
+            running: runningVersion, last: lastVersion, usedBefore: legacyInstall
+        ))
     }
 }

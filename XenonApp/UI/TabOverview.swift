@@ -32,7 +32,7 @@ struct TabOverview: View {
     @State private var cards = CardFrames()
     @State private var tools = TabTools()
     @AppStorage(ToolbarOptions.tabLayoutKey) private var layout = ToolbarOptions.tabLayouts[0]
-    private var stacked: Bool { layout != ToolbarOptions.tabLayouts[1] }
+    private var stacked: Bool { ToolbarOptions.stacksTabs(layout) }
 
     private var current: TabSet { page ?? TabSet(isPrivate: false, group: browser.tabManager.currentGroup) }
 

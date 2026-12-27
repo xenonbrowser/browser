@@ -33,37 +33,31 @@ final class UpdateNotices {
         self.defaults = defaults
         let last = defaults.string(forKey: Keys.version)
         let legacyInstall = last == nil && defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty == false
-        previouslyInstalled = last != nil || legacyInstall
-        // An upgrade has already used Xenon, even if it predates version tracking.
-        if defaults.object(forKey: Keys.walkthroughSeen) == nil {
-            defaults.set(previouslyInstalled, forKey: Keys.walkthroughSeen)
-        }
-        let running = BrowserStore.version
-        var history = ReleaseNotes.HighlightHistory(
+        let walkthroughSeen = defaults.object(forKey: Keys.walkthroughSeen) == nil ? nil : defaults.bool(forKey: Keys.walkthroughSeen)
+        let state = UpdateNoticeState(
+            lastVersion: last, runningVersion: BrowserStore.version,
+            previousRelease: Bundle.main.object(forInfoDictionaryKey: "XenonPreviousRelease") as? String ?? "",
+            legacyInstall: legacyInstall, walkthroughSeen: walkthroughSeen,
             seen: defaults.stringArray(forKey: Keys.seenHighlights) ?? [],
-            pending: defaults.stringArray(forKey: Keys.pendingHighlights) ?? []
+            pending: defaults.stringArray(forKey: Keys.pendingHighlights) ?? [],
+            canEnrollFeedback: FeedbackConfiguration.shared.reports?.canEnroll == true,
+            previouslyOwed: defaults.bool(forKey: Keys.owesNotes)
         )
-        let catalog = ReleaseNotes.highlights.filter {
-            $0.preview != .feedback || FeedbackConfiguration.shared.reports?.canEnroll == true
-        }
-        let pending = history.update(catalog, running: running, last: last, usedBefore: legacyInstall)
-        highlightHistory = history
-        replayHighlights = ReleaseNotes.replayHighlights(running: running, catalog: catalog)
+        previouslyInstalled = state.previouslyInstalled
+        if walkthroughSeen == nil { defaults.set(previouslyInstalled, forKey: Keys.walkthroughSeen) }
+        highlightHistory = state.history
+        replayHighlights = state.replayHighlights
         #if XENON_DEV && XENON_PREVIEW_HIGHLIGHTS
         // Preview the actual sheet on each cold launch without resetting history or user choices.
         needsWalkthrough = false
         highlights = replayHighlights
         #else
-        needsWalkthrough = !defaults.bool(forKey: Keys.walkthroughSeen)
-        highlights = pending
+        needsWalkthrough = state.needsWalkthrough
+        highlights = state.highlights
         #endif
-        if !pending.isEmpty {
-            defaults.set(false, forKey: Keys.owesNotes)
-        } else if ReleaseNotes.owed(running: running, last: last, usedBefore: legacyInstall) {
-            defaults.set(true, forKey: Keys.owesNotes)
-        }
+        if !state.highlights.isEmpty || state.owesNotes { defaults.set(state.owesNotes, forKey: Keys.owesNotes) }
         defaults.set(BrowserStore.version, forKey: Keys.version)
-        owesNotes = pending.isEmpty && defaults.bool(forKey: Keys.owesNotes)
+        owesNotes = state.owesNotes
         saveHighlights()
     }
 }

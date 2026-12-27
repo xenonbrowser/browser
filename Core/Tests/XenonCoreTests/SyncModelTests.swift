@@ -5,6 +5,24 @@ import Testing
 /// Two profiles of one installation, as Settings sees their accounts.
 @MainActor
 struct SyncModelTests {
+    @Test func guideCloseFollowsTheCurrentAccountAndKitStep() {
+        func step(_ stage: SyncModel.Stage, recovering: Bool = false, kit: Bool = false,
+                  checks: Bool = false, signingIn: Bool = false) -> SyncGuideState.Step {
+            SyncGuideState.step(stage: stage, recovering: recovering, hasKit: kit, checks: checks, signingIn: signingIn)
+        }
+        #expect(step(.signedOut).close == .stopTour)
+        #expect(step(.signedIn(.empty)).close == .confirm)
+        #expect(step(.signedIn(.ready)) == .unlock)
+        #expect(step(.signedIn(.ready), recovering: true) == .recover)
+        #expect(step(.signedIn(.erasing)) == .erasing)
+        #expect(step(.comparing(phrase: "sample")).close == .abandonPairing)
+        #expect(step(.connected, signingIn: true) == .preparing)
+        #expect(step(.connected, kit: true) == .kit)
+        #expect(step(.connected, kit: true, checks: true) == .check)
+        #expect(step(.connected, kit: true, checks: true).close == .confirm)
+        #expect(step(.connected).close == .dismiss)
+    }
+
     private let service: SyncPreview
     private let clock = Clock()
 

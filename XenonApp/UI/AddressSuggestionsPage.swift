@@ -46,16 +46,21 @@ struct AddressSuggestionsPage: View {
     var body: some View {
         let engine = browser.profile.preferences.searchEngine
         let requestURL = providerURL
-        let resolved = BrowserAddressResolver(searchEngine: engine).resolveDetailed(typed)
-        // An address typed in full is opened as it stands, so it is not also offered as a search.
-        let address = resolved?.kind == .direct ? resolved?.url : nil
         let edit = Edit(typed: typed, revision: browser.library.suggestionRevision)
         // Keep this tab's matches through typing, but never show a removed bookmark or cleared visit.
         let local = ranked?.revision == edit.revision ? ranked?.results : nil
-        let sites = local?.sites.filter { $0.url != address } ?? []
-        let tabs = matchingTabs
-        let pages = local?.pages(besides: Set(sites.map(\.url) + tabs.compactMap(\.url) + [address].compactMap { $0 })) ?? []
-        let searches = searches(leadingWithTyped: address == nil, provider: remote.rows(for: requestURL))
+        let candidates = openTabs ? browser.library.suggestedTabs(in: tab) : []
+        let sections = AddressSuggestionSections(
+            typed: typed, engine: engine, local: local,
+            openTabs: candidates.map { OpenTabCandidate(id: $0.id, title: $0.title, displayHost: $0.displayHost, url: $0.url) },
+            pastSearches: pastSearches ? browser.library.suggestedActivity(in: tab).searches : [],
+            provider: remote.rows(for: requestURL)
+        )
+        let address = sections.address
+        let sites = sections.sites
+        let tabs = sections.tabs.compactMap { match in candidates.first { $0.id == match.id } }
+        let pages = sections.pages
+        let searches = sections.searches
         let sky = onStartPage && artwork && address == nil && !sites.isEmpty
         // The Duo leaves space for the heading beside the clock. Keep the tappable tiles below it.
         let inBand = sky && controlsEdge == .bottom
@@ -234,24 +239,5 @@ struct AddressSuggestionsPage: View {
     private func emphasised(_ query: String) -> Text {
         guard query.count > start.count, query.lowercased().hasPrefix(start.lowercased()) else { return Text(query) }
         return Text("\(Text(query.prefix(start.count)))\(Text(query.dropFirst(start.count)).foregroundStyle(.secondary))")
-    }
-
-    /// What was typed, then searches made before, then the search engine's.
-    private func searches(leadingWithTyped: Bool, provider: [String]) -> [(query: String, past: Bool)] {
-        let recalled = pastSearches
-            ? AddressSuggestions.matches(typed, in: browser.library.suggestedActivity(in: tab).searches, limit: 2) { [$0] } : []
-        var found = leadingWithTyped ? [(query: start, past: false)] : []
-        for query in recalled + provider where query.caseInsensitiveCompare(start) != .orderedSame
-            && !found.contains(where: { $0.query.caseInsensitiveCompare(query) == .orderedSame }) {
-            found.append((query, recalled.contains(query)))
-        }
-        return Array(found.prefix(6))
-    }
-
-    private var matchingTabs: [BrowserTab] {
-        guard openTabs else { return [] }
-        return AddressSuggestions.matches(typed, in: browser.library.suggestedTabs(in: tab), limit: 3) {
-            [$0.title, $0.displayHost ?? "", $0.url?.absoluteString ?? ""]
-        }
     }
 }

@@ -864,11 +864,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     nonisolated static let zoomFoldedKey = "xenon.site.zoom.folded"
     nonisolated static let zoomOpenKey = "xenon.site.zoom.open"
-    nonisolated static let darkPagesKey = "xenon.site.darkPages"
+    nonisolated static let darkPagesKey = DarkPageMode.key
     nonisolated static let translateIntoKey = "xenon.features.translateInto"
-    nonisolated static let privateDarkPagesKey = "xenon.private.darkPages"
-    nonisolated static let cookiePopupsKey = "xenon.privacy.cookiePopups"
-    nonisolated static let cookiePopupsDefault = true
+    nonisolated static let privateDarkPagesKey = DarkPageMode.privateKey
+    nonisolated static let cookiePopupsKey = PrivacySettings.cookiePopupsKey
+    nonisolated static let cookiePopupsDefault = PrivacySettings.cookiePopupsDefault
 
     /// Privacy follows the tab. A desktop or location change belongs only to the page that used the old choice.
     enum SettingsReload {

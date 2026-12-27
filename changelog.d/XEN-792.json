@@ -1,0 +1,1 @@
+{"skip": "Moves presentation and preference rules into XenonCore so Settings tests can run without a simulator. Browsing behavior is unchanged."}

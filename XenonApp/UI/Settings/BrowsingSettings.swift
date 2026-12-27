@@ -69,7 +69,7 @@ private extension SearchSettings {
                 }
             }
             .onDelete {
-                browser.profile.preferences.customSearchEngines.remove(atOffsets: $0)
+                browser.profile.preferences.removeSearchEngines(at: $0)
                 browser.haptics.play(.discard)
             }
         } header: {
@@ -174,7 +174,7 @@ private struct SearchEngineEditor: View {
             Form {
                 Section("Name") {
                     TextField("Name", text: $name).submitLabel(.done).onSubmit(save)
-                    if checked, isBlank(name) { problem("Enter a name.") }
+                    if checked, !SearchEngine.acceptsName(name) { problem("Enter a name.") }
                 }
                 Section {
                     address("Search Address", prompt: "https://example.com/search?q=%s", $search)
@@ -185,7 +185,7 @@ private struct SearchEngineEditor: View {
                 }
                 Section {
                     address("Suggestion Address", prompt: "Optional", $suggestions)
-                    if checked, !isBlank(suggestions), !SearchEngine.accepts(suggestions, for: .suggestions) {
+                    if checked, !SearchEngine.acceptsOptionalSuggestions(suggestions) {
                         problem("Enter an https:// address with %s where the text goes.")
                     }
                 } header: {
@@ -206,8 +206,6 @@ private struct SearchEngineEditor: View {
         }
     }
 
-    private func isBlank(_ text: String) -> Bool { text.allSatisfy(\.isWhitespace) }
-
     private func problem(_ text: String) -> some View { Text(text).foregroundStyle(.red) }
 
     private func address(_ title: String, prompt: String, _ text: Binding<String>) -> some View {
@@ -224,11 +222,7 @@ private struct SearchEngineEditor: View {
             checked = true
             return
         }
-        if let place = browser.profile.preferences.customSearchEngines.firstIndex(where: { $0.id == engine.id }) {
-            browser[editing: \.preferences].customSearchEngines[place] = engine
-        } else {
-            browser[editing: \.preferences].searchEngine = engine
-        }
+        browser[editing: \.preferences].saveSearchEngine(engine)
         browser.haptics.play(.tap)
         dismiss()
     }

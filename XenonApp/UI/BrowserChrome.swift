@@ -2,84 +2,6 @@ import SwiftUI
 import WebKit
 import XenonCore
 
-/// The address pill sits at the top or the bottom, chosen separately for the folded and the open display.
-enum AddressPosition {
-    static let foldedKey = "xenon.address.folded"
-    static let openKey = "xenon.address.open"
-    static let choices = ["Top", "Bottom"]
-    static let foldedDefault = choices[1]
-    static let openDefault = choices[1]
-}
-
-/// Where the button pill sits, and what the address field offers while it is typed in.
-enum ToolbarOptions {
-    static let rightKey = "xenon.pill.onRight"
-    static let bottomKey = "xenon.pill.bottom"
-    static let contextualKey = "xenon.toolbars.smartButtons"
-    static let besideKey = "xenon.address.beside"
-    /// A site's fixed bars stay below the status band, chosen separately for the folded and the open display.
-    static let clearCameraKey = "xenon.toolbars.clearCamera"
-    static let clearCameraOpenKey = "xenon.toolbars.clearCamera.open"
-    static let clearCameraFoldedDefault = true
-    static let clearCameraOpenDefault = false
-    /// On an iPad, the status bar gives its row to an address at the top.
-    static let hideStatusBarKey = "xenon.address.hideStatusBar"
-    static let tabsOpenKey = "xenon.tabs.opens"
-    static let tabsOpen = ["Tab Overview", "Tab List"]
-    static let tabLayoutKey = "xenon.tabs.layout"
-    static let tabLayouts = ["Stack", "Tiles"]
-    static let suggestionsKey = "xenon.search.suggestions"
-    static let pastSearchesKey = "xenon.address.pastSearches"
-    static let openTabsKey = "xenon.address.openTabs"
-    static let fillInKey = "xenon.address.fillIn"
-    static let startPageKey = "xenon.address.startPage"
-    static let standardKeyboardKey = "xenon.address.standardKeyboard"
-}
-
-extension ContextualButton.Context {
-    var title: String {
-        switch self {
-        case .reader: PageMenuItem.reader.title
-        case .listening: PageMenuItem.listen.title
-        case .moveAside: PageMenuItem.moveAside.title
-        case .translated: PageMenuItem.translate.title
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .reader: PageMenuItem.reader.symbol
-        case .listening: PageMenuItem.listen.symbol
-        case .moveAside: PageMenuItem.moveAside.symbol
-        case .translated: PageMenuItem.translate.symbol
-        }
-    }
-}
-
-extension ContextualButton {
-    var title: String {
-        switch self {
-        case .hideReader: "Hide Reader"
-        case .readerAppearance: "Reader Appearance"
-        case .pauseResume: "Pause and Resume"
-        case .stopListening: "Stop Listening"
-        case .putBack: "Put Back"
-        case .showOriginal: "Show Original"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .hideReader: PageMenuItem.reader.symbol
-        case .readerAppearance: "textformat.size"
-        case .pauseResume: "pause"
-        case .stopListening: "stop"
-        case .putBack: "arrow.uturn.backward"
-        case .showOriginal: PageMenuItem.translate.symbol
-        }
-    }
-}
-
 /// Shared by the side toolbar, its Settings pages and the live What’s New preview.
 struct ContextualButtonPreferences: DynamicProperty {
     @AppStorage(ToolbarOptions.contextualKey) var enabled = true
@@ -98,9 +20,7 @@ struct ContextualButtonPreferences: DynamicProperty {
         Binding {
             !ContextualButton.named(hidden).contains(button)
         } set: { show in
-            let excluded = ContextualButton.named(hidden)
-            hidden = show ? ContextualButton.remove([button], from: excluded)
-                          : ContextualButton.insert(button, at: excluded.count, into: excluded)
+            hidden = button.settingVisibility(show, hidden: hidden)
         }
     }
 }
@@ -205,83 +125,6 @@ extension ToolbarButton {
                     .offset(x: 6, y: 5)
             }
     }
-
-    private enum Definition { case menu(PageMenuItem), own(title: String, symbol: String) }
-
-    /// An action the page menu also offers takes its name and symbol from there.
-    private var definition: Definition {
-        switch self {
-        case .backForward: .own(title: "Back and Forward", symbol: "chevron.left.forwardslash.chevron.right")
-        case .handle: .own(title: "Handle", symbol: "minus")
-        case .share: .menu(.share)
-        case .tabs: .own(title: "Show Tabs", symbol: "square.on.square")
-        case .profiles: .own(title: "Switch Profile", symbol: SettingsPage.profiles.symbol)
-        case .search: .own(title: "Search", symbol: "magnifyingglass")
-        case .bookmarks: .menu(.bookmarks)
-        case .newTab: .own(title: "New Tab", symbol: "plus")
-        case .reload: .own(title: "Reload", symbol: "arrow.clockwise")
-        case .history: .menu(.history)
-        case .reader: .menu(.reader)
-        case .find: .menu(.find)
-        case .addBookmark: .menu(.bookmark)
-        case .addReadingList: .menu(.readingList)
-        case .newPrivateTab: .own(title: "New Private Tab", symbol: "hand.raised")
-        case .closeTab: .own(title: "Close Tab", symbol: "xmark")
-        case .copyLink: .own(title: "Copy Link", symbol: "link")
-        case .translate: .menu(.translate)
-        case .darkPage: .menu(.darkPage)
-        case .desktopSite: .menu(.desktopSite)
-        case .contentBlockers: .menu(.contentBlockers)
-        case .hideToolbars: .menu(.hideToolbar)
-        case .settings: .own(title: "Settings", symbol: "gearshape")
-        case .pageMenu: .own(title: "Page Menu", symbol: "slider.horizontal.3")
-        case .favorites: .menu(.favorites)
-        case .downloads: .menu(.downloads)
-        case .siteSettings: .menu(.shields)
-        case .moveAside: .menu(.moveAside)
-        case .feedback: .own(title: "Send Feedback", symbol: "exclamationmark.bubble")
-        case .pageZoom: .menu(.zoom)
-        case .fullPageScreenshot: .menu(.fullPageScreenshot)
-        case .printPage: .menu(.printPage)
-        case .exportPDF: .menu(.exportPDF)
-        case .markup: .menu(.markup)
-        case .listen: .menu(.listen)
-        }
-    }
-
-    var menuItem: PageMenuItem? {
-        if case .menu(let item) = definition { item } else { nil }
-    }
-
-    var title: String {
-        switch definition {
-        case .menu(let item): item.title
-        case .own(let title, _): title
-        }
-    }
-
-    var symbol: String {
-        switch definition {
-        case .menu(let item): item.symbol
-        case .own(_, let symbol): symbol
-        }
-    }
-
-    /// What the button does, where its name leaves that open.
-    var detail: String? {
-        switch self {
-        case .backForward: "Back and Forward take two toolbar spaces. Forward appears only when there’s a page ahead."
-        case .handle: "Tap to hide the toolbars. Drag to move the buttons. Hold to customize the toolbar."
-        case .moveAside: "Moves the toolbars to their other edges until the next page, or until tapped again."
-        default: nil
-        }
-    }
-
-    /// Buttons that act on a loaded page and wait for one.
-    var needsPage: Bool {
-        [.share, .reload, .reader, .find, .addBookmark, .addReadingList, .copyLink, .translate, .darkPage,
-         .desktopSite, .contentBlockers, .siteSettings, .pageZoom].contains(self)
-    }
 }
 
 extension BrowserTab {
@@ -289,78 +132,6 @@ extension BrowserTab {
     var reloadControl: (title: String, symbol: String, action: () -> Void) {
         isLoading ? ("Stop loading", "xmark", reloadOrStop)
             : (ToolbarButton.reload.title, ToolbarButton.reload.symbol, reloadOrStop)
-    }
-}
-
-extension PageMenuItem {
-    /// The toolbar button for the same action, whose action the menu runs.
-    var toolbarButton: ToolbarButton? { ToolbarButton.allCases.first { $0.menuItem == self } }
-
-    var title: String {
-        switch self {
-        case .reader: "Reader"
-        case .listen: "Listen to Page"
-        case .printPage: "Print"
-        case .exportPDF: "Export PDF"
-        case .fullPageScreenshot: "Full Page Screenshot"
-        case .markup: "Markup"
-        case .share: "Share"
-        case .favorite: "Add to Favorites"
-        case .bookmark: "Add Bookmark"
-        case .readingList: "Add to Reading List"
-        case .bookmarks: "Bookmarks"
-        case .find: "Find on Page"
-        case .zoom: "Page Zoom"
-        case .translate: "Translate"
-        case .kagiTranslate: "Translate with Kagi"
-        case .kagiSummary: "Summarize with Kagi"
-        case .darkPage: "Dark Page"
-        case .contentBlockers: "Content Blockers"
-        case .connection: "Connection"
-        case .shields: "Website Settings"
-        case .report: "Report a Problem with This Page"
-        case .favorites: "Favorites"
-        case .downloads: "Downloads"
-        case .tabActions: "Tab Actions"
-        case .desktopSite: "Request Desktop Website"
-        case .hideToolbar: "Hide Toolbar"
-        case .history: "History"
-        case .readingListOpen: "Reading List"
-        case .moveAside: "Move Aside"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .reader: "doc.plaintext"
-        case .listen: "speaker.wave.2"
-        case .printPage: "printer"
-        case .exportPDF: "doc"
-        case .fullPageScreenshot: "camera.viewfinder"
-        case .markup: "pencil.tip"
-        case .share: "square.and.arrow.up"
-        case .favorite: "star"
-        case .bookmark: "bookmark"
-        case .readingList, .readingListOpen: "eyeglasses"
-        case .bookmarks: "book"
-        case .find: "doc.text.magnifyingglass"
-        case .zoom: "plus.magnifyingglass"
-        case .translate: "translate"
-        case .kagiTranslate: "character.bubble"
-        case .kagiSummary: "text.badge.checkmark"
-        case .darkPage: "moon"
-        case .contentBlockers: "shield.slash"
-        case .connection: "lock"
-        case .shields: "globe"
-        case .report: "exclamationmark.bubble"
-        case .favorites: "star"
-        case .downloads: "arrow.down.circle"
-        case .tabActions: "arrow.up.right.square"
-        case .desktopSite: "desktopcomputer"
-        case .hideToolbar: "arrow.down.right.and.arrow.up.left"
-        case .history: "clock"
-        case .moveAside: "arrow.left.arrow.right"
-        }
     }
 }
 

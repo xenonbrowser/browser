@@ -146,9 +146,7 @@ private struct UnrecordedSitesSettings: View {
     @State private var address = ""
 
     private var candidate: String? {
-        guard let result = BrowserAddressResolver(savedLink: true).resolveDetailed(address), result.kind == .direct,
-              let host = result.url.host, !host.isEmpty, !browser.privacy.isManuallyUnrecorded(result.url) else { return nil }
-        return host
+        PrivacySettings.unrecordedCandidate(address, existing: browser.profile.unrecordedSites)
     }
 
     private func add() {

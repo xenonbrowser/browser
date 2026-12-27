@@ -229,8 +229,8 @@ private struct HistoryRange: View {
                                 isPresented: $confirming, titleVisibility: .visible) {
                 Button("Confirm Clear", role: .destructive) {
                     if all { browser.library.clearHistory() }
-                    else if let upper = Calendar.current.dateInterval(of: .day, for: end)?.end {
-                        browser.library.clearHistory(in: Calendar.current.startOfDay(for: start)..<upper)
+                    else if let range = HistoryDateRange.days(from: start, through: end) {
+                        browser.library.clearHistory(in: range)
                     }
                     dismiss()
                 }
@@ -293,15 +293,8 @@ struct LibraryList: View {
     }
 
     @ViewBuilder private var historyRows: some View {
-        let calendar = Calendar.current
-        let visits = browser.profile.history.filter { matches($0.title, $0.url.absoluteString) }.flatMap { visit in
-            visit.days.keys.map { date in
-                var row = visit
-                row.lastVisitedAt = date
-                return row
-            }
-        }
-        let groups = Dictionary(grouping: visits) { calendar.startOfDay(for: $0.lastVisitedAt) }
+        let visits = browser.profile.history.filter { matches($0.title, $0.url.absoluteString) }
+        let groups = HistoryDateRange.grouped(visits)
         ForEach(groups.keys.sorted(by: >), id: \.self) { date in
             Section(date.formatted(date: .long, time: .omitted)) {
                 ForEach(groups[date, default: []].sorted { $0.lastVisitedAt > $1.lastVisitedAt }) { visit in
@@ -310,8 +303,8 @@ struct LibraryList: View {
                         .pageActions(visit.title, visit.url, tab: tab, finish: finish)
                         .swipeActions {
                             delete {
-                                if let day = calendar.dateInterval(of: .day, for: date) {
-                                    browser.library.clearHistory(in: day.start..<day.end, only: visit.id)
+                                if let day = HistoryDateRange.days(from: date, through: date) {
+                                    browser.library.clearHistory(in: day, only: visit.id)
                                 }
                             }
                         }

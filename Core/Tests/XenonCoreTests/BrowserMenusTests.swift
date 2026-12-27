@@ -4,6 +4,29 @@ import XenonCore
 
 @Suite("Browser menus")
 struct BrowserMenusTests {
+    @Test func movingOnlyFeedbackKeepsAutomaticButtonsAndResetPreservesMore() {
+        var store = ToolbarOrderStore(stored: nil, overflow: "history", feedbackIndex: nil,
+                                      multipleProfiles: true, bottom: false, testFlight: true)
+        #expect(store.order.pinned.suffix(3) == [.profiles, .tabs, .feedback])
+        let moved = ToolbarButton.move([.feedback], to: 0, in: store.order.pinned)
+        store.order = store.order.replacingToolbar(moved)
+        #expect(store.feedbackIndex == 0 && store.stored == nil)
+        store.order = store.order.replacingToolbar("feedback,tabs,handle")
+        #expect(store.stored == "tabs,handle")
+        store.resetToolbar()
+        #expect(store.stored == nil && store.feedbackIndex == nil)
+        #expect(store.order.more == [.history])
+        #expect(store.order.pinned.last == .feedback)
+    }
+
+    @Test func toolbarUsesPageMenuLabelsAndDedicatedContextualActions() {
+        #expect(ToolbarButton.find.title == "Find on Page")
+        #expect(ToolbarButton.find.symbol == "doc.text.magnifyingglass")
+        #expect(PageMenuItem.find.toolbarButton == .find)
+        #expect(ContextualButton.putBack.title == "Put Back")
+        #expect(ContextualButton.putBack.symbol == "arrow.uturn.backward")
+    }
+
     /// The rows the top level of the menu shows: each item, each non-empty submenu, and the row Settings shares
     /// with the browser's own items.
     private func topLevelRows(hiding hidden: Set<PageMenuItem>) -> Int {
@@ -249,7 +272,9 @@ struct BrowserMenusTests {
     }
 
     @Test func contextualButtonsRespectIndependentChoicesAndShareOverflow() {
-        let actions = ContextualButton.active(reader: true, listening: true, aside: true, hidden: "readerAppearance,stopListening")
+        let hidden = ContextualButton.stopListening.settingVisibility(false, hidden: "readerAppearance")
+        #expect(ContextualButton.stopListening.settingVisibility(true, hidden: hidden) == "readerAppearance")
+        let actions = ContextualButton.active(reader: true, listening: true, aside: true, hidden: hidden)
         #expect(actions == [.pauseResume, .putBack, .hideReader])
         #expect(ContextualButton.active(reader: false, listening: false, aside: true, hidden: "putBack").isEmpty)
         let short = ToolbarButton.layout("handle,reader,tabs", room: 2, bar: false, testFlight: false,

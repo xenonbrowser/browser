@@ -33,10 +33,19 @@ public struct SearchEngine: Codable, Hashable, Identifiable, Sendable {
     /// An engine of the user's own, new without an `id`. `nil` without a name or with an address that
     /// `accepts` refuses. A blank suggestion address counts as none.
     public init?(id: String? = nil, name: String, searchTemplate: String, suggestionsTemplate: String? = nil) {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.acceptsName(name), Self.accepts(searchTemplate),
+              Self.acceptsOptionalSuggestions(suggestionsTemplate ?? "") else { return nil }
         let suggestions = suggestionsTemplate.map(Self.completed).flatMap { $0.isEmpty ? nil : $0 }
-        guard !name.isEmpty, Self.accepts(searchTemplate), suggestions.map({ Self.accepts($0, for: .suggestions) }) != false else { return nil }
-        self.init(id ?? UUID().uuidString, name, search: Self.completed(searchTemplate), suggestions: suggestions)
+        self.init(id ?? UUID().uuidString, name.trimmingCharacters(in: .whitespacesAndNewlines),
+                  search: Self.completed(searchTemplate), suggestions: suggestions)
+    }
+
+    public static func acceptsName(_ name: String) -> Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public static func acceptsOptionalSuggestions(_ template: String) -> Bool {
+        template.allSatisfy(\.isWhitespace) || accepts(template, for: .suggestions)
     }
 
     /// A template as it is saved. One typed without its scheme is an HTTPS address, as in the address field.
@@ -661,5 +670,66 @@ public extension String {
         let host = lowercased()
         let domain = domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         return !domain.isEmpty && (host == domain || host.hasSuffix("." + domain))
+    }
+}
+
+extension BrowserPreferences {
+    /// A new engine becomes selected. Editing a different one leaves the selection alone.
+    public mutating func saveSearchEngine(_ engine: SearchEngine) {
+        if let place = customSearchEngines.firstIndex(where: { $0.id == engine.id }) {
+            customSearchEngines[place] = engine
+        } else {
+            searchEngine = engine
+        }
+    }
+
+    public mutating func removeSearchEngines(at offsets: IndexSet) {
+        for index in offsets.reversed() { customSearchEngines.remove(at: index) }
+    }
+}
+
+/// Only tabs the browser has already cleared for suggestion may enter this list.
+public struct OpenTabCandidate: Identifiable, Sendable {
+    public let id: UUID
+    public let title: String
+    public let displayHost: String?
+    public let url: URL?
+
+    public init(id: UUID, title: String, displayHost: String?, url: URL?) {
+        self.id = id
+        self.title = title
+        self.displayHost = displayHost
+        self.url = url
+    }
+}
+
+/// Compose already-ranked results. Never start another library ranking while laying out the page.
+public struct AddressSuggestionSections {
+    public let address: URL?
+    public let sites: [SiteSuggestion]
+    public let tabs: [OpenTabCandidate]
+    public let pages: [(title: String, url: URL, symbol: String)]
+    public let searches: [(query: String, past: Bool)]
+
+    public init(typed: String, engine: SearchEngine, local: AddressSuggestions.LocalResults?,
+                openTabs: [OpenTabCandidate], pastSearches: [String], provider: [String]) {
+        let resolved = BrowserAddressResolver(searchEngine: engine).resolveDetailed(typed)
+        let direct = resolved?.kind == .direct ? resolved?.url : nil
+        address = direct
+        sites = local?.sites.filter { $0.url != direct } ?? []
+        tabs = AddressSuggestions.matches(typed, in: openTabs, limit: 3) {
+            [$0.title, $0.displayHost ?? "", $0.url?.absoluteString ?? ""]
+        }
+        let listed = Set(sites.map(\.url) + tabs.compactMap(\.url) + [direct].compactMap { $0 })
+        pages = local?.pages(besides: listed) ?? []
+
+        let start = typed.trimmingCharacters(in: .whitespaces)
+        let recalled = AddressSuggestions.matches(typed, in: pastSearches, limit: 2) { [$0] }
+        var found = direct == nil ? [(query: start, past: false)] : []
+        for query in recalled + provider where query.caseInsensitiveCompare(start) != .orderedSame
+            && !found.contains(where: { $0.query.caseInsensitiveCompare(query) == .orderedSame }) {
+            found.append((query, recalled.contains(query)))
+        }
+        searches = Array(found.prefix(6))
     }
 }

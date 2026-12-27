@@ -563,8 +563,8 @@ private struct BrowserSceneRoot: View {
     var colorScheme: ColorScheme? { style == "Dark" ? .dark : style == "Light" ? .light : nil }
 
     func regular(christmasWeek: Bool) -> XenonTheme.Collection {
-        XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek, automatic: automaticHolidays,
-                                      christmas: christmas) ?? theme.available(in: support)
+        support.access.regularTheme(theme, christmasWeek: christmasWeek,
+                                    automatic: automaticHolidays, christmas: christmas)
     }
 }
 

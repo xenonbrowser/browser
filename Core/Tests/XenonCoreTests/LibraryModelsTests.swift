@@ -5,6 +5,22 @@ import XCTest
 
 @Suite("Bookmark and history models")
 struct LibraryModelsTests {
+    @Test func historyGroupsAndDeletesTheSameLocalDayAcrossDaylightSaving() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+        let start = try Date("2026-03-08T05:00:00Z", strategy: .iso8601)
+        let next = try Date("2026-03-09T04:00:00Z", strategy: .iso8601)
+        let url = try #require(URL(string: "https://example.org"))
+        var entry = HistoryEntry(title: "A", url: url, lastVisitedAt: next - 1, visitCount: 2)
+        entry.includeVisits(from: HistoryEntry(title: "A", url: url, lastVisitedAt: next))
+        let groups = HistoryDateRange.grouped([entry], calendar: calendar)
+        #expect(groups[start]?.first?.lastVisitedAt == next - 1)
+        #expect(groups[next]?.first?.lastVisitedAt == next)
+        let range = try #require(HistoryDateRange.days(from: start + 1, through: next - 1, calendar: calendar))
+        #expect(range == start..<next)
+        #expect(entry.excluding(range)?.days == [next: 1])
+    }
+
     private let storage = TestStorage()
 
     @Test func importKeepsTheExistingCopyAndAddsMissingFolderAncestors() async throws {

@@ -275,14 +275,9 @@ class BrowserUITests: XCTestCase {
         arguments.merge(overrides) { _, value in value }
     }
 
-    func configureChristmas(editingPreferences: Bool = false) {
-        configure(["-xenon.appearance.previewDate": "2026-12-24T12:00:00Z"])
-        let automatic = "-xenon.appearance.automaticHolidays", christmas = "-xenon.appearance.christmas"
-        if editingPreferences {
-            configure([:], usingSavedValuesFor: [automatic, christmas])
-        } else {
-            configure([automatic: "YES", christmas: "YES"])
-        }
+    func configureChristmas() {
+        configure(["-xenon.appearance.previewDate": "2026-12-24T12:00:00Z",
+                   "-xenon.appearance.automaticHolidays": "YES", "-xenon.appearance.christmas": "YES"])
     }
 
     func launchSettings(_ route: String, reports: [String] = []) {
@@ -369,8 +364,6 @@ class BrowserUITests: XCTestCase {
         arguments["-xenon.fastMotion"] == "NO" || [
             #selector(SettingsUITests.testSettingsSearchOpensToolbarsOnTheActiveLayout),
             #selector(SettingsUITests.testPrivateThemeOpensSupportForNonSubscribers),
-            #selector(SettingsUITests.testSnowfallCanStopWithoutDisablingTheChristmasTheme),
-            #selector(SettingsUITests.testAutomaticHolidayThemesRemembersTheChristmasOptOut),
             #selector(SettingsUITests.testLockedBrowserThemeOpensSupportWithoutSelectingIt),
             #selector(SettingsUITests.testLockedAppIconOpensSupportWithoutChangingTheIcon),
             #selector(SettingsUITests.testSwipingBackFromSupportReturnsToLockedTheme),
@@ -396,7 +389,6 @@ class BrowserUITests: XCTestCase {
         else { return false }
         // These also need the first half of a restart or upgrade to run from a real launch.
         return ![
-            #selector(SettingsUITests.testSupporterPreviewIsConfinedToXenonDev),
             #selector(SettingsUITests.testHapticStrengthPersistsWhenOpenedFromSearch),
             #selector(SettingsUITests.testReaderHighlightSetsTheThemeForArticles),
             #selector(SettingsUITests.testHighlightEditPersistsInToolbarSettings),

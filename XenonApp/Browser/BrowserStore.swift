@@ -132,8 +132,7 @@ final class BrowserStore {
         }
 
         func acknowledgeFeedbackTip() {
-            guard isTestFlight, !feedbackTipSeen else { return }
-            feedbackTipSeen = true
+            guard WalkthroughFlow.acknowledgeFeedbackTip(testFlight: isTestFlight, seen: &feedbackTipSeen) else { return }
             defaults.set(true, forKey: Keys.feedbackTipSeen)
         }
 
@@ -243,7 +242,7 @@ final class BrowserStore {
             self.defaults = defaults
             AdultSiteList.preload()
             // The blocker and each tab read the same fallback without overwriting a saved opt-out.
-            defaults.register(defaults: [BrowserTab.cookiePopupsKey: BrowserTab.cookiePopupsDefault])
+            PrivacySettings.registerDefaults(in: defaults)
             self.cachesDirectory = cachesDirectory
             sceneIDs = Set(defaults.stringArray(forKey: Keys.scenes) ?? [])
             snapshots = BrowserSnapshots(defaults: defaults)
