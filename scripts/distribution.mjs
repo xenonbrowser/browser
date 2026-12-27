@@ -1,5 +1,6 @@
 // Only the protected publishing jobs can update existing GitHub releases.
 // Apple is read-only. Every event requests the same fresh reconciliation.
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import ios from "@maudecode/ci/lib/ios.js";
@@ -8,6 +9,7 @@ import { fetchReleases, parseReleaseBody, wantsBuild } from "../site/build.mjs";
 import { REPO, TESTFLIGHT_URL } from "../site/repository.mjs";
 import { consistentDistribution, distribution, history, observation, plainNotes, publication } from "../site/distribution.mjs";
 import { SHA_RE, git as sourceGit } from "./lib/cli.mjs";
+import { compareDistribution, readShadow } from "./lib/distribution-shadow.mjs";
 import { annotateNotes, buildNotes, buildSources, generateReleaseNotes } from "./release-notes.mjs";
 
 export const bundleId = "dev.kil.xenon";
@@ -94,7 +96,7 @@ async function appleSnapshot(api, lookup) {
   const group = groups[0];
   const members = new Set((await list(api, "/v1/betaGroups/" + group.id + "/relationships/builds")).map(b => b.id));
   const stores = await storeVersions(api, app, lookup);
-  return { app, members, stores, enabled: group.attributes.publicLinkEnabled === true &&
+  return { app, groupId: group.id, members, stores, enabled: group.attributes.publicLinkEnabled === true &&
     group.attributes.publicLink === TESTFLIGHT_URL };
 }
 
@@ -158,10 +160,17 @@ async function backfill(api, github, release, app, version, evidence, releases) 
   return builds;
 }
 
-const byVersion = (a, b) => ios.compareNumbers(a.version, b.version) || ios.compareNumbers(a.number, b.number);
+export const byVersion = (a, b) => ios.compareNumbers(a.version, b.version) || ios.compareNumbers(a.number, b.number);
 
-export async function reconcile({ api, github, releases, lookup, dryRun, evidence, request, token, now = new Date().toISOString() }) {
-  const { app, members, stores, enabled } = await appleSnapshot(api, lookup);
+export async function reconcile({ api, github, releases, lookup, dryRun, evidence, request, token, shadow, rollout,
+  now = new Date().toISOString() }) {
+  const apple = await appleSnapshot(api, lookup);
+  const { app, members, stores, enabled } = apple;
+  const buildsFor = version => list(api, "/v1/builds", {
+    "filter[app]": app, "filter[preReleaseVersion.platform]": "IOS", "filter[preReleaseVersion.version]": version,
+  });
+  // A shadow never receives a GitHub writer, backfill or deployment callback.
+  if (shadow !== undefined) return compareDistribution({ apple, api, buildsFor, releases, request, token, shadow, rollout });
   const mapped = new Set();
   const candidates = [];
   const changes = [];
@@ -191,9 +200,7 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
         }
       }
     }
-    const rows = await list(api, "/v1/builds", {
-      "filter[app]": app, "filter[preReleaseVersion.platform]": "IOS", "filter[preReleaseVersion.version]": version,
-    });
+    const rows = await buildsFor(version);
     for (const build of builds) {
       const matches = rows.filter(r => r.attributes.version === build.number && r.attributes.processingState === "VALID");
       if (matches.length !== 1 || build.version !== version || build.tag !== release.tag_name) {
@@ -357,14 +364,37 @@ export async function deployIfChanged(releases, served, trigger, wait = delay) {
   throw new Error("Deployed changelog did not converge");
 }
 
+function checkMain(head) {
+  const remote = sourceGit(["ls-remote", "https://github.com/" + REPO + ".git", "refs/heads/main"]);
+  if (remote.split("\t")[0] !== head) throw new Error("Fetch the current origin/main before publishing evidence");
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const env = process.env;
-  if (process.argv[2] === "fixes") {
+  const [, , mode, path] = process.argv;
+  if (mode === "select" && !path) {
+    // Rollback must also work while the observer or either provider is down.
+    console.log(JSON.stringify({ writer: "xenon" }));
+  } else if (mode === "compare" || mode === "select") {
+    try {
+      const rollout = mode === "select" && { report: JSON.parse(readFileSync(path, "utf8")), authorization: env.XENON_ROLLOUT };
+      const shadow = await readShadow(env);
+      const api = appleClient();
+      const result = await reconcile({ releases: await fetchReleases(), api, lookup: storefront, shadow, rollout });
+      checkMain(result.head);
+      if (result.writer === "pipeline" && Date.now() >= Date.parse(result.nextReadAt)) throw new Error("Refresh stale observation");
+      console.log(JSON.stringify(result));
+      if (result.differences.length || (rollout && result.writer !== "pipeline")) process.exitCode = 1;
+    } catch (error) {
+      console.log(JSON.stringify({ writer: "xenon", differences: [error.message] }));
+      process.exitCode = 1;
+    }
+  } else if (mode === "fixes") {
     const evidence = fixEvidence(await fetchReleases());
-    const remote = sourceGit(["ls-remote", "https://github.com/" + REPO + ".git", "refs/heads/main"]);
-    if (remote.split("\t")[0] !== evidence.main) throw new Error("Fetch the current origin/main before publishing evidence");
+    checkMain(evidence.main);
     console.log(JSON.stringify(evidence));
-  } else await distribute(env);
+  } else if (["publish", "reconcile"].includes(mode)) await distribute(env);
+  else throw new Error("Expected publish, reconcile, fixes, compare or select");
 }
 
 async function distribute(env) {

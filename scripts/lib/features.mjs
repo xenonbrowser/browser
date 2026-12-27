@@ -404,7 +404,7 @@ function transition(previous, current, approvals, base) {
   }
 }
 
-function planAt(ref) {
+export function planAt(ref) {
   return plan(path => JSON.parse(git(["show", ref + ":" + path])));
 }
 
