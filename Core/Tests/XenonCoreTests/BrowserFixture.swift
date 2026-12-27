@@ -239,26 +239,6 @@ extension BrowserSessionTestCase {
         HostedAccessibility.element(name, in: root, prefix: prefix, matching: matching)
     }
 
-    /// Recheck on display refreshes. A stalled display still fails under the host ceiling.
-    func rendered(_ description: String, file: StaticString = #filePath, line: UInt = #line,
-                  _ ready: @escaping @MainActor () -> Bool) async throws {
-        if ready() { return }
-        let drawn = expectation(description: description)
-        let watch = Task { @MainActor in
-            defer { drawn.fulfill() }
-            while !Task.isCancelled {
-                if ready() { return }
-                await ScreenRefreshes.wait(1)
-            }
-        }
-        defer { watch.cancel() }
-        guard await XCTWaiter().fulfillment(of: [drawn], timeout: 15) == .completed else {
-            XCTFail("Did not render \(description)", file: file, line: line)
-            throw CancellationError()
-        }
-        await watch.value
-    }
-
     @discardableResult
     func control(_ name: String, in root: NSObject, prefix: Bool = false,
                  matching: @escaping (NSObject) -> Bool = { _ in true },
@@ -278,6 +258,27 @@ extension BrowserSessionTestCase {
 }
 
 extension XCTestCase {
+    /// Recheck on display refreshes. A stalled display still fails under the host ceiling.
+    @MainActor func rendered(_ description: String, timeout: TimeInterval = 15,
+                             file: StaticString = #filePath, line: UInt = #line,
+                             _ ready: @escaping @MainActor () -> Bool) async throws {
+        if ready() { return }
+        let drawn = expectation(description: description)
+        let watch = Task { @MainActor in
+            defer { drawn.fulfill() }
+            while !Task.isCancelled {
+                if ready() { return }
+                await ScreenRefreshes.wait(1)
+            }
+        }
+        defer { watch.cancel() }
+        guard await XCTWaiter().fulfillment(of: [drawn], timeout: timeout) == .completed else {
+            XCTFail("Did not render \(description)", file: file, line: line)
+            throw CancellationError()
+        }
+        await watch.value
+    }
+
     /// Runs `action` once, as `value` is about to change. That is the moment SwiftUI marks a view reading it for redrawing.
     @MainActor func onNextChange<T>(of value: @autoclosure () -> T, _ action: @escaping @MainActor () -> Void) -> AnyCancellable {
         nonisolated(unsafe) let change = PassthroughSubject<Void, Never>()
@@ -335,11 +336,11 @@ extension XCTestCase {
     }
 
     /// Waits for a server's question about the page being opened, then presses Cancel.
-    @MainActor func cancelServerSignIn(of tab: BrowserTab, in window: UIWindow) async {
-        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { window.rootViewController?.presentedViewController is UIAlertController }
-        }, object: nil)], timeout: 15)
-        tab.dialogs.cancelPanel()
+    @MainActor func cancelServerSignIn(of tab: BrowserTab, in window: UIWindow) async throws {
+        defer { tab.dialogs.cancelPanel() }
+        try await rendered("Server sign-in alert") {
+            window.rootViewController?.presentedViewController is UIAlertController
+        }
     }
 
     /// Observe the response and publication before acting. WebKit can restore the original address last.

@@ -344,10 +344,10 @@ final class BrowserPrivacyTests: XCTestCase {
                 XCTAssertEqual(answer, .prompt)
                 XCTAssertNil(root.presentedViewController)
             } else {
-                await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                    MainActor.assumeIsolated { root.presentedViewController is UIAlertController }
-                }, object: nil)], timeout: 5)
-                tab.endPageInteraction()
+                do {
+                    defer { tab.endPageInteraction() }
+                    try await rendered("Location question", timeout: 5) { root.presentedViewController is UIAlertController }
+                }
                 let answer = await decision
                 XCTAssertEqual(answer, .deny)
             }
@@ -386,7 +386,7 @@ final class BrowserPrivacyTests: XCTestCase {
             XCTAssertEqual(answers.dispositions, [], method)
             tab.dialogs.cancelPanel()
             XCTAssertEqual(answers.dispositions, [.performDefaultHandling], method)
-            await promptLeaves(root)
+            try await promptLeaves(root)
         }
         browser.tabManager.newTab()
         XCTAssertEqual(challenge(tab, in: view, signInSpace(method: basic)).dispositions, [.performDefaultHandling])
@@ -417,7 +417,7 @@ final class BrowserPrivacyTests: XCTestCase {
             let answers = challenge(tab, in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
             XCTAssertTrue(root.presentedViewController is UIAlertController, name)
             leave(tab, view)
-            await promptLeaves(root)
+            try await promptLeaves(root)
             XCTAssertEqual(answers.dispositions, [.performDefaultHandling], name)
             tab.dialogs.cancelPanel()
             XCTAssertEqual(answers.dispositions.count, 1, name)
@@ -457,16 +457,16 @@ final class BrowserPrivacyTests: XCTestCase {
         tab.downloads = downloads
         let window = try showing(tab.displayWebView())
         defer { window.isHidden = true }
-        await completedNavigation(of: tab, action: { tab.load(page) }, during: { await cancelServerSignIn(of: tab, in: window) })
+        try await completedNavigation(of: tab, action: { tab.load(page) }, during: {
+            try await cancelServerSignIn(of: tab, in: window)
+        })
         XCTAssertEqual(downloads.transfers.map(\.name), [])
         XCTAssertEqual(tab.loadedWebView?.url, page)
     }
 
     /// UIKit lets go of a dismissed alert a moment after the call.
-    private func promptLeaves(_ root: UIViewController) async {
-        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { root.presentedViewController == nil }
-        }, object: nil)], timeout: 15)
+    private func promptLeaves(_ root: UIViewController) async throws {
+        try await rendered("Sign-in alert dismissed") { root.presentedViewController == nil }
     }
 
     private func signInSpace(_ host: String = "router.example", port: Int = 8080, protocol scheme: String = "http",

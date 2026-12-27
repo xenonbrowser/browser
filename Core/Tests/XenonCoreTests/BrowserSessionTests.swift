@@ -31,14 +31,11 @@ class BrowserSessionTestCase: XCTestCase {
         }
     }
 
-    func waitForPageOutput(in root: UIViewController) async {
-        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated {
-                guard let output = root.presentedViewController else { return false }
-                return output.viewIfLoaded?.window != nil && !output.isBeingPresented
-            }
-        }, object: nil)
-        await fulfillment(of: [visible], timeout: 15)
+    func waitForPageOutput(in root: UIViewController) async throws {
+        try await rendered("Page output presented") {
+            guard let output = root.presentedViewController else { return false }
+            return output.viewIfLoaded?.window != nil && !output.isBeingPresented
+        }
     }
 }
 
@@ -881,7 +878,7 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         func addressAtTop(in window: UIWindow) -> Bool? {
             addressY(in: window).map { $0 < window.bounds.midY }
         }
-        func check(_ expected: [(CGSize, atTop: Bool)], _ name: String) async {
+        func check(_ expected: [(CGSize, atTop: Bool)], _ name: String) async throws {
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(origin: .zero, size: expected[0].0)
             window.rootViewController = UIHostingController(rootView:
@@ -892,18 +889,15 @@ final class BrowserSessionTests: BrowserSessionTestCase {
             for (size, atTop) in expected {
                 window.frame.size = size
                 window.layoutIfNeeded()
-                let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                    MainActor.assumeIsolated { addressAtTop(in: window) == atTop }
-                }, object: nil)
-                settled.expectationDescription = "\(name) at \(size) has its address at the \(atTop ? "top" : "bottom")"
-                await fulfillment(of: [settled], timeout: 10)
+                let placement = "\(name) at \(size) has its address at the \(atTop ? "top" : "bottom")"
+                try await rendered(placement, timeout: 10) { addressAtTop(in: window) == atTop }
             }
             XCTAssertEqual(stored(), before, "Resizing \(name) stored a preference")
         }
-        await check([(wide, true), (narrow, false), (CGSize(width: 669, height: 951), true), (wide, true)], "Classic Browser")
+        try await check([(wide, true), (narrow, false), (CGSize(width: 669, height: 951), true), (wide, true)], "Classic Browser")
         fixture.defaults.set("Xenon", forKey: BrowserStyle.openKey)
         // Xenon's places come back as they were stored, in a window opened afterwards.
-        await check([(wide, false), (narrow, true), (wide, false)], "Xenon")
+        try await check([(wide, false), (narrow, true), (wide, false)], "Xenon")
     }
 
     /// An unfolding iPhone Duo gives the window a new size. The controls are to be in their places on it, while a
@@ -1355,10 +1349,7 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertTrue(invalidated, "The visible private page must redraw when another window enables the lock")
         XCTAssertTrue(second.privacy.isLocked(tab))
         XCTAssertFalse(first.privacy.privateIsLocked)
-        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { host.presentedViewController == nil }
-        }, object: nil)
-        await fulfillment(of: [dismissed], timeout: 5)
+        try await rendered("Locked window dismissed its sheet", timeout: 5) { host.presentedViewController == nil }
         await second.tabManager.noteLeaving().value
     }
 

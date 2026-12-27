@@ -132,7 +132,7 @@ extension BrowserSessionTests {
             XCTAssertGreaterThan(offset.y, view.bounds.height)
             await tab.shareScreenshot(haptics: browser.haptics)
             let file = try XCTUnwrap(tab.presentedDocument?.file)
-            await waitForPageOutput(in: root)
+            try await waitForPageOutput(in: root)
             let sheet = try XCTUnwrap(root.presentedViewController as? UIActivityViewController)
             XCTAssertTrue(sheet.presentingViewController === root)
             // A compact presentation adapts to a sheet and need not retain a popover anchor.
@@ -241,7 +241,7 @@ extension BrowserSessionTests {
             XCTAssertEqual(view.scrollView.contentOffset, offset)
             XCTAssertEqual(view.frame, frame)
             XCTAssertEqual(host.subviews, views, "The still picture must leave with the capture")
-            await waitForPageOutput(in: root)
+            try await waitForPageOutput(in: root)
             XCTAssertTrue(root.presentedViewController is UIActivityViewController)
             let file = try XCTUnwrap(tab.presentedDocument?.file)
             let image = try XCTUnwrap(UIImage(contentsOfFile: file.path)?.cgImage)
@@ -252,30 +252,44 @@ extension BrowserSessionTests {
     }
 
     func testCancellingAPanelScreenshotReturnsThePageWhileWebKitIsHeld() async throws {
-        try await withPanelPage("<main style='flex:1;overflow-y:auto'>\(panelRows)</main>") { browser, tab, view, root in
+        let hold = DispatchSemaphore(value: 0)
+        let page = try LocalPageFixture.panel(fixed: false, hold: hold)
+        try await withScreenshotPage(page, ready: hasPanel) { browser, tab, view, root in
             let host = try XCTUnwrap(view.superview)
+            let answered = XCTestExpectation(description: "WebKit resumed after the fixture released the page")
             let ended = expectation(description: "The capture ended while WebKit was held")
             ended.isInverted = true
-            let capture = Task {
+            async let capture: Void = { @MainActor in
                 await tab.shareScreenshot(haptics: browser.haptics)
                 ended.fulfill()
+            }()
+            do {
+                defer { hold.signal() }
+                try await rendered("The panel opened up") { !self.hasPanel(view) }
+                // Block the page process on the fixture only while the capture is pending.
+                view.evaluateJavaScript("""
+                    const request = new XMLHttpRequest();
+                    request.open('GET', '/hold', false);
+                    request.send();
+                    request.status
+                    """) { status, error in
+                        XCTAssertNil(error)
+                        XCTAssertEqual(status as? Int, 200)
+                        answered.fulfill()
+                    }
+                try await rendered("WebKit reached the held request") { page.count("/hold") == 1 }
+                await fulfillment(of: [ended], timeout: 2)
+                XCTAssertNil(panelScroller(in: view.scrollView), "The panel must have opened up")
+                XCTAssertNotEqual(host.subviews, [view], "A still picture must cover the page")
+                tab.cancelScreenshot()
+                try await rendered("The still picture left before WebKit answered", timeout: 5) {
+                    host.subviews == [view]
+                }
+                XCTAssertEqual(view.frame, host.bounds)
+                XCTAssertEqual(page.traffic("/hold").responses, 0, "The page must still be held")
             }
-            for _ in 0..<120 where panelScroller(in: view.scrollView) != nil {
-                _ = try await view.callAsyncJavaScript("await new Promise(requestAnimationFrame)", contentWorld: .page)
-            }
-            // The page stops answering once the panel has opened up, which leaves WebKit's drawing of it pending.
-            view.evaluateJavaScript("for (const end = performance.now() + 10000; performance.now() < end;);", completionHandler: nil)
-            await fulfillment(of: [ended], timeout: 2)
-            XCTAssertNil(panelScroller(in: view.scrollView), "The panel must have opened up")
-            XCTAssertNotEqual(host.subviews, [view], "A still picture must cover the page")
-            tab.cancelScreenshot()
-            let returned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                MainActor.assumeIsolated { host.subviews == [view] }
-            }, object: nil)
-            returned.expectationDescription = "The still picture left before WebKit answered"
-            await fulfillment(of: [returned], timeout: 5)
-            XCTAssertEqual(view.frame, host.bounds)
-            await capture.value
+            await fulfillment(of: [answered], timeout: 15)
+            await capture
             XCTAssertNil(root.presentedViewController)
         }
     }
@@ -287,7 +301,7 @@ extension BrowserSessionTests {
             """) { browser, tab, view, root in
             let frame = view.frame
             await tab.shareScreenshot(haptics: browser.haptics)
-            await waitForPageOutput(in: root)
+            try await waitForPageOutput(in: root)
             let notice = try XCTUnwrap(root.presentedViewController as? UIAlertController,
                                        "The share sheet offered one screen as the whole page")
             XCTAssertEqual(notice.title, "Only the visible area was captured")
@@ -305,9 +319,13 @@ extension BrowserSessionTests {
             """) { browser, tab, view, root in
             XCTAssertNotNil(panelScroller(in: view.scrollView))
             await tab.shareScreenshot(haptics: browser.haptics)
-            await waitForPageOutput(in: root)
+            try await waitForPageOutput(in: root)
             XCTAssertTrue(root.presentedViewController is UIActivityViewController)
         }
+    }
+
+    private func hasPanel(_ view: WKWebView) -> Bool {
+        panelScroller(in: view.scrollView) != nil
     }
 
     /// A document exactly one screen tall, handed over once its inner scroller is on screen.
@@ -316,7 +334,7 @@ extension BrowserSessionTests {
         try await withScreenshotPage(html: """
             <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
             <body style="margin:0;height:100vh;display:flex;flex-direction:column">\(body)
-            """, ready: { [self] in panelScroller(in: $0.scrollView) != nil }, check: check)
+            """, ready: hasPanel, check: check)
     }
 
     private func withScreenshotPage(height: Int = 15_000,
@@ -335,6 +353,12 @@ extension BrowserSessionTests {
 
     private func withScreenshotPage(html: String, ready: @escaping @MainActor (WKWebView) -> Bool,
                                     check: (BrowserStore, BrowserTab, WKWebView, UIViewController) async throws -> Void) async throws {
+        let local = try LocalPageFixture { _ in ("text/html", Data(html.utf8)) }
+        try await withScreenshotPage(local, ready: ready, check: check)
+    }
+
+    private func withScreenshotPage(_ local: LocalPageFixture, ready: @escaping @MainActor (WKWebView) -> Bool,
+                                    check: (BrowserStore, BrowserTab, WKWebView, UIViewController) async throws -> Void) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser(authenticateOwner: { _ in true })
@@ -342,7 +366,6 @@ extension BrowserSessionTests {
         await browser.privacy.setPrivateLock(true)
         let tab = browser.tabManager.newTab(isPrivate: true, select: false)
         browser.tabManager.openInSplitView(tab)
-        let local = try LocalPageFixture { _ in ("text/html", Data(html.utf8)) }
         let page = try local.url()
         let view = tab.displayWebView()
         let window = try showing(view)
@@ -360,11 +383,7 @@ extension BrowserSessionTests {
         host.addSubview(view)
         root.view.addSubview(host)
         await completedNavigation(of: tab) { tab.load(page) }
-        let laidOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { ready(view) }
-        }, object: nil)
-        laidOut.expectationDescription = "WebKit reported the complete page layout"
-        await fulfillment(of: [laidOut], timeout: 15)
+        try await rendered("WebKit reported the complete page layout") { ready(view) }
         try await check(browser, tab, view, root)
     }
 
@@ -394,11 +413,9 @@ extension BrowserSessionTests {
                 }
             }
             root.dismiss(animated: false)
-            let exporting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                MainActor.assumeIsolated { root.presentedViewController is UIDocumentPickerViewController }
-            }, object: nil)
-            exporting.expectationDescription = "The edited page is offered for saving"
-            await fulfillment(of: [exporting], timeout: 15)
+            try await rendered("The edited page is offered for saving") {
+                root.presentedViewController is UIDocumentPickerViewController
+            }
         }
     }
 
@@ -411,10 +428,7 @@ extension BrowserSessionTests {
             browser.noteBackgrounding()
             XCTAssertTrue(browser.privacy.isLocked(tab))
             XCTAssertTrue(output.view.isHidden, "The private document must be hidden as soon as the tab locks")
-            let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                MainActor.assumeIsolated { root.presentedViewController == nil }
-            }, object: nil)
-            await fulfillment(of: [dismissed], timeout: 15)
+            try await rendered("Private output dismissed") { root.presentedViewController == nil }
         }
     }
 
@@ -443,7 +457,7 @@ extension BrowserSessionTests {
         XCTAssertNil(tab.pageError)
         tab.present(document, markup: markup)
         if opened {
-            await waitForPageOutput(in: root)
+            try await waitForPageOutput(in: root)
         } else {
             for _ in 0..<600 where root.presentedViewController == nil { await ScreenRefreshes.wait(1) }
             XCTAssertEqual(root.presentedViewController?.isBeingPresented, true, "The preview must still be opening")
@@ -878,9 +892,7 @@ extension BrowserSessionTests {
         XCTAssertNil(prepared.url)
         XCTAssertFalse(prepared.isLoading)
         // The first address waits for its page's scripts, so they are read and installed while the keyboard comes up.
-        let read = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in blank.pageScriptsReady }, object: nil)
-        let outcome = await XCTWaiter().fulfillment(of: [read], timeout: 15)
-        XCTAssertEqual(outcome, .completed, "A new tab left its page scripts for the first address to read")
+        try await rendered("Page scripts installed before the first address") { blank.pageScriptsReady }
         // Snapshot script identities eagerly: WebKit's userScripts getter can alias its live mutable array.
         let installed = prepared.configuration.userContentController.userScripts.map { (id: ObjectIdentifier($0), source: $0.source) }
         XCTAssertTrue(installed.contains { $0.source.contains("__xenonSetDark") },
@@ -1510,18 +1522,17 @@ extension BrowserSessionTests {
         let window = try showingInFront(panel, of: browser, fixture)
         defer { window.isHidden = true; window.rootViewController = nil }
         window.overrideUserInterfaceStyle = .dark
-        func expectValue(_ value: String) async {
-            let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        func expectValue(_ value: String) async throws {
+            try await rendered("Dark Page shows \(value)", timeout: 10) {
                 self.accessible("Dark Page", in: window)?.accessibilityValue == value
                     || self.accessible(value, in: window) != nil
-            }, object: nil)
-            await fulfillment(of: [shown], timeout: 10)
+            }
         }
-        await expectValue("Default (Always On)")
+        try await expectValue("Default (Always On)")
         fixture.defaults.set("Match System", forKey: BrowserTab.darkPagesKey)
-        await expectValue("Default (Match Appearance)")
+        try await expectValue("Default (Match Appearance)")
         fixture.defaults.set("On", forKey: BrowserTab.privateDarkPagesKey)
-        await expectValue("Default (Always On)")
+        try await expectValue("Default (Always On)")
     }
 
     func testEachNoticeIsReadOutOnceWithItsAction() async throws {
@@ -1858,9 +1869,7 @@ extension BrowserSessionTests {
         defer { stopPublishing() }
         let window = try showingInFront(BrowserRootView(windowScene: scene), of: browser, fixture)
         defer { window.isHidden = true; window.rootViewController = nil }
-        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            self.accessible("Tabs", in: window) != nil
-        }, object: nil)], timeout: 10)
+        try await rendered("Tabs button", timeout: 10) { self.accessible("Tabs", in: window) != nil }
         let handle = try XCTUnwrap(accessible("Toolbar handle", in: window), "Nothing is called Toolbar handle")
         XCTAssertEqual(handle.accessibilityHint, "Swipe up or down to move the buttons.")
         handle.accessibilityDecrement()

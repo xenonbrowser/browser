@@ -574,10 +574,7 @@ final class LinkConsentTests: XCTestCase {
 
         _ = try await view.callAsyncJavaScript("document.getElementById('map').click()", contentWorld: .page)
         await fulfillment(of: [tried], timeout: 15)
-        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { tab.linkPrompt != nil }
-        }, object: nil)
-        _ = await XCTWaiter().fulfillment(of: [shown], timeout: 5)
+        try await rendered("Link prompt", timeout: 5) { tab.linkPrompt != nil }
         XCTAssertEqual(attempts, [URL(string: "maps:?q=Musterstra%C3%9Fe%201%2C%2010115%20Berlin")!])
         XCTAssertEqual(tab.linkPrompt?.failed, true)
         XCTAssertEqual(tab.linkPrompt?.apps.map(\.name), ["Apple Maps"])
@@ -598,10 +595,7 @@ final class LinkConsentTests: XCTestCase {
                 document.body.append(link);
                 link.click();
                 """, arguments: ["address": address], contentWorld: .page)
-            let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                MainActor.assumeIsolated { tab.linkPrompt != nil }
-            }, object: nil)
-            _ = await XCTWaiter().fulfillment(of: [shown], timeout: 5)
+            try await rendered("Link prompt", timeout: 5) { tab.linkPrompt != nil }
             XCTAssertEqual(tab.linkPrompt?.url.absoluteString, address)
             XCTAssertEqual(tab.linkPrompt?.failed, true, address)
         }

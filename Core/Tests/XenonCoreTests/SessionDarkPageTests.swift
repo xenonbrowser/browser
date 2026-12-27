@@ -97,11 +97,8 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         local.assertSignInSubmission(reveal: reveal)
     }
 
-    /// Met once nothing covers the web view in its host any more.
-    private func uncovered(_ view: WKWebView) -> XCTestExpectation {
-        XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { view.superview?.subviews.last === view }
-        }, object: nil)
+    private func waitForUncoveredPage(_ view: WKWebView) async throws {
+        try await rendered("Reloaded page uncovered", timeout: 5) { view.superview?.subviews.last === view }
     }
 
     func testLiveDarkPageToggleCannotChangeAnIncomingDocument() async throws {
@@ -467,7 +464,7 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         XCTAssertFalse(tapped?.isDescendant(of: view) ?? true, "A tap on the picture never reaches the page hidden under it")
         // A reload also waits for the page to be rebuilt; testReloadKeepsThePageOnScreenUntilItsScriptsHaveRebuiltIt
         // proves that report lifts the picture without the deadline.
-        await fulfillment(of: [uncovered(view)], timeout: 5)
+        try await waitForUncoveredPage(view)
         XCTAssertTrue(view.superview?.subviews.last === view, "The themed page shows once it is ready")
     }
 
@@ -514,16 +511,12 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         let built = await Task.detached { Self.signalled(contentRequested) }.value
         XCTAssertTrue(built, "The first load fetched its content")
         // The picture records the height the web view reports, which follows the page a frame later.
-        let measured = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { view.scrollView.contentSize.height / view.scrollView.zoomScale >= 5000 }
-        }, object: nil)
-        await fulfillment(of: [measured], timeout: 5)
+        try await rendered("Rebuilt document height", timeout: 5) {
+            view.scrollView.contentSize.height / view.scrollView.zoomScale >= 5000
+        }
         // The bar arrives after load, so nothing has looked for it yet.
         tab.notePinnedTop()
-        let pinned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { tab.pinsItsTop }
-        }, object: nil)
-        await fulfillment(of: [pinned], timeout: 5)
+        try await rendered("Page pinned at the top", timeout: 5) { tab.pinsItsTop }
         let band = tab.bandColour
         await completedNavigation(of: tab) { tab.reload() }
         let asked = await Task.detached { Self.signalled(contentRequested) }.value
@@ -537,7 +530,7 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         XCTAssertTrue(tab.pinsItsTop, "The band keeps the held page's bar while the empty page sits under the picture")
         XCTAssertEqual(tab.bandColour, band, "The band keeps the held page's colour")
         releaseContent.signal()
-        await fulfillment(of: [uncovered(view)], timeout: 5)
+        try await waitForUncoveredPage(view)
         XCTAssertTrue(view.superview?.subviews.last === view,
                       "The rebuilt page shows once its pictures on screen are drawn")
         XCTAssertTrue(tab.pinsItsTop, "The rebuilt page's bar, added after load, is found before the page shows")

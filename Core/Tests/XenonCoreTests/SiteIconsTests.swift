@@ -256,10 +256,7 @@ final class SiteIconLifecycleTests: XCTestCase {
                 .environment(browser).environment(\.profileIcons, icons).defaultAppStorage(fixture.defaults))
         defer { makingKey(window)() }
         window.isHidden = false
-        let read = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { icons.kept(for: site) != nil }
-        }, object: nil)
-        await fulfillment(of: [read], timeout: 15)
+        try await rendered("Overview loaded the kept icon") { icons.kept(for: site) != nil }
         // A request the overview had made would reach the site before this one, which follows it.
         _ = try await URLSession.shared.data(from: local.url("/after.png"))
         XCTAssertEqual(local.count("/mark.png"), 0)
