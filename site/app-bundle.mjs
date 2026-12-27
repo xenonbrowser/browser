@@ -38,7 +38,8 @@ export function buildAppBundle(output, options = {}) {
   }
 
   const links = sourceLinks(options.sources);
-  const previous = normalizeReleases(options.releases ?? loadFallbackReleases(), links);
+  const archive = releases => normalizeReleases(releases, links, { archive: true });
+  const previous = archive(options.releases ?? loadFallbackReleases());
   for (const release of previous) {
     release.latest = false;
     release.badge = undefined;
@@ -51,12 +52,12 @@ export function buildAppBundle(output, options = {}) {
     if (!/^\d+\.\d+\.\d+$/u.test(current.version) || !body?.trim()) {
       throw new Error("Missing current version or release notes");
     }
-    const [installed] = normalizeReleases([{
+    const [installed] = archive([{
       version: current.version,
       tag_name: current.tag || `v${normalizeVersion(current.version)}`,
       published_at: publishedAt,
       body,
-    }], links);
+    }]);
     if (!installed.intro.length && !installed.sections.length) throw new Error("Empty installed notes");
     installed.latest = false;
     installed.status = "offline";

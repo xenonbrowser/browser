@@ -2,7 +2,7 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, statSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { deflateRawSync } from "node:zlib";
+import { publication } from "./distribution.mjs";
 import { tmpdir } from "node:os";
 import { defineDesignCheckConfig, launchPinnedBrowser, runBrowserAudit, runSourceAudit, VIEWPORT_MATRIX } from "@xenonbrowser/design/check";
 
@@ -873,13 +873,72 @@ test("before launch no tag is advertised as the latest App Store release", () =>
 });
 
 function recordedRelease(version, builds) {
-  const history = deflateRawSync(JSON.stringify(builds)).toString("base64");
-  return {
-    tag_name: "v" + version,
-    published_at: "2026-01-01T00:00:00Z",
-    body: builds.at(-1).delta + "\n\n<!-- xenon-builds:v1 " + history + " -->",
-  };
+  return { tag_name: "v" + version, published_at: "2026-01-01T00:00:00Z", ...publication(builds) };
 }
+
+function publicRelease(version, notes) {
+  return recordedRelease(version, [{ number: "1", sha: "a".repeat(40), notes, publicAt: "2026-01-02T00:00:00Z" }]);
+}
+
+test("private releases leave no routes, notes or hidden history in the public build", t => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-private-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const marker = "PrivateCanary860";
+  const pending = { number: "2", sha: "b".repeat(40), notes: "- " + marker, delta: "- " + marker };
+  const releases = [
+    { tag_name: "v8.6.0", prerelease: false, body: pending.notes + "\n<!-- testflight-build:2 " + pending.sha + " -->" },
+    recordedRelease("8.6.1", [pending]),
+    recordedRelease("8.6.2", [{ ...pending, active: true, externalBuildState: "APPROVED" }]),
+    recordedRelease("8.6.3", [{ ...pending, publicAt: "invalid", storeAt: "9999-01-01T00:00:00Z" }]),
+    recordedRelease("8.6.4", [{ ...pending, tag: "v1.0.0", publicAt: "2026-01-02T00:00:00Z" }]),
+  ];
+  const manifest = () => JSON.parse(readFrom(dir, "changelog/index.json")).releases;
+  build(dir, { releases });
+  assert.deepEqual(manifest().map(r => r.version), []);
+  assert.match(readFrom(dir, "changelog.html"), /No releases published yet/u);
+  assert.equal(wantsBuild({ changed: false, releases, published: [] }), false);
+  assert.equal(wantsBuild({ changed: false, releases, published: [{ version: "8.6.1", status: "pre" }] }), true);
+
+  const legacy = { number: "1", sha: "a".repeat(40), notes: "- Save tabs.", publicAt: "2026-01-02T00:00:00Z" };
+  releases.push(recordedRelease("1.0.0", [legacy, pending]));
+  build(dir, { releases });
+  assert.deepEqual(manifest().map(r => [r.version, r.build, r.status]), [["1.0.0", "1", "historical"]]);
+  assert.match(readFrom(dir, "changelog/1.0.0/index.html"), /Save tabs/u);
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    assert.ok(!relative(dir, path).includes("8.6."), path);
+    if (!entry.isFile()) continue;
+    const data = readFileSync(path);
+    for (const token of [marker, "8.6.", "xenon-builds:", "testflight-build:"]) {
+      assert.ok(!data.includes(token), token + " in " + path);
+    }
+  }
+});
+
+test("public comparison links require both tags to have shipped", t => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-compare-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const comparison = (from, to) => publicRelease(to,
+    "- Save tabs.\n\n**Full Changelog**: https://github.com/xenonbrowser/browser/compare/v" + from + "...v" + to);
+  build(dir, { releases: [
+    { tag_name: "v1.0.0", body: "- Pending." },
+    comparison("1.0.0", "1.1.0"), comparison("1.1.0", "1.2.0"),
+  ] });
+  assert.ok(readFrom(dir, "changelog/1.2.0/index.html").includes("/compare/v1.1.0...v1.2.0"));
+  assert.equal(readFrom(dir, "changelog/1.1.0/index.html").includes("/compare/v1.0.0...v1.1.0"), false);
+});
+
+test("a stale distribution snapshot keeps beta history without an invitation", t => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-stale-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const beta = { number: "1", sha: "a".repeat(40), notes: "- Save tabs.", publicAt: "2026-01-02T00:00:00Z",
+    active: true, observation: "0".repeat(64) };
+  build(dir, { releases: [recordedRelease("1.0.0", [beta])] });
+  const page = readFrom(dir, "changelog/1.0.0/index.html");
+  assert.match(page, /Save tabs/u);
+  assert.equal(page.includes("Join TestFlight beta"), false);
+  assert.match(page, /TestFlight only/u);
+});
 
 test("store history and beta invitations follow the distributed build, including status-only changes", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-history-"));
@@ -899,8 +958,10 @@ test("store history and beta invitations follow the distributed build, including
   const published = JSON.parse(file("index.json")).releases;
   releases[1] = recordedRelease("1.4.1", [{ ...beta, active: false }, next]);
   assert.ok(wantsBuild({ changed: false, releases, published }));
-  releases.push(recordedRelease("1.5.0", [{ ...next, storeAt: "2026-03-02T00:00:00Z" }]));
+  releases.push(recordedRelease("1.5.0", [beta, { ...next, storeAt: "2026-03-02T00:00:00Z" }]));
   build(dir, { releases });
+  const promoted = JSON.parse(file("index.json")).releases.find(r => r.version === "1.5.0");
+  assert.deepEqual([promoted.status, promoted.build, promoted.publicBeta], ["store", "2", true]);
   assert.match(file("1.4.1/index.html"), /TestFlight only/u);
   assert.doesNotMatch(file("1.4.1/index.html"), /testflight.apple.com|New window/u);
   assert.doesNotMatch(file("1.4.0/index.html"), /Latest|Pre-release/u);
@@ -952,13 +1013,7 @@ test("parseReleaseBody keeps only user-facing app changes, supports both PR form
   const temp = mkdtempSync(join(tmpdir(), "xenon-site-xss-"));
   try {
     build(temp, {
-      releases: [
-        {
-          tag_name: "v9.9.9",
-          published_at: "2026-12-10T00:00:00Z",
-          body: "* feat: escape <img src=x onerror=alert(1)> safely",
-        },
-      ],
+      releases: [publicRelease("9.9.9", "* feat: escape <img src=x onerror=alert(1)> safely")],
     });
     const html = readFileSync(join(temp, "changelog/9.9.9/index.html"), "utf8");
     assert.doesNotMatch(html, /<img src=x/u);
@@ -983,7 +1038,7 @@ test("each note links only to its explicit or unique originating pull request", 
     { pr: 20, entries: [{ summary: "bbc.com uses the right size." }, { summary: "Ambiguous note." }] },
     { pr: 21, entries: [{ summary: "Explicit note." }, { summary: "Ambiguous note." }] },
   ];
-  build(dir, { releases: [{ tag_name: "v2.0.0", body }], sources });
+  build(dir, { releases: [publicRelease("2.0.0", body)], sources });
   const page = readFileSync(join(dir, "changelog/2.0.0/index.html"), "utf8");
   const linked = [...page.matchAll(/<a class="cl-pr" [^>]*href="https:\/\/github\.com\/xenonbrowser\/browser\/pull\/(\d+)"[^>]*>/gu)];
   assert.deepEqual(linked.map(match => match[1]), ["20", "72", "71"]);
@@ -1034,16 +1089,16 @@ test("a page template splits at its marker with either line ending and names the
   assert.throws(() => splitPage("<h1>Hi</h1>\n<p>Body</p>\n", "faq.html"), /faq\.html.*<!--main-->/u);
 });
 
-test("the deployed changelog stays current when another build revises an existing version", () => {
+test("the deployed changelog stays current when another build revises an existing version", t => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-release-"));
-  after(() => rmSync(dir, { recursive: true, force: true }));
-  const releases = [{ tag_name: "v1.0.0", body: "### New\n- Save tabs." }, { tag_name: "v1.1.0", draft: true }];
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const releases = [publicRelease("1.0.0", "### New\n- Save tabs."), { ...publicRelease("1.1.0", "- Draft."), draft: true }];
   build(dir, { releases });
   const published = JSON.parse(readFileSync(join(dir, "changelog/index.json"), "utf8")).releases;
   assert.equal(wantsBuild({ changed: false, releases, published }), false);
   assert.equal(wantsBuild({ changed: false, releases, published: [] }), true);
   assert.equal(wantsBuild({ changed: true, releases: [], published: [] }), true);
-  releases[0].body += "\n\n### Fixed\n- Restore tabs.\n\n<!-- testflight-build:2 " + "a".repeat(40) + " -->";
+  releases[0] = publicRelease("1.0.0", "### New\n- Save tabs.\n\n### Fixed\n- Restore tabs.");
   assert.equal(wantsBuild({ changed: false, releases, published }), true);
   build(dir, { releases });
   const page = readFileSync(join(dir, "changelog/1.0.0/index.html"), "utf8");
@@ -1051,15 +1106,15 @@ test("the deployed changelog stays current when another build revises an existin
   assert.doesNotMatch(page, /testflight-build/);
 });
 
-test("release notes preserve word boundaries and punctuation in search and on the page", () => {
+test("release notes preserve word boundaries and punctuation in search and on the page", t => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-site-notes-"));
-  after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const body = [
     "### New",
     "- Settings · heart · Support Xenon — You can leave a **one-time tip**.",
     "- Settings \\> About shows the licence, keeping `a\\>b`.",
   ].join("\n");
-  build(dir, { releases: [{ tag_name: "v9.9.9", body }] });
+  build(dir, { releases: [publicRelease("9.9.9", body)] });
   const page = readFileSync(join(dir, "changelog/9.9.9/index.html"), "utf8");
   const archive = readFileSync(join(dir, "changelog.html"), "utf8");
   assert.match(archive, /data-notes="Settings → ♡ Support Xenon You can leave a one-time tip\.\nSettings &gt; About shows the licence, keeping a\\&gt;b\."/u);
@@ -1071,7 +1126,7 @@ test("release notes preserve word boundaries and punctuation in search and on th
 test("the changelog keeps a highlight's formatting on load and brings it back when the search is cleared", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-highlight-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  build(dir, { releases: [{ tag_name: "v9.9.9", body: "### New\n- Leave a **one-time tip** with `xe`.\n- Restore tabs." }] });
+  build(dir, { releases: [publicRelease("9.9.9", "### New\n- Leave a **one-time tip** with `xe`.\n- Restore tabs.")] });
   const page = await openPage(t, dir, "/changelog");
   const highlight = page.locator(".cl-highlight");
   const formatted = "Leave a <strong>one-time tip</strong> with <code>xe</code>.";
@@ -1461,14 +1516,20 @@ test("entry anchors survive channel regrouping in hosted and offline pages witho
   assert.doesNotMatch(readPage("changelog/2.0.0/index.html"), /data-installed=/u);
 });
 
-test("only production asks GitHub for releases when a push leaves the site alone", async () => {
+test("only production asks GitHub for releases when a push leaves the site alone", async t => {
   const refused = async () => { throw new Error("returned 403"); };
   assert.equal(await buildWanted({ changed: false, env: { VERCEL_ENV: "preview" }, read: refused }), false);
   assert.equal(await buildWanted({ changed: true, env: { VERCEL_ENV: "preview" }, read: refused }), true);
   await assert.rejects(buildWanted({ changed: false, env: { VERCEL_ENV: "production" }, read: refused }), /403/);
   assert.equal(await buildWanted({ changed: false, env: { VERCEL_ENV: "production" }, read: async () => ({ releases: [], published: [] }) }), false);
 
-  assert.ok((await releasesFor({ VERCEL_ENV: "preview" }, refused)).length > 0);
+  let reads = 0;
+  const preview = await releasesFor({ VERCEL_ENV: "preview" }, () => { reads++; return refused(); });
+  assert.equal(reads, 1);
+  const dir = mkdtempSync(join(tmpdir(), "xenon-preview-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { releases: preview });
+  assert.ok(existsSync(join(dir, "changelog/0.2.0/index.html")));
   await assert.rejects(releasesFor({ VERCEL_ENV: "production" }, refused), /403/);
   assert.deepEqual(await releasesFor({ VERCEL_ENV: "production" }, async () => [{ tag_name: "v1.0.0" }]), [{ tag_name: "v1.0.0" }]);
 });

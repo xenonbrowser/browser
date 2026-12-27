@@ -1,7 +1,7 @@
 // Release notes from GitHub releases: reading them, and the changelog's pages and index.json.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { history, distribution } from "./distribution.mjs";
+import { consistentDistribution, distribution, history, receiptDistribution } from "./distribution.mjs";
 import { REPO, TESTFLIGHT_URL } from "./repository.mjs";
 import { SITE_ORIGIN, source, esc, renderInline, EXTERNAL_ARROW } from "./pages.mjs";
 
@@ -150,15 +150,33 @@ export function sourceLinks(sources = []) {
   return links;
 }
 
-export function normalizeReleases(raw, links = new Map()) {
-  const rows = (Array.isArray(raw) ? raw : [])
+export function normalizeReleases(raw, links = new Map(), { archive = false } = {}) {
+  const eligible = (Array.isArray(raw) ? raw : [])
     .filter(r => r && !r.draft && /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/u.test(normalizeVersion(r.version || r.tag_name || r.tag)))
-    .map((r) => {
-      const tag = String(r.tag_name || r.tag || `v${normalizeVersion(r.version)}`);
-      const version = normalizeVersion(r.version || tag);
-      const { body, number, status, storeAt, publicBeta } = distribution(history(r));
-      const publishedAt = storeAt || r.published_at || r.publishedAt || "";
-      const parsed = parseReleaseBody(body ?? r.body);
+    .map(r => {
+      const version = normalizeVersion(r.version || r.tag_name || r.tag);
+      const tag = String(r.tag_name || r.tag || `v${version}`);
+      if (!archive && tag !== "v" + version) return null;
+      const builds = history(r);
+      const selected = archive ? receiptDistribution(builds, r.body) : distribution(builds, tag);
+      return selected && { r, tag, version, selected, builds };
+    })
+    .filter(Boolean);
+  const tags = new Set(eligible.map(row => row.tag));
+  const consistent = archive || consistentDistribution(eligible.flatMap(row => row.builds), { allowLegacy: true });
+  const rows = eligible
+    .map(({ r, tag, version, selected }) => {
+      const { body, number, storeAt, publicAt, publicBeta } = selected;
+      const status = !consistent && selected.status === "testflight" ? "historical" : selected.status;
+      const publishedAt = storeAt || (archive ? r.published_at || r.publishedAt || "" : publicAt);
+      const parsed = parseReleaseBody(body);
+      // A public release can compare against the last Git tag even if it never shipped.
+      if (!archive && parsed.compareUrl) {
+        const base = `https://github.com/${REPO}`;
+        const from = parsed.compareUrl.split("/").at(-1).split("...")[0];
+        if (parsed.compareUrl !== `${base}/commits/${tag}` &&
+            !(tags.has(from) && parsed.compareUrl === `${base}/compare/${from}...${tag}`)) parsed.compareUrl = null;
+      }
       // Deployment freshness depends on published notes, not the build's history depth.
       const notesHash = createHash("sha256").update(JSON.stringify(parsed)).digest("hex");
       for (const { items } of parsed.sections) {
@@ -179,7 +197,7 @@ export function normalizeReleases(raw, links = new Map()) {
         publishedAt,
         dateLabel: formatDate(publishedAt),
         prerelease: !storeAt, status, number, publicBeta, storeAt,
-        githubUrl: r.html_url ? releaseLink(r.html_url) : `https://github.com/${REPO}/releases/tag/${encodeURIComponent(tag)}`,
+        githubUrl: archive && r.html_url ? releaseLink(r.html_url) : `https://github.com/${REPO}/releases/tag/${encodeURIComponent(tag)}`,
         url: `/changelog/${version}`,
         notesHash,
         ...parsed,
