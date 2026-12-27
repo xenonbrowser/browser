@@ -41,7 +41,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     func testReturningToLoadedProfileShowsTheDocumentEvenAfterReload() throws {
         launchWithWorkProfile()
         let hinge = simulatorHinge()
-        hinge?.setValue(CGFloat.pi, forKey: "angle")
+        fold(to: .pi)
         if hinge == nil { XCUIDevice.shared.orientation = .landscapeLeft }
         let first = OSAllocatedUnfairLock(initialState: true)
         let local = try LocalPageFixture { path in
@@ -104,7 +104,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         configure(["-xenon.browserLayout": "Classic Browser", "-xenon.browserLayout.open": "Xenon",
                    "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs"])
         try requireDuoCover()
-        let hinge = try XCTUnwrap(simulatorHinge())
+        _ = try XCTUnwrap(simulatorHinge())
         let handle = app.buttons["Toolbar handle"].firstMatch
         let tabs = app.buttons["Tabs"].firstMatch
         let address = app.textFields["Address"].firstMatch
@@ -115,10 +115,10 @@ final class EdgeToolbarUITests: BrowserUITests {
             }, "The \(display) display must use \(classic ? "Classic Browser" : "Xenon")", line: line)
         }
         shows(classic: true, "cover")
-        hinge.setValue(CGFloat.pi, forKey: "angle")
+        fold(to: .pi)
         app.windows.firstMatch.waitForFrame { $0.width > $0.height && $0.height > 600 }
         shows(classic: false, "inner")
-        hinge.setValue(CGFloat.zero, forKey: "angle")
+        fold(to: .zero)
         app.windows.firstMatch.waitForFrame { $0.width < $0.height && $0.width < 500 }
         shows(classic: true, "cover")
     }
@@ -737,10 +737,10 @@ final class EdgeToolbarUITests: BrowserUITests {
         if !colors.isHittable { palette.tap() }
         XCTAssertTrue(settles { colors.isHittable })
         colors.waitForRest()
-        // The wheel misses a tap as short as XCTest's.
-        colors.press(forDuration: 0.1)
         let close = app.buttons["close"].firstMatch
-        XCTAssertTrue(close.appears(), "The color wheel must open the color picker")
+        // The wheel misses a tap as short as XCTest's.
+        XCTAssertTrue(SystemView.colorPicker.shows(close) { colors.press(forDuration: 0.1) },
+                      "The color wheel must open the color picker")
         close.waitForRest()
         attachScreenshot(named: "Color picker over the Duo rail")
         XCTAssertFalse(done.isHittable, "The color picker must cover the rail's buttons")
@@ -753,9 +753,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         }
         draw()
         XCTAssertTrue(settles { undo.isEnabled })
-        let hinge = try XCTUnwrap(simulatorHinge())
+        _ = try XCTUnwrap(simulatorHinge())
         for (display, angle) in [("inner", CGFloat.pi), ("cover", .zero)] {
-            hinge.setValue(angle, forKey: "angle")
+            fold(to: angle)
             app.windows.firstMatch.waitForFrame { ($0.width > 500) == (display == "inner") }
             XCTAssertTrue(settles { undo.exists && undo.isEnabled }, "The drawing must stay on the \(display) display")
             XCTAssertTrue(palette.appears(), "The pens must stay out on the \(display) display")

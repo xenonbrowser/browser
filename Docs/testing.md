@@ -152,6 +152,8 @@ to keep (XEN-528):
 - A test that reaches a skip reason starting with `"Requires the Duo`, such as `requireDuoCover()` in
   `BrowserUITests.swift`, runs only on the Duo.
 - A shared test that reaches `simulatorHinge()` keeps its ordinary run. On a Duo it fails if the hinge can't move.
+  Move the hinge with `fold(to:)`. A fold leaves system animations standing still, and the helper stops XCTest from
+  waiting a minute for them before each later touch.
 
 For `pnpm test` and the merge queue, only a direct test or helper edit or a matching entry in
 `duoOwners` selects a Duo run. Each entry names the journeys for that layout, hinge or cover change.

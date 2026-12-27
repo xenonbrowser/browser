@@ -48,6 +48,12 @@
       "patterns": ["app\\.buttons\\[\"Done\"\\](?:\\.firstMatch)?\\.tap\\(\\)\\s*\\n\\s*(?:openSettings|openPageMenu)\\("],
       "message": "test-audit ready: wait for the dismissed sheet to leave (its Done disappears) before opening the page menu. The menu helper counts the lists on screen, and a closing sheet's list still counts."
     },
+    "ready-duo-fold": {
+      "paths": ["UITests"],
+      "excludePaths": ["UITests/BrowserUITests.swift"],
+      "patterns": ["forKey:\\s*\"angle\""],
+      "message": "test-audit ready: move the Duo's hinge with fold(to:). A fold leaves system animations standing still, and XCTest waits a minute for them before each later touch unless that helper turns the wait off."
+    },
     "ready-sheet-grabber": {
       "paths": ["UITests"],
       "multiline": true,
