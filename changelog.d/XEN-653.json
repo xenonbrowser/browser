@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {"category": "Security", "summary": "Kagi sign-in tokens stay out of history and shared links even when the address starts with HTTP or uses capital letters."},
+    {"category": "Fixed", "summary": "Incomplete addresses like https:// now start a search."},
+    {"category": "Fixed", "summary": "Still Happening keeps the site address for reports about IPv6 sites."},
+    {"category": "Fixed", "summary": "Open Links in Apps leaves links without a double slash intact."}
+  ]
+}

@@ -183,7 +183,7 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
         case let host:
             var address = URLComponents()
             address.scheme = "https"
-            address.host = host
+            address.host = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
             return address.url.map { XenonPageContext(url: $0, isPrivate: false) }
         }
     }

@@ -138,8 +138,10 @@ struct AppLinksTests {
         #expect(apollo.address(for: comment).absoluteString == "apollo://reddit.com/r/swift/comments/1/_/2/?context=3")
         #expect(reddit.address(for: post) == post)
         let music = LinkApp(name: "Apple Music", rewrite: "music://{rest}")
-        let album = try #require(URL(string: "https://music.apple.com/us/album/1?i=2"))
+        let album = try #require(URL(string: "HtTpS://music.apple.com/us/album/1?i=2"))
         #expect(music.address(for: album).absoluteString == "music://music.apple.com/us/album/1?i=2")
+        let opaque = try #require(URL(string: "music:album/1"))
+        #expect(music.address(for: opaque) == opaque)
     }
 
     @Test(arguments: [

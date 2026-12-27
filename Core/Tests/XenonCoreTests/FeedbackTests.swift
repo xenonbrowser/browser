@@ -1049,9 +1049,11 @@ extension FeedbackTests {
     @MainActor
     func testStillHappeningNamesOnlyWhatTheReportSaved() async throws {
         let disk = ReportFiles(directory: makeTemporaryDirectory())
+        let loopback = XenonPageContext(url: try XCTUnwrap(URL(string: "https://[::1]")), isPrivate: false)
         let titles: [(title: String?, mode: XenonFeedbackMode, page: XenonPageContext?)] = [
             ("General Report", .general, nil), (nil, .general, nil), ("Site Report", .pageProblem, nil),
             ("Start Page", .pageProblem, XenonPageContext(url: nil, isPrivate: false)),
+            ("::1", .pageProblem, loopback), ("[::1]", .pageProblem, loopback),
             ("news.example.org", .pageProblem, XenonPageContext(url: URL(string: "https://news.example.org"), isPrivate: false))
         ]
         try await following([], directory: disk.directory) { _, _, launch in
