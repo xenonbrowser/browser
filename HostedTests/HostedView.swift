@@ -428,12 +428,13 @@ extension HostedView {
         }
     }
 
+    /// A page being pushed shows its field before UIKit lets the field take the keyboard.
     func field(in window: UIWindow, matching matches: @escaping (UITextField) -> Bool) async throws -> UITextField {
         var field: UITextField?
         try await awaitCondition("Visible text field") {
             field = self.elements(in: window, firstOnly: true) {
                 guard let input = $0 as? UITextField else { return false }
-                return input.window === window && !input.bounds.isEmpty && matches(input)
+                return input.window === window && !input.bounds.isEmpty && input.canBecomeFirstResponder && matches(input)
             }.first as? UITextField
             return field != nil
         }
