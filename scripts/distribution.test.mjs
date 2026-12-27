@@ -1510,3 +1510,36 @@ test("Pipeline archives use the confirmed Store base and exclude never-published
   assert.equal(archive.pages["1.4.0.html"], undefined);
   assert.doesNotMatch(JSON.stringify(archive.pages), /Hidden archival marker/u);
 });
+
+test("Pipeline drains a queued refresh after an interrupted feed read", async t => {
+  const { listen } = await import("./lib/distribution-feed.mjs");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "EventSource");
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "EventSource", original);
+    else delete globalThis.EventSource;
+  });
+  let refresh;
+  globalThis.EventSource = class {
+    addEventListener(event, listener) {
+      if (event === "refresh") refresh = listener;
+    }
+  };
+  const origin = "https://pipeline.example";
+  const first = Promise.withResolvers();
+  const triggers = [];
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === origin + "/changelog/v1/books") {
+      if (++reads === 1) return first.promise;
+      return Response.json({ schema: 1, versions: [] });
+    }
+    triggers.push([url, options.method]);
+    return new Response(null, { status: 201 });
+  });
+  await listen({ PIPELINE_ORIGIN: origin, PIPELINE_CHANGELOG: "books", PIPELINE_SCHEDULE: "16", PIPELINE_TRIGGER_TOKEN: "fixture" });
+  const drain = refresh();
+  const queued = refresh();
+  first.resolve(new Response(null, { status: 503 }));
+  await Promise.all([drain, queued]);
+  assert.deepEqual(triggers, [[origin + "/api/schedules/16/trigger", "POST"]]);
+});

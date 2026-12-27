@@ -30,9 +30,9 @@ export async function listen({ PIPELINE_ORIGIN: origin, PIPELINE_CHANGELOG: slug
     pending = true;
     if (running) return;
     running = true;
-    try {
-      while (pending) {
-        pending = false;
+    while (pending) {
+      pending = false;
+      try {
         const feed = await fetch(url, { headers: etag ? { "If-None-Match": etag } : {},
           redirect: "error", signal: AbortSignal.timeout(15000) });
         if (feed.status === 304) continue;
@@ -41,12 +41,11 @@ export async function listen({ PIPELINE_ORIGIN: origin, PIPELINE_CHANGELOG: slug
           redirect: "error", headers: { authorization: "Bearer " + token }, signal: AbortSignal.timeout(30000) });
         if (!response.ok) throw new Error("Refresh refused");
         etag = feed.headers.get("etag");
+      } catch {
+        console.warn("Refresh unavailable. Retaining the last deployment until the next reconciliation.");
       }
-    } catch {
-      console.warn("Refresh unavailable. Retaining the last deployment until the next reconciliation.");
-    } finally {
-      running = false;
     }
+    running = false;
   });
   stream.onerror = () => {
     if (stream.readyState === EventSource.CLOSED) {

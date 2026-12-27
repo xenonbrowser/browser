@@ -133,7 +133,10 @@ or activation. It needs no Apple credentials. Discard a failed read and refresh 
   The reviewed backfill below can annotate older records when the complete generated Markdown agrees.
   It cannot rewrite a previously installed archive. Leave ambiguous historical entries unlinked.
 
-## Legacy distribution rollout
+## Distribution rollout
+
+These steps cover the original observer. For Pipeline, follow the
+[consumer cutover and removal checklist](../Docs/releasing.md#switching-distribution-consumers).
 
 Run this checklist only with rollout approval. Leave TestFlight Public and App Store submission manual.
 The two archive paths use the same numbered build receipt. Signing requires an up-to-date store history.
