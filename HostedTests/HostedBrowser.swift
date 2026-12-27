@@ -71,19 +71,31 @@ final class HostedBrowser {
         case reports, sync(SyncGuide.Start), overview, library(BrowserSheet), newTab, siteSettings, connection
     }
 
+    /// Read inside ProfileScene so a change to the profile's appearance reaches the mounted screen.
+    private struct PrivatePalette: ViewModifier {
+        @Environment(\.privateBrowserTheme) private var theme
+
+        func body(content: Content) -> some View { content.browserPalette(theme) }
+    }
+
     /// Use the smallest real surface that owns the behavior. A site test loads its page before mounting.
     @discardableResult
     func mount(_ screen: Screen, variant: HostedVariant = .init()) throws -> UIWindow {
         let tab = browser.tabManager.selectedTab
+        let fromPrivate = tab?.isPrivate == true
         let size = variant.size
-        func show<Content: View>(_ view: Content) throws -> UIWindow { try mount(view, variant: variant) }
+        func show<Content: View>(_ view: Content) throws -> UIWindow {
+            if fromPrivate { return try mount(view.modifier(PrivatePalette()), variant: variant) }
+            return try mount(view, variant: variant)
+        }
         switch screen {
         case .browser:
             return try mount(variant: variant) { [feedback] settings in
                 BrowserRootView(windowScene: nil, settings: settings, feedbackStore: feedback)
             }
         case .settings(let page):
-            return try show(SettingsView(page: page, onShowPage: {}, onShowReleaseNotes: {}, reports: feedback.reports))
+            return try show(SettingsView(page: page, onShowPage: {}, onShowReleaseNotes: {},
+                                         reports: fromPrivate ? nil : feedback.reports))
         case .toolbar(let order):
             let placement = BrowserLayout.controls(pane: size, lane: nil, addressAtTop: false, atBottom: false,
                                                    beside: false, onRight: true, fraction: 0.5, handle: true) { room, _ in
@@ -97,7 +109,7 @@ final class HostedBrowser {
             return try show(OnboardingWalkthrough())
         case .feedback(let mode):
             let metrics = variant.browserWindow
-            let sheet = FeedbackModalView(store: feedback, tab: tab, initialMode: mode, fromPrivate: tab?.isPrivate == true) { [browser] page in
+            let sheet = FeedbackModalView(store: feedback, tab: tab, initialMode: mode, fromPrivate: fromPrivate) { [browser] page in
                 XenonDiagnosticsSnapshot(of: page, in: browser, window: metrics, folded: false, layouts: LayoutPreferences())
             }
             return try show(sheet)
@@ -107,9 +119,10 @@ final class HostedBrowser {
         case .sync(let start):
             return try show(SyncGuide(sync: browser.profile.sync, start: start))
         case .overview:
-            return try show(TabOverview(supportsSplit: !variant.compact, band: nil, pageInsets: EdgeInsets(),
-                                        addressEdge: .bottom, addressRoom: 0, covers: .constant(true),
-                                        openSettings: { _ in }, close: {}, page: tab?.set))
+            // Like BrowserRootView, the overview chooses a palette for each pane or group itself.
+            return try mount(TabOverview(supportsSplit: !variant.compact, band: nil, pageInsets: EdgeInsets(),
+                                         addressEdge: .bottom, addressRoom: 0, covers: .constant(true),
+                                         openSettings: { _ in }, close: {}, page: tab?.set), variant: variant)
         case .library(let selection):
             return try show(LibraryView(selection: selection, tab: tab))
         case .newTab:
