@@ -5,14 +5,22 @@ import MediaPlayer
 /// Speech, the audio session and transport controls have a single owner across all windows.
 @MainActor
 final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
-    static let shared = SpokenArticle()
+    static let shared = SpokenArticle(makeVoice: { AVSpeechSynthesizer() })
+    private let makeVoice: () -> AVSpeechSynthesizer
+
+    init(makeVoice: @escaping () -> AVSpeechSynthesizer) {
+        self.makeVoice = makeVoice
+        super.init()
+    }
+
     private lazy var voice: AVSpeechSynthesizer = {
-        let synthesizer = AVSpeechSynthesizer()
+        let synthesizer = makeVoice()
         synthesizer.delegate = self
         return synthesizer
     }()
     private var request = UUID()
     private var current: AVSpeechUtterance?
+    private var interruptions: AnyCancellable?
     private var interrupted = false
     private var title = ""
     @Published private(set) var tabID: UUID?
@@ -24,8 +32,10 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         commands.pauseCommand.addTarget { _ in Task { @MainActor in SpokenArticle.shared.pause() }; return .success }
         commands.playCommand.addTarget { _ in Task { @MainActor in SpokenArticle.shared.resume() }; return .success }
         commands.stopCommand.addTarget { _ in Task { @MainActor in SpokenArticle.shared.stop() }; return .success }
-        NotificationCenter.default.addObserver(self, selector: #selector(interruption),
-            name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
+        interruptions = NotificationCenter.default.publisher(
+            for: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.interruption($0) }
     }()
 
     func play(_ tab: BrowserTab, haptics: BrowserHaptics? = nil) async {
@@ -128,7 +138,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         ]
     }
 
-    @objc private func interruption(_ note: Notification) {
+    private func interruption(_ note: Notification) {
         guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, current != nil else { return }
         if type == AVAudioSession.InterruptionType.began.rawValue {
             if previewing { stop(); return }

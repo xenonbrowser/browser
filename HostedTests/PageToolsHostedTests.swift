@@ -1,3 +1,5 @@
+import AVFoundation
+import Combine
 import UIKit
 import WebKit
 import XCTest
@@ -83,6 +85,55 @@ final class PageToolsHostedTests: HostedView {
 
     private func listen(in window: UIWindow) async throws {
         try choose("Listen to Page", from: await menu("Xenon menu", in: window, submenu: "More Page Tools"))
+    }
+
+    // Hold speech until the test delivers the delegate event, independent of installed voices.
+    private final class HeldSpeech: AVSpeechSynthesizer {
+        private(set) var utterance: AVSpeechUtterance?
+
+        override func speak(_ utterance: AVSpeechUtterance) { self.utterance = utterance }
+        override func pauseSpeaking(at boundary: AVSpeechBoundary) -> Bool { utterance != nil }
+        override func continueSpeaking() -> Bool { utterance != nil }
+        override func stopSpeaking(at boundary: AVSpeechBoundary) -> Bool {
+            defer { utterance = nil }
+            return utterance != nil
+        }
+    }
+
+    private func postInterruption(_ type: AVAudioSession.InterruptionType,
+                                  options: AVAudioSession.InterruptionOptions = []) async {
+        await Task.detached {
+            XCTAssertFalse(Thread.isMainThread)
+            NotificationCenter.default.post(name: AVAudioSession.interruptionNotification,
+                object: AVAudioSession.sharedInstance(), userInfo: [
+                    AVAudioSessionInterruptionTypeKey: type.rawValue,
+                    AVAudioSessionInterruptionOptionKey: options.rawValue
+                ])
+        }.value
+    }
+
+    private func playArticle(_ speech: SpokenArticle) async throws {
+        let host = try await toolbarBrowser {
+            $0.set(AVSpeechSynthesisVoice.systemVoice, forKey: AVSpeechSynthesisVoice.readingVoiceKey)
+        }
+        try await host.load(article(), path: "/reader-auto")
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        await speech.play(tab)
+        XCTAssertEqual(speech.tabID, tab.id)
+    }
+
+    func testBackgroundInterruptionPausesAndResumesSpeechOnMain() async throws {
+        let speech = SpokenArticle(makeVoice: { HeldSpeech() })
+        defer { speech.stop() }
+        try await playArticle(speech)
+        let changes = speech.$paused.dropFirst().sink { @Sendable _ in
+            XCTAssertTrue(Thread.isMainThread, "Listening state changed off main")
+        }
+        defer { changes.cancel() }
+        await postInterruption(.began)
+        try await awaitCondition("Interrupted article paused") { speech.paused }
+        await postInterruption(.ended, options: .shouldResume)
+        try await awaitCondition("Interrupted article resumed") { !speech.paused && speech.tabID != nil }
     }
 
     func testReaderAndListeningShareTheSideToolbar() async throws {
