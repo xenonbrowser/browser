@@ -79,7 +79,9 @@ final class HostedBrowser {
         func show<Content: View>(_ view: Content) throws -> UIWindow { try mount(view, variant: variant) }
         switch screen {
         case .browser:
-            return try show(BrowserRootView(windowScene: nil, feedbackStore: feedback))
+            return try mount(variant: variant) { [feedback] settings in
+                BrowserRootView(windowScene: nil, settings: settings, feedbackStore: feedback)
+            }
         case .settings(let page):
             return try show(SettingsView(page: page, onShowPage: {}, onShowReleaseNotes: {}, reports: feedback.reports))
         case .toolbar(let order):
@@ -138,23 +140,20 @@ final class HostedBrowser {
 
     @discardableResult
     func mount(_ view: some View, variant: HostedVariant = .init()) throws -> UIWindow {
+        try mount(variant: variant) { _ in view }
+    }
+
+    private func mount<Content: View>(variant: HostedVariant,
+                                      @ViewBuilder content: @escaping (SettingsView.Presentation) -> Content) throws -> UIWindow {
         let window = variant.browserWindow
-        let date = XenonTheme.Collection.appearanceDate(in: defaults)
-        let holiday = XenonTheme.Collection.isChristmasWeek(date)
-        let regular = holiday && XenonTheme.Collection.keepsChristmas(in: defaults)
-            ? XenonTheme.Collection.christmas : XenonTheme.Collection.saved(in: defaults).available(in: support)
-        let selection = defaults.string(forKey: XenonTheme.Collection.privateKey).flatMap(XenonTheme.Collection.init)
         defaults.set(window.folds, forKey: BrowserWindow.foldsKey)
-        let root = view.environment(browser)
+        let root = ProfileScene(browser: browser, scene: scene, reports: feedback.reports,
+                                appearanceDefaults: defaults, content: content)
             .environmentObject(profiles)
             .environmentObject(scene)
             .environment(\.supportStore, support)
             .environment(\.syncPreview, syncPreview)
             .environment(\.browserWindow, window)
-            .environment(\.christmasWeek, holiday)
-            .environment(\.regularCollection, regular)
-            .environment(\.privateBrowserTheme, support.privatePalette(matching: regular, selection: selection))
-            .browserPalette(regular.palette)
             .defaultAppStorage(defaults)
         return try test.hostWindow(root, variant: variant)
     }
