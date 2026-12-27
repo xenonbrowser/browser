@@ -242,12 +242,22 @@ class HostedView: BrowserSessionTestCase {
         try await rendered("removal of \(name)", file: file, line: line) { self.accessible(name, in: window) == nil }
     }
 
+    private func frontController(in window: UIWindow) -> UIViewController? {
+        var current = window.rootViewController
+        while let next = current?.presentedViewController { current = next }
+        return current
+    }
+
+    /// A sheet shows its controls while it is still arriving, and can lose what one of them does before it rests.
+    fileprivate func canAct(on element: NSObject, in window: UIWindow) -> Bool {
+        !element.accessibilityTraits.contains(.notEnabled) && (element as? UIControl)?.isEnabled != false &&
+            frontController(in: window)?.isBeingPresented != true
+    }
+
     func presentedController<T: UIViewController>(_ type: T.Type, in window: UIWindow) async throws -> T {
         var match: T?
         try await rendered("presentation of \(type)") {
-            var current = window.rootViewController
-            while let next = current?.presentedViewController { current = next }
-            guard let controller = current as? T, controller.presentingViewController != nil,
+            guard let controller = self.frontController(in: window) as? T, controller.presentingViewController != nil,
                   controller.viewIfLoaded?.window != nil, !controller.isBeingPresented, !controller.isBeingDismissed
             else { return false }
             match = controller
@@ -308,9 +318,7 @@ class HostedView: BrowserSessionTestCase {
 
     /// Underlying sheets can still publish identically named accessibility elements.
     func frontView(in window: UIWindow) throws -> UIView {
-        var root = window.rootViewController
-        while let next = root?.presentedViewController { root = next }
-        return try XCTUnwrap(root?.view)
+        try XCTUnwrap(frontController(in: window)?.view)
     }
 
     func requireElementScrolling(_ name: String, in window: UIWindow) async throws -> NSObject {
@@ -343,7 +351,7 @@ extension HostedView {
     @discardableResult
     func press(_ name: String, in window: UIWindow, file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         let button = try await control(name, in: window, matching: {
-            !$0.accessibilityFrame.isEmpty && !$0.accessibilityTraits.contains(.notEnabled)
+            !$0.accessibilityFrame.isEmpty && self.canAct(on: $0, in: window)
         }, file: file, line: line)
         XCTAssertTrue(HostedAccessibility.activate(button), "Cannot activate \(name)", file: file, line: line)
         return button
@@ -374,17 +382,17 @@ extension HostedView {
     }
 
     @discardableResult
-    func toggle(_ title: String, isOn: Bool, in window: UIWindow, requireEnabled: Bool = false,
+    func toggle(_ title: String, isOn: Bool, in window: UIWindow, acting: Bool = false,
                 file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         try await control(title, in: window, matching: {
-            if requireEnabled && ($0.accessibilityTraits.contains(.notEnabled) || ($0 as? UIControl)?.isEnabled == false) { return false }
+            if acting && !self.canAct(on: $0, in: window) { return false }
             if let toggle = $0 as? UISwitch { return toggle.isOn == isOn }
             return $0.accessibilityValue == (isOn ? "1" : "0")
         }, file: file, line: line)
     }
 
     func flip(_ title: String, from initial: Bool, in window: UIWindow) async throws {
-        let element = try await toggle(title, isOn: initial, in: window, requireEnabled: true)
+        let element = try await toggle(title, isOn: initial, in: window, acting: true)
         if let toggle = element as? UISwitch {
             XCTAssertTrue(toggle.isEnabled)
             toggle.setOn(!initial, animated: false)
@@ -420,12 +428,13 @@ extension HostedView {
         }
     }
 
+    /// A page being pushed shows its field before UIKit lets the field take the keyboard.
     func field(in window: UIWindow, matching matches: @escaping (UITextField) -> Bool) async throws -> UITextField {
         var field: UITextField?
         try await awaitCondition("Visible text field") {
             field = self.elements(in: window, firstOnly: true) {
                 guard let input = $0 as? UITextField else { return false }
-                return input.window === window && !input.bounds.isEmpty && matches(input)
+                return input.window === window && !input.bounds.isEmpty && input.canBecomeFirstResponder && matches(input)
             }.first as? UITextField
             return field != nil
         }
@@ -557,6 +566,8 @@ extension HostedView {
 
     /// SwiftUI's side taps, holds and drags need a full contact stream. Use the simulator's
     /// UIKit event queue for this key window only, as in WebKit's iOS test runner.
+    /// Returns once UIKit has delivered the release. On a busy Mac the queue still holds the last touches
+    /// after they are sent, and a swipe action chosen before they arrive makes UIKit raise an exception.
     func gesture(in window: UIWindow, from start: CGPoint, to end: CGPoint? = nil,
                  holdingUntil name: String? = nil, whilePressed: (() async throws -> Void)? = nil) async throws {
         let application = UIApplication.shared
@@ -604,20 +615,46 @@ extension HostedView {
             target(event, context, 0, 0, nil, 0, 0)
             enqueue(application, enqueueSelector, event)
         }
+        let contact = ContactObserver()
+        window.addGestureRecognizer(contact)
+        defer { window.removeGestureRecognizer(contact) }
         var current = start
+        var pressed = true
+        func release() {
+            guard pressed else { return }
+            pressed = false
+            send(.ended, at: current)
+        }
         send(.began, at: start)
-        defer { send(.ended, at: current) }
+        defer { release() }
         try await whilePressed?()
         if let name { try await awaitElement(name, in: window) }
-        guard let end else {
+        if let end {
+            for index in 1...12 {
+                try await commitDisplay(of: window)
+                current = CGPoint(x: start.x + (end.x - start.x) * CGFloat(index) / 12,
+                                  y: start.y + (end.y - start.y) * CGFloat(index) / 12)
+                send(.moved, at: current)
+            }
+        } else {
             try await commitDisplay(of: window)
-            return
         }
-        for index in 1...12 {
-            try await commitDisplay(of: window)
-            current = CGPoint(x: start.x + (end.x - start.x) * CGFloat(index) / 12,
-                              y: start.y + (end.y - start.y) * CGFloat(index) / 12)
-            send(.moved, at: current)
-        }
+        release()
+        try await awaitCondition("Delivery of the gesture's release") { contact.ended }
     }
+}
+
+/// Sees every touch in its window without recognizing, delaying or cancelling any.
+private final class ContactObserver: UIGestureRecognizer {
+    private(set) var ended = false
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { ended = true }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { ended = true }
 }
