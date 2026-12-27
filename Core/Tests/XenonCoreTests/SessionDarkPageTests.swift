@@ -28,6 +28,15 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         try await signIn(reveal: false, privateTab: true, darkPages: .match, shields: .standard)
     }
 
+    // Only the offline rule cache and its selection snapshot survive between forms.
+    // Each browser still owns its preferences, tabs, cookies and filter-list instance.
+    private nonisolated static let signInRules = TestStorage()
+
+    override class func tearDown() {
+        signInRules.remove()
+        super.tearDown()
+    }
+
     private func signIn(reveal: Bool, privateTab: Bool, darkPages: DarkPageMode, shields: ShieldLevel) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -36,8 +45,17 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         fixture.defaults.set(true, forKey: BrowserTab.cookiePopupsKey)
         let preferences = BrowserPreferences(privacy: PrivacySettings(shieldLevel: shields))
         try fixture.write(preferences, key: BrowserStore.Keys.preferences)
-        let browser = await fixture.browser()
+        let cache = Self.signInRules
+        try FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)
+        let store = try XCTUnwrap(WKContentRuleListStore(url: cache.directory))
+        let filters = FilterLists(defaults: cache.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                  store: store, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        let browser = await fixture.browser(filterLists: filters)
         await browser.privacy.prepareContentRules()
+        XCTAssertTrue(filters.failed.isEmpty, "Unavailable bundled filters: \(filters.failed)")
+        guard !browser.profile.activeFilters.isEmpty else {
+            return XCTFail("Sign-in must exercise the bundled blocking rules")
+        }
         let local = try LocalPageFixture.signIn(timeout: 15)
         let first = try local.url(reveal ? "/reveal" : "/login")
         let tab = browser.tabManager.newTab(isPrivate: privateTab, select: false)

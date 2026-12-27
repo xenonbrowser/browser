@@ -93,6 +93,12 @@
       "patterns": ["\\.opensDownload\\([^\\n]*covers:(?:(?!\\n    \\}|waitForPageOutput\\()[\\s\\S])*?\\.dismiss\\("],
       "message": "test-audit ready: waitForPageOutput(in:) must see the preview attached and presented before dismissal. The download cover binding changes while Quick Look is still opening."
     },
+    "vacuous-sign-in-shields": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["\\bfunc\\s+signIn\\([^)]*\\bshields:\\s*ShieldLevel\\b[^)]*\\)[^{]*\\{(?:(?!\\n    \\})[\\s\\S])*?\\bfixture\\.browser\\(\\)"],
+      "message": "test-audit vacuous. BrowserFixture omits bundled filter lists by default. Give the sign-in matrix offline bundled rules and check they are active before navigation."
+    },
     "heavy-recursive-first-match": {
       "paths": ["Core/Tests", "UITests"],
       "multiline": true,
