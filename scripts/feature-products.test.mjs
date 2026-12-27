@@ -60,7 +60,7 @@ function fixture(t) {
       base: {
         LD_ENTRY_POINT: "_main", GENERATE_INFOPLIST_FILE: "YES", PRODUCT_BUNDLE_IDENTIFIER: "example." + sources,
         // The product records the settings it was built with. Asking xcodebuild for them starts Xcode a second time.
-        INFOPLIST_KEY_NSHumanReadableCopyright: "$(SWIFT_ACTIVE_COMPILATION_CONDITIONS)|$(EXCLUDED_SOURCE_FILE_NAMES)|$(XENON_READER_PERMISSION)",
+        INFOPLIST_KEY_NSHumanReadableCopyright: "$(SWIFT_ACTIVE_COMPILATION_CONDITIONS)|$(EXCLUDED_SOURCE_FILE_NAMES)|$(XENON_READER_PERMISSION)|$(XENON_HIGHLIGHTS)",
       },
       configs: { Release: { EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) Other.swift" } },
     },
@@ -224,6 +224,52 @@ for (const selected of ["READER", "BETA", "distribution"]) {
     assert.equal(run(join(app, alpha.proof[2].path)), enabled ? "share\nreader-share-registered" : "share");
     assert.deepEqual(observed(app), [[false, false, false, false], [indexing, indexing], Array(6).fill(enabled)]);
     feature("inspect", app, ...(ordinary ? ["distribution"] : ["selected", selected]));
+  });
+}
+
+for (const [variant, number, expected] of [
+  ["internalOnly", "7", "internal:alpha:offline:2.0.0:7"],
+  ["distribution", "8", ""],
+  ["distribution", "10", "distribution:alpha:offline:2.0.0:9"],
+  ["dev", "1", "dev:alpha:offline:0:0 dev:alpha:practice:0:0"],
+]) {
+  test("highlight code, controls and resources in " + variant + " build " + number, t => {
+    const { dir, run, commit, generate, build } = fixture(t);
+    const page = { id: "offline", approval: "Owner approved offline", files: ["Offline.txt"] };
+    const feature = { ...alpha, files: [...alpha.files, "Offline.txt"], highlights: [page, { id: "practice" }],
+      proof: [...alpha.proof, ...["offline", "practice"].map(highlight => ({
+        path: "Contents/MacOS/Xenon", contains: "highlight-preview-" + highlight, highlight,
+      }))] };
+    const append = (path, extra) => readFileSync(join(dir, path), "utf8") + "\n" + extra;
+    const main = "XenonApp/main.swift";
+    const core = "Core/Sources/XenonCore/Import.swift";
+    commit("Add an approved page and a preview", {
+      "Config/Features.json": JSON.stringify([feature, beta]),
+      "XenonApp/Offline.txt": "sample art",
+      [core]: append(core, '#if XENON_HIGHLIGHT_OFFLINE\npublic func showPage() { print("highlight-preview-offline") }\n#endif'),
+      [main]: append(main, '#if XENON_HIGHLIGHT_OFFLINE\nshowPage()\nprint("highlight-interactive-offline")\n#endif\n' +
+        '#if XENON_HIGHLIGHT_PRACTICE\nprint("highlight-preview-practice")\n#endif'),
+    });
+    generate();
+    const config = join(dir, "Frozen.xcconfig");
+    const snapshot = { version: "2.0.0", number, variant, included: ["alpha"] };
+    const edition = { highlights: [{ id: "offline", featureId: "alpha", version: "2.0.0",
+      number: variant === "internalOnly" ? "7" : "9" }] };
+    if (variant !== "dev") writeFileSync(config, run(process.execPath, "-e",
+      'console.log(require("./scripts/lib/features.mjs").buildFeatures(JSON.parse(process.argv[1])).config)',
+      JSON.stringify({ snapshot, edition })) + "\n");
+    const { app } = build("-xcconfig", variant === "dev" ? "Config/Dev.xcconfig" : config);
+    const binary = join(app, "Contents/MacOS/Xenon");
+    const output = run(binary);
+    assert.match(output, /alpha-import-started/u);
+    const plist = run("plutil", "-extract", "NSHumanReadableCopyright", "raw", join(app, "Contents/Info.plist"));
+    assert.equal(plist.split("|").at(-1), expected);
+    for (const marker of ["highlight-preview-offline", "highlight-interactive-offline", "highlight-preview-practice"]) {
+      const present = marker === "highlight-preview-practice" ? variant === "dev" : Boolean(expected);
+      assert.equal(output.includes(marker), present, marker);
+      assert.equal(readFileSync(binary).includes(marker), present, marker);
+    }
+    assert.equal(existsSync(join(app, "Contents/Resources/Offline.txt")), Boolean(expected));
   });
 }
 

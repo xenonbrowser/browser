@@ -11,6 +11,7 @@ const registry = "Config/Features.json";
 export const pipelineManifest = ".github/feature-flags.json";
 const generated = "Config/DevFeatures.xcconfig";
 const flag = id => "XENON_FEATURE_" + id;
+const pageFlag = id => "XENON_HIGHLIGHT_" + id.replaceAll("-", "_").toUpperCase();
 const ticket = value => typeof value === "string" && /^XEN-[1-9]\d*$/u.test(value);
 const text = value => typeof value === "string" && value.trim().length > 0;
 const read = path => JSON.parse(readFileSync(path, "utf8"));
@@ -32,11 +33,11 @@ function indexed(entries, name) {
 
 function declarations(entries) {
   const features = indexed(entries, "feature");
-  const tickets = new Set(), files = new Set(), probes = new Set();
+  const tickets = new Set(), files = new Set(), probes = new Set(), pages = new Set();
   for (const feature of features.values()) {
     const { id, kind, reason, owner, activation, prerequisites, proof, resolution } = feature;
     requireValue(Object.keys(feature).every(key => ["id", "name", "kind", "reason", "owner", "activation",
-      "prerequisites", "config", "files", "proof", "resolution", "root", "extensions"].includes(key)),
+      "prerequisites", "config", "files", "proof", "resolution", "root", "extensions", "highlights"].includes(key)),
       id + " unsupported feature field");
     requireValue(feature.root !== undefined || feature.extensions === undefined, id + " extensions require an owned root");
     requireValue(kind === "inseparable-multi-pr", id + " must be an inseparable multi-PR feature");
@@ -60,7 +61,30 @@ function declarations(entries) {
       files.add(file.toLowerCase());
     }
     requireValue(Array.isArray(proof) && proof.length, id + " needs product proof");
-    for (const { path, contains } of proof) {
+    const { highlights = [] } = feature;
+    requireValue(Array.isArray(highlights), id + " needs a highlight list");
+    const owned = new Set();
+    for (const page of highlights) {
+      requireValue(typeof page?.id === "string" && /^[a-zA-Z0-9_-]{1,100}$/u.test(page.id) && !pages.has(pageFlag(page.id)) &&
+        Object.keys(page).every(key => ["id", "files", "approval", "internal", "distribution"].includes(key)) &&
+        (page.approval === undefined || text(page.approval)) &&
+        proof.some(p => p.highlight === page.id && (p.path === "Xenon" || p.path === "Contents/MacOS/Xenon")), id + " invalid or duplicate highlight");
+      pages.add(pageFlag(page.id));
+      for (const audience of ["internal", "distribution"]) {
+        const first = page[audience];
+        if (first === undefined) continue;
+        requireValue(resolution?.outcome === "activated" && text(page.approval) && text(first?.version) && SEMVER_RE.test(first.version) &&
+          typeof first.number === "string" && /^[1-9]\d{0,14}$/u.test(first.number) && Object.keys(first).length === 2,
+          id + " needs page approval and first eligible version and build for " + audience);
+      }
+      requireValue(Array.isArray(page.files ?? []), id + " invalid highlight files");
+      for (const file of page.files ?? []) {
+        requireValue((feature.root || feature.files.includes(file)) && !owned.has(file), id + " invalid highlight file " + file);
+        owned.add(file);
+      }
+    }
+    for (const { path, contains, highlight } of proof) {
+      requireValue(highlight === undefined || highlights.some(page => page.id === highlight), id + " unknown highlight proof");
       requireValue(text(path) && path.split("/").every(part => /^[\w-]+[\w.-]*$/u.test(part)) && text(contains),
         id + " invalid proof path or bytes");
       const key = JSON.stringify([path, contains]);
@@ -68,7 +92,7 @@ function declarations(entries) {
       probes.add(key);
     }
     if (feature.root !== undefined) validateTree(feature);
-    requireValue(proof.some(p => p.path === "Xenon" || p.path === "Contents/MacOS/Xenon"), id + " needs executable proof");
+    requireValue(proof.some(p => !p.highlight && (p.path === "Xenon" || p.path === "Contents/MacOS/Xenon")), id + " needs executable proof");
   }
   return features;
 }
@@ -160,7 +184,7 @@ function treeInputs(features, generate) {
           if (catalog) {
             const names = catalogNames(file);
             requireValue(names.length && names.every(name => feature.proof.some(probe =>
-              basename(probe.path) === "Assets.car" && probe.contains === name)), id + " missing compiled catalog proof");
+              basename(probe.path) === "Assets.car" && probe.contains === name && probe.highlight === filePage(feature, entry.name))), id + " missing compiled catalog proof");
           }
           files.push(entry.name);
         } else {
@@ -194,6 +218,9 @@ function treeInputs(features, generate) {
         requireValue(extensionTargets().includes(target), "Unknown extension " + target);
         walk(root + "/Extensions/" + target, target);
       }
+    }
+    for (const page of feature.highlights ?? []) {
+      requireValue((page.files ?? []).every(file => files.includes(file)), id + " missing highlight resource");
     }
     if (!isDeepStrictEqual(files.sort(), feature.files)) {
       requireValue(generate, id + " resources changed. Run pnpm xcodegen generate");
@@ -234,7 +261,7 @@ function checkSources(pending, features, requireConnections) {
     for (const line of readFileSync(path, "utf8").split("\n")) {
       const code = line.split("//", 1)[0];
       const swiftGuard = /^\s*#(?:if|elseif)\b/u.test(code);
-      const tokens = swiftGuard ? /\bXENON_\w+/gu : /XENON_FEATURE_\w*/gu;
+      const tokens = swiftGuard ? /\bXENON_\w+/gu : /XENON_(?:FEATURE|HIGHLIGHT)_\w*/gu;
       for (const [condition] of code.matchAll(tokens)) {
         if (existing.has(condition)) continue;
         const guard = /^\s*#if\s+(\w+)\s*$/u.exec(code)?.[1];
@@ -264,7 +291,7 @@ function checkSources(pending, features, requireConnections) {
         const names = globSync(matches.map(path => path + "/**/*.imageset"))
           .map(path => path.split("/").at(-1).replace(/\.imageset$/u, ""));
         requireValue(names.length && names.every(name => feature.proof.some(probe =>
-          probe.path === "Assets.car" && probe.contains === name)), feature.id + " missing compiled catalog proof");
+          probe.path === "Assets.car" && probe.contains === name && probe.highlight === filePage(feature, file))), feature.id + " missing compiled catalog proof");
       }
       requireValue(matches.length === (cancelled ? 0 : 1), feature.id + " unexpected build input count for " + file);
     }
@@ -339,6 +366,12 @@ function transition(previous, current, approvals, base) {
     if (!before) {
       requireValue(!feature.resolution && !decision.deferral && decision.completed.length < feature.prerequisites.length,
         id + " must be registered with unfinished prerequisites before resolution or deferral");
+    }
+    for (const page of before?.feature.highlights ?? []) {
+      const next = feature.highlights?.find(item => item.id === page.id);
+      requireValue(next && ["internal", "distribution"].every(audience =>
+        !page[audience] || isDeepStrictEqual(page[audience], next[audience])),
+        id + " lost a permanent highlight ID or first introduction");
     }
     if (feature.resolution) {
       requireValue(!approvals.has(feature.resolution.approval), id + " needs separate resolution approval");
@@ -490,25 +523,67 @@ function selection(features, ids) {
   return selected;
 }
 
-function override(features, exclusions, selected, absolute = false) {
+function filePage(feature, file) {
+  return feature.highlights?.find(page => page.files?.includes(file))?.id;
+}
+
+// A reservation pins both the reviewed registry and the variant. Never infer a
+// launch from the feature's current availability, a tag or the age of its code.
+function introductions(feature, snapshot, edition, dev = false) {
+  const id = feature.id.toLowerCase();
+  if (!dev && !snapshot?.included.includes(id) && feature.resolution?.outcome !== "activated") return [];
+  if (!dev && snapshot && feature.highlights?.length) {
+    requireValue(["internalOnly", "distribution"].includes(snapshot.variant) && SEMVER_RE.test(snapshot.version) &&
+      typeof snapshot.number === "string" && /^[1-9]\d{0,14}$/u.test(snapshot.number), "Invalid highlight snapshot");
+  }
+  const audience = dev ? "dev" : snapshot?.variant === "internalOnly" ? "internal" : "distribution";
+  return (feature.highlights ?? []).flatMap(page => {
+    const first = dev ? { version: "0", number: "0" } : feature.resolution ? page[audience] :
+      edition?.highlights?.find(row => row.featureId === id && row.id === page.id);
+    if (!dev) {
+      if (!snapshot || !page.approval || !first) return [];
+      requireValue(text(first.version) && SEMVER_RE.test(first.version) && typeof first.number === "string" &&
+        /^[1-9]\d{0,14}$/u.test(first.number), "Invalid highlight introduction");
+      const order = compareVersions(snapshot.version, first.version);
+      if (order < 0 || (!order && Number(snapshot.number) < Number(first.number))) return [];
+    }
+    return [{ id: page.id, record: [audience, id, page.id, first.version, first.number].join(":") }];
+  });
+}
+
+export function highlightSetting(features) {
+  return (features ?? []).flatMap(row => row.highlights ?? []).map(page => page.record).join(" ");
+}
+
+function override(features, exclusions, selected, { dev = false, snapshot, edition } = {}) {
   const active = [...selected].sort().map(id => features.get(id));
-  const files = [...features.values()].filter(feature => !feature.resolution && !selected.has(feature.id))
-    .flatMap(feature => exclusions.get(feature.id) ?? feature.files).sort();
+  const pages = [...features.values()].filter(feature => feature.resolution?.outcome !== "cancelled")
+    .flatMap(feature => introductions(feature, snapshot, edition, dev));
+  const enabled = new Set(pages.map(page => page.id));
+  const files = [...features.values()].flatMap(feature => {
+    if (feature.resolution?.outcome === "cancelled") return [];
+    if (!feature.resolution && !selected.has(feature.id)) return exclusions.get(feature.id) ?? feature.files;
+    return (feature.highlights ?? []).flatMap(page => enabled.has(page.id) ? [] : page.files ?? []);
+  }).sort();
   const config = "// Generated by pnpm xcodegen generate from " + registry + "\n" +
-    ["XENON_PENDING_CONDITIONS =", ...active.map(feature => flag(feature.id))].join(" ") + "\n" +
+    ["XENON_PENDING_CONDITIONS =", ...active.map(feature => flag(feature.id)), ...pages.map(page => pageFlag(page.id))].join(" ") + "\n" +
+    (pages.length ? "XENON_HIGHLIGHTS = " + pages.map(page => page.record).join(" ") + "\n" : "") +
     ["XENON_EXCLUDED_FILES =", ...files].join(" ") + "\n" +
     "SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(XENON_PENDING_CONDITIONS)\n" +
     active.map(feature => feature.config).filter(Boolean).map(file =>
-      '#include "' + (absolute ? resolve("Config", file) : file) + '"\n').join("");
+      '#include "' + (dev ? file : resolve("Config", file)) + '"\n').join("");
   return { config, files };
 }
 
-export function buildFeatures({ generate = false, base, ids } = {}) {
+export function buildFeatures({ generate = false, base, ids, snapshot, edition } = {}) {
   const current = plan(read);
   const features = new Map(), pending = new Map();
   for (const [id, { feature }] of current) {
     features.set(id, feature);
     if (!feature.resolution) pending.set(flag(id), feature);
+    if (feature.resolution?.outcome !== "cancelled") {
+      for (const page of feature.highlights ?? []) pending.set(pageFlag(page.id), feature);
+    }
   }
   const { targets, exclusions, core, changed } = treeInputs(features, generate);
   checkSources(pending, features, Boolean(base));
@@ -518,13 +593,15 @@ export function buildFeatures({ generate = false, base, ids } = {}) {
     if (generate) writeFileSync(pipelineManifest, json(catalog));
     else requireValue(isDeepStrictEqual(read(pipelineManifest), catalog), "Refresh Pipeline declarations with pnpm xcodegen generate");
   }
-  const dev = override(features, exclusions, new Set([...pending.values()].map(feature => feature.id))).config;
+  const active = new Set([...features.values()].filter(f => !f.resolution).map(f => f.id));
+  const dev = override(features, exclusions, active, { dev: true }).config;
   if (generate) {
     generateCore(core);
     if (changed) writeFileSync(registry, json([...features.values()]));
     writeFileSync(generated, dev);
   } else requireValue(readFileSync(generated, "utf8") === dev, "Run pnpm xcodegen generate");
-  const { files, config } = override(features, exclusions, selection(features, ids ?? []), true);
+  const selected = snapshot ? snapshot.included.map(id => id.toUpperCase()) : ids ?? [];
+  const { files, config } = override(features, exclusions, selection(features, selected), { snapshot, edition });
   const settings = files.length ? { XENON_EXCLUDED_FILES: files.join(" "), EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) $(XENON_EXCLUDED_FILES)" } : {};
   return { settings, targets, config };
 }
@@ -533,7 +610,7 @@ export function buildFeatures({ generate = false, base, ids } = {}) {
 export function swiftTestFlags(ids = []) {
   const config = ids.length ? buildFeatures({ ids }).config : readFileSync(new URL("../../" + generated, import.meta.url), "utf8");
   const conditions = config.match(/^XENON_PENDING_CONDITIONS =.*$/mu)?.[0] ?? "";
-  return (conditions.match(/\bXENON_FEATURE_\w+/gu) ?? []).flatMap(flag => ["-Xswiftc", "-D" + flag]);
+  return (conditions.match(/\bXENON_(?:FEATURE|HIGHLIGHT)_\w+/gu) ?? []).flatMap(flag => ["-Xswiftc", "-D" + flag]);
 }
 
 // Reconcile the two immutable trees. A candidate cannot forget a gate by
@@ -609,6 +686,13 @@ export function releaseFeatures(dispatch, { sha, version, variant }, summary, sn
   return [...frozen.values()];
 }
 
+export function withHighlights(features, snapshot, edition) {
+  return features.map(row => {
+    const highlights = introductions(row.feature, snapshot, edition);
+    return highlights.length ? { ...row, highlights } : row;
+  });
+}
+
 // A missing executable is an error, never evidence of exclusion. Keep individual
 // observations so a partial leak cannot be reported as either included or absent.
 export function inspect(app, features = declarations(read(registry)).values()) {
@@ -638,11 +722,11 @@ export function inspect(app, features = declarations(read(registry)).values()) {
 // Keep each logical asset and the digest of the compiled catalog in the receipt.
 function productProbes(feature) {
   const copied = feature.files.filter(file => !file.endsWith(".xcassets"));
-  return [...feature.proof, ...copied.map(file => ({ file }))];
+  return [...feature.proof, ...copied.map(file => ({ file, highlight: filePage(feature, file) }))];
 }
 
 export function checkObservations(features, observed, dev = false) {
-  for (const [index, { feature, decision }] of features.entries()) {
+  for (const [index, { feature, decision, highlights }] of features.entries()) {
     const row = observed[index];
     const expected = decision.decision === "include" || (!feature.resolution && (dev === true || dev instanceof Set && dev.has(feature.id)));
     const probes = productProbes(feature);
@@ -650,12 +734,15 @@ export function checkObservations(features, observed, dev = false) {
     if (row.id !== feature.id || row.observations.length !== probes.length) throw new Error(label + ": missing probes");
     for (const [i, probe] of probes.entries()) {
       const seen = row.observations[i];
+      const wanted = probe.highlight ? expected && (dev === true || Boolean(highlights?.some(page => page.id === probe.highlight))) : expected;
       const valid = probe.file
-        ? seen.file === probe.file && Array.isArray(seen.matches) && seen.matches.length === Number(expected) &&
+        ? seen.file === probe.file && Array.isArray(seen.matches) && seen.matches.length === Number(wanted) &&
           seen.matches.every(path => path.split("/").at(-1) === probe.file)
         : seen.path === probe.path && seen.contains === probe.contains && /^[a-f0-9]{64}$/u.test(seen.sha256);
-      if (!valid || seen.present !== expected) {
-        throw new Error(label + " in " + (probe.path ?? probe.file) + (probe.contains ? " (" + probe.contains + ")" : "") + ". Check the build.");
+      if (!valid || seen.present !== wanted) {
+        const page = probe.highlight ? " (highlight " + probe.highlight + " expected " + wanted + ")" : "";
+        const location = (probe.path ?? probe.file) + (probe.contains ? " (" + probe.contains + ")" : "");
+        throw new Error(label + page + " in " + location + ". Check the build.");
       }
     }
   }

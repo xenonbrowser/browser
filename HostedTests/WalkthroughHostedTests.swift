@@ -138,6 +138,9 @@ final class WalkthroughHostedTests: HostedView {
     }
 
     func testAboutReplaysThisReleasesHighlights() async throws {
+        var unavailable = try XCTUnwrap(ReleaseNotes.highlights.first { $0.control != nil })
+        unavailable.featureID = "unavailable"
+        XCTAssertNil(WhatsNewSheet(highlights: [unavailable]))
         let (_, window) = try await replay("What’s New", query: "highlights")
         try await awaitElement("Search a site directly", in: window)
         try await dismiss(window, finishing: false)

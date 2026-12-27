@@ -11,7 +11,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
 import { DESIGN_PIN_RE, SEMVER_RE, SHA_RE, git as sourceGit } from "./lib/cli.mjs";
-import { buildFeatures, checkObservations, inspect, releaseFeatures } from "./lib/features.mjs";
+import { buildFeatures, checkObservations, highlightSetting, inspect, releaseFeatures, withHighlights } from "./lib/features.mjs";
 import { reportProduct, reserveBuild, verifyReservation, workflowBuild } from "./lib/pipeline-build.mjs";
 import { frozenNotes } from "./lib/pipeline-notes.mjs";
 import { uploadReceipt } from "./upload-receipts.mjs";
@@ -129,7 +129,7 @@ export async function saveProducts(archive, products, context) {
 }
 
 function checkPlan(archive, features) {
-  if (!isDeepStrictEqual(archive.features ?? [], features)) {
+  if (!isDeepStrictEqual(archive.features ?? [], withHighlights(features, archive.snapshot, archive.edition))) {
     throw new Error("Feature intent changed. Check the original receipt and selected commit.");
   }
   if (archive.proof.products) checkProducts(archive, archive.proof.products);
@@ -198,7 +198,7 @@ export async function prepareNotes(directory, input, context) {
     // Persist the same plain strings and offset table in both. Restore only
     // the publication input, leaving the saved receipt and page bytes intact.
     const archive = { identity, current: pack([current])[0], releases, sources, publishedAt, whatsNew, renderer, pages };
-    if (features.length || snapshot) Object.assign(archive, { dispatch, features });
+    if (features.length || snapshot) Object.assign(archive, { dispatch, features: withHighlights(features, snapshot, edition) });
     if (snapshot) archive.snapshot = snapshot;
     if (edition) archive.edition = edition;
     archive.proof = { ...proof, inputs: inputDigest(archive) };
@@ -406,8 +406,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     } else if (operation === "restore") {
       if (client) await verifyReservation(client, archive.snapshot);
       if (sourceGit(["ls-tree", "--name-only", sha, "--", "Config/Features.json"])) {
-        const ids = archive.snapshot?.included.map(id => id.toUpperCase());
-        const { config } = buildFeatures({ ids });
+        const { config } = buildFeatures({ snapshot: archive.snapshot, edition: archive.edition });
         if (client) writeFileSync(join(temp, "Frozen.xcconfig"), config);
       }
       restoreNotes("XenonApp/Resources/Changelog", archive, input);
@@ -421,6 +420,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       // The selected app revision may predate version-specific replay.
       if (readFileSync("Config/Info.plist", "utf8").includes("<key>XenonPreviousRelease</key>") &&
           read("XenonPreviousRelease") !== previousRelease(archive)) throw new Error("Wrong highlight release in signed app");
+      const pages = highlightSetting(archive.features);
+      if ((pages || readFileSync("Config/Info.plist", "utf8").includes("<key>XenonHighlights</key>")) &&
+          read("XenonHighlights") !== pages) throw new Error("Wrong highlight introductions in signed app");
       verifyPackage(join(app, "Changelog"), archive.proof, input);
       if (archive.features) {
         const observed = inspect(app, archive.features.map(row => row.feature));

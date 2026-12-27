@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { inflateRawSync } from "node:zlib";
 import { reportProduct, reserveBuild, verifyReservation, workflowBuild } from "./lib/pipeline-build.mjs";
-import { inspect, releaseFeatures } from "./lib/features.mjs";
+import { checkObservations, highlightSetting, inspect, releaseFeatures, withHighlights } from "./lib/features.mjs";
 import * as archiveTools from "./archive-notes.mjs";
 import { deployIfChanged, fixEvidence, reconcile, storeBase, publish } from "./distribution.mjs";
 import { history, publication, unpack } from "../site/distribution.mjs";
@@ -210,9 +210,13 @@ test("TestFlight selects only the frozen audience and refuses a stale or wider f
   assert.throws(() => resolve("", ["import"], { declared: ["import"] }), /declarations/u);
 });
 
-function pipelineFixture(t, variant = "", completed = [], files = {}) {
+function pipelineFixture(t, variant = "", completed = [], files = {}, page) {
   const fixture = gatedUpload(t);
   const { importer, index, change, exclude } = fixture;
+  if (page) {
+    importer.highlights = [page];
+    importer.proof.push({ path: "Xenon", contains: "Save a page", highlight: page.id });
+  }
   const features = [importer, index];
   const manifest = { version: 1, features: features.map(({ id, reason, owner, activation, prerequisites }) => ({
     id: id.toLowerCase(), name: id === "IMPORT" ? "Import" : "Index", rationale: reason, owner,
@@ -299,7 +303,7 @@ test("internal builds compare the last proven set, freeze a material change and 
   }
   assert.equal(await reserve([]), null);
   state.build.included = ["index"];
-  await assert.rejects(reserve([]), /highlights filtering/u);
+  await assert.rejects(reserve([]), /approved cutover/u);
   state.build.included = [];
   const frozen = await reserve(["index"]);
   assert.equal(frozen.snapshot.variant, "internalOnly");
@@ -312,6 +316,37 @@ test("internal builds compare the last proven set, freeze a material change and 
   await assert.rejects(reserveBuild(client(), { ...identity, number: "8" }), /number changed/u);
   state.saved.snapshot.number = "9";
   await assert.rejects(verifyReservation(client(), frozen.snapshot), /reservation mismatch/u);
+});
+
+test("retirement preserves the confirmed highlight even after its flag leaves the snapshot", t => {
+  const { importer, index, change, exclude, active, include } = gatedUpload(t);
+  const page = { id: "offline", approval: "Owner approved the offline page" };
+  const feature = { ...importer, highlights: [page],
+    proof: [...importer.proof, { path: "Xenon", contains: "Save a page", highlight: page.id }] };
+  change([feature, index], [exclude("IMPORT"), exclude("INDEX")]);
+  const retired = { ...feature, resolution: active.resolution,
+    highlights: [{ ...page, distribution: { version: "1.6.0", number: "7" } }] };
+  const sha = change([retired, index], [include, exclude("INDEX")]);
+  const snapshot = { version: "1.7.0", number: "1", variant: "distribution", included: [], declared: ["index"],
+    flags: [{ id: "index", availability: "dev", included: false }] };
+  const rows = releaseFeatures(sha, { sha, version: snapshot.version, variant: "" }, undefined, snapshot);
+  assert.equal(highlightSetting(withHighlights(rows, snapshot)), "distribution:import:offline:1.6.0:7");
+});
+
+test("an enabled feature cannot carry an unapproved preview in its signed product", t => {
+  const directory = scratch(t);
+  const feature = { id: "READER", files: ["Example.txt"], highlights: [{ id: "offline", files: ["Example.txt"] }], proof: [
+    { path: "Xenon", contains: "read-document" },
+    { path: "Xenon", contains: "Practice saving offline", highlight: "offline" },
+  ] };
+  const verify = () => checkObservations([{ feature, decision: { decision: "include" } }], inspect(directory, [feature]));
+  const binary = join(directory, "Xenon");
+  writeFileSync(binary, "read-document Practice saving offline");
+  assert.throws(verify, /Practice saving offline/u);
+  writeFileSync(binary, "read-document");
+  verify();
+  writeFileSync(join(directory, "Example.txt"), "unapproved artwork");
+  assert.throws(verify, /Example.txt/u);
 });
 
 test("internal product evidence requires the internal-only export and every selected dependency", async t => {
@@ -984,15 +1019,15 @@ test("a partial Store transition with two live selections suppresses availabilit
 const launch = { sourceId: "import.launch", featureId: "import", summary: "Open documents.", approved: true };
 const testing = { sourceId: "import.retry", featureId: "import", testing: "Try the private retry switch.", approved: false };
 
-function notesFixture(t, entries = [launch, testing]) {
+function notesFixture(t, entries = [launch, testing], page) {
   const fixture = pipelineFixture(t, "", ["XEN-13"], {
     ".github/feature-notes.json": JSON.stringify(entries),
     "changelog.d/XEN-13.json": JSON.stringify({ entries: [{ category: "Fixed", summary: "Close tabs." }] }),
-  });
+  }, page);
   const { identity, state, prepare, git, sha, context } = fixture;
   git("tag", "v1.5.0", sha);
   async function build(number, { internal = false, enabled = true, delta = [], versionNotes = delta,
-    storeNotes = versionNotes, version = identity.version, retry = false } = {}) {
+    storeNotes = versionNotes, version = identity.version, retry = false, publications = [] } = {}) {
     const input = { ...identity, version, tag: "v" + version, variant: internal ? "internal" : "", number };
     const included = enabled ? ["import"] : [];
     const variant = internal ? "internalOnly" : "distribution";
@@ -1000,7 +1035,8 @@ function notesFixture(t, entries = [launch, testing]) {
       flags: state.flags.map(row => enabled && row.id === "import"
         ? { ...row, availability: internal ? "internal" : "distribution", included: true }
         : { ...row, hold: "withheld" }) };
-    const note = ({ sourceId, featureId, summary, testing }) => ({ sourceId, featureId, text: testing ?? summary, highlights: [] });
+    const note = ({ sourceId, featureId, summary, testing, highlights = [] }) =>
+      ({ sourceId, featureId, text: testing ?? summary, highlights });
     const view = { delta: delta.map(note), versionNotes: versionNotes.map(note) };
     const preview = { snapshotId: snapshot.id, revision: 4, verified: false,
       edit: { snapshotId: snapshot.id, revision: 4, runId: number, version, number, variant, included,
@@ -1012,13 +1048,14 @@ function notesFixture(t, entries = [launch, testing]) {
       assert.ok(!retry, "A retry must not ask for a new edition");
       let edited = false;
       await stageNotes(key, context, async (path, body) => {
+        if (path === "/history?repository=xenonbrowser%2Fbrowser") return { revision: 4, publications };
         if (!body) {
           assert.equal(path, "?repository=xenonbrowser%2Fbrowser&runId=" + number);
           return edited ? preview : { ...preview, edit: null, revision: 3 };
         }
         assert.equal(body.expectedRevision, 3);
         assert.equal(body.snapshotId, snapshot.id);
-        assert.deepEqual(body.entries.filter(row => row.featureId), entries);
+        assert.deepEqual(body.entries.filter(row => row.featureId).map(({ highlights, ...row }) => row), entries);
         if (version === "1.6.0") assert.ok(body.entries.some(row => !row.featureId && row.summary === "Close tabs."));
         preview.edit.entries = body.entries;
         edited = true;
@@ -1030,6 +1067,36 @@ function notesFixture(t, entries = [launch, testing]) {
   }
   return { ...fixture, build };
 }
+
+test("eligible highlight introductions come from the frozen audience delta and confirmed history", async t => {
+  const page = { id: "offline", approval: "Owner approved the offline page" };
+  const { build } = notesFixture(t, [launch], page);
+  const approved = { ...launch, highlights: [page.id] };
+  const delta = [approved];
+  const internal = await build("1", { internal: true, delta });
+  assert.equal(highlightSetting(internal.features), "internal:import:offline:1.6.0:1");
+  const publication = { version: "1.6.0", number: "1", channel: "internal",
+    delta: [{ sourceId: launch.sourceId, featureId: launch.featureId, text: launch.summary, highlights: [page.id] }] };
+  const publications = [publication];
+  const shipped = await build("2", { delta, publications });
+  const expected = "distribution:import:offline:1.6.0:2";
+  assert.equal(highlightSetting(shipped.features), expected);
+  publications.push({ ...publication, channel: "beta", number: "2" });
+  const rebuilt = await build("3", { versionNotes: delta, publications });
+  assert.equal(highlightSetting(rebuilt.features), expected);
+  const later = await build("4", { version: "1.7.0", publications });
+  assert.equal(highlightSetting(later.features), expected);
+  const retry = await build("4", { version: "1.7.0", retry: true });
+  assert.deepEqual(retry.proof, later.proof);
+  assert.equal(highlightSetting((await build("5", { enabled: false, publications })).features), "");
+});
+
+test("an edited Pipeline delta cannot grant page approval", async t => {
+  const { build } = notesFixture(t, [launch], { id: "offline" });
+  const result = await build("1", { delta: [{ ...launch, highlights: ["offline"] }] });
+  assert.match(result.whatsNew, /Open documents/u);
+  assert.equal(highlightSetting(result.features), "");
+});
 
 test("Pipeline editions isolate same-version internal and public archives and freeze retries", async t => {
   const { build } = notesFixture(t);

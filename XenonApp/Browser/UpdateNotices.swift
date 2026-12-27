@@ -48,7 +48,9 @@ final class UpdateNotices {
             seen: defaults.stringArray(forKey: Keys.seenHighlights) ?? [],
             pending: defaults.stringArray(forKey: Keys.pendingHighlights) ?? [],
             canEnrollFeedback: reports?.canEnroll == true,
-            previouslyOwed: defaults.bool(forKey: Keys.owesNotes)
+            previouslyOwed: defaults.bool(forKey: Keys.owesNotes),
+            introductions: Bundle.main.object(forInfoDictionaryKey: "XenonHighlights") as? String ?? "",
+            buildNumber: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         )
         previouslyInstalled = state.previouslyInstalled
         if walkthroughSeen == nil { defaults.set(previouslyInstalled, forKey: Keys.walkthroughSeen) }
