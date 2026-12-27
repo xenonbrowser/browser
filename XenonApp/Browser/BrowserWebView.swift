@@ -231,9 +231,14 @@ struct BrowserWebView: UIViewRepresentable {
                                      in: .defaultClient, completionHandler: nil)
         }
 
+        private func keyboardScreen(for note: Notification) -> UIScreen? {
+            guard let screen = window?.windowScene?.screen else { return nil }
+            if let source = note.object as? UIScreen, source !== screen { return nil }
+            return screen
+        }
+
         @objc func keyboardChanged(_ note: Notification) {
-            guard let screen = window?.windowScene?.screen else { return }
-            if let source = note.object as? UIScreen, source !== screen { return }
+            guard let screen = keyboardScreen(for: note) else { return }
             keyboard = nil
             if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
                frame.intersects(screen.bounds) {
@@ -261,7 +266,19 @@ struct BrowserWebView: UIViewRepresentable {
             return shown.minY < frame.minY && shown.maxY >= frame.minY ? frame.union(shown) : frame
         }
 
-        @objc func keyboardShown() { revealField(rising: false) }
+        @objc func keyboardShown(_ note: Notification) {
+            guard let screen = keyboardScreen(for: note) else { return }
+            // A rising notification can arrive before the field is first responder or before the keyboard frame is on
+            // screen; refresh from the final on-screen frame once the keyboard is up so inner scrollers still reveal it.
+            if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+               frame.intersects(screen.bounds) {
+                keyboard = (screen, screen.bounds, withBar(frame, on: screen), false)
+                holdBottom()
+                layoutPageIfReady()
+                revealField(rising: true)
+            }
+            revealField(rising: false)
+        }
 
         /// A new page has taken the web view.
         func seatPage() {
