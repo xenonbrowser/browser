@@ -1,4 +1,5 @@
 import FeedbackIntakeClient
+import StoreKitTest
 import SwiftUI
 import XCTest
 @testable import Xenon
@@ -22,8 +23,13 @@ final class HostedBrowser {
     var defaults: UserDefaults { browser.profile.defaults }
     var support: SupportStore { browser.profile.support }
 
+    /// The first request to StoreKit without a test session ties the process to the App Store sandbox. Every
+    /// purchase test after it then fails or hangs, so the local catalog opens before any screen can ask.
+    private static let purchases = Result { try SKTestSession(configurationFileNamed: "Support") }
+
     init(in test: HostedView, feedbackPreview: FeedbackPreview? = nil, following: Bool = true,
          prepare: (BrowserFixture) throws -> Void = { _ in }) async throws {
+        _ = try Self.purchases.get()
         #if XENON_FEATURE_SYNC
         let device = SyncProfileTests.Device()
         syncPreview = device.service

@@ -158,7 +158,8 @@ const policy = [
     [/capturePagePreview\s*(?:\(\s*shown:|\{)/, "Open Tabs independently of snapshots."],
   ] },
   // Capturing a page is allowed only after presentation, when the sender requests an attachment.
-  { root: app, except: ["TabSnapshotController.capturePagePreview()", "TabSnapshotController.captureFeedbackSnapshot()", "attachCurrentPage()"], rules: feedbackPresentation },
+  { root: app, except: ["TabSnapshotController.capturePagePreview()", "TabSnapshotController.captureFeedbackSnapshot()", "attachCurrentPage()",
+    "captureWholePage()"], rules: feedbackPresentation },
   // Name the profile, the window and each owner it starts apart so removing any boundary requires review.
   { root: app, in: ["Profile", "BrowserStore.init()", "TabManager.init()", "TabManager.begin()", "LibraryStore.init()",
     "PrivacyController.init()", "OfflineArticleStore.init()"], rules: [
