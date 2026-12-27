@@ -82,30 +82,34 @@ identifies the owner, activation ticket, prerequisites and product probes. A sep
 `Config/FeatureReleases.json` covers **both** internal and release builds, including rebuilds. Keep both arrays
 empty when there are no gates. Never add a dummy feature for an ordinary build.
 
-- Start with `{"id":"IMPORT","decision":"exclude","review":"2.0.0","completed":[]}`. Keep the declared
-  prerequisites stable. Add each finished ticket to `completed` in the PR that finishes it. For external work,
-  land the reviewed update before the next build. Reconcile this list with the activation ticket before dispatch.
-  The workflow reads Git and has no tracker access.
-- The exclusion expires at the first build of the review version or higher, or upon completion of the last
-  prerequisite. For a new exclusion obtain a new owner decision, set a future `review` and add a scoped
-  `deferral` to that row. For example, after the last prerequisite the full decision might be
+- Start with `{"id":"IMPORT","decision":"exclude","completed":[]}`. Keep the declared prerequisites stable.
+  Add each finished ticket to `completed` in the PR that finishes it. For external work, land the reviewed
+  update before the next build. Reconcile the list with the activation ticket before dispatch. The workflow
+  reads Git and has no tracker access.
+- Unfinished work stays excluded at every version. Preflight and the workflow summary list pending tickets
+  and owner decisions. When the last prerequisite lands without a decision, preflight blocks reservation.
+  To keep the feature out, record the owner's decision on the activation ticket and add a hold, for example
 
   ```json
   {
-    "id": "IMPORT", "decision": "exclude", "review": "2.1.0", "completed": ["XEN-1003"],
-    "deferral": {
+    "id": "IMPORT", "decision": "exclude", "completed": ["XEN-1003"],
+    "hold": {
       "activation": "XEN-1002", "approval": "Owner decision 2 on XEN-1002",
-      "reason": "Wait for the document migration review.", "review": "2.1.0", "completed": ["XEN-1003"]
+      "reason": "Wait for the document migration review."
     }
   }
   ```
 
-  A deferral applies only to that activation, review boundary and completion snapshot. Remove the deferral
-  when work advances and review the remaining prerequisites. Never reuse an approval to extend a deadline.
-- For graduation, list every completed prerequisite, remove any deferral, set `decision` to `include`, set
-  `review` to the first approved marketing version and copy the activation's `resolution.approval` into
-  `approval`. Include the activation ticket's visible fragment in that PR. For cancellation use `exclude`,
-  remove any deferral and copy the cancellation approval. Keep the resolved records and probes.
+  A hold can start before completion. Keep it unchanged as work advances. No version, rebuild or completed
+  prerequisite renews or lifts it. Historical exclusion `review` values are informational. A legacy `deferral`
+  preserves the original owner decision and completion snapshot. Never rewrite historical receipts.
+  The [Sync hold](accounts.md#availability) also sets `excludeNextAfter` to `1.9.1`. Its activation must
+  follow the next shipped stable tag reachable from the activation base and target a strictly later version.
+- For graduation, list every completed prerequisite, remove the hold or legacy deferral, set `decision` to
+  `include`, set `review` to the first approved marketing version and copy the fresh activation
+  `resolution.approval` into `approval`. Include the activation ticket's visible fragment in that PR.
+  For cancellation use `exclude`, remove the hold or deferral and copy the fresh cancellation approval.
+  Keep the resolved records and probes.
   An exclusion cannot advertise an activation. An activation must appear in its version notes and in
   What to Test for the build that introduces it. If truncated, shorten the notes before release.
 
