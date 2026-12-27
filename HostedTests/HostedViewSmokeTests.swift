@@ -44,6 +44,8 @@ final class HostedViewSmokeTests: HostedView {
         let host = try await HostedBrowser(in: self) { fixture in
             fixture.defaults.set("handle,settings", forKey: ToolbarButton.key)
         }
+        host.profiles.create(name: "Work")
+        host.profiles.showsIcon = true
         let window = try host.mount(.browser)
         let button = try await awaitElement("Settings", in: window)
         XCTAssertTrue(HostedAccessibility.activate(button))
@@ -53,20 +55,84 @@ final class HostedViewSmokeTests: HostedView {
             sheet.viewIfLoaded?.window != nil && !sheet.isBeingPresented
         }
         try await awaitElement("Browser Theme", in: window)
+        let profiles = try await requireElementScrolling("Profiles", in: window)
+        XCTAssertTrue(HostedAccessibility.activate(profiles))
+        let work = try await awaitElement("Switch to Work", in: window)
+        XCTAssertTrue(HostedAccessibility.activate(work))
+        try await awaitElement("Switch to Default", in: window)
+        XCTAssertIdentical(window.rootViewController?.presentedViewController, sheet)
+        sheet.dismiss(animated: false)
+        try await awaitCondition("Work shown in the address bar after Settings closes") {
+            window.rootViewController?.presentedViewController == nil &&
+                self.accessible("Address bar profile", in: window)?.accessibilityValue?.hasPrefix("Work, ") == true
+        }
     }
 
     /// Read both palettes from the same mounted tree as Settings. Its saved choice
     /// identifies the update even if the surrounding palette did not follow it.
     private struct PaletteReadout: View {
         @AppStorage(XenonTheme.Collection.themeKey) private var saved = "Default"
+        @AppStorage(SettingsView.appearanceKey) private var style = "Automatic"
+        @EnvironmentObject private var scene: BrowserScene
         @Environment(\.regularCollection) private var regular
         @Environment(\.browserTheme) private var theme
         @Environment(\.privateBrowserTheme) private var privateTheme
 
         var body: some View {
-            Text("Saved " + saved)
+            Button("Saved " + saved) { style = "Dark" }
+                .accessibilityIdentifier("Palette for " + BrowserProfiles.routingID(scene.browser?.profile.id))
                 .accessibilityValue([regular, theme.collection, privateTheme.collection].map(\.rawValue).joined(separator: ", "))
         }
+    }
+
+    private var mounted: [BrowserStore.Profile] = []
+
+    func testHostedSettingsFollowsProfileSwitches() async throws {
+        // XCTest runs this after the host's teardown, including for the parked workspace.
+        addTeardownBlock { @MainActor in
+            for profile in self.mounted { XCTAssertTrue(profile.disposed) }
+            self.mounted.removeAll()
+        }
+        let host = try await HostedBrowser(in: self)
+        let original = host.browser
+        mounted.append(original.profile)
+        XCTAssertIdentical(host.scene.browser, original)
+        original.profile.defaults.set("Light", forKey: SettingsView.appearanceKey)
+        XCTAssertTrue(host.support.unlockAppearance(for: try XCTUnwrap(URL(string: "https://t3.codes"))))
+        let work = host.profiles.create(name: "Work")
+        let identity = host.profiles.identity(work)
+        let session = try XCTUnwrap(host.scene.sessionID)
+        let saved = await host.profiles.save(identity, replacing: identity, in: session, theme: .t3)
+        XCTAssertTrue(saved)
+        let settings = SettingsView(page: .profiles, onShowPage: {}, onShowReleaseNotes: {})
+            .overlay(alignment: .bottom) { PaletteReadout() }
+        let window = try host.mount(settings, variant: .init(size: HostedSize.padPortrait))
+        let selectWork = try await awaitElement("Switch to Work", in: window)
+        XCTAssertTrue(HostedAccessibility.activate(selectWork))
+        let palette = try await awaitElement("Palette for " + work.uuidString, in: window)
+        let selected = try XCTUnwrap(host.scene.browser)
+        mounted.append(selected.profile)
+        XCTAssertIdentical(host.browser, selected)
+        XCTAssertIdentical(host.defaults, selected.profile.defaults)
+        XCTAssertEqual(palette.accessibilityLabel, "Saved T3 Code")
+        XCTAssertEqual(palette.accessibilityValue, "T3 Code, T3 Code, T3 Code")
+        try await awaitCondition("Work selected") {
+            self.accessible("Work", in: window)?.accessibilityTraits.contains(.selected) == true
+        }
+        XCTAssertTrue(HostedAccessibility.activate(palette))
+        try await awaitCondition("Dark saved in Work") {
+            selected.profile.defaults.string(forKey: SettingsView.appearanceKey) == "Dark"
+        }
+
+        let selectDefault = try await awaitElement("Switch to Default", in: window)
+        XCTAssertTrue(HostedAccessibility.activate(selectDefault))
+        try await awaitCondition("Default selected again") {
+            self.accessible("Default", in: window)?.accessibilityTraits.contains(.selected) == true
+        }
+        let restored = try await awaitElement("Saved Default", in: window)
+        XCTAssertEqual(restored.accessibilityValue, "Default, Default, Default")
+        XCTAssertIdentical(host.scene.browser, original)
+        XCTAssertEqual(original.profile.defaults.string(forKey: SettingsView.appearanceKey), "Light")
     }
 
     func testSettingsAppliesTheHostedProfilesUnlockedTheme() async throws {

@@ -4,17 +4,20 @@ import XCTest
 @testable import Xenon
 @testable import XenonCore
 
-/// One disposable profile and scene, shared by any screens mounted in this test.
+/// One disposable scene and its profiles, shared by any screens mounted in this test.
 @MainActor
 final class HostedBrowser {
     private unowned let test: HostedView
     let fixture: BrowserFixture
-    let browser: BrowserStore
     let profiles: BrowserProfiles
     let scene: BrowserScene
     let feedback: XenonFeedbackStore
     let syncPreview: SyncPreview
-    var defaults: UserDefaults { fixture.defaults }
+    var browser: BrowserStore {
+        guard let browser = scene.browser else { preconditionFailure("Hosted scene is disconnected") }
+        return browser
+    }
+    var defaults: UserDefaults { browser.profile.defaults }
     var support: SupportStore { browser.profile.support }
 
     init(in test: HostedView, feedbackPreview: FeedbackPreview? = nil, syncPreview: SyncPreview = SyncPreview(),
@@ -36,9 +39,9 @@ final class HostedBrowser {
         let device = SyncProfileTests.Device(service: syncPreview)
         let icons = IconHost()
         let folder = fixture.directory.appending(path: "Downloads")
-        browser = fixture.launch(downloads: DownloadStore(directory: folder, journal: defaults),
-                                 support: SupportStore(defaults: defaults, application: { icons }),
-                                 syncAccount: device.connect)
+        let browser = fixture.launch(downloads: DownloadStore(directory: folder, journal: defaults),
+                                     support: SupportStore(defaults: defaults, application: { icons }),
+                                     syncAccount: device.connect)
         profiles = BrowserProfiles(original: browser.profile, support: fixture.directory,
                                    credentials: { _ in KagiSession(read: { nil }, write: { _ in }) })
         test.addTeardownBlock { @MainActor [profiles] in
@@ -147,15 +150,34 @@ final class HostedBrowser {
                                       @ViewBuilder content: @escaping (SettingsView.Presentation) -> Content) throws -> UIWindow {
         let window = variant.browserWindow
         defaults.set(window.folds, forKey: BrowserWindow.foldsKey)
-        let root = ProfileScene(browser: browser, scene: scene, reports: feedback.reports,
-                                appearanceDefaults: defaults, content: content)
+        let root = MountedProfile(reports: feedback.reports, content: content)
             .environmentObject(profiles)
             .environmentObject(scene)
-            .environment(\.supportStore, support)
+            .environment(\.scenePhase, .active)
             .environment(\.syncPreview, syncPreview)
             .environment(\.browserWindow, window)
-            .defaultAppStorage(defaults)
         return try test.hostWindow(root, variant: variant)
+    }
+
+    // Like BrowserSceneRoot, keep ProfileScene's Settings presentation alive when the workspace changes.
+    private struct MountedProfile<Content: View>: View {
+        @EnvironmentObject private var scene: BrowserScene
+        @EnvironmentObject private var profiles: BrowserProfiles
+        let reports: FeedbackReports?
+        let content: (SettingsView.Presentation) -> Content
+
+        var body: some View {
+            if let browser = scene.browser {
+                let profile = browser.profile
+                ProfileScene(browser: browser, scene: scene, reports: reports,
+                             appearanceDefaults: profile.defaults, content: content)
+                    .defaultAppStorage(profile.defaults)
+                    .environment(\.supportStore, profile.support)
+                    .environment(\.profileIcons, profile.siteIcons)
+                    .environment(\.addressProfile, profiles.showsIcon ? profiles.identity(profile.id) : nil)
+                    .environment(\.hasMultipleProfiles, profiles.hasAlternatives)
+            }
+        }
     }
 }
 
