@@ -194,9 +194,18 @@ Only a separately authorized operator can apply reviewed conflict-free batches a
 original evidence. Imported milestone dates stay separate from Apple's observations in `builds`.
 An old build with `flags: null` makes no feature claim. `visible` identifies the Store-first selection
 and its original anchors. Retain entries marked `legacy` from the verified historical snapshot when
-no Pipeline edition exists. Never substitute the raw GitHub body or a private edition. `links` lists
-available fixes and their hosted anchors. A missing receipt, stale observer or partial public feed
-must be resolved before switching.
+no Pipeline edition exists. Never substitute the raw GitHub body or a private edition.
+
+Check the selected public notes for each version. A beta shows that version's notes. A Store
+promotion must include the cumulative Store copy, including introductions from earlier betas.
+History still shows each publication's delta. If the feed returns only version notes for Store,
+use the version, build and opaque note anchor in `differences` to locate the omission. Keep Xenon
+selected until the public feed matches. Never create a publication to fill a gap.
+
+In `links`, keep the original `anchors` as feedback identities. For feed versions, each
+`destinations` pair maps an ordinary `anchor` to the unique `feedAnchor` on the selected page.
+A match in history alone cannot establish a destination. Resolve missing, ambiguous or changed
+targets, missing receipts and stale observations before switching.
 
 For a staged handoff, serialize selection with publication under the existing release lock.
 Require a clean comparison and explicit owner approval of its exact digest. Supply that approved
