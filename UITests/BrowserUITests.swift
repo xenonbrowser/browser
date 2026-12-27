@@ -994,11 +994,6 @@ class BrowserUITests: XCTestCase {
           for(const tab of document.querySelectorAll('header button,nav button'))tab.onclick=()=>document.getElementById('chose').textContent='Chose '+tab.textContent;
         }
         if(location.pathname=='/tabbar')document.documentElement.style.overflow=document.body.style.overflow='hidden';
-        if(location.pathname=='/reader-auto'){
-          const paragraph='The path follows the river from the bridge, past the old mill, and into the hills. ';
-          document.querySelector('main').insertAdjacentHTML('afterbegin',
-            '<article>'+('<p>'+paragraph.repeat(3)+'</p>').repeat(12)+'</article>');
-        }
         if(location.pathname=='/reader-scroll'){
           const main=document.querySelector('main');
           main.insertAdjacentHTML('afterbegin','<article><p>A long paragraph that gives Reader the prose it needs to identify and display the article.</p></article>');
@@ -1025,6 +1020,10 @@ class BrowserUITests: XCTestCase {
         let primary = html.replacingOccurrences(of: "<title>\(title)</title>", with: "<title>Primary fixture</title>")
             .replacingOccurrences(of: "Long article", with: "Primary page</p><p><input value='Keep this note'>")
         let origin = try LocalPageFixture(timeout: uiTimeout) { path in
+            if path == "/reader-auto" {
+                let article = html.replacingOccurrences(of: "<p>Long article</p>", with: LocalPageFixture.readerArticle + "<p>Long article</p>")
+                return ("text/html", Data(article.utf8))
+            }
             if path == "/unreachable" { return nil }
             if path == "/edges" { return ("text/html", Data(Self.edgesHTML.utf8)) }
             return ("text/html", Data((path == "/primary" ? primary : html).utf8))

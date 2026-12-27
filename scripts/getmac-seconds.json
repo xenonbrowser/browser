@@ -43,11 +43,8 @@
   },
   "PageToolsUITests": {
     "testConnectionSharesThePageWhenThePageMenuHidesShare": 14,
-    "testDisablingContextualButtonsLeavesListeningInThePageMenu": 21,
     "testLeavingReaderRestoresTheOriginalPageScrollPosition": 20,
-    "testListenKeptInMorePausesWhenThePauseButtonIsOff": 21,
     "testListenRetryClearsTheUnavailableNoticeOnTheSamePage": 20,
-    "testListeningMakesRoomOnTheSideToolbar": 24,
     "testMoreToolbarButtonsOpensMarkup": 19,
     "testPromptShowsTheRequestingOriginAndReturnsTheEditedText": 21,
     "testReaderAndListeningShareTheSideToolbar": 27,
@@ -56,10 +53,8 @@
     "testReadingOfflineAfterOriginStops": 36,
     "testSecondPaneWebsiteSettingsReportItsPrivatePage": 34,
     "testShowOriginalRestoresATranslatedPageFromTheSideToolbar": 12,
-    "testToolbarListenGivesItsPlaceToPauseUntilStopped": 12,
     "testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet": 14,
-    "testTranslationFailureLeavesThePageAndFormAvailable": 19,
-    "testWebsiteReaderOpensArticlesOnTheNextVisit": 27
+    "testTranslationFailureLeavesThePageAndFormAvailable": 19
   },
   "SettingsUITests": {
     "testAboutReplaysThisReleasesHighlights": 18,
@@ -144,7 +139,6 @@
     "testOpeningAFavoriteEndsAddressEditing": 17,
     "testReturningFromTheNextTabKeepsTheStartPagePosition": 23,
     "testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar": 17,
-    "testTheStartPageShowsTheSectionsChosenForIt": 17,
     "testTopAddressLeavesTheStartPageMarkClear": 9
   },
   "TabOverviewUITests": {

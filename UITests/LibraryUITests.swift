@@ -27,17 +27,6 @@ final class LibraryUITests: BrowserUITests {
         XCTAssertTrue(app.navigationBars["Edit Bookmark"].appears())
     }
 
-    func testBookmarkConfirmationUndoesTheSaveInThePresentingTab() throws {
-        _ = try openReadingFixture()
-        openPageMenu()
-        chooseMenuItem("Add Bookmark")
-        let undo = app.buttons["Undo bookmark"]
-        XCTAssertTrue(undo.appears(), "Saving a bookmark must offer Undo over the page")
-        undo.tap()
-        openPageMenu()
-        XCTAssertTrue(app.buttons["Add Bookmark"].appears())
-    }
-
     @MainActor func testLibraryActionsUseTheDuoRail() throws {
         seedLibrary("-browser.history.v1", Data("""
         [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Library page","url":"https://a.test","lastVisitedAt":720014400,"visitCount":1}]
@@ -133,19 +122,5 @@ final class LibraryUITests: BrowserUITests {
         app.buttons["Confirm Clear"].tap()
         XCTAssertTrue(latest.disappears())
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Earlier,'")).firstMatch.exists)
-    }
-
-    func testLockedHistoryHidesVisitsAndToolbarActions() throws {
-        configure(["-xenon.privacy.lockHistory": "YES"])
-        seedLibrary("-browser.history.v1", Data("""
-        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Private Visit","url":"https://a.test","lastVisitedAt":720014400,"visitCount":1}]
-        """.utf8))
-        openPageMenu()
-        chooseMenuItem("Library", "History")
-        XCTAssertTrue(app.staticTexts["History Is Locked"].appears())
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Private Visit,'")).firstMatch.exists)
-        XCTAssertFalse(app.buttons["Clear history"].exists)
-        XCTAssertFalse(app.buttons["Filter"].exists)
-        attachScreenshot(named: "Locked history")
     }
 }

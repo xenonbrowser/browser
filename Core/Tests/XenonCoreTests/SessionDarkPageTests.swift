@@ -10,6 +10,93 @@ import os
 import XenonCore
 
 final class SessionDarkPageTests: BrowserSessionTestCase {
+    // The keyboard journeys cover the two gestures. Run the other preference combinations
+    // through the same WebKit forms and server, without refocusing a revealed password.
+    func testRevealedPasswordInPrivateTab() async throws {
+        try await signIn(reveal: true, privateTab: true, darkPages: .on, shields: .aggressive)
+    }
+
+    func testPasswordOnNextPageInRegularTab() async throws {
+        try await signIn(reveal: false, privateTab: false, darkPages: .on, shields: .aggressive)
+    }
+
+    func testRevealedPasswordMatchingSystemAppearance() async throws {
+        try await signIn(reveal: true, privateTab: false, darkPages: .match, shields: .aggressive)
+    }
+
+    func testPasswordOnNextPageMatchingSystemAppearance() async throws {
+        try await signIn(reveal: false, privateTab: true, darkPages: .match, shields: .standard)
+    }
+
+    // Only the offline rule cache and its selection snapshot survive between forms.
+    // Each browser still owns its preferences, tabs, cookies and filter-list instance.
+    private nonisolated static let signInRules = TestStorage()
+
+    override class func tearDown() {
+        signInRules.remove()
+        super.tearDown()
+    }
+
+    private func signIn(reveal: Bool, privateTab: Bool, darkPages: DarkPageMode, shields: ShieldLevel) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(darkPages.rawValue, forKey: BrowserTab.darkPagesKey)
+        fixture.defaults.set(true, forKey: PrivacyController.privateBlockingKey)
+        fixture.defaults.set(true, forKey: BrowserTab.cookiePopupsKey)
+        let preferences = BrowserPreferences(privacy: PrivacySettings(shieldLevel: shields))
+        try fixture.write(preferences, key: BrowserStore.Keys.preferences)
+        let cache = Self.signInRules
+        try FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)
+        let store = try XCTUnwrap(WKContentRuleListStore(url: cache.directory))
+        let filters = FilterLists(defaults: cache.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                  store: store, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        let browser = await fixture.browser(filterLists: filters)
+        await browser.privacy.prepareContentRules()
+        XCTAssertTrue(filters.failed.isEmpty, "Unavailable bundled filters: \(filters.failed)")
+        guard !browser.profile.activeFilters.isEmpty else {
+            return XCTFail("Sign-in must exercise the bundled blocking rules")
+        }
+        let local = try LocalPageFixture.signIn(timeout: 15)
+        let first = try local.url(reveal ? "/reveal" : "/login")
+        let tab = browser.tabManager.newTab(isPrivate: privateTab, select: false)
+        browser.tabManager.select(tab)
+        let view = tab.displayWebView()
+        let window = try showing(view, style: .dark)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        guard await completedNavigation(of: tab, action: { tab.load(first) }) else { return }
+        XCTAssertTrue(tab.isDarkPage)
+        XCTAssertEqual(browser.profile.preferences.privacy.shieldLevel, shields)
+
+        func enter(_ value: String, in field: String, before button: String, focus: Bool) async throws {
+            let entered = try await view.callAsyncJavaScript("""
+                const input = document.querySelector('[aria-label="' + field + '"]');
+                const submit = document.querySelector('button');
+                if (!input?.getClientRects().length || input.disabled || !submit?.getClientRects().length ||
+                    submit.textContent !== button) return false;
+                if (focus) input.focus();
+                return document.activeElement === input && document.execCommand('insertText', false, value);
+                """, arguments: ["field": field, "button": button, "value": value, "focus": focus], contentWorld: .page)
+            XCTAssertEqual(entered as? Bool, true, "Could not enter \(field) before \(button)")
+        }
+        func submit() async -> Bool {
+            await completedNavigation(of: tab, action: {
+                view.evaluateJavaScript("document.querySelector('button').click()", completionHandler: nil)
+            })
+        }
+        try await enter("reader@example.test", in: "Email", before: "Next", focus: true)
+        if reveal {
+            _ = try await view.evaluateJavaScript("document.querySelector('button').click()")
+        } else {
+            guard await submit() else { return }
+            local.assertUsernameSubmission()
+        }
+        try await enter("sample123", in: "Password", before: "Sign in", focus: !reveal)
+        guard await submit() else { return }
+        let destination = try await view.evaluateJavaScript("document.body.innerText")
+        XCTAssertEqual(destination as? String, "Signed in")
+        local.assertSignInSubmission(reveal: reveal)
+    }
+
     /// Met once nothing covers the web view in its host any more.
     private func uncovered(_ view: WKWebView) -> XCTestExpectation {
         XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
