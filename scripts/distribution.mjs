@@ -1,17 +1,14 @@
 // Only the protected publishing jobs can update existing GitHub releases.
 // Apple is read-only. Every event requests the same fresh reconciliation.
-import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
 import { fetchReleases, parseReleaseBody, wantsBuild } from "../site/build.mjs";
-import { normalizeReleases } from "../site/changelog.mjs";
+import { publicFeed } from "../site/changelog.mjs";
 import { REPO, TESTFLIGHT_URL } from "../site/repository.mjs";
 import { consistentDistribution, distribution, history, observation, plainNotes, publication } from "../site/distribution.mjs";
 import { SHA_RE, git as sourceGit } from "./lib/cli.mjs";
-import { compareDistribution, readShadow, pipelineHistory, pipelineInput } from "./lib/distribution-shadow.mjs";
-import { listen, publishFeed } from "./lib/distribution-feed.mjs";
 import { planAt } from "./lib/features.mjs";
 import { annotateNotes, buildNotes, buildSources, generateReleaseNotes } from "./release-notes.mjs";
 
@@ -167,20 +164,46 @@ async function backfill(api, github, release, app, version, evidence, releases) 
 
 export const byVersion = (a, b) => ios.compareNumbers(a.version, b.version) || ios.compareNumbers(a.number, b.number);
 
-export async function reconcile({ api, github, releases, lookup, dryRun, evidence, request, token, shadow, rollout, pipeline,
+// Pipeline publishes only confirmed audiences. Use the exact numbered receipt
+// for Xenon formatting and links, leaving earlier public releases intact.
+async function fromFeed(feed, releases, context) {
+  const candidates = releases.filter(r => !r.draft && git.parseVersion(r.tag_name))
+    .map(release => ({ release, builds: history(release) })).filter(c => c.builds.length);
+  const versions = new Map(candidates.map(c => [c.release.tag_name.slice(1), c.builds]));
+  for (const version of feed.versions) {
+    const builds = versions.get(version.version);
+    for (const event of version.history) {
+      const build = builds?.find(b => b.number === event.number && b.version === version.version && b.tag === "v" + b.version);
+      if (!build) throw new Error("Missing release receipt for " + version.version + " build " + event.number);
+      const store = event.channel === "store";
+      if (store && builds.some(b => b !== build && b.storeAt)) throw new Error("Conflicting Store selection");
+      if (build.pending) {
+        Object.assign(build, await confirmedCopy(build, { releases, ...context }));
+        delete build.pending;
+      }
+      if (store) build.storeAt ??= event.releasedAt;
+      else build.publicAt ??= event.releasedAt;
+    }
+    for (const build of builds) {
+      build.active = version.channel === "beta" && version.active && build.number === version.number;
+    }
+  }
+  const stores = candidates.flatMap(c => c.builds).filter(b => b.storeAt).sort(byVersion);
+  for (const build of stores) build.storeActive = build === stores.at(-1);
+  return candidates;
+}
+
+export async function reconcile({ api, github, releases, lookup, dryRun, evidence, request, token, feed,
   now = new Date().toISOString() }) {
-  if (pipeline) {
-    if (evidence || shadow) throw new Error("Backfill and comparison require the original observer");
-    const checked = await pipelineHistory(pipeline, { releases, request, token });
-    return finishDistribution(checked.candidates, [], github, dryRun, checked);
+  if (feed) {
+    if (evidence) throw new Error("Backfill requires the legacy observer");
+    return finishDistribution(await fromFeed(feed, releases, { request, token }), [], github, dryRun);
   }
   const apple = await appleSnapshot(api, lookup);
   const { app, members, stores, enabled } = apple;
   const buildsFor = version => list(api, "/v1/builds", {
     "filter[app]": app, "filter[preReleaseVersion.platform]": "IOS", "filter[preReleaseVersion.version]": version,
   });
-  // A shadow never receives a GitHub writer, backfill or deployment callback.
-  if (shadow !== undefined) return compareDistribution({ apple, api, buildsFor, releases, request, token, shadow, rollout });
   const mapped = new Set();
   const candidates = [];
   const uncertain = [];
@@ -257,7 +280,7 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
   return finishDistribution(candidates, uncertain, github, dryRun);
 }
 
-async function finishDistribution(candidates, uncertain, github, dryRun, checked) {
+async function finishDistribution(candidates, uncertain, github, dryRun) {
   // A still-valid older build can remain in the group after the invitation
   // has moved on. Its public milestone survives, its install link does not.
   const distributed = candidates.flatMap(c => c.builds).filter(b => b.publicAt || b.storeAt);
@@ -271,16 +294,14 @@ async function finishDistribution(candidates, uncertain, github, dryRun, checked
     else delete build.observation;
   }
   const changes = candidates.map(({ release, builds }) => ({ release, next: publication(builds) }));
-  const projected = checked && changes.map(({ release, next }) => ({ ...release, ...next }));
-  const feed = checked?.project(projected);
-  if (feed) normalizeReleases(feed); // Validate the complete website input before the first write.
+  const projected = changes.map(({ release, next }) => ({ ...release, ...next }));
   const pending = changes.filter(({ release, next }) => release.body !== next.body || release.prerelease !== next.prerelease);
   if (!dryRun && !uncertain.length) {
     for (const change of pending) await writeRelease(github, change.release, change.next);
   }
   return {
-    ...(checked && { releases: projected, feed, inclusions: checked.inclusions,
-      store: distributed.filter(b => b.storeAt).sort((a, b) => Date.parse(b.storeAt) - Date.parse(a.storeAt))[0]?.sha ?? null }),
+    releases: projected,
+    store: distributed.filter(b => b.storeAt).sort((a, b) => Date.parse(b.storeAt) - Date.parse(a.storeAt))[0]?.sha ?? null,
     changes: pending.map(({ release, next }) => ({
       tag: release.tag_name,
       prerelease: next.prerelease,
@@ -305,7 +326,16 @@ function firstAvailable(builds, change) {
 
 // A publisher reads public data only. Never infer availability from a tag,
 // a receipt, the rebuild cursor, or the release selected for display.
-export function fixEvidence(releases, inclusions) {
+export function fixEvidence(releases, verifiedArchives) {
+  // Retired flags disappear from the snapshot. Their permanent code still
+  // has a verified include decision in the archive that shipped it.
+  const inclusions = verifiedArchives && new Map(verifiedArchives.map(({ snapshot, features }) => {
+    const included = new Set(snapshot.included);
+    for (const { feature, decision } of features) {
+      if (feature.resolution?.outcome === "activated" && decision.decision === "include") included.add(feature.id.toLowerCase());
+    }
+    return [snapshot.version + "/" + snapshot.number + "/" + snapshot.sha, included];
+  }));
   const main = sourceGit(["rev-parse", "--verify", "refs/remotes/origin/main"]);
   const sources = buildSources(main);
   const commits = new Map();
@@ -346,7 +376,7 @@ export function fixEvidence(releases, inclusions) {
       const add = (channel, date, active, notes) => {
         const publishedAt = Date.parse(date) <= Date.now() ? date : null;
         channels[channel].push({ channel, version, number, sha, publishedAt, at: commits.get(sha),
-          included: inclusions?.get(version + "/" + number), live: consistent && active === true && publishedAt !== null, notes: noted(notes), hosted });
+          included: inclusions?.get(version + "/" + number + "/" + sha), live: consistent && active === true && publishedAt !== null, notes: noted(notes), hosted });
       };
       add("testflight", build.publicAt, build.active, build.delta);
       add("store", build.storeAt, build.storeActive, build.notes);
@@ -391,14 +421,23 @@ export async function deployIfChanged(releases, served, trigger, wait = delay) {
 // Keep drafts available to the receipt reader, never to public consumers.
 export async function releaseHistory(env = process.env) {
   const releases = await fetchReleases();
-  const pipeline = await pipelineInput(env);
-  const verified = pipeline && await reconcile({ pipeline, releases, dryRun: true });
-  return { releases, verified };
+  const verified = env.XENON_PUBLIC_FEED && await reconcile({ releases, dryRun: true, feed: await publicFeed(env.XENON_PUBLIC_FEED) });
+  return { releases, verified: verified || undefined };
 }
 
 export async function currentFixes(env) {
   const { releases, verified } = await releaseHistory(env);
-  return fixEvidence(verified?.releases ?? releases, verified?.inclusions);
+  if (!verified) return fixEvidence(releases);
+  const { receiptHistory } = await import("./upload-receipts.mjs");
+  const { checkProducts, verifyInputs } = await import("./archive-notes.mjs");
+  const archives = [];
+  for (const { archive, products } of await receiptHistory({ releases })) {
+    if (archive.snapshot?.variant !== "distribution" || !products) continue;
+    verifyInputs(archive);
+    checkProducts(archive, products);
+    archives.push(archive);
+  }
+  return fixEvidence(verified.releases, archives);
 }
 
 function checkMain(head) {
@@ -408,37 +447,13 @@ function checkMain(head) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const env = process.env;
-  const [, , mode, path] = process.argv;
-  if (mode === "select" && !path) {
-    // Rollback must also work while the observer or either provider is down.
-    console.log(JSON.stringify({ writer: "xenon" }));
-  } else if (mode === "compare" || mode === "select") {
-    try {
-      const rollout = mode === "select" && { report: JSON.parse(readFileSync(path, "utf8")), authorization: env.XENON_ROLLOUT };
-      const shadow = await readShadow(env);
-      const api = appleClient();
-      const releases = await fetchReleases();
-      const result = await reconcile({ releases, api, lookup: storefront, shadow, rollout });
-      const preview = result.writer === "pipeline" &&
-        await reconcile({ releases, dryRun: true, pipeline: { selected: result, shadow } });
-      checkMain(result.head);
-      if (result.writer === "pipeline" && Date.now() >= Date.parse(result.nextReadAt)) throw new Error("Refresh stale observation");
-      if (preview && env.XENON_FEED_OUTPUT) {
-        writeFileSync(env.XENON_FEED_OUTPUT, JSON.stringify(preview.feed), { flag: "wx", mode: 0o600 });
-      }
-      console.log(JSON.stringify(result));
-      if (result.differences.length || (rollout && result.writer !== "pipeline")) process.exitCode = 1;
-    } catch (error) {
-      console.log(JSON.stringify({ writer: "xenon", differences: [error.message] }));
-      process.exitCode = 1;
-    }
-  } else if (mode === "fixes") {
+  const [, , mode] = process.argv;
+  if (mode === "fixes") {
     const evidence = await currentFixes(env);
     checkMain(evidence.main);
     console.log(JSON.stringify(evidence));
-  } else if (mode === "listen") await listen(env);
-  else if (["publish", "reconcile"].includes(mode)) await distribute(env);
-  else throw new Error("Expected publish, reconcile, fixes, listen, compare or select");
+  } else if (["publish", "reconcile"].includes(mode)) await distribute(env);
+  else throw new Error("Expected publish, reconcile, or fixes");
 }
 
 async function distribute(env) {
@@ -448,22 +463,19 @@ async function distribute(env) {
     await publish(github, JSON.parse(Buffer.from(env.RECORD, "base64")), env.PREVIOUS);
     // A processed upload advances only the rebuild cursor. Pipeline's next
     // confirmed observation owns promotion and any site refresh.
-    if (env.XENON_DISTRIBUTION) return;
+    if (env.XENON_PUBLIC_FEED) return;
   } else {
-    const pipeline = await pipelineInput(env);
-    const api = pipeline ? undefined : appleClient();
+    const feed = env.XENON_PUBLIC_FEED && await publicFeed(env.XENON_PUBLIC_FEED);
+    const api = feed ? undefined : appleClient();
     const dryRun = env.DRY_RUN !== "false";
     for (let attempt = 0; ; attempt++) {
       try {
-        const result = await reconcile({ api, github, pipeline, releases: await fetchReleases(), dryRun,
+        const result = await reconcile({ api, github, feed, releases: await fetchReleases(), dryRun,
           evidence: env.BACKFILL ? JSON.parse(env.BACKFILL) : undefined,
           lookup: storefront });
-        console.log(JSON.stringify(pipeline ? { changes: result.changes.map(c => c.tag) } : result));
+        console.log(JSON.stringify({ changes: result.changes, uncertain: result.uncertain }));
         if (dryRun) return;
-        if (pipeline) {
-          publicReleases = result.feed;
-          await publishFeed(env, publicReleases);
-        }
+        if (feed) publicReleases = result.releases;
         if (result.uncertain.length) throw new Error("Review uncertain history before applying");
         break;
       } catch (error) {

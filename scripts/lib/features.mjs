@@ -53,7 +53,7 @@ function declarations(entries) {
         text(resolution.approval) && text(resolution.evidence), id + " needs an outcome, owner approval and evidence");
       if (resolution.retirement !== undefined) {
         const { revision, cleanup, digest } = resolution.retirement ?? {};
-        requireValue(feature.root && resolution.outcome === "activated" && Number.isSafeInteger(revision) && revision > 0 &&
+        requireValue(resolution.outcome === "activated" && Number.isSafeInteger(revision) && revision > 0 &&
           ticket(cleanup) && /^[a-f0-9]{64}$/u.test(digest), id + " invalid Store retirement evidence");
       }
     }
@@ -181,6 +181,7 @@ function treeInputs(features, generate) {
   const settings = {};
   for (const feature of features.values()) {
     if (!feature.resolution?.retirement) continue;
+    if (!feature.root) continue;
     for (const [key, value] of Object.entries(substitutions(feature))) {
       requireValue(!(key in settings), "Conflicting promoted setting " + key);
       settings[key] = value;
@@ -331,8 +332,16 @@ function checkSources(pending, features, requireConnections) {
 
 export const decisionsPath = "Config/FeatureReleases.json";
 
-function plan(readJSON) {
+function plan(readJSON, pipeline = false) {
   const features = declarations(readJSON(registry));
+  // The checkout declares build inputs. Only a reserved snapshot can turn on
+  // a pending feature. Keep legacy inputs readable for pre-enrollment commits.
+  if (pipeline) {
+    return new Map([...features].map(([id, feature]) => {
+      const activated = feature.resolution?.outcome === "activated";
+      return [id, { feature, decision: { id, decision: activated ? "include" : "exclude", completed: [] } }];
+    }));
+  }
   const decisions = indexed(readJSON(decisionsPath), "release decision");
   const result = new Map();
   for (const [id, feature] of features) {
@@ -437,12 +446,21 @@ function transition(previous, current, approvals, base) {
   }
 }
 
+function pipelineOnly(ref) {
+  return git(["ls-tree", "--name-only", ref, "--", pipelineManifest, decisionsPath]) === pipelineManifest;
+}
+
+function checkoutPlan() {
+  return plan(read, existsSync(pipelineManifest) && !existsSync(decisionsPath));
+}
+
 export function planAt(ref) {
-  return plan(path => JSON.parse(git(["show", ref + ":" + path])));
+  return plan(path => JSON.parse(git(["show", ref + ":" + path])), pipelineOnly(ref));
 }
 
 // Keep past owner decisions even after a later review replaces a deferral.
 function reviewedPlan(ref) {
+  if (pipelineOnly(ref)) return { frozen: planAt(ref), approvals: new Set() };
   const approvals = new Set();
   const commits = git(["log", "--first-parent", "--reverse", "--format=%H", ref, "--", registry, decisionsPath]);
   let frozen = new Map();
@@ -458,17 +476,28 @@ function reviewedPlan(ref) {
 function checkHistory(current, base) {
   const { frozen: previous, approvals } = git(["ls-tree", "--name-only", base, "--", registry])
     ? reviewedPlan(base) : { frozen: new Map(), approvals: new Set() };
-  transition(previous, current, approvals, base);
+  if (existsSync(pipelineManifest) && !existsSync(decisionsPath)) {
+    for (const [id, { feature }] of previous) {
+      const next = current.get(id)?.feature;
+      requireValue(next && next.activation === feature.activation && (!feature.resolution || isDeepStrictEqual(next, feature)),
+        id + " lost its identity or resolution history");
+    }
+    for (const [id, { feature }] of current) {
+      requireValue(previous.has(id) || !feature.resolution, id + " cannot start as retired");
+    }
+  } else {
+    requireValue(!pipelineOnly(base), "Pipeline owns feature decisions");
+    transition(previous, current, approvals, base);
+  }
   for (const [id, { feature: { activation, resolution } }] of current) {
     if (resolution?.outcome !== "activated" || previous.get(id)?.feature.resolution) continue;
     const before = previous.get(id);
-    const enrolled = before?.feature.root && git(["ls-tree", "--name-only", base, "--", pipelineManifest]);
+    const enrolled = before && git(["ls-tree", "--name-only", base, "--", pipelineManifest]);
     if (resolution.retirement || enrolled) {
       const retained = { ...current.get(id).feature };
       delete retained.resolution;
       if (retained.highlights) retained.highlights = retained.highlights.map(({ internal, distribution, ...page }) => page);
-      requireValue(isDeepStrictEqual(before?.feature, retained) && retained.root && !before.decision.hold && !before.decision.deferral &&
-        before.decision.completed.length === before.feature.prerequisites.length &&
+      requireValue(isDeepStrictEqual(before?.feature, retained) &&
         enrolled && existsSync(pipelineManifest) && resolution.retirement,
         id + " needs an eligible Pipeline retirement");
       continue;
@@ -521,8 +550,8 @@ function createFeature(args) {
       return { path: value.slice(0, at), contains: value.slice(at + 1) };
     }) };
   const entries = [...read(registry), feature];
-  const decisions = [...read(decisionsPath), { id, decision: "exclude", completed: [] }];
-  plan(path => path === registry ? entries : decisions);
+  const decisions = existsSync(decisionsPath) && [...read(decisionsPath), { id, decision: "exclude", completed: [] }];
+  plan(path => path === registry ? entries : decisions, !decisions && existsSync(pipelineManifest));
   for (const target of extensions) requireValue(extensionTargets().includes(target), "Unknown extension " + target);
   const config = join("Config", feature.config);
   const tests = "Core/Tests/XenonCoreTests/" + id + "Tests.swift";
@@ -532,7 +561,7 @@ function createFeature(args) {
   const parent = lstatSync(trees, { throwIfNoEntry: false });
   requireValue(!parent || parent.isDirectory(), "Invalid feature directory " + trees);
   if (!values["dry-run"]) {
-    const originals = new Map([registry, decisionsPath, generated,
+    const originals = new Map([registry, ...(decisions ? [decisionsPath] : []), generated,
       ...(existsSync(pipelineManifest) ? [pipelineManifest] : [])].map(path => [path, readFileSync(path)]));
     const created = [];
     try {
@@ -550,7 +579,7 @@ function createFeature(args) {
       writeFileSync(config, "// Dev-only XENON_" + id + "_ values for shared plist substitutions.\n", { flag: "wx" });
       created.push(config);
       writeFileSync(registry, json(entries));
-      writeFileSync(decisionsPath, json(decisions));
+      if (decisions) writeFileSync(decisionsPath, json(decisions));
       execFileSync(process.execPath, ["scripts/xcodegen.cjs", "generate"], { stdio: ["ignore", "inherit", "inherit"] });
     } catch (error) {
       for (const [path, contents] of originals) writeFileSync(path, contents);
@@ -641,7 +670,7 @@ function override(features, exclusions, selected, { dev = false, snapshot, editi
 }
 
 export function buildFeatures({ generate = false, base, ids, snapshot, edition } = {}) {
-  const current = plan(read);
+  const current = checkoutPlan();
   const features = new Map(), pending = new Map();
   for (const [id, { feature }] of current) {
     features.set(id, feature);
@@ -668,7 +697,12 @@ export function buildFeatures({ generate = false, base, ids, snapshot, edition }
   const selected = snapshot ? snapshot.included.map(id => id.toUpperCase()) : ids ?? [];
   const { files, config } = override(features, exclusions, selection(features, selected), { snapshot, edition });
   if (files.length) Object.assign(settings, { XENON_EXCLUDED_FILES: files.join(" "), EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) $(XENON_EXCLUDED_FILES)" });
-  return { settings, targets, config };
+  // Existing in-place features can own an xcconfig with conditional linker
+  // settings. Keep it intact when the feature becomes permanent.
+  const permanent = [...features.values()].filter(f => !f.root && f.resolution?.retirement && f.config);
+  requireValue(permanent.length <= 1, "Combine permanent project settings before retirement");
+  const path = permanent.length ? "Config/" + permanent[0].config : undefined;
+  return { settings, targets, config, configFiles: path && { Debug: path, Release: path } };
 }
 
 // SwiftPM has no xcconfig input. Only explicit test runs opt into pending package code.
@@ -715,14 +749,15 @@ export function releaseFeatures(dispatch, { sha, version, variant }, summary, sn
     if (resolution) {
       details.push(resolution.outcome + " by " + resolution.approval);
       if (resolution.outcome === "activated") {
-        details.push("approved from " + review);
-        if (compareVersions(version, review) < 0) problems.push(label + "activation approved from " + review);
+        if (review) details.push("approved from " + review);
+        if (review && compareVersions(version, review) < 0) problems.push(label + "activation approved from " + review);
       }
     } else if (snapshot) {
       // Where the flag is set in Pipeline decides. Open tickets are shown and stop nothing.
       const row = snapshot.flags.find(item => item.id === id.toLowerCase());
       details.push("Pipeline revision " + snapshot.revision, hold?.reason ?? (row.hold ? "owner hold" : row.availability));
-      if (pending.length) details.push("pending " + pending.join(", "));
+    } else if (pipelineOnly(dispatch)) {
+      problems.push(label + "Pipeline snapshot required");
     } else {
       if (pending.length) details.push("pending " + pending.join(", "));
       if (hold) details.push("owner hold by " + hold.approval + " — " + hold.reason);
@@ -818,9 +853,9 @@ if (import.meta.main) {
     console.error(error.message);
     process.exitCode = 1;
   });
-  else if (mode === "pipeline") process.stdout.write(json(manifest(plan(read).values())));
+  else if (mode === "pipeline") process.stdout.write(json(manifest(checkoutPlan().values())));
   else if (mode === "catalog") {
-    const features = [...plan(read).values()].map(({ feature }) => descriptor(feature));
+    const features = [...checkoutPlan().values()].map(({ feature }) => descriptor(feature));
     console.log(json({ schemaVersion: 1, features }).trimEnd());
   } else if (mode === "select") process.stdout.write(buildFeatures({ ids: process.argv.slice(3) }).config);
   else if (mode === "check") buildFeatures({ base: input });
@@ -830,7 +865,7 @@ if (import.meta.main) {
     const observed = inspect(input);
     if (variant !== undefined) {
       requireValue(["dev", "distribution", "selected"].includes(variant), "Expected dev, distribution or selected");
-      const features = [...plan(read).values()];
+      const features = [...checkoutPlan().values()];
       requireValue(features.length, "No registered features to verify");
       const selected = variant === "selected" ? selection(declarations(read(registry)), process.argv.slice(5)) : variant === "dev";
       checkObservations(features, observed, selected);
@@ -839,6 +874,6 @@ if (import.meta.main) {
   } else if (mode === "release" && ["internal", "release"].includes(channel)) {
     const features = releaseFeatures(input, { sha, version, variant: channel === "internal" ? channel : "" });
     if (!features.length) console.log("No registered features for " + version + " " + channel + " " + sha);
-  } else throw new Error('Use create ID "Name" [options], retire ID --dry-run|--apply DIGEST|--verify BASE, catalog, select [IDs], swift-flags [IDs], check [base], ' +
+  } else throw new Error('Use create ID "Name" [options], retire ID [--dry-run] [--stdin], catalog, select [IDs], swift-flags [IDs], check [base], ' +
     "inspect <app> [dev|distribution|selected IDs] or release <dispatch SHA> <selected SHA> <version> <internal|release>");
 }

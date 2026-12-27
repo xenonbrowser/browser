@@ -108,9 +108,12 @@ export async function buildWanted({ changed, env, read = async () => ({ publishe
 
 /** GitHub's releases for an online build. A preview that cannot read them shows the sample history; production fails, so a failed read never replaces its history. */
 export async function releasesFor(env, read = fetchReleases) {
-  // An interrupted feed must leave the previous static deployment serving,
-  // including during a preview. Never replace it with sample or GitHub copy.
-  if (env.XENON_PUBLIC_FEED) return publicFeed(env.XENON_PUBLIC_FEED);
+  if (env.XENON_PUBLIC_FEED) {
+    // The public GitHub archive retains pre-Pipeline history and Xenon’s
+    // original headings, anchors and PR links. Never use an unconfirmed body.
+    const feed = await publicFeed(env.XENON_PUBLIC_FEED);
+    return { ...feed, legacy: await read() };
+  }
   try {
     return await read();
   } catch (err) {
@@ -176,5 +179,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 
   const online = process.env.XENON_PUBLIC_FEED || process.env.VERCEL || process.env.FETCH_RELEASES === "1";
   const releases = online ? await releasesFor(process.env) : undefined;
-  build(fileURLToPath(new URL("dist", import.meta.url)), { releases, sources: process.env.XENON_PUBLIC_FEED ? [] : releaseSources(online) });
+  build(fileURLToPath(new URL("dist", import.meta.url)), { releases, sources: releaseSources(online) });
 }

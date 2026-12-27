@@ -37,7 +37,10 @@ export function workflowBuild(env, request = fetch) {
     const token = await send(tokenURL, env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
     if (!token.ok) throw new Error("Workflow identity denied");
     const response = await send(origin + "/api/builds/v1/" + path, (await token.json()).value, body);
-    if (response.status === 404 && ["snapshot", "notes"].includes(path) && !body) return null;
+    if (response.status === 404 && !body) {
+      if (path === "snapshot") return null;
+      if (path === "notes" && (await response.json().catch(() => null))?.error === "No Apple observer for this repository") return null;
+    }
     if (response.status === 409 && path === "reserve" &&
         (await response.json()).error === "Use a new, higher build number for this app and version") return numberTaken;
     if (!response.ok) throw new Error("Pipeline " + path + " failed (HTTP " + response.status + "). Check trust, revision and build number.");

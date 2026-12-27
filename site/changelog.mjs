@@ -151,7 +151,8 @@ export function sourceLinks(sources = []) {
 }
 
 export function normalizeReleases(raw, links = new Map(), { archive = false } = {}) {
-  const eligible = !archive && raw?.schema === "xenon-public-v1" ? feedReleases(raw) : (Array.isArray(raw) ? raw : [])
+  const feed = !archive && raw?.schema === 1 ? raw : null;
+  const eligible = (feed?.legacy ?? (Array.isArray(raw) ? raw : []))
     .filter(r => r && !r.draft && /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/u.test(normalizeVersion(r.version || r.tag_name || r.tag)))
     .map(r => {
       const version = normalizeVersion(r.version || r.tag_name || r.tag);
@@ -162,12 +163,37 @@ export function normalizeReleases(raw, links = new Map(), { archive = false } = 
       return selected && { r, tag, version, selected, builds };
     })
     .filter(Boolean);
+  // Check GitHub’s own snapshot before overlaying newer Pipeline selections.
+  if (!archive && !consistentDistribution(eligible.flatMap(row => row.builds), { allowLegacy: true })) {
+    for (const { selected } of eligible) if (selected.status === "testflight") selected.status = "historical";
+  }
+  if (feed) {
+    for (const row of feed.versions) {
+      const tag = "v" + row.version;
+      const old = eligible.find(item => item.tag === tag);
+      const store = row.channel === "store";
+      const selected = {
+        status: store ? "store" : row.active ? "testflight" : "historical",
+        number: row.number, publicBeta: row.history.some(h => h.channel === "beta"),
+        publicAt: row.releasedAt, storeAt: store ? row.releasedAt : null,
+      };
+      if (old && old.selected.number === row.number && Boolean(old.selected.storeAt) === store) {
+        Object.assign(old.selected, selected);
+      } else {
+        // The feed can advance before the archived, sectioned copy arrives.
+        const items = row.notes.map(n => ({ text: n.text, anchor: "note-" + n.anchor }));
+        selected.parsed = { intro: [], sections: [{ title: "Changes", items }], compareUrl: null };
+        const entry = { r: {}, tag, version: row.version, selected, builds: [] };
+        if (old) Object.assign(old, entry);
+        else eligible.push(entry);
+      }
+    }
+  }
   const tags = new Set(eligible.map(row => row.tag));
-  const consistent = archive || consistentDistribution(eligible.flatMap(row => row.builds), { allowLegacy: true });
   const rows = eligible
     .map(({ r, tag, version, selected }) => {
       const { body, number, storeAt, publicAt, publicBeta } = selected;
-      const status = !consistent && selected.status === "testflight" ? "historical" : selected.status;
+      const { status } = selected;
       const publishedAt = storeAt || (archive ? r.published_at || r.publishedAt || "" : publicAt);
       const parsed = selected.parsed ?? parseReleaseBody(body);
       // A public release can compare against the last Git tag even if it never shipped.
@@ -442,41 +468,25 @@ export function manifestFor(releases) {
 
 }
 
-// The publisher joins the anonymous Pipeline feed to verified availability,
-// original section order and public links. No GitHub body, upload or receipt
-// is a valid input on this path. Rebuild derived URLs locally.
-export async function publicFeed(url, { allowMissing = false } = {}) {
+// Pipeline names the exact public builds. Never publish an upload or a draft
+// from the release list just because its version matches.
+export async function publicFeed(url) {
   const endpoint = new URL(url);
   if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
     throw new Error("Expected an anonymous HTTPS changelog feed");
   }
   const response = await fetch(url, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000) });
-  if (allowMissing && response.status === 404) return null;
   if (!response.ok) throw new Error("Public feed HTTP " + response.status);
   const feed = await response.json();
-  if (feed?.schema !== "xenon-public-v1") throw new Error("Unknown public feed");
-  return feed;
-}
-
-function feedReleases({ versions }) {
-  if (!Array.isArray(versions) || !versions.length || new Set(versions.map(v => v.version)).size !== versions.length) {
-    throw new Error("Incomplete public feed");
+  const valid = row => ["beta", "store"].includes(row.channel) && typeof row.number === "string" &&
+    /^\d+(?:\.\d+)*$/u.test(row.number) && Date.parse(row.releasedAt) <= Date.now();
+  if (feed?.schema !== 1 || !Array.isArray(feed.versions) ||
+      new Set(feed.versions.map(v => v.version)).size !== feed.versions.length) throw new Error("Invalid public feed");
+  for (const row of feed.versions) {
+    if (!/^\d+\.\d+\.\d+$/u.test(row.version) || !valid(row) || typeof row.active !== "boolean" ||
+        !Array.isArray(row.notes) || !Array.isArray(row.history) || !row.history.every(valid) ||
+        !row.history.some(h => h.channel === row.channel && h.number === row.number && h.releasedAt === row.releasedAt) ||
+        row.notes.some(n => !n.text?.trim() || !/^[a-f0-9]{32}$/u.test(n.anchor))) throw new Error("Invalid public release");
   }
-  return versions.map(({ version, number, channel, releasedAt, publicBeta, active, sections, intro, compareUrl }) => {
-    const store = channel === "store";
-    if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/u.test(version) || !/^\d+(?:\.\d+)*$/u.test(number) ||
-        !["beta", "store"].includes(channel) || !(Date.parse(releasedAt) <= Date.now()) ||
-        typeof publicBeta !== "boolean" || typeof active !== "boolean" || !store && !publicBeta ||
-        !Array.isArray(intro) || !Array.isArray(sections)) throw new Error("Invalid public release");
-    const tag = "v" + version;
-    const base = "https://github.com/" + REPO;
-    const parsed = { intro, sections: sections.map(({ title, items }) => ({ title, items: items.map(({ text, anchor, pr }) => {
-      if (typeof text !== "string" || !text || anchor && !/^note-[a-f0-9]{32}$/u.test(anchor) ||
-          pr != null && !(Number.isSafeInteger(pr) && pr > 0)) throw new Error("Invalid public note");
-      return { text, pr, prUrl: pr ? base + "/pull/" + pr : null, ...(anchor && { anchor }) };
-    }) })), compareUrl };
-    const selected = { number, parsed, publicBeta, publicAt: releasedAt, storeAt: store ? releasedAt : null,
-      status: store ? "store" : active ? "testflight" : "historical" };
-    return { r: {}, tag, version, selected, builds: [] };
-  });
+  return feed;
 }

@@ -252,7 +252,7 @@ function pipelineFixture(t, variant = "", completed = [], files = {}, page) {
     state.calls.push(path);
     if (state.status) return new Response(null, { status: state.status });
     if (method === "GET" && path === "snapshot") return state.saved ? Response.json(state.saved) : new Response(null, { status: 404 });
-    if (method === "GET" && path === "notes") return new Response(null, { status: 404 });
+    if (method === "GET" && path === "notes") return Response.json({ error: "No Apple observer for this repository" }, { status: 404 });
     if (method === "GET" && path === "preview?sha=" + sha) return Response.json({ build: { ...build, flags: state.flags, blocked: [] } });
     const input = JSON.parse(body);
     if (method === "POST" && path === "reserve") {
@@ -277,6 +277,9 @@ test("Pipeline dispatch binds reviewed intent and rejects stale source, missing 
   const reserve = overrides => reserveBuild(client(), { ...identity, ...overrides });
   assert.equal(selectInternalBuild().sha, identity.sha);
   assert.equal(await client().api("notes"), null, "an app without an Apple observer has no edition");
+  state.status = 404;
+  await assert.rejects(client().api("notes"), /notes failed .*404/u);
+  delete state.status;
   env.BUILD_INTENT = JSON.stringify({ ...state.build, version: identity.version });
   await assert.rejects(reserve({ sha: pending }), /stale Pipeline declarations/u);
   await assert.rejects(reserveBuild(client(), identity, { uploaded: true }), /original Pipeline run/u);
@@ -519,6 +522,12 @@ test("an app Pipeline decides for can drop its Git hold, and then only the flag 
   assert.equal(build(released, "distribution", "Wait"), "exclude");
   assert.equal(build(released, "dev"), "exclude");
   assert.throws(() => build(enrolled, "distribution"), /SYNC.*owner hold/u);
+  git("rm", "-q", "Config/FeatureReleases.json");
+  git("commit", "-qm", "Pipeline is the only decision");
+  const current = git("rev-parse", "HEAD");
+  assert.equal(build(current, "distribution"), "include");
+  assert.equal(build(current, "dev"), "exclude");
+  assert.throws(() => releaseFeatures(current, { sha: current, version: "2.0.0", variant: "" }), /snapshot required/u);
   git("switch", "--detach", enrolled);
   const edited = commit(sync, { ...held, hold: { ...held.hold, reason: "Edited" } });
   assert.throws(() => build(edited, "dev"), /cannot drop or edit/u);
@@ -1212,316 +1221,22 @@ test("a pending distribution build keeps even compressed GitHub history private 
   assert.doesNotMatch(JSON.stringify([html, history(release)]), /import[.]|private retry|Private subject/iu);
 });
 
-function shadowFixture(t, fixture, editions) {
-  const { commit, sync, held, git, original } = syncHistory(t, fixture);
-  const head = commit(sync, held);
-  git("update-ref", "refs/remotes/origin/main", head);
-  const now = Date.parse("2026-01-10T00:00:00Z");
-  t.mock.timers.enable({ apis: ["Date"], now });
-  const date = offset => new Date(now + offset).toISOString();
-  const [beta, promoted] = editions?.map(a => a.current) ?? [
-    { ...first, tag: "v1.4.0", version: "1.4.0", number: "3", sha: original }, { ...first, sha: original },
-  ];
-  const prior = { ...beta, publicAt: date(-3000), active: false };
-  const live = { ...promoted, publicAt: date(-2000), active: false, storeAt: date(0), storeActive: true };
-  const current = editions ? [live] : [live, { ...second, sha: head, delta: "Private replacement." }];
-  const records = [prior, ...current];
-  const apple = appleFixture(live.version, [prior.version, live.version]);
-  Object.assign(apple.state, { store: true, storeNumber: live.number, group: false,
-    trains: { [prior.version]: [prior.number], [live.version]: current.map(b => b.number) } });
-  live.observation = observation(records);
-  const releases = [{ id: 1, tag_name: prior.tag, ...publication([prior]) },
-    { id: 2, tag_name: live.tag, ...publication(current) }, ...(fixture?.releases ?? [])];
-  const builds = records.map(({ version, number, sha, tag, publicAt, storeAt, storeActive }) => {
-    const id = "build-" + number;
-    return { id, version, number, valid: true, present: true, processing: "VALID", inGroup: false,
-      internalActive: false, publicActive: false, storeActive: !!storeActive,
-      publicAt: editions ? publicAt : null, storeAt: storeAt ?? null, internalAt: null,
-      mapping: { id, version, number, sha, source: "github/" + tag + "/" + number, tag, publicAt, storeAt } };
-  });
-  const repository = "xenonbrowser/browser";
-  const distribution = { repository, appId: "42", bundleId: "dev.kil.xenon", platform: "IOS", storefront: "us",
-    groupId: "g", groupEnabled: true, verifiedAt: date(0), nextReadAt: date(60000), fresh: true, reading: false, problem: null,
-    builds, selections: [{ version: live.version, number: live.number, id: "build-" + live.number, live: true, uncertainty: null }] };
-  const flags = { repository, head, status: "current", revision: 2, builds: { internalOnly: [], distribution: [] },
-    flags: [{ id: "sync", activationTicket: sync.activation, availability: "dev", hold: held.hold.reason }] };
-  const shadow = { distribution, flags, notes: { revision: 0, edits: [], publications: [] },
-    feed: { schema: 1, versions: [] }, archives: [] };
-  const writes = [];
-  const github = async (method, path, data) => {
-    writes.push([method, path]);
-    return { status: 200, data };
-  };
-  const compare = rollout => reconcile({ ...fixture?.context, ...apple, github, releases, shadow, rollout });
-  return { compare, shadow, writes, releases, apple, head, live, context: fixture?.context };
-}
-
-test("distribution shadow reports a pending Store reconciliation without publishing it", async t => {
-  const { compare, writes, releases, live } = shadowFixture(t);
-  Object.assign(releases[1], publication([{ ...live, storeAt: undefined, storeActive: undefined }]));
-  const before = structuredClone(releases);
-  const result = await compare();
-  assert.deepEqual(writes, [], "shadow comparison must never patch a GitHub release");
-  assert.deepEqual(releases, before);
-  assert.equal(result.writer, "xenon");
-  assert.match(result.differences.join("\n"), /v1\.5\.0.*[Ss]tore/u);
-});
-
-test("distribution shadow preserves the selected Store build and binds a reversible writer to the reviewed inputs", async t => {
-  const { compare, shadow, writes } = shadowFixture(t);
-  const report = await compare();
-  assert.deepEqual(report.differences, []);
-  assert.deepEqual(report.visible.map(row => [row.tag, row.number, row.status]),
-    [["v1.4.0", "3", "historical"], ["v1.5.0", "1", "store"]]);
-  assert.equal(report.records[1].sha, shadow.distribution.builds[1].mapping.sha);
-  assert.equal(report.builds[1].flags, null);
-  assert.doesNotMatch(JSON.stringify(report), /Private replacement/u);
-  assert.equal(report.writer, "xenon");
-  assert.equal((await compare({ report })).writer, "xenon");
-  const rollout = { report, authorization: report.digest };
-  assert.equal((await compare(rollout)).writer, "pipeline");
-  assert.deepEqual(await compare(), report, "rollback requires no replay of a promotion");
-  assert.equal((await compare(rollout)).writer, "pipeline");
-  shadow.flags.revision++;
-  assert.equal((await compare(rollout)).writer, "xenon");
-  assert.deepEqual(writes, []);
-});
-
-test("distribution shadow refuses stale, conflicting, unmapped or private evidence", async t => {
-  const { compare, shadow, head } = shadowFixture(t);
-  const clean = structuredClone(shadow);
-  const report = await compare();
-  for (const [change, expected] of [
-    [s => { s.distribution.fresh = false; }, /stale/u],
-    [s => { s.distribution.builds[1].mapping.sha = head; }, /v1\.5\.0.*1.*sha/u],
-    [s => { s.distribution.builds[0].mapping = null; }, /v1\.4\.0.*mapping/u],
-    [s => { s.distribution.builds[1].inGroup = true; }, /inGroup/u],
-    [s => { s.feed.versions.push({ version: first.version, number: second.number }); }, /public feed/u],
-    [s => { s.flags.flags[0].activationTicket = "XEN-1"; }, /sync.*declaration/u],
-  ]) {
-    Object.assign(shadow, structuredClone(clean));
-    change(shadow);
-    const result = await compare({ report, authorization: report.digest });
-    assert.equal(result.writer, "xenon");
-    assert.match(result.differences.join("\n"), expected);
-  }
-});
-
-async function promotedShadow(t) {
-  const fixture = notesFixture(t, [launch], { id: "offline", approval: "Owner approved" });
-  const introduction = { ...launch, highlights: ["offline"] };
-  const prior = await fixture.build("3", { delta: [introduction] });
-  fixture.git("tag", prior.identity.tag, prior.identity.sha);
-  const sha = fixture.commit(14, "Pin tabs.");
-  fixture.identity.sha = sha;
-  Object.assign(fixture.state.build, { sha, dispatchSha: sha });
-  const current = await fixture.build("4", { version: "1.7.0", storeNotes: [introduction],
-    publications: [{ version: prior.identity.version, number: "3", channel: "beta", delta: [introduction] }] });
-  const dir = scratch(t);
-  writeFileSync(join(dir, "Xenon"), "open-document Save a page");
-  writeFileSync(join(dir, "Template.txt"), "file");
-  const editions = [prior, current];
-  const result = shadowFixture(t, fixture, editions);
-  const { shadow } = result;
-  const project = rows => rows.map(({ sourceId, text, highlights }) => ({
-    anchor: hash("sha256", JSON.stringify(["42", sourceId])).slice(0, 32), text, highlights,
-  }));
-  for (const archive of editions) {
-    const { snapshot, identity, features } = archive;
-    const observed = inspect(dir, features.map(row => row.feature));
-    const receipt = { ...snapshot, snapshotId: snapshot.id, archiveSha256: "a".repeat(64),
-      verifiedAt: "2026-01-01T00:00:00Z", exportMethod: "app-store-connect" };
-    await archiveTools.saveProducts(archive, { inputs: archive.proof.inputs, receipt, observed }, fixture.context);
-    shadow.archives.push({ snapshot, receipt });
-    const { version, number } = identity;
-    const { id, publicAt, storeAt } = shadow.distribution.builds.find(b => b.version === version);
-    const { edit } = fixture.assets.filter(a => a.meta.name.endsWith(".edition.json"))
-      .map(a => JSON.parse(a.body)).find(p => p.snapshotId === snapshot.id);
-    shadow.notes.edits.push(edit);
-    shadow.notes.revision = edit.revision;
-    const delta = edit.entries.filter(e => !storeAt || !e.featureId)
-      .map(({ sourceId, featureId, summary, highlights = [] }) => ({ sourceId, featureId, text: summary, highlights }));
-    const beta = { number, channel: "beta", releasedAt: publicAt };
-    const transition = { version, ...beta, revision: edit.revision, appleBuildId: id, snapshotId: snapshot.id,
-      delta, versionNotes: delta };
-    shadow.notes.publications.push(transition);
-    const row = { version, ...beta, notes: project(delta), history: [{ ...beta, delta: project(delta) }] };
-    shadow.feed.versions.unshift(row);
-    if (storeAt) {
-      const store = { number, channel: "store", releasedAt: storeAt };
-      const storeNotes = [shadow.notes.publications[0].delta[0], ...archive.sources.flatMap(s =>
-        s.entries.map(({ anchor, summary }) => ({ sourceId: anchor, text: summary, highlights: [] })))];
-      shadow.notes.publications.push({ ...transition, ...store, delta: [], storeNotes });
-      Object.assign(row, store);
-      row.history.push({ ...store, delta: [] });
-      // Start with Pipeline's version-only response, even after promotion.
-      return { ...result, row, cumulative: project(storeNotes), source: delta[0].sourceId };
-    }
-  }
-}
-
-test("distribution comparison requires cumulative Store copy after a prior beta", async t => {
-  const { compare, shadow, writes, row, cumulative, source } = await promotedShadow(t);
-  const incomplete = await compare();
-  assert.equal((await compare({ report: incomplete, authorization: incomplete.digest })).writer, "xenon");
-  assert.match(incomplete.differences.join("\n"), /1[.]7[.]0.*4.*cumulative Store/u);
-  assert.ok(incomplete.differences.some(d => d.includes(cumulative[0].anchor)), "identify the omitted beta introduction");
-  assert.match(incomplete.differences.join("\n"), /fix destination for PR #1 /u);
-  row.notes = cumulative;
-  const report = await compare();
-  assert.deepEqual(report.differences, []);
-  assert.ok(report.visible.at(-1).anchors.includes(source));
-  assert.ok(report.visible.at(-1).anchors.includes("note-" + cumulative[0].anchor));
-  const rollout = { report, authorization: report.digest };
-  assert.equal((await compare(rollout)).writer, "pipeline");
-  assert.deepEqual(await compare(), report);
-  assert.deepEqual(writes, []);
-  assert.doesNotMatch(JSON.stringify(report), /import[.]launch|Private subject|Open documents/u);
-  row.history[1].delta = cumulative;
-  assert.match((await compare()).differences.join("\n"), /history/u);
-  row.history[1].delta = [];
-  shadow.notes.publications[0].delta[0].highlights = [];
-  shadow.feed.versions[1].notes[0].highlights = [];
-  assert.match((await compare()).differences.join("\n"), /highlight/u);
-});
-
-test("distribution comparison binds available fixes to unique selected feed anchors", async t => {
-  const { compare, row, cumulative, source } = await promotedShadow(t);
-  const [fix] = row.notes;
-  assert.notEqual(source, fix.anchor);
-  row.notes = cumulative;
-  const report = await compare();
-  const link = report.links.find(l => l.pr === 14 && l.channel === "store");
-  assert.deepEqual(link.anchors, [source]);
-  assert.deepEqual(link.destinations, [{ anchor: source, feedAnchor: fix.anchor }]);
-  assert.deepEqual(report.differences, []);
-  const rest = cumulative.filter(n => n.anchor !== fix.anchor);
-  for (const replacement of [[], [{ ...fix, anchor: source }], [fix, fix], [{ ...fix, text: "Wrong fix." }]]) {
-    row.notes = [...rest, ...replacement];
-    const bad = await compare();
-    assert.equal((await compare({ report: bad, authorization: bad.digest })).writer, "xenon");
-    assert.match(bad.differences.join("\n"), /1[.]7[.]0.*fix destination/u);
-  }
-});
-
-test("Pipeline handoff reconciles a missed Store transition once without a second Apple observer", async t => {
-  const { compare, shadow, releases, live, apple, writes } = shadowFixture(t);
-  const report = await compare();
-  const selected = await compare({ report, authorization: report.digest });
-  const [published, replacement] = history(releases[1]);
-  delete published.storeActive;
-  delete published.storeAt;
-  releases[1].body = publication([published, replacement]).body;
-  releases[1].prerelease = true;
-  apple.state.store = false;
-  const github = async (method, path, data) => {
-    writes.push([method, path]);
-    return { status: 200, data };
-  };
-  const run = () => reconcile({ ...apple, github, releases, pipeline: { selected, shadow } });
-  await run();
-  assert.equal(history(releases[1])[0].storeAt, live.storeAt);
-  const repeated = await run();
-  assert.deepEqual(writes, [["PATCH", "/releases/2"]]);
-  assert.deepEqual(repeated.changes, []);
-  assert.doesNotMatch(JSON.stringify(repeated.feed), /Private replacement|xenon-builds|testflight-build/u);
-  assert.equal(await storeBase(repeated.releases, apple.api, apple.lookup, repeated), live.sha);
-  shadow.distribution.fresh = false;
-  await assert.rejects(run(), /stale/u);
-  assert.equal(writes.length, 1);
-});
-
-test("Pipeline feed keeps source links and frozen feature availability across consumers", async t => {
-  const { compare, shadow, row, cumulative, releases, apple, source, context } = await promotedShadow(t);
-  row.notes = cumulative;
-  const report = await compare();
-  const selected = await compare({ report, authorization: report.digest });
-  shadow.notes.publications.push({ channel: "internal", version: "9.8.7", number: "9", delta: [{ text: testing.testing }] });
-  const result = await reconcile({ ...context, ...apple, releases, dryRun: true, pipeline: { selected, shadow } });
-  const evidence = fixEvidence(result.releases ?? releases, result.inclusions);
-  assert.deepEqual(evidence.changes.find(c => c.pr === 14).builds.find(b => b.available).hostedAnchors, [source]);
-  const dir = scratch(t);
-  build(dir, { releases: result.feed ?? [] });
-  const page = readFileSync(join(dir, "changelog.html"), "utf8");
-  assert.match(page, /1\.7\.0/u);
-  const latest = readFileSync(join(dir, "changelog/latest/index.html"), "utf8");
-  assert.ok(latest.includes('id="' + source + '"'));
-  assert.match(latest, /Pin tabs[.]/u);
-  assert.ok(latest.includes(launch.summary), "keep the cumulative Store introduction");
-  assert.match(latest, /browser\/pull\/14/u);
-  assert.doesNotMatch(latest, /Private subject|snapshot-|import[.]launch/u);
-  for (const path of readdirSync(dir, { recursive: true, withFileTypes: true })) {
-    if (path.isFile()) assert.ok(!readFileSync(join(path.parentPath, path.name)).includes(testing.testing), path.name);
-  }
-  row.notes.pop();
-  await assert.rejects(reconcile({ ...context, releases, dryRun: true, pipeline: { selected, shadow } }), /Store/u);
-});
-
 test("Pipeline fixes require exact product inclusion for a gated prerequisite even on a live commit", t => {
   const fixture = uploadFixture(t);
   fixture.commit(765, "Account setup.", { skip: "Waiting for Sync." });
-  const { shadow, live, releases } = shadowFixture(t, fixture);
-  const inclusions = new Map([[live.version + "/" + live.number, new Set()]]);
-  const available = () => fixEvidence(releases, inclusions).changes.find(c => c.pr === 765).builds.filter(b => b.available);
-  assert.deepEqual(available(), []);
-  assert.equal(shadow.distribution.builds[1].storeActive, true);
-  inclusions.get(live.version + "/" + live.number).add("sync");
-  assert.deepEqual(available().map(b => [b.number, b.channel]), [[live.number, "store"]]);
-});
-
-test("a Pipeline refresh reads a protected history but gives the website only the last public snapshot", async t => {
-  const { compare, shadow, releases } = shadowFixture(t);
-  const origin = "https://pipeline.example";
-  Object.assign(shadow, { origin, slug: "books" });
-  const report = await compare();
-  const { handoff } = await compare({ report, authorization: report.digest });
-  const env = { XENON_DISTRIBUTION: JSON.stringify(handoff), XENON_ROLLOUT: report.digest,
-    PIPELINE_TOKEN: "reader", PIPELINE_ORIGIN: origin, PIPELINE_CHANGELOG: "books", GITHUB_TOKEN: "fixture",
-    PUBLIC_FEED_WRITE_TOKEN: "publisher", XENON_PUBLIC_FEED: "https://public.example/changelog" };
-  let stored, puts = 0;
-  const { builds, ...observer } = shadow.distribution;
-  const api = new Map([["/api/releases/builds", { repository: observer.repository, observer, builds }],
-    ["/api/distribution", shadow.distribution], ["/api/feature-flags", shadow.flags], ["/api/release-notes/history", shadow.notes]]);
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    const { pathname, searchParams, hostname } = new URL(url);
-    if (hostname === "api.github.com") return Response.json(releases);
-    assert.equal(options.redirect, "error");
-    const auth = new Headers(options.headers).get("authorization");
-    if (url === env.XENON_PUBLIC_FEED && options.method === "PUT") {
-      assert.equal(auth, "Bearer publisher");
-      stored = JSON.parse(options.body);
-      puts++;
-      return new Response(null, { status: 204 });
-    }
-    if (api.has(pathname)) {
-      assert.equal(auth, "Bearer reader");
-      assert.equal(searchParams.get("repository"), observer.repository);
-      return Response.json(api.get(pathname));
-    }
-    assert.equal(auth, null);
-    if (url === origin + "/changelog/v1/books") return Response.json(shadow.feed);
-    assert.equal(url, env.XENON_PUBLIC_FEED);
-    return stored ? Response.json(stored) : new Response(null, { status: 404 });
-  });
-  const { releasesFor, wantsBuild } = await import("../site/build.mjs");
-  await assert.rejects(releasesFor({ XENON_PUBLIC_FEED: env.XENON_PUBLIC_FEED }), /404/u,
-    "a missing first snapshot must not publish raw GitHub history");
-  const { releaseHistory } = await import("./distribution.mjs");
-  const { publishFeed } = await import("./lib/distribution-feed.mjs");
-  await assert.rejects(releaseHistory({ ...env, XENON_ROLLOUT: "" }), /approved/u);
-  const { verified } = await releaseHistory(env);
-  await publishFeed(env, verified.feed);
-  await publishFeed(env, verified.feed);
-  assert.equal(puts, 1);
-  assert.doesNotMatch(JSON.stringify(stored), /Private replacement|xenon-builds|testflight-build|reader|publisher/u);
-  const dir = scratch(t);
-  build(dir, { releases: await releasesFor({ XENON_PUBLIC_FEED: env.XENON_PUBLIC_FEED }), env: {} });
-  const manifest = JSON.parse(readFileSync(join(dir, "changelog/index.json")));
-  assert.equal(manifest.latest, "1.5.0");
-  assert.equal(wantsBuild({ releases: verified.feed, published: manifest.releases }), false);
-  shadow.feed.versions.push({ channel: "internal" });
-  await assert.rejects(releaseHistory(env), /public feed/u);
-  assert.equal(puts, 1);
+  const { commit, sync, held, git } = syncHistory(t, fixture);
+  const sha = commit(sync, held);
+  git("update-ref", "refs/remotes/origin/main", sha);
+  const live = { ...first, sha, storeAt: "2026-01-01T00:00:00Z", storeActive: true };
+  live.observation = observation([live]);
+  const releases = [{ tag_name: live.tag, ...publication([live]) }];
+  const snapshot = { version: live.version, number: live.number, sha, included: [] };
+  const available = features => fixEvidence(releases, [{ snapshot, features }]).changes
+    .find(c => c.pr === 765).builds.filter(b => b.available).map(b => b.channel);
+  assert.deepEqual(available([]), []);
+  assert.deepEqual(available([{ feature: { ...sync, resolution: { outcome: "activated" } }, decision: { decision: "include" } }]), ["store"]);
+  snapshot.included.push("sync");
+  assert.deepEqual(available([]), ["store"]);
 });
 
 test("Pipeline archives use the confirmed Store base and exclude never-published versions from installed pages", async t => {
@@ -1538,35 +1253,17 @@ test("Pipeline archives use the confirmed Store base and exclude never-published
   assert.doesNotMatch(JSON.stringify(archive.pages), /Hidden archival marker/u);
 });
 
-test("Pipeline drains a queued refresh after an interrupted feed read", async t => {
-  const { listen } = await import("./lib/distribution-feed.mjs");
-  const original = Object.getOwnPropertyDescriptor(globalThis, "EventSource");
-  t.after(() => {
-    if (original) Object.defineProperty(globalThis, "EventSource", original);
-    else delete globalThis.EventSource;
-  });
-  let refresh;
-  globalThis.EventSource = class {
-    addEventListener(event, listener) {
-      if (event === "refresh") refresh = listener;
-    }
-  };
-  const origin = "https://pipeline.example";
-  const first = Promise.withResolvers();
-  const triggers = [];
-  let reads = 0;
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === origin + "/changelog/v1/books") {
-      if (++reads === 1) return first.promise;
-      return Response.json({ schema: 1, versions: [] });
-    }
-    triggers.push([url, options.method]);
-    return new Response(null, { status: 201 });
-  });
-  await listen({ PIPELINE_ORIGIN: origin, PIPELINE_CHANGELOG: "books", PIPELINE_SCHEDULE: "16", PIPELINE_TRIGGER_TOKEN: "fixture" });
-  const drain = refresh();
-  const queued = refresh();
-  first.resolve(new Response(null, { status: 503 }));
-  await Promise.all([drain, queued]);
-  assert.deepEqual(triggers, [[origin + "/api/schedules/16/trigger", "POST"]]);
+test("Pipeline confirms the exact public build and keeps a newer private rebuild out of the changelog", async () => {
+  const event = { channel: "beta", number: first.number, releasedAt: "2026-01-01T00:00:00Z" };
+  const feed = { schema: 1, versions: [{ ...event, version: first.version, active: true, history: [event] }] };
+  const release = { tag_name: first.tag, ...publication([first, second]) };
+  const read = () => reconcile({ feed, releases: [release], dryRun: true });
+  const result = await read();
+  const [beta, pending] = history(result.releases[0]);
+  assert.equal(beta.publicAt, event.releasedAt);
+  assert.equal(beta.active, true);
+  assert.equal(pending.publicAt, undefined);
+  assert.deepEqual((await reconcile({ feed, releases: result.releases, dryRun: true })).changes, []);
+  event.number = "99";
+  await assert.rejects(read(), /Missing release receipt/u);
 });

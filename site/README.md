@@ -89,10 +89,10 @@ release with the same notes, distribution, selected build and publication date. 
 for that comparison: a preview whose push left those files alone is skipped without a request, because every pull
 request, agent branch and merge queue entry asking uses up GitHub's limit for requests without a token.
 
-After [Pipeline cutover](../Docs/releasing.md#switching-distribution-consumers), set `XENON_PUBLIC_FEED` to the
-verified public snapshot URL. This disables the Apple receiver and uses one anonymous HTTPS read for release
-data, including the ignore check. A failed read stops the build and leaves the last deployment serving.
-Never set a private Pipeline, Apple or GitHub credential on the site in this mode.
+Set `XENON_PUBLIC_FEED` to the [public Pipeline changelog](../Docs/releasing.md#switching-distribution-consumers)
+to use confirmed public releases and disable this site’s Apple receiver. The public GitHub archive
+preserves earlier release pages, sections and links. If the configured feed fails, the build stops
+and the last deployment stays available. Keep credentials off the site.
 
 Before cutover, on Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails a production build. Local offline
 builds and previews that cannot read GitHub use the sample history in `src/releases.json`.
@@ -107,7 +107,7 @@ Use `?channel=all` for all public versions or `?channel=testflight` for public b
 
 From a full checkout with a current `origin/main`, run `node scripts/distribution.mjs fixes`.
 This read-only command checks the remote main SHA and prints one JSON snapshot from public Git history
-and GitHub releases. After cutover it also requires the protected history reader and handoff settings above.
+and GitHub releases. With Pipeline enabled, use the same public feed URL and existing private receipt access.
 Only a verified product that includes a gated feature can establish availability for its owner, prerequisites
 or activation. It needs no Apple credentials. Discard a failed read and refresh before publishing.
 
