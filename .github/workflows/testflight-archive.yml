@@ -3,6 +3,10 @@ name: Archive selected TestFlight source
 # The receipt crosses this boundary as a masked secret, never a public artifact.
 on:
   workflow_call:
+    outputs:
+      products:
+        description: Product observations bound to the reserved receipt
+        value: ${{ jobs.archive.outputs.products }}
     inputs:
       ref: { required: true, type: string }
       tag: { required: true, type: string }
@@ -25,6 +29,8 @@ permissions:
 jobs:
   archive:
     name: Publish to TestFlight
+    outputs:
+      products: ${{ steps.verify.outputs.products }}
     # Releases pay for a larger Mac, so they don't wait behind main's CI for a free one.
     runs-on: ${{ inputs.internal-only && 'xcode-27' || 'xcode-27-xlarge' }}
     timeout-minutes: 90
@@ -119,7 +125,8 @@ jobs:
       - name: Compare the archived app's size with the recorded one
         if: hashFiles('scripts/app-size.mjs') != ''
         run: node scripts/app-size.mjs "$RUNNER_TEMP/Xenon.xcarchive/Products/Applications/Xenon.app" --files-only
-      - uses: MaudeCode/.github/actions/ios-publish@fb2e3002b0921785a463c2ceb1e20b6d176f731d
+      - if: steps.verify.outputs.verified == 'true'
+        uses: MaudeCode/.github/actions/ios-publish@fb2e3002b0921785a463c2ceb1e20b6d176f731d
         with:
           archive: ${{ runner.temp }}/Xenon.xcarchive
           export-options: ${{ steps.signing.outputs.export-options }}

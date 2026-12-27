@@ -66,6 +66,7 @@ jobs:
       build-number: ${{ steps.prepare.outputs.build-number }}
       version: ${{ steps.prepare.outputs.version }}
       attempt: ${{ steps.prepare.outputs.attempt }}
+      record-products: ${{ steps.prepare.outputs.record-products }}
     env:
       BUNDLE_ID: dev.kil.xenon
       VARIANT: ${{ inputs.internal-only && 'internal' || '' }}
@@ -130,3 +131,39 @@ jobs:
       APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
       APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
       APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+
+  evidence:
+    name: Retain the original signed product evidence
+    needs: [receipt, publish]
+    # Only the dispatch revision can write assets. Keep proof even if Apple
+    # received the upload but processing or setting tester text failed.
+    if: >-
+      !cancelled() && needs.receipt.outputs.record-products == 'true' &&
+      (needs.publish.result == 'success' || needs.publish.outputs.products != '')
+    permissions: { contents: write }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: testflight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - name: Verify and store observations with the private receipt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BUNDLE_ID: dev.kil.xenon
+          VARIANT: ${{ inputs.internal-only && 'internal' || '' }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.ref }}
+          VERSION: ${{ needs.receipt.outputs.version }}
+          BUILD: ${{ needs.receipt.outputs.build-number }}
+          ARCHIVE_RECEIPT: ${{ needs.receipt.outputs.receipt }}
+          PRODUCTS: ${{ needs.publish.outputs.products }}
+          PUBLISHED: ${{ needs.publish.result == 'success' }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: node scripts/archive-notes.mjs record

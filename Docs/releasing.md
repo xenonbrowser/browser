@@ -75,6 +75,66 @@ gh workflow run testflight-public.yml --repo xenonbrowser/browser --ref main -f 
 `Config/Info.plist` declares `ITSAppUsesNonExemptEncryption` as `false`: the app's only encryption is the HTTPS that
 WebKit and the system provide. Review that value before adding any other cryptography.
 
+## TestFlight feature checks
+
+Before the first partial merge follow [Temporary features](building.md#temporary-features). The build declaration
+identifies the owner, activation ticket, prerequisites and product probes. A separate reviewed row in
+`Config/FeatureReleases.json` covers **both** internal and release builds, including rebuilds. Keep both arrays
+empty when there are no gates. Never add a dummy feature for an ordinary build.
+
+- Start with `{"id":"IMPORT","decision":"exclude","review":"2.0.0","completed":[]}`. Keep the declared
+  prerequisites stable. Add each finished ticket to `completed` in the PR that finishes it. For external work,
+  land the reviewed update before the next build. Reconcile this list with the activation ticket before dispatch.
+  The workflow reads Git and has no tracker access.
+- The exclusion expires at the first build of the review version or higher, or upon completion of the last
+  prerequisite. For a new exclusion obtain a new owner decision, set a future `review` and add a scoped
+  `deferral` to that row. For example, after the last prerequisite the full decision might be
+
+  ```json
+  {
+    "id": "IMPORT", "decision": "exclude", "review": "2.1.0", "completed": ["XEN-1003"],
+    "deferral": {
+      "activation": "XEN-1002", "approval": "Owner decision 2 on XEN-1002",
+      "reason": "Wait for the document migration review.", "review": "2.1.0", "completed": ["XEN-1003"]
+    }
+  }
+  ```
+
+  A deferral applies only to that activation, review boundary and completion snapshot. Remove the deferral
+  when work advances and review the remaining prerequisites. Never reuse an approval to extend a deadline.
+- For graduation, list every completed prerequisite, remove any deferral, set `decision` to `include`, set
+  `review` to the first approved marketing version and copy the activation's `resolution.approval` into
+  `approval`. Include the activation ticket's visible fragment in that PR. For cancellation use `exclude`,
+  remove any deferral and copy the cancellation approval. Keep the resolved records and probes.
+  An exclusion cannot advertise an activation. An activation must appear in its version notes and in
+  What to Test for the build that introduces it. If truncated, shorten the notes before release.
+
+With full history, set `DISPATCH` to the run's original main SHA, `SHA` to the full selected commit and
+`VERSION` to the numeric Apple version. Run the matching command before signing.
+
+```sh
+node scripts/lib/features.mjs release "$DISPATCH" "$SHA" "$VERSION" internal
+node scripts/lib/features.mjs release "$DISPATCH" "$SHA" "$VERSION" release
+```
+
+Both paths use the dispatch revision's receipt tools even when regression is skipped or reused. The workflow
+checks intent before reservation and checks the selected checkout again before signing. An older selection
+missing the approved activation fails. Correct the reviewed inputs or obtain approval for a different commit
+and dispatch again. Never move the SHA or add a build override to get past a failure.
+
+Before upload the verifier checks every executable probe and resource against the signed app. To investigate,
+from the selected checkout run `node scripts/lib/features.mjs inspect "$ARCHIVE/Products/Applications/Xenon.app"`.
+A missing product, partial inclusion or leaked resource stops publication. Fix the build and repeat both
+configuration checks. Run the offline regression cases with
+`node --test scripts/distribution.test.mjs scripts/feature-products.test.mjs` on a Mac with the pinned XcodeGen.
+
+The read-only Mac returns observations and binary digests bound to the original receipt. The dispatch job
+stores them in a separate create-only `.products.json` asset on the same private draft for a new gated upload.
+If evidence storage fails, rerun the failed evidence job with the original outputs. If Apple received the build
+after reservation, re-dispatch with the same inputs to verify its saved evidence. Stop if that evidence
+is unavailable or conflicts. A new archive cannot prove an earlier upload. Historical receipts with no
+registered features keep their original format and make no feature claim.
+
 ## A release that never got a Mac
 
 When GitHub drops a release's job without ever giving it a runner and nothing else failed, the CI runner retry workflow

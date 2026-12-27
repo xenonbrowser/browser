@@ -186,7 +186,7 @@ export function buildSources(sha) {
 
 // Mirror the preflight range, including the previous version's last rebuild.
 // Historical/manual Markdown gets no guessed identity if the full range differs.
-export function buildNotes({ sha, tag, store, delta, releases }, sources = buildSources(sha)) {
+export function buildNotes({ sha, tag, store, delta, releases, features = [], variant, whatsNew }, sources = buildSources(sha)) {
   if (!SHA_RE.test(sha) || (store && !SHA_RE.test(store))) throw new Error("Invalid build range");
   const notes = generateReleaseNotes({ sha, store: store ?? null, sources });
   const versions = createRequire(import.meta.url)("@maudecode/ci/lib/release.js");
@@ -197,10 +197,29 @@ export function buildNotes({ sha, tag, store, delta, releases }, sources = build
     return other && (current.prerelease.length || !other.prerelease.length) && versions.compareVersions(other, current) < 0;
   }));
   const prior = previous && releases.find(r => r.tag_name === previous && !r.draft);
-  const cursor = prior && (history(prior).at(-1)?.sha ??
-    prior.body?.match(/<!-- testflight-build:[\d.]+ ([a-f0-9]{40}) -->\s*$/u)?.[1]);
+  const lastBuild = release => history(release).at(-1)?.sha ??
+    release.body?.match(/<!-- testflight-build:[\d.]+ ([a-f0-9]{40}) -->\s*$/u)?.[1];
+  const cursor = prior && lastBuild(prior);
   const versionNotes = fragmentNotes(sha, cursor || previous, sources);
-  return { notes, delta: annotateNotes(delta, versionNotes) };
+  const marked = annotateNotes(delta, versionNotes);
+  // Version pages include earlier rebuilds. What to Test covers just the new build.
+  const release = features.length && !variant && releases.find(r => r.tag_name === tag);
+  const base = release && (lastBuild(release) ?? tag);
+  for (const { feature: { activation }, decision } of features) {
+    const path = "changelog.d/" + activation + ".json";
+    const entries = sources.find(s => s.path === path && !s.until)?.entries ?? [];
+    if (Boolean(entries.length) !== (decision.decision === "include")) {
+      throw new Error(activation + " release notes disagree with the reviewed decision");
+    }
+    for (const { anchor, summary } of entries) {
+      if (!versionNotes.includes(anchor)) continue;
+      if (!marked.includes(anchor) || (!(base && sourceGit(["ls-tree", "--name-only", base, "--", path])) &&
+          !whatsNew.split("\n").includes("- " + summary))) {
+        throw new Error(activation + " missing from the version notes or What to Test. Check the selected release range.");
+      }
+    }
+  }
+  return { notes, delta: marked };
 }
 
 export function annotateNotes(original, marked) {
