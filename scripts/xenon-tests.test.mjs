@@ -14,6 +14,8 @@ import { gitEnv, makeTempRepo, standInEnv, standInShell } from "./test-helpers.m
 process.env.XENON_COVERAGE_CACHE = ".coverage-cache";
 
 const affected = paths => plan(paths).pad;
+const shortRail = "XenonTests/EdgeToolbarHostedTests/testShortEditingRailScrollsToTheLastButton";
+const phoneKeyboard = "XenonUITests/ViewportUITests/testLowWebFieldBottomShown";
 
 test("the generated Xcode project builds without adding smoke tests to the selection", () => {
   const project = "Xenon.xcodeproj/project.pbxproj";
@@ -23,6 +25,7 @@ test("the generated Xcode project builds without adding smoke tests to the selec
     const unknown = select([project, "Future/Widget.swift"]);
     assert.equal(unknown.fallback, "Future/Widget.swift");
     assert.ok(unknown.pad.length > 0);
+    assert.equal(unknown.pad.includes(shortRail), release);
     if (release) assert.ok(unknown.handset.length > 0);
   }
 });
@@ -410,9 +413,8 @@ test("local focus guard checks whole UI selectors and the combined method limit 
   const run = (...args) => spawnSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus", ...args],
     { cwd, encoding: "utf8", env: standInEnv(cwd) });
   const methods = Array.from({ length: 15 }, (_, i) => focusMethod + i);
-  const rail = "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
-  for (const args of [[...methods, rail], ["--phone", "XenonUITests/SettingsUITests"], ["XenonUITests"],
-    ["--allow-broad", "  ", ...methods, rail]]) {
+  for (const args of [[...methods, phoneKeyboard], ["--phone", "XenonUITests/SettingsUITests"], ["XenonUITests"],
+    ["--allow-broad", "  ", ...methods, phoneKeyboard]]) {
     const result = run(...args);
     assert.notEqual(result.status, 0, args.join(" "));
     assert.match(result.stderr, /--allow-broad/);
@@ -683,7 +685,6 @@ test("local focus runs shared folding tests once and routes exclusive methods to
     func testCover() { XCTSkipUnless(open, "Requires the Duo cover") }
 }`);
   const fold = "XenonUITests/FormsUITests/testFold", cover = "XenonUITests/FormsUITests/testCover";
-  const rail = "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
   const run = (...args) => {
     rmSync(join(cwd, "actions"), { force: true });
     execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus", ...args],
@@ -691,9 +692,9 @@ test("local focus runs shared folding tests once and routes exclusive methods to
     return readFileSync(join(cwd, "actions"), "utf8").match(/(?<=id=)\w+/g);
   };
   assert.deepEqual(run(fold), ["pad"]);
-  assert.deepEqual(run(rail), ["phone"]);
+  assert.deepEqual(run(phoneKeyboard), ["phone"]);
   assert.deepEqual(run(cover), ["duo"]);
-  assert.deepEqual(run(fold, rail, cover), ["pad", "phone", "duo"]);
+  assert.deepEqual(run(fold, phoneKeyboard, cover), ["pad", "phone", "duo"]);
   assert.deepEqual(run("XenonUITests/FormsUITests", "--allow-broad", "check suite routing"), ["pad", "duo"]);
   assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + cover);
   assert.deepEqual(run("--phone", fold), ["phone"]);
@@ -1007,23 +1008,24 @@ test("queue declaration owners follow a Swift extension across files and widen o
   const source = 'extension BrowserChrome {\n    func pageZoomButton() {\n        render("}") // }\n    }\n    func historyButton() { history() }\n}\n';
   const { commit, dispatch } = queueStack(t, { [chrome]: source });
   const zoom = "XenonTests/SessionViewportTests/testToolbarZoomStaysOpenOverThePageAndSavesForTheSite";
-  const profile = "XenonUITests/EdgeToolbarUITests/testFirstAddressLoadsAfterSwitchingIntoAProfile";
+  // Hosted contracts always stay selected. Use the live customization journey to detect over-selection.
+  const customize = "XenonUITests/EdgeToolbarUITests/testCustomizeToolbarFromTheHandle";
   for (const change of [{ [chrome]: source.replace("render", "draw") },
     { [chrome]: source.replace(/    func pageZoomButton[^]*?    }\n/, ""), [split]: source.replace(/    func historyButton.*\n/, "") }]) {
     commit("zoom", change);
     const { selected } = dispatch("off").queue;
     assert.ok(selected.pad.includes(zoom));
-    assert.ok(!selected.pad.includes(profile));
-    assert.equal(selected.handset.length, 5);
+    assert.ok(!selected.pad.includes(customize));
+    assert.equal(selected.handset.length, 4);
   }
   // A subsequent edit in the new file has no path entry to supply compact and folding guards.
   const separate = queueStack(t, { [split]: source.replace(/    func historyButton.*\n/, "") });
   separate.commit("zoom in extension", { [split]: source.replace(/    func historyButton.*\n/, "").replace("render", "draw") });
   const moved = separate.dispatch().queue.selected;
   assert.ok(moved.pad.includes(zoom));
-  assert.equal(moved.handset.length, 5);
+  assert.equal(moved.handset.length, 4);
   commit("unclassified", { [chrome]: source.replace("history()", "reload()").replace("historyButton", "unknown") });
-  assert.ok(dispatch("off").queue.selected.pad.includes(profile));
+  assert.ok(dispatch("off").queue.selected.pad.includes(customize));
 });
 
 test("shell members select their own journeys on the affected devices", t => {
@@ -1039,7 +1041,7 @@ test("shell members select their own journeys on the affected devices", t => {
     commit(member, { [path + ".swift"]: source.replace("before()", "after()") });
     const { pad } = dispatch().queue.selected;
     assert.ok(pad.some(id => id.endsWith("/" + journey)), member);
-    assert.ok(!pad.some(id => id.endsWith("/testFirstAddressLoadsAfterSwitchingIntoAProfile")), member);
+    assert.ok(!pad.some(id => id.endsWith("/testCustomizeToolbarFromTheHandle")), member);
   }
 });
 
@@ -1070,12 +1072,16 @@ for (const [pr, { paths, direct }] of Object.entries(replays)) test("queue repla
       "XenonTests/BrowserSessionTests/testBackNeverSendsAFormAgainOnceItsProcessEnded"], // #471
   };
   for (const id of [...direct, ...detectors[pr]]) assert.ok(pad.some(parent => id === parent || id.startsWith(parent + "/")), id);
-  // Direct edits must run in both plans (asserted above). Measure the reduction
-  // only among UI journeys added by file ownership, as that pool shrinks.
-  const count = ids => ids.filter(id => id.startsWith("XenonUITests/") && !direct.includes(id)).length;
+  // Direct edits and mandatory UI smoke cannot be pruned. Prove both survived
+  // before measuring the reduction among the remaining file-owned journeys.
   const edits = new Map([...suites].map(([suite, ids]) => ["UITests/" + suite + ".swift", ids]));
-  const before = count(plan([...paths, ...edits.keys()], edits, { folding: new Map() }).pad);
-  t.diagnostic("#" + pr + " indirect iPad UI " + before + " -> " + count(pad));
+  const full = plan([...paths, ...edits.keys()], edits, { folding: new Map() }).pad;
+  const smoke = affected(["UITests/BrowserUITests.swift"]).filter(id => full.includes(id));
+  for (const id of smoke) assert.ok(pad.includes(id), id);
+  const fixed = new Set([...direct, ...smoke]);
+  const count = ids => ids.filter(id => id.startsWith("XenonUITests/") && !fixed.has(id)).length;
+  const before = count(full);
+  t.diagnostic("#" + pr + " optional iPad UI " + before + " -> " + count(pad));
   assert.ok(count(pad) <= before * 0.75, "iPad UI " + before + " -> " + count(pad));
 });
 
@@ -1159,7 +1165,7 @@ test("overlap and shared or unknown iOS inputs keep the cumulative plan on eithe
   git("reset", "--hard", landing);
   commit("shared predecessor", { [editor]: "first", "project.yml": "build" });
   commit("feature", { "XenonApp/Browser/BrowserHaptics.swift": "edit" });
-  assert.equal(dispatch().queue.selected.handset.length, 5);
+  assert.equal(dispatch().queue.selected.handset.length, 4);
 });
 
 for (const device of ["pad", "duo"]) test(`a shadow-only failure on ${device} is reported even when a focused retry skips it`, t => {
@@ -1194,8 +1200,6 @@ test("device replay keeps shared journeys on iPad in the queue and preserves rel
 });
 
 test("compact owners select the rail and keyboard cases without promoting other journeys in a batch", () => {
-  const rail = "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
-  const keyboard = "XenonUITests/ViewportUITests/testLowWebFieldBottomShown";
   const profile = "XenonApp/Browser/BrowserProfiles.swift";
   const report = "XenonApp/UI/Feedback/FeedbackSheet.swift";
   const layout = "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout";
@@ -1206,8 +1210,8 @@ test("compact owners select the rail and keyboard cases without promoting other 
     const { pad, handset, duo } = plan(["XenonApp/" + owner + ".swift", profile, report]);
     assert.ok(pad.some(id => id.endsWith("/testFollowedFixOpensItsInstalledEntry")), owner);
     assert.ok(!pad.some(id => id.endsWith("/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays")), owner);
-    assert.ok(handset.includes(rail) && handset.includes(keyboard), owner);
-    assert.equal(handset.length, 5, owner);
+    assert.ok(pad.includes(shortRail) && !handset.includes(shortRail) && handset.includes(phoneKeyboard), owner);
+    assert.equal(handset.length, 4, owner);
     assert.deepEqual(duo, ["UI/BrowserChrome", "UI/BrowserRootView"].includes(owner) ? [layout] : [], owner);
   }
 });
@@ -1231,9 +1235,9 @@ test("the pooled iPhone Mac warms and runs its iPad work, phone and Duo in order
   assert.deepEqual(readFileSync(join(cwd, "actions"), "utf8").match(/(?<=name=)[^,]+/g),
     ["iPad Pro 11-inch (M5)", "iPhone 18 Pro", "iPhone Duo"]);
   // The first Mac takes the iPhone tests when it has no iPad tests.
-  const phoneOnly = "UITests/EdgeToolbarUITests.swift";
-  const suite = call => `final class EdgeToolbarUITests: BrowserUITests {
-    func testShortEditingRailScrollsToTheLastButton() { ${call}() }
+  const phoneOnly = "UITests/ViewportUITests.swift";
+  const suite = call => `final class ViewportUITests: BrowserUITests {
+    func testLowWebFieldBottomShown() { ${call}() }
 }`;
   writeFileSync(join(cwd, "original"), suite("old"));
   writeFileSync(join(cwd, phoneOnly), suite("new"));
@@ -1292,11 +1296,10 @@ test("package-only changes avoid simulators and WebKit owners keep their hosted 
   assert.deepEqual(store.handset, []);
   assert.ok(!store.pad.includes("XenonUITests"));
   assert.deepEqual(plan(["XenonApp/Unknown.swift"]).handset, store.handset);
-  const path = "UITests/EdgeToolbarUITests.swift";
-  const phoneOnly = "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
-  const rail = plan([path], new Map([[path, [phoneOnly]]]));
-  assert.deepEqual(rail.pad, []);
-  assert.deepEqual(rail.handset, [phoneOnly]);
+  const path = "UITests/ViewportUITests.swift";
+  const keyboard = plan([path], new Map([[path, [phoneKeyboard]]]));
+  assert.deepEqual(keyboard.pad, []);
+  assert.deepEqual(keyboard.handset, [phoneKeyboard]);
 });
 
 test("each extension source runs the hosted tests of what it shares with the app", () => {
@@ -1312,7 +1315,7 @@ test("each extension source runs the hosted tests of what it shares with the app
 
 test("profile navigation follows the switcher and settings entry points", () => {
   const paths = ["BrowserChrome", "TabMenus", "ProfileSettings", "Settings/SettingsView"].map(name => "XenonApp/UI/" + name + ".swift");
-  const gear = "XenonUITests/EdgeToolbarUITests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar";
+  const gear = "XenonTests/EdgeToolbarHostedTests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar";
   const manage = "XenonTests/ProfileHostedTests/testManageProfilesFromSettings";
   for (const path of paths) {
     const { pad } = plan([path]);
@@ -1509,27 +1512,26 @@ class BrowserUITests: XCTestCase {
   const old = settingsSource("changeChoice()").replace("    func testChoice",
     "    private func changeChoice() { choice.tap() }\n    func testChoice");
   const current = settingsSource("choice.flipSwitch()");
-  const other = `final class EdgeToolbarUITests: BrowserUITests {
-    @MainActor func testShortEditingRailScrollsToTheLastButton() {
-        configureRail()
+  const other = `final class ViewportUITests: BrowserUITests {
+    @MainActor func testLowWebFieldBottomShown() {
+        configureField()
     }
-    private func configureRail() { button.flipSwitch() }
+    private func configureField() { button.flipSwitch() }
     func testOther() {
         // No flipSwitch() here.
         print("flipSwitch")
         button.flipSwitchLater()
     }
 }`;
-  const files = [["EdgeToolbarUITests.swift", other], ["SettingsUITests.swift", current]];
+  const files = [["ViewportUITests.swift", other], ["SettingsUITests.swift", current]];
   const users = changedMethods("BrowserUITests", base, added, files);
   const direct = "XenonUITests/SettingsUITests/testChoice";
-  const rail = "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
   assert.deepEqual(plan([shared, settings], new Map([
     [shared, users], [settings, changedMethods("SettingsUITests", old, current)],
-  ])), { native: true, pad: [direct], handset: [rail], duo: [] });
+  ])), { native: true, pad: [direct], handset: [phoneKeyboard], duo: [] });
   const edited = added.replace("tap()", "press()");
   assert.deepEqual(plan([shared], new Map([[shared, changedMethods("BrowserUITests", added, edited, files)]])),
-    { native: true, pad: [direct], handset: [rail], duo: [] });
+    { native: true, pad: [direct], handset: [phoneKeyboard], duo: [] });
   assert.equal(changedMethods("BrowserUITests", base, added.replace("launchApp()", "choice.flipSwitch()"), files), undefined);
   const setup = added.replace("launchApp()", "choice.flipSwitch()");
   assert.equal(changedMethods("BrowserUITests", setup, setup.replace("tap()", "press()"), files), undefined);
@@ -1554,7 +1556,6 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
     "XenonUITests/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting",
     "XenonUITests/XenonUITests/testTypingAnAddressSuggestsASiteToOpen",
     "XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService",
-    "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton",
     "XenonUITests/ViewportUITests/testLowWebFieldBottomHidden",
     "XenonUITests/ViewportUITests/testLowWebFieldBottomShown",
     "XenonUITests/ViewportUITests/testFieldInAScrollerThatShrinksForTheKeyboard",

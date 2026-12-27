@@ -267,6 +267,11 @@ export function plan(paths, methods = new Map(), {
     };
     const add = ids => include(chosen, ids);
     const onPhone = ids => include(phoneMethods, ids);
+    // The short rail supplies its own phone-sized window on the hosted runner.
+    const compactLayout = () => {
+      add(groups.shortRail);
+      onPhone(release ? phoneSmoke : phoneOnly);
+    };
     if (checks.has(path)) continue;
     // Suite infrastructure normally selects no simulator tests. Explicit owners cover runtime-sensitive journeys.
     if (entry.rule !== null && !Object.hasOwn(fileOwners, path) && (path.startsWith(".github/") ||
@@ -292,7 +297,7 @@ export function plan(paths, methods = new Map(), {
     }
     if (!release && (ids || member)) {
       for (const owner of new Set([feature, ...(member?.features ?? [])])) {
-        if (phoneOwners.has(owner)) onPhone(phoneOnly);
+        if (phoneOwners.has(owner)) compactLayout();
         for (const id of duoOwners[owner] ?? []) duoCandidates.add(id);
       }
     }
@@ -312,7 +317,7 @@ export function plan(paths, methods = new Map(), {
         return kept.length === expanded.length ? id : kept;
       }));
       if (release) {
-        if (releasePhoneOwners.has(feature)) onPhone(phoneSmoke);
+        if (releasePhoneOwners.has(feature)) compactLayout();
         if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout", "PageTools"].includes(feature)) onPhone(groups.webFields);
       }
     } else if (path.startsWith("HostedTests/")) {
@@ -348,7 +353,7 @@ export function plan(paths, methods = new Map(), {
       fallback ??= path;
       add(hostedSmoke);
       add(uiSmoke);
-      if (release) onPhone(phoneSmoke);
+      if (release) compactLayout();
     }
   }
   if (release) for (const id of groups.releasePhoneJourneys) if (chosen.has(id)) phoneMethods.add(id);

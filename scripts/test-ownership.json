@@ -8,7 +8,7 @@
     "core": "The same for Core/Sources/XenonCore/<name>.swift.",
     "integrations": "The same for Extensions/<name>.swift. The extensions share BrowserEntry with the app, so the smoke tests still run. No test hosts the widget itself.",
     "files": "The same for any other file by its path. Every simulator build bundles the sample notes that release-notes.mjs writes with lib/cli.mjs.",
-    "phoneOwners": "Compact layout and viewport owners run phoneOnly in the queue. Releases also run phoneSmoke for the additional releasePhoneOwners.",
+    "phoneOwners": "Compact layout and viewport owners run shortRail hosted and phoneOnly in the queue. Releases also run phoneSmoke for the additional releasePhoneOwners.",
     "duoOwners": "Queue selectors for changes to the display layout, hinge handling or the folding markup editor. Only tests that require the cover or move the hinge run on Duo.",
     "hostedSuites": "The XCTestCase each app-hosted test file holds. Some files contain a Swift Testing suite and a differently named XCTestCase.",
     "packageSuites": "Test files that run only in the Swift package.",
@@ -73,7 +73,7 @@
     "reportRelaunch": "XenonTests/FeedbackHostedTests/testAlwaysFollowSettingOffersSkipAfterRelaunch",
     "reportNotice": "XenonTests/FeedbackHostedTests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
     "reportFix": "XenonTests/FeedbackHostedTests/testFollowedFixOpensItsInstalledEntry",
-    "profileSwitch": "XenonUITests/EdgeToolbarUITests/testFirstAddressLoadsAfterSwitchingIntoAProfile",
+    "profileSwitch": "XenonTests/EdgeToolbarHostedTests/testFirstAddressLoadsAfterSwitchingIntoAProfile",
     "readerReturn": "XenonUITests/PageToolsUITests/testLeavingReaderRestoresTheOriginalPageScrollPosition",
     "walkthroughPractice": "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
     "reportConsent": "XenonTests/FeedbackHostedTests/testFeedbackFollowChoiceIsVoluntary",
@@ -103,11 +103,11 @@
     ],
     "toolbarEdits": [
       "@toolbarAdd",
-      "XenonUITests/EdgeToolbarUITests/testKeepAnExtraButtonInMoreFromTheHandle",
+      "XenonTests/EdgeToolbarHostedTests/testKeepAnExtraButtonInMoreFromTheHandle",
       "XenonUITests/EdgeToolbarUITests/testToolbarTrayScrollsFromAButtonWithoutAddingIt"
     ],
-    "toolbarAdd": "XenonUITests/EdgeToolbarUITests/testTapToAddAndRemoveToolbarButton",
-    "shortRail": "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton",
+    "toolbarAdd": "XenonTests/EdgeToolbarHostedTests/testTapToAddAndRemoveToolbarButton",
+    "shortRail": "XenonTests/EdgeToolbarHostedTests/testShortEditingRailScrollsToTheLastButton",
     "webFields": [
       "XenonUITests/ViewportUITests/testLowWebFieldBottomHidden",
       "XenonUITests/ViewportUITests/testLowWebFieldBottomShown",
@@ -115,7 +115,6 @@
       "XenonUITests/ViewportUITests/testFieldInAScrollerThatMeasuresTheKeyboard"
     ],
     "phoneOnly": [
-      "@shortRail",
       "@webFields"
     ],
     "favoriteMenu": "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible",
@@ -177,15 +176,15 @@
       "@reportPrivate",
       "XenonTests/FeedbackHostedTests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
     ],
-    "pageAttachment": "XenonUITests/EdgeToolbarUITests/testPageReportAttachesAndRemovesTheCurrentScreenshot",
-    "panelAttachment": "XenonUITests/EdgeToolbarUITests/testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured",
+    "pageAttachment": "XenonTests/EdgeToolbarHostedTests/testPageReportAttachesAndRemovesTheCurrentScreenshot",
+    "panelAttachment": "XenonTests/EdgeToolbarHostedTests/testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured",
     "feedbackImages": [
       "@pageAttachment",
       "@panelAttachment",
       "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupSavesTheSelectedAreaInTheAttachment",
       "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays",
       "XenonUITests/EdgeToolbarUITests/testPrivateLockClosesAnOpenFeedbackScreenshot",
-      "XenonUITests/EdgeToolbarUITests/testPastedImagesAttachToTheReportUpToTheLimit"
+      "XenonTests/EdgeToolbarHostedTests/testPastedImagesAttachToTheReportUpToTheLimit"
     ],
     "crashReview": "XenonTests/FeedbackHostedTests/testUnexpectedCloseOpensCrashReportForReview",
     "settings": "XenonUITests/SettingsUITests/testSettingsSurface",
@@ -220,7 +219,7 @@
     ],
     "connectionShare": "XenonUITests/PageToolsUITests/testConnectionSharesThePageWhenThePageMenuHidesShare",
     "connectionZoom": "XenonUITests/ViewportUITests/testConnectionZoomReplacesTheTabsOwnZoom",
-    "lockedFeedback": "XenonUITests/EdgeToolbarUITests/testTestFlightFeedbackStaysLockedInBothToolbarEditors",
+    "lockedFeedback": "XenonTests/EdgeToolbarHostedTests/testTestFlightFeedbackStaysLockedInBothToolbarEditors",
     "rail": "XenonUITests/EdgeToolbarUITests/testCustomizeToolbarFromTheHandle",
     "tabs": "XenonTests/BrowserSessionTests/testTabOverviewSelectsAndClosesAPrivateTab",
     "address": [
@@ -251,8 +250,7 @@
     ],
     "phoneSmoke": [
       "@held",
-      "@address",
-      "@shortRail"
+      "@address"
     ],
     "shared": [
       "@hostedSmoke",
@@ -260,7 +258,14 @@
       "@tabs",
       "@website"
     ],
-    "viewport": "XenonUITests/ViewportUITests/testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem",
+    "viewport": [
+      "XenonTests/EdgeToolbarHostedTests/testASitesBottomTabBarStandsAboveAButtonBarAlongTheBottomEdge",
+      "XenonTests/EdgeToolbarHostedTests/testASitesBottomTabBarStandsAboveTheAddressAndTakesTaps",
+      "XenonTests/EdgeToolbarHostedTests/testASitesBottomTabBarTakesTheBottomEdgeWhileTheControlsAreMovedAside",
+      "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveAnEdgeNubClearOfASitesBarsAtRest",
+      "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveAnEdgeNubClearOfASitesBarsWithTheControlsMovedAside",
+      "XenonUITests/ViewportUITests/testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem"
+    ],
     "listenRetry": "XenonUITests/PageToolsUITests/testListenRetryClearsTheUnavailableNoticeOnTheSamePage",
     "listen": "XenonTests/BrowserSessionTests/testListeningMakesRoomOnTheSideToolbar",
     "toolbarListen": [
@@ -286,13 +291,13 @@
     ],
     "unrecordedHighlight": "XenonTests/WalkthroughHostedTests/testUnrecordedSitesHighlightPracticesWithoutChangingTheList",
     "contextualHighlight": "XenonTests/WalkthroughHostedTests/testContextualHighlightOffersTheSharedSetting",
-    "overflow": "XenonUITests/EdgeToolbarUITests/testSavedOverflowOpensItsToolbarAction",
+    "overflow": "XenonTests/EdgeToolbarHostedTests/testSavedOverflowOpensItsToolbarAction",
     "contextual": "XenonTests/BrowserSessionTests/testDisablingContextualButtonsLeavesListeningInThePageMenu",
-    "editingInReader": "XenonUITests/EdgeToolbarUITests/testEditingInReaderShowsTheUsualButtonsAndMore",
+    "editingInReader": "XenonTests/EdgeToolbarHostedTests/testEditingInReaderShowsTheUsualButtonsAndMore",
     "manageProfiles": "XenonTests/ProfileHostedTests/testManageProfilesFromSettings",
     "quickProfiles": [
       "@profileSwitch",
-      "XenonUITests/EdgeToolbarUITests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar",
+      "XenonTests/EdgeToolbarHostedTests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar",
       "XenonTests/ProfileHostedTests/testEditProfileSymbolAndShowItInTheAddressBar"
     ],
     "returningProfile": "XenonUITests/EdgeToolbarUITests/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload",
@@ -302,7 +307,8 @@
       "XenonTests/BrowserSessionTests/testSwitchingBackCompletesTheFirstPageAlreadyInFlight"
     ],
     "hostPill": [
-      "XenonUITests/EdgeToolbarUITests/testHiddenToolbarsLeaveTheHostPillAboveASitesHeader",
+      "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveTheHostPillAboveASitesTabBar",
+      "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveTheHostPillAboveASitesHeader",
       "XenonTests/SessionViewportTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
     ],
     "browserLayout": [
@@ -863,6 +869,7 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/ToolbarSettings": [
+      "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveAnEdgeTabSizedInSettings",
       "@savedSettings",
       "@contextualChoices",
       "@lockedFeedback",
