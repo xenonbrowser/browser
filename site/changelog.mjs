@@ -366,7 +366,10 @@ export function renderReleasePage(release, index, releases) {
 /** Reads JSON, failing on an error status and after 15 seconds, so a stalled server cannot hold a deployment. */
 async function fetchJson(url, headers) {
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error(`${url} returned ${response.status}`);
+  if (!response.ok) {
+    const limited = response.headers.get("x-ratelimit-remaining") === "0" ? ", GitHub's request limit for this address is used up" : "";
+    throw new Error(`${url} returned ${response.status}${limited}`);
+  }
   return response.json();
 }
 

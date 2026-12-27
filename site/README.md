@@ -85,10 +85,12 @@ build, serves `dist/` with clean URLs and adds the security headers, including a
 only this site's own scripts, styles, images, media and fonts. It installs the
 pinned packages with the repository's pnpm version, and skips a build (`node build.mjs --ignore`) when a push changes
 neither `site/` nor the repository's pnpm lockfile or workspace, and the changelog it serves already lists every
-release with the same notes, distribution, selected build and publication date.
+release with the same notes, distribution, selected build and publication date. Only a production build asks GitHub
+for that comparison: a preview whose push left those files alone is skipped without a request, because every pull
+request, agent branch and merge queue entry asking uses up GitHub's limit for requests without a token.
 
-On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails the build. Local previews use
-`src/releases.json`. Each version has a permanent `/changelog/<version>` page. The archive and
+On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails a production build. A Vercel preview
+and a local build use `src/releases.json`. Each version has a permanent `/changelog/<version>` page. The archive and
 `/changelog/index.json` distinguish pending, active TestFlight, historical TestFlight and App Store versions.
 Before launch, `latest` is null and there is no `/changelog/latest`. After launch that URL shows the current
 store release. Use `?channel=all` to include pending builds or `?channel=testflight` for public beta history.
