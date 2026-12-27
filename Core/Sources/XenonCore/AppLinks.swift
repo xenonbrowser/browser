@@ -35,7 +35,9 @@ public struct LinkApp: Codable, Equatable, Identifiable, Sendable {
     /// What to open so that `url` shows in this app.
     public func address(for url: URL) -> URL {
         guard let rewrite, let scheme = url.scheme else { return url }
-        let rest = String(url.absoluteString.dropFirst(scheme.count + 3))
+        let address = url.absoluteString
+        guard let prefix = address.range(of: "\(scheme)://", options: [.anchored, .caseInsensitive]) else { return url }
+        let rest = String(address[prefix.upperBound...])
         let path = String(rest.drop { !"/?#".contains($0) })
         return URL(string: rewrite.replacingOccurrences(of: "{rest}", with: rest)
             .replacingOccurrences(of: "{path}", with: path)) ?? url

@@ -122,14 +122,14 @@ public enum Kagi {
     public static let settings = URL(string: "https://kagi.com/settings")!
 
     private static func isKagi(_ url: URL) -> Bool {
-        guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
+        guard url.isHTTPOrHTTPS, let host = url.host?.lowercased() else { return false }
         return host == "kagi.com" || host.hasSuffix(".kagi.com")
     }
 
     /// The login token in a pasted Session Link, or the paste itself when it is only the token.
     public static func token(from pasted: String) -> String? {
         let text = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let url = URL(string: text), isKagi(url) {
+        if let url = URL(string: text), url.scheme?.lowercased() == "https", isKagi(url) {
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
             return items?.first { $0.name == "token" }?.value.flatMap { $0.isEmpty ? nil : $0 }
         }
@@ -140,7 +140,7 @@ public enum Kagi {
     /// A Kagi search or summary with the login token added, so that loading it signs the tab in.
     /// Every other address, and one that already carries a token, passes unchanged.
     public static func signedIn(_ url: URL, token: String?) -> URL {
-        guard let token, url.host?.lowercased() == "kagi.com", url.scheme == "https",
+        guard let token, url.host?.lowercased() == "kagi.com", url.scheme?.lowercased() == "https",
               url.path == "/search" || url.path.hasPrefix("/summarizer"),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.queryItems?.contains(where: { $0.name == "token" }) != true else { return url }
@@ -615,7 +615,7 @@ public struct BrowserAddressResolver: Sendable {
         let prefix = input.prefix { !"/?#".contains($0) }
         if prefix.last == ":", input.dropFirst(prefix.count).hasPrefix("//"),
            let components = URLComponents(string: input) {
-            guard let url = components.url, url.isHTTPOrHTTPS, components.host != nil else { return nil }
+            guard let url = components.url, url.isWebAddress else { return nil }
             return url
         }
 
