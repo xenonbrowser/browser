@@ -443,7 +443,7 @@ final class PrivacyController {
                     try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: exceptions)
                 }.value
                 if currentRuleJSON != json {
-                    currentRuleList = try await profile.filterLists.builtInRules(json)
+                    currentRuleList = if let json { try await profile.filterLists.builtInRules(json) } else { nil }
                     currentRuleJSON = json
                 }
                 if privacyError != nil { privacyError = nil }
@@ -494,11 +494,11 @@ final class PrivacyController {
     }
 
     func configure(_ tab: BrowserTab) {
-        let blocks = allowsBlocking(isPrivate: tab.isPrivate)
         let privacy = profile.preferences.privacy
+        let blocks = privacy.shieldLevel != .off && allowsBlocking(isPrivate: tab.isPrivate)
         tab.configurePrivacy(
             ruleList: blocks ? currentRuleList : nil,
-            filters: !blocks || privacy.shieldLevel == .off ? [] : profile.activeFilters,
+            filters: blocks ? profile.activeFilters : [],
             settings: privacy
         )
     }

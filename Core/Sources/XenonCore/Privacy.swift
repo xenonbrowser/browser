@@ -176,11 +176,13 @@ public enum ContentBlockerRuleError: Error, Equatable, Sendable {
 
 /// Xenon-specific privacy switches operate independently of downloaded filter lists.
 public enum ContentBlockerRuleGenerator {
+    /// Nil when the settings need no rules, since WebKit refuses to compile an empty list.
     public static func makeJSON(
         settings: PrivacySettings,
         exceptions: [String] = []
-    ) throws -> String {
+    ) throws -> String? {
         let object = rules(settings: settings, exceptions: exceptions)
+        guard !object.isEmpty else { return nil }
         guard JSONSerialization.isValidJSONObject(object) else {
             throw ContentBlockerRuleError.invalidJSONObject
         }

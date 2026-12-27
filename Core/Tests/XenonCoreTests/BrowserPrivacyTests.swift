@@ -179,6 +179,39 @@ final class BrowserPrivacyTests: XCTestCase {
         }
     }
 
+    func testTurningOffBuiltInRulesDetachesThemFromEveryOpenTabUntilTheyReturn() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let site = try XCTUnwrap(URL(string: "http://other.example/"))
+        let local = try LocalPageFixture { _ in ("text/javascript", Data()) }
+        let thirdParty = try local.url("/widget.js")
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.tabManager.finishRestoration()
+        let windows = [first, second]
+        let views = windows.map { $0.tabManager.newTab().displayWebView() }
+        let steps: [(String, PrivacySettings, [URL])] = [
+            ("standard", PrivacySettings(), [thirdParty]),
+            ("off", PrivacySettings(shieldLevel: .off), []),
+            ("standard again", PrivacySettings(), [thirdParty]),
+            ("every built-in rule off", PrivacySettings(blockThirdPartyCookies: false, blockFingerprinting: false), []),
+            ("aggressive", PrivacySettings(shieldLevel: .aggressive), [thirdParty])
+        ]
+        for (name, settings, applied) in steps {
+            first.profile.preferences.privacy = settings
+            for (window, view) in zip(windows, views) {
+                await window.privacy.prepareContentRules()
+                XCTAssertNil(window.privacy.privacyError, name)
+                let page = AppliedRules()
+                view.navigationDelegate = page
+                view.loadHTMLString("<script src='\(thirdParty)'></script>", baseURL: site)
+                guard await pageProcessAnswers(view) else { return }
+                await fulfillment(of: [page.finished], timeout: 15)
+                XCTAssertEqual(page.urls, applied, name)
+            }
+        }
+    }
+
     func testLocalPageFixtureRejectsTLSUpgradeProbeImmediately() async throws {
         let local = try LocalPageFixture { _ in ("text/html", Data("<p>ok</p>".utf8)) }
         let url = try local.url("/")
