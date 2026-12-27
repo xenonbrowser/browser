@@ -14,9 +14,9 @@ to change the declaration. The next release after 1.9.1 excludes Sync regardless
 and external TestFlight, rebuilds and the App Store. Completing the prerequisites does not lift the exclusion.
 
 - `Config/Features.json` registers the capability and `Config/FeatureReleases.json` records the owner's decision.
-  The 1.10.0 review boundary stops builds for a fresh owner decision. It never grants activation. Revisit activation at planning for the first release after the excluded
-  release or completion of the prerequisites, whichever is earlier. Only a later release with XEN-89 and XEN-765
-  complete and fresh explicit owner approval on XEN-767 may activate it.
+  The hold needs no renewal. Keep XEN-89, XEN-765 and XEN-781 as prerequisites. Before activation,
+  identify the stable release that shipped without Sync and obtain fresh explicit owner approval on XEN-767
+  for a later version. Record that version as the activation minimum. A tag alone never enables Sync.
 - The generated `Config/DevFeatures.xcconfig` enables the same code in the app, XenonCore and tests.
   The simulator runner passes it explicitly. Xenon Dev includes it via `Config/Dev.xcconfig` even in Release.
   Plain Debug, distribution and standalone Swift package builds leave it off.

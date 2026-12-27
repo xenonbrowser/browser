@@ -2,7 +2,7 @@
 // knows nothing about the build variant, release plan or expected outcome.
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { git, SEMVER_RE, SHA_RE } from "./cli.mjs";
@@ -127,17 +127,26 @@ function plan(readJSON) {
     const label = id + " (" + feature.owner + ", " + activation + ") ";
     const included = resolution?.outcome === "activated";
     requireValue(decision?.decision === (included ? "include" : "exclude") &&
-      text(decision.review) && SEMVER_RE.test(decision.review), label + "needs a matching release decision and review version");
-    const { completed, approval, deferral, review } = decision;
-    requireValue(Object.keys(decision).every(key => ["id", "decision", "review", "completed", "approval", "deferral"].includes(key)),
+      ((!included && decision.review === undefined) || (text(decision.review) && SEMVER_RE.test(decision.review))),
+      label + "needs a matching release decision and an approved version for activation");
+    const { completed, approval, deferral, review, hold } = decision;
+    requireValue(Object.keys(decision).every(key => ["id", "decision", "review", "completed", "approval", "deferral", "hold"].includes(key)),
       label + "unknown release decision field. Check version and variant scope.");
     requireValue(Array.isArray(completed) && new Set(completed).size === completed.length &&
       completed.every(key => prerequisites.includes(key)), label + "record completed prerequisites");
     requireValue(approval === resolution?.approval && (!included || completed.length === prerequisites.length),
       label + "requires completed prerequisites and matching owner approval");
+    if (hold !== undefined) {
+      requireValue(!resolution && deferral === undefined && hold?.activation === activation &&
+        text(hold.approval) && text(hold.reason) &&
+        Object.keys(hold).every(key => ["activation", "approval", "reason", "excludeNextAfter"].includes(key)) &&
+        (hold.excludeNextAfter === undefined || (text(hold.excludeNextAfter) && SEMVER_RE.test(hold.excludeNextAfter))),
+        label + "needs an explicit owner hold for this activation");
+    }
     if (deferral !== undefined) {
-      requireValue(!resolution && deferral?.activation === activation && deferral.review === review &&
-        isDeepStrictEqual(deferral.completed, completed) && text(deferral.approval) && text(deferral.reason),
+      requireValue(!resolution && review && deferral?.activation === activation && deferral.review === review &&
+        Array.isArray(deferral.completed) && deferral.completed.every(key => completed.includes(key)) &&
+        text(deferral.approval) && text(deferral.reason),
         label + "needs a scoped owner deferral for this review and prerequisite set");
     }
     result.set(id, { feature, decision });
@@ -147,26 +156,58 @@ function plan(readJSON) {
   return result;
 }
 
-function transition(previous, current, approvals) {
+// The original Sync declaration omitted one blocker. Permit only this reviewed
+// addition, keeping the earlier declaration and receipts readable as written.
+function syncMigration(before, { feature, decision }) {
+  return feature.id === "SYNC" && feature.owner === "XEN-770" && feature.activation === "XEN-767" &&
+    isDeepStrictEqual(before.feature.prerequisites, ["XEN-89", "XEN-765"]) &&
+    isDeepStrictEqual(before.decision, { id: "SYNC", decision: "exclude", review: "1.10.0", completed: ["XEN-765"] }) &&
+    isDeepStrictEqual(feature, { ...before.feature, reason: feature.reason, prerequisites: ["XEN-89", "XEN-765", "XEN-781"] }) &&
+    decision.hold?.excludeNextAfter === "1.9.1" && !decision.review &&
+    isDeepStrictEqual(decision.completed, before.decision.completed);
+}
+
+const compareVersions = (a, b) => a.localeCompare(b, "en", { numeric: true });
+
+function transition(previous, current, approvals, base) {
   for (const [id, before] of previous) {
     const after = current.get(id);
     requireValue(after && after.feature.owner === before.feature.owner && after.feature.activation === before.feature.activation &&
-      isDeepStrictEqual(after.feature.prerequisites, before.feature.prerequisites) &&
+      (isDeepStrictEqual(after.feature.prerequisites, before.feature.prerequisites) || syncMigration(before, after)) &&
       before.decision.completed.every(key => after.decision.completed.includes(key)) &&
       (!before.feature.resolution || isDeepStrictEqual(before, after)), id + " lost its identity or resolution history");
   }
   for (const [id, { feature, decision }] of current) {
     const before = previous.get(id);
+    if (before?.feature.resolution) continue;
     if (!before) {
       requireValue(!feature.resolution && !decision.deferral && decision.completed.length < feature.prerequisites.length,
         id + " must be registered with unfinished prerequisites before resolution or deferral");
-    } else if (feature.resolution) {
+    }
+    if (feature.resolution) {
       requireValue(!approvals.has(feature.resolution.approval), id + " needs separate resolution approval");
       requireValue(isDeepStrictEqual(before.feature.proof, feature.proof) && isDeepStrictEqual(before.feature.files, feature.files),
         id + " must retain its product proof during resolution");
-    } else if (decision.review !== before.decision.review || (decision.deferral &&
-      !isDeepStrictEqual(decision.deferral, before.decision.deferral))) {
-      requireValue(decision.deferral && decision.deferral.approval !== before.decision.deferral?.approval &&
+      const boundary = before.decision.hold?.excludeNextAfter;
+      if (boundary && decision.decision === "include") {
+        // Only a shipped stable release on the pre-activation branch counts.
+        const excluded = git(["tag", "--merged", base, "--list", "v*"]).split("\n").map(tag => tag.slice(1))
+          .filter(version => SEMVER_RE.test(version) && compareVersions(version, boundary) > 0).sort(compareVersions)[0];
+        requireValue(excluded && compareVersions(decision.review, excluded) > 0,
+          id + " requires a later activation after the excluded release following " + boundary);
+      }
+      approvals.add(feature.resolution.approval);
+      continue;
+    }
+    const old = before?.decision;
+    if (old?.hold) requireValue(isDeepStrictEqual(old.hold, decision.hold), id + " cannot drop or edit an owner hold");
+    if (decision.hold && !old?.hold) {
+      requireValue(!decision.review || decision.review === old?.review, id + " cannot set a review version with a hold");
+      requireValue(!approvals.has(decision.hold.approval), id + " needs separate hold approval");
+      approvals.add(decision.hold.approval);
+    } else if (old && (decision.review !== old.review || !isDeepStrictEqual(decision.deferral, old.deferral))) {
+      // A legacy deferral records the snapshot at issue, not a renewal requirement.
+      requireValue(decision.deferral && isDeepStrictEqual(decision.deferral.completed, decision.completed) &&
         !approvals.has(decision.deferral.approval),
         id + " " + feature.activation + " requires a fresh owner deferral to change the review");
       approvals.add(decision.deferral.approval);
@@ -186,7 +227,7 @@ function reviewedPlan(ref) {
   requireValue(commits, "Missing feature registry. Check both Config files and fetch full history.");
   for (const commit of commits.split("\n").filter(Boolean)) {
     const next = planAt(commit);
-    transition(frozen, next, approvals);
+    transition(frozen, next, approvals, commit + "^");
     frozen = next;
   }
   return { frozen, approvals };
@@ -195,7 +236,7 @@ function reviewedPlan(ref) {
 function checkHistory(current, base) {
   const { frozen: previous, approvals } = git(["ls-tree", "--name-only", base, "--", registry])
     ? reviewedPlan(base) : { frozen: new Map(), approvals: new Set() };
-  transition(previous, current, approvals);
+  transition(previous, current, approvals, base);
   for (const [id, { feature: { activation, resolution } }] of current) {
     if (resolution?.outcome !== "activated" || previous.get(id)?.feature.resolution) continue;
     const note = "changelog.d/" + activation + ".json";
@@ -232,32 +273,50 @@ export function swiftTestFlags() {
 
 // Reconcile the two immutable trees. A candidate cannot forget a gate by
 // predating its declaration, nor authorize itself with an older decision.
-export function releaseFeatures(dispatch, { sha, version, variant }) {
+export function releaseFeatures(dispatch, { sha, version, variant }, summary) {
   requireValue(SHA_RE.test(dispatch) && SHA_RE.test(sha) && SEMVER_RE.test(version) && ["", "internal"].includes(variant),
     "Expected full dispatch and selected SHAs, marketing version and TestFlight variant");
   git(["merge-base", "--is-ancestor", sha, dispatch]);
   const { frozen } = reviewedPlan(dispatch);
   const selected = git(["ls-tree", "--name-only", sha, "--", registry, decisionsPath]) ? planAt(sha) : new Map();
   const target = version + " " + (variant || "release") + " " + sha;
+  const lines = [], problems = [];
   for (const [id, { feature, decision }] of frozen) {
     const { owner, activation, resolution, prerequisites, reason } = feature;
-    const { completed, deferral, review } = decision;
+    const { completed, review } = decision;
+    const hold = decision.hold ?? decision.deferral;
+    const pending = prerequisites.filter(key => !completed.includes(key));
     const label = target + " " + id + " (" + owner + ", " + activation + ") ";
-    const due = version.localeCompare(review, "en", { numeric: true });
-    if (!resolution) {
-      requireValue(due < 0 && (completed.length < prerequisites.length || deferral),
-        label + "exclusion expired at " + review + " or final prerequisite. Activate or record a new owner deferral.");
-    } else if (resolution.outcome === "activated") {
-      requireValue(due >= 0, label + "activation approved from " + review + ". Review the target.");
+    const details = [decision.decision];
+    if (resolution) {
+      details.push(resolution.outcome + " by " + resolution.approval);
+      if (resolution.outcome === "activated") {
+        details.push("approved from " + review);
+        if (compareVersions(version, review) < 0) problems.push(label + "activation approved from " + review);
+      }
+    } else {
+      if (pending.length) details.push("pending " + pending.join(", "));
+      if (hold) details.push("owner hold by " + hold.approval + " — " + hold.reason);
+      else if (pending.length) details.push(reason);
+      else {
+        details.push("awaiting owner decision");
+        problems.push(label + "all prerequisites complete. An owner decision is required to activate or withhold.");
+      }
     }
-    requireValue(isDeepStrictEqual(selected.get(id)?.feature, feature) &&
-      (!resolution || isDeepStrictEqual(selected.get(id)?.decision, decision)),
-      label + "selected commit lacks the reviewed declaration or activation. Check the pinned SHA.");
+    if (!isDeepStrictEqual(selected.get(id)?.feature, feature) ||
+      (resolution && !isDeepStrictEqual(selected.get(id)?.decision, decision))) {
+      problems.push(label + "selected commit lacks the reviewed declaration or activation. Check the pinned SHA.");
+    }
     selected.delete(id);
-    const why = resolution ? resolution.outcome + " by " + resolution.approval : deferral?.reason ?? reason;
-    console.log(label + decision.decision + " — " + why + " (review " + review + ")");
+    lines.push(label + details.join(" — "));
   }
-  requireValue(!selected.size, "Untracked selected features: " + [...selected.keys()].join(", "));
+  if (selected.size) problems.push("Untracked selected features: " + [...selected.keys()].join(", "));
+  for (const line of lines) console.log(line);
+  if (summary && (lines.length || problems.length)) {
+    const report = [...lines, ...problems.map(problem => "BLOCKED " + problem)];
+    appendFileSync(summary, "### TestFlight features\n\n" + report.map(line => "    " + line.replace(/\s+/gu, " ")).join("\n") + "\n");
+  }
+  requireValue(!problems.length, problems.join("\n"));
   return [...frozen.values()];
 }
 

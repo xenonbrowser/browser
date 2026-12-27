@@ -2,10 +2,10 @@
   {
     "id": "SYNC",
     "kind": "inseparable-multi-pr",
-    "reason": "An account without collection sync and an open service would leave people holding a recovery kit for an unusable account. Exclude every build of the next release after 1.9.1 regardless of version. Review at planning for the following release or completion of prerequisites, whichever comes first. Only a later release with XEN-89 complete and fresh owner approval on XEN-767 may activate Sync.",
+    "reason": "An account without collection sync and an open service would leave people holding a recovery kit for an unusable account.",
     "owner": "XEN-770",
     "activation": "XEN-767",
-    "prerequisites": ["XEN-89", "XEN-765"],
+    "prerequisites": ["XEN-89", "XEN-765", "XEN-781"],
     "config": "Sync.xcconfig",
     "files": ["Accounts.xcassets", "SyncAcknowledgements.json", "ISC.json"],
     "proof": [

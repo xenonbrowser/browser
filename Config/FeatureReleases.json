@@ -2,7 +2,12 @@
   {
     "id": "SYNC",
     "decision": "exclude",
-    "review": "1.10.0",
-    "completed": ["XEN-765"]
+    "completed": ["XEN-765"],
+    "hold": {
+      "activation": "XEN-767",
+      "approval": "Owner exclusion on XEN-767",
+      "reason": "Keep Sync and Accounts out of every build and rebuild of the next release after 1.9.1. Only a later release with fresh owner approval may include them.",
+      "excludeNextAfter": "1.9.1"
+    }
   }
 ]

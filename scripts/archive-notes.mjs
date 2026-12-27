@@ -121,7 +121,7 @@ function checkPlan(archive, features) {
 export async function prepareNotes(directory, input, context) {
   const identity = uploadIdentity(input);
   const dispatch = sourceGit(["rev-parse", "HEAD"]);
-  const features = releaseFeatures(dispatch, identity);
+  const features = releaseFeatures(dispatch, identity, context.summary);
   const published = context.releases.filter(r => !r.draft);
   const store = input.uploaded ? undefined : await storeBase(published, context.api, context.lookup);
   let saved;
@@ -261,7 +261,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (sourceGit(["rev-parse", "HEAD"]) !== process.env.GITHUB_SHA) throw new Error("Wrong dispatch commit");
     if (!["true", "false"].includes(uploaded)) throw new Error("Missing Apple upload status");
     const archive = await prepareNotes(join(temp, "Changelog"), { ...input, uploaded: uploaded === "true", delta, whatsNew },
-      { releases: await fetchReleases() });
+      { releases: await fetchReleases(), summary: process.env.GITHUB_STEP_SUMMARY });
     const record = variant ? "" : Buffer.from(JSON.stringify(publicationRecord(archive))).toString("base64");
     ios.record(output, { receipt: encodeReceipt(archive), record, "build-number": archive.identity.number, version, attempt,
       "record-products": Boolean(archive.features && uploaded === "false") });

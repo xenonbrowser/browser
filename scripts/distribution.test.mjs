@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { inflateRawSync } from "node:zlib";
+import { releaseFeatures } from "./lib/features.mjs";
 import * as archiveTools from "./archive-notes.mjs";
 import { deployIfChanged, fixEvidence, reconcile, storeBase, publish } from "./distribution.mjs";
 import { history, publication } from "../site/distribution.mjs";
@@ -147,7 +148,10 @@ function uploadFixture(t) {
     context.state.store = true;
     releases.push({ tag_name: first.tag, ...publication([{ ...first, sha: base, storeAt: "2026-01-10T00:00:00Z" }]) });
   }
-  return { prepare, promote, assets, releases, commit, sha, base, git: repo.git, change: repo.commit, context };
+  const gates = (features, decisions, extra) => repo.commit("Review gates", {
+    "Config/Features.json": JSON.stringify(features), "Config/FeatureReleases.json": JSON.stringify(decisions), ...extra,
+  });
+  return { prepare, promote, assets, releases, commit, sha, base, git: repo.git, gates, context };
 }
 
 function gatedUpload(t, review = "1.6.0") {
@@ -158,9 +162,7 @@ function gatedUpload(t, review = "1.6.0") {
   const index = { ...importer, id: "INDEX", owner: "XEN-21", activation: "XEN-22", prerequisites: ["XEN-23"],
     reason: "Index unfinished", files: [], proof: [{ path: "Xenon", contains: "index-document" }] };
   const exclude = id => ({ id, decision: "exclude", review, completed: [] });
-  const change = (features, decisions, extra) => fixture.change("Review gates", {
-    "Config/Features.json": JSON.stringify(features), "Config/FeatureReleases.json": JSON.stringify(decisions), ...extra,
-  });
+  const change = fixture.gates;
   const pending = change([importer, index], [exclude("IMPORT"), exclude("INDEX")]);
   const active = { ...importer, resolution: { outcome: "activated", approval: "Owner on XEN-12", evidence: "Opened PDF" } };
   const include = { ...exclude("IMPORT"), decision: "include", completed: ["XEN-13"], approval: active.resolution.approval };
@@ -178,9 +180,8 @@ function gatedUpload(t, review = "1.6.0") {
   return { ...fixture, build, pending, graduate, active, index, include, later, change, exclude, importer };
 }
 
-test("TestFlight refuses expired exclusions and stale activation before reserving a build", async t => {
+test("TestFlight refuses stale activation before reserving a build", async t => {
   const { pending, graduate, build, assets, index, include, later, change } = gatedUpload(t);
-  await assert.rejects(build(pending, { variant: "internal" }), /IMPORT.*XEN-12.*expired/u);
   const sha = graduate();
   await assert.rejects(build(pending), /IMPORT.*XEN-12.*selected/u);
   await assert.rejects(build(sha, { delta: first.delta }), /XEN-12.*notes/u);
@@ -190,14 +191,98 @@ test("TestFlight refuses expired exclusions and stale activation before reservin
   assert.equal(assets.length, 0);
 });
 
-test("the last reviewed prerequisite expires an exclusion even before the review version", async t => {
-  const { importer, index, change, build, exclude, pending } = gatedUpload(t, "1.10.0");
-  await build(pending, { variant: "internal", delta: first.delta, whatsNew: "Maintenance" });
+function checkTestFlightPaths(sha, verify) {
+  for (const version of ["1.9.2", "1.10.0", "2.0.0"]) {
+    for (const variant of ["internal", ""]) verify(releaseFeatures(sha, { sha, version, variant }));
+  }
+}
+
+test("TestFlight keeps unfinished work excluded across versions on both paths", t => {
+  const { pending } = gatedUpload(t, "1.10.0");
+  checkTestFlightPaths(pending, rows => assert.deepEqual(rows.map(row => row.decision.decision), ["exclude", "exclude"]));
+});
+
+test("TestFlight blocks completed work until the owner decides and reports the decision", async t => {
+  const { importer, index, change, build, exclude, assets, context } = gatedUpload(t, "1.10.0");
   const done = { ...exclude("IMPORT"), completed: importer.prerequisites };
   const sha = change([importer, index], [done, exclude("INDEX")]);
-  await assert.rejects(build(sha), /IMPORT.*expired/u);
-  const moved = change([importer, index], [{ ...done, review: "1.11.0" }, exclude("INDEX")]);
-  await assert.rejects(build(moved), /XEN-12.*fresh owner deferral/u);
+  context.summary = join(scratch(t), "summary");
+  await assert.rejects(build(sha), /IMPORT.*XEN-12.*owner decision/u);
+  assert.equal(assets.length, 0);
+  assert.match(readFileSync(context.summary, "utf8"), /BLOCKED.*IMPORT.*owner decision/u);
+  const hold = { activation: importer.activation, approval: "Owner on XEN-12", reason: "Wait for migration" };
+  const held = change([importer, index], [{ ...done, hold }, exclude("INDEX")]);
+  await build(held, { variant: "internal", delta: first.delta, whatsNew: "Maintenance" });
+  const report = readFileSync(context.summary, "utf8");
+  assert.match(report, /IMPORT.*exclude.*Owner on XEN-12.*Wait for migration/u);
+  assert.match(report, /INDEX.*pending.*XEN-23/u);
+});
+
+function syncHistory(t) {
+  const { gates, git } = uploadFixture(t);
+  const old = { id: "SYNC", kind: "inseparable-multi-pr", owner: "XEN-770", activation: "XEN-767",
+    reason: "Accounts need Sync", prerequisites: ["XEN-89", "XEN-765"], files: [],
+    proof: [{ path: "Xenon", contains: "sync-account" }] };
+  const legacy = { id: old.id, decision: "exclude", review: "1.10.0", completed: ["XEN-765"] };
+  const commit = (feature, decision) => gates([feature], [decision]);
+  const original = commit(old, legacy);
+  const sync = { ...old, prerequisites: [...old.prerequisites, "XEN-781"] };
+  const held = { id: old.id, decision: "exclude", completed: legacy.completed,
+    hold: { activation: old.activation, approval: "Owner on XEN-767", reason: "Keep Accounts out", excludeNextAfter: "1.9.1" } };
+  return { commit, original, sync, held, git };
+}
+
+test("Sync hold survives prerequisite completion and every version on both TestFlight paths", t => {
+  const { commit, original, sync, held } = syncHistory(t);
+  const migrated = commit(sync, held);
+  const done = { ...held, completed: sync.prerequisites };
+  const complete = commit(sync, done);
+  for (const [sha, expected] of [[migrated, held], [complete, done]]) {
+    checkTestFlightPaths(sha, ([row]) => assert.deepEqual(row.decision, expected));
+  }
+  assert.throws(() => releaseFeatures(complete, { sha: original, version: "2.0.0", variant: "" }), /SYNC.*selected/u);
+});
+
+test("Sync migration preserves the hold, prerequisite history and later activation boundary", t => {
+  const { commit, original, sync, held, git } = syncHistory(t);
+  const check = (sha, version = "2.0.0") => releaseFeatures(sha, { sha, version, variant: "internal" });
+  for (const prerequisites of [["XEN-765", "XEN-781"], [...sync.prerequisites, "XEN-999"]]) {
+    git("switch", "--detach", original);
+    assert.throws(() => check(commit({ ...sync, prerequisites }, held)), /history/u);
+  }
+  git("switch", "--detach", original);
+  const migrated = commit(sync, held);
+  const active = { ...sync, resolution: { outcome: "activated", approval: "Fresh owner approval", evidence: "Sync verified" } };
+  const include = { id: sync.id, decision: "include", completed: sync.prerequisites, review: "2.0.0",
+    approval: active.resolution.approval };
+  const attempt = (feature, decision) => {
+    git("switch", "--detach", migrated);
+    return commit(feature, decision);
+  };
+  assert.throws(() => check(attempt(sync, { ...held, hold: undefined })), /hold/u);
+  git("tag", "v1.10.0-rc.1", migrated);
+  assert.throws(() => check(attempt(active, include)), /excluded release/u);
+  git("tag", "v1.10.0", migrated);
+  assert.throws(() => check(attempt(active, { ...include, completed: ["XEN-89", "XEN-765"] })), /completed prerequisites/u);
+  assert.throws(() => check(attempt(active, { ...include, review: "1.10.0" })), /excluded release/u);
+  const approval = held.hold.approval;
+  assert.throws(() => check(attempt({ ...active, resolution: { ...active.resolution, approval } },
+    { ...include, approval })), /separate resolution approval/u);
+  const approved = attempt(active, include);
+  assert.throws(() => check(approved, "1.10.0"), /approved from 2.0.0/u);
+  assert.deepEqual(check(approved)[0].decision, include);
+});
+
+test("a legacy deferral remains readable when work finishes after its review version", t => {
+  const { graduate, change, active, include, index, later } = gatedUpload(t);
+  const original = graduate();
+  const done = change([active, index], [include, { ...later, completed: index.prerequisites }]);
+  for (const sha of [original, done]) {
+    const rows = releaseFeatures(sha, { sha, version: "2.0.0", variant: "" });
+    assert.deepEqual(rows[1].decision.deferral, later.deferral);
+  }
+  const moved = change([active, index], [include, { ...later, review: "2.1.0", completed: index.prerequisites, deferral: undefined }]);
+  assert.throws(() => releaseFeatures(moved, { sha: moved, version: "2.0.0", variant: "" }), /XEN-22.*fresh owner deferral/u);
 });
 
 test("internal selection follows graduation and rebuild tester text covers only new activations", async t => {

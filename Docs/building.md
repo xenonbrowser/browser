@@ -135,8 +135,8 @@ Xenon Dev bundle ID.
 ### Temporary features
 
 Use a gate only when a large feature needs several PRs and a partial release would be unsafe. Explain why on the
-feature ticket, create **Activate <feature> for TestFlight**, link the remaining work as blockers and set a review
-release before merging the first slice. Leave fixes, independent slices, diagnostics and permanent previews alone.
+feature ticket, create **Activate <feature> for TestFlight**, and link the remaining work as blockers
+before merging the first slice. Leave fixes, independent slices, diagnostics and permanent previews alone.
 
 Add one object to the array in `Config/Features.json`. For example, a hypothetical importer might use
 
@@ -157,11 +157,10 @@ Add one object to the array in `Config/Features.json`. For example, a hypothetic
 ```
 
 Keep the ID, owner and activation ticket stable. Record the independently reviewed release decision in
-`Config/FeatureReleases.json`, for example `{"id":"IMPORT","decision":"exclude","review":"2.0.0","completed":[]}`. Revisit
-at that release or when the last prerequisite lands, whichever comes first. Neither the date of review nor a
-change of intent enables anything. Never infer intent from the generated project. Follow
-[TestFlight feature checks](releasing.md#testflight-feature-checks) for prerequisite updates, deferrals and
-the required release approval on graduation or cancellation.
+`Config/FeatureReleases.json`, for example `{"id":"IMPORT","decision":"exclude","completed":[]}`. Unfinished work
+stays excluded across releases. Once all prerequisites are complete, a build needs an explicit owner hold,
+activation or cancellation. Follow [TestFlight feature checks](releasing.md#testflight-feature-checks)
+for prerequisite updates and owner decisions. Never infer intent from the generated project.
 
 1. Put the shared entry point and all feature-only Swift behind plain `#if XENON_FEATURE_IMPORT` blocks. Include
    imports, implementation, migrations, task registration, requests, extension hooks and announcement surfaces.
