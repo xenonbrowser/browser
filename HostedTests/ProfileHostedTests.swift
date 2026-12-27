@@ -1,0 +1,212 @@
+import SwiftUI
+import XCTest
+@testable import Xenon
+import XenonCore
+
+final class ProfileHostedTests: HostedView {
+    private let themeRow = "Profile browser theme"
+    private let portrait = HostedVariant(size: HostedSize.padPortrait)
+
+    private func browser() async throws -> HostedBrowser {
+        try await HostedBrowser(in: self) {
+            $0.defaults.set("handle,tabs,settings", forKey: ToolbarButton.key)
+            $0.defaults.set(true, forKey: "xenon.appearance.t3Unlocked")
+            $0.defaults.set("2026-12-27T12:00:00Z", forKey: "xenon.appearance.previewDate")
+        }
+    }
+
+    private func openProfiles(_ host: HostedBrowser, bySearch: Bool = false) async throws -> UIWindow {
+        let window = try host.mount(.browser, variant: portrait)
+        try await press("Settings", in: window)
+        if bySearch {
+            try await searchSettings("profiles", in: window)
+            try await press("Profiles, in Profiles", in: window)
+        } else {
+            try await openSettingsRow("Profiles", in: window)
+        }
+        try await awaitElement("Edit Default", in: window)
+        return window
+    }
+
+    func testManageProfilesFromSettings() async throws {
+        let host = try await browser()
+        let window = try await openProfiles(host, bySearch: true)
+        try await press("Add profile", in: window)
+        try await awaitElement("Choose symbol", in: window)
+        let create = try await awaitElement("Create profile", in: window)
+        XCTAssertFalse(create.accessibilityTraits.contains(.notEnabled))
+        let name = try await field(in: window) { $0.accessibilityIdentifier == "New profile name" }
+        XCTAssertTrue(name.becomeFirstResponder())
+        name.insertText("Research")
+        try await press("Create profile", in: window)
+        try await awaitNoElement("New profile name", in: window)
+        try await awaitElement("Edit Default", in: window)
+        XCTAssertNil(host.browser.profile.id)
+        try await press("Switch to Research", in: window)
+        try await awaitElement("Switch to Default", in: window)
+        try await awaitNoElement("Switch to Research", in: window)
+        XCTAssertEqual(host.profiles.identity(host.browser.profile.id).name, "Research")
+        try await back(from: "Profiles", in: window)
+        try await closeSettings(in: window, searched: true)
+        try await press("Tabs", in: window)
+        try await press("Tab options", in: window)
+        // Both entries are in the same popover. Wait for its layout choices before checking the profile menu.
+        try await awaitElement("Tiles", in: window)
+        _ = try XCTUnwrap(accessible("Profiles, Research", in: window), "Tab options must follow the active scene profile")
+        let options = try await menu("Profiles, Research", in: window)
+        XCTAssertTrue(options.contains { $0.title == "Default" && !$0.attributes.contains(.disabled) })
+    }
+
+    func testNewProfileOpensTheThemeGalleryWithOnlyDefaultUnlocked() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.profiles), variant: portrait)
+        try await press("Add profile", in: window)
+        try await press(themeRow, in: window)
+        try await awaitElement("Browser Theme", in: window)
+        try await awaitElement("Aurora", in: window)
+        XCTAssertNil(accessible("T3 Code", in: window))
+        XCTAssertNil(accessible("Private Theme", in: window))
+        try await lockedChoice("Aurora", on: "Browser Theme", selected: "Default", in: window)
+    }
+
+    private func selectTheme(_ title: String, in window: UIWindow) async throws {
+        try await awaitElement("Browser Theme", in: window)
+        let gallery = try frontView(in: window)
+        let choice = try await control(title, in: gallery, matching: { $0.accessibilityTraits.contains(.button) })
+        XCTAssertTrue(HostedAccessibility.activate(choice), title)
+        try await control(title, in: gallery, matching: { $0.accessibilityTraits.contains([.button, .selected]) })
+        try await awaitElement("Browser Theme", in: window)
+    }
+
+    func testActiveProfilePreviewsTheBrowserThemeUntilCancelled() async throws {
+        let host = try await browser()
+        let window = try await openProfiles(host)
+        try await press("Edit Default", in: window)
+        let row = try await awaitElement(themeRow, in: window)
+        // Sample the browser sky above the editor, outside the sheet and its swatches.
+        let bounds = window.bounds
+        let points = (1...5).map { CGPoint(x: bounds.width * CGFloat($0) / 6, y: bounds.height * 0.05) }
+        XCTAssertGreaterThan(row.accessibilityFrame.minY, bounds.height * 0.05)
+        func sky() async throws -> Int {
+            let colors = try await windowPixels(window, at: points)
+            return colors.map(\.blue).sorted()[colors.count / 2]
+        }
+        let original = try await sky()
+        try await press(themeRow, in: window)
+        for title in ["T3 Code", "Default", "T3 Code"] {
+            try await selectTheme(title, in: window)
+            let blue = try await sky()
+            if title == "Default" { XCTAssertLessThan(abs(blue - original), 15) }
+            else { XCTAssertLessThan(blue, original - 35) }
+        }
+        try await back(from: "Browser Theme", in: window)
+        try await value(themeRow, equals: "T3 Code", in: window)
+        try await press("Cancel", in: window)
+        try await awaitNoElement(themeRow, in: window)
+        let restored = try await sky()
+        XCTAssertLessThan(abs(restored - original), 15)
+        XCTAssertEqual(host.profiles.theme(for: nil), .standard)
+    }
+
+    private func lockedBrowser() async throws -> (HostedBrowser, UIWindow) {
+        let host = try await HostedBrowser(in: self) { fixture in
+            var catalog = ProfileCatalog()
+            catalog.identities = [ProfileIdentity(id: nil, name: "Default", locked: true)]
+            try fixture.write(catalog, key: "browser.profiles.v1")
+            fixture.defaults.set(true, forKey: "xenon.appearance.t3Unlocked")
+            fixture.defaults.set("T3 Code", forKey: XenonTheme.Collection.themeKey)
+            fixture.defaults.set("Dark", forKey: SettingsView.appearanceKey)
+            fixture.defaults.set(false, forKey: XenonTheme.Collection.holidaysKey)
+        }
+        let work = host.profiles.create(name: "Work")
+        let other = try XCTUnwrap(host.profiles.assign(work, to: "work"))
+        other.profile.defaults.set("Light", forKey: SettingsView.appearanceKey)
+        other.profile.defaults.set("Default", forKey: XenonTheme.Collection.themeKey)
+        other.profile.defaults.set(false, forKey: XenonTheme.Collection.holidaysKey)
+        await other.tabManager.finishRestoration()
+        // The lock is above ProfileScene, so mount the app's enclosing scene with this fixture's catalog.
+        let window = try hostWindow(BrowserSceneRoot(profiles: host.profiles)
+            .environmentObject(host.scene)
+            .environment(\.scenePhase, .active)
+            .environment(\.supportStore, host.support), variant: portrait)
+        try await checkLock(in: window)
+        return (host, window)
+    }
+
+    private func canvas(in window: UIWindow) async throws -> (red: Int, green: Int, blue: Int) {
+        try await windowPixels(window, at: [CGPoint(x: window.bounds.width * 0.09, y: window.bounds.height * 0.375)])[0]
+    }
+
+    private func checkLock(in window: UIWindow) async throws {
+        try await awaitElement("Profile Is Locked", in: window)
+        try await control("Unlock with", in: window, prefix: true)
+        let pixel = try await canvas(in: window)
+        XCTAssertLessThan(max(pixel.red, pixel.green, pixel.blue), 60)
+        XCTAssertLessThan(pixel.blue - pixel.red, 20)
+    }
+
+    func testLockedProfileKeepsItsThemeAndAppearance() async throws {
+        let (host, window) = try await lockedBrowser()
+        let scene = try XCTUnwrap(window.windowScene)
+        host.scene.sceneDidEnterBackground(scene)
+        host.scene.sceneDidBecomeActive(scene)
+        try await checkLock(in: window)
+    }
+
+    func testLeavingALockedProfileShowsTheOtherProfilesTheme() async throws {
+        let (host, window) = try await lockedBrowser()
+        try choose("Work", from: await menu("Profiles, Default", in: window))
+        try await awaitNoElement("Profile Is Locked", in: window)
+        try await awaitElement("Xenon menu", in: window)
+        XCTAssertEqual(host.profiles.identity(host.browser.profile.id).name, "Work")
+        let pixel = try await canvas(in: window)
+        XCTAssertGreaterThan(min(pixel.red, pixel.green, pixel.blue), 180)
+    }
+
+    func testChooseBrowserThemeWhenCreatingAndEditingAProfile() async throws {
+        let host = try await browser()
+        let window = try host.mount(.settings(.profiles), variant: portrait)
+        func chooseTheme(_ title: String) async throws {
+            try await press(themeRow, in: window)
+            try await selectTheme(title, in: window)
+            try await back(from: "Browser Theme", in: window)
+            try await value(themeRow, equals: title, in: window)
+        }
+        try await press("Add profile", in: window)
+        try await chooseTheme("T3 Code")
+        try await press("Create profile", in: window)
+        try await awaitNoElement(themeRow, in: window)
+        try await awaitElement("Switch to Profile 2", in: window)
+        try await press("Edit Profile 2", in: window)
+        try await value(themeRow, equals: "T3 Code", in: window)
+        try await chooseTheme("Default")
+        try await press("Save profile", in: window)
+        try await awaitNoElement(themeRow, in: window)
+        try await press("Edit Profile 2", in: window)
+        try await value(themeRow, equals: "Default", in: window)
+    }
+
+    func testEditProfileSymbolAndShowItInTheAddressBar() async throws {
+        let host = try await browser()
+        host.profiles.create(name: "Work")
+        let window = try await openProfiles(host)
+        try await awaitElement("Switch to Work", in: window)
+        try await flip("Show Profile Icon in Address Bar", from: false, in: window)
+        try await press("Edit Default", in: window)
+        try await press("Choose symbol", in: window)
+        let search = try await field(in: window) { $0 is UISearchTextField }
+        XCTAssertTrue(search.becomeFirstResponder())
+        search.insertText("airplane")
+        try await press("airplane", in: window)
+        try await awaitCondition("Symbol search dismissed") { search.window == nil }
+        try await press("Save profile", in: window)
+        try await awaitNoElement("Save profile", in: window)
+        try await awaitElement("Edit Default", in: window)
+        try await back(from: "Profiles", in: window)
+        try await awaitElement("Search Settings", in: window)
+        try await closeSettings(in: window)
+        try await value("Address bar profile", equals: "Default, airplane", in: window)
+        try await press("Address bar profile", in: window)
+        try await awaitElement("Profile settings", in: window)
+    }
+}

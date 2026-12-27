@@ -129,6 +129,7 @@ private struct MoveTabs: View {
 }
 
 struct TabOptions: View {
+    @Environment(\.hasMultipleProfiles) private var hasMultipleProfiles
     @Environment(BrowserStore.self) private var browser
     @Binding var tools: TabTools
     let page: TabSet
@@ -225,7 +226,7 @@ struct TabOptions: View {
     }
 
     @ViewBuilder private var submenus: some View {
-        if BrowserApplication.profiles.hasAlternatives {
+        if hasMultipleProfiles {
             ProfileMenu(page: unlocked && browser.tabManager.selectedTab?.isPrivate == page.isPrivate ? browser.tabManager.selectedTab : nil, perform: choose)
         }
         if unlocked {

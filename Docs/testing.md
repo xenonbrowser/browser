@@ -16,7 +16,7 @@ Only set `XENON_IPAD`, `XENON_IPHONE` or `XENON_DUO` to pin a device already lea
 | Responsiveness checks and package tests | `pnpm test:fast` |
 | Preview affected tests and their estimated duration | `pnpm test --dry-run` |
 | One hosted method | `pnpm test:focus XenonTests/BrowserSessionTests/testLaunchDoesNotReadTheLibraryOnMain` |
-| One UI method | `pnpm test:focus XenonUITests/SettingsUITests/testManageProfilesFromSettings` |
+| One UI method | `pnpm test:focus XenonUITests/SettingsUITests/testSettingsSurface` |
 | All hosted tests or all UI tests on iPad | `pnpm test:integration` or `pnpm test:ui` |
 | iPhone responsiveness selection | `pnpm test:phone` |
 | Interrupted iPhone selection | `pnpm test:phone XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService` |

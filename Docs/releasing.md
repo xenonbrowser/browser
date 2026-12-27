@@ -145,7 +145,7 @@ presentation. The first supported entry wins.
 Run `xcrun swift test --filter ReleaseNotesTests` for the release matrix. In the Xenon simulator scheme,
 launch with `-xenon.version 0.0.0 -xenon.walkthrough.seen YES` on a disposable install to cross the preview
 boundary, or use Settings → About → What’s New for replay. Exercise the live picker with
-`pnpm test:focus XenonUITests/SettingsUITests/testHighlightEditPersistsInToolbarSettings`.
+`pnpm test:focus XenonTests/WalkthroughHostedTests/testHighlightEditPersistsInToolbarSettings`.
 Leave the hidden toolbar style out of the launch arguments when testing edits.
 For a dedicated Xenon Dev preview, add `OTHER_SWIFT_FLAGS=$(inherited) -D XENON_PREVIEW_HIGHLIGHTS`
 as an xcconfig setting alongside the Dev configuration and use a version above the highlight boundary.

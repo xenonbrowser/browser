@@ -287,28 +287,16 @@ class BrowserUITests: XCTestCase {
         }
     }
 
-    func launchWithWorkProfile(website: String? = nil) {
+    func launchWithWorkProfile() {
         if setsOrientationAtLaunch { orientation = .portrait } else { XCUIDevice.shared.orientation = .portrait }
         // Pin the default order with Profiles. A toolbar edit left behind on a reused simulator would hide it.
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
                    "-xenon.pill.buttons": "backForward,handle,share,profiles,tabs"])
-        seedWorkProfile(website: website)
-    }
-
-    @discardableResult
-    func seedWorkProfile(website: String? = nil, lockingDefault: Bool = false) -> String {
         let id = UUID().uuidString
-        if let website {
-            seedLibrary("-browser.websiteProfiles.v1", Data("""
-                {"\(website)":{"profile":"\(id)","subdomains":false}}
-                """.utf8))
-        }
-        let original = lockingDefault ? #"{"id":null,"name":"Default","symbol":"person.crop.circle","locked":true},"# : ""
         seedLibrary("-browser.profiles.v1", Data("""
             {"ids":["\(id)"],"assignments":{},"removing":[],
-             "identities":[\(original){"id":"\(id)","name":"Work","symbol":"briefcase","locked":false}]}
+             "identities":[{"id":"\(id)","name":"Work","symbol":"briefcase","locked":false}]}
             """.utf8))
-        return id
     }
 
     func seedLibrary(_ key: String, _ data: Data) {
@@ -358,18 +346,9 @@ class BrowserUITests: XCTestCase {
         return name.contains(method)
     }
 
-    // Keep the original frame clock for every journey that measures a transition, including
-    // the two callers of tryLockedChoice. Other tests can configure -xenon.fastMotion NO.
+    // Keep the original frame clock for the interactive return from Support.
     private var measuresMotion: Bool {
-        arguments["-xenon.fastMotion"] == "NO" || [
-            #selector(SettingsUITests.testSettingsSearchOpensToolbarsOnTheActiveLayout),
-            #selector(SettingsUITests.testPrivateThemeOpensSupportForNonSubscribers),
-            #selector(SettingsUITests.testLockedBrowserThemeOpensSupportWithoutSelectingIt),
-            #selector(SettingsUITests.testLockedAppIconOpensSupportWithoutChangingTheIcon),
-            #selector(SettingsUITests.testSwipingBackFromSupportReturnsToLockedTheme),
-            #selector(SettingsUITests.testSupportXenonOpensFromSettingsWithoutAnAccount),
-            #selector(SettingsUITests.testFeaturesOpensAndReturnsWithoutMoving)
-        ].contains { matches($0) }
+        arguments["-xenon.fastMotion"] == "NO" || matches(#selector(SettingsUITests.testSwipingBackFromSupportReturnsToLockedTheme))
     }
 
     private var warmCandidate: Bool {
@@ -389,10 +368,6 @@ class BrowserUITests: XCTestCase {
         else { return false }
         // These also need the first half of a restart or upgrade to run from a real launch.
         return ![
-            #selector(SettingsUITests.testHapticStrengthPersistsWhenOpenedFromSearch),
-            #selector(SettingsUITests.testReaderHighlightSetsTheThemeForArticles),
-            #selector(SettingsUITests.testHighlightEditPersistsInToolbarSettings),
-            #selector(SettingsUITests.testUpgradeHighlightsOfferIsolatedToolbarPractice),
             #selector(EdgeToolbarUITests.testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch),
             #selector(XenonUITests.testAllowedLocationHoldsAfterAReloadAndARelaunch)
         ].contains { matches($0) }
@@ -617,26 +592,6 @@ class BrowserUITests: XCTestCase {
         revealSettingsControl(page)
         XCTAssertTrue(page.isHittable, "Settings must offer \(name)", file: file, line: line)
         page.tap()
-    }
-
-    /// A pushed or returning Settings page is laid out in its final place during the slide. A page that shows or
-    /// hides the navigation bar is laid out again after the slide, so `page`'s bar must be there. The element read
-    /// as soon as it appears stays put once the transition settles, and matches `before` when seen earlier.
-    @discardableResult
-    func assertArrivesInPlace(_ element: XCUIElement, on page: String, before: CGRect? = nil,
-                              file: StaticString = #filePath, line: UInt = #line) -> CGRect {
-        XCTAssertTrue(element.appears(), "Missing \(element)", file: file, line: line)
-        XCTAssertTrue(app.navigationBars[page].exists, "\(page) hides the navigation bar", file: file, line: line)
-        let arrived = element.frame
-        // The slide moves the page sideways, so only its vertical place must hold.
-        XCTAssertFalse(settles(within: 2) { abs(element.frame.minY - arrived.minY) > 1 },
-                       "\(element) moved from y \(arrived.minY) to \(element.frame.minY) after the slide",
-                       file: file, line: line)
-        if let before {
-            XCTAssertEqual(element.frame.minY, before.minY, accuracy: 1,
-                           "\(element) came back somewhere else", file: file, line: line)
-        }
-        return element.frame
     }
 
     /// Scrolls Settings until `control` can be tapped, or only until it is in the list when the test is `reading` its
