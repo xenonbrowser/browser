@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "features": [
+    {
+      "id": "sync",
+      "name": "Sync",
+      "rationale": "An account without collection sync and an open service would leave people holding a recovery kit for an unusable account.",
+      "owner": "XEN-770",
+      "activationTicket": "XEN-767",
+      "prerequisites": [
+        "XEN-89",
+        "XEN-765",
+        "XEN-781"
+      ]
+    }
+  ]
+}
