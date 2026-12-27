@@ -39,8 +39,7 @@ jobs:
       sha: ${{ steps.select.outputs.sha }}
       version: ${{ steps.select.outputs.version }}
       tag: ${{ steps.select.outputs.tag }}
-      notes-markdown: ${{ steps.notes.outputs.markdown }}
-      whats-new: ${{ fromJSON(steps.whats-new.outputs.whats-new || '""') }}
+      subject: ${{ steps.select.outputs.subject }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,7 +57,7 @@ jobs:
           if [[ "$INPUT_FORCE" == "true" ]]; then args+=(--force); fi
           node scripts/testflight-internal.mjs "${args[@]}"
       - id: number
-        if: steps.select.outputs.has-changes == 'true'
+        if: steps.select.outputs.has-changes == 'true' && hashFiles('.github/feature-flags.json') == '' && vars.PIPELINE_BUILDS == ''
         uses: MaudeCode/.github/actions/ios-build-number@fb2e3002b0921785a463c2ceb1e20b6d176f731d
         with:
           bundle-id: ${{ env.BUNDLE_ID }}
@@ -104,34 +103,18 @@ jobs:
             echo "should-upload=true" >> "$GITHUB_OUTPUT"
             echo "Uploading internal TestFlight build $VERSION ($BUILD) from \`$SHORT_SHA\` ($REASON)." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - id: notes
-        if: steps.decision.outputs.should-upload == 'true'
-        uses: ./.github/actions/resolve-release-notes
-        with:
-          tag: ${{ steps.select.outputs.tag }}
-          sha: ${{ steps.select.outputs.sha }}
-      - id: whats-new
-        if: steps.decision.outputs.should-upload == 'true'
-        env:
-          SHA: ${{ steps.select.outputs.sha }}
-          SUBJECT: ${{ steps.select.outputs.subject }}
-          NOTES_TEXT: ${{ steps.notes.outputs.text }}
-        run: |
-          printf '%s' "$NOTES_TEXT" > "$RUNNER_TEMP/notes.txt"
-          node scripts/testflight-internal.mjs whats-new --sha "$SHA" --subject="$SUBJECT" --notes-file "$RUNNER_TEMP/notes.txt"
 
   publish:
     name: Publish Internal TestFlight Build
     needs: prepare
     if: needs.prepare.outputs.should-upload == 'true'
-    permissions: { contents: write } # Private archive receipts
+    permissions: { contents: write, id-token: write } # Private receipts and Pipeline workflow identity
     uses: ./.github/workflows/ios-publish.yml
     with:
       ref: ${{ needs.prepare.outputs.sha }}
       version: ${{ needs.prepare.outputs.version }}
       tag: ${{ needs.prepare.outputs.tag }}
-      notes-markdown: ${{ needs.prepare.outputs.notes-markdown }}
-      whats-new: ${{ needs.prepare.outputs.whats-new }}
+      subject: ${{ needs.prepare.outputs.subject }}
       internal-only: true
       verify-project: false
     secrets: inherit

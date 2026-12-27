@@ -9,6 +9,7 @@ import { latestVersion, parseVersion } from "@maudecode/ci/lib/release.js";
 import routes from "../.github/ci-suites.json" with { type: "json" };
 import { appleClient, xenonApp } from "./distribution.mjs";
 import { git } from "./lib/cli.mjs";
+import { pipelineManifest } from "./lib/features.mjs";
 
 export const WHATS_NEW_LIMIT = 4000;
 
@@ -16,7 +17,7 @@ export const WHATS_NEW_LIMIT = 4000;
 // tooling suite covers the scripts that only run locally or in CI. Tests and checks never reach the archive.
 const APP_PATHS = [
   ...routes.rules.filter(({ suites }) => suites.includes("ios") && !suites.includes("tooling")).flatMap(({ paths }) => paths),
-  "LICENSE",
+  "LICENSE", pipelineManifest,
   "changelog.d/**",
 ].map((path) => ":(glob)" + path).concat(
   ["UITests/**", "HostedTests/**", "Core/Tests/**", "**/*.test.*", "scripts/check-responsiveness.mjs"]

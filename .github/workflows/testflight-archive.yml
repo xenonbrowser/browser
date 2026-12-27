@@ -13,6 +13,7 @@ on:
       version: { required: true, type: string }
       build-number: { required: true, type: string }
       attempt: { required: true, type: string }
+      upload-variant: { required: true, type: string }
       internal-only: { required: true, type: boolean }
       verify-project: { required: true, type: boolean }
     secrets:
@@ -25,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   archive:
@@ -36,6 +38,7 @@ jobs:
     timeout-minutes: 90
     environment: testflight
     env:
+      PIPELINE_BUILDS: ${{ vars.PIPELINE_BUILDS }}
       VERSION: ${{ inputs.version }}
       BUILD: ${{ inputs.build-number }}
       BUNDLE_ID: dev.kil.xenon
@@ -104,7 +107,9 @@ jobs:
           SaveReading_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.SaveReading', env.BUNDLE_ID)] }}
           Widgets_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.Widgets', env.BUNDLE_ID)] }}
         run: |
-          xcodebuild archive -project Xenon.xcodeproj -scheme Xenon -configuration Release \
+          flags=()
+          if [[ -n "$PIPELINE_BUILDS" ]]; then flags=(-xcconfig "$RUNNER_TEMP/Frozen.xcconfig"); fi
+          xcodebuild archive "${flags[@]}" -project Xenon.xcodeproj -scheme Xenon -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Xenon.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
             APP_PROFILE_SPECIFIER="$APP_PROFILE" \
@@ -117,6 +122,7 @@ jobs:
       - id: verify
         name: Verify the signed archive against the reserved receipt
         env:
+          EXPORT_OPTIONS: ${{ steps.signing.outputs.export-options }}
           ARCHIVE_RECEIPT: ${{ secrets.ARCHIVE_RECEIPT }}
         run: |
           node .release-tools/scripts/archive-notes.mjs verify
@@ -134,7 +140,7 @@ jobs:
           version: ${{ env.VERSION }}
           build-number: ${{ inputs.build-number }}
           commit: ${{ inputs.ref }}
-          variant: ${{ env.VARIANT }}
+          variant: ${{ inputs.upload-variant }}
           upload: true
           whats-new: ${{ fromJSON(steps.verify.outputs.whats-new || '""') }}
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
