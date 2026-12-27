@@ -240,10 +240,10 @@ final class EdgeToolbarHostedTests: HostedView {
             }, { once: true }); 0
             """)
         let window = try host.mount(.browser, variant: portrait)
+        try await awaitCondition("Page held") { page.count("/hold") == 1 }
         try await report(in: window)
         try await capture("Whole Page", in: window) {
             try await awaitCondition("Capture begun") { tab.screenshotID != nil }
-            XCTAssertEqual(page.count("/hold"), 1)
             XCTAssertEqual(page.traffic("/hold").responses, 0, "The page must still be held")
             hold.signal()
         }
