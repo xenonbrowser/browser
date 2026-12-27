@@ -1,0 +1,6 @@
+{"entries":[
+  {"category":"Fixed","summary":"Closing a tab or dismissing a website prompt no longer leaves the page waiting for an answer."},
+  {"category":"Fixed","summary":"Reader and Translate are available again after a page stops responding."},
+  {"category":"Fixed","summary":"Website sign-in prompts now follow the site you’re opening, even during a redirect."},
+  {"category":"Fixed","summary":"Opening a blocked pop-up respects your privacy settings and shows loading errors right away."}
+]}
