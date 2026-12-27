@@ -615,7 +615,7 @@ public struct BrowserAddressResolver: Sendable {
         let prefix = input.prefix { !"/?#".contains($0) }
         if prefix.last == ":", input.dropFirst(prefix.count).hasPrefix("//"),
            let components = URLComponents(string: input) {
-            guard let url = components.url, url.isHTTPOrHTTPS, components.host != nil else { return nil }
+            guard let url = components.url, url.isWebAddress else { return nil }
             return url
         }
 

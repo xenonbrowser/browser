@@ -242,9 +242,10 @@ struct AddressResolutionTests {
         #expect(email?.kind == .search(query: "hello@example.com", engine: .duckDuckGo))
     }
 
-    @Test func unsupportedSchemesBecomeSearches() {
-        let result = BrowserAddressResolver().resolveDetailed("javascript:alert(1)")
-        #expect(result?.kind == .search(query: "javascript:alert(1)", engine: .standard))
+    @Test(arguments: ["javascript:alert(1)", "https://", "http:///test", "https://:8080"])
+    func unsupportedSchemesAndMissingHostsBecomeSearches(_ input: String) {
+        let result = BrowserAddressResolver().resolveDetailed(input)
+        #expect(result?.kind == .search(query: input, engine: .standard))
     }
 
     @Test func aboutBlankIsAllowed() {
