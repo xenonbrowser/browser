@@ -1,16 +1,11 @@
 import XCTest
 
 final class StartPageUITests: BrowserUITests {
-    /// XCTest reads every favorite's tile into the tree each query snapshots, about four elements apiece, so seed only
-    /// what the scroll needs: at most 8 tiles share a row of the 700-point column, rows stand 94.5 points apart from
-    /// 228 points down, and 15 rows run about 250 points past the bottom of a 13-inch iPad in portrait, the tallest
-    /// window, leaving two full drags. 180 favorites cost every query about 0.4 s on a hosted iPad (XEN-334).
-    @MainActor private func openScrollableStartPage(favoriteCount: Int = 120, secondTitle: String = "Tile 2",
-                                                   firstURL: URL? = nil) throws {
+    @MainActor private func openScrollableStartPage(favoriteCount: Int, secondTitle: String) throws {
         XCUIDevice.shared.orientation = .portrait
         let favorites = (1...favoriteCount).map { index in
             ["id": UUID().uuidString, "title": index == 2 ? secondTitle : "Tile \(index)",
-             "address": (index == 1 ? firstURL?.absoluteString : nil) ?? "https://example.test/\(index)",
+             "address": "https://example.test/\(index)",
              "icon": ["mark": ["_0": "X", "colour": 0]]] as [String: Any]
         }
         let data = try JSONSerialization.data(withJSONObject: favorites)
@@ -58,123 +53,6 @@ final class StartPageUITests: BrowserUITests {
                 XCTAssertTrue(remove.appears() && remove.isHittable)
                 XCTAssertFalse(menu.buttons["Move Earlier"].exists || menu.buttons["Move Later"].exists)
             }
-        }
-    }
-
-    @MainActor private func scrollStartPage(past top: CGFloat) {
-        let add = app.buttons["Add favorite"]
-        // Under runner CPU load, a single slow drag can drop mid-flight and leave the grid barely moved.
-        // Repeat the drag only until the content actually moves past the threshold.
-        for _ in 0..<4 {
-            guard add.frame.midY >= top - 50, !app.scrollViews["browser.previewGrid"].exists else { break }
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.68))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -125)),
-                        withVelocity: .slow, thenHoldForDuration: 0.3)
-        }
-    }
-
-    func testTopAddressLeavesTheStartPageMarkClear() {
-        XCUIDevice.shared.orientation = .portrait
-        configureChristmas()
-        configure(["-xenon.address.folded": "Top", "-xenon.address.open": "Top", "-xenon.start.glow": "YES"])
-        let mark = app.buttons["Make Xenon sparkle"]
-        XCTAssertTrue(mark.appears())
-        let address = app.textFields["Address"].firstMatch
-        XCTAssertTrue(address.appears())
-        XCTAssertLessThanOrEqual(address.frame.maxY, mark.frame.minY)
-        // A hosted iPad read the mark unhittable 0.2 s after finding it, in 3 of 3 attempts of main run 50892433424,
-        // while its recording showed the mark drawn clear. Wait under the shared ceiling, and name what lies over
-        // its centre if it never becomes hittable.
-        guard settles({ mark.isHittable }) else {
-            let centre = CGPoint(x: mark.frame.midX, y: mark.frame.midY)
-            func covering(_ node: XCUIElementSnapshot) -> [String] {
-                (node.frame.contains(centre) ? ["\(node.elementType.rawValue) '\(node.identifier)' \(node.frame)"] : [])
-                    + node.children.flatMap(covering)
-            }
-            let report = XCTAttachment(string: "Mark \(mark.frame). At its centre: "
-                                       + ((try? app.snapshot()).map(covering) ?? []).joined(separator: "; "))
-            report.name = "Elements over the start page mark"
-            add(report)
-            return XCTFail("The start page mark must respond to a tap below a top address")
-        }
-    }
-
-    @MainActor func testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar() throws {
-        try openScrollableStartPage()
-        let customize = app.buttons["Customize start page"]
-        let add = app.buttons["Add favorite"]
-        let header = customize.frame
-        let before = add.frame
-        let mark = app.buttons["Make Xenon sparkle"]
-        XCTAssertTrue(mark.isHittable, "The start page mark must respond to a tap")
-        mark.tap()
-        XCTAssertEqual(customize.frame, header)
-        XCTAssertEqual(add.frame, before)
-
-        app.textFields["Address"].firstMatch.tap()
-        waitForAddressKeyboard()
-        XCTAssertEqual(add.frame, before, "Editing the address must preserve the space for the side toolbar")
-        endAddressEditing()
-        XCTAssertEqual(add.frame, before, "Dismissing the keyboard must leave Favorites in place")
-
-        scrollStartPage(past: before.midY)
-        // The overview's preview of this page has its own Add favorite. Only the live page may answer the reads below.
-        XCTAssertFalse(app.scrollViews["browser.previewGrid"].exists, "Scrolling the start page opened the tabs")
-        XCTAssertLessThan(add.frame.midY, before.midY - 50)
-        // Once Customize leaves the visible window, XCTest returns its unscaled layout frame.
-        let scrolled = customize.frame
-        let bounds = windowFrame
-        let x = scrolled.intersects(bounds) ? scrolled.midX : bounds.minX + scrolled.midX * windowScale
-        XCTAssertEqual(x, header.midX, accuracy: 1, "Scrolling must not move Customize sideways")
-        XCTAssertEqual(add.frame.midX, before.midX, accuracy: 1, "Favorites must keep their width while scrolling")
-    }
-
-    @MainActor func testReturningFromTheNextTabKeepsTheStartPagePosition() throws {
-        try openScrollableStartPage()
-        let add = app.buttons["Add favorite"]
-        let top = add.frame.midY
-        scrollStartPage(past: top)
-        let scrolled = add.frame.midY
-        XCTAssertLessThan(scrolled, top - 50)
-
-        // Open the next tab from the page menu. From the overview, its New tab page flies out over two live cards
-        // full of favorites before the address takes the keyboard, and XCTest's idle wait ends before that flight
-        // does: on a hosted iPad the flight used the keyboard's whole ceiling. The overview's New tab is covered in
-        // TabOverviewUITests.
-        openTab(named: "New Tab")
-        endAddressEditing()
-        XCTAssertEqual(add.frame.midY, top, accuracy: 1, "A new tab starts at the top")
-        let tabs = app.buttons["Tabs"].firstMatch
-        tabs.tap()
-        app.buttons["Close Start Page"].firstMatch.tap()
-        app.buttons["Start Page"].firstMatch.tap()
-        XCTAssertTrue(app.scrollViews["browser.previewGrid"].disappears())
-        XCTAssertEqual(add.frame.midY, scrolled, accuracy: 1, "The original tab must keep its scroll position")
-    }
-
-    func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() {
-        // A new tab opens with the keyboard up, and nothing lies over its start page.
-        openPrivateTab()
-        app.buttons["Add favorite"].firstMatch.tap()
-        XCTAssertTrue(app.textFields["URL"].appears())
-    }
-
-    func testOpeningAFavoriteEndsAddressEditing() throws {
-        let page = try readingFixture()
-        configure(["-xenon.address.startPage": "YES"])
-        try openScrollableStartPage(favoriteCount: 1, firstURL: page)
-        let address = app.textFields["Address"].firstMatch
-        // Open from the blank tab, then from the start page over the site, even at the same URL.
-        for createsPage in [true, false] {
-            address.waitForRest()
-            address.tap()
-            waitForAddressKeyboard()
-            let favorite = app.buttons["Tile 1"].firstMatch
-            favorite.waitForRest()
-            awaitFixtureResponse(for: "/", createsPage: createsPage) { favorite.tap() }
-            XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
-            waitForKeyboardDismissal(resting: address)
-            waitForAddress(address, toEqual: "127.0.0.1")
         }
     }
 }

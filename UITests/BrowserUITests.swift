@@ -276,11 +276,6 @@ class BrowserUITests: XCTestCase {
         arguments.merge(overrides) { _, value in value }
     }
 
-    func configureChristmas() {
-        configure(["-xenon.appearance.previewDate": "2026-12-24T12:00:00Z",
-                   "-xenon.appearance.automaticHolidays": "YES", "-xenon.appearance.christmas": "YES"])
-    }
-
     func launchSettings(_ route: String, reports: [String] = []) {
         configure(["-xenon.test.initialSettingsRoute": route])
         if !reports.isEmpty {
@@ -320,9 +315,8 @@ class BrowserUITests: XCTestCase {
     }
 
     /// Launches onto a page laid out like a mail client: one screen tall, with its messages in a scrolling panel.
-    /// A `fixed` panel keeps its height on a taller screen, so a whole page screenshot cannot open it up.
-    func launchOntoPanelPage(fixed: Bool = false) throws {
-        let local = try LocalPageFixture.panel(fixed: fixed)
+    func launchOntoPanelPage() throws {
+        let local = try LocalPageFixture.panel(fixed: false)
         origin = local
         launchOntoRestoredPage(try local.url("/"), title: "Inbox")
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Message 1"].appears(), "The panel did not draw")
@@ -885,14 +879,9 @@ class BrowserUITests: XCTestCase {
                       "Keyboard remained on screen at \(frame)", file: file, line: line)
     }
 
-    func readingFixture(title: String = "Reading fixture", onlyAForm: Bool = false) throws -> URL {
+    func readingFixture(title: String = "Reading fixture") throws -> URL {
         // A real, scrollable document exercises WebKit's pan gesture and viewport.
-        let html = onlyAForm ? """
-        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-        <main style="padding:64px 20px">
-          <input aria-label="Fixture note" type="text" value="Keep this note">
-        </main>
-        """ : """
+        let html = """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>\(title)</title><main style="height:400vh;padding-top:20vh">
         <p>Long article</p><p id="height"></p><p id="screen"></p><p id="vhHeight"></p><i id="vh" style="position:absolute;height:100vh"></i></main>
@@ -901,16 +890,7 @@ class BrowserUITests: XCTestCase {
         document.getElementById('vhHeight').textContent='VH '+Math.round(document.getElementById('vh').offsetHeight*visualViewport.scale)+' at '+Math.round(visualViewport.scale*100)+'%'}
         if(location.pathname=='/saved'){
           const main=document.querySelector('main');
-          main.insertAdjacentHTML('afterbegin','<p>Saved destination</p><a href="/companion">Continue</a>');
-        }
-        if(location.pathname=='/companion')document.title='Companion';
-        if(location.pathname=='/primary'){
-          const main=document.querySelector('main');
-          main.insertAdjacentHTML('beforeend','<aside style="position:fixed;top:100px;left:20px"><input aria-label="Note" value="Initial"><button>Edit note</button><p id="report"></p></aside>');
-          const note=main.querySelector('aside input'), report=document.querySelector('#report');
-          const show=()=>report.textContent=note.value+' at '+Math.round(scrollY);
-          main.querySelector('button').onclick=()=>{note.value='Edited';scrollTo(0,320);show()};
-          addEventListener('scroll', show);
+          main.insertAdjacentHTML('afterbegin','<p>Saved destination</p>');
         }
         \(LocalPageFixture.siteBars)
         if(location.pathname=='/reader-scroll'){

@@ -76,19 +76,9 @@ final class TabOverviewHostedTests: HostedView {
     func testALongPressOnNewTabOffersToCloseThePagesTabs() async throws {
         let window = try await privateStack()
         let button = try await settledElement("New private tab", in: window)
-        let point = button.accessibilityActivationPoint
-        let view = try XCTUnwrap(window.hitTest(window.convert(point, from: window.screen.coordinateSpace), with: nil))
-        let interaction = try XCTUnwrap(view.interactions.compactMap { $0 as? UIContextMenuInteraction }.first)
-        var menu: UIMenu?
-        try await gesture(in: window, from: point, whilePressed: {
-            try await self.awaitCondition("New tab context menu") {
-                interaction.updateVisibleMenu { menu = $0; return $0 }
-                return menu != nil
-            }
-        })
-        interaction.dismissMenu()
+        let actions = try await contextActions(for: button, in: window)
         let title = "Close Private Tab"
-        try choose(title, from: HostedAccessibility.menuActions(in: XCTUnwrap(menu)))
+        try choose(title, from: actions)
         try await answer(title, in: window) { alert in
             XCTAssertEqual(alert.title, title + "?")
         }

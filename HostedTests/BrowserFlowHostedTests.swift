@@ -1,0 +1,142 @@
+import UIKit
+import WebKit
+import XCTest
+@testable import Xenon
+import XenonCore
+
+final class BrowserFlowHostedTests: HostedView {
+    func testAutomaticPopUpWaitsForOpenInPrivateTab() async throws {
+        let host = try await HostedBrowser(in: self) { fixture in
+            fixture.defaults.set("Tiles", forKey: "xenon.tabs.layout")
+            fixture.defaults.set("Top", forKey: "xenon.address.open")
+            fixture.defaults.set("Top", forKey: "xenon.address.folded")
+            fixture.defaults.set(-1, forKey: NoticeKind.popUps.durationKey)
+        }
+        let page = try LocalPageFixture { path in
+            let html = path == "/" ? """
+                <title>Checkout</title><p>Checkout</p><script>setTimeout(() => window.open('/receipt'), 0)</script>
+                """ : "<title>Receipt</title><p>Order receipt</p>"
+            return ("text/html", Data(html.utf8))
+        }
+        let tabs = host.browser.tabManager
+        tabs.newTab(isPrivate: true).wantsAddressFocus = false
+        try await host.load(page)
+        let window = try host.mount(.browser)
+        try await awaitElement("Pop-up blocked", in: window)
+        let dismiss = try await settledElement("Dismiss pop-up", in: window)
+        let menu = try await awaitElement("Xenon menu", in: window)
+        let gap = dismiss.accessibilityFrame.minY - menu.accessibilityFrame.maxY
+        XCTAssertTrue((0...8).contains(gap), "Gap above the notice: \(gap)")
+        XCTAssertEqual(page.count("/receipt"), 0)
+        let receipt = page.nextResponse(for: "/receipt")
+        try await press("Open", in: window)
+        await fulfillment(of: [receipt], timeout: 15)
+        try await awaitCondition("Receipt visible") {
+            guard let view = tabs.selectedTab?.loadedWebView else { return false }
+            return view.window === window && view.title == "Receipt" && !view.isLoading
+        }
+        let text = try await tabs.selectedTab?.loadedWebView?.evaluateJavaScript("document.body.innerText")
+        XCTAssertEqual(text as? String, "Order receipt")
+        try await awaitNoElement("Pop-up blocked", in: window)
+        try await press("Tabs", in: window)
+        try await awaitElement("Private tab, Checkout", in: window)
+        try await awaitElement("Private tab, Receipt", in: window)
+    }
+
+    private func router(privateTab: Bool = false, bookmark: Bool = false) async throws -> (HostedBrowser, UIWindow, URL) {
+        let page = try LocalPageFixture(credentials: "reader:synthetic") { _ in
+            ("text/html", Data("<title>Router</title><p>Router settings</p>".utf8))
+        }
+        addTeardownBlock { withExtendedLifetime(page) {} }
+        let url = try page.url("/settings")
+        let host = try await HostedBrowser(in: self) { fixture in
+            if bookmark { try fixture.write([Bookmark(title: "Router", url: url)], key: BrowserStore.Keys.bookmarks) }
+        }
+        if privateTab { host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false }
+        if bookmark { try await host.load(article()) }
+        let window = try host.mount(.browser)
+        try await awaitElement("Tabs", in: window)
+        if bookmark {
+            try choose("Bookmarks", from: await menu("Xenon menu", in: window, submenu: "Library"))
+            let row = try await settledElement("Router, 127.0.0.1", in: window)
+            XCTAssertTrue(HostedAccessibility.activate(row))
+        } else {
+            await host.browser.privacy.prepareContentRules()
+            try XCTUnwrap(host.browser.tabManager.selectedTab).load(url)
+        }
+        return (host, window, url)
+    }
+
+    private func signIn(_ url: URL, in window: UIWindow, refused: Bool = false,
+                        password: String? = nil) async throws {
+        let prompt = try await presentedController(UIAlertController.self, in: window)
+        XCTAssertEqual(prompt.title, "http://127.0.0.1:\(try XCTUnwrap(url.port))")
+        let warning = "Your password will be sent without encryption."
+        XCTAssertEqual(prompt.message, (refused ? "The user name or password is incorrect. " : "") + warning)
+        let user = try XCTUnwrap(prompt.textFields?.first { $0.placeholder == "User Name" })
+        let secret = try XCTUnwrap(prompt.textFields?.first { $0.placeholder == "Password" && $0.isSecureTextEntry })
+        XCTAssertTrue(prompt.actions.contains { $0.title == "Sign In" && $0.isEnabled })
+        if refused { XCTAssertEqual(user.text, "reader") }
+        if let password {
+            if !refused {
+                user.text = "reader"
+                user.sendActions(for: .editingChanged)
+            }
+            secret.text = password
+            secret.sendActions(for: .editingChanged)
+        }
+        try await answer(password == nil ? "Cancel" : "Sign In", in: window)
+    }
+
+    private func routerPage(_ expected: String, in host: HostedBrowser, window: UIWindow) async throws {
+        let view = try XCTUnwrap(host.browser.tabManager.selectedTab?.loadedWebView)
+        try await awaitCondition("Server response after sign-in") {
+            view.window === window && !view.isLoading && view.url?.path == "/settings" &&
+                window.rootViewController?.presentedViewController == nil
+        }
+        let text = try await view.evaluateJavaScript("document.body.innerText")
+        XCTAssertEqual(text as? String, expected)
+    }
+
+    func testServerSignInAsksAgainAfterAWrongPassword() async throws {
+        let (host, window, url) = try await router()
+        try await signIn(url, in: window, password: "wrong")
+        try await signIn(url, in: window, refused: true, password: "synthetic")
+        try await routerPage("Router settings", in: host, window: window)
+    }
+
+    func testPrivateServerSignInStaysInItsTab() async throws {
+        let (host, window, url) = try await router(privateTab: true)
+        try await signIn(url, in: window, password: "synthetic")
+        try await routerPage("Router settings", in: host, window: window)
+        let regular = host.browser.tabManager.newTab(isPrivate: false)
+        regular.wantsAddressFocus = false
+        try await awaitElement("Address", in: window)
+        regular.load(url)
+        try await signIn(url, in: window)
+        try await routerPage("Sign in", in: host, window: window)
+    }
+
+    func testCancellingARefusedServerSignInShowsTheServersPage() async throws {
+        let (host, window, url) = try await router()
+        try await signIn(url, in: window, password: "")
+        try await signIn(url, in: window, refused: true)
+        try await routerPage("Sign in", in: host, window: window)
+    }
+
+    func testServerSignInAppearsWhenABookmarkClosesTheLibrary() async throws {
+        let (host, window, url) = try await router(bookmark: true)
+        try await signIn(url, in: window)
+        try await routerPage("Sign in", in: host, window: window)
+    }
+
+    func testTypingAnAddressSuggestsASiteToOpen() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tab = host.browser.tabManager.newTab(isPrivate: true)
+        tab.wantsAddressFocus = false
+        let window = try host.mount(.browser)
+        let field = try await edit(tab, in: window)
+        try await complete(field, in: window)
+        try await awaitElement("Wikipedia, wikipedia.org", in: window)
+    }
+}

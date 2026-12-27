@@ -310,7 +310,7 @@ export function plan(paths, methods = new Map(), {
       const candidates = member && !member.unknown ? ids.filter(id => protectedTest(id) || folding.has(id)) : ids;
       add(candidates.flatMap(id => {
         if (!id.startsWith(ui + "/")) return id;
-        const keep = method => !unaffected(entry.path, method, candidates);
+        const keep = method => protectedTest(method) || folding.has(method) || !unaffected(entry.path, method, candidates);
         const expanded = localOwners && ownerMethods(id);
         if (!Array.isArray(expanded)) return keep(id) ? id : [];
         const kept = expanded.filter(keep);
@@ -643,7 +643,7 @@ async function affectedPlan(changed, methods, options, git, base, recordings, pr
   // Only request recordings for UI tests that can be narrowed. Never substitute a
   // representative for a lone test explicitly owned by a different feature.
   const optional = new Map(), pinned = new Map();
-  const eligible = (path, id) => !protectedTest(id) && !folding.has(id) && !pinned.get(path).has(id) &&
+  const eligible = (path, id) => !pinned.get(path).has(id) &&
     !previous?.pad.some(parent => matches(id, parent) || matches(parent, id));
   let needsMaps = false;
   const listed = plan(changed, methods, { ...options, members, unaffected(path, id, ids) {

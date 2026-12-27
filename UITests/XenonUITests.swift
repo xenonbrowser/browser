@@ -25,37 +25,6 @@ final class XenonUITests: BrowserUITests {
         #endif
     }
 
-    func testAutomaticPopUpWaitsForOpenInPrivateTab() throws {
-        // Stack hides every card but the front one from accessibility.
-        // Keep the banner through the layout reads and Open tap, regardless of runner speed.
-        configure(["-xenon.tabs.layout": "Tiles", "-xenon.address.folded": "Top", "-xenon.address.open": "Top",
-                   "-xenon.website.popUpBanners.seconds": "-1"])
-        let local = try LocalPageFixture(timeout: uiTimeout) { path in
-            let html = path == "/" ? """
-                <!doctype html><meta name="viewport" content="width=device-width">
-                <title>Checkout</title><p style="margin:120px">Checkout</p>
-                <script>setTimeout(() => window.open('/receipt'), 0)</script>
-                """ : "<title>Receipt</title><p>Order receipt</p>"
-            return ("text/html", Data(html.utf8))
-        }
-        origin = local
-        openPrivateTab()
-        openAddress(try local.url().absoluteString)
-        let notice = app.staticTexts["Pop-up blocked"].firstMatch
-        guard notice.appears() else { return XCTFail("Automatic window has no Pop-up blocked notice") }
-        XCTAssertEqual(local.submissions("/receipt"), [])
-        notice.waitForRest()
-        let gap = app.buttons["Dismiss pop-up"].frame.minY - app.buttons["Xenon menu"].firstMatch.frame.maxY
-        XCTAssertTrue((0...8).contains(gap), "Notice should sit against the top address bar, gap was \(gap)")
-        attachScreenshot(named: "Blocked private pop-up")
-        awaitFixtureResponse(for: "/receipt", createsPage: true) { app.buttons["Open"].firstMatch.tap() }
-        XCTAssertTrue(app.webViews.staticTexts["Order receipt"].appears())
-        XCTAssertFalse(notice.exists)
-        app.buttons["Tabs"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Private tab, Checkout"].firstMatch.appears())
-        XCTAssertTrue(app.buttons["Private tab, Receipt"].firstMatch.appears())
-    }
-
     func testTappedLinksAndSignInWindowsOpenWithoutAPrompt() throws {
         let local = try LocalPageFixture(timeout: uiTimeout) { path in
             let html = switch path {
@@ -201,97 +170,6 @@ final class XenonUITests: BrowserUITests {
         XCTAssertTrue(answered.exists, file: file, line: line)
     }
 
-    func testServerSignInAsksAgainAfterAWrongPassword() throws {
-        let page = try protectedPage()
-        launchOntoRestoredPage(page, title: "Router", commits: false)
-        let prompt = try serverSignIn(for: page)
-        XCTAssertTrue(prompt.staticTexts["Your password will be sent without encryption."].exists)
-        prompt.textFields["User Name"].typeText("reader")
-        let password = prompt.secureTextFields["Password"]
-        password.tap()
-        password.typeText("wrong")
-        prompt.buttons["Sign In"].tap()
-
-        XCTAssertTrue(refusal(in: prompt).appears(), "A refused password needs another question")
-        XCTAssertEqual(prompt.textFields["User Name"].value as? String, "reader")
-        password.tap()
-        password.typeText("synthetic")
-        prompt.buttons["Sign In"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["Router settings"].appears())
-        XCTAssertFalse(prompt.exists)
-    }
-
-    func testPrivateServerSignInStaysInItsTab() throws {
-        let page = try protectedPage()
-        openPrivateTab()
-        openAddress(page.absoluteString, asks: true)
-        let prompt = try serverSignIn(for: page)
-        prompt.textFields["User Name"].typeText("reader")
-        let password = prompt.secureTextFields["Password"]
-        password.tap()
-        password.typeText("synthetic")
-        prompt.buttons["Sign In"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["Router settings"].appears())
-
-        openTab(named: "New Tab")
-        openAddress(page.absoluteString, asks: true)
-        _ = try serverSignIn(for: page)
-    }
-
-    /// Cancel must end the questions even once the server has refused an answer.
-    func testCancellingARefusedServerSignInShowsTheServersPage() throws {
-        let page = try protectedPage()
-        launchOntoRestoredPage(page, title: "Router", commits: false)
-        let prompt = try serverSignIn(for: page)
-        prompt.textFields["User Name"].typeText("reader")
-        prompt.buttons["Sign In"].tap()
-        XCTAssertTrue(refusal(in: prompt).appears())
-        prompt.buttons["Cancel"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["Sign in"].appears(), "Cancel leaves the server's own 401 page")
-        XCTAssertFalse(prompt.exists)
-    }
-
-    /// A server on the same network answers before the Library sheet has finished closing.
-    func testServerSignInAppearsWhenABookmarkClosesTheLibrary() throws {
-        let page = try protectedPage(), router = origin
-        seedLibrary("-browser.bookmarks.v1", Data("""
-            [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Router","url":"\(page.absoluteString)","createdAt":720014400}]
-            """.utf8))
-        // The tab already has a page, so its process is running and the server's question comes back at once.
-        _ = try launchOntoReadingFixture()
-        let reading = origin
-        defer { withExtendedLifetime(reading) {} }
-        origin = router
-        openPageMenu()
-        chooseMenuItem("Library", "Bookmarks")
-        let bookmark = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Router, '")).firstMatch
-        XCTAssertTrue(bookmark.appears())
-        bookmark.waitForRest()
-        awaitFixtureResponse(for: page.path, commits: false) { bookmark.tap() }
-        let prompt = try serverSignIn(for: page)
-        XCTAssertTrue(prompt.buttons["Sign In"].exists)
-    }
-
-    /// A page behind HTTP Basic sign-in, as a router's settings are.
-    private func protectedPage() throws -> URL {
-        let local = try LocalPageFixture(timeout: uiTimeout, credentials: "reader:synthetic") { _ in
-            ("text/html", Data("<meta name=viewport content='width=device-width'><title>Router</title><p>Router settings</p>".utf8))
-        }
-        origin = local
-        return try local.url("/settings")
-    }
-
-    private func serverSignIn(for page: URL) throws -> XCUIElement {
-        let prompt = app.alerts["http://127.0.0.1:\(try XCTUnwrap(page.port))"]
-        XCTAssertTrue(prompt.appears(), "The server's sign-in must name its origin")
-        return prompt
-    }
-
-    private func refusal(in prompt: XCUIElement) -> XCUIElement {
-        prompt.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'The user name or password is incorrect.'"))
-            .firstMatch
-    }
-
     func testRevealedPasswordInRegularTab() throws {
         try signIn(reveal: true, privateTab: false)
     }
@@ -382,12 +260,5 @@ final class XenonUITests: BrowserUITests {
                       "The tab's page process or page scripts were not ready")
         awaitFixtureResponse(for: "/", submitsAddress: true) { address.typeText("\n") }
         XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
-    }
-
-    func testTypingAnAddressSuggestsASiteToOpen() {
-        // A private tab asks no search engine, so the site comes from the list Xenon ships.
-        openPrivateTab()
-        app.textFields.firstMatch.typeText("wikip")
-        XCTAssertTrue(app.buttons["Wikipedia, wikipedia.org"].appears())
     }
 }

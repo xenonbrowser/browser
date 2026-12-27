@@ -1,0 +1,74 @@
+import UIKit
+import WebKit
+import XCTest
+@testable import Xenon
+import XenonCore
+
+final class LibraryHostedTests: HostedView {
+    private func settings(_ name: String, in host: HostedBrowser) async throws -> UIWindow {
+        let tabs = host.browser.tabManager
+        let window = try host.mount(.browser)
+        try await awaitElement("Tabs", in: window)
+        tabs.close(try XCTUnwrap(tabs.selectedTab))
+        try await awaitElement("No Tabs", in: window)
+        try await press("Tab options", in: window)
+        try await press("Settings", in: window)
+        try await openSettingsRow(name, in: window)
+        XCTAssertTrue(tabs.tabs.isEmpty)
+        return window
+    }
+
+    func testHistoryFromEmptyOverviewSettingsShowsTheChosenPage() async throws {
+        let page = try article()
+        defer { withExtendedLifetime(page) {} }
+        let url = try page.url()
+        let host = try await HostedBrowser(in: self) { fixture in
+            try fixture.write([HistoryEntry(title: "Saved page", url: url)], key: BrowserStore.Keys.history)
+        }
+        let window = try await settings("History", in: host)
+        let row = try await control("Saved page,", in: window, prefix: true)
+        let request = page.nextResponse(for: "/")
+        XCTAssertTrue(HostedAccessibility.activate(row))
+        await fulfillment(of: [request], timeout: 15)
+        try await awaitCondition("History opened the selected page in a new tab") {
+            guard let view = host.browser.tabManager.selectedTab?.loadedWebView else { return false }
+            return view.window === window && view.url == url && !view.isLoading
+        }
+        try await checkArticle(in: XCTUnwrap(host.browser.tabManager.selectedTab))
+        try await awaitNoElement("Tab options", in: window)
+        try await control("Tabs", in: window, matching: { self.isHittable($0, in: window) })
+    }
+
+    func testBookmarkEditorFromSettingsNeedsNoOpenTab() async throws {
+        let host = try await HostedBrowser(in: self) { fixture in
+            let link = Bookmark(title: "Saved bookmark", url: try XCTUnwrap(URL(string: "https://a.test")))
+            try fixture.write([link], key: BrowserStore.Keys.bookmarks)
+        }
+        let window = try await settings("Bookmarks", in: host)
+        let row = try await settledElement("Saved bookmark, a.test", in: window)
+        try choose("Edit Bookmark", from: await contextActions(for: row, in: window))
+        try await navigationBar("Edit Bookmark", in: window)
+        XCTAssertTrue(host.browser.tabManager.tabs.isEmpty)
+    }
+
+    func testClearLatestDayKeepsEarlierHistory() async throws {
+        let host = try await HostedBrowser(in: self) { fixture in
+            let latest = Date(timeIntervalSinceReferenceDate: 720014400)
+            let earlier = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -3, to: latest))
+            try fixture.write([
+                HistoryEntry(title: "Latest", url: try XCTUnwrap(URL(string: "https://a.test")), lastVisitedAt: latest),
+                HistoryEntry(title: "Earlier", url: try XCTUnwrap(URL(string: "https://b.test")), lastVisitedAt: earlier)
+            ], key: BrowserStore.Keys.history)
+        }
+        let window = try host.mount(.library(.history))
+        try await control("Latest,", in: window, prefix: true)
+        try await press("Clear history", in: window)
+        try await press("Clear Selected Dates", in: window)
+        try await answer("Confirm Clear", in: window)
+        try await awaitCondition("Only earlier visits remain") {
+            self.accessible("Latest,", in: window, prefix: true) == nil &&
+                self.accessible("Earlier,", in: window, prefix: true) != nil &&
+                host.browser.profile.history.map(\.title) == ["Earlier"]
+        }
+    }
+}

@@ -1,0 +1,137 @@
+import UIKit
+import WebKit
+import XCTest
+@testable import Xenon
+import XenonCore
+
+final class StartPageHostedTests: HostedView {
+    private func favorites(count: Int, first: URL? = nil) async throws -> HostedBrowser {
+        try await HostedBrowser(in: self) { fixture in
+            let links = (1...count).map { index in
+                QuickLink(title: "Tile \(index)", address: (index == 1 ? first?.absoluteString : nil) ??
+                    "https://example.test/\(index)", icon: .mark("X", colour: 0))
+            }
+            try fixture.write(links, key: BrowserStore.Keys.shortcuts)
+            fixture.defaults.set("favorites", forKey: "xenon.start.sections")
+            fixture.defaults.set("Tab Overview", forKey: "xenon.tabs.opens")
+            fixture.defaults.set(false, forKey: ToolbarOptions.bottomKey)
+            fixture.defaults.set(true, forKey: "xenon.pill.onRight")
+            fixture.defaults.set(0.14, forKey: "xenon.pill.fraction")
+            fixture.defaults.set(true, forKey: "xenon.address.startPage")
+        }
+    }
+
+    func testTopAddressLeavesTheStartPageMarkClear() async throws {
+        let host = try await HostedBrowser(in: self) { fixture in
+            fixture.defaults.set("2026-12-24T12:00:00Z", forKey: "xenon.appearance.previewDate")
+            for key in ["automaticHolidays", "christmas"] { fixture.defaults.set(true, forKey: "xenon.appearance." + key) }
+            fixture.defaults.set("Top", forKey: "xenon.address.folded")
+            fixture.defaults.set("Top", forKey: "xenon.address.open")
+            fixture.defaults.set(true, forKey: "xenon.start.glow")
+        }
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padPortrait))
+        let mark = try await settledElement("Make Xenon sparkle", in: window) { self.isHittable($0, in: window) }
+        let address = try await control("Address", in: window, matching: { !$0.accessibilityFrame.isEmpty })
+        XCTAssertLessThanOrEqual(address.accessibilityFrame.maxY, mark.accessibilityFrame.minY)
+    }
+
+    private func scroll(_ tab: BrowserTab, in window: UIWindow, from before: CGRect) async throws -> CGRect {
+        let add = try await awaitElement("Add favorite", in: window)
+        let scroll = try reader(for: add, in: window)
+        scroll.setContentOffset(CGPoint(x: 0, y: 90 - scroll.adjustedContentInset.top), animated: false)
+        try await awaitCondition("The live start page scrolled") { tab.startPageOffset > 50 }
+        let moved = try await settledElement("Add favorite", in: window) { $0.accessibilityFrame.midY < before.midY - 50 }
+        XCTAssertNil(accessible("browser.previewGrid", in: window))
+        return moved.accessibilityFrame
+    }
+
+    func testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar() async throws {
+        let host = try await favorites(count: 60)
+        let window = try host.mount(.browser)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let header = try await settledElement("Customize start page", in: window).accessibilityFrame
+        let before = try await settledElement("Add favorite", in: window).accessibilityFrame
+        let mark = try await control("Make Xenon sparkle", in: window, matching: { self.isHittable($0, in: window) })
+        XCTAssertTrue(HostedAccessibility.activate(mark))
+        let after = try await settledElement("Customize start page", in: window).accessibilityFrame
+        XCTAssertEqual(after, header)
+        func checkPosition() async throws {
+            let frame = try await settledElement("Add favorite", in: window).accessibilityFrame
+            XCTAssertEqual(frame, before)
+        }
+        try await checkPosition()
+        _ = try await edit(tab, in: window)
+        try await checkPosition()
+        try await press("Cancel", in: window)
+        try await awaitCondition("Address dismissed") { !tab.editingAddress }
+        try await checkPosition()
+        let moved = try await scroll(tab, in: window, from: before)
+        let scrolled = try await settledElement("Customize start page", in: window).accessibilityFrame
+        XCTAssertEqual(scrolled.midX, header.midX, accuracy: 1)
+        XCTAssertEqual(moved.midX, before.midX, accuracy: 1)
+    }
+
+    func testReturningFromTheNextTabKeepsTheStartPagePosition() async throws {
+        let host = try await favorites(count: 60)
+        let window = try host.mount(.browser)
+        let tabs = host.browser.tabManager
+        let original = try XCTUnwrap(tabs.selectedTab)
+        let top = try await settledElement("Add favorite", in: window).accessibilityFrame
+        let moved = try await scroll(original, in: window, from: top)
+        try choose("New Tab", from: await menu("Xenon menu", in: window, submenu: "Tab Actions"))
+        try await press("Cancel", in: window)
+        XCTAssertFalse(tabs.selectedTab === original)
+        let fresh = try await settledElement("Add favorite", in: window).accessibilityFrame
+        XCTAssertEqual(fresh.midY, top.midY, accuracy: 1)
+        try await press("Tabs", in: window)
+        try await press("Close Start Page", in: window)
+        try await press("Start Page", in: window)
+        try await awaitNoElement("browser.previewGrid", in: window)
+        XCTAssertTrue(tabs.selectedTab === original)
+        let restored = try await settledElement("Add favorite", in: window).accessibilityFrame
+        XCTAssertEqual(restored.midY, moved.midY, accuracy: 1)
+    }
+
+    func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tab = host.browser.tabManager.newTab(isPrivate: true)
+        let window = try host.mount(.browser, variant: .init(usesLocalKeyboard: false))
+        try await control("Address, Private Browsing", in: window, matching: { ($0 as? UIResponder)?.isFirstResponder == true })
+        let add = try await settledElement("Add favorite", in: window) { self.isHittable($0, in: window) }
+        XCTAssertTrue(tab.editingAddress)
+        try await gesture(in: window, from: add.accessibilityActivationPoint)
+        try await awaitElement("URL", in: window)
+    }
+
+    func testOpeningAFavoriteEndsAddressEditing() async throws {
+        let page = try article()
+        defer { withExtendedLifetime(page) {} }
+        let host = try await favorites(count: 1, first: page.url())
+        let window = try host.mount(.browser)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        for _ in 0..<2 {
+            let address = try await edit(tab, in: window)
+            let tile = try await settledElement("Tile 1", in: window) { self.isHittable($0, in: window) }
+            let response = page.nextResponse(for: "/")
+            XCTAssertTrue(HostedAccessibility.activate(tile))
+            await fulfillment(of: [response], timeout: 15)
+            try await awaitCondition("Favorite opened and address stopped editing") {
+                !address.isFirstResponder && !tab.editingAddress && address.text == "127.0.0.1" &&
+                    tab.loadedWebView?.window === window && tab.loadedWebView?.isLoading == false
+            }
+            try await checkArticle(in: tab)
+        }
+    }
+
+    func testSwitchingCollectionsEndsFavoriteReordering() async throws {
+        let host = try await favorites(count: 2)
+        let window = try host.mount(.browser)
+        try await press("Favorites", in: window)
+        try await press("Reorder Favorites", in: window)
+        try await awaitElement("Done Reordering", in: window)
+        try await press("Bookmarks", in: window)
+        try await awaitElement("New Folder", in: window)
+        try await press("Favorites", in: window)
+        try await awaitElement("Reorder Favorites", in: window)
+    }
+}

@@ -1,6 +1,5 @@
 // Run from the checkout root, before building anything for a simulator.
 import { readFileSync } from "node:fs";
-import { gitIn } from "@maudecode/ci/lib/suites.js";
 import { declarations } from "./check-responsiveness.mjs";
 import { uiSources } from "./test-selection.mjs";
 
@@ -37,44 +36,25 @@ function inventory(errors) {
   return methods;
 }
 
-// Matching the count alone would allow swapping a deleted migration for a new one.
-// The initial registration is the only change whose base has no manifest.
-function previousTests(base) {
-  const git = gitIn(process.cwd());
-  if (git(["ls-tree", "--name-only", base, "--", manifest]).trim()) {
-    return JSON.parse(git(["show", base + ":" + manifest])).tests;
-  }
-  if (git(["diff", "--name-only", base, "--", "UITests"]).trim()) {
-    throw new Error("Register the initial UI inventory without changing UITests.");
-  }
-  return null;
-}
-
-function check(base) {
-  const { migrateCap, tests } = JSON.parse(readFileSync(manifest, "utf8"));
+function check() {
+  const { tests } = JSON.parse(readFileSync(manifest, "utf8"));
   if (!tests || typeof tests !== "object" || Array.isArray(tests)) throw new Error("Expected a tests object.");
-  const previous = previousTests(base);
   const errors = [];
   const methods = inventory(errors);
   for (const key of methods) if (!Object.hasOwn(tests, key)) errors.push(`Missing entry for ${key}`);
-  let migrations = 0;
   for (const [key, entry] of Object.entries(tests)) {
     if (!methods.has(key)) errors.push(`Remove stale entry ${key}`);
     if (typeof entry?.reason !== "string" || !entry.reason.trim()) errors.push(`${key}: provide a non-empty reason.`);
-    if (entry?.boundary === "migrate") {
-      migrations++;
-      if (previous && previous[key]?.boundary !== "migrate") errors.push(`${key}: cannot add a migrate entry.`);
-    } else if (!boundaries.has(entry?.boundary)) {
+    if (!boundaries.has(entry?.boundary)) {
       errors.push(`${key}: choose a boundary from ${[...boundaries].join(", ")}.`);
     }
   }
-  if (migrateCap !== migrations) errors.push(`Set migrateCap to the exact remaining count (${migrations}).`);
   if (errors.length) throw new Error(errors.join("\n"));
-  console.log(`Checked ${methods.size} UI tests (${migrations} remaining migrations).`);
+  console.log(`Checked ${methods.size} UI tests.`);
 }
 
 try {
-  check(process.argv[2] ?? "origin/main");
+  check();
 } catch (error) {
   console.error(`${manifest}: ${error.message}`);
   console.error("Use XenonCoreTests (swift test) or HostedTests/ (XenonTests) first. See Docs/testing.md.");

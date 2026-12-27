@@ -8,24 +8,8 @@ final class EdgeToolbarHostedTests: HostedView {
     private let portrait = HostedVariant(size: HostedSize.padPortrait)
     private let fullRail = "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"
 
-    // Mount the browser so both editors, the menu and Reader use the same ToolbarOrderStore.
-    private func browser(_ buttons: String = "handle,tabs,settings", more: String = "",
-                         tester: Bool = false, prepare: (UserDefaults) -> Void = { _ in }) async throws -> HostedBrowser {
-        let host = try await HostedBrowser(in: self, feedbackPreview: tester ? FeedbackPreview() : nil) { fixture in
-            let defaults = fixture.defaults
-            defaults.set(false, forKey: ToolbarOptions.bottomKey)
-            defaults.set(buttons, forKey: ToolbarButton.key)
-            defaults.set(more, forKey: ToolbarButton.overflowKey)
-            defaults.set(true, forKey: BrowserStore.Keys.feedbackTipSeen)
-            defaults.set("Off", forKey: BrowserTab.darkPagesKey)
-            prepare(defaults)
-        }
-        if tester { host.profiles.markTestFlight() }
-        return host
-    }
-
     private func switcher() async throws -> (HostedBrowser, UIWindow) {
-        let host = try await browser("backForward,handle,share,profiles,tabs")
+        let host = try await toolbarBrowser("backForward,handle,share,profiles,tabs")
         host.profiles.create(name: "Work")
         let window = try host.mount(.browser, variant: portrait)
         try await value("Switch Profile", equals: "Default", in: window)
@@ -83,7 +67,7 @@ final class EdgeToolbarHostedTests: HostedView {
     }
 
     func testEditingInReaderShowsTheUsualButtonsAndMore() async throws {
-        let host = try await browser("tabs,handle,reader,share,reload,bookmarks,find,newTab,history", more: "settings")
+        let host = try await toolbarBrowser("tabs,handle,reader,share,reload,bookmarks,find,newTab,history", more: "settings")
         host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false
         try await host.load(article(), path: "/reader-auto")
         let window = try host.mount(.browser, variant: portrait)
@@ -101,7 +85,7 @@ final class EdgeToolbarHostedTests: HostedView {
     }
 
     func testKeepAnExtraButtonInMoreFromTheHandle() async throws {
-        let host = try await browser("backForward,handle,share,tabs,reload,find,newTab,history")
+        let host = try await toolbarBrowser("backForward,handle,share,tabs,reload,find,newTab,history")
         let window = try host.mount(.browser, variant: portrait)
         try await edit(window)
         try await press("More", in: window)
@@ -124,7 +108,7 @@ final class EdgeToolbarHostedTests: HostedView {
     }
 
     func testSavedOverflowOpensItsToolbarAction() async throws {
-        let host = try await browser(fullRail, more: "settings")
+        let host = try await toolbarBrowser(fullRail, more: "settings")
         let window = try host.mount(.browser, variant: portrait)
         try await awaitElement("More Toolbar Buttons", in: window)
         XCTAssertNil(accessible("History", in: window))
@@ -140,7 +124,7 @@ final class EdgeToolbarHostedTests: HostedView {
     }
 
     func testShortEditingRailScrollsToTheLastButton() async throws {
-        let host = try await browser(fullRail)
+        let host = try await toolbarBrowser(fullRail)
         let window = try host.mount(.browser, variant: .init(size: HostedSize.phoneLandscape))
         try await edit(window)
         let middle = try await awaitElement("toolbar.slot.bookmarks", in: window)
@@ -160,7 +144,7 @@ final class EdgeToolbarHostedTests: HostedView {
     }
 
     func testTapToAddAndRemoveToolbarButton() async throws {
-        let host = try await browser("handle,tabs")
+        let host = try await toolbarBrowser("handle,tabs")
         let window = try host.mount(.browser, variant: portrait)
         try await edit(window)
         let tile = "toolbar.tray.search", slot = "toolbar.slot.search"
@@ -195,7 +179,7 @@ final class EdgeToolbarHostedTests: HostedView {
     }
 
     func testTestFlightFeedbackStaysLockedInBothToolbarEditors() async throws {
-        let host = try await browser("handle,tabs", more: "feedback", tester: true)
+        let host = try await toolbarBrowser("handle,tabs", more: "feedback", tester: true)
         let window = try host.mount(.browser, variant: portrait)
         try await awaitElement("Send Feedback", in: window)
         try await edit(window)
@@ -241,7 +225,7 @@ final class EdgeToolbarHostedTests: HostedView {
     }
 
     func testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured() async throws {
-        let host = try await browser(tester: true)
+        let host = try await toolbarBrowser(tester: true)
         try await host.load(.panel(fixed: true))
         let window = try host.mount(.browser, variant: portrait)
         try await report(in: window)
@@ -263,7 +247,7 @@ final class EdgeToolbarHostedTests: HostedView {
     }
 
     func testPageReportAttachesAndRemovesTheCurrentScreenshot() async throws {
-        let host = try await browser(tester: true)
+        let host = try await toolbarBrowser(tester: true)
         let page = try LocalPageFixture { _ in
             ("text/html", Data("""
                 <!doctype html><meta name="viewport" content="width=device-width">
@@ -302,7 +286,7 @@ final class EdgeToolbarHostedTests: HostedView {
     }
 
     func testPastedImagesAttachToTheReportUpToTheLimit() async throws {
-        let host = try await browser(tester: true)
+        let host = try await toolbarBrowser(tester: true)
         let window = try host.mount(.browser, variant: portrait)
         try await report(in: window)
         let field = try await control("feedback.message", in: window, matching: { ($0 as? UITextView)?.isEditable == true })
@@ -337,7 +321,7 @@ final class EdgeToolbarHostedTests: HostedView {
 
     private func site(bottom: Bool = false, right: Bool = false, fraction: Double = 1,
                       pill: Bool = false, top: Bool = false) async throws -> (UIWindow, WKWebView) {
-        let host = try await browser { defaults in
+        let host = try await toolbarBrowser { defaults in
             defaults.set(bottom, forKey: ToolbarOptions.bottomKey)
             defaults.set(false, forKey: ToolbarOptions.besideKey)
             defaults.set(false, forKey: ToolbarOptions.contextualKey)
@@ -489,7 +473,7 @@ final class EdgeToolbarHostedTests: HostedView {
     }
 
     func testHiddenToolbarsLeaveAnEdgeTabSizedInSettings() async throws {
-        let host = try await browser { defaults in
+        let host = try await toolbarBrowser { defaults in
             defaults.set("Edge Tab", forKey: HiddenToolbars.key)
             defaults.set(38, forKey: HiddenToolbars.widthKey)
             defaults.set(118, forKey: HiddenToolbars.heightKey)
