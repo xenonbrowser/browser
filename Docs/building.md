@@ -138,59 +138,82 @@ Use a gate only when a large feature needs several PRs and a partial release wou
 feature ticket, create **Activate <feature> for TestFlight**, and link the remaining work as blockers
 before merging the first slice. Leave fixes, independent slices, diagnostics and permanent previews alone.
 
-Add one object to the array in `Config/Features.json`. For example, a hypothetical importer might use
+Scaffold one feature from the repository root. First preview the declaration.
 
-```json
-{
-  "id": "IMPORT",
-  "kind": "inseparable-multi-pr",
-  "reason": "Imported documents would be unreadable until the reader lands.",
-  "owner": "XEN-1001",
-  "activation": "XEN-1002",
-  "prerequisites": ["XEN-1003"],
-  "files": ["ImportTemplates.json"],
-  "proof": [
-    {"path": "Xenon", "contains": "document-import-v1"},
-    {"path": "PlugIns/OpenLink.appex/OpenLink", "contains": "open-import-document"}
-  ]
-}
+```sh
+pnpm feature create IMPORT "Import documents" --dry-run \
+  --reason "Imported documents would be unreadable until the reader lands." \
+  --owner XEN-1001 --activation XEN-1002 --prerequisite XEN-1003 \
+  --extension OpenLink --proof Xenon=document-import-v1 \
+  --proof PlugIns/OpenLink.appex/OpenLink=open-import-document
 ```
 
-Keep the ID, owner and activation ticket stable. Record the independently reviewed release decision in
-`Config/FeatureReleases.json`, for example `{"id":"IMPORT","decision":"exclude","completed":[]}`. Unfinished work
-stays excluded across releases. Once all prerequisites are complete, a build needs an explicit owner hold,
-activation or cancellation. Follow [TestFlight feature checks](releasing.md#testflight-feature-checks)
-for prerequisite updates and owner decisions. Never infer intent from the generated project.
+Use an uppercase ID starting with a letter, then letters, digits or underscores. Give the feature a name,
+the reason it needs isolation and distinct tickets for ownership, activation and each remaining prerequisite.
+Repeat `--prerequisite`, `--extension` and `--proof` as needed. Each proof pairs a bundle-relative path with
+bytes the real product needs. Include the app executable, each extension executable and any distinctive
+dependency load names, registration strings, request paths and plist values. Choose files present in both builds.
+For each image, color or data set include `--proof Assets.car=AssetName`. Never ship probe-only markers.
 
-1. Put the shared entry point and all feature-only Swift behind plain `#if XENON_FEATURE_IMPORT` blocks. Include
-   imports, implementation, migrations, task registration, requests, extension hooks and announcement surfaces.
-   Xcode passes the same Dev override to local Swift packages and extensions. Leave the condition out of
-   `Package.swift`, Debug defaults and distribution settings. Select Dev explicitly with
-   `-xcconfig Config/Dev.xcconfig` for either a Release build or a development simulator. A normal simulator
-   build and a standalone Swift package build leave temporary features off. For simulator tests the runner selects
-   `-xcconfig Config/DevFeatures.xcconfig` to keep the test identity. An optional `config` basename includes
-   feature-specific Dev settings from `Config/` only while pending. See the [Sync checks](accounts.md#check-a-release-candidate).
-2. List individually copied app or extension resources by unique basename in `files` (otherwise use `[]`).
-   XcodeGen excludes them at project level. Target overrides must preserve `$(inherited)`. A file inside a copied
-   directory, an asset compiled into a shared catalog or a package resource needs its own isolated build input.
-   Keep feature-only frameworks behind guarded imports. Do not add unconditional package dependencies, copy phases,
-   plist entries or entitlements. If a capability requires different signing inputs, isolate the approved files
-   through the Dev override and verify the app and each affected extension. Stop if isolation cannot be proved.
-3. Pick stable bytes the real code needs in each affected product, including a distinct app executable probe.
-   Use bundle-relative paths to files present in both variants. Include dependency load names where applicable.
-   Never add a marker just to pass the check. Test the actual entry point and absence of side effects separately.
-4. Run the following from the repository root and commit the regenerated Dev config and project with the declaration.
+Repeat without `--dry-run` to write the declaration, an `exclude` decision in `Config/FeatureReleases.json` with no completed prerequisites,
+a Dev settings file, a guarded package test file and the owned directories. It runs the existing XcodeGen
+command. Neither command contacts Pipeline or changes release availability. Keep the ID, owner and activation
+ticket stable. Unfinished work stays excluded across releases. Once all prerequisites are complete, a build
+needs an explicit owner hold, activation or cancellation. Follow [TestFlight feature checks](releasing.md#testflight-feature-checks).
+
+At a known merge commit, `node scripts/lib/features.mjs catalog` emits the import descriptor on stdout.
+Schema version 1 has `schemaVersion` and `features`. Each row contains `id`, `name`, `reason`, `owner`, `activation`
+and `prerequisites`, plus `resolution` for historical entries. Bind it to the source commit outside the descriptor.
+New IDs start Dev only. The catalog carries no permission to enable a feature.
+
+#### Add an implementation
+
+Place files under `Core/Sources/Features/IMPORT/`. The directory sits outside automatic target membership.
+
+| Directory | Build input |
+| --- | --- |
+| `App/` | Swift sources for Xenon |
+| `Core/` | Swift sources for XenonCore, including imports, migrations and work such as network requests |
+| `Resources/` | Separate asset catalogs and ordinary copied files such as JSON, text and images |
+| `Extensions/OpenLink/` | Swift sources for the declared extension |
+
+Use plain `#if XENON_FEATURE_IMPORT` **only at shared connections**, including imports, startup and task
+registration, requests, UI and extension hooks. Before opening a PR, connect the shared entry point and add the first behavior test in
+`Core/Tests/XenonCoreTests/IMPORTTests.swift`. Keep implementation files in the owned trees unguarded.
+After edits run `pnpm xcodegen generate`. It walks nested directories, refreshes the resource inventory
+in `Config/Features.json` and adds explicit project inputs and exclusions. It also refreshes ignored, guarded
+copies of package sources under `Core/Sources/XenonCore/GeneratedFeatures/`. SwiftPM does not inherit the
+project's file exclusion list. Edit only the originals. A new file outside target membership stays out until generation.
+
+Use unique basenames for project inputs. A copied folder, symlink, package resource, embedded binary, plist
+or entitlement in the owned directories fails generation. Use an isolated catalog rather than adding an asset
+to a shared one. For a shared plist string, substitute a value such as `$(XENON_IMPORT_CAMERA_USE)` and
+set it only in `Config/IMPORT.xcconfig`. The empty substitution must be safe. A new required key, signing
+capability or unconditional package link needs separate isolation before it can be used. Keep framework imports
+inside owned sources. The older Sync gate uses explicit guards, resource basenames and its reviewed
+[Dev-only linker settings](accounts.md#check-a-release-candidate).
+
+Distribution defaults contain no pending features. Dev uses `-xcconfig Config/Dev.xcconfig` even in Release.
+The simulator runner uses `Config/DevFeatures.xcconfig` to retain the test identity. For a local combination,
+write a separate override and use it instead of either Dev override. IDs are exact, order-independent and
+checked against pending declarations. An empty `select` selects none. With no arguments `swift-flags` retains
+the full Dev test selection.
 
 ```sh
 pnpm xcodegen generate
 node scripts/lib/features.mjs check origin/main
+node scripts/lib/features.mjs select IMPORT > .build/Selection.xcconfig
+# Pass -xcconfig .build/Selection.xcconfig to xcodebuild, then verify that product.
+node scripts/lib/features.mjs inspect "$APP" selected IMPORT
+xcrun swift test $(node scripts/lib/features.mjs swift-flags IMPORT) --filter IMPORTTests
 node --test scripts/feature-products.test.mjs
 pnpm test --dry-run
 ```
 
-PR CI checks registration, intent, history and the generated conditions without building the app. The merge queue
-checks the generated project and runs the disposable Xcode builds on affected bundle inputs. They execute a local
-Swift package and an extension under Dev, distribution and independent graduation. No fixture enters Xenon.
+PR CI checks registration, intent, history and the generated conditions without building the app. The merge
+queue checks the regenerated project. Changes under the feature root select both Swift package tests and the
+disposable product suite, which runs the app and extension and inspects signed fixture products. Commit the
+regenerated settings, project and resource inventory with the declaration.
 
 For the actual feature, compare `xcodebuild -showBuildSettings` and both products from the same commit. Run
 `node scripts/lib/features.mjs inspect "$APP"` on each built `.app` (for an existing archive use
@@ -201,7 +224,7 @@ presence. A mixture, missing executable or missing feature is a failure. Check s
 commit, evidence and focused behavior tests in the PR. This check does not authorize an archive or upload.
 
 **Graduate** only after all prerequisites and explicit owner approval. In the activation PR remove every temporary
-guard for that ID, promote its build inputs to the normal configuration and keep its declaration and probes.
+guard for that ID, move its owned inputs out of the temporary tree into the normal targets and keep its declaration and probes.
 Add `"resolution":{"outcome":"activated","approval":"<owner decision reference>","evidence":"<production behavior proof>"}`
 to the declaration, set its release decision to `include` and add a visible entry in
 `changelog.d/<activation ticket>.json`. Regenerate, repeat the checks above and prove production behavior with

@@ -26,8 +26,10 @@ ticket titled `Activate <feature> for TestFlight`, link its prerequisites as blo
 in the release plan. Keep the activation ticket open until the feature is enabled in the
 distribution configuration on `main`.
 
-- Compile unfinished work only into Xenon Dev and explicitly configured development simulators. Use
-  [the Xenon Dev configuration](Docs/building.md#xenon-dev) (`XENON_DEV`) at the shared feature boundary.
+- [Scaffold the feature](Docs/building.md#temporary-features) with `pnpm feature create`. Put its implementation
+  in the owned directories and use plain `#if XENON_FEATURE_<ID>` at shared connections. Run
+  `pnpm xcodegen generate` after changing the tree. Never edit generated package sources.
+- Compile unfinished work only into [Xenon Dev](Docs/building.md#xenon-dev) and explicitly configured development simulators.
   DevApps also uses Release. A hidden control or runtime channel check cannot isolate unfinished code.
 - Verify the feature works in development and stays out of distribution builds, including feature-only
   resources, migrations, background work and network requests. Use skip reasons for hidden changes.

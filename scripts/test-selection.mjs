@@ -225,6 +225,7 @@ export const packageInput = path => converterInput(path) || path.startsWith("Cor
 
 // Inputs to the disposable bundle, icon and development feature builds.
 export const bundleInput = path => path.startsWith("XenonApp/Resources/") || path === "project.yml" ||
+  path.startsWith("Core/Sources/Features/") ||
   /^Config\/(?:.*\.xcconfig|Feature(?:Releases|s)\.json)$/.test(path) ||
   ["scripts/xcodegen.cjs", "scripts/pinned-releases.cjs", "scripts/lib/cli.mjs", "scripts/lib/features.mjs",
     "scripts/feature-products.test.mjs", "Package.swift"].includes(path) ||

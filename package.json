@@ -4,6 +4,7 @@
   "packageManager": "pnpm@12.16.1",
   "scripts": {
     "app-icons": "node scripts/app-icons.cjs",
+    "feature": "node scripts/lib/features.mjs",
     "xcodegen": "node scripts/xcodegen.cjs",
     "tool-updates": "node scripts/tool-updates.cjs",
     "design-update": "node scripts/design-update.mjs",
