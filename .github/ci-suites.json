@@ -8,8 +8,8 @@
   "rules": [
     {"paths": ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "Docs/**", "site/README.md", "changelog.d/**", ".coderabbit.yaml", ".gitignore"], "suites": []},
     {"paths": ["Core/AdblockFFI/**", "rust-toolchain.toml"], "suites": ["ios", "rust"]},
-    {"paths": ["XenonApp/Resources/PageScripts/**", "Core/Sources/XenonCore/Resources/PageScripts/**"], "suites": ["ios", "tooling"]},
-    {"paths": ["XenonApp/**", "Core/**", "UITests/**", "Extensions/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "patches/**", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party-bangs.js", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"], "suites": ["ios"]},
+    {"paths": ["UITests/**", "XenonApp/Resources/PageScripts/**", "Core/Sources/XenonCore/Resources/PageScripts/**"], "suites": ["ios", "tooling"]},
+    {"paths": ["XenonApp/**", "Core/**", "Extensions/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "patches/**", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party-bangs.js", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"], "suites": ["ios"]},
     {"paths": ["scripts/pinned-releases.cjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/app-icons.cjs"], "suites": ["ios", "tooling"]},
     {"paths": ["scripts/test-helpers.mjs"], "suites": ["site", "tooling"]},
     {"paths": ["scripts/**"], "suites": ["tooling"]},
@@ -20,7 +20,7 @@
     {"paths": [".github/workflows/ios-verify.yml"], "suites": ["ios", "tooling"]},
     {"paths": [".github/workflows/rust-verify.yml"], "suites": ["rust"]},
     {"paths": [".github/workflows/site-verify.yml"], "suites": ["site"]},
-    {"paths": [".github/workflows/tooling-verify.yml", ".github/workflows/tool-updates.yml", ".github/workflows/ci-runner-retry.yml", ".github/workflows/release.yml", ".github/workflows/distribution.yml", ".github/workflows/ios-publish.yml", ".github/workflows/testflight-*.yml", ".github/workflows/release-freeze.yml", ".github/actions/resolve-release-notes/**", ".github/actionlint.yaml", ".githooks/**", ".github/ci-suites.json"], "suites": ["tooling"]},
+    {"paths": [".github/ui-tests.json", ".github/workflows/tooling-verify.yml", ".github/workflows/tool-updates.yml", ".github/workflows/ci-runner-retry.yml", ".github/workflows/release.yml", ".github/workflows/distribution.yml", ".github/workflows/ios-publish.yml", ".github/workflows/testflight-*.yml", ".github/workflows/release-freeze.yml", ".github/actions/resolve-release-notes/**", ".github/actionlint.yaml", ".githooks/**", ".github/ci-suites.json"], "suites": ["tooling"]},
     {"paths": [".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json"], "suites": ["tooling", "site"]},
     {"paths": [".github/workflows/ci.yml"], "suites": ["tooling", "rust", "site"]},
     {"paths": [".github/actions/setup-ci/**", ".github/actions/run-node-tests/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"], "suites": "*"}
