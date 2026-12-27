@@ -226,7 +226,8 @@ export const packageInput = path => converterInput(path) || path.startsWith("Cor
 // Inputs to the disposable bundle, icon and development feature builds.
 export const bundleInput = path => path.startsWith("XenonApp/Resources/") || path === "project.yml" ||
   /^Config\/(?:.*\.xcconfig|Feature(?:Releases|s)\.json)$/.test(path) ||
-  ["scripts/xcodegen.cjs", "scripts/lib/features.mjs", "scripts/feature-products.test.mjs", "Package.swift"].includes(path) ||
+  ["scripts/xcodegen.cjs", "scripts/pinned-releases.cjs", "scripts/lib/cli.mjs", "scripts/lib/features.mjs",
+    "scripts/feature-products.test.mjs", "Package.swift"].includes(path) ||
   /^scripts\/(actool$|app-icon|third-party|check-filter-catalog)/.test(path);
 
 // A page script is tested by whatever tests the Swift file that calls it.
@@ -363,7 +364,9 @@ export function plan(paths, methods = new Map(), {
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;
   if (native) checks.delete("scripts/check-responsiveness.mjs");
-  if (checks.size) result.checks = [...checks];
+  // Classify deleted scripts above so they never fall back to native smoke tests.
+  const runnable = [...checks].filter(existsSync);
+  if (runnable.length) result.checks = runnable;
   return release ? assignDuo(withFailed(result, failed), folding) : assignDuo(result, folding, [...duoCandidates]);
 }
 
