@@ -499,6 +499,11 @@ profile, scene and test files. Dismantle a window before a second layout with `h
 
 Wait for an action's observable result with `awaitElement` or `awaitCondition`. Use
 `requireElementScrolling` for a lazy list and `windowPixels` for point samples from one committed frame.
+If a selection can appear before the underlying color changes, pass a `matching` predicate to
+`windowPixels`. It checks each new sample against the same deadline.
+For end-state checks, `variant: .fastPadPortrait` speeds up Core Animation on the disposable
+window only. Use the default speed when sampling pixels, measuring movement or checking a gesture
+during a transition.
 Synthetic windows use a local keyboard by default. Set `usesLocalKeyboard: false` only for a keyboard
 check. Keep real gestures, system UI, hinge changes and cold relaunches in XCUITest.
 

@@ -15,10 +15,13 @@ enum HostedSize {
 }
 
 struct HostedVariant {
+    static let fastPadPortrait = HostedVariant(size: HostedSize.padPortrait, fastMotion: true)
+
     var size = HostedSize.phone
     var style = UIUserInterfaceStyle.light
     var textSize = UIContentSizeCategory.large
     var usesLocalKeyboard = true
+    var fastMotion = false
 
     var compact: Bool { min(size.width, size.height) < 600 }
 }
@@ -34,6 +37,9 @@ final class HostedScene {
             .first { $0.activationState == .foregroundActive }, "No foreground test scene")
         let restoreAutomation = try HostedAccessibility.publishAccessibility()
         let window = UIWindow(windowScene: scene)
+        // Match BrowserFixture.withPublishedView for end-state checks. Keep the app window,
+        // SwiftUI transactions and tests that sample a transition on their normal clocks.
+        if variant.fastMotion { window.layer.speed = 3 }
         window.frame = CGRect(origin: .zero, size: variant.size)
         window.overrideUserInterfaceStyle = variant.style
         window.traitOverrides.preferredContentSizeCategory = variant.textSize
@@ -140,18 +146,25 @@ enum HostedAccessibility {
     static func elements(in root: NSObject, firstOnly: Bool = false, matching matches: (NSObject) -> Bool) -> [NSObject] {
         var visited = Set<ObjectIdentifier>()
         var found: [NSObject] = []
-        func visit(_ node: NSObject) {
+        func visit(_ node: NSObject) -> Bool {
             // This lookup is for native controls. Web content is checked through
             // the live document and can have thousands of accessible paragraphs.
-            guard !(firstOnly && !found.isEmpty), !(node is WKWebView),
-                  visited.insert(ObjectIdentifier(node)).inserted else { return }
-            if let view = node as? UIView, view.isHidden || view.alpha == 0 { return }
-            if matches(node) { found.append(node) }
-            guard !node.accessibilityElementsHidden else { return }
-            for case let child as NSObject in node.accessibilityElements ?? [] { visit(child) }
-            for child in (node as? UIView)?.subviews ?? [] { visit(child) }
+            guard !(node is WKWebView), visited.insert(ObjectIdentifier(node)).inserted else { return false }
+            if let view = node as? UIView, view.isHidden || view.alpha == 0 { return false }
+            if matches(node) {
+                found.append(node)
+                if firstOnly { return true }
+            }
+            guard !node.accessibilityElementsHidden else { return false }
+            for case let child as NSObject in node.accessibilityElements ?? [] {
+                if visit(child) { return true }
+            }
+            for child in (node as? UIView)?.subviews ?? [] {
+                if visit(child) { return true }
+            }
+            return false
         }
-        visit(root)
+        _ = visit(root)
         return found
     }
 
@@ -280,7 +293,7 @@ class HostedView: BrowserSessionTestCase {
     }
 
     /// Wait for a committed display transaction, even when the run loop never goes idle.
-    func commitDisplay(of window: UIWindow) async throws {
+    func commitDisplay(of window: UIWindow, timeout: TimeInterval = 15) async throws {
         let link = UIUpdateLink(windowScene: try XCTUnwrap(window.windowScene))
         let committed = XCTestExpectation(description: "Window committed a display update")
         link.addAction(to: .afterCATransactionCommit) { link, _ in
@@ -291,14 +304,13 @@ class HostedView: BrowserSessionTestCase {
         link.isEnabled = true
         defer { link.isEnabled = false }
         window.layoutIfNeeded()
-        guard await XCTWaiter().fulfillment(of: [committed], timeout: 15) == .completed else {
+        guard await XCTWaiter().fulfillment(of: [committed], timeout: timeout) == .completed else {
             XCTFail(committed.description)
             throw CancellationError()
         }
     }
 
-    func committedWindowImage(_ window: UIWindow) async throws -> CGImage {
-        try await commitDisplay(of: window)
+    private func windowImage(_ window: UIWindow) throws -> CGImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
@@ -308,11 +320,27 @@ class HostedView: BrowserSessionTestCase {
         return try XCTUnwrap(image.cgImage)
     }
 
-    func windowPixels(_ window: UIWindow, at points: [CGPoint]) async throws -> [(red: Int, green: Int, blue: Int)] {
-        let image = try await committedWindowImage(window)
-        return try points.map { point in
-            let pixel = try XCTUnwrap(image.cropping(to: CGRect(x: floor(point.x), y: floor(point.y), width: 1, height: 1)))
-            return try pixels { $0.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }[0]
+    /// Accessibility can publish a selection before the content behind the sheet redraws.
+    /// Check successive commits under one deadline and return the frame that matched.
+    func windowPixels(_ window: UIWindow, at points: [CGPoint],
+                      matching matches: ([(red: Int, green: Int, blue: Int)]) -> Bool = { _ in true },
+                      file: StaticString = #filePath, line: UInt = #line) async throws -> [(red: Int, green: Int, blue: Int)] {
+        XCTAssertEqual(window.layer.speed, 1, "Use a normal-speed window for pixel checks", file: file, line: line)
+        let deadline = CACurrentMediaTime() + 15
+        while true {
+            try await commitDisplay(of: window, timeout: max(0, deadline - CACurrentMediaTime()))
+            let colors = try autoreleasepool {
+                let image = try windowImage(window)
+                return try points.map { point in
+                    let pixel = try XCTUnwrap(image.cropping(to: CGRect(x: floor(point.x), y: floor(point.y), width: 1, height: 1)))
+                    return try pixels { $0.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }[0]
+                }
+            }
+            if matches(colors) { return colors }
+            guard CACurrentMediaTime() < deadline else {
+                XCTFail("Window pixels did not match. Last sample \(colors)", file: file, line: line)
+                throw CancellationError()
+            }
         }
     }
 
@@ -327,7 +355,8 @@ class HostedView: BrowserSessionTestCase {
         var match: NSObject?
         try await rendered("scroll to \(name)") {
             if let element = self.accessible(name, in: view, matching: {
-                !$0.accessibilityFrame.isEmpty && $0.accessibilityFrame.intersects(bounds)
+                let frame = $0.accessibilityFrame
+                return !frame.isEmpty && frame.intersects(bounds)
             }) {
                 match = element
                 return true
@@ -482,9 +511,11 @@ extension HostedView {
         var frame = CGRect.null
         var changed = ContinuousClock.now
         return try await control(name, in: view, matching: { element in
-            guard matches(element), !element.accessibilityFrame.isEmpty else { return false }
-            if element.accessibilityFrame != frame {
-                frame = element.accessibilityFrame
+            guard matches(element) else { return false }
+            let current = element.accessibilityFrame
+            guard !current.isEmpty else { return false }
+            if current != frame {
+                frame = current
                 changed = .now
             }
             return changed.duration(to: .now) >= .milliseconds(150)
