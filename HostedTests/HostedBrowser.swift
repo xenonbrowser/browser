@@ -20,7 +20,8 @@ final class HostedBrowser {
     var defaults: UserDefaults { browser.profile.defaults }
     var support: SupportStore { browser.profile.support }
 
-    init(in test: HostedView, feedbackPreview: FeedbackPreview? = nil, syncPreview: SyncPreview = SyncPreview(),
+    init(in test: HostedView, feedbackPreview: FeedbackPreview? = nil, following: Bool = true,
+         syncPreview: SyncPreview = SyncPreview(),
          prepare: (BrowserFixture) throws -> Void = { _ in }) async throws {
         let fixture = try BrowserFixture()
         self.fixture = fixture
@@ -39,7 +40,9 @@ final class HostedBrowser {
         let device = SyncProfileTests.Device(service: syncPreview)
         let icons = IconHost()
         let folder = fixture.directory.appending(path: "Downloads")
-        let browser = fixture.launch(downloads: DownloadStore(directory: folder, journal: defaults),
+        feedback = try Self.composer(feedbackPreview, fixture: fixture, following: following)
+        let updates = UpdateNotices(defaults: defaults, reports: feedback.reports, preview: feedbackPreview != nil)
+        let browser = fixture.launch(updates: updates, downloads: DownloadStore(directory: folder, journal: defaults),
                                      support: SupportStore(defaults: defaults, application: { icons }),
                                      syncAccount: device.connect)
         profiles = BrowserProfiles(original: browser.profile, support: fixture.directory,
@@ -48,12 +51,11 @@ final class HostedBrowser {
             try await profiles.disposeForTesting(downloadsFolder: folder)
         }
         scene = BrowserScene(profiles: profiles, sessionID: "single")
-        feedback = try Self.composer(feedbackPreview, fixture: fixture)
         await browser.tabManager.finishRestoration()
         browser.tabManager.selectedTab?.wantsAddressFocus = false
     }
 
-    private static func composer(_ preview: FeedbackPreview?, fixture: BrowserFixture) throws -> XenonFeedbackStore {
+    static func composer(_ preview: FeedbackPreview?, fixture: BrowserFixture, following: Bool = true) throws -> XenonFeedbackStore {
         let directory = fixture.directory.appending(path: "Feedback")
         let diagnostics = FeedbackDiagnosticStore(directory: directory.appending(path: "Diagnostics"))
         guard let preview else {
@@ -61,9 +63,17 @@ final class HostedBrowser {
         }
         let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://feedback.invalid", appId: XenonFeedbackStore.appId))
         let transport: FeedbackClient.Transport = { try await preview.respond($0) }
+        let number = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+        let build = ReleaseNotes.Build(version: BrowserStore.version, number: number, channel: .testflight)
         let reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport),
                                       publishers: ["preview": preview.pin], directory: directory.appending(path: "Reports"),
-                                      receipts: InMemoryFeedbackReceiptStore())
+                                      enrollmentEnabled: following, receipts: InMemoryFeedbackReceiptStore(),
+                                      loadBuild: { build },
+                                      loadNotes: { build in
+                                          FeedbackConfiguration.changelog(preview: true).flatMap {
+                                              ReleaseNotes.Installed.read(in: $0, build: build)
+                                          }
+                                      })
         return XenonFeedbackStore(endpoint: endpoint, transport: transport, device: preview, defaults: fixture.defaults,
                                   directory: directory, diagnosticStore: diagnostics, reports: reports)
     }

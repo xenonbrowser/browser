@@ -69,13 +69,14 @@
     "pauseListen": "XenonTests/BrowserSessionTests/testToolbarListenGivesItsPlaceToPauseUntilStopped",
     "pillDrag": "XenonUITests/ViewportUITests/testDraggingTheButtonPillMovesItToTheOtherEdge",
     "reportFromTabs": "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs",
-    "reportPrivate": "XenonUITests/SettingsUITests/testPrivateGeneralFeedbackDoesNotOfferFollowing",
-    "reportRelaunch": "XenonUITests/SettingsUITests/testAlwaysFollowSettingOffersSkipAfterRelaunch",
-    "reportFix": "XenonUITests/SettingsUITests/testFollowedFixOpensItsInstalledEntry",
+    "reportPrivate": "XenonTests/FeedbackHostedTests/testPrivateGeneralFeedbackDoesNotOfferFollowing",
+    "reportRelaunch": "XenonTests/FeedbackHostedTests/testAlwaysFollowSettingOffersSkipAfterRelaunch",
+    "reportNotice": "XenonTests/FeedbackHostedTests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
+    "reportFix": "XenonTests/FeedbackHostedTests/testFollowedFixOpensItsInstalledEntry",
     "profileSwitch": "XenonUITests/EdgeToolbarUITests/testFirstAddressLoadsAfterSwitchingIntoAProfile",
     "readerReturn": "XenonUITests/PageToolsUITests/testLeavingReaderRestoresTheOriginalPageScrollPosition",
     "walkthroughPractice": "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
-    "reportConsent": "XenonUITests/SettingsUITests/testFeedbackFollowChoiceIsVoluntary",
+    "reportConsent": "XenonTests/FeedbackHostedTests/testFeedbackFollowChoiceIsVoluntary",
     "startReport": "XenonTests/BrowserSessionTests/testPageReportIdentifiesTheStartPage",
     "privateReport": [
       "XenonTests/BrowserSessionTests/testPrivatePageReportOffersTheAddressAndCanOmitIt",
@@ -160,20 +161,21 @@
     "contextualChoices": "XenonTests/BrowserSessionTests/testContextualButtonChoicesSurviveDisablingAndReopeningTheToolbar",
     "reportJourneys": [
       "@reportFix",
-      "XenonUITests/SettingsUITests/testInstalledFixMovesItsOpenedReportToArchived",
-      "XenonUITests/SettingsUITests/testMarkAllAsReadClearsEveryUpdatedReport",
-      "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
-      "XenonUITests/SettingsUITests/testStillHappeningSendsANewReportAboutAFixWithoutANote",
-      "XenonUITests/SettingsUITests/testStillHappeningReplacesSettingsWithTheFilledReport",
+      "XenonTests/FeedbackHostedTests/testInstalledFixMovesItsOpenedReportToArchived",
+      "XenonTests/FeedbackHostedTests/testMarkAllAsReadClearsEveryUpdatedReport",
+      "@reportNotice",
+      "XenonTests/FeedbackHostedTests/testStillHappeningSendsANewReportAboutAFixWithoutANote",
+      "XenonTests/FeedbackHostedTests/testStillHappeningReplacesSettingsWithTheFilledReport",
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsFromMyReports",
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsOverSettings",
       "@reportFromTabs",
-      "XenonUITests/SettingsUITests/testAlwaysFollowHelpFitsBesideOtherInfoButtons",
+      "XenonTests/FeedbackHostedTests/testMyReportsWithNoOpenTabs",
+      "XenonTests/FeedbackHostedTests/testAlwaysFollowHelpFitsBesideOtherInfoButtons",
       "@reportConsent",
-      "XenonUITests/SettingsUITests/testFollowedFeedbackOpensVerifiedHistory",
+      "XenonTests/FeedbackHostedTests/testFollowedFeedbackOpensVerifiedHistory",
       "@reportRelaunch",
       "@reportPrivate",
-      "XenonUITests/SettingsUITests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
+      "XenonTests/FeedbackHostedTests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
     ],
     "pageAttachment": "XenonUITests/EdgeToolbarUITests/testPageReportAttachesAndRemovesTheCurrentScreenshot",
     "panelAttachment": "XenonUITests/EdgeToolbarUITests/testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured",
@@ -185,7 +187,7 @@
       "XenonUITests/EdgeToolbarUITests/testPrivateLockClosesAnOpenFeedbackScreenshot",
       "XenonUITests/EdgeToolbarUITests/testPastedImagesAttachToTheReportUpToTheLimit"
     ],
-    "crashReview": "XenonUITests/SettingsUITests/testUnexpectedCloseOpensCrashReportForReview",
+    "crashReview": "XenonTests/FeedbackHostedTests/testUnexpectedCloseOpensCrashReportForReview",
     "settings": "XenonUITests/SettingsUITests/testSettingsSurface",
     "savedSettings": "XenonUITests/SettingsUITests/testSavedSettingsSurviveColdRelaunch",
     "artwork": "XenonTests/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
@@ -405,10 +407,11 @@
       "XenonTests/FeedbackTests/testReportStillInProgressOffersNoInstalledFix",
       "XenonTests/FeedbackTests/testInstalledFixWithoutANoteArchivesItsReportWithNoEntryToOpen",
       "XenonTests/FeedbackTests/testInstalledFixesForSeveralReportsNameEachNote",
-      "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts"
+      "@reportNotice"
     ],
     "accounts": [
       "XenonTests/SyncProfileTests",
+      "XenonTests/SyncHostedTests",
       "XenonUITests/SyncUITests"
     ]
   },
@@ -461,7 +464,7 @@
       "BrowserStore": {
         "showLibrary()": ["@library"],
         "showRestoredLibrary()": ["@library"],
-        "showReleaseNotes()": ["@replayHighlights"],
+        "showReleaseNotes()": ["@replayHighlights", "@reportFix", "@reportNotice"],
         "requestProfile()": ["@profilePages", "@quickProfiles"],
         "openInProfile()": ["@profilePages", "@websiteProfile"],
         "rememberLocation()": ["@siteLocation"],
@@ -642,6 +645,7 @@
       "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
     ],
     "Browser/UpdateNotices": [
+      "@reportNotice",
       "@savedSettings",
       "XenonTests/BrowserSessionTests/testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed",
       "XenonTests/BrowserSessionTests/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
@@ -694,6 +698,7 @@
       "@widgetTheme"
     ],
     "Browser/BrowserTab": [
+      "@reportFix",
       "@formSignIn",
       "@shared",
       "@addressNavigation",
@@ -732,6 +737,7 @@
       "XenonTests/SessionViewportTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
     ],
     "Browser/BundledChangelogSchemeHandler": [
+      "@reportFix",
       "@replayHighlights",
       "@sampleNotes"
     ],
@@ -796,6 +802,7 @@
       "@translation"
     ],
     "UI/BrowserNotices": [
+      "@reportNotice",
       "XenonTests/BrowserSessionTests/testBookmarkConfirmationUndoesTheSaveInThePresentingTab",
       "XenonTests/BrowserSessionTests/testEachNoticeIsReadOutOnceWithItsAction",
       "XenonTests/BrowserSessionTests/testUndoCloseWaitsWhileVoiceOverRuns",
@@ -824,7 +831,7 @@
       "@website",
       "@readingVoice",
       "XenonTests/FeedbackTests/testReportPushFollowsReportAlertsUntilTurnedOffOrNothingIsFollowed",
-      "XenonUITests/SettingsUITests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
+      "XenonTests/FeedbackHostedTests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
     ],
     "UI/Settings/PrivacySettings": [
       "XenonTests/SettingsHostedTests/testPrivateDarkPagesCanReturnToWebsiteSettings",
@@ -848,8 +855,8 @@
       "@settings",
       "@search",
       "XenonUITests/LibraryUITests/testBookmarkEditorFromSettingsNeedsNoOpenTab",
-      "XenonUITests/SettingsUITests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
-      "XenonUITests/SettingsUITests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
+      "XenonTests/FeedbackHostedTests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
+      "XenonTests/FeedbackHostedTests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
     ],
     "UI/Settings/SupportSettings": [
       "XenonTests/SettingsHostedTests/testSupportXenonOpensFromSettingsWithoutAnAccount",
@@ -1050,8 +1057,8 @@
       "@feedbackImages",
       "@crashReview",
       "@privateReport",
-      "XenonUITests/SettingsUITests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
-      "XenonUITests/SettingsUITests/testGeneralFeedbackLetsYouOptOutOfTriage"
+      "XenonTests/FeedbackHostedTests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
+      "XenonTests/FeedbackHostedTests/testGeneralFeedbackLetsYouOptOutOfTriage"
     ],
     "UI/Feedback/MyReportsView": [
       "@reportState",

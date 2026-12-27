@@ -972,11 +972,12 @@ test("queue manifest survives the output limit and workers refuse a missing sele
 });
 
 test("queue pruning distinguishes boilerplate, executable gaps, startup and feature hits", t => {
-  const path = "XenonApp/Browser/FeedbackConfiguration.swift";
+  // The sheet also owns attachment journeys, which supply the unrecorded case.
+  const path = "XenonApp/UI/Feedback/FeedbackSheet.swift";
   const source = "import SwiftUI\n@MainActor\nstruct Feedback {\n    let title: String\n    func load() {\n        start()\n        send()\n        if ready {\n            save()\n        }\n        publish()\n    }\n}\n";
   const { dir, commit, landing, dispatch } = queueStack(t, { [path]: source });
-  const id = "XenonUITests/SettingsUITests/testMarkAllAsReadClearsEveryUpdatedReport";
-  const other = "XenonUITests/SettingsUITests/testInstalledFixMovesItsOpenedReportToArchived";
+  const id = "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsFromMyReports";
+  const other = "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsOverSettings";
   const tests = Object.fromEntries(Array.from({ length: 20 }, (_, i) =>
     [i === 0 ? id : i === 1 ? other : "test" + i, { [path]: i === 1 ? [] : [[6, i ? 6 : 11]] }]));
   mkdirSync(join(dir, ".cache"));
@@ -1069,10 +1070,12 @@ for (const [pr, { paths, direct }] of Object.entries(replays)) test("queue repla
       "XenonTests/BrowserSessionTests/testBackNeverSendsAFormAgainOnceItsProcessEnded"], // #471
   };
   for (const id of [...direct, ...detectors[pr]]) assert.ok(pad.some(parent => id === parent || id.startsWith(parent + "/")), id);
-  const count = ids => ids.filter(id => id.startsWith("XenonUITests/")).length;
+  // Direct edits must run in both plans (asserted above). Measure the reduction
+  // only among UI journeys added by file ownership, as that pool shrinks.
+  const count = ids => ids.filter(id => id.startsWith("XenonUITests/") && !direct.includes(id)).length;
   const edits = new Map([...suites].map(([suite, ids]) => ["UITests/" + suite + ".swift", ids]));
   const before = count(plan([...paths, ...edits.keys()], edits, { folding: new Map() }).pad);
-  t.diagnostic("#" + pr + " iPad UI " + before + " -> " + count(pad));
+  t.diagnostic("#" + pr + " indirect iPad UI " + before + " -> " + count(pad));
   assert.ok(count(pad) <= before * 0.75, "iPad UI " + before + " -> " + count(pad));
 });
 
@@ -1350,7 +1353,7 @@ test("the notes each build bundles run the tests that read them, and the coverag
       "XenonTests/FeedbackTests/testReportStillInProgressOffersNoInstalledFix",
       "XenonTests/FeedbackTests/testInstalledFixWithoutANoteArchivesItsReportWithNoEntryToOpen",
       "XenonTests/FeedbackTests/testInstalledFixesForSeveralReportsNameEachNote",
-      "XenonUITests/SettingsUITests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
+      "XenonTests/FeedbackHostedTests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
     ], path);
   }
   assert.deepEqual(plan(["ui-test-coverage.mjs", "xenon-tests.mjs", "test-selection.mjs", "test-ownership.json", "sim-runner.mjs", "xcresult-health.mjs"]

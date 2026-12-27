@@ -346,16 +346,17 @@ extension HostedView {
     }
 
     @discardableResult
-    func toggle(_ title: String, isOn: Bool, in window: UIWindow,
+    func toggle(_ title: String, isOn: Bool, in window: UIWindow, requireEnabled: Bool = false,
                 file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         try await control(title, in: window, matching: {
+            if requireEnabled && ($0.accessibilityTraits.contains(.notEnabled) || ($0 as? UIControl)?.isEnabled == false) { return false }
             if let toggle = $0 as? UISwitch { return toggle.isOn == isOn }
             return $0.accessibilityValue == (isOn ? "1" : "0")
         }, file: file, line: line)
     }
 
     func flip(_ title: String, from initial: Bool, in window: UIWindow) async throws {
-        let element = try await toggle(title, isOn: initial, in: window)
+        let element = try await toggle(title, isOn: initial, in: window, requireEnabled: true)
         if let toggle = element as? UISwitch {
             XCTAssertTrue(toggle.isEnabled)
             toggle.setOn(!initial, animated: false)

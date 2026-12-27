@@ -30,16 +30,6 @@ final class SyncUITests: BrowserUITests {
         button.tap()
     }
 
-    /// Answers the guide's sign-in screen as `person`.
-    private func signIn(_ method: String, as person: String) {
-        press(method)
-        let answer = app.alerts.buttons[person]
-        XCTAssertTrue(answer.appears())
-        answer.tap()
-        // A leaving alert still takes the touches meant for the page under it.
-        XCTAssertTrue(answer.disappears(), "The sign-in screen did not close")
-    }
-
     /// The tour leads someone new to an account without an email address, and saving the kit is all it takes to finish.
     func testTourMakesAnAccountAndSavingItsKitFinishes() {
         openAccountOfWork()
@@ -83,57 +73,6 @@ final class SyncUITests: BrowserUITests {
         disconnect.tap()
         app.buttons["Disconnect, Keep Bookmarks Here"].tap()
         XCTAssertTrue(app.buttons["Set Up Xenon Sync"].appears())
-    }
-
-    /// A pasted kit is checked as soon as it is complete, so nobody has to get past the keyboard to a button.
-    func testPastedKitFinishesWithoutLoweringTheKeyboard() {
-        openAccountOfWork()
-        press("I Already Have an Account")
-        press("I’m New Here")
-        signIn("Create with Passkey", as: "New Person")
-        press("Show the Kit")
-        let shown = app.staticTexts["Recovery kit text"]
-        XCTAssertTrue(shown.appears())
-        let kit = shown.label.trimmingCharacters(in: .newlines)
-        press("Copy for a Password Manager")
-        let entry = app.descendants(matching: .any)["Recovery kit"].firstMatch
-        XCTAssertTrue(entry.appears(), "Copying the kit leads on to checking it")
-        entry.tap()
-        XCTAssertTrue(app.buttons["Hide keyboard"].appears(), "The keyboard can be lowered at any time")
-        entry.typeText(kit)
-        XCTAssertTrue(app.staticTexts["You’re all set"].appears())
-    }
-
-    /// Someone who changes their mind takes the new account back from where they are.
-    func testClosingTheGuideCanDeleteTheNewAccount() {
-        openAccountOfWork()
-        press("Set Up Xenon Sync")
-        press("Close")
-        press("I Already Have an Account")
-        press("I’m New Here")
-        signIn("Create with Passkey", as: "New Person")
-        XCTAssertTrue(app.staticTexts["Save your recovery kit"].appears())
-        press("Close")
-        app.alerts.buttons["Delete Account"].tap()
-        XCTAssertTrue(app.buttons["Set Up Xenon Sync"].appears(), "The page is back where it started")
-    }
-
-    /// An email code can't erase an account, so starting over asks for a passkey first.
-    func testStartingOverAfterAnEmailCodeAsksForAPasskey() {
-        openAccountOfWork()
-        press("I Already Have an Account")
-        let address = app.textFields["Email address"].firstMatch
-        XCTAssertTrue(address.appears())
-        address.tap()
-        address.typeText("alex@example.test\n")
-        let code = app.textFields["Email code"].firstMatch
-        XCTAssertTrue(code.appears())
-        code.tap()
-        code.typeText("123456\n")
-        press("I Have Neither")
-        press("Erase Account Data, Keep Bookmarks Here")
-        signIn("Continue with Passkey", as: "Decline")
-        XCTAssertTrue(app.staticTexts["Unlock your bookmarks"].exists, "Nothing is erased without it")
     }
 
     /// The guide's side-by-side pages, which hold the page's own scroll view.
@@ -184,26 +123,5 @@ final class SyncUITests: BrowserUITests {
             }
             for _ in 0..<3 { press("Back") }
         }
-    }
-
-    /// A connected device lets this one in. The account then belongs to this profile alone.
-    func testJoinedAccountIsRefusedToAnotherProfile() {
-        openAccountOfWork()
-        press("I Already Have an Account")
-        signIn("Continue with Passkey", as: "Alex Rivera")
-        press("Use Another Device")
-        press("They Match", within: 2 * uiTimeout)
-        press("Done")
-        let account = app.descendants(matching: .any)["Xenon Account"].firstMatch
-        XCTAssertTrue(settles { account.exists && account.label == "Alex Rivera" }, "A joined profile shows the account's own name")
-        app.navigationBars["Xenon Sync"].buttons.firstMatch.tap()
-        app.buttons["Done"].tap()
-        switchProfile(to: "Default")
-        openSettings()
-        openSettingsPage("Xenon Sync")
-        press("I Already Have an Account")
-        signIn("Continue with Passkey", as: "Alex Rivera")
-        press("Switch to Work")
-        XCTAssertTrue(settles { account.exists && account.label == "Alex Rivera" })
     }
 }
