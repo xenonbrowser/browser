@@ -424,6 +424,34 @@ final class BrowserPrivacyTests: XCTestCase {
         }
     }
 
+    func testPendingSignInEndsOnceWhenTheAlertOrTabGoesAway() async throws {
+        let page = try XCTUnwrap(URL(string: "http://router.example:8080/"))
+        for releaseTab in [false, true] {
+            var tab: BrowserTab? = BrowserTab(isPrivate: true, websiteDataStore: .nonPersistent()).hosted()
+            let view = try XCTUnwrap(tab?.displayWebView())
+            let window = try showing(view)
+            let root = try XCTUnwrap(window.rootViewController)
+            defer { root.dismiss(animated: false); window.isHidden = true }
+            await completedNavigation(of: try XCTUnwrap(tab)) { view.loadHTMLString("Router", baseURL: page) }
+            let answers = challenge(try XCTUnwrap(tab), in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
+            let alert = try XCTUnwrap(root.presentedViewController as? UIAlertController)
+            try await rendered("Sign-in ready") { alert.viewIfLoaded?.window != nil && !alert.isBeingPresented }
+            XCTAssertTrue(answers.dispositions.isEmpty)
+            if releaseTab {
+                let released: @MainActor () -> Bool = { [weak tab] in tab == nil }
+                tab = nil
+                try await rendered("Tab released", released)
+            } else {
+                await withCheckedContinuation { done in root.dismiss(animated: false) { done.resume() } }
+                try await promptLeaves(root)
+                await ScreenRefreshes.wait(1)
+            }
+            XCTAssertEqual(answers.dispositions, [.performDefaultHandling], releaseTab ? "Tab released" : "Alert dismissed")
+            tab?.dialogs.cancelPanel()
+            XCTAssertEqual(answers.dispositions.count, 1)
+        }
+    }
+
     /// Choosing the other pane's tab changes both panes one after the other, and the page stays in sight throughout.
     func testServerSignInStaysWhileItsPageMovesToTheOtherPane() async throws {
         let fixture = try BrowserFixture()

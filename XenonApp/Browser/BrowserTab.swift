@@ -124,7 +124,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) lazy var reader = TabReaderController(self)
     private(set) lazy var translator = TabTranslationController(self)
     private(set) lazy var popUps = TabPopUpController(self)
-    private(set) lazy var dialogs = TabPageDialogs(self)
+    private var pageDialogs: TabPageDialogs?
+    var dialogs: TabPageDialogs {
+        if let pageDialogs { return pageDialogs }
+        let dialogs = TabPageDialogs(self)
+        pageDialogs = dialogs
+        return dialogs
+    }
     /// Only a live WebKit child has an opener. Restoring a tab never restores this permission.
     private var openerID: UUID?
     /// The tab whose tapped link opened this one, kept in memory only. A script's window has none.
@@ -464,7 +470,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         loadedWebView = nil
     }
 
-    deinit {
+    isolated deinit {
+        pageDialogs?.cancelPanel()
         processRiskGrace?.cancel()
         scriptPreparation?.cancel()
         webProcessWarmup?.cancel()
@@ -1946,8 +1953,11 @@ extension BrowserTab: WKUIDelegate {
 
     @available(iOS 27.0, *)
     func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
-                 initiatedBy frame: WKFrameInfo) async -> WKPermissionDecision {
-        await dialogs.locationPermission(in: webView, host: origin.host)
+                 initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        // An async delegate would keep the tab alive until the question it owns was answered.
+        Task.immediate { [dialogs, host = origin.host] in
+            decisionHandler(await dialogs.locationPermission(in: webView, host: host))
+        }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
