@@ -174,6 +174,13 @@ test("only main shard 1 fills the compilation cache and only simulator builds re
       assert.equal(enabled("save", context), false, "immutable hit");
     }
   }
+  const swiftStep = steps.find(s => s.includes("name: Run the Swift package tests on macOS"));
+  assert.match(swiftStep, /cd "\$XENON_BUILD_ROOT" && swift test --scratch-path \.build\/swiftpm/u);
+  const swiftRestore = steps.find(s => s.includes("name: Restore Swift package products"));
+  assert.match(swiftRestore, /key: swiftpm-v2-/u);
+  assert.match(swiftRestore, /env\.XENON_BUILD_ROOT != ''/u);
+  const swiftSave = steps.find(s => s.includes("name: Save Swift package products"));
+  assert.match(swiftSave, /env\.XENON_BUILD_ROOT != ''/u);
 });
 
 test("a draft becoming ready starts CI alongside the usual pull request events", () => {

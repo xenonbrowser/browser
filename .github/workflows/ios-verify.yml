@@ -224,20 +224,29 @@ jobs:
           name: third-party
           files: scripts/third-party.test.mjs scripts/app-icon-bitmaps.test.mjs
       # Isolate SwiftPM's build tree from the framework, icon catalog and test results under .build.
+      # Run inside XENON_BUILD_ROOT when present so GitHub Macs and GetMac share identical SwiftPM paths.
       - name: Restore Swift package products
-        if: &package-tests matrix.shard == 2 || (steps.changed.outcome == 'success' && steps.changed.outputs.package != 'false')
+        if: (matrix.shard == 2 || (steps.changed.outcome == 'success' && steps.changed.outputs.package != 'false')) && env.XENON_BUILD_ROOT != ''
         id: swift
         env: *github-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/swiftpm
-          key: swiftpm-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved', '.build/setup-ios/action.yml', 'rust-toolchain.toml', 'Core/AdblockFFI/**', 'scripts/third-party.sh', 'patches/**') }}
+          key: swiftpm-v2-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved', '.build/setup-ios/action.yml', 'rust-toolchain.toml', 'Core/AdblockFFI/**', 'scripts/third-party.sh', 'patches/**') }}
       - name: Run the Swift package tests on macOS
         id: packageTests
-        if: *package-tests
+        if: matrix.shard == 2 || (steps.changed.outcome == 'success' && steps.changed.outputs.package != 'false')
         # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
         run: |
-          swift test --scratch-path .build/swiftpm --xunit-output "$RUNNER_TEMP/xenon-core.xml"
+          if [ -n "${XENON_BUILD_ROOT:-}" ]; then
+            mkdir -p "$XENON_BUILD_ROOT/.build"
+            rm -rf "$XENON_BUILD_ROOT/.build/swiftpm"
+            if [ -d .build/swiftpm ]; then mv .build/swiftpm "$XENON_BUILD_ROOT/.build/swiftpm"; fi
+            (cd "$XENON_BUILD_ROOT" && swift test --scratch-path .build/swiftpm --xunit-output "$RUNNER_TEMP/xenon-core.xml")
+            if [ -d "$XENON_BUILD_ROOT/.build/swiftpm" ]; then mv "$XENON_BUILD_ROOT/.build/swiftpm" .build/swiftpm; fi
+          else
+            swift test --scratch-path .build/swiftpm --xunit-output "$RUNNER_TEMP/xenon-core.xml"
+          fi
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP"/xenon-core*.xml
       - name: Flag failing checks the shadow plan would omit
         if: >-
@@ -246,7 +255,7 @@ jobs:
            (steps.bundleTests.outcome == 'failure' && !fromJSON(inputs.queue).shadow.bundle))
         run: echo "::warning::Incremental selection would miss the failing package or bundle check"
       - name: Save Swift package products
-        if: steps.swift.outcome == 'success' && steps.swift.outputs.cache-hit != 'true' && (inputs.background || github.event_name == 'merge_group')
+        if: steps.swift.outcome == 'success' && steps.swift.outputs.cache-hit != 'true' && env.XENON_BUILD_ROOT != '' && (inputs.background || github.event_name == 'merge_group')
         env: *github-cache
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

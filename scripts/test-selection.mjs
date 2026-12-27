@@ -374,8 +374,9 @@ export function queueShards(selected, slots) {
     if (Array.isArray(methods)) expanded.push(id);
     return methods;
   }).map(id => ({ id, cost: estimate([id]).seconds })).sort((a, b) => b.cost - a.cost);
-  // Run 51970382371: package 84s, bundle 30s. Budget one second each for size and responsiveness.
-  const fixed = estimate(primary).seconds + 2 + (selected.package ? 84 : 0) + (selected.bundle ? 30 : 0);
+  // Package tests run with a shared-path SwiftPM cache (~25s); bundle takes ~30s.
+  // Budget one second each for size and responsiveness.
+  const fixed = estimate(primary).seconds + 2 + (selected.package ? 25 : 0) + (selected.bundle ? 30 : 0);
   const phones = estimate(handset).seconds + estimate(duo).seconds;
   function balance(extra) {
     const shards = { 0: { pad: [...primary], handset: split ? [] : handset, duo: split ? [] : duo } };
@@ -397,9 +398,11 @@ export function queueShards(selected, slots) {
     return { shards, seconds: Math.max(...loads) };
   }
   let plan = balance(false);
-  if (plan.seconds > 1800 && slots.length > Object.keys(plan.shards).length) {
+  // A cached GetMac build takes ~2 minutes, so add a free overflow runner once the critical
+  // path exceeds 8 minutes and the extra runner shaves at least 2 minutes off it.
+  if (plan.seconds > 480 && slots.length > Object.keys(plan.shards).length) {
     const wider = balance(true);
-    if (wider.seconds < plan.seconds && wider.shards.overflow.pad.length) plan = wider;
+    if (plan.seconds - wider.seconds >= 120 && wider.shards.overflow.pad.length) plan = wider;
   }
   const { shards } = plan;
   // No partition needed. Preserve the original selectors and their class skip semantics.
