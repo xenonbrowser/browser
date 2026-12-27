@@ -114,13 +114,11 @@ struct PrivacyTests {
         #expect(preferences == BrowserPreferences())
     }
 
-    @Test func offLevelProducesEmptyValidRuleList() throws {
-        let json = try ContentBlockerRuleGenerator.makeJSON(
+    @Test func offLevelNeedsNoRuleListEvenWithExceptions() throws {
+        #expect(try ContentBlockerRuleGenerator.makeJSON(
             settings: PrivacySettings(shieldLevel: .off),
             exceptions: ["example.com"]
-        )
-        #expect(json == "[]")
-        _ = try JSONSerialization.jsonObject(with: Data(json.utf8))
+        ) == nil)
     }
 
     @Test func standardRulesContainExpectedActions() throws {
@@ -143,7 +141,7 @@ struct PrivacyTests {
             blockScripts: false,
             upgradeConnections: false
         )
-        #expect(try decodedRules(settings: settings).isEmpty)
+        #expect(try ContentBlockerRuleGenerator.makeJSON(settings: settings) == nil)
     }
 
     @Test func scriptBlockingAddsGlobalScriptRule() throws {
@@ -162,17 +160,16 @@ struct PrivacyTests {
     }
 
     @Test func aggressiveModeAddsSocialWidgetRule() throws {
-        var standard = PrivacySettings(
+        var settings = PrivacySettings(
             blockAds: false,
             blockTrackers: false,
             blockThirdPartyCookies: false,
             blockFingerprinting: false,
             upgradeConnections: false
         )
-        let standardCount = try decodedRules(settings: standard).count
-        standard.shieldLevel = .aggressive
-        let aggressiveCount = try decodedRules(settings: standard).count
-        #expect(aggressiveCount > standardCount)
+        #expect(try ContentBlockerRuleGenerator.makeJSON(settings: settings) == nil)
+        settings.shieldLevel = .aggressive
+        #expect(try !decodedRules(settings: settings).isEmpty)
     }
 
     @Test func exceptionsAreNormalizedDeduplicatedAndPlacedLast() throws {
@@ -193,10 +190,17 @@ struct PrivacyTests {
 
 #if canImport(WebKit)
     @Test @MainActor func generatedRulesCompileInWebKit() async throws {
-        let lists = [try ContentBlockerRuleGenerator.makeJSON(
-            settings: PrivacySettings(shieldLevel: .aggressive, blockScripts: true),
-            exceptions: ["example.com", "münchen.de"]
-        )]
+        let settings = [
+            PrivacySettings(shieldLevel: .aggressive, blockScripts: true),
+            PrivacySettings(shieldLevel: .off),
+            PrivacySettings(blockThirdPartyCookies: false, blockFingerprinting: false)
+        ]
+        // WebKit rejects a list without rules, so settings that need none must not produce one.
+        let lists = try settings.compactMap {
+            try ContentBlockerRuleGenerator.makeJSON(
+                settings: $0, exceptions: $0.shieldLevel == .aggressive ? ["example.com", "münchen.de"] : [])
+        }
+        #expect(!lists.isEmpty)
         let store = try #require(WKContentRuleListStore.default())
         for (index, json) in lists.enumerated() {
             let identifier = "xenon-core-tests-\(UUID().uuidString)"
@@ -214,10 +218,10 @@ struct PrivacyTests {
         settings: PrivacySettings,
         exceptions: [String] = []
     ) throws -> [[String: Any]] {
-        let json = try ContentBlockerRuleGenerator.makeJSON(
+        let json = try #require(try ContentBlockerRuleGenerator.makeJSON(
             settings: settings,
             exceptions: exceptions
-        )
+        ))
         return try #require(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]]
         )
