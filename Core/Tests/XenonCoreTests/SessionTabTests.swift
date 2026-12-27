@@ -1635,11 +1635,14 @@ extension BrowserSessionTests {
         XCTAssertEqual(spoken.texts, ["Reader isn’t available for this page."])
         XCTAssertEqual(spoken.whileLocked, 0, "A locked private tab was read out")
     }
+}
 
+extension BrowserSessionTestCase {
     /// Read the menu UIKit actually presented. Its collection cells don't implement
     /// accessibilityActivate, but each enabled UIAction retains the app's handler.
-    private func menu(_ title: String, in window: UIWindow, submenu: String? = nil,
-                      file: StaticString = #filePath, line: UInt = #line) async throws -> [UIAction] {
+    func menu(_ title: String, in window: UIWindow, submenu: String? = nil,
+              matching matches: @escaping (NSObject) -> Bool = { _ in true },
+              file: StaticString = #filePath, line: UInt = #line) async throws -> [UIAction] {
         func visibleMenu(in view: UIView) -> (UIContextMenuInteraction, UIMenu)? {
             for case let interaction as UIContextMenuInteraction in view.interactions {
                 var presented: UIMenu?
@@ -1662,7 +1665,9 @@ extension BrowserSessionTests {
         var activated = false
         var presentation: (UIContextMenuInteraction, UIMenu)?
         try await rendered("Open \(title)") {
-            if !activated { activated = self.accessible(title, in: window)?.accessibilityActivate() == true }
+            if !activated {
+                activated = self.accessible(title, in: window, matching: matches)?.accessibilityActivate() == true
+            }
             presentation = visibleMenu(in: window)
             return presentation != nil
         }
@@ -1677,12 +1682,14 @@ extension BrowserSessionTests {
         return entries.compactMap { $0 as? UIAction }.filter { !$0.attributes.contains(.hidden) }
     }
 
-    private func choose(_ item: String, from actions: [UIAction], file: StaticString = #filePath, line: UInt = #line) throws {
+    func choose(_ item: String, from actions: [UIAction], file: StaticString = #filePath, line: UInt = #line) throws {
         let action = try XCTUnwrap(actions.first { $0.title == item && !$0.attributes.contains(.disabled) },
                                    "Missing \(item) in \(actions.map(\.title))", file: file, line: line)
         UIControl().sendAction(action)
     }
+}
 
+extension BrowserSessionTests {
     private func withListeningToolbar(_ buttons: String = "tabs,handle,share", more: String = "", privateTab: Bool = false,
                                       contextual: Bool = true, hidden: String = "",
                                       check: (UIWindow) async throws -> Void) async throws {

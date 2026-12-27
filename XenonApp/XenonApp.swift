@@ -495,10 +495,10 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     }
 }
 
-private struct BrowserSceneRoot: View {
+struct BrowserSceneRoot: View {
     @EnvironmentObject private var scene: BrowserScene
 
-    @ObservedObject private var profiles = BrowserApplication.profiles
+    @ObservedObject var profiles = BrowserApplication.profiles
 
     var body: some View {
         Group {

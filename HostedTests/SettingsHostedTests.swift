@@ -1,0 +1,447 @@
+import SwiftUI
+import WebKit
+import XCTest
+@testable import Xenon
+import XenonCore
+
+extension HostedView {
+    /// Measure from the first laid-out row through the navigation transition, including the final layout.
+    @discardableResult
+    func arrives(_ name: String, on page: String, in window: UIWindow, before: CGRect? = nil) async throws -> NSObject {
+        // The outgoing navigation title can have the same name as the returning link.
+        func matches(_ element: NSObject) -> Bool {
+            !element.accessibilityFrame.isEmpty && (page != "Settings" || element.accessibilityTraits.contains(.button))
+        }
+        let first = try await control(name, in: window, matching: matches).accessibilityFrame
+        var bar: UINavigationBar?
+        try await awaitCondition("Navigation bar for \(page)") {
+            bar = self.elements(in: window) { $0 is UINavigationBar }.compactMap { $0 as? UINavigationBar }
+                .last { $0.topItem?.title == page && !$0.isHidden && !$0.bounds.isEmpty }
+            return bar != nil
+        }
+        let navigation = try XCTUnwrap(bar?.delegate as? UINavigationController)
+        var movement: CGFloat = 0
+        try await awaitCondition("Completed slide to \(page)") {
+            guard let row = self.accessible(name, in: window, matching: matches) else { return false }
+            movement = max(movement, abs(row.accessibilityFrame.minY - first.minY))
+            return navigation.transitionCoordinator == nil
+        }
+        try await commitDisplay(of: window)
+        let row = try await control(name, in: window, matching: matches)
+        XCTAssertLessThanOrEqual(movement, 1, name)
+        XCTAssertEqual(row.accessibilityFrame.minY, first.minY, accuracy: 1, name)
+        if let before { XCTAssertEqual(row.accessibilityFrame.minY, before.minY, accuracy: 1, name) }
+        return row
+    }
+
+    func lockedChoice(_ name: String, on page: String, selected: String? = nil, in window: UIWindow) async throws {
+        try await value(name, equals: "Locked", in: window)
+        let gallery = try frontView(in: window)
+        func selectedCount(_ title: String) -> Int {
+            elements(in: gallery) { $0.accessibilityLabel == title && $0.accessibilityTraits.contains([.button, .selected]) }.count
+        }
+        if let selected { XCTAssertEqual(selectedCount(selected), 1) }
+        let before = try await press(name, in: window).accessibilityFrame
+        try await arrives("Thank you!", on: "Support Xenon", in: window)
+        try await press("Back to Settings", in: window)
+        let returned = try await arrives(name, on: page, in: window, before: before)
+        XCTAssertEqual(returned.accessibilityValue, "Locked")
+        XCTAssertFalse(returned.accessibilityTraits.contains(.selected))
+        if let selected { XCTAssertEqual(selectedCount(selected), 1) }
+    }
+}
+
+final class SettingsHostedTests: HostedView {
+    private func settings(_ page: SettingsPage? = nil, text: UIContentSizeCategory = .large) async throws -> UIWindow {
+        let host = try await HostedBrowser(in: self)
+        return try host.mount(.settings(page), variant: .init(size: HostedSize.padPortrait, textSize: text))
+    }
+
+    private func help(_ text: String, in window: UIWindow) async throws -> NSObject {
+        var body: NSObject?
+        try await awaitCondition("Help containing \(text)") {
+            body = self.elements(in: window, firstOnly: true) {
+                $0.accessibilityLabel?.contains(text) == true && !$0.accessibilityFrame.isEmpty
+            }.first
+            return body != nil
+        }
+        return try XCTUnwrap(body)
+    }
+
+    private func reader(for body: NSObject, in window: UIWindow) throws -> UIScrollView {
+        let scrolls = elements(in: window) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
+        return try XCTUnwrap(scrolls.first { scroll in elements(in: scroll) { $0 === body }.first != nil })
+    }
+
+    func testSettingHelpPointsDownWhenThereIsRoomAbove() async throws {
+        let window = try await settings(.websiteSettings)
+        let button = try await requireElementScrolling("About Scroll Bounce", in: window)
+        let source = button.accessibilityFrame
+        XCTAssertTrue(HostedAccessibility.activate(button))
+        let body = try await help("spring back", in: window)
+        let scroll = try reader(for: body, in: window)
+        let frame = scroll.convert(scroll.bounds, to: window.screen.coordinateSpace)
+        XCTAssertLessThanOrEqual(frame.maxY, source.minY)
+        XCTAssertLessThan(frame.minX, source.midX)
+        XCTAssertGreaterThan(frame.maxX, source.midX)
+    }
+
+    func testPrivacyHelpLeavesTheSwitchUnchanged() async throws {
+        let window = try await settings(.privacy)
+        let privacy = "Global Privacy Control", cleaning = "Clean Tracking Links"
+        let privacySwitch = try await awaitElement(privacy, in: window)
+        let original = try XCTUnwrap(privacySwitch.accessibilityValue)
+        let initialCleaning = try XCTUnwrap(accessible(cleaning, in: window)?.accessibilityValue)
+        var switchFrame = CGRect.zero
+        let button = try await control("About " + privacy, in: window, matching: { info in
+            // The Form publishes the row label before the native switch has its final bounds.
+            let row = info.accessibilityFrame
+            guard !row.isEmpty, let toggle = self.elements(in: window, firstOnly: true, matching: {
+                guard let view = $0 as? UISwitch, view.window === window, !view.bounds.isEmpty else { return false }
+                switchFrame = view.convert(view.bounds, to: window.screen.coordinateSpace)
+                return switchFrame.minY <= row.midY && switchFrame.maxY >= row.midY
+            }).first else { return false }
+            return !toggle.accessibilityTraits.contains(.notEnabled)
+        })
+        let second = try await awaitElement("About " + cleaning, in: window)
+        XCTAssertTrue(isHittable(button, in: window))
+        XCTAssertTrue(isHittable(second, in: window))
+        XCTAssertLessThanOrEqual(button.accessibilityFrame.maxX, switchFrame.minX)
+        let target = second.accessibilityActivationPoint
+        // A transparent interception layer must invalidate the same accessible help button.
+        let blocker = UIView(frame: window.convert(button.accessibilityFrame, from: window.screen.coordinateSpace))
+        window.addSubview(blocker)
+        XCTAssertFalse(isHittable(button, in: window), "An overlay is intercepting the help button")
+        blocker.removeFromSuperview()
+        try await commitDisplay(of: window)
+        let uncovered = try await awaitElement("About " + privacy, in: window)
+        XCTAssertTrue(isHittable(uncovered, in: window))
+        let frame = uncovered.accessibilityFrame
+        try await gesture(in: window, from: CGPoint(x: frame.midX, y: frame.midY))
+        let explanation = try await help("sell or share", in: window)
+        let text = try XCTUnwrap(explanation.accessibilityLabel)
+        try await press("About " + privacy, in: window)
+        try await awaitNoElement(text, in: window)
+        try await value(privacy, equals: original, in: window)
+        try await press("About " + privacy, in: window)
+        try await awaitElement(text, in: window)
+        try await gesture(in: window, from: target)
+        let tracking = try await help("tracking tags", in: window)
+        let other = try XCTUnwrap(tracking.accessibilityLabel)
+        try await awaitElement(cleaning, in: window)
+        try await awaitNoElement(text, in: window)
+        try await press("About " + privacy, in: window)
+        try await awaitElement(text, in: window)
+        try await awaitElement(privacy, in: window)
+        try await awaitNoElement(other, in: window)
+        try await press("Close help", in: window)
+        try await awaitNoElement(text, in: window)
+        try await value(privacy, equals: original, in: window)
+        try await value(cleaning, equals: initialCleaning, in: window)
+    }
+
+    func testCloseHelpStaysVisibleWhenReadingLargeText() async throws {
+        let window = try await settings(.privacy, text: .accessibilityLarge)
+        let title = "Global Privacy Control"
+        let info = try await requireElementScrolling("About " + title, in: window)
+        let original = try XCTUnwrap(accessible(title, in: window)?.accessibilityValue)
+        XCTAssertTrue(HostedAccessibility.activate(info))
+        let body = try await help("sell or share", in: window)
+        let text = try XCTUnwrap(body.accessibilityLabel)
+        let start = try await awaitElement("Close help", in: window).accessibilityFrame
+        let scroll = try reader(for: body, in: window)
+        let end = max(-scroll.adjustedContentInset.top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+        scroll.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+        try await commitDisplay(of: window)
+        let last = try await awaitElement(text, in: window)
+        XCTAssertLessThanOrEqual(last.accessibilityFrame.maxY, scroll.convert(scroll.bounds, to: window.screen.coordinateSpace).maxY + 1)
+        let close = try await awaitElement("Close help", in: window)
+        XCTAssertTrue(isHittable(close, in: window))
+        XCTAssertEqual(close.accessibilityFrame.midY, start.midY, accuracy: 1)
+        try await press("Close help", in: window)
+        try await awaitNoElement(text, in: window)
+        try await value(title, equals: original, in: window)
+    }
+
+    func testOpeningAnAssignedLinkHerePreservesBackHistory() async throws {
+        let host = try await HostedBrowser(in: self) { $0.defaults.set("backForward,handle,tabs", forKey: ToolbarButton.key) }
+        let page = try LocalPageFixture { path in
+            switch path {
+            case "/saved": ("text/html", Data("<main>Saved destination</main><a href='/companion'>Continue</a>".utf8))
+            case "/companion": ("text/html", Data("<main>Companion</main>".utf8))
+            default: nil
+            }
+        }
+        let work = host.profiles.create(name: "Work")
+        try await host.load(page, path: "/saved")
+        // Assign the destination only after the source is already open in Default.
+        host.profiles.setWebsite("127.0.0.1", profile: work.uuidString)
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.duoInner))
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let web = try XCTUnwrap(tab.loadedWebView)
+        try await awaitCondition("Saved page in browser") { web.window === window }
+        try await web.evaluateJavaScript("document.querySelector('a').click()")
+        let here = try await awaitElement("Open in This Profile", in: window)
+        XCTAssertNil(window.rootViewController?.presentedViewController as? UIAlertController)
+        XCTAssertEqual(page.count("/companion"), 0)
+        guard await completedNavigation(of: tab, action: { XCTAssertTrue(HostedAccessibility.activate(here)) }) else { return }
+        let destination = try await web.evaluateJavaScript("document.querySelector('main').innerText")
+        XCTAssertEqual(destination as? String, "Companion")
+        let back = try await control("Back", in: window, matching: { !$0.accessibilityTraits.contains(.notEnabled) })
+        guard await completedNavigation(of: tab, action: { XCTAssertTrue(HostedAccessibility.activate(back)) }) else { return }
+        let source = try await web.evaluateJavaScript("document.querySelector('main').innerText")
+        XCTAssertEqual(source as? String, "Saved destination")
+    }
+
+    private func website(_ host: HostedBrowser, page: LocalPageFixture, privateTab: Bool) async throws -> UIWindow {
+        if privateTab { host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false }
+        try await host.load(page)
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padPortrait))
+        try choose("Website Settings", from: await menu("Xenon menu", in: window, submenu: "More Page Tools"))
+        try await awaitElement("Content Blockers", in: window)
+        return window
+    }
+
+    func testWebsiteProfileAsksBeforeLeavingThePage() async throws {
+        let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,profiles,tabs", forKey: ToolbarButton.key) }
+        let work = host.profiles.create(name: "Work")
+        let page = try article()
+        let window = try await website(host, page: page, privateTab: false)
+        try choose("Work", from: await menu("Open in Profile", in: window))
+        try await awaitElement("Include Subdomains", in: window)
+        XCTAssertEqual(host.profiles.websites["127.0.0.1"]?.profile, work.uuidString)
+        try await press("Close", in: window)
+        try await awaitNoElement("Website Settings", in: window)
+        try await awaitCondition("Website panel dismissed") { window.rootViewController?.presentedViewController == nil }
+        let before = page.traffic("/next")
+        let next = try page.url("/next").absoluteString
+        let address = try XCTUnwrap(elements(in: window) { $0 is UITextView }.first as? UITextView)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        XCTAssertTrue(address.becomeFirstResponder())
+        try await awaitCondition("Editing current address") {
+            tab.editingAddress && address.text == tab.editableAddress && address.selectedRange.length > 0
+        }
+        address.insertText(next)
+        try await awaitCondition("Typed address") { address.text == next && address.selectedRange.length == 0 }
+        try await commitDisplay(of: window)
+        address.insertText("\n")
+        try await awaitElement("Open in Work", in: window)
+        try await press("Close", in: window)
+        try await awaitNoElement("Open in Work", in: window)
+        let after = page.traffic("/next")
+        XCTAssertEqual(after.requests, before.requests)
+        XCTAssertEqual(after.responses, before.responses)
+        try await checkArticle(in: XCTUnwrap(host.browser.tabManager.selectedTab))
+        try await value("Switch Profile", equals: "Default", in: window)
+    }
+
+    func testWebsiteSettingsExcludesTheCurrentSite() async throws {
+        let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,settings", forKey: ToolbarButton.key) }
+        let page = try article()
+        let window = try await website(host, page: page, privateTab: false)
+        try await flip("Don’t Record", from: false, in: window)
+        try await press("Close", in: window)
+        try await awaitNoElement("Website Settings", in: window)
+        try await awaitCondition("Website panel dismissed") { window.rootViewController?.presentedViewController == nil }
+        try await press("Settings", in: window)
+        try await openSettingsRow("Privacy & Security", in: window)
+        try await press("Unrecorded Sites", in: window)
+        try await awaitElement(XCTUnwrap(page.url().host), in: window)
+    }
+
+    func testUnrecordedSitesLockHidesTheEditor() async throws {
+        let host = try await HostedBrowser(in: self) {
+            $0.defaults.set(true, forKey: PrivacyController.unrecordedSitesLockKey)
+            try $0.write(["example.org"], key: "browser.unrecordedSites.v1")
+        }
+        let window = try host.mount(.settings(.privacy))
+        try await press("Unrecorded Sites", in: window)
+        try await awaitElement("Unrecorded Sites Are Locked", in: window)
+        XCTAssertNil(accessible("example.org", in: window))
+        XCTAssertNil(accessible("Website address", in: window))
+    }
+
+    func testPrivateDarkPagesCanReturnToWebsiteSettings() async throws {
+        let host = try await HostedBrowser(in: self) { $0.defaults.set("On", forKey: "xenon.site.darkPages") }
+        let window = try host.mount(.settings(.privateBrowsing), variant: .init(size: HostedSize.padPortrait))
+        try await toggle("Always Open Private Tabs", isOn: false, in: window)
+        try await toggle("Show Favorites in Private Search", isOn: true, in: window)
+        let name = "Dark Pages in Private Tabs"
+        try await pick("Off", from: name, in: window)
+        try await pick("Use Website Settings", from: name, in: window)
+    }
+
+    func testContextualButtonsShowReaderAndListeningControls() async throws {
+        let window = try await settings(.toolbars)
+        try await press("Contextual Buttons", in: window)
+        try await toggle("Show Contextual Buttons", isOn: true, in: window)
+        try await press("Reader", in: window)
+        try await toggle("Reader Appearance", isOn: true, in: window)
+        try await toggle("Hide Reader", isOn: true, in: window)
+        try await back(from: "Reader", in: window)
+        try await press("Listen to Page", in: window)
+        try await awaitElement("Pause and Resume", in: window)
+        try await toggle("Stop Listening", isOn: true, in: window)
+    }
+
+    func testListenVoiceCanFollowSystemSpeech() async throws {
+        let window = try await settings(.features)
+        defer { SpokenArticle.shared.stop() }
+        try await pick("System Voice", from: "Reading Voice", in: window)
+        try await press("Preview Voice", in: window)
+        try await press("Stop Preview", in: window)
+        try await awaitElement("Preview Voice", in: window)
+        try await pick("Automatic", from: "Reading Voice", in: window)
+    }
+
+    func testHapticStrengthPersistsWhenOpenedFromSearch() async throws {
+        let host = try await HostedBrowser(in: self) {
+            $0.defaults.set("Off", forKey: BrowserHaptics.Strength.key)
+        }
+        let window = try host.mount(.settings())
+        try await searchSettings("vibration", in: window)
+        try await press("Haptic Strength, in Haptics", in: window)
+        let preview = "Try Haptics"
+        try await control(preview, in: window, matching: { $0.accessibilityTraits.contains(.notEnabled) })
+        try choose("Strong", from: await menu("Haptic Strength", in: window))
+        try await control(preview, in: window, matching: { !$0.accessibilityTraits.contains(.notEnabled) })
+        XCTAssertEqual(host.defaults.string(forKey: BrowserHaptics.Strength.key), "Strong")
+        try choose("Off", from: await menu("Haptic Strength", in: window))
+        try await control(preview, in: window, matching: { $0.accessibilityTraits.contains(.notEnabled) })
+        XCTAssertEqual(host.defaults.string(forKey: BrowserHaptics.Strength.key), "Off")
+        hostedScene.dismantleWindows()
+        let reopened = try host.mount(.settings(.haptics))
+        let restored = try await awaitElement(preview, in: reopened)
+        XCTAssertTrue(restored.accessibilityTraits.contains(.notEnabled))
+    }
+
+    func testClearingSettingsSearchAcceptsANewQuery() async throws {
+        let window = try await settings()
+        try await searchSettings("private", in: window)
+        try await press("Clear search", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder && $0.text == "" }
+        input.insertText("zoom")
+        try await awaitElement("Page Zoom, in Website Settings", in: window)
+    }
+
+    func testWebsiteSettingsPanel() async throws {
+        let host = try await HostedBrowser(in: self, feedbackPreview: FeedbackPreview())
+        let window = try await website(host, page: article(), privateTab: true)
+        XCTAssertNil(accessible("Don’t Record", in: window))
+        for title in ["Request Desktop Website", "Show protection details", "Report a Problem with This Page"] {
+            let row = try await requireElementScrolling(title, in: window)
+            XCTAssertTrue(isHittable(row, in: window))
+        }
+        try await press("Report a Problem with This Page", in: window)
+        try await awaitElement("Report a Problem", in: window)
+        try await awaitElement("Include Page URL", in: window)
+        try await control("What went wrong?", in: window, prefix: true)
+        XCTAssertNil(accessible("Attach Current Page Screenshot", in: window))
+    }
+
+    func testSettingsSearchOpensToolbarsOnTheActiveLayout() async throws {
+        let host = try await HostedBrowser(in: self) {
+            $0.defaults.set(false, forKey: ToolbarOptions.bottomKey)
+            $0.defaults.set("tabs,handle,share", forKey: ToolbarButton.key)
+            $0.defaults.set("history,downloads,settings", forKey: ToolbarButton.overflowKey)
+        }
+        let window = try host.mount(.settings(), variant: .init(size: HostedSize.duoInner))
+        let search = try await awaitElement("Search Settings", in: window)
+        XCTAssertTrue(isHittable(search, in: window))
+        XCTAssertFalse(search is UITextField)
+        let row = try await awaitElement("Browser Theme", in: window)
+        let done = try await awaitElement("Done", in: window)
+        let inset = row.accessibilityFrame.minY - done.accessibilityFrame.minY
+        try await press("Search Settings", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder }
+        let first = try await arrives("Browser Theme", on: "Settings", in: window)
+        let close = try await awaitElement("Close search", in: window)
+        XCTAssertEqual(first.accessibilityFrame.minY - done.accessibilityFrame.minY, inset, accuracy: 1)
+        XCTAssertEqual(input.accessibilityFrame.midY, close.accessibilityFrame.midY, accuracy: 4)
+        input.insertText("toolbar")
+        try await press("Toolbar Buttons, in Toolbars", in: window)
+        try await awaitElement("Toolbars", in: window)
+        try await control("Unfolded", in: window, matching: { $0.accessibilityTraits.contains(.selected) })
+        try await awaitElement("Contextual Buttons", in: window)
+        try await awaitElement("Folded", in: window)
+        let preview = try await awaitElement("Toolbar preview", in: window)
+        XCTAssertNil(accessible("In More:", in: window, prefix: true))
+        XCTAssertTrue(preview.accessibilityValue?.contains("Downloads") == true)
+        try await back(from: "Toolbars", in: window)
+        try await press("Close search", in: window)
+        try await awaitElement("Search Settings", in: window)
+    }
+
+    func testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try await website(host, page: article(), privateTab: true)
+        try await awaitElement("Default (100%)", in: window)
+        let reset = "Reset This Website"
+        let initial = try await awaitElement(reset, in: window)
+        XCTAssertTrue(initial.accessibilityTraits.contains(.notEnabled))
+        try await flip("Content Blockers", from: true, in: window)
+        try await press(reset, in: window)
+        try await control(reset, in: window, matching: { $0.accessibilityTraits.contains(.notEnabled) })
+        try await toggle("Content Blockers", isOn: true, in: window)
+        try await control("Protection details apply to all websites", in: window, prefix: true)
+    }
+
+    func testBackgroundChoicesOpenWhileReorderingStartSections() async throws {
+        let window = try await settings(.startPage)
+        try await awaitElement("Start Page", in: window)
+        try await press("Background", in: window)
+        try await awaitElement("Background", in: window)
+        try await awaitElement("Match Theme", in: window)
+    }
+
+    func testPrivateThemeOpensSupportForNonSubscribers() async throws {
+        let window = try await settings()
+        try await press("Private Browsing", in: window)
+        try await lockedChoice("Private Theme", on: "Private Browsing", in: window)
+    }
+
+    func testLockedBrowserThemeOpensSupportWithoutSelectingIt() async throws {
+        let host = try await HostedBrowser(in: self) {
+            $0.defaults.set("2026-12-27T12:00:00Z", forKey: "xenon.appearance.previewDate")
+        }
+        let window = try host.mount(.settings())
+        try await press("Browser Theme", in: window)
+        try await awaitElement("Aurora", in: window)
+        for name in ["Automatic Holiday Themes", "Christmas", "Snowfall", "T3 Code"] {
+            XCTAssertNil(accessible(name, in: window), name)
+        }
+        try await lockedChoice("Aurora", on: "Browser Theme", selected: "Default", in: window)
+    }
+
+    func testLockedAppIconOpensSupportWithoutChangingTheIcon() async throws {
+        let window = try await settings()
+        try await press("App Icon", in: window)
+        try await awaitElement("Aurora", in: window)
+        XCTAssertNil(accessible("Discoveries", in: window))
+        try await lockedChoice("Aurora", on: "App Icon", selected: "Xenon", in: window)
+    }
+
+    // Exercise the real sheet and its inset list, including the lazy rows below the fold.
+    private func visit(_ name: String) async throws -> (UIWindow, CGRect) {
+        let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,settings", forKey: ToolbarButton.key) }
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padPortrait))
+        try await press("Settings", in: window)
+        let before = try await openSettingsRow(name, in: window)
+        return (window, before)
+    }
+
+    func testSupportXenonOpensFromSettingsWithoutAnAccount() async throws {
+        let (window, before) = try await visit("Support Xenon")
+        try await arrives("Thank you!", on: "Support Xenon", in: window)
+        try await awaitElement("Restore Purchases", in: window)
+        try await press("Back to Settings", in: window)
+        try await arrives("Support Xenon", on: "Settings", in: window, before: before)
+    }
+
+    func testFeaturesOpensAndReturnsWithoutMoving() async throws {
+        let (window, before) = try await visit("Features")
+        try await arrives("Link Previews", on: "Features", in: window)
+        try await back(from: "Features", in: window)
+        try await arrives("Features", on: "Settings", in: window, before: before)
+    }
+}

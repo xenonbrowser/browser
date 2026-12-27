@@ -292,10 +292,15 @@ class HostedView: BrowserSessionTestCase {
         }
     }
 
-    func requireElementScrolling(_ name: String, in window: UIWindow) async throws -> NSObject {
+    /// Underlying sheets can still publish identically named accessibility elements.
+    func frontView(in window: UIWindow) throws -> UIView {
         var root = window.rootViewController
         while let next = root?.presentedViewController { root = next }
-        let view = try XCTUnwrap(root?.view)
+        return try XCTUnwrap(root?.view)
+    }
+
+    func requireElementScrolling(_ name: String, in window: UIWindow) async throws -> NSObject {
+        let view = try frontView(in: window)
         let bounds = window.convert(window.bounds, to: window.screen.coordinateSpace)
         var match: NSObject?
         try await rendered("scroll to \(name)") {
@@ -316,5 +321,186 @@ class HostedView: BrowserSessionTestCase {
             return false
         }
         return try XCTUnwrap(match, "No \(name) in the scrolling content")
+    }
+}
+
+// Shared by Settings and the editors and lessons that present the same controls.
+extension HostedView {
+    @discardableResult
+    func press(_ name: String, in window: UIWindow, file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
+        let button = try await control(name, in: window, matching: {
+            !$0.accessibilityFrame.isEmpty && !$0.accessibilityTraits.contains(.notEnabled)
+        }, file: file, line: line)
+        XCTAssertTrue(HostedAccessibility.activate(button), "Cannot activate \(name)", file: file, line: line)
+        return button
+    }
+
+    func pick(_ choice: String, from title: String, in window: UIWindow) async throws {
+        try choose(choice, from: await menu(title, in: window))
+        try await value(title, equals: choice, in: window)
+    }
+
+    func value(_ title: String, equals expected: String, in window: UIWindow,
+               file: StaticString = #filePath, line: UInt = #line) async throws {
+        try await control(title, in: window, matching: { $0.accessibilityValue == expected }, file: file, line: line)
+    }
+
+    @discardableResult
+    func toggle(_ title: String, isOn: Bool, in window: UIWindow,
+                file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
+        try await control(title, in: window, matching: {
+            if let toggle = $0 as? UISwitch { return toggle.isOn == isOn }
+            return $0.accessibilityValue == (isOn ? "1" : "0")
+        }, file: file, line: line)
+    }
+
+    func flip(_ title: String, from initial: Bool, in window: UIWindow) async throws {
+        let element = try await toggle(title, isOn: initial, in: window)
+        if let toggle = element as? UISwitch {
+            XCTAssertTrue(toggle.isEnabled)
+            toggle.setOn(!initial, animated: false)
+            toggle.sendActions(for: .valueChanged)
+        } else {
+            XCTAssertTrue(HostedAccessibility.activate(element), title)
+        }
+        try await toggle(title, isOn: !initial, in: window)
+    }
+
+    func field(in window: UIWindow, matching matches: @escaping (UITextField) -> Bool) async throws -> UITextField {
+        var field: UITextField?
+        try await awaitCondition("Visible text field") {
+            field = self.elements(in: window, firstOnly: true) {
+                guard let input = $0 as? UITextField else { return false }
+                return input.window === window && !input.bounds.isEmpty && matches(input)
+            }.first as? UITextField
+            return field != nil
+        }
+        return try XCTUnwrap(field)
+    }
+
+    func searchSettings(_ query: String, in window: UIWindow) async throws {
+        try await press("Search Settings", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder }
+        input.insertText(query)
+    }
+
+    func back(from title: String, in window: UIWindow) async throws {
+        var bar: UINavigationBar?
+        try await awaitCondition("Back from \(title)") {
+            bar = self.elements(in: window) { $0 is UINavigationBar }.compactMap { $0 as? UINavigationBar }
+                .last { $0.topItem?.title == title && $0.backItem != nil && !$0.bounds.isEmpty }
+            return bar != nil
+        }
+        let navigation = try XCTUnwrap(bar?.delegate as? UINavigationController)
+        XCTAssertNotNil(navigation.popViewController(animated: true))
+        try await awaitCondition("Left \(title)") { navigation.transitionCoordinator == nil && bar?.topItem?.title != title }
+    }
+
+    @discardableResult
+    func openSettingsRow(_ name: String, in window: UIWindow) async throws -> CGRect {
+        try await awaitElement("Browser Theme", in: window)
+        try await awaitCondition("Settings presented") {
+            guard let sheet = window.rootViewController?.presentedViewController else { return false }
+            return sheet.viewIfLoaded?.window === window && !sheet.isBeingPresented
+        }
+        _ = try await requireElementScrolling(name, in: window)
+        try await commitDisplay(of: window)
+        let view = try frontView(in: window)
+        // Self-sizing cells can correct the scroll offset after the first layout.
+        var frame = CGRect.null
+        var changed = ContinuousClock.now
+        let row = try await control(name, in: view, matching: { element in
+            guard element.accessibilityTraits.contains(.button), !element.accessibilityFrame.isEmpty else { return false }
+            if element.accessibilityFrame != frame {
+                frame = element.accessibilityFrame
+                changed = .now
+            }
+            return changed.duration(to: .now) >= .milliseconds(150)
+        })
+        XCTAssertTrue(HostedAccessibility.activate(row), name)
+        return frame
+    }
+
+    func closeSettings(in window: UIWindow, searched: Bool = false) async throws {
+        if searched {
+            try await press("Close search", in: window)
+            try await awaitElement("Search Settings", in: window)
+        }
+        try await press("Done", in: window)
+        try await awaitCondition("Settings dismissed") { window.rootViewController?.presentedViewController == nil }
+    }
+
+    func isHittable(_ element: NSObject, in window: UIWindow) -> Bool {
+        let frame = element.accessibilityFrame
+        let point = window.convert(CGPoint(x: frame.midX, y: frame.midY), from: window.screen.coordinateSpace)
+        guard window.bounds.contains(point), let hit = window.hitTest(point, with: nil), hit !== window else { return false }
+        if let view = element as? UIView { return hit.isDescendant(of: view) }
+        // SwiftUI publishes virtual elements. The view that received the hit must
+        // host the requested element, even when an overlay also covers its frame.
+        return !elements(in: hit, firstOnly: true) { $0 === element }.isEmpty
+    }
+}
+
+extension HostedView {
+    /// SwiftUI's side taps, holds and drags need a full contact stream. Use the simulator's
+    /// UIKit event queue for this key window only, as in WebKit's iOS test runner.
+    func gesture(in window: UIWindow, from start: CGPoint, to end: CGPoint? = nil,
+                 holdingUntil name: String? = nil) async throws {
+        let application = UIApplication.shared
+        let contextSelector = NSSelectorFromString("_contextId")
+        let enqueueSelector = NSSelectorFromString("_enqueueHIDEvent:")
+        let contextMethod = try XCTUnwrap(class_getInstanceMethod(type(of: window), contextSelector), "_contextId")
+        let enqueueMethod = try XCTUnwrap(class_getInstanceMethod(type(of: application), enqueueSelector), "_enqueueHIDEvent:")
+        typealias Context = @convention(c) (UIWindow, Selector) -> UInt32
+        typealias Enqueue = @convention(c) (UIApplication, Selector, CFTypeRef) -> Void
+        let context = unsafeBitCast(method_getImplementation(contextMethod), to: Context.self)(window, contextSelector)
+        let enqueue = unsafeBitCast(method_getImplementation(enqueueMethod), to: Enqueue.self)
+        guard context != 0, window.isKeyWindow, window.bounds.contains(window.convert(start, from: window.screen.coordinateSpace))
+        else { return XCTFail("Gesture needs a point in the hosted key window") }
+
+        func symbol(_ name: String) throws -> UnsafeMutableRawPointer {
+            try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2), name), name)
+        }
+        typealias Hand = @convention(c) (CFAllocator?, UInt64, UInt32, UInt32, UInt32, UInt32, UInt32,
+                                          Double, Double, Double, Double, Double, Bool, Bool, UInt32) -> Unmanaged<CFTypeRef>?
+        typealias Finger = @convention(c) (CFAllocator?, UInt64, UInt32, UInt32, UInt32, Double, Double, Double,
+                                            Double, Double, Bool, Bool, UInt32) -> Unmanaged<CFTypeRef>?
+        typealias Append = @convention(c) (CFTypeRef, CFTypeRef, UInt32) -> Void
+        typealias Field = @convention(c) (CFTypeRef, UInt32, Int) -> Void
+        typealias Target = @convention(c) (CFTypeRef, UInt32, UInt8, UInt8, CFString?, Double, Float) -> Void
+        let hand = unsafeBitCast(try symbol("IOHIDEventCreateDigitizerEvent"), to: Hand.self)
+        let finger = unsafeBitCast(try symbol("IOHIDEventCreateDigitizerFingerEvent"), to: Finger.self)
+        let append = unsafeBitCast(try symbol("IOHIDEventAppendEvent"), to: Append.self)
+        let set = unsafeBitCast(try symbol("IOHIDEventSetIntegerValue"), to: Field.self)
+        let target = unsafeBitCast(try symbol("BKSHIDEventSetDigitizerInfo"), to: Target.self)
+        func send(_ phase: UITouch.Phase, at point: CGPoint) {
+            let time = mach_absolute_time()
+            let down = phase != .ended
+            let handType: UInt32 = 3, displayIntegrated: UInt32 = (11 << 16) + 25
+            let rangeAndTouch: UInt32 = 3, position: UInt32 = 4
+            let mask = phase == .moved ? position : rangeAndTouch
+            guard let event = hand(nil, time, handType, 0, 0, mask, 0, 0, 0, 0, 0, 0, false, down, 0)?.takeRetainedValue(),
+                  let digit = finger(nil, time, 1, 2, mask, point.x, point.y, 0, 0, 0, down, down, 0)?.takeRetainedValue()
+            else { return XCTFail("Could not create a digitizer sample") }
+            set(event, displayIntegrated, 1)
+            set(digit, displayIntegrated, 1)
+            append(event, digit, 0)
+            target(event, context, 0, 0, nil, 0, 0)
+            enqueue(application, enqueueSelector, event)
+        }
+        var current = start
+        send(.began, at: start)
+        defer { send(.ended, at: current) }
+        if let name { try await awaitElement(name, in: window) }
+        guard let end else {
+            try await commitDisplay(of: window)
+            return
+        }
+        for index in 1...12 {
+            try await commitDisplay(of: window)
+            current = CGPoint(x: start.x + (end.x - start.x) * CGFloat(index) / 12,
+                              y: start.y + (end.y - start.y) * CGFloat(index) / 12)
+            send(.moved, at: current)
+        }
     }
 }

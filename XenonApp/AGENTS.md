@@ -43,7 +43,7 @@ prompts and purchase dialogs under system control.
   Keep current values, errors, warnings and required disclosures visible.
 - Review the whole section on a narrow phone at standard and large text sizes. Check which rows need help,
   that the text appears only on demand and that VoiceOver exposes help separately from the control.
-  `SettingsUITests.testPrivacyHelpLeavesTheSwitchUnchanged` checks placement and independent activation.
+  `SettingsHostedTests.testPrivacyHelpLeavesTheSwitchUnchanged` checks placement and independent activation.
 
 ### Theme, appearance and artwork
 
