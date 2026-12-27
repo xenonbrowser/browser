@@ -1,1 +1,8 @@
-[]
+[
+  {
+    "id": "SYNC",
+    "decision": "exclude",
+    "review": "1.10.0",
+    "completed": ["XEN-765"]
+  }
+]

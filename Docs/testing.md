@@ -52,6 +52,10 @@ window. The runner sends keyboard tests to iPhone and Duo-only tests to Duo, inc
 Put `--phone` or `--duo` before the selectors to run them on that device alone. For example, to exercise a fold, run
 `pnpm test:focus --duo XenonUITests/EdgeToolbarUITests/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload`.
 
+For a pending feature, pass the generated test flags explicitly, as CI and `pnpm test:fast` do.
+For example, `xcrun swift test $(node scripts/lib/features.mjs swift-flags) --filter SyncModelTests` runs the
+simulated account tests. Without those flags the package proves ordinary builds leave Sync out.
+
 For a package failure use `xcrun swift test --filter` with the failed test name. Verify it actually ran.
 Keep the first failure and the focused rerun as separate evidence. If the runner failed before identifying a
 test, diagnose the build, simulator or crash log first. The rerun command refuses an empty selection.

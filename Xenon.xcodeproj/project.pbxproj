@@ -34,6 +34,7 @@
 		53AA9F29306C643D055272AE /* BrowserPrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBC41D8E61DC59CF365569A0 /* BrowserPrivacyTests.swift */; };
 		5463F75B62ABB4A7A3C7A808 /* BrowserLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF632173E0AFAF523370C839 /* BrowserLayoutTests.swift */; };
 		58C6F804EC1F1BE62EEE9875 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = D1F2521878A6DE87CD9E01D6 /* LICENSE */; };
+		5C1130EEEA8085D34765D369 /* ISC.json in Resources */ = {isa = PBXBuildFile; fileRef = 3777AB6D9381D8A73FAD036F /* ISC.json */; };
 		629D1A2496A5CCC71D0D315D /* SiteSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4379111C200A4DA1249ABE55 /* SiteSettingsTests.swift */; };
 		642F096E44AD36C9AC58E93E /* BoundedFetchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B03066678321762221BF2D84 /* BoundedFetchTests.swift */; };
 		662084A68AEB86D01C47E8DC /* PrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E0D2850669A437CAA4DAAF /* PrivacyTests.swift */; };
@@ -165,6 +166,7 @@
 		30A26CBC88FB2AF99ACC5192 /* BrowserMenusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserMenusTests.swift; sourceTree = "<group>"; };
 		322E7C9B4F13CB4704CE9F47 /* FilterListTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterListTests.swift; sourceTree = "<group>"; };
 		3295AC83ABD4DB5FC08D885F /* AdultSiteListTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdultSiteListTests.swift; sourceTree = "<group>"; };
+		3777AB6D9381D8A73FAD036F /* ISC.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ISC.json; sourceTree = "<group>"; };
 		384A44A89838233C09F30968 /* SessionCookieRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionCookieRulesTests.swift; sourceTree = "<group>"; };
 		3E609CE533210797FF5BF9C1 /* DefaultBrowserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultBrowserTests.swift; sourceTree = "<group>"; };
 		3FFBF88C68A6F54CD731F0E3 /* SyncAccountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncAccountTests.swift; sourceTree = "<group>"; };
@@ -182,7 +184,6 @@
 		771029A1BD1FDFBC600A64F7 /* OpenLink.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = OpenLink.xcassets; sourceTree = "<group>"; };
 		7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressResolutionTests.swift; sourceTree = "<group>"; };
 		7BDA622CD5C7D31C974C9064 /* SaveReading.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SaveReading.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		7E48D191C8E2645A5E4C0783 /* Accounts.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Accounts.xcconfig; sourceTree = "<group>"; };
 		815C276929E846608413DD62 /* SessionAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAppearanceTests.swift; sourceTree = "<group>"; };
 		842DE2B611D2CE72DCAC4B3D /* ThemePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ThemePalette.swift; path = ../XenonApp/UI/ThemePalette.swift; sourceTree = "<group>"; };
 		87660626C21506B54F66B4AD /* SyncProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncProfileTests.swift; sourceTree = "<group>"; };
@@ -340,10 +341,18 @@
 		2E0961FD1D16651BE98B7DB6 /* Config */ = {
 			isa = PBXGroup;
 			children = (
-				7E48D191C8E2645A5E4C0783 /* Accounts.xcconfig */,
 				8D159E8F6D7C83D1923FF98C /* Support.storekit */,
 			);
 			path = Config;
+			sourceTree = "<group>";
+		};
+		4A4D37B6E474CA5EEC6CC32C /* licenses */ = {
+			isa = PBXGroup;
+			children = (
+				3777AB6D9381D8A73FAD036F /* ISC.json */,
+			);
+			name = licenses;
+			path = "node_modules/spdx-license-list/licenses";
 			sourceTree = "<group>";
 		};
 		7194135BF912D8AC004349B1 = {
@@ -355,6 +364,7 @@
 				2E0961FD1D16651BE98B7DB6 /* Config */,
 				C44E57BA71A132DC66AD6973 /* Extensions */,
 				721C51048179BA5412F5B91F /* HostedTests */,
+				4A4D37B6E474CA5EEC6CC32C /* licenses */,
 				FFCB0DAFAB51C0002ECF90E7 /* UITests */,
 				40C4F2BE889F579C687B01DA /* XenonApp */,
 				1443A6B3B1A4D9357E8E8CA5 /* XenonCoreTests */,
@@ -601,6 +611,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				46977B9B08F4D99F85D9DBB4 /* Changelog in Resources */,
+				5C1130EEEA8085D34765D369 /* ISC.json in Resources */,
 				58C6F804EC1F1BE62EEE9875 /* LICENSE in Resources */,
 				EDDA64B2FA253DD887E2465C /* PageScripts in Resources */,
 			);
@@ -695,7 +706,6 @@
 				"$(SRCROOT)/node_modules/spdx-license-list/licenses/Apache-2.0.json",
 				"$(SRCROOT)/node_modules/spdx-license-list/licenses/CC0-1.0.json",
 				"$(SRCROOT)/node_modules/spdx-license-list/licenses/GPL-3.0-or-later.json",
-				"$(SRCROOT)/node_modules/spdx-license-list/licenses/ISC.json",
 				"$(SRCROOT)/node_modules/spdx-license-list/licenses/MIT.json",
 				"$(SRCROOT)/node_modules/spdx-license-list/licenses/MPL-2.0.json",
 				"$(SRCROOT)/node_modules/consent-o-matic/package.json",
@@ -953,7 +963,6 @@
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/Apache-2.0.json",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/CC0-1.0.json",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/GPL-3.0-or-later.json",
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/ISC.json",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/MIT.json",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/MPL-2.0.json",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ConsentOMatic/Tools.js",
@@ -1225,6 +1234,7 @@
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) $(XENON_EXCLUDED_FILES)";
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -1242,6 +1252,7 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 6.0;
+				XENON_EXCLUDED_FILES = "Accounts.xcassets ISC.json SyncAcknowledgements.json";
 				XENON_FEEDBACK_ORIGIN = "https://cheerful-zebra-124.convex.site";
 			};
 			name = Release;
@@ -1299,7 +1310,7 @@
 				CODE_SIGN_ENTITLEMENTS = "$(APP_ENTITLEMENTS_FILE)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) ActionController.swift $(XENON_ACCOUNTS_CATALOG)";
+				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) ActionController.swift";
 				INFOPLIST_FILE = Config/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1312,7 +1323,6 @@
 				SHRINK_APP_ICONS = YES;
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				XENON_ACCOUNTS_CATALOG = Accounts.xcassets;
 				XENON_FEEDBACK_FOLLOWING = YES;
 				XENON_FEEDBACK_PUSH_ENTITLEMENT = production;
 				XENON_FEEDBACK_PUSH_ENVIRONMENT = production;
@@ -1395,7 +1405,6 @@
 		};
 		B22AB8DB9A69F47115B26245 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 7E48D191C8E2645A5E4C0783 /* Accounts.xcconfig */;
 			buildSettings = {
 				APP_ENTITLEMENTS_FILE = Config/Development.entitlements;
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon";
@@ -1486,6 +1495,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) $(XENON_EXCLUDED_FILES)";
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -1510,6 +1520,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
+				XENON_EXCLUDED_FILES = "Accounts.xcassets ISC.json SyncAcknowledgements.json";
 				XENON_FEEDBACK_ORIGIN = "https://cheerful-zebra-124.convex.site";
 			};
 			name = Debug;

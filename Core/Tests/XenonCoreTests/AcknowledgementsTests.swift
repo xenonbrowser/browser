@@ -10,7 +10,12 @@ struct AcknowledgementsTests {
         #else
         let list = try #require(Bundle.main.url(forResource: "Acknowledgements", withExtension: "json"))
         #endif
-        let components = try JSONDecoder().decode([Acknowledgement].self, from: Data(contentsOf: list))
+        var components = try JSONDecoder().decode([Acknowledgement].self, from: Data(contentsOf: list))
+        #if XENON_FEATURE_SYNC
+        let sync = list.deletingLastPathComponent().appending(path: "SyncAcknowledgements.json")
+        components += try JSONDecoder().decode([Acknowledgement].self, from: Data(contentsOf: sync))
+        #expect(components.contains { $0.id == "libsodium" && $0.licenseFile != nil })
+        #endif
         let easyList = try #require(components.first { $0.id == "easylist" })
         #expect(easyList.copyright == "© The EasyList authors")
         #expect(easyList.url.absoluteString == "https://easylist.to/")

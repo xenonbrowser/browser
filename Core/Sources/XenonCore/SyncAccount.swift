@@ -1,4 +1,4 @@
-#if XENON_ACCOUNTS
+#if XENON_FEATURE_SYNC
 import Foundation
 
 /// One profile's Xenon Account: who is signed in, this profile's keys as a device of the account, and every request

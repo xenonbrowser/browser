@@ -1,4 +1,4 @@
-#if XENON_ACCOUNTS
+#if XENON_FEATURE_SYNC
 import Foundation
 
 /// The same account on a server someone runs themselves (docs/protocol.md §7 in xenonbrowser/sync). Its dashboard

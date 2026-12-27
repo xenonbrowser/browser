@@ -12,7 +12,9 @@ final class HostedBrowser {
     let profiles: BrowserProfiles
     let scene: BrowserScene
     let feedback: XenonFeedbackStore
+    #if XENON_FEATURE_SYNC
     let syncPreview: SyncPreview
+    #endif
     var browser: BrowserStore {
         guard let browser = scene.browser else { preconditionFailure("Hosted scene is disconnected") }
         return browser
@@ -21,30 +23,33 @@ final class HostedBrowser {
     var support: SupportStore { browser.profile.support }
 
     init(in test: HostedView, feedbackPreview: FeedbackPreview? = nil, following: Bool = true,
-         syncPreview: SyncPreview = SyncPreview(),
          prepare: (BrowserFixture) throws -> Void = { _ in }) async throws {
+        #if XENON_FEATURE_SYNC
+        let device = SyncProfileTests.Device()
+        syncPreview = device.service
+        var fixture = try BrowserFixture()
+        fixture.syncAccount = device.connect
+        SyncService.Hosted.simulated.save(in: fixture.defaults)
+        #else
         let fixture = try BrowserFixture()
+        #endif
         self.fixture = fixture
         self.test = test
-        self.syncPreview = syncPreview
         test.addTeardownBlock { @MainActor in fixture.remove() }
         let defaults = fixture.defaults
         defaults.set(BrowserStore.version, forKey: BrowserStore.Keys.version)
         defaults.set(true, forKey: "xenon.walkthrough.seen")
         defaults.set(true, forKey: "xenon.defaultBrowser.offerDone")
         defaults.set(false, forKey: ToolbarOptions.suggestionsKey)
-        SyncService.Hosted.simulated.save(in: defaults)
         defaults.set("2026-06-01T12:00:00Z", forKey: "xenon.appearance.previewDate")
         try prepare(fixture)
 
-        let device = SyncProfileTests.Device(service: syncPreview)
         let icons = IconHost()
         let folder = fixture.directory.appending(path: "Downloads")
         feedback = try Self.composer(feedbackPreview, fixture: fixture, following: following)
         let updates = UpdateNotices(defaults: defaults, reports: feedback.reports, preview: feedbackPreview != nil)
         let browser = fixture.launch(updates: updates, downloads: DownloadStore(directory: folder, journal: defaults),
-                                     support: SupportStore(defaults: defaults, application: { icons }),
-                                     syncAccount: device.connect)
+                                     support: SupportStore(defaults: defaults, application: { icons }))
         profiles = BrowserProfiles(original: browser.profile, support: fixture.directory,
                                    credentials: { _ in KagiSession(read: { nil }, write: { _ in }) })
         test.addTeardownBlock { @MainActor [profiles] in
@@ -81,7 +86,10 @@ final class HostedBrowser {
     enum Screen {
         case browser, settings(SettingsPage? = nil), toolbar(Binding<ToolbarButton.Order>)
         case highlights([ReleaseNotes.Highlight]), walkthrough, feedback(XenonFeedbackMode? = nil)
-        case reports, sync(SyncGuide.Start), overview, library(BrowserSheet), newTab, siteSettings, connection
+        case reports, overview, library(BrowserSheet), newTab, siteSettings, connection
+        #if XENON_FEATURE_SYNC
+        case sync(SyncGuide.Start)
+        #endif
     }
 
     /// Read inside ProfileScene so a change to the profile's appearance reaches the mounted screen.
@@ -129,8 +137,10 @@ final class HostedBrowser {
         case .reports:
             let reports = try XCTUnwrap(feedback.reports, "Supply a FeedbackPreview to mount My Reports")
             return try show(NavigationStack { MyReportsView(reports: reports) })
+        #if XENON_FEATURE_SYNC
         case .sync(let start):
             return try show(SyncGuide(sync: browser.profile.sync, start: start))
+        #endif
         case .overview:
             // Like BrowserRootView, the overview chooses a palette for each pane or group itself.
             return try mount(TabOverview(supportsSplit: !variant.compact, band: nil, pageInsets: EdgeInsets(),
@@ -180,7 +190,9 @@ final class HostedBrowser {
             .environmentObject(profiles)
             .environmentObject(scene)
             .environment(\.scenePhase, .active)
+        #if XENON_FEATURE_SYNC
             .environment(\.syncPreview, syncPreview)
+        #endif
             .environment(\.browserWindow, window)
         return try test.hostWindow(root, variant: variant)
     }

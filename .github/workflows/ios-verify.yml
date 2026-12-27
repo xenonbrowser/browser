@@ -238,14 +238,20 @@ jobs:
         if: matrix.shard == 2 || (steps.changed.outcome == 'success' && steps.changed.outputs.package != 'false')
         # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
         run: |
+          flags=()
+          # Older release revisions predate explicit development test settings.
+          if grep -qs '^SWIFT_ACTIVE_COMPILATION_CONDITIONS' Config/DevFeatures.xcconfig; then
+            arguments=$(node scripts/lib/features.mjs swift-flags)
+            read -r -a flags <<< "$arguments"
+          fi
           if [ -n "${XENON_BUILD_ROOT:-}" ]; then
             mkdir -p "$XENON_BUILD_ROOT/.build"
             rm -rf "$XENON_BUILD_ROOT/.build/swiftpm"
             if [ -d .build/swiftpm ]; then mv .build/swiftpm "$XENON_BUILD_ROOT/.build/swiftpm"; fi
-            (cd "$XENON_BUILD_ROOT" && swift test --scratch-path .build/swiftpm --xunit-output "$RUNNER_TEMP/xenon-core.xml")
+            (cd "$XENON_BUILD_ROOT" && swift test --scratch-path .build/swiftpm "${flags[@]}" --xunit-output "$RUNNER_TEMP/xenon-core.xml")
             if [ -d "$XENON_BUILD_ROOT/.build/swiftpm" ]; then mv "$XENON_BUILD_ROOT/.build/swiftpm" .build/swiftpm; fi
           else
-            swift test --scratch-path .build/swiftpm --xunit-output "$RUNNER_TEMP/xenon-core.xml"
+            swift test --scratch-path .build/swiftpm "${flags[@]}" --xunit-output "$RUNNER_TEMP/xenon-core.xml"
           fi
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP"/xenon-core*.xml
       - name: Flag failing checks the shadow plan would omit
@@ -289,6 +295,7 @@ jobs:
           elif [[ "${{ inputs.background }}" == true ]]; then
             flags=(-enableCodeCoverage YES)
           fi
+          if [[ -f Config/DevFeatures.xcconfig ]]; then flags+=(-xcconfig Config/DevFeatures.xcconfig); fi
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
             -derivedDataPath "$derived" "${flags[@]}" SHRINK_APP_ICONS=YES \

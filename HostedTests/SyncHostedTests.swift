@@ -1,3 +1,4 @@
+#if XENON_FEATURE_SYNC
 import UIKit
 import XCTest
 @testable import Xenon
@@ -128,3 +129,4 @@ final class SyncHostedTests: HostedView {
         XCTAssertEqual(host.browser.profile.sync.stage, .connected)
     }
 }
+#endif

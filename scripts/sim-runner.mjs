@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { gitIn } from "@maudecode/ci/lib/suites.js";
+import { swiftTestFlags } from "./lib/features.mjs";
 import { bundleId } from "./distribution.mjs";
 import { install } from "./pinned-releases.cjs";
 import { ui, all, phone, testSuite, testOwner, testMembers, estimate } from "./test-selection.mjs";
@@ -50,7 +51,7 @@ function buildJobs() {
 export function fast(swift = true) {
   buildDependencies();
   run("node", ["scripts/check-responsiveness.mjs"]);
-  if (swift) run("xcrun", ["swift", "test", "--jobs", buildJobs()]);
+  if (swift) run("xcrun", ["swift", "test", ...swiftTestFlags(), "--jobs", buildJobs()]);
 }
 
 export function checkout() {
@@ -89,7 +90,8 @@ export async function full(pad, handset, parallel, folding, local) {
 
 const manifest = ".build/local-build-manifest.json";
 const digest = value => createHash("sha256").update(value).digest("hex");
-const buildArgs = ["build-for-testing", "-project", "Xenon.xcodeproj", "-scheme", "Xenon",
+const buildArgs = ["build-for-testing",
+  ...(process.env.XCODE_XCCONFIG_FILE ? [] : ["-xcconfig", "Config/DevFeatures.xcconfig"]), "-project", "Xenon.xcodeproj", "-scheme", "Xenon",
   "-destination", "generic/platform=iOS Simulator", "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO"];
 
 function fileHash(paths) {

@@ -87,7 +87,7 @@ final class BrowserProfiles: ObservableObject {
     @Published private var erasing: Task<Bool, Never>?
     // Disposed sessions stay routable so late background events still complete.
     private var retiring: [UUID: DownloadStore] = [:]
-    #if XENON_ACCOUNTS
+    #if XENON_FEATURE_SYNC
     /// The accounts that served those profiles, so nothing they still wait for can store keys again.
     private var leaving: [UUID: SyncAccount] = [:]
     #endif
@@ -105,7 +105,7 @@ final class BrowserProfiles: ObservableObject {
         catalog = original.defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }
             ?? Catalog()
         original.hidesSystemActivity = identity(nil).locked
-        #if XENON_ACCOUNTS
+        #if XENON_FEATURE_SYNC
         guardAccount(of: original)
         #endif
         if !catalog.removing.isEmpty { retryRemovals() }
@@ -299,7 +299,7 @@ final class BrowserProfiles: ObservableObject {
             downloads: DownloadStore(directory: root.appending(path: "Downloads"), profileID: id, journal: defaults),
             readingDirectory: root.appending(path: "Reading")
         )
-        #if XENON_ACCOUNTS
+        #if XENON_FEATURE_SYNC
         profile.reachAccounts(on: original.sync.hosted, by: original.sync.connect)
         guardAccount(of: profile)
         #endif
@@ -309,7 +309,7 @@ final class BrowserProfiles: ObservableObject {
         return profile
     }
 
-    #if XENON_ACCOUNTS
+    #if XENON_FEATURE_SYNC
     /// An account connects to one profile here. Two would write the same bookmarks twice.
     private func guardAccount(of profile: BrowserStore.Profile) {
         profile.sync.otherOwner = { [weak self, id = profile.id] mark in
@@ -489,7 +489,7 @@ final class BrowserProfiles: ObservableObject {
             // Reconnect even after a cold launch so dispose cancels system-owned downloads.
             let profile = owner(id)
             retiring[id] = profile.downloads
-            #if XENON_ACCOUNTS
+            #if XENON_FEATURE_SYNC
             leaving[id] = profile.sync.account
             #endif
             loaded[id] = nil
@@ -498,7 +498,7 @@ final class BrowserProfiles: ObservableObject {
         guard await erase(id) else { return }
         catalog.removing.remove(id)
         retiring[id] = nil
-        #if XENON_ACCOUNTS
+        #if XENON_FEATURE_SYNC
         leaving[id] = nil
         #endif
     }
@@ -507,7 +507,7 @@ final class BrowserProfiles: ObservableObject {
         let paths = [directory(support, id), directory(original.cachesDirectory, id)]
         original.defaults.removePersistentDomain(forName: suite(id))
         var cleared = await credentials(id).erase()
-        #if XENON_ACCOUNTS
+        #if XENON_FEATURE_SYNC
         if await !eraseAccount(of: id) { cleared = false }
         #endif
         let deleted = await Task.detached {

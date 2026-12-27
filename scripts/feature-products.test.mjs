@@ -33,7 +33,7 @@ function fixture(t) {
   assert.ok(existsSync(pinned), "Run pnpm xcodegen generate to provision XcodeGen first");
   symlinkSync(pinned, join(cache, "xcodegen"));
   mkdirSync(join(dir, "Config"));
-  for (const path of ["scripts/xcodegen.cjs", "scripts/pinned-releases.cjs", "scripts/lib", "Config/Dev.xcconfig", "Config/Accounts.xcconfig"]) {
+  for (const path of ["scripts/xcodegen.cjs", "scripts/pinned-releases.cjs", "scripts/lib", "Config/Dev.xcconfig"]) {
     cpSync(path, join(dir, path), { recursive: true });
   }
   // No third-party resources or native bridge in this fixture.
@@ -102,12 +102,33 @@ print("beta-index-started")
   return { dir, run, commit, build, observed, generate };
 }
 
+test("product verification rejects a leaked request path and incomplete Dev code", t => {
+  const { dir, run } = fixture(t);
+  const app = join(dir, "Xenon.app");
+  mkdirSync(app);
+  const sync = { ...alpha, id: "SYNC", files: [], proof: [
+    { path: "Xenon", contains: "Set Up Xenon Sync" },
+    { path: "Xenon", contains: "api/xenon/v1/accounts/" },
+  ] };
+  writeFileSync(join(dir, "Config/Features.json"), JSON.stringify([sync]));
+  writeFileSync(join(dir, "Config/FeatureReleases.json"), JSON.stringify([{ id: "SYNC", decision: "exclude", completed: [], review: "1.10.0" }]));
+  const verify = variant => run(process.execPath, "scripts/lib/features.mjs", "inspect", app, variant);
+  const binary = join(app, "Xenon");
+  writeFileSync(binary, "Browse");
+  verify("distribution");
+  writeFileSync(binary, "Browse api/xenon/v1/accounts/");
+  assert.throws(() => verify("distribution"), /SYNC.*api\/xenon/);
+  assert.throws(() => verify("dev"), /SYNC.*Set Up Xenon Sync/);
+  writeFileSync(binary, "Browse api/xenon/v1/accounts/ Set Up Xenon Sync");
+  verify("dev");
+});
+
 test("Dev Release starts the guarded package and extension and includes their resources", t => {
   const { build, run, observed } = fixture(t);
   const { app, flags, excluded } = build("-xcconfig", "Config/Dev.xcconfig");
   assert.equal(run(join(app, "Contents/MacOS/Xenon")), "browse\nalpha-import-started true\nbeta-index-started");
   assert.equal(run(join(app, alpha.proof[2].path)), "share\nalpha-share-started");
-  assert.deepEqual(flags.sort(), ["XENON_ACCOUNTS", "XENON_DEV", "XENON_FEATURE_ALPHA", "XENON_FEATURE_BETA"]);
+  assert.deepEqual(flags.sort(), ["XENON_DEV", "XENON_FEATURE_ALPHA", "XENON_FEATURE_BETA"]);
   assert.deepEqual(excluded, ["Other.swift"]);
   assert.equal(readFileSync(join(app, "Contents/Resources/Alpha.txt"), "utf8"), "import data");
   assert.deepEqual(observed(app), [[true, true, true, true], [true, true]]);

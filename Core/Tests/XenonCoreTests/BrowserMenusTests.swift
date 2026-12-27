@@ -87,6 +87,15 @@ struct BrowserMenusTests {
         }
     }
 
+    @Test func settingsSearchOffersAccountSetupOnlyWithSync() {
+        let results = SettingsPage.search("Set Up Xenon Sync", christmasWeek: false)
+        #if XENON_FEATURE_SYNC
+        #expect(results.contains(.init(page: .sync, control: "Set Up Xenon Sync")))
+        #else
+        #expect(results.isEmpty)
+        #endif
+    }
+
     /// A search result is identified by its page and control name, so a name listed twice breaks the list.
     @Test(arguments: SettingsPage.allCases)
     func aSettingsPageListsEachControlOnce(page: SettingsPage) {

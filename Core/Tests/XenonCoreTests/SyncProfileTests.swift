@@ -1,3 +1,4 @@
+#if XENON_FEATURE_SYNC
 #if !SWIFT_PACKAGE && os(iOS)
 import XCTest
 import os
@@ -51,10 +52,12 @@ final class SyncProfileTests: XCTestCase {
     }
 
     func testAnAccountIsRefusedToASecondProfileEvenWhenTheFirstIsNotOpen() async throws {
-        let fixture = try BrowserFixture(), device = Device()
+        let device = Device()
+        var fixture = try BrowserFixture()
+        fixture.syncAccount = device.connect
         defer { fixture.remove() }
         SyncService.Hosted.simulated.save(in: fixture.defaults)
-        let original = fixture.launch(syncAccount: device.connect).profile
+        let original = fixture.launch().profile
         let profiles = BrowserProfiles(original: original, support: fixture.directory)
         XCTAssertTrue(profiles.canChooseSyncService)
         let work = profiles.create(name: "Work")
@@ -64,7 +67,7 @@ final class SyncProfileTests: XCTestCase {
         await signIn(original.sync, creating: false, as: "alex", to: device)
         XCTAssertEqual(original.sync.takenBy, work.uuidString)
         // After a restart, only the saved mark of a profile nobody opened yet can tell.
-        let restarted = fixture.launch(syncAccount: device.connect).profile
+        let restarted = fixture.launch().profile
         let reopened = BrowserProfiles(original: restarted, support: fixture.directory)
         await signIn(restarted.sync, creating: false, as: "alex", to: device)
         XCTAssertEqual(restarted.sync.takenBy, work.uuidString)
@@ -76,10 +79,12 @@ final class SyncProfileTests: XCTestCase {
     }
 
     func testRemovingAProfileErasesItsKeysOfflineAndAfterAnInterruption() async throws {
-        let fixture = try BrowserFixture(), device = Device()
+        let device = Device()
+        var fixture = try BrowserFixture()
+        fixture.syncAccount = device.connect
         defer { fixture.remove() }
         SyncService.Hosted.simulated.save(in: fixture.defaults)
-        let original = fixture.launch(syncAccount: device.connect).profile
+        let original = fixture.launch().profile
         let profiles = BrowserProfiles(original: original, support: fixture.directory)
         let work = profiles.create(name: "Work"), study = profiles.create(name: "Study")
         await connect(original.sync, as: "alex", to: device)
@@ -97,7 +102,7 @@ final class SyncProfileTests: XCTestCase {
         XCTAssertEqual(try fixture.removalMarkers(), [study])
         device.keys(study).isLocked = false
         XCTAssertNotNil(device.keys(study).data)
-        let restarted = fixture.launch(syncAccount: device.connect).profile
+        let restarted = fixture.launch().profile
         let reopened = BrowserProfiles(original: restarted, support: fixture.directory)
         let erased = await reopened.retryRemovals().value
         XCTAssertTrue(erased)
@@ -110,4 +115,5 @@ final class SyncProfileTests: XCTestCase {
         XCTAssertEqual(restarted.sync.overview?.devices.count, 1)
     }
 }
+#endif
 #endif

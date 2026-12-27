@@ -27,7 +27,7 @@ function regenerate(row, run) {
     if (row.bundled.length) {
       run("pnpm", "xcodegen", "generate");
       const derived = ".build/dependency-check";
-      run("xcodebuild", "build-for-testing", "-project", "Xenon.xcodeproj", "-scheme", "Xenon",
+      run("xcodebuild", "build-for-testing", "-xcconfig", "Config/DevFeatures.xcconfig", "-project", "Xenon.xcodeproj", "-scheme", "Xenon",
         "-destination", "generic/platform=iOS Simulator", "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO", "-derivedDataPath", derived);
       run("scripts/third-party.sh", "--check", derived + "/Build/Products/Debug-iphonesimulator/Xenon.app");
       if (name === "darkreader") run("xcrun", "swift", "test", "--filter", "PageToolsTests/.*[dD]arkPage");

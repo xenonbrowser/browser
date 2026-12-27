@@ -186,7 +186,7 @@ final class BrowserStore {
         var handedLink: (address: URL, date: Date)?
         let authenticateProfile: @MainActor (String) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
-        #if XENON_ACCOUNTS
+        #if XENON_FEATURE_SYNC
         /// The profile's Xenon Account, or none. It reads and sends nothing until its page is opened.
         @ObservationIgnored private(set) lazy var sync = account(on: .saved(in: defaults), by: SyncModel.keychainAccount)
 
@@ -335,7 +335,7 @@ final class BrowserStore {
 
         func dispose() async {
             disposed = true
-            #if XENON_ACCOUNTS
+            #if XENON_FEATURE_SYNC
             sync.close()
             #endif
             for window in windows.allObjects { retireOwner(of: window.session) }

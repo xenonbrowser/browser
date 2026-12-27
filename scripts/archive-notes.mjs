@@ -11,7 +11,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
 import { DESIGN_PIN_RE, SEMVER_RE, SHA_RE, git as sourceGit } from "./lib/cli.mjs";
-import { buildFeatures, inspect, releaseFeatures } from "./lib/features.mjs";
+import { buildFeatures, checkObservations, inspect, releaseFeatures } from "./lib/features.mjs";
 import { uploadReceipt } from "./upload-receipts.mjs";
 import { buildAppBundle, designFile, designRoot, fetchReleases } from "../site/build.mjs";
 import { appleClient, bundleId as xenonBundleId, storeBase } from "./distribution.mjs";
@@ -102,23 +102,7 @@ function checkProducts(archive, products) {
   if (products?.inputs !== proof.inputs || products.observed?.length !== features.length) {
     throw new Error("Missing or conflicting signed feature evidence. Recover the original upload proof.");
   }
-  for (const [index, { feature, decision }] of features.entries()) {
-    const row = products.observed[index];
-    const expected = decision.decision === "include";
-    const probes = [...feature.proof, ...feature.files.map(file => ({ file }))];
-    const label = feature.id + " " + feature.activation + " expected " + decision.decision;
-    if (row.id !== feature.id || row.observations.length !== probes.length) throw new Error(label + ": missing probes");
-    for (const [i, probe] of probes.entries()) {
-      const seen = row.observations[i];
-      const valid = probe.file
-        ? seen.file === probe.file && Array.isArray(seen.matches) && seen.matches.length === Number(expected) &&
-          seen.matches.every(path => path.split("/").at(-1) === probe.file)
-        : seen.path === probe.path && seen.contains === probe.contains && /^[a-f0-9]{64}$/u.test(seen.sha256);
-      if (!valid || seen.present !== expected) {
-        throw new Error(label + " in " + (probe.path ?? probe.file) + ". Correct the distribution build before upload.");
-      }
-    }
-  }
+  checkObservations(features, products.observed);
   return products;
 }
 

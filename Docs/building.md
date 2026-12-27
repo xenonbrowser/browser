@@ -49,6 +49,8 @@ declared to Xcode's script sandbox.
 To credit a component in Settings › About › Acknowledgements, add it to `XenonApp/Resources/Acknowledgements.json`
 and list the files to copy from its package in `scripts/third-party.json`. Run `pnpm xcodegen generate` to update
 the build phase's inputs and outputs. Keep third-party sources and license texts out of Git.
+For a Dev-only dependency, isolate its credits and license in the same gate as the dependency. For example,
+Sync lists `SyncAcknowledgements.json` and the pinned package's `ISC.json` as separate project resources.
 A fix a package needs before its next release is a small `pnpm patch` in `patches/`, which the install applies.
 `patches/darkreader.patch` lets components that share a stylesheet share its dark copy. Delete a patch, and its line in
 `pnpm-workspace.yaml`, once a release has the fix.
@@ -166,7 +168,9 @@ the required release approval on graduation or cancellation.
    Xcode passes the same Dev override to local Swift packages and extensions. Leave the condition out of
    `Package.swift`, Debug defaults and distribution settings. Select Dev explicitly with
    `-xcconfig Config/Dev.xcconfig` for either a Release build or a development simulator. A normal simulator
-   build and a standalone Swift package build leave temporary features off.
+   build and a standalone Swift package build leave temporary features off. For simulator tests the runner selects
+   `-xcconfig Config/DevFeatures.xcconfig` to keep the test identity. An optional `config` basename includes
+   feature-specific Dev settings from `Config/` only while pending. See the [Sync checks](accounts.md#check-a-release-candidate).
 2. List individually copied app or extension resources by unique basename in `files` (otherwise use `[]`).
    XcodeGen excludes them at project level. Target overrides must preserve `$(inherited)`. A file inside a copied
    directory, an asset compiled into a shared catalog or a package resource needs its own isolated build input.

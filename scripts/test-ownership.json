@@ -1288,6 +1288,8 @@
     "scripts/lib/cli.mjs": [
       "@sampleNotes"
     ],
+    "Config/Sync.xcconfig": ["@accounts"],
+    "XenonApp/Resources/SyncAcknowledgements.json": ["XenonTests/AcknowledgementsTests"],
     "XenonApp/Resources/Acknowledgements.json": [
       "XenonTests/AcknowledgementsTests"
     ]
