@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -1223,7 +1223,7 @@ function shadowFixture(t, fixture, editions) {
     return { status: 200, data };
   };
   const compare = rollout => reconcile({ ...fixture?.context, ...apple, github, releases, shadow, rollout });
-  return { compare, shadow, writes, releases, apple, head, live };
+  return { compare, shadow, writes, releases, apple, head, live, context: fixture?.context };
 }
 
 test("distribution shadow reports a pending Store reconciliation without publishing it", async t => {
@@ -1375,4 +1375,171 @@ test("distribution comparison binds available fixes to unique selected feed anch
     assert.equal((await compare({ report: bad, authorization: bad.digest })).writer, "xenon");
     assert.match(bad.differences.join("\n"), /1[.]7[.]0.*fix destination/u);
   }
+});
+
+test("Pipeline handoff reconciles a missed Store transition once without a second Apple observer", async t => {
+  const { compare, shadow, releases, live, apple, writes } = shadowFixture(t);
+  const report = await compare();
+  const selected = await compare({ report, authorization: report.digest });
+  const [published, replacement] = history(releases[1]);
+  delete published.storeActive;
+  delete published.storeAt;
+  releases[1].body = publication([published, replacement]).body;
+  releases[1].prerelease = true;
+  apple.state.store = false;
+  const github = async (method, path, data) => {
+    writes.push([method, path]);
+    return { status: 200, data };
+  };
+  const run = () => reconcile({ ...apple, github, releases, pipeline: { selected, shadow } });
+  await run();
+  assert.equal(history(releases[1])[0].storeAt, live.storeAt);
+  const repeated = await run();
+  assert.deepEqual(writes, [["PATCH", "/releases/2"]]);
+  assert.deepEqual(repeated.changes, []);
+  assert.doesNotMatch(JSON.stringify(repeated.feed), /Private replacement|xenon-builds|testflight-build/u);
+  assert.equal(await storeBase(repeated.releases, apple.api, apple.lookup, repeated), live.sha);
+  shadow.distribution.fresh = false;
+  await assert.rejects(run(), /stale/u);
+  assert.equal(writes.length, 1);
+});
+
+test("Pipeline feed keeps source links and frozen feature availability across consumers", async t => {
+  const { compare, shadow, row, cumulative, releases, apple, source, context } = await promotedShadow(t);
+  row.notes = cumulative;
+  const report = await compare();
+  const selected = await compare({ report, authorization: report.digest });
+  shadow.notes.publications.push({ channel: "internal", version: "9.8.7", number: "9", delta: [{ text: testing.testing }] });
+  const result = await reconcile({ ...context, ...apple, releases, dryRun: true, pipeline: { selected, shadow } });
+  const evidence = fixEvidence(result.releases ?? releases, result.inclusions);
+  assert.deepEqual(evidence.changes.find(c => c.pr === 14).builds.find(b => b.available).hostedAnchors, [source]);
+  const dir = scratch(t);
+  build(dir, { releases: result.feed ?? [] });
+  const page = readFileSync(join(dir, "changelog.html"), "utf8");
+  assert.match(page, /1\.7\.0/u);
+  const latest = readFileSync(join(dir, "changelog/latest/index.html"), "utf8");
+  assert.ok(latest.includes('id="' + source + '"'));
+  assert.match(latest, /Pin tabs[.]/u);
+  assert.ok(latest.includes(launch.summary), "keep the cumulative Store introduction");
+  assert.match(latest, /browser\/pull\/14/u);
+  assert.doesNotMatch(latest, /Private subject|snapshot-|import[.]launch/u);
+  for (const path of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (path.isFile()) assert.ok(!readFileSync(join(path.parentPath, path.name)).includes(testing.testing), path.name);
+  }
+  row.notes.pop();
+  await assert.rejects(reconcile({ ...context, releases, dryRun: true, pipeline: { selected, shadow } }), /Store/u);
+});
+
+test("Pipeline fixes require exact product inclusion for a gated prerequisite even on a live commit", t => {
+  const fixture = uploadFixture(t);
+  fixture.commit(765, "Account setup.", { skip: "Waiting for Sync." });
+  const { shadow, live, releases } = shadowFixture(t, fixture);
+  const inclusions = new Map([[live.version + "/" + live.number, new Set()]]);
+  const available = () => fixEvidence(releases, inclusions).changes.find(c => c.pr === 765).builds.filter(b => b.available);
+  assert.deepEqual(available(), []);
+  assert.equal(shadow.distribution.builds[1].storeActive, true);
+  inclusions.get(live.version + "/" + live.number).add("sync");
+  assert.deepEqual(available().map(b => [b.number, b.channel]), [[live.number, "store"]]);
+});
+
+test("a Pipeline refresh reads a protected history but gives the website only the last public snapshot", async t => {
+  const { compare, shadow, releases } = shadowFixture(t);
+  const origin = "https://pipeline.example";
+  Object.assign(shadow, { origin, slug: "books" });
+  const report = await compare();
+  const { handoff } = await compare({ report, authorization: report.digest });
+  const env = { XENON_DISTRIBUTION: JSON.stringify(handoff), XENON_ROLLOUT: report.digest,
+    PIPELINE_TOKEN: "reader", PIPELINE_ORIGIN: origin, PIPELINE_CHANGELOG: "books", GITHUB_TOKEN: "fixture",
+    PUBLIC_FEED_WRITE_TOKEN: "publisher", XENON_PUBLIC_FEED: "https://public.example/changelog" };
+  let stored, puts = 0;
+  const { builds, ...observer } = shadow.distribution;
+  const api = new Map([["/api/releases/builds", { repository: observer.repository, observer, builds }],
+    ["/api/distribution", shadow.distribution], ["/api/feature-flags", shadow.flags], ["/api/release-notes/history", shadow.notes]]);
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const { pathname, searchParams, hostname } = new URL(url);
+    if (hostname === "api.github.com") return Response.json(releases);
+    assert.equal(options.redirect, "error");
+    const auth = new Headers(options.headers).get("authorization");
+    if (url === env.XENON_PUBLIC_FEED && options.method === "PUT") {
+      assert.equal(auth, "Bearer publisher");
+      stored = JSON.parse(options.body);
+      puts++;
+      return new Response(null, { status: 204 });
+    }
+    if (api.has(pathname)) {
+      assert.equal(auth, "Bearer reader");
+      assert.equal(searchParams.get("repository"), observer.repository);
+      return Response.json(api.get(pathname));
+    }
+    assert.equal(auth, null);
+    if (url === origin + "/changelog/v1/books") return Response.json(shadow.feed);
+    assert.equal(url, env.XENON_PUBLIC_FEED);
+    return stored ? Response.json(stored) : new Response(null, { status: 404 });
+  });
+  const { releasesFor, wantsBuild } = await import("../site/build.mjs");
+  await assert.rejects(releasesFor({ XENON_PUBLIC_FEED: env.XENON_PUBLIC_FEED }), /404/u,
+    "a missing first snapshot must not publish raw GitHub history");
+  const { releaseHistory } = await import("./distribution.mjs");
+  const { publishFeed } = await import("./lib/distribution-feed.mjs");
+  await assert.rejects(releaseHistory({ ...env, XENON_ROLLOUT: "" }), /approved/u);
+  const { verified } = await releaseHistory(env);
+  await publishFeed(env, verified.feed);
+  await publishFeed(env, verified.feed);
+  assert.equal(puts, 1);
+  assert.doesNotMatch(JSON.stringify(stored), /Private replacement|xenon-builds|testflight-build|reader|publisher/u);
+  const dir = scratch(t);
+  build(dir, { releases: await releasesFor({ XENON_PUBLIC_FEED: env.XENON_PUBLIC_FEED }), env: {} });
+  const manifest = JSON.parse(readFileSync(join(dir, "changelog/index.json")));
+  assert.equal(manifest.latest, "1.5.0");
+  assert.equal(wantsBuild({ releases: verified.feed, published: manifest.releases }), false);
+  shadow.feed.versions.push({ channel: "internal" });
+  await assert.rejects(releaseHistory(env), /public feed/u);
+  assert.equal(puts, 1);
+});
+
+test("Pipeline archives use the confirmed Store base and exclude never-published versions from installed pages", async t => {
+  const { base, prepare, context } = uploadFixture(t);
+  const visible = { ...first, sha: base, storeAt: "2026-01-01T00:00:00Z" };
+  const hidden = { ...first, sha: base, version: "1.4.0", tag: "v1.4.0", notes: "- Hidden archival marker." };
+  const releases = [visible, hidden].map(build => ({ tag_name: build.tag, ...publication([build]) }));
+  context.releases.push({ tag_name: hidden.tag, ...publication([hidden]) });
+  context.verified = { store: base, releases };
+  const archive = await prepare();
+  assert.equal(archive.current.store, base);
+  assert.ok(archive.pages["1.5.0.html"].includes("Restore windows."));
+  assert.equal(archive.pages["1.4.0.html"], undefined);
+  assert.doesNotMatch(JSON.stringify(archive.pages), /Hidden archival marker/u);
+});
+
+test("Pipeline drains a queued refresh after an interrupted feed read", async t => {
+  const { listen } = await import("./lib/distribution-feed.mjs");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "EventSource");
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "EventSource", original);
+    else delete globalThis.EventSource;
+  });
+  let refresh;
+  globalThis.EventSource = class {
+    addEventListener(event, listener) {
+      if (event === "refresh") refresh = listener;
+    }
+  };
+  const origin = "https://pipeline.example";
+  const first = Promise.withResolvers();
+  const triggers = [];
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === origin + "/changelog/v1/books") {
+      if (++reads === 1) return first.promise;
+      return Response.json({ schema: 1, versions: [] });
+    }
+    triggers.push([url, options.method]);
+    return new Response(null, { status: 201 });
+  });
+  await listen({ PIPELINE_ORIGIN: origin, PIPELINE_CHANGELOG: "books", PIPELINE_SCHEDULE: "16", PIPELINE_TRIGGER_TOKEN: "fixture" });
+  const drain = refresh();
+  const queued = refresh();
+  first.resolve(new Response(null, { status: 503 }));
+  await Promise.all([drain, queued]);
+  assert.deepEqual(triggers, [[origin + "/api/schedules/16/trigger", "POST"]]);
 });

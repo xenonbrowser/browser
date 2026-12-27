@@ -1,15 +1,18 @@
 // Only the protected publishing jobs can update existing GitHub releases.
 // Apple is read-only. Every event requests the same fresh reconciliation.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
 import { fetchReleases, parseReleaseBody, wantsBuild } from "../site/build.mjs";
+import { normalizeReleases } from "../site/changelog.mjs";
 import { REPO, TESTFLIGHT_URL } from "../site/repository.mjs";
 import { consistentDistribution, distribution, history, observation, plainNotes, publication } from "../site/distribution.mjs";
 import { SHA_RE, git as sourceGit } from "./lib/cli.mjs";
-import { compareDistribution, readShadow } from "./lib/distribution-shadow.mjs";
+import { compareDistribution, readShadow, pipelineHistory, pipelineInput } from "./lib/distribution-shadow.mjs";
+import { listen, publishFeed } from "./lib/distribution-feed.mjs";
+import { planAt } from "./lib/features.mjs";
 import { annotateNotes, buildNotes, buildSources, generateReleaseNotes } from "./release-notes.mjs";
 
 export const bundleId = "dev.kil.xenon";
@@ -76,7 +79,9 @@ const storefront = app => json("https://itunes.apple.com/lookup?id=" + app + "&c
 
 // Fail before signing if a store promotion was missed. The current archive
 // cannot be corrected later by editing GitHub, unlike the public site.
-export async function storeBase(releases, api = appleClient(), lookup = storefront) {
+export async function storeBase(releases, api, lookup = storefront, verified) {
+  if (verified) return verified.store;
+  api ??= appleClient();
   const app = await xenonApp(api);
   const stores = await storeVersions(api, app, lookup);
   const confirmed = releases.flatMap(history).filter(b => b.storeAt);
@@ -162,8 +167,13 @@ async function backfill(api, github, release, app, version, evidence, releases) 
 
 export const byVersion = (a, b) => ios.compareNumbers(a.version, b.version) || ios.compareNumbers(a.number, b.number);
 
-export async function reconcile({ api, github, releases, lookup, dryRun, evidence, request, token, shadow, rollout,
+export async function reconcile({ api, github, releases, lookup, dryRun, evidence, request, token, shadow, rollout, pipeline,
   now = new Date().toISOString() }) {
+  if (pipeline) {
+    if (evidence || shadow) throw new Error("Backfill and comparison require the original observer");
+    const checked = await pipelineHistory(pipeline, { releases, request, token });
+    return finishDistribution(checked.candidates, [], github, dryRun, checked);
+  }
   const apple = await appleSnapshot(api, lookup);
   const { app, members, stores, enabled } = apple;
   const buildsFor = version => list(api, "/v1/builds", {
@@ -173,7 +183,6 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
   if (shadow !== undefined) return compareDistribution({ apple, api, buildsFor, releases, request, token, shadow, rollout });
   const mapped = new Set();
   const candidates = [];
-  const changes = [];
   const uncertain = [];
   for (const release of releases) {
     if (release.draft || !git.parseVersion(release.tag_name)) continue;
@@ -237,6 +246,18 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
   for (const version of stores.keys()) {
     if (!mapped.has(version)) uncertain.push("Unmapped store version " + version);
   }
+  if (evidence) {
+    for (const proof of evidence) {
+      const candidate = candidates.find(c => c.release.tag_name === proof.tag);
+      if (!candidate?.builds.some(b => b.sha === proof.sha && b.number === proof.number)) {
+        uncertain.push("Unknown historical build for " + proof.tag);
+      }
+    }
+  }
+  return finishDistribution(candidates, uncertain, github, dryRun);
+}
+
+async function finishDistribution(candidates, uncertain, github, dryRun, checked) {
   // A still-valid older build can remain in the group after the invitation
   // has moved on. Its public milestone survives, its install link does not.
   const distributed = candidates.flatMap(c => c.builds).filter(b => b.publicAt || b.storeAt);
@@ -249,25 +270,18 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
     if (build.active || build.storeActive) build.observation = snapshot;
     else delete build.observation;
   }
-  for (const { release, builds } of candidates) {
-    const next = publication(builds);
-    if (release.body !== next.body || release.prerelease !== next.prerelease) {
-      changes.push({ release, next });
-    }
-  }
-  if (evidence) {
-    for (const proof of evidence) {
-      const candidate = candidates.find(c => c.release.tag_name === proof.tag);
-      if (!candidate?.builds.some(b => b.sha === proof.sha && b.number === proof.number)) {
-        uncertain.push("Unknown historical build for " + proof.tag);
-      }
-    }
-  }
+  const changes = candidates.map(({ release, builds }) => ({ release, next: publication(builds) }));
+  const projected = checked && changes.map(({ release, next }) => ({ ...release, ...next }));
+  const feed = checked?.project(projected);
+  if (feed) normalizeReleases(feed); // Validate the complete website input before the first write.
+  const pending = changes.filter(({ release, next }) => release.body !== next.body || release.prerelease !== next.prerelease);
   if (!dryRun && !uncertain.length) {
-    for (const change of changes) await writeRelease(github, change.release, change.next);
+    for (const change of pending) await writeRelease(github, change.release, change.next);
   }
   return {
-    changes: changes.map(({ release, next }) => ({
+    ...(checked && { releases: projected, feed, inclusions: checked.inclusions,
+      store: distributed.filter(b => b.storeAt).sort((a, b) => Date.parse(b.storeAt) - Date.parse(a.storeAt))[0]?.sha ?? null }),
+    changes: pending.map(({ release, next }) => ({
       tag: release.tag_name,
       prerelease: next.prerelease,
       builds: history(next).map(({ number, sha, store, publicAt, active, storeAt, storeActive }) =>
@@ -278,7 +292,8 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
 }
 
 // A build holds a change merged by its commit and not yet removed there.
-const contains = (build, change) => change.at <= build.at && build.at < change.end;
+const contains = (build, change) => change.at <= build.at && build.at < change.end &&
+  (!change.gates || change.gates.every(id => build.included?.has(id)));
 
 // People can install a change once the channel's live build holds it. Name the
 // first public build that did, so later versions never move the answer.
@@ -290,7 +305,7 @@ function firstAvailable(builds, change) {
 
 // A publisher reads public data only. Never infer availability from a tag,
 // a receipt, the rebuild cursor, or the release selected for display.
-export function fixEvidence(releases) {
+export function fixEvidence(releases, inclusions) {
   const main = sourceGit(["rev-parse", "--verify", "refs/remotes/origin/main"]);
   const sources = buildSources(main);
   const commits = new Map();
@@ -302,10 +317,19 @@ export function fixEvidence(releases) {
       if (!reverted.has(match[1])) reverted.set(match[1], i);
     }
   }
+  const gates = new Map();
+  if (inclusions) {
+    for (const { feature } of planAt(main).values()) {
+      for (const ticket of [feature.owner, feature.activation, ...feature.prerequisites]) {
+        const path = "changelog.d/" + ticket + ".json";
+        gates.set(path, [...gates.get(path) ?? [], feature.id.toLowerCase()]);
+      }
+    }
+  }
   const changes = sources.map(({ commit, path, pr, entries, edited, invalid, until }) => {
     const end = Math.min(commits.get(until) ?? Infinity, reverted.get(commit) ?? Infinity);
     const state = edited || invalid ? "ambiguous" : end < Infinity ? "removed" : !entries.length ? "skipped" : !pr ? "ambiguous" : "present";
-    return { commit, pr, fragment: path.slice("changelog.d/".length), state, anchors: entries.map(e => e.anchor), builds: [], at: commits.get(commit), end };
+    return { gates: gates.get(path), commit, pr, fragment: path.slice("changelog.d/".length), state, anchors: entries.map(e => e.anchor), builds: [], at: commits.get(commit), end };
   });
   const records = releases.filter(r => !r.draft && git.parseVersion(r.tag_name))
     .map(release => ({ release, builds: history(release) }));
@@ -322,7 +346,7 @@ export function fixEvidence(releases) {
       const add = (channel, date, active, notes) => {
         const publishedAt = Date.parse(date) <= Date.now() ? date : null;
         channels[channel].push({ channel, version, number, sha, publishedAt, at: commits.get(sha),
-          live: consistent && active === true && publishedAt !== null, notes: noted(notes), hosted });
+          included: inclusions?.get(version + "/" + number), live: consistent && active === true && publishedAt !== null, notes: noted(notes), hosted });
       };
       add("testflight", build.publicAt, build.active, build.delta);
       add("store", build.storeAt, build.storeActive, build.notes);
@@ -340,7 +364,7 @@ export function fixEvidence(releases) {
       }
     }
   }
-  return { main, consistent, changes: changes.map(({ at, end, ...change }) => change) };
+  return { main, consistent, changes: changes.map(({ at, end, gates, ...change }) => change) };
 }
 
 async function json(url) {
@@ -364,6 +388,19 @@ export async function deployIfChanged(releases, served, trigger, wait = delay) {
   throw new Error("Deployed changelog did not converge");
 }
 
+// Keep drafts available to the receipt reader, never to public consumers.
+export async function releaseHistory(env = process.env) {
+  const releases = await fetchReleases();
+  const pipeline = await pipelineInput(env);
+  const verified = pipeline && await reconcile({ pipeline, releases, dryRun: true });
+  return { releases, verified };
+}
+
+export async function currentFixes(env) {
+  const { releases, verified } = await releaseHistory(env);
+  return fixEvidence(verified?.releases ?? releases, verified?.inclusions);
+}
+
 function checkMain(head) {
   const remote = sourceGit(["ls-remote", "https://github.com/" + REPO + ".git", "refs/heads/main"]);
   if (remote.split("\t")[0] !== head) throw new Error("Fetch the current origin/main before publishing evidence");
@@ -380,9 +417,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const rollout = mode === "select" && { report: JSON.parse(readFileSync(path, "utf8")), authorization: env.XENON_ROLLOUT };
       const shadow = await readShadow(env);
       const api = appleClient();
-      const result = await reconcile({ releases: await fetchReleases(), api, lookup: storefront, shadow, rollout });
+      const releases = await fetchReleases();
+      const result = await reconcile({ releases, api, lookup: storefront, shadow, rollout });
+      const preview = result.writer === "pipeline" &&
+        await reconcile({ releases, dryRun: true, pipeline: { selected: result, shadow } });
       checkMain(result.head);
       if (result.writer === "pipeline" && Date.now() >= Date.parse(result.nextReadAt)) throw new Error("Refresh stale observation");
+      if (preview && env.XENON_FEED_OUTPUT) {
+        writeFileSync(env.XENON_FEED_OUTPUT, JSON.stringify(preview.feed), { flag: "wx", mode: 0o600 });
+      }
       console.log(JSON.stringify(result));
       if (result.differences.length || (rollout && result.writer !== "pipeline")) process.exitCode = 1;
     } catch (error) {
@@ -390,27 +433,37 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       process.exitCode = 1;
     }
   } else if (mode === "fixes") {
-    const evidence = fixEvidence(await fetchReleases());
+    const evidence = await currentFixes(env);
     checkMain(evidence.main);
     console.log(JSON.stringify(evidence));
-  } else if (["publish", "reconcile"].includes(mode)) await distribute(env);
-  else throw new Error("Expected publish, reconcile, fixes, compare or select");
+  } else if (mode === "listen") await listen(env);
+  else if (["publish", "reconcile"].includes(mode)) await distribute(env);
+  else throw new Error("Expected publish, reconcile, fixes, listen, compare or select");
 }
 
 async function distribute(env) {
   const github = git.github({ token: env.GITHUB_TOKEN, repository: REPO });
+  let publicReleases;
   if (process.argv[2] === "publish") {
     await publish(github, JSON.parse(Buffer.from(env.RECORD, "base64")), env.PREVIOUS);
+    // A processed upload advances only the rebuild cursor. Pipeline's next
+    // confirmed observation owns promotion and any site refresh.
+    if (env.XENON_DISTRIBUTION) return;
   } else {
-    const api = appleClient();
+    const pipeline = await pipelineInput(env);
+    const api = pipeline ? undefined : appleClient();
     const dryRun = env.DRY_RUN !== "false";
     for (let attempt = 0; ; attempt++) {
       try {
-        const result = await reconcile({ api, github, releases: await fetchReleases(), dryRun,
+        const result = await reconcile({ api, github, pipeline, releases: await fetchReleases(), dryRun,
           evidence: env.BACKFILL ? JSON.parse(env.BACKFILL) : undefined,
           lookup: storefront });
-        console.log(JSON.stringify(result));
-        if (dryRun) process.exit(0);
+        console.log(JSON.stringify(pipeline ? { changes: result.changes.map(c => c.tag) } : result));
+        if (dryRun) return;
+        if (pipeline) {
+          publicReleases = result.feed;
+          await publishFeed(env, publicReleases);
+        }
         if (result.uncertain.length) throw new Error("Review uncertain history before applying");
         break;
       } catch (error) {
@@ -419,7 +472,7 @@ async function distribute(env) {
       }
     }
   }
-  await deployIfChanged(await fetchReleases(), () => json("https://xenonbrowser.com/changelog/index.json"), async () => {
+  await deployIfChanged(publicReleases ?? await fetchReleases(), () => json("https://xenonbrowser.com/changelog/index.json"), async () => {
     if (!env.VERCEL_DEPLOY_HOOK_URL) throw new Error("Missing changelog deploy hook");
     const response = await fetch(env.VERCEL_DEPLOY_HOOK_URL, { method: "POST", signal: AbortSignal.timeout(30_000) });
     if (!response.ok) throw new Error("Deploy hook failed: HTTP " + response.status);

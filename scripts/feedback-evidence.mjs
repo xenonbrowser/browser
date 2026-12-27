@@ -5,9 +5,8 @@
 // says that a ticket with no app change is finished.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { fixEvidence } from "./distribution.mjs";
+import { currentFixes } from "./distribution.mjs";
 import { git as sourceGit } from "./lib/cli.mjs";
-import { fetchReleases } from "../site/build.mjs";
 import { REPO } from "../site/repository.mjs";
 
 const ticketKey = fragment => fragment.match(/^(XEN-[1-9]\d*)\.json$/u)?.[1];
@@ -47,14 +46,15 @@ async function readTickets(origin, token) {
 }
 
 // One fresh snapshot: read the tickets, fetch main, read releases and resolve each fragment's ticket.
-export async function snapshot({ KANVIL_URL, KANVIL_TOKEN, FEEDBACK_APP = "xenon" } = process.env) {
+export async function snapshot(env = process.env) {
+  const { KANVIL_URL, KANVIL_TOKEN, FEEDBACK_APP = "xenon" } = env;
   if (!KANVIL_URL || !KANVIL_TOKEN) throw new Error("Set KANVIL_URL and KANVIL_TOKEN");
   // Never later than the data it describes.
   const observedAt = Date.now();
   // Before main, so a ticket whose change merges meanwhile never looks finished without one.
   const tickets = await readTickets(KANVIL_URL, KANVIL_TOKEN);
   sourceGit(["fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
-  const evidence = fixEvidence(await fetchReleases());
+  const evidence = await currentFixes(env);
   const remote = sourceGit(["ls-remote", "https://github.com/" + REPO + ".git", "refs/heads/main"]);
   if (remote.split("\t")[0] !== evidence.main) throw new Error("origin/main moved while building evidence");
   const links = evidenceLinks(evidence.changes, new Map(tickets.map(t => [t.key, t.id])));

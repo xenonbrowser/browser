@@ -145,10 +145,10 @@ registered features keep their original format and make no feature claim.
 
 ### Comparing distribution before cutover
 
-Xenon remains the only writer. The comparison and selector produce private JSON on stdout.
+Xenon is the default writer. The comparison and selector produce private JSON on stdout.
 Neither starts a publisher, registers an observer, applies an import, edits a release, redeploys the
 site or sends notifications. The site, feedback publisher and scheduled observer stay on the
-existing path until the separate consumer migration in XEN-862. Leave the build audience guard in place.
+existing path until [operator cutover](#switching-distribution-consumers). Leave the build audience guard in place.
 
 After provisioning, configure Pipeline for the same numeric Apple app as `dev.kil.xenon`, platform
 `IOS`, storefront `us`, the external **Public** group ID and Xenon's exact invitation link. Enable
@@ -224,13 +224,91 @@ not a change to live configuration. For rollback remove the rollout input and se
 writer under the same lock, even when Pipeline is unavailable.
 
 ```sh
-unset XENON_ROLLOUT
+unset XENON_ROLLOUT XENON_DISTRIBUTION
 node scripts/distribution.mjs select > "$work/selection.json"
 jq -e '.writer == "xenon"' "$work/selection.json"
 ```
 
 Keep the existing observer, credentials, last verified site snapshot and private receipts through
 verification. Never replay an upload, notification or deployment to restore ownership.
+
+### Switching distribution consumers
+
+Merging these tools leaves Xenon selected. **Provisioning, cutover, retirement and rollback each need
+operator authorization.** Keep the XEN-767 hold in place. Never release a build to test the migration.
+
+Pipeline's anonymous `/changelog/v1/<slug>` supplies approved public notes. It has no installability
+guarantee, original Git fragment IDs or pre-edition releases. The protected reconciler compares it with
+the signed editions, joins the exact Apple selections from authenticated history, restores the original
+links and projects one public JSON object (`xenon-public-v1`). Only the immutable history pinned at
+handoff can supply legacy copy. The public object is the site's only release input. No public client
+needs the comparison report, a release token or an Apple key.
+
+1. Prepare the frozen build and editorial workflow first. Keep the existing webhook, schedule, secrets
+   and site configuration available. Check the comparison above, including older beta introductions
+   in cumulative Store notes. A Pipeline version that serves only version notes on promotion cannot
+   take over when the copies differ. Resolve the discrepancy upstream and compare again.
+2. Prepare one cache-revalidated HTTPS object with anonymous GET and authenticated atomic PUT,
+   immediate read-after-write and no redirects. Use an empty object path that initially returns 404.
+   Set `XENON_PUBLIC_FEED` to its public URL in the protected testflight environment, with
+   `PUBLIC_FEED_WRITE_TOKEN` scoped to replacing only that object. Keep `VERCEL_DEPLOY_HOOK_URL`
+   there. Set `PIPELINE_ORIGIN`, `PIPELINE_CHANGELOG` and the read-only `PIPELINE_RELEASE_READER`
+   secret for the protected jobs. Outside Actions the latter is `PIPELINE_TOKEN`. Restrict those
+   readers to this repository's build, distribution, flag and note history. Keep private drafts
+   readable to the evidence publisher. Do not give it release write permission.
+3. Stage a replacement Pipeline schedule for `distribution.yml` on main with `pipeline_refresh=true`,
+   `dry_run=false` and empty backfill. Keep it paused. Its periodic run repairs missed events,
+   invitation expiry, interrupted writes and missed deployments. On a trusted worker, prepare
+   `node --experimental-eventsource scripts/distribution.mjs listen` under restart supervision
+   with only the origin, slug, `PIPELINE_SCHEDULE` (that schedule ID) and `PIPELINE_TRIGGER_TOKEN`
+   scoped to triggering it. A public refresh or reconnect revalidates the feed with its ETag.
+   Event data cannot name a build or select a workflow. Neither the listener nor the site dispatches
+   GitHub workflows directly.
+4. During a release pause drain queued writers and serialize the handoff with the release lock.
+   Repeat the approved `select` command above with `XENON_FEED_OUTPUT="$work/public.json"`
+   set to a new file. Inspect that file and seed the empty public object with its exact bytes.
+   Never upload the report or selection. Require unexpired, unchanged inputs and extract
+   `jq -ec 'select(.writer == "pipeline" and .differences == []) | .handoff' "$work/selection.json"`.
+   Set the protected `XENON_ROLLOUT` to the independently approved digest. Supply that exact handoff
+   JSON as `XENON_DISTRIBUTION` only after the check passes. Use the same pair for the feedback
+   publisher. The switch persists across later observations. A new observer identity, altered
+   legacy history or rollback followed by reenrollment requires a new comparison. Never set these
+   variables from a failed or stale report.
+5. Run the new job with `dry_run=true` and verify the seeded snapshot on a site preview without
+   Apple or GitHub credentials. The release lock still covers every
+   GitHub update and site deployment. The old schedule's input now skips reconciliation. A processed
+   release only advances its upload cursor. For each new build verify its source mapping
+   (`github/<tag>/<number>`), original archive and edition in Pipeline. Resolve missing mappings via
+   the reviewed import above. No automatic backfill runs after cutover.
+6. Set only the public object URL as `XENON_PUBLIC_FEED` on the site and redeploy. Verify its
+   manifest, run the new job with `dry_run=false`, then enable the replacement schedule and listener. Repeating the job with identical
+   inputs should issue no release patch, object PUT or deploy hook. A failed feed read leaves the
+   last verified deployment available. Repair the cause and rerun the same refresh.
+
+#### Post-deployment verification and removal
+
+- Compare the served manifest, version and Latest pages, search, section links, PRs and feedback
+  anchors with the approved history. Check a Store promotion, a later unpublished replacement
+  and an expired beta. Verify both the historical badge and the absence of an expired invitation.
+- Compare `distribution.mjs fixes` and the publisher's evidence with the selected builds. Check the
+  archived Store base and original pages on the next separately approved release. Verify a disabled
+  prerequisite has no availability. Confirm the public object and site contain no internal markers,
+  draft assets, product receipts or private history comments.
+- Verify a reconnect and a scheduled recovery with the listener paused. Confirm the old webhook
+  returns 410 and old dispatches perform no observation or write. Check that only Pipeline reads
+  Apple distribution status. Keep Apple signing, build allocation, upload and Public submission
+  permissions. Preserve the interim signed trigger wherever already configured.
+- After verification and separate removal approval, disable and remove the old website notification
+  in App Store Connect, retire the old schedule, remove `APPLE_WEBHOOK_SECRET` and
+  `CHANGELOG_DISPATCH_TOKEN` from the site, revoke the dedicated dispatch credential and redeploy.
+  Verify again without those secrets. Skip already absent resources. Keep Pipeline's webhook,
+  schedule, source mappings, GitHub history, private drafts and signing secrets intact.
+
+For rollback, stop the listener and replacement schedule, drain pending release work and restore the
+former site deployment and receiver configuration under the same lock. Restore any removed dedicated
+credentials and notifications before reenabling delivery. Clear the handoff and rollout inputs for
+all consumers, select Xenon as above and run the legacy reconciliation in preview, then apply.
+Resume only the old schedule and check the served manifest. Never run both writers to repair a gap.
 
 ### Frozen builds
 

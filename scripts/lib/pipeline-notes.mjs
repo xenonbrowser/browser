@@ -108,7 +108,7 @@ export function projectEdition(snapshot, entries, preview) {
 
 export async function frozenNotes(identity, snapshot, installed, context) {
   const entries = featureNotes(identity.sha);
-  if (!entries.length && !snapshot.included.length) return { tester: [], installed: [], store: [] };
+  if (!context.verified && !entries.length && !snapshot.included.length) return { tester: [], installed: [], store: [] };
   if (snapshot.included.some(id => !entries.some(e => e.featureId === id &&
       (e.approved || (identity.variant && e.testing))))) throw new Error("Missing approved feature notes");
   for (const { anchor: sourceId, summary } of installed) {

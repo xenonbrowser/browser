@@ -4,9 +4,10 @@ import { isDeepStrictEqual as equal } from "node:util";
 import release from "@maudecode/ci/lib/release.js";
 import { REPO } from "../../site/repository.mjs";
 import { consistentDistribution, distribution, history, plainNotes, publication, unpack } from "../../site/distribution.mjs";
-import { parseReleaseBody } from "../../site/changelog.mjs";
+import { normalizeReleases, parseReleaseBody, sourceLinks } from "../../site/changelog.mjs";
 import { checkProducts, publicationRecord, verifyInputs } from "../archive-notes.mjs";
 import { bundleId, byVersion, fixEvidence } from "../distribution.mjs";
+import { buildSources } from "../release-notes.mjs";
 import { receiptHistory } from "../upload-receipts.mjs";
 import { git } from "./cli.mjs";
 import { planAt, withHighlights } from "./features.mjs";
@@ -28,14 +29,20 @@ export async function readShadow({ PIPELINE_ORIGIN: origin, PIPELINE_TOKEN: toke
     return response.json();
   };
   const archives = [];
-  const { builds } = await get("releases/builds");
+  const { builds, observer, repository } = await get("releases/builds");
   for (const row of builds.filter(b => b.variant && b.variant !== "dev" && b.verified)) {
     const { detail } = await get("releases/builds", "&build=" + encodeURIComponent(row.key));
     if (detail.key !== row.key || !detail.archive) throw new Error("Refresh Pipeline archive " + row.key);
+    if (detail.apple && (detail.apple.id !== row.appleId || detail.apple.mapping?.sha !== detail.archive.snapshot.sha)) {
+      throw new Error("Conflicting Pipeline Apple identity");
+    }
     archives.push(detail.archive);
   }
+  const distribution = await get("distribution");
+  if (repository !== REPO || !observer || observer.verifiedAt !== distribution.verifiedAt ||
+      observer.appId !== distribution.appId || !observer.fresh) throw new Error("Refresh Pipeline build history");
   return { origin, slug: feed, archives, flags: await get("feature-flags"), notes: await get("release-notes/history"),
-    feed: await get("/changelog/v1/" + feed), distribution: await get("distribution") };
+    feed: await get("/changelog/v1/" + feed), distribution };
 }
 
 function checkFlags(head, flags, differences) {
@@ -109,7 +116,7 @@ function noteItems(markdown) {
 
 // The feed uses opaque anchors even for ordinary Git fragments. Keep the old
 // anchor as the fix target and verify the translation against the private edition.
-function checkFeed(shadow, rows, differences) {
+function checkFeed(shadow, rows, differences, publicOnly = false) {
   const { notes, feed, distribution: { appId } } = shadow;
   const project = ({ sourceId, text, highlights }) => ({
     anchor: feedAnchor(appId, sourceId), text, highlights: highlights ?? [],
@@ -179,7 +186,7 @@ function checkFeed(shadow, rows, differences) {
     if (!equal(notes.edits.findLast(edit => edit.snapshotId === saved.archive.snapshot.id), saved.preview?.edit)) {
       differences.push(id + ": current editorial revision differs from the private receipt");
     }
-    for (const [channel, at] of [["beta", apple.publicAt], ["store", apple.storeAt], ["internal", apple.internalAt]]) {
+    for (const [channel, at] of [["beta", apple.publicAt], ["store", apple.storeAt], ["internal", !publicOnly && apple.internalAt]]) {
       if (at && !seen.has(id + " " + channel)) differences.push(id + ": missing " + channel + " publication");
     }
   }
@@ -361,12 +368,143 @@ export async function compareDistribution({ apple, api, buildsFor, releases, req
     }
     return link;
   }));
-  if (!observer.fresh || observer.reading || observer.problem || !(Date.parse(observer.verifiedAt) <= Date.now()) ||
-      !(Date.now() < Date.parse(observer.nextReadAt))) differences.push("Refresh stale Pipeline observation");
+  if (!fresh(observer)) differences.push("Refresh stale Pipeline observation");
   const report = { schema: 1, head, ...identity, verifiedAt: observer.verifiedAt, nextReadAt: observer.nextReadAt,
     records, builds, visible, links, hold, differences };
   report.digest = digest([report, tags, shadow, privateRows.map(({ archive, products, preview }) => [archive.proof.inputs, products, preview])]);
   if (rollout && (digest(rollout.report ?? null) !== digest({ ...report, writer: "xenon" }) ||
       rollout.authorization !== report.digest)) differences.push("Approve a fresh clean comparison for these exact inputs");
-  return { ...report, writer: rollout && !differences.length ? "pipeline" : "xenon" };
+  if (!rollout || differences.length) return { ...report, writer: "xenon" };
+  // Only the successful second comparison can produce the persistent switch.
+  // Pin the immutable part of pre-edition history. Availability can still change.
+  const handoff = { writer: "pipeline", digest: report.digest, origin: shadow.origin, slug: shadow.slug,
+    appId: apple.app, groupId: apple.groupId, legacy: legacyDigest(rows) };
+  return { ...report, writer: "pipeline", handoff };
+}
+
+function fresh(observer) {
+  return observer.fresh === true && !observer.reading && !observer.problem &&
+    Date.parse(observer.verifiedAt) <= Date.now() && Date.now() < Date.parse(observer.nextReadAt);
+}
+
+function legacyDigest(rows) {
+  return digest([...rows.values()].filter(r => !r.saved?.archive.identity.variant && !r.saved?.archive.edition?.revision)
+    .map(({ build: b, apple }) => JSON.stringify([b.tag, b.number, b.sha, b.store, b.notes, b.delta,
+      apple.id, apple.mapping.source, apple.mapping.publicAt, apple.mapping.storeAt])).sort());
+}
+
+export async function pipelineInput(env) {
+  if (!env.XENON_DISTRIBUTION) return undefined;
+  const handoff = JSON.parse(env.XENON_DISTRIBUTION);
+  if (handoff.writer !== "pipeline" || handoff.digest !== env.XENON_ROLLOUT || !/^[a-f0-9]{64}$/u.test(handoff.digest) ||
+      handoff.origin !== env.PIPELINE_ORIGIN || handoff.slug !== env.PIPELINE_CHANGELOG) {
+    throw new Error("Expected the protected, approved Pipeline handoff");
+  }
+  return { selected: { handoff }, shadow: await readShadow(env) };
+}
+
+// Use the same private receipt and public edition checks as the comparison.
+// Never call the Apple client or synthesize an upload from a tag on this path.
+export async function pipelineHistory({ selected, shadow }, context) {
+  const { handoff } = selected;
+  const { distribution: observer, archives, notes } = shadow;
+  if (!fresh(observer)) throw new Error("Refresh stale Pipeline observation");
+  if (handoff?.writer !== "pipeline" || handoff.origin !== shadow.origin || handoff.slug !== shadow.slug ||
+      observer.repository !== REPO || observer.bundleId !== bundleId || observer.platform !== "IOS" ||
+      observer.storefront !== "us" || observer.appId !== handoff.appId || observer.groupId !== handoff.groupId ||
+      observer.selections.some(s => s.uncertainty)) throw new Error("Unverified Pipeline handoff or Store selection");
+  const unique = (list, identify) => {
+    const map = new Map(list.map(r => [identify(r), r]));
+    if (map.size !== list.length) throw new Error("Ambiguous Pipeline distribution history");
+    return map;
+  };
+  const observed = unique(observer.builds, key);
+  unique(observer.builds, b => b.id);
+  const saved = unique(await receiptHistory(context), r => key(r.archive.identity));
+  const remote = unique(archives, r => key(r.snapshot));
+  const rows = new Map(), inclusions = new Map(), differences = [];
+  const candidates = context.releases.filter(r => !r.draft && release.parseVersion(r.tag_name)).map(r => {
+    const builds = history(r);
+    if (!builds.length) throw new Error("Missing build history for " + r.tag_name);
+    for (const build of builds) {
+      const id = key(build);
+      const apple = observed.get(id);
+      const mapping = apple?.mapping;
+      const proof = saved.get(id);
+      if (rows.has(id) || !mapping || mapping.id !== apple.id || key(mapping) !== id ||
+          mapping.source !== "github/" + build.tag + "/" + build.number ||
+          mapping.sha !== build.sha || mapping.tag !== r.tag_name || build.tag !== r.tag_name ||
+          build.version !== r.tag_name.slice(1).split("-")[0] || proof?.archive.identity.variant ||
+          remote.get(id)?.snapshot.variant === "internalOnly") throw new Error("Unverified distribution mapping " + id);
+      for (const field of ["publicAt", "storeAt"]) {
+        const at = mapping[field] ?? apple[field];
+        if ((build[field] && Date.parse(build[field]) !== Date.parse(at)) || (at && !(Date.parse(at) <= Date.now())) ||
+            (field === "storeAt" && mapping[field] && apple[field] && Date.parse(mapping[field]) !== Date.parse(apple[field]))) {
+          throw new Error("Conflicting " + field + " for " + id);
+        }
+        if (at) build[field] ??= at;
+      }
+      const live = apple.storeActive || apple.publicActive;
+      if (live && (!apple.present || !apple.valid) ||
+          apple.publicActive && (!observer.groupEnabled || !apple.inGroup || !build.publicAt) ||
+          apple.storeActive && (!build.storeAt || !observer.selections.some(s => s.live && s.id === apple.id && key(s) === id))) {
+        throw new Error("Unconfirmed availability for " + id);
+      }
+      if (proof?.archive.edition?.revision && (build.publicAt && !apple.publicAt || build.storeAt && !apple.storeAt)) {
+        throw new Error("Missing confirmed publication " + id);
+      }
+      if (build.publicAt) build.active = apple.publicActive === true;
+      if (build.storeAt) build.storeActive = apple.storeActive === true;
+      if (build.pending && (build.publicAt || build.storeAt)) {
+        if (!proof?.archive.edition?.revision) throw new Error("Missing public edition " + id);
+        const [{ notes, delta }] = unpack([structuredClone(proof.archive.current)]);
+        Object.assign(build, { notes, delta });
+        delete build.pending;
+      }
+      checkReceipt(proof, build, remote.get(id), observer.appId, differences);
+      const included = new Set();
+      for (const { feature, decision } of proof?.archive.features ?? []) {
+        if (decision.decision === "include") included.add(feature.id.toLowerCase());
+      }
+      inclusions.set(id, included);
+      rows.set(id, { build, saved: proof, apple });
+    }
+    if (builds.filter(b => b.storeAt).length > 1) throw new Error("Conflicting Store builds for " + r.tag_name);
+    return { release: r, builds };
+  });
+  if (legacyDigest(rows) !== handoff.legacy) throw new Error("Recompare changed legacy history");
+  if (observer.builds.some(b => (b.storeActive || b.publicActive || b.publicAt || b.storeAt ||
+      b.mapping?.publicAt || b.mapping?.storeAt) && !rows.has(key(b))) ||
+      observer.selections.some(s => s.live && (!rows.get(key(s))?.apple.storeActive || rows.get(key(s)).apple.id !== s.id)) ||
+      observer.builds.filter(b => b.storeActive).length > 1) throw new Error("Missing or ambiguous public build");
+  // Internal editions have no public release cursor and never enter this projection.
+  const publications = notes.publications.filter(p => p.channel !== "internal");
+  const destinations = checkFeed({ ...shadow, notes: { ...notes, publications } }, rows, differences, true);
+  if (differences.length) throw new Error(differences.join("\n"));
+  if (!fresh(observer)) throw new Error("Refresh stale Pipeline observation");
+  return { candidates, inclusions, project: releases => projectFeed(releases, shadow.feed, destinations) };
+}
+
+// Copy public text from the verified feed, preserving the old fragment IDs,
+// PR links and section grouping. Only digest-pinned legacy versions lack an edition.
+function projectFeed(releases, feed, destinations) {
+  const links = sourceLinks(buildSources(git(["rev-parse", "HEAD"])));
+  const versions = normalizeReleases(releases, links).map(row => {
+    const { version, number, status, publicBeta, publishedAt, intro, compareUrl } = row;
+    const channel = row.storeAt ? "store" : "beta";
+    const edition = feed.versions.find(v => v.version === version);
+    if (edition && (number !== edition.number || channel !== edition.channel)) throw new Error("Conflicting public edition " + version);
+    const sections = row.sections.map(({ title, items }) => ({ title, items: items.map(({ text, anchor, pr }) => {
+      if (edition) {
+        const target = destinations.get(version).get(anchor) ?? anchor.slice(5);
+        const note = edition.notes.find(n => n.anchor === target);
+        if (!note || note.text !== text) throw new Error("Missing public note " + version);
+        text = note.text;
+      }
+      return { text, anchor, pr };
+    }) }));
+    return { version, number, channel, publicBeta, active: status === "testflight", releasedAt: publishedAt,
+      sections, intro: edition ? [] : intro, compareUrl };
+  });
+  return { schema: "xenon-public-v1", versions };
 }
