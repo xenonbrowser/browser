@@ -104,11 +104,20 @@ final class SettingsHostedTests: HostedView {
             return !toggle.accessibilityTraits.contains(.notEnabled)
         })
         let second = try await awaitElement("About " + cleaning, in: window)
-        try assertHittable(button, in: window)
-        try assertHittable(second, in: window)
+        XCTAssertTrue(isHittable(button, in: window))
+        XCTAssertTrue(isHittable(second, in: window))
         XCTAssertLessThanOrEqual(button.accessibilityFrame.maxX, switchFrame.minX)
         let target = second.accessibilityActivationPoint
-        try await press("About " + privacy, in: window)
+        // A transparent interception layer must invalidate the same accessible help button.
+        let blocker = UIView(frame: window.convert(button.accessibilityFrame, from: window.screen.coordinateSpace))
+        window.addSubview(blocker)
+        XCTAssertFalse(isHittable(button, in: window), "An overlay is intercepting the help button")
+        blocker.removeFromSuperview()
+        try await commitDisplay(of: window)
+        let uncovered = try await awaitElement("About " + privacy, in: window)
+        XCTAssertTrue(isHittable(uncovered, in: window))
+        let frame = uncovered.accessibilityFrame
+        try await gesture(in: window, from: CGPoint(x: frame.midX, y: frame.midY))
         let explanation = try await help("sell or share", in: window)
         let text = try XCTUnwrap(explanation.accessibilityLabel)
         try await press("About " + privacy, in: window)
@@ -147,7 +156,7 @@ final class SettingsHostedTests: HostedView {
         let last = try await awaitElement(text, in: window)
         XCTAssertLessThanOrEqual(last.accessibilityFrame.maxY, scroll.convert(scroll.bounds, to: window.screen.coordinateSpace).maxY + 1)
         let close = try await awaitElement("Close help", in: window)
-        try assertHittable(close, in: window)
+        XCTAssertTrue(isHittable(close, in: window))
         XCTAssertEqual(close.accessibilityFrame.midY, start.midY, accuracy: 1)
         try await press("Close help", in: window)
         try await awaitNoElement(text, in: window)
@@ -321,7 +330,7 @@ final class SettingsHostedTests: HostedView {
         XCTAssertNil(accessible("Don’t Record", in: window))
         for title in ["Request Desktop Website", "Show protection details", "Report a Problem with This Page"] {
             let row = try await requireElementScrolling(title, in: window)
-            try assertHittable(row, in: window)
+            XCTAssertTrue(isHittable(row, in: window))
         }
         try await press("Report a Problem with This Page", in: window)
         try await awaitElement("Report a Problem", in: window)
@@ -338,7 +347,7 @@ final class SettingsHostedTests: HostedView {
         }
         let window = try host.mount(.settings(), variant: .init(size: HostedSize.duoInner))
         let search = try await awaitElement("Search Settings", in: window)
-        try assertHittable(search, in: window)
+        XCTAssertTrue(isHittable(search, in: window))
         XCTAssertFalse(search is UITextField)
         let row = try await awaitElement("Browser Theme", in: window)
         let done = try await awaitElement("Done", in: window)

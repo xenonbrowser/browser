@@ -430,15 +430,14 @@ extension HostedView {
         try await awaitCondition("Settings dismissed") { window.rootViewController?.presentedViewController == nil }
     }
 
-    func assertHittable(_ element: NSObject, in window: UIWindow, file: StaticString = #filePath, line: UInt = #line) throws {
+    func isHittable(_ element: NSObject, in window: UIWindow) -> Bool {
         let frame = element.accessibilityFrame
         let point = window.convert(CGPoint(x: frame.midX, y: frame.midY), from: window.screen.coordinateSpace)
-        let hit = try XCTUnwrap(window.hitTest(point, with: nil), file: file, line: line)
-        XCTAssertTrue(window.bounds.contains(point), file: file, line: line)
-        XCTAssertFalse(hit === window, file: file, line: line)
-        if let view = element as? UIControl {
-            XCTAssertTrue(hit.isDescendant(of: view), file: file, line: line)
-        }
+        guard window.bounds.contains(point), let hit = window.hitTest(point, with: nil), hit !== window else { return false }
+        if let view = element as? UIView { return hit.isDescendant(of: view) }
+        // SwiftUI publishes virtual elements. The view that received the hit must
+        // host the requested element, even when an overlay also covers its frame.
+        return !elements(in: hit, firstOnly: true) { $0 === element }.isEmpty
     }
 }
 

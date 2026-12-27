@@ -88,6 +88,7 @@
     "SettingsUITests/testReportNotificationOpensDetailsOverSettings": {"boundary": "system-ui", "reason": "SpringBoard must deliver the alert while Settings covers the browser."},
     "SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs": {"boundary": "system-ui", "reason": "A SpringBoard alert must route into a browser with no open tabs."},
     "SettingsUITests/testResizingKeepsTheSecondHighlightInView": {"boundary": "duo-hinge", "reason": "The pager must keep its selection and controls through a live hinge transition."},
+    "SettingsUITests/testSavedSettingsSurviveColdRelaunch": {"boundary": "cold-relaunch", "reason": "Only a new app process can detect startup resets of saved toolbar, Reader and haptic choices."},
     "SettingsUITests/testSettingsSurface": {"boundary": "e2e-smoke", "reason": "Open Settings through the browser menu and return to the page through the presented sheet."},
     "SettingsUITests/testSkippedWalkthroughStaysClosedAfterRelaunch": {"boundary": "cold-relaunch", "reason": "First-run state must survive termination and suppress the walkthrough on cold launch."},
     "SettingsUITests/testStillHappeningReplacesSettingsWithTheFilledReport": {"boundary": "migrate", "reason": "Move feedback and report presentation to HostedTests with isolated browser state."},

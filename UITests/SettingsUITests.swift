@@ -126,6 +126,60 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Finish walkthrough"].isHittable)
     }
 
+    /// The hosted editors verify the individual bindings. Only a new app process can
+    /// prove that startup leaves all three saved choices intact. Share one restart.
+    func testSavedSettingsSurviveColdRelaunch() throws {
+        orientation = .portrait
+        // Present the same readers of the saved preferences on both launches.
+        configure(["-xenon.highlights.pending": #"("hidden-toolbars","reader-appearance")"#,
+                   "-xenon.highlights.seen": "()", "-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "handle,settings"],
+                  usingSavedValuesFor: ["-xenon.toolbars.hidden", "-xenon.reader.theme", "-xenon.haptics.strength"])
+
+        func button(_ name: String) -> XCUIElement {
+            let item = app.buttons[name].firstMatch
+            XCTAssertTrue(item.appears(), name)
+            item.waitForRest()
+            return item
+        }
+        func haptics() -> XCUIElement {
+            let finish = button("Finish What’s New")
+            finish.tap()
+            XCTAssertTrue(finish.disappears())
+            button("Settings").tap()
+            openSettingsPage("Haptics")
+            return button("Try Haptics")
+        }
+
+        let hidden = button("Hidden Toolbars")
+        let previous = try XCTUnwrap(hidden.value as? String)
+        let toolbar = previous == "Edge Tab" ? "Address Pill" : "Edge Tab"
+        hidden.tap()
+        button(toolbar).tap()
+        XCTAssertTrue(settles { hidden.value as? String == toolbar })
+        button("Next").tap()
+        let paper = button("Sepia").isSelected ? "Sky" : "Sepia"
+        let swatch = button(paper)
+        swatch.tap()
+        XCTAssertTrue(settles { swatch.isSelected })
+        let preview = haptics()
+        // The startup default enables previews. Always persist a change to Off.
+        if !preview.isEnabled {
+            button("Haptic Strength").tap()
+            button("Strong").tap()
+            XCTAssertTrue(settles { preview.isEnabled })
+        }
+        button("Haptic Strength").tap()
+        button("Off").tap()
+        XCTAssertTrue(settles { !preview.isEnabled })
+
+        try relaunch()
+        XCTAssertEqual(button("Hidden Toolbars").value as? String, toolbar)
+        button("Next").tap()
+        XCTAssertTrue(button(paper).isSelected)
+        XCTAssertFalse(haptics().isEnabled)
+    }
+
     func testSkippedWalkthroughStaysClosedAfterRelaunch() throws {
         orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"])

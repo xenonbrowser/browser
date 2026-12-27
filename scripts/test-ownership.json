@@ -187,6 +187,7 @@
     ],
     "crashReview": "XenonUITests/SettingsUITests/testUnexpectedCloseOpensCrashReportForReview",
     "settings": "XenonUITests/SettingsUITests/testSettingsSurface",
+    "savedSettings": "XenonUITests/SettingsUITests/testSavedSettingsSurviveColdRelaunch",
     "artwork": "XenonTests/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
     "search": "XenonTests/SettingsHostedTests/testSettingsSearchOpensToolbarsOnTheActiveLayout",
     "website": "XenonTests/SettingsHostedTests/testWebsiteSettingsPanel",
@@ -561,6 +562,7 @@
       "XenonTests/BrowserSessionTests/testMarkupSavedFromQuickLooksFileQueueOffersTheEditedPDF"
     ],
     "UI/ReaderAppearance": [
+      "@savedSettings",
       "@reader"
     ],
     "Browser/SpokenArticle": [
@@ -602,6 +604,7 @@
       "XenonUITests/PageToolsUITests/testInterruptedDownloadOffersRetryAndReplacesTheFailure"
     ],
     "Browser/BrowserHaptics": [
+      "@savedSettings",
       "XenonTests/SettingsHostedTests/testHapticStrengthPersistsWhenOpenedFromSearch"
     ],
     "Browser/BrowserStore": [
@@ -639,6 +642,7 @@
       "XenonUITests/PageToolsUITests/testReadingOfflineAfterOriginStops"
     ],
     "Browser/UpdateNotices": [
+      "@savedSettings",
       "XenonTests/BrowserSessionTests/testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed",
       "XenonTests/BrowserSessionTests/testHighlightsWaitForOneRegularWindowAndSurviveInterruption",
       "XenonTests/BrowserSessionTests/testDefaultBrowserOfferWaitsForHighlightDismissal",
@@ -852,6 +856,7 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/ToolbarSettings": [
+      "@savedSettings",
       "@contextualChoices",
       "@lockedFeedback",
       "@search",
@@ -944,6 +949,7 @@
       "XenonUITests/EdgeToolbarUITests/testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch"
     ],
     "UI/WhatsNewSheet": [
+      "@savedSettings",
       "XenonTests/WalkthroughHostedTests/testHighlightEditPersistsInToolbarSettings",
       "XenonTests/WalkthroughHostedTests/testReaderHighlightSetsTheThemeForArticles",
       "@highlights",

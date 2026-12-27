@@ -202,6 +202,7 @@ class BrowserUITests: XCTestCase {
         "-xenon.privacy.lockHistory": "NO", "-xenon.privacy.excludeAdultSites": "NO",
         "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>", "-browser.preferences.v1": "<7b7d>",
         "-xenon.toolbars.hide": "When scrolling down", "-xenon.toolbars.hide.open": "When scrolling down",
+        "-xenon.haptics.strength": "Standard", "-xenon.reader.theme": "auto",
         "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",
         "-xenon.browserLayout": "Xenon", "-xenon.browserLayout.open": "Xenon",
         "-xenon.site.darkPages": "Off", "-xenon.private.darkPages": "",
@@ -368,6 +369,7 @@ class BrowserUITests: XCTestCase {
         else { return false }
         // These also need the first half of a restart or upgrade to run from a real launch.
         return ![
+            #selector(SettingsUITests.testSavedSettingsSurviveColdRelaunch),
             #selector(EdgeToolbarUITests.testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch),
             #selector(XenonUITests.testAllowedLocationHoldsAfterAReloadAndARelaunch)
         ].contains { matches($0) }
