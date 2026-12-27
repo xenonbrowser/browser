@@ -117,18 +117,7 @@ final class AddressUITests: BrowserUITests {
 
     /// Opens a page whose two pop-ups Xenon blocks, and waits for the notice that counts them.
     private func openPageWithBlockedPopUps() throws -> LocalPageFixture {
-        let local = try LocalPageFixture(timeout: uiTimeout) { path in
-            let html = switch path {
-            case "/": """
-                <!doctype html><meta name="viewport" content="width=device-width">
-                <title>Orders</title><main style="padding:120px 24px;height:400vh">Orders</main>
-                <script>window.open('/invoice'); window.open('/receipt')</script>
-                """
-            case "/invoice": "<p>Selected invoice</p>"
-            default: "<p>Order receipt</p>"
-            }
-            return ("text/html", Data(html.utf8))
-        }
+        let local = try LocalPageFixture.blockedPopUps(timeout: uiTimeout)
         origin = local
         // A loaded Mac can take longer to look for the notice than the five seconds it stays.
         configure(["-xenon.website.popUpBanners.seconds": "-1"])
@@ -139,7 +128,7 @@ final class AddressUITests: BrowserUITests {
     }
 
     func testALeavingPopUpNoticeLeavesTheLockItsTaps() throws {
-        _ = try openPageWithBlockedPopUps()
+        let local = try openPageWithBlockedPopUps()
         // The dismissed notice slides over the lock for a third of a second and must not take a tap there (XEN-339).
         // Aim first: finding the lock after the dismissal gives the notice longer to leave. Only a fast Mac taps in time.
         let lock = app.buttons["Connection is not secure"].firstMatch
@@ -149,26 +138,15 @@ final class AddressUITests: BrowserUITests {
         app.buttons["Dismiss pop-up"].firstMatch.tap()
         aim.tap()
         XCTAssertTrue(app.navigationBars["Connection"].appears(), "The leaving notice took the tap on the lock")
-    }
 
-    func testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal() throws {
-        let local = try openPageWithBlockedPopUps()
-        let dismiss = app.buttons.matching(identifier: "Dismiss pop-up")
-        XCTAssertEqual(dismiss.count, 1)
-        dismiss.firstMatch.tap()
-        XCTAssertTrue(dismiss.firstMatch.disappears())
-        let connection = app.buttons["Connection is not secure"].firstMatch
-        connection.waitForRest()
-        connection.tap()
-        XCTAssertTrue(app.navigationBars["Connection"].appears())
+        // The hosted owner checks the retained list. Follow one real tap through
+        // the panel dismissal to the document in the new WebKit window.
         let blocked = app.buttons["Blocked Pop-ups"].firstMatch
         XCTAssertTrue(blocked.appears())
-        XCTAssertEqual(blocked.value as? String, "2")
         blocked.tap()
-        XCTAssertTrue(app.navigationBars["Blocked Pop-ups"].appears(), "The list needs its own page inside Connection")
+        XCTAssertTrue(app.navigationBars["Blocked Pop-ups"].appears())
         let invoice = app.buttons.matching(NSPredicate(format: "label CONTAINS '/invoice'")).firstMatch
         XCTAssertTrue(invoice.appears())
-        attachScreenshot(named: "Blocked pop-ups in Connection")
         XCTAssertEqual(local.count("/invoice"), 0)
         awaitFixtureResponse(for: "/invoice", createsPage: true) { invoice.tap() }
         XCTAssertTrue(app.webViews.staticTexts["Selected invoice"].appears())
@@ -237,38 +215,6 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(panel.appears())
     }
 
-    func testAddressSuggestionIdentifiesAndSwitchesToTheOpenSite() throws {
-        _ = try openReadingFixture()
-        openPrivateTab()
-        app.textFields.firstMatch.typeText("reading")
-        let match = app.buttons.matching(NSPredicate(
-            format: "label CONTAINS 'Reading fixture' AND label CONTAINS 'Switch to Tab'"
-        )).firstMatch
-        XCTAssertTrue(match.appears())
-        XCTAssertTrue(match.label.contains("127.0.0.1"), "A tab suggestion must identify its site alongside the title")
-        match.tap()
-        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
-    }
-
-    func testPrivateAddressSuggestionsOmitRegularVisits() throws {
-        let title = "Regular suggestion fixture"
-        // A regular tab's visit, as History keeps it. Opening the page first cost 20 s on hosted iPads (XEN-333).
-        seedLibrary("-browser.history.v1", Data("""
-        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"\(title)","url":"http://127.0.0.1:8080/","lastVisitedAt":720014400,"visitCount":1}]
-        """.utf8))
-        openTab(named: "New Tab")
-        app.textFields.firstMatch.typeText(title)
-        let visit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@",
-                                                     title, "127.0.0.1")).firstMatch
-        XCTAssertTrue(visit.appears(), "The regular visit is offered in a regular tab")
-
-        endAddressEditing()
-        openPrivateTab()
-        app.textFields.firstMatch.typeText(title)
-        XCTAssertTrue(app.buttons[title + ", Search"].appears())
-        XCTAssertFalse(visit.exists, "The regular visit must never be offered in a private tab")
-    }
-
     /// The share sheet draws its rows in another process, so wait only for the container the app presents.
     /// `testAFailedPageSharesTheDestinationItCouldNotOpen` owns the address the sheet receives.
     func testSharePresentsTheShareSheetOnAFailedPage() throws {
@@ -290,25 +236,6 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["PageErrorTitle"].appears())
 
         return url
-    }
-
-    @MainActor func testErrorMessageStaysClearOfTheSideToolbar() throws {
-        XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.pill.buttons": "backForward,share,handle,tabs,search,darkPage",
-                   "-xenon.pill.onRight": "YES", "-xenon.pill.bottom": "NO", "-xenon.pill.fraction": "1",
-                   "-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom",
-                   "-xenon.defaultBrowser.offerDone": "YES",
-                   "-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
-        // Exercise wrapping with large text and a connection closed by the local fixture.
-        _ = try openFailedPage()
-        let reason = app.staticTexts["No internet connection"]
-        XCTAssertTrue(reason.appears())
-        let rail = app.buttons["Share"].firstMatch
-        XCTAssertLessThan(reason.frame.maxX, rail.frame.minX, "The error reason must clear the floating toolbar")
-        app.buttons["PageErrorDetailsToggle"].tap()
-        let detail = app.staticTexts["NSURLErrorNetworkConnectionLost"]
-        XCTAssertTrue(detail.appears())
-        XCTAssertLessThan(detail.frame.maxX, rail.frame.minX)
     }
 
     func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {
@@ -359,22 +286,6 @@ final class AddressUITests: BrowserUITests {
         edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: app.windows.firstMatch.frame.width * 0.6, dy: 0)))
         XCTAssertTrue(app.staticTexts["PageErrorTitle"].disappears(), "The swipe must leave the error")
         XCTAssertTrue(app.webViews.links["Broken link"].appears())
-    }
-
-    func testAPageCutShortStaysAndOffersToLoadTheRest() throws {
-        let body = (1...400).map { "<p>Line \($0)</p>" }.joined()
-        let local = try LocalPageFixture(timeout: uiTimeout, truncateFirst: "/") { _ in
-            ("text/html", Data("<!doctype html><meta name='viewport' content='width=device-width'><title>Long</title>\(body)".utf8))
-        }
-        origin = local
-        launchOntoRestoredPage(try local.url(), title: "Long")
-        let notice = app.staticTexts["This page didn’t finish loading."]
-        XCTAssertTrue(notice.appears())
-        XCTAssertTrue(app.webViews.staticTexts["Line 1"].exists, "The part that arrived stays")
-        XCTAssertFalse(app.staticTexts["PageErrorTitle"].exists)
-        let reload = app.buttons.matching(identifier: "Reload")
-        awaitFixtureResponse(for: "/") { reload.element(boundBy: reload.count - 1).tap() }
-        XCTAssertTrue(notice.disappears())
     }
 
     func testKeyboardCommandsNavigateThePageWithoutInterruptingTyping() throws {

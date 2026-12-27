@@ -629,6 +629,111 @@ extension BrowserSessionTests {
         withExtendedLifetime(local) {}
     }
 
+    func testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(-1, forKey: NoticeKind.popUps.durationKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let tab = browser.tabManager.newTab(isPrivate: true)
+        let page = try LocalPageFixture.blockedPopUps(timeout: 15)
+        let url = try page.url()
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        let notices = BrowserNotices(tab: tab, downloads: browser.profile.downloads)
+        try await withPublishedView(notices, of: browser, fixture) { window in
+            try await control("2 pop-ups blocked", in: window)
+            XCTAssertEqual(elements(in: window) { $0.accessibilityLabel == "Dismiss pop-up" }.count, 1)
+            try await activate("Dismiss pop-up", in: window)
+            try await rendered("dismissed notice") { self.accessible("Dismiss pop-up", in: window) == nil }
+        }
+        // The UI journey taps the lock while the notice is leaving. Here, read
+        // the destinations kept by that same tab after its notice is gone.
+        try await withPublishedView(ConnectionPanel(tab: tab) { EmptyView() }, of: browser, fixture) { window in
+            try await control("Connection", in: window)
+            let blocked = try await control("Blocked Pop-ups", in: window)
+            XCTAssertEqual(blocked.accessibilityValue, "2")
+            XCTAssertTrue(blocked.accessibilityActivate())
+            try await rendered("blocked destinations") {
+                tab.connectionPath == [.blockedPopUps] &&
+                    self.elements(in: window, firstOnly: true) { $0.accessibilityLabel?.contains("/invoice") == true }.first != nil
+            }
+            XCTAssertNotNil(accessible("Blocked Pop-ups", in: window))
+            XCTAssertEqual(page.count("/invoice"), 0)
+            XCTAssertEqual(page.count("/receipt"), 0)
+        }
+    }
+
+    private func suggestions(_ query: String, for tab: BrowserTab) -> some View {
+        AddressSuggestionsPage(tab: tab, typed: query, onStartPage: true, controlsEdge: .bottom,
+                               controlsHeight: 0, statusLane: nil, fill: { _ in }, done: {})
+    }
+
+    func testAddressSuggestionIdentifiesAndSwitchesToTheOpenSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let page = try article()
+        let article = browser.tabManager.newTab(isPrivate: true)
+        let web = try showing(article.displayWebView())
+        defer { web.isHidden = true; web.rootViewController = nil }
+        try await loadArticle(page, in: article)
+        let tab = browser.tabManager.newTab(isPrivate: true)
+        try await withPublishedView(suggestions("reading", for: tab), of: browser, fixture) { window in
+            try await activate("Reading fixture, 127.0.0.1, Switch to Tab", in: window)
+            XCTAssertTrue(browser.tabManager.selectedTab === article)
+            try await checkArticle(in: article)
+        }
+    }
+
+    func testPrivateAddressSuggestionsOmitRegularVisits() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(false, forKey: ToolbarOptions.suggestionsKey)
+        let title = "Regular suggestion fixture"
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/"))
+        try fixture.write([HistoryEntry(title: title, url: url)], key: "browser.history.v1")
+        let saved = try XCTUnwrap(URL(string: "https://bookmark.example/"))
+        try fixture.write([Bookmark(title: title + " bookmark", url: saved)], key: "browser.bookmarks.v1")
+        let browser = await fixture.browser()
+        for privacy in [false, true] {
+            let tab = browser.tabManager.newTab(isPrivate: privacy)
+            try await withPublishedView(suggestions(title, for: tab), of: browser, fixture) { window in
+                try await control(title + ", Search", in: window)
+                // The search action arrives before ranking. A matching bookmark witnesses
+                // the same ranked publication as the visit, including on the private side.
+                try await rendered("ranked bookmark") {
+                    self.elements(in: window) { $0.accessibilityLabel?.contains("bookmark.example") == true }.first != nil
+                }
+                let visits = elements(in: window) {
+                    let label = $0.accessibilityLabel ?? ""
+                    return label.hasPrefix(title) && label.contains("127.0.0.1")
+                }
+                XCTAssertEqual(visits.isEmpty, privacy)
+            }
+        }
+    }
+
+    func testErrorMessageStaysClearOfTheSideToolbar() async throws {
+        let page = try article()
+        try await withBrowserWindow(buttons: "backForward,share,handle,tabs,search,darkPage",
+                                    privateTab: true, largeText: true, prepare: { fixture in
+            fixture.defaults.set(true, forKey: ToolbarOptions.rightKey)
+            fixture.defaults.set(1.0, forKey: "xenon.pill.fraction")
+            fixture.defaults.set("Bottom", forKey: AddressPosition.foldedKey)
+            fixture.defaults.set("Bottom", forKey: AddressPosition.openKey)
+        }) { browser, window in
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            try await failing(tab) { tab.load(try page.url("/unreachable")) }
+            let rail = try await control("Share", in: window)
+            let reason = try await control("No internet connection", in: window)
+            XCTAssertLessThan(reason.accessibilityFrame.maxX, rail.accessibilityFrame.minX)
+            try await activate("Details", in: window)
+            let detail = try await control("NSURLErrorNetworkConnectionLost", in: window)
+            XCTAssertLessThan(detail.accessibilityFrame.maxX, rail.accessibilityFrame.minX)
+        }
+    }
+
     func testAFailedPageShowsItsAddressUntilThePersonGoesBack() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -883,29 +988,30 @@ extension BrowserSessionTests {
     }
 
     func testAConnectionThatDropsKeepsAPageWithSomethingToRead() async throws {
-        let tab = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
-        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
-        let view = tab.displayWebView()
-        let window = try showing(view)
-        defer { window.isHidden = true }
-        let paragraphs = String(repeating: "<p>Readable text</p>", count: 2000)
-        let page = try LocalPageFixture(truncateFirst: "/") { _ in ("text/html", Data(paragraphs.utf8)) }
-        let stopped = expectation(description: "WebKit gave the load up")
-        // The first value is the tab's own, before the load.
-        let observer = tab.$isLoading.drop { !$0 }.first { !$0 }.sink { _ in stopped.fulfill() }
-        defer { observer.cancel() }
-        tab.load(try page.url())
-        await fulfillment(of: [stopped], timeout: 15)
-        let text = try await view.evaluateJavaScript("document.body.innerText")
-        XCTAssertTrue((text as? String)?.hasPrefix("Readable text") == true)
-        XCTAssertNil(tab.pageError, "An error must not replace a page that can be read")
-        let offered = expectation(description: "The page offers to load again")
-        let notice = tab.$loadCutShort.first { $0 != nil }.sink { _ in offered.fulfill() }
-        defer { notice.cancel() }
-        await fulfillment(of: [offered], timeout: 15)
-        await completedNavigation(of: tab) { tab.reload() }
-        XCTAssertNil(tab.loadCutShort, "The whole page is here")
-        withExtendedLifetime(page) {}
+        let body = (1...400).map { "<p>Line \($0)</p>" }.joined()
+        let page = try LocalPageFixture(truncateFirst: "/") { _ in
+            ("text/html", Data("<!doctype html><meta name='viewport' content='width=device-width'><title>Long</title>\(body)".utf8))
+        }
+        try await withBrowserWindow(prepare: { fixture in
+            fixture.defaults.set(-1, forKey: NoticeKind.loadCutShort.durationKey)
+            try fixture.write([BrowserFixture.Tab(title: "Long", url: page.url(), group: nil, selected: true)],
+                              key: "browser.session.v1")
+        }) { browser, window in
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            let notice = "This page didn’t finish loading."
+            try await control(notice, in: window)
+            let view = try XCTUnwrap(tab.loadedWebView)
+            let text = try await view.evaluateJavaScript("document.body.innerText")
+            XCTAssertTrue((text as? String)?.hasPrefix("Line 1") == true)
+            XCTAssertNil(tab.pageError, "An error must not replace a page that can be read")
+            XCTAssertNil(accessible("PageErrorTitle", in: window))
+            XCTAssertNotNil(tab.loadCutShort)
+            let reload = try await control("Reload", in: window)
+            await completedNavigation(of: tab) { XCTAssertTrue(reload.accessibilityActivate()) }
+            XCTAssertNil(tab.loadCutShort, "The whole page is here")
+            try await rendered("notice dismissed after reload") { self.accessible(notice, in: window) == nil }
+            XCTAssertEqual(page.count("/"), 2)
+        }
     }
 
     func testAConnectionThatDropsBeforeAnythingShowsIsAnError() async throws {

@@ -8,6 +8,21 @@ final class LocalPageFixture: @unchecked Sendable {
     typealias Response = (mime: String, body: Data)
     static let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII=")!
 
+    static func blockedPopUps(timeout: TimeInterval) throws -> LocalPageFixture {
+        try LocalPageFixture(timeout: timeout) { path in
+            let html = switch path {
+            case "/": """
+                <!doctype html><meta name="viewport" content="width=device-width">
+                <title>Orders</title><main style="padding:120px 24px;height:400vh">Orders</main>
+                <script>window.open('/invoice'); window.open('/receipt')</script>
+                """
+            case "/invoice": "<p>Selected invoice</p>"
+            default: "<p>Order receipt</p>"
+            }
+            return ("text/html", Data(html.utf8))
+        }
+    }
+
     /// Both flows submit real forms. Include the credential hints WebKit sees at entry and submission.
     static func signIn(timeout: TimeInterval) throws -> LocalPageFixture {
         try LocalPageFixture(timeout: timeout) { path in

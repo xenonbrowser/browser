@@ -402,7 +402,6 @@ class BrowserUITests: XCTestCase {
             #selector(SettingsUITests.testHighlightEditPersistsInToolbarSettings),
             #selector(SettingsUITests.testUpgradeHighlightsOfferIsolatedToolbarPractice),
             #selector(EdgeToolbarUITests.testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch),
-            #selector(EdgeToolbarUITests.testExistingTesterSeesTheTipOverTheRestoredWebsite),
             #selector(XenonUITests.testAllowedLocationHoldsAfterAReloadAndARelaunch)
         ].contains { matches($0) }
     }

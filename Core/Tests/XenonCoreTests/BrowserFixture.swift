@@ -115,6 +115,174 @@ extension BrowserStore.Profile {
     }
 }
 
+extension BrowserSessionTestCase {
+    /// Use the real chrome, with the same window and defaults for its sheets. Never leave
+    /// accessibility automation on or a presented controller in front of the next test.
+    func withBrowserWindow(buttons: String = "handle,tabs", privateTab: Bool = false,
+                           largeText: Bool = false,
+                           prepare: (BrowserFixture) throws -> Void = { _ in },
+                           configure: (BrowserStore) throws -> Void = { _ in },
+                           check: (BrowserStore, UIWindow) async throws -> Void) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        // Start from the installed version, so an upgrade highlight cannot cover
+        // a restored regular page or take the sheet reserved for a feedback tip.
+        fixture.defaults.set(BrowserStore.version, forKey: BrowserStore.Keys.version)
+        fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+        fixture.defaults.set(true, forKey: "xenon.defaultBrowser.offerDone")
+        fixture.defaults.set(false, forKey: ToolbarOptions.suggestionsKey)
+        fixture.defaults.set(false, forKey: ToolbarOptions.bottomKey)
+        fixture.defaults.set(buttons, forKey: ToolbarButton.key)
+        try prepare(fixture)
+        // Overlap the rule lookup with restoration and WebKit's first process.
+        let browser = fixture.launch()
+        browser.privacy.startContentRules()
+        await browser.tabManager.finishRestoration()
+        if privateTab { browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false }
+        await browser.privacy.prepareContentRules()
+        try configure(browser)
+        browser.returnToForeground()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
+        let root = BrowserRootView(windowScene: scene)
+            .environmentObject(profiles)
+            .environment(\.dynamicTypeSize, largeText ? .accessibility5 : .large)
+        try await withPublishedView(root, of: browser, fixture) { window in
+            try await check(browser, window)
+        }
+    }
+
+    func withPublishedView(_ view: some View, of browser: BrowserStore, _ fixture: BrowserFixture,
+                           check: (UIWindow) async throws -> Void) async throws {
+        let stop = try publishAccessibility()
+        defer { stop() }
+        let window = try showingInFront(view, of: browser, fixture)
+        // Match the simulator's fast-motion window for state checks. Leave
+        // SwiftUI's transactions and the app's own window untouched.
+        window.layer.speed = 3
+        defer {
+            window.rootViewController?.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        try await check(window)
+    }
+
+    func article(title: String = "Reading fixture") throws -> LocalPageFixture {
+        try LocalPageFixture { path in
+            guard path == "/" else { return nil }
+            return ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+                <title>\(title)</title><style>body{margin:0;height:300vh}</style>
+                <main>Long article</main>
+                """.utf8))
+        }
+    }
+
+    @discardableResult
+    func loadArticle(_ page: LocalPageFixture, in tab: BrowserTab) async throws -> WKWebView {
+        let view = tab.displayWebView()
+        let address = try page.url()
+        guard await completedNavigation(of: tab, action: { tab.load(address) }) else { throw CancellationError() }
+        try await checkArticle(in: tab)
+        return view
+    }
+
+    func checkArticle(in tab: BrowserTab) async throws {
+        let view = try XCTUnwrap(tab.loadedWebView)
+        let article = try await view.evaluateJavaScript("document.querySelector('main')?.innerText")
+        XCTAssertEqual(article as? String, "Long article")
+    }
+
+    /// Shows `content` in a window in front, as a scene in the app would.
+    func showingInFront(_ content: some View, of browser: BrowserStore, _ fixture: BrowserFixture) throws -> UIWindow {
+        let root = content.environment(\.scenePhase, .active).environment(browser).defaultAppStorage(fixture.defaults)
+        let window = try hosting(UIHostingController(rootView: root))
+        window.layoutIfNeeded()
+        return window
+    }
+
+    /// SwiftUI builds its accessibility tree only while an assistive technology or automation runs.
+    /// The simulator keeps the setting, so call the result to put it back.
+    func publishAccessibility() throws -> () -> Void {
+        let library = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+        let enabled = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSAutomationEnabled")), to: (@convention(c) () -> Int32).self)
+        let enable = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled")),
+                                   to: (@convention(c) (Int32) -> Void).self)
+        let before = enabled()
+        enable(1)
+        return {
+            enable(before)
+            dlclose(library)
+        }
+    }
+
+    /// Use one traversal for label, identifier and descendant queries. UIKit can expose
+    /// a subview in both collections, which must not make one button count twice.
+    func elements(in root: NSObject, firstOnly: Bool = false, matching matches: (NSObject) -> Bool) -> [NSObject] {
+        var visited = Set<ObjectIdentifier>()
+        var found: [NSObject] = []
+        func visit(_ node: NSObject) {
+            // This lookup is for native controls. Web content is checked through
+            // the live document and can have thousands of accessible paragraphs.
+            guard !(firstOnly && !found.isEmpty), !(node is WKWebView),
+                  visited.insert(ObjectIdentifier(node)).inserted else { return }
+            if let view = node as? UIView, view.isHidden || view.alpha == 0 { return }
+            if matches(node) { found.append(node) }
+            guard !node.accessibilityElementsHidden else { return }
+            for case let child as NSObject in node.accessibilityElements ?? [] { visit(child) }
+            for child in (node as? UIView)?.subviews ?? [] { visit(child) }
+        }
+        visit(root)
+        return found
+    }
+
+    func accessible(_ name: String, in root: NSObject) -> NSObject? {
+        elements(in: root, firstOnly: true) { element in
+            if element.accessibilityLabel == name { return true }
+            // SwiftUI's accessibility objects can implement the UIKit getter without
+            // declaring conformance to UIAccessibilityIdentification.
+            let getter = #selector(getter: UIAccessibilityIdentification.accessibilityIdentifier)
+            return element.responds(to: getter) && element.value(forKey: "accessibilityIdentifier") as? String == name
+        }.first
+    }
+
+    /// Recheck on display refreshes. A stalled display still fails under the host ceiling.
+    func rendered(_ description: String, file: StaticString = #filePath, line: UInt = #line,
+                  _ ready: @escaping @MainActor () -> Bool) async throws {
+        if ready() { return }
+        let drawn = expectation(description: description)
+        let watch = Task { @MainActor in
+            defer { drawn.fulfill() }
+            while !Task.isCancelled {
+                if ready() { return }
+                await ScreenRefreshes.wait(1)
+            }
+        }
+        defer { watch.cancel() }
+        guard await XCTWaiter().fulfillment(of: [drawn], timeout: 15) == .completed else {
+            XCTFail("Did not render \(description)", file: file, line: line)
+            throw CancellationError()
+        }
+        await watch.value
+    }
+
+    @discardableResult
+    func control(_ name: String, in root: NSObject, file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
+        var match: NSObject?
+        try await rendered(name, file: file, line: line) {
+            match = self.accessible(name, in: root)
+            return match != nil
+        }
+        return try XCTUnwrap(match, name, file: file, line: line)
+    }
+
+    func activate(_ name: String, in root: NSObject, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let button = try await control(name, in: root, file: file, line: line)
+        XCTAssertTrue(button.accessibilityActivate(), "Could not activate \(name)", file: file, line: line)
+    }
+}
+
 extension XCTestCase {
     /// Runs `action` once, as `value` is about to change. That is the moment SwiftUI marks a view reading it for redrawing.
     @MainActor func onNextChange<T>(of value: @autoclosure () -> T, _ action: @escaping @MainActor () -> Void) -> AnyCancellable {

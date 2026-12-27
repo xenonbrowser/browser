@@ -51,6 +51,108 @@ final class SessionViewportTests: BrowserSessionTestCase {
         XCTAssertTrue(matches(opening, visible), "First overview frame \(opening) should match the visible page \(visible)")
     }
 
+    /// Read the rendered CSS height, not just the saved preference. The article is 300vh.
+    private func assertViewport(_ view: WKWebView, in window: UIWindow, zoom: Int,
+                                file: StaticString = #filePath, line: UInt = #line) async throws {
+        let height = window.bounds.height
+        let matched = try await underHostCeiling("no viewport at \(zoom)%", file: file, line: line) {
+            try await view.callAsyncJavaScript("""
+                const deadline = performance.now() + 5000;
+                do {
+                    await new Promise(requestAnimationFrame);
+                    const scale = visualViewport.scale;
+                    const vh = document.body.getBoundingClientRect().height * scale / 3;
+                    if (Math.round(scale * 100) === zoom && Math.abs(vh - height) <= 2) return true;
+                } while (performance.now() < deadline);
+                return false;
+                """, arguments: ["zoom": zoom, "height": height], contentWorld: .page) as? Bool ?? false
+        }
+        XCTAssertEqual(matched, true, file: file, line: line)
+    }
+
+    func testAddressFloatsOverTheFullPageAndZoomKeepsItsHeight() async throws {
+        let page = try article()
+        try await withBrowserWindow(privateTab: true) { browser, window in
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            let view = try await loadArticle(page, in: tab)
+            let frame = view.convert(view.bounds, to: window)
+            XCTAssertEqual(frame.minY, window.bounds.minY, accuracy: 1)
+            XCTAssertEqual(frame.height, window.bounds.height, accuracy: 1)
+            XCTAssertEqual(frame.maxY, window.bounds.maxY, accuracy: 1)
+            let address = try await control("Address, Private Browsing", in: window)
+            let field = address.accessibilityFrame
+            XCTAssertTrue(UIAccessibility.convertToScreenCoordinates(frame, in: window).contains(CGPoint(x: field.midX, y: field.midY)))
+            // The Connection journey drives the system menu. Its per-tab picker
+            // writes this value, which must resize the CSS viewport over the full page.
+            tab.zoom = 1.25
+            try await assertViewport(view, in: window, zoom: 125)
+        }
+    }
+
+    func testSiteZoomFitsAtTheLargestTextSize() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = browser.tabManager.newTab(isPrivate: true)
+        tab.url = try XCTUnwrap(URL(string: "https://article.example/"))
+        // Keep the real Settings row in view even when the other site choices
+        // would push it off the bottom of a phone at the largest text size.
+        // Reopen the row against the same site for each action. The second
+        // activation then uses the saved zoom, never an outgoing picker button.
+        for (initial, action, zoom) in [("Default (100%)", "Decrease page zoom", 0.85), ("85%", "Increase page zoom", 1.0)] {
+            let form = Form { Section { SiteZoomPicker(tab: tab) } }
+                .settingsPage("Website Settings").environment(\.dynamicTypeSize, .accessibility5)
+            try await withPublishedView(form, of: browser, fixture) { window in
+                // A wide form hides the native picker's title. The compact menu
+                // exposes the title and percentage together.
+                @MainActor func picker(showing value: String) -> NSObject? {
+                    self.elements(in: window, firstOnly: true) { item in
+                        let label = item.accessibilityLabel
+                        return label == "Page Zoom, " + value || label == value
+                            || (label == "Page Zoom" && item.accessibilityValue == value)
+                    }.first
+                }
+                let minus = try await control("Decrease page zoom", in: window)
+                let plus = try await control("Increase page zoom", in: window)
+                try await rendered("initial site zoom") { picker(showing: initial) != nil }
+                let choice = try XCTUnwrap(picker(showing: initial))
+                let bounds = UIAccessibility.convertToScreenCoordinates(window.bounds, in: window)
+                for item in [minus, choice, plus] {
+                    let frame = item.accessibilityFrame
+                    XCTAssertFalse(frame.isEmpty)
+                    XCTAssertGreaterThanOrEqual(frame.minX, bounds.minX)
+                    XCTAssertLessThanOrEqual(frame.maxX, bounds.maxX)
+                }
+                try await activate(action, in: window)
+                let percent = zoom.formatted(.percent)
+                try await rendered("saved site zoom " + percent) { browser.privacy.site(for: tab.url).zoom == zoom }
+                try await rendered("visible site zoom " + percent) { picker(showing: percent) != nil }
+            }
+        }
+    }
+
+    func testToolbarZoomStaysOpenOverThePageAndSavesForTheSite() async throws {
+        let page = try article()
+        try await withBrowserWindow(buttons: "tabs,newPrivateTab,siteSettings,pageZoom", privateTab: true) { browser, window in
+            let view = try await loadArticle(page, in: XCTUnwrap(browser.tabManager.selectedTab))
+            try await activate("Page Zoom", in: window)
+            try await activate("Increase page zoom", in: window)
+            try await activate("Increase page zoom", in: window)
+            try await assertViewport(view, in: window, zoom: 125)
+            let plus = try await control("Increase page zoom", in: window)
+            XCTAssertFalse(plus.accessibilityTraits.contains(.notEnabled))
+            // A touch outside the popover belongs to UIKit. The UI journey owns
+            // that dismissal. Here the site must keep the setting across surfaces.
+            let host = try XCTUnwrap(window.rootViewController)
+            await waitForPageOutput(in: host)
+            host.dismiss(animated: false)
+            try await rendered("popover closed") { host.presentedViewController == nil }
+            try await activate("Website Settings", in: window)
+            try await control("Website Settings", in: window)
+            try await control("125%", in: window)
+        }
+    }
+
     func testPageZoomSteps() {
         XCTAssertEqual(BrowserTab.zoomSteps, [0.5, 0.75, 0.85, 1, 1.15, 1.25, 1.3, 1.4, 1.5, 1.6, 1.75, 2, 3])
         XCTAssertEqual(BrowserTab.zoomNeighbors(of: 0.5).lower, 0.5)

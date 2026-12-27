@@ -1241,6 +1241,86 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertEqual(reopened.tabManager.currentGroup, group)
     }
 
+    func testExistingTesterSeesTheTipOverTheRestoredWebsite() async throws {
+        let page = try article()
+        try await withBrowserWindow(buttons: "tabs,search", prepare: { fixture in
+            fixture.defaults.set(false, forKey: "xenon.feedback.tipSeen")
+            try fixture.write([BrowserFixture.Tab(title: "Reading fixture", url: page.url(), group: nil, selected: true)],
+                              key: "browser.session.v1")
+        }, configure: { $0.profile.isTestFlight = true }) { browser, window in
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            try await rendered("restored document behind feedback tip") {
+                tab.loadedWebView?.window === window && tab.snapshots.hasDrawn && !tab.isLoading
+            }
+            try await checkArticle(in: tab)
+            try await control("Dismiss feedback tip", in: window)
+        }
+    }
+
+    func testPageReportIdentifiesTheStartPage() async throws {
+        // The paste journey enters from the side toolbar. Use an isolated draft here so
+        // choosing This Page never edits the host app's saved feedback.
+        try await withPageReport(privatePage: nil) { window in
+            try await control("Start Page", in: window)
+        }
+    }
+
+    private func withPageReport(privatePage: URL?, resuming: Bool = false,
+                                check: (UIWindow) async throws -> Void) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab: BrowserTab
+        if let privatePage {
+            tab = browser.tabManager.newTab(isPrivate: true)
+            tab.url = privatePage
+        } else {
+            tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        }
+        if resuming {
+            fixture.defaults.set(Data("""
+                {"draft":{"requestId":"\(UUID())","mode":"pageProblem","kind":"bug","title":"","notes":"Saved page issue",
+                "includeDiagnostics":false,"pageContext":{"isPrivate":true},"siteSharing":"omit","images":[],"problems":[],"areas":[]},
+                "refused":false}
+                """.utf8), forKey: "xenon.feedback.privateRecovery.v1")
+        }
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.invalid", appId: "xenon"))
+        let store = XenonFeedbackStore(endpoint: endpoint, defaults: fixture.defaults, directory: fixture.directory,
+                                       diagnosticStore: FeedbackDiagnosticStore(directory: fixture.directory))
+        let sheet = FeedbackModalView(store: store, tab: tab, initialMode: nil) { source in
+            XenonDiagnosticsSnapshot(of: source, in: browser, window: EnvironmentValues().browserWindow,
+                                     folded: false, layouts: LayoutPreferences())
+        }
+        try await withPublishedView(sheet, of: browser, fixture) { window in
+            try await activate("This Page", in: window)
+            try await control("Report a Problem", in: window)
+            try await check(window)
+        }
+    }
+
+    func testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress() async throws {
+        let page = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/current"))
+        try await withPageReport(privatePage: page, resuming: true) { window in
+            try await activate("Resume Saved Private Report", in: window)
+            try await rendered("saved private notes") {
+                self.elements(in: window) { ($0 as? UITextView)?.text == "Saved page issue" }.count == 1
+            }
+            XCTAssertNil(accessible("Include Page URL", in: window))
+            XCTAssertNil(accessible(page.absoluteString, in: window))
+        }
+    }
+
+    func testPrivatePageReportOffersTheAddressAndCanOmitIt() async throws {
+        let page = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/current"))
+        try await withPageReport(privatePage: page, resuming: false) { window in
+            let toggle = try await control("Include Page URL", in: window)
+            XCTAssertEqual(toggle.accessibilityValue, "1")
+            try await control(page.absoluteString, in: window)
+            XCTAssertTrue(toggle.accessibilityActivate())
+            try await rendered("omitted private address") { self.accessible(page.absoluteString, in: window) == nil }
+        }
+    }
+
     func testPrivateLockChangeReachesEveryWindowWithoutSharingTheUnlock() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
