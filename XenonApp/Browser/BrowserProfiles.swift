@@ -451,12 +451,12 @@ final class BrowserProfiles: ObservableObject {
 
     #if DEBUG && targetEnvironment(simulator)
     /// Dispose parked profiles too. A late session save must finish before the next domain is installed.
-    func disposeForTesting() async throws {
+    func disposeForTesting(downloadsFolder: URL = DownloadStore.folder) async throws {
         requests.removeAll()
         focusRevision += 1
         _ = await erasing?.value
         let profiles = [original] + Array(loaded.values)
-        var folders = [DownloadStore.folder, support.appending(path: "Reading")]
+        var folders = [downloadsFolder, support.appending(path: "Reading")]
         for profile in profiles {
             profile.indexing?.cancel()
             profile.painting?.cancel()

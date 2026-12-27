@@ -520,7 +520,9 @@ private struct BrowserSceneRoot: View {
                         }
                         .onDisappear { scene.lockVisible = false }
                     } else {
-                        ProfileScene(browser: browser, scene: scene)
+                        ProfileScene(browser: browser, scene: scene, reports: FeedbackConfiguration.shared.reports) { settings in
+                            BrowserRootView(windowScene: scene.windowScene, settings: settings)
+                        }
                             .onAppear { browser.uncoverProfile() }
                             .environment(\.profileIcons, browser.profile.siteIcons)
                             .environment(\.addressProfile, profiles.showsIcon ? profiles.identity(browser.profile.id) : nil)
@@ -552,6 +554,7 @@ private struct BrowserSceneRoot: View {
 
 /// The theme and light or dark choice a profile shows, from the preferences in the environment.
 @MainActor private struct ProfileAppearance: DynamicProperty {
+    @Environment(\.supportStore) private var support
     @AppStorage(SettingsView.appearanceKey) var style = SettingsView.appearances[0]
     @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
     @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
@@ -561,7 +564,7 @@ private struct BrowserSceneRoot: View {
 
     func regular(christmasWeek: Bool) -> XenonTheme.Collection {
         XenonTheme.Collection.holiday(duringChristmasWeek: christmasWeek, automatic: automaticHolidays,
-                                      christmas: christmas) ?? theme.available
+                                      christmas: christmas) ?? theme.available(in: support)
     }
 }
 
@@ -577,20 +580,34 @@ private struct BrowserSceneRoot: View {
     }
 }
 
-private struct ProfileScene: View {
+/// The window owns appearance and Settings even when its page content changes.
+struct ProfileScene<Content: View>: View {
     private var appearance = ProfileAppearance()
     let browser: BrowserStore
     let scene: BrowserScene
-    private var windowScene: UIWindowScene? { scene.windowScene }
+    private let reports: FeedbackReports?
+    private let appearanceDefaults: UserDefaults
+    private let content: (SettingsView.Presentation) -> Content
+    @Environment(\.supportStore) private var support
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserAnimation) private var motion
     @AppStorage(XenonTheme.Collection.privateKey) private var privateTheme: XenonTheme.Collection?
     @AppStorage(XenonTheme.Collection.groundKey) private var background: XenonTheme.Collection?
     @State private var snow = SnowMotion()
-    @State private var date = XenonTheme.Collection.appearanceDate
+    @State private var date: Date
     @State private var themePreview: XenonTheme.Collection?
     @State private var settings = SettingsView.Presentation()
     @State private var afterSettings: SettingsView.Presentation.Action?
+
+    init(browser: BrowserStore, scene: BrowserScene, reports: FeedbackReports?,
+         appearanceDefaults: UserDefaults = .standard, @ViewBuilder content: @escaping (SettingsView.Presentation) -> Content) {
+        self.browser = browser
+        self.scene = scene
+        self.reports = reports
+        self.appearanceDefaults = appearanceDefaults
+        self.content = content
+        _date = State(initialValue: XenonTheme.Collection.appearanceDate(in: appearanceDefaults))
+    }
 
     private struct Appearance: Equatable {
         let profile: UUID?
@@ -607,14 +624,14 @@ private struct ProfileScene: View {
 
     var body: some View {
         let christmasWeek = XenonTheme.Collection.isChristmasWeek(date)
-        let preview = themePreview?.available.palette.previewingBackground
+        let preview = themePreview?.available(in: support).palette.previewingBackground
         let regular = preview?.collection ?? appearance.regular(christmasWeek: christmasWeek)
-        let privatePalette = SupportStore.shared.privatePalette(matching: regular, selection: privateTheme)
+        let privatePalette = support.privatePalette(matching: regular, selection: privateTheme)
         let visible = Appearance(profile: browser.profile.id, regular: regular, privateTheme: privateTheme,
                                  background: background, style: appearance.style)
         // Keep each web view attached to its own store. Settings belongs to
         // the window, so its navigation and scroll position survive a switch.
-        BrowserRootView(windowScene: windowScene, settings: settings)
+        content(settings)
             .environment(browser)
             .id(ObjectIdentifier(browser))
             .sheet(isPresented: $settings.isPresented, onDismiss: {
@@ -624,7 +641,7 @@ private struct ProfileScene: View {
                 SettingsView(page: settings.page,
                              onShowPage: { closeSettings(.showPage) },
                              onShowReleaseNotes: { closeSettings(.releaseNotes) },
-                             reports: settings.fromPrivate ? nil : FeedbackConfiguration.shared.reports,
+                             reports: settings.fromPrivate ? nil : reports,
                              onSendFeedback: { closeSettings(.feedback) })
                     .environment(browser)
                     .environment(\.browserWindow, settings.window)
@@ -651,10 +668,10 @@ private struct ProfileScene: View {
                 if motion != nil { scene.blendAppearance() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                date = XenonTheme.Collection.appearanceDate
+                date = XenonTheme.Collection.appearanceDate(in: appearanceDefaults)
             }
             .onChange(of: phase, initial: true) {
-                if phase == .active { date = XenonTheme.Collection.appearanceDate } else { scene.endBlend() }
+                if phase == .active { date = XenonTheme.Collection.appearanceDate(in: appearanceDefaults) } else { scene.endBlend() }
             }
             .onDisappear { if scene.browser === browser { scene.endBlend() } }
     }

@@ -600,17 +600,22 @@ struct SyncServerSheet: View {
 
 private extension EnvironmentValues { @Entry var syncSignIn: SyncSignIn? }
 
+#if DEBUG || XENON_DEV
+extension EnvironmentValues { @Entry var syncPreview: SyncPreview? }
+#endif
+
 private struct SyncSignInHost: ViewModifier {
     @Environment(\.authorizationController) private var passkeys
     @Environment(\.webAuthenticationSession) private var pages
     let sync: SyncModel
     #if DEBUG || XENON_DEV
+    @Environment(\.syncPreview) private var preview
     @State private var simulated = SimulatedSignIn()
     #endif
 
     private var system: SyncSignIn {
         #if DEBUG || XENON_DEV
-        if sync.hosted == .simulated { return simulated.signIn }
+        if sync.hosted == .simulated { return simulated.signIn(using: preview) }
         #endif
         return SyncSignInScreens(passkeys: passkeys, pages: pages).signIn
     }

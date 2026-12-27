@@ -45,7 +45,11 @@ const classSeconds = new Map(Object.entries(timings).map(([name, methods]) => {
 const uiSeconds = (name, method) => timings[name]?.[method] ?? classSeconds.get(name) ?? 35;
 
 function sources(target) {
-  const directory = target === ui ? "UITests" : "Core/Tests/XenonCoreTests";
+  const roots = target === ui ? ["UITests"] : ["Core/Tests/XenonCoreTests", "HostedTests"];
+  return roots.flatMap(swiftSources);
+}
+
+function swiftSources(directory) {
   if (!existsSync(directory)) return [];
   return readdirSync(directory, { recursive: true }).filter(file => file.endsWith(".swift"))
     .map(file => readFileSync(join(directory, file), "utf8"));
@@ -201,12 +205,17 @@ function sessionFallback(file, device) {
 const isSession = name => hostedTests.has(name)
   ? groups.sessions.includes(hosted + "/" + hostedTests.get(name))
   : /^(BrowserSession|Session\w+)Tests$/.test(name);
+// Keep the target on a synced suite so even a moved Session*Tests or *UITests
+// file cannot inherit its old target or session extension owner.
 export function testSuite(path) {
+  const screen = /^HostedTests\/(?:.*\/)?(\w+)\.swift$/.exec(path)?.[1];
+  if (screen && !["HostedView", "HostedBrowser"].includes(screen)) return hosted + "/" + screen;
   const name = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
   return hostedTests.has(name) || isSession(name) ? name : /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
 }
 
 export function testOwner(name) {
+  if (name.startsWith(hosted + "/")) return name;
   if (hostedTests.has(name)) return hosted + "/" + hostedTests.get(name);
   return isSession(name) ? session : ui + "/" + name;
 }
@@ -306,6 +315,9 @@ export function plan(paths, methods = new Map(), {
         if (releasePhoneOwners.has(feature)) onPhone(phoneSmoke);
         if (["Browser/BrowserWebView", "UI/BrowserChrome", "BrowserLayout", "PageTools"].includes(feature)) onPhone(groups.webFields);
       }
+    } else if (path.startsWith("HostedTests/")) {
+      const name = testSuite(path);
+      add(name ? methods.get(path) ?? [testOwner(name)] : hostedSmoke);
     } else if (path.startsWith("UITests/")) {
       const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
       const ids = methods.get(path);
@@ -483,7 +495,7 @@ export function changedMethods(name, before, after, files = [], device = "pad") 
   if (!affected?.size) return;
   // A method selected alone must execute. Keep the suite when the changed
   // hosted method can skip, even through a helper (e.g. a legacy viewport).
-  if (hostedTests.has(name) || isSession(name)) {
+  if (testOwner(name).startsWith(hosted + "/")) {
     const tests = [...last.methods.keys()].filter(key => key.startsWith("test") && affected.has(key));
     return hostedSelection(name, last, tests, device);
   }
@@ -581,7 +593,10 @@ export async function changedPlan(from, failed = [], localOwners) {
   return affectedPlan(changed, methods, options, git, base, () => recordedMaps(git));
 }
 
-const testPath = path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path;
+function testPath(path) {
+  const root = /^(?:UI|Hosted)Tests\//.exec(path)?.[0];
+  return root && !existsSync(path) ? root : path;
+}
 
 function changedTestMethods(paths, git, base, files = uiSources()) {
   const methods = new Map();

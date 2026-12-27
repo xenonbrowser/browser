@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import replays from "./queue-replay.json" with { type: "json" };
 import { runDestinations } from "./sim-runner.mjs";
-import { changedMethods, estimate, plan, queueShards, regressionShards, withDuo } from "./test-selection.mjs";
+import { changedMethods, estimate, plan, testSuite, queueShards, regressionShards, withDuo } from "./test-selection.mjs";
 import { cases, failedSelection, recurring, verify } from "./xcresult-health.mjs";
 import { gitEnv, makeTempRepo, standInEnv, standInShell } from "./test-helpers.mjs";
 
@@ -111,6 +111,25 @@ test("computed helper properties and multi-line attributed helpers stay isolated
   assert.equal(changedMethods("FormsUITests", before, before.replace("    private var", "    private var flag = false\n    private var")), undefined);
   const usedInSetUp = addedProp.replace("    private var springboard", "    override func setUp() { _ = reportBanner }\n    private var springboard");
   assert.equal(changedMethods("FormsUITests", usedInSetUp, usedInSetUp.replace(".any", ".other")), undefined);
+});
+
+test("hosted screen edits select their own suite or changed method", () => {
+  const path = "HostedTests/ScreenTests.swift";
+  const source = `final class ScreenTests: XCTestCase {
+    func testOpen() { open() }
+    func testSave() { save() }
+}`;
+  assert.deepEqual(affected([path]), ["XenonTests/ScreenTests"]);
+  const ids = changedMethods(testSuite(path), source, source.replace("open()", "show()"));
+  assert.deepEqual(plan([path], new Map([[path, ids]])),
+    { native: true, pad: ["XenonTests/ScreenTests/testOpen"], handset: [], duo: [] });
+});
+
+test("hosted screen helpers keep hosted smoke without UI or package tests", () => {
+  const pad = affected(["Core/Tests/XenonCoreTests/BrowserFixture.swift"]);
+  for (const path of ["HostedTests/HostedView.swift", "HostedTests/HostedBrowser.swift"]) {
+    assert.deepEqual(plan([path]), { native: true, pad, handset: [], duo: [] }, path);
+  }
 });
 
 test("hosted fixtures and session edits stay out of unrelated UI journeys", () => {
@@ -427,7 +446,8 @@ extension HostTests {
     func testPackageFixture() {}
 }
 #endif`);
-  writeFileSync(join(folder, "Extension.swift"), `extension HostTests {
+  mkdirSync(join(cwd, "HostedTests"));
+  writeFileSync(join(cwd, "HostedTests/Extension.swift"), `extension HostTests {
     func testTwo() {}
 }`);
   const output = execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus",
@@ -572,7 +592,7 @@ for (const [mode, args, devices] of [
 function localBuild(t) {
   const repo = makeTempRepo(t);
   const cwd = simulatorFixture(t, repo);
-  repo.commit("inputs", { ".gitignore": "/*\n!/UITests/\n!/project.yml\n", "project.yml": "first" });
+  repo.commit("inputs", { ".gitignore": "/*\n!/UITests/\n!/HostedTests/\n!/project.yml\n", "project.yml": "first" });
   repo.git("branch", "origin/main");
   const env = { ...standInEnv(cwd, gitEnv), XENON_IPAD: "pad", XENON_IPHONE: "phone", XENON_BUILD_JOBS: "",
     TEST_POOL_HOST: "local", POOL: '{"pressure":1,"jobs":[],"external":[]}' };
@@ -592,15 +612,19 @@ test("local builds reuse clean and dirty products across commands but execute ea
   writeFileSync(file("project.yml"), "other");
   assert.equal(run("failed", "previous.xcresult"), 2);
   assert.equal(run("affected"), 2);
-  const extra = file("UITests/New file.swift");
-  writeFileSync(extra, "one");
-  assert.equal(run(), 3);
-  writeFileSync(extra, "two");
-  assert.equal(run(), 4);
-  assert.equal(run(), 4);
-  rmSync(extra);
-  assert.equal(run(), 5);
-  assert.equal(readFileSync(file("consumed"), "utf8").trim().split("\n").length, 8);
+  mkdirSync(file("HostedTests"));
+  let builds = 2;
+  for (const root of ["UITests", "HostedTests"]) {
+    const extra = file(root + "/New file.swift");
+    writeFileSync(extra, "one");
+    assert.equal(run(), ++builds, root + " addition");
+    writeFileSync(extra, "two");
+    assert.equal(run(), ++builds, root + " edit");
+    assert.equal(run(), builds, root + " unchanged");
+    rmSync(extra);
+    assert.equal(run(), ++builds, root + " removal");
+  }
+  assert.equal(readFileSync(file("consumed"), "utf8").trim().split("\n").length, 12);
 });
 
 test("local builds reject stale tools, damaged products and unreadable manifests", t => {

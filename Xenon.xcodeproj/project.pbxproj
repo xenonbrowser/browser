@@ -242,6 +242,15 @@
 			path = XenonApp;
 			sourceTree = "<group>";
 		};
+		721C51048179BA5412F5B91F /* HostedTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = HostedTests;
+			sourceTree = "<group>";
+		};
 		FFCB0DAFAB51C0002ECF90E7 /* UITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			explicitFileTypes = {
@@ -334,6 +343,7 @@
 				145B60DA51AE9AFFD805CA1E /* PageScripts */,
 				2E0961FD1D16651BE98B7DB6 /* Config */,
 				C44E57BA71A132DC66AD6973 /* Extensions */,
+				721C51048179BA5412F5B91F /* HostedTests */,
 				FFCB0DAFAB51C0002ECF90E7 /* UITests */,
 				40C4F2BE889F579C687B01DA /* XenonApp */,
 				1443A6B3B1A4D9357E8E8CA5 /* XenonCoreTests */,
@@ -412,6 +422,9 @@
 			);
 			dependencies = (
 				56EDB047A7DC89B0FF2F3252 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				721C51048179BA5412F5B91F /* HostedTests */,
 			);
 			name = XenonTests;
 			packageProductDependencies = (

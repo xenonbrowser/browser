@@ -62,7 +62,7 @@ test("selectInternalBuild uploads for every input of the archive, and not for it
   const { dir, git, commit } = makeTempRepo(t);
   let last = commit("feat: initial release", { "XenonApp/App.swift": "v1" });
   git("tag", "v1.0.0");
-  for (const path of ["UITests/TabsUITests.swift", "Core/Tests/XenonCoreTests/TabTests.swift", "scripts/third-party.test.mjs"]) {
+  for (const path of ["UITests/TabsUITests.swift", "HostedTests/TabsTests.swift", "Core/Tests/XenonCoreTests/TabTests.swift", "scripts/third-party.test.mjs"]) {
     commit("test: cover " + path, { [path]: "change" });
     assert.equal(selectInternalBuild({ cwd: dir }).hasChanges, false, path);
   }

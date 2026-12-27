@@ -3,11 +3,12 @@
   "root": "..",
   "roots": [
     "Core/Tests",
+    "HostedTests",
     "UITests",
     "scripts",
     "site"
   ],
-  "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
+  "filePattern": "((?:Tests|Fixture|HostedView|HostedBrowser)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
     "matrix-independent-regression-selection": {
@@ -100,7 +101,7 @@
       "message": "test-audit vacuous. BrowserFixture omits bundled filter lists by default. Give the sign-in matrix offline bundled rules and check they are active before navigation."
     },
     "heavy-recursive-first-match": {
-      "paths": ["Core/Tests", "UITests"],
+      "paths": ["Core/Tests", "HostedTests", "UITests"],
       "multiline": true,
       "patterns": ["\\bfunc\\s+(\\w+)\\s*\\([^)]*\\)[^{]*\\{(?:(?!\\n\\s*func\\b)[\\s\\S]){0,900}?\\.lazy\\.compactMap\\s*\\{[^\\n]*\\b\\1\\s*\\([^\\n]*\\}\\.first\\b"],
       "message": "test-audit heavy. Return the first matching child in a loop. Swift's lazy compactMap followed by first can repeat the recursive search at every level."
@@ -158,7 +159,7 @@
       "message": "test-audit host: Stack exposes only the front card. Choose Tiles before checking private tab cards by their distinct titles."
     },
     "host-transaction-animation-override": {
-      "paths": ["Core/Tests"],
+      "paths": ["Core/Tests", "HostedTests"],
       "multiline": true,
       "patterns": ["\\.transaction\\s*\\{\\s*\\$0\\.disablesAnimations\\s*=\\s*true\\b"],
       "message": "test-audit host: SwiftUI can run a transaction transform off the main actor. Leave animations alone and wait for laid-out controls."
@@ -791,7 +792,7 @@
       "message": "test-audit ready: pass relaunches: true to awaitFixtureResponse when restarting the app so WebKit's restored page start is timed separately from its response."
     },
     "unheld-unbounded-wait": {
-      "paths": ["Core/Tests", "UITests"],
+      "paths": ["Core/Tests", "HostedTests", "UITests"],
       "patterns": ["(?<!\\bawait )\\b\\w+\\.wait\\(\\)"],
       "message": "test-audit unheld: give a blocking hold a ceiling with wait(timeout:) and fail when it expires. A test that stops before its signal leaves the queue blocked for every later test."
     },

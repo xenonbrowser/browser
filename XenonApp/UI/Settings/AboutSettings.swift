@@ -8,6 +8,7 @@ struct AboutSettings: View {
     /// Opens what changed in this version, in a tab behind Settings.
     let showNotes: () -> Void
     #if XENON_DEV
+    @Environment(\.supportStore) private var support
     @State private var copiedDiag = false
     @State private var diagCount = DiagnosticLog.count
     #endif
@@ -53,7 +54,7 @@ struct AboutSettings: View {
             #if XENON_DEV
             Section("Dev Diagnostics") {
                 if SupportStore.canPreview {
-                    @Bindable var store = SupportStore.shared
+                    @Bindable var store = support
                     settingToggle("Preview Xenon Supporter", isOn: $store.previewSupporter,
                                   "Try subscription features in every Xenon Dev profile without a purchase. One-time tip rewards stay separate.")
                     settingToggle("Preview Tip Rewards", isOn: $store.previewTips,

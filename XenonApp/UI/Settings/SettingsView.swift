@@ -3,6 +3,7 @@ import XenonCore
 
 /// Xenon's settings, a sheet over the page.
 struct SettingsView: View {
+    @Environment(\.supportStore) private var store
     // The window presents Settings. The selected workspace handles actions
     // after dismissal, without keeping a reference to the previous store.
     @MainActor @Observable
@@ -55,7 +56,7 @@ struct SettingsView: View {
 
     @State private var catalog = AppIconCatalog(categories: [])
     private var appIcon: AppIconEntry? {
-        catalog.selectedIcon(for: SupportStore.shared.iconName ?? UIApplication.shared.alternateIconName)
+        catalog.selectedIcon(for: store.iconName ?? store.installedIconName)
     }
 
     var body: some View {
@@ -249,7 +250,7 @@ struct SettingsView: View {
                         Text(value)
                             .foregroundStyle(.secondary).lineLimit(1)
                     }
-                    if page == .support, SupportStore.shared.active {
+                    if page == .support, store.active {
                         Spacer()
                         Text("Supporter").font(.caption.bold()).foregroundStyle(.tint)
                     }

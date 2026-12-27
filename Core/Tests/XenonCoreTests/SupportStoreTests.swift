@@ -11,13 +11,13 @@ import os
 
 /// Stands in for the installed icon, which the test host shares with every other test.
 @MainActor
-private final class IconHost: IconApplication {
+final class IconHost: IconApplication {
     private(set) var alternateIconName: String?
     let applicationState = UIApplication.State.active
     var changed: () -> Void = {}
     private let refused: String?
 
-    init(showing name: String, refusing refused: String? = nil) {
+    init(showing name: String? = nil, refusing refused: String? = nil) {
         alternateIconName = name
         self.refused = refused
     }

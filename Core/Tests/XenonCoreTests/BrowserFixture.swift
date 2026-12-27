@@ -54,6 +54,7 @@ struct BrowserFixture {
         sharing: BrowserStore? = nil,
         systemLibrary: SystemLibrary? = nil,
         downloads: DownloadStore = DownloadStore(),
+        support: SupportStore? = nil,
         clock: any Clock<Duration> = ContinuousClock(),
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
@@ -68,10 +69,11 @@ struct BrowserFixture {
             defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
             kagiSession: kagi, clock: clock, websiteDataStore: data,
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
-            support: SupportStore(defaults: defaults),
+            support: support ?? SupportStore(defaults: defaults),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
-            systemLibrary: systemLibrary, downloads: downloads, handLink: handLink, redirect: redirect,
+            systemLibrary: systemLibrary, downloads: downloads, readingDirectory: directory.appending(path: "Reading"),
+            handLink: handLink, redirect: redirect,
             authenticateOwner: authenticateOwner
         )
         if sharing == nil { profile.reachAccounts(by: syncAccount) }
@@ -219,51 +221,17 @@ extension BrowserSessionTestCase {
         return window
     }
 
-    /// SwiftUI builds its accessibility tree only while an assistive technology or automation runs.
-    /// The simulator keeps the setting, so call the result to put it back.
     func publishAccessibility() throws -> () -> Void {
-        let library = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
-        let enabled = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSAutomationEnabled")), to: (@convention(c) () -> Int32).self)
-        let enable = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled")),
-                                   to: (@convention(c) (Int32) -> Void).self)
-        let before = enabled()
-        enable(1)
-        return {
-            enable(before)
-            dlclose(library)
-        }
+        try HostedAccessibility.publishAccessibility()
     }
 
-    /// Use one traversal for label, identifier and descendant queries. UIKit can expose
-    /// a subview in both collections, which must not make one button count twice.
     func elements(in root: NSObject, firstOnly: Bool = false, matching matches: (NSObject) -> Bool) -> [NSObject] {
-        var visited = Set<ObjectIdentifier>()
-        var found: [NSObject] = []
-        func visit(_ node: NSObject) {
-            // This lookup is for native controls. Web content is checked through
-            // the live document and can have thousands of accessible paragraphs.
-            guard !(firstOnly && !found.isEmpty), !(node is WKWebView),
-                  visited.insert(ObjectIdentifier(node)).inserted else { return }
-            if let view = node as? UIView, view.isHidden || view.alpha == 0 { return }
-            if matches(node) { found.append(node) }
-            guard !node.accessibilityElementsHidden else { return }
-            for case let child as NSObject in node.accessibilityElements ?? [] { visit(child) }
-            for child in (node as? UIView)?.subviews ?? [] { visit(child) }
-        }
-        visit(root)
-        return found
+        HostedAccessibility.elements(in: root, firstOnly: firstOnly, matching: matches)
     }
 
     func accessible(_ name: String, in root: NSObject, prefix: Bool = false,
                     matching: (NSObject) -> Bool = { _ in true }) -> NSObject? {
-        elements(in: root, firstOnly: true) { element in
-            if prefix { return element.accessibilityLabel?.hasPrefix(name) == true && matching(element) }
-            if element.accessibilityLabel == name { return matching(element) }
-            // SwiftUI's accessibility objects can implement the UIKit getter without
-            // declaring conformance to UIAccessibilityIdentification.
-            let getter = #selector(getter: UIAccessibilityIdentification.accessibilityIdentifier)
-            return element.responds(to: getter) && element.value(forKey: "accessibilityIdentifier") as? String == name && matching(element)
-        }.first
+        HostedAccessibility.element(name, in: root, prefix: prefix, matching: matching)
     }
 
     /// Recheck on display refreshes. A stalled display still fails under the host ceiling.

@@ -120,6 +120,7 @@ final class SupportStore {
     private(set) var loading = false
     private static let freeIconKey = "xenon.support.freeIcon"
     private(set) var iconName: String?
+    var installedIconName: String? { application().alternateIconName }
     private var changingIcon = false
     @ObservationIgnored private var iconRetry: Task<Void, Never>?
     private var revision = 0

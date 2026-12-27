@@ -22,7 +22,7 @@ test("a documentation or release-note change runs no suite", () => {
 });
 
 test("an app, package or project change runs only the iOS suite", () => {
-  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core").filter((path) => !path.startsWith("Core/AdblockFFI/")), ...filesUnder("Extensions"), ...filesUnder("Config"), "project.yml", "Package.swift", ...filesUnder("patches"), "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"].filter((path) => !pageScripts.includes(path))) {
+  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core").filter((path) => !path.startsWith("Core/AdblockFFI/")), "HostedTests/ExampleTests.swift", ...filesUnder("Extensions"), ...filesUnder("Config"), "project.yml", "Package.swift", ...filesUnder("patches"), "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs"].filter((path) => !pageScripts.includes(path))) {
     assert.deepEqual(select(config, [path]).selected, ["ios"], path);
   }
 });
@@ -238,7 +238,7 @@ test("GetMac matrix gates pooled jobs and shares six concurrency groups with rel
 });
 
 // The iOS suite also covers tests, tools and generated files, which nobody using the app can see change.
-const unshipped = ["Core/Tests/**", "UITests/**", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/check-filter-catalog.mjs", "scripts/*.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m"];
+const unshipped = ["Core/Tests/**", "UITests/**", "HostedTests/**", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/check-filter-catalog.mjs", "scripts/*.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m"];
 
 test("a change to anything the app ships needs a release note", () => {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");

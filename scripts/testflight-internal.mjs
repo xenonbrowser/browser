@@ -19,7 +19,7 @@ const APP_PATHS = [
   "LICENSE",
   "changelog.d/**",
 ].map((path) => ":(glob)" + path).concat(
-  ["UITests/**", "Core/Tests/**", "**/*.test.*", "scripts/check-responsiveness.mjs"]
+  ["UITests/**", "HostedTests/**", "Core/Tests/**", "**/*.test.*", "scripts/check-responsiveness.mjs"]
     .map((path) => ":(exclude,glob)" + path)
 );
 
