@@ -143,6 +143,86 @@ after reservation, re-dispatch with the same inputs to verify its saved evidence
 is unavailable or conflicts. A new archive cannot prove an earlier upload. Historical receipts with no
 registered features keep their original format and make no feature claim.
 
+### Comparing distribution before cutover
+
+Xenon remains the only writer. The comparison and selector produce private JSON on stdout.
+Neither starts a publisher, registers an observer, applies an import, edits a release, redeploys the
+site or sends notifications. The site, feedback publisher and scheduled observer stay on the
+existing path until the separate consumer migration in XEN-862. Leave the build audience guard in place.
+
+After provisioning, configure Pipeline for the same numeric Apple app as `dev.kil.xenon`, platform
+`IOS`, storefront `us`, the external **Public** group ID and Xenon's exact invitation link. Enable
+a dedicated changelog slug. Leave editorial writes and cleanup ticket creation off in shadow.
+Use a full checkout of the approved main revision with Node and the pinned dependencies.
+Supply `GITHUB_TOKEN` with read access to **drafts and their assets**, the reconciliation job's
+read-only `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` and
+`APP_STORE_CONNECT_PRIVATE_KEY`, and a repository-scoped release reader in `PIPELINE_TOKEN`.
+Set `PIPELINE_ORIGIN` to the HTTPS origin without a trailing slash and `PIPELINE_CHANGELOG` to
+the slug. The feed request is anonymous. Keep reports outside the checkout and public artifacts.
+
+```sh
+umask 077
+work="$(mktemp -d)"
+git fetch origin main
+pnpm install --frozen-lockfile
+node scripts/distribution.mjs compare > "$work/report.json"
+jq '{head, verifiedAt, nextReadAt, differences, hold, writer, digest}' "$work/report.json"
+```
+
+Exit 1 keeps Xenon selected. Resolve each difference and repeat. The first pass can find missing
+mappings or an unimported hold. In a **separately authorized** provisioning step, use the reviewed
+declarations from [Frozen builds](#frozen-builds). A proposed `hold` is the body for Pipeline's
+operator-only or flag-owner `POST /api/feature-flags/decision`. It carries the saved XEN-767
+reason and expected revision. It never expires. Check the activation ticket and that both
+TestFlight audiences exclude Sync. Never replace a conflicting decision automatically.
+
+Review the exact Apple ID, version, number, SHA, tag, dates and provenance in `records` against
+the original uploads. To check the proposed mapping batches without importing them, run
+
+```sh
+jq -c '. as $r | range(0; .records | length; 500) as $i |
+  {appId, platform, records: $r.records[$i:$i+500]}' "$work/report.json" |
+while IFS= read -r batch; do
+  printf '%s' "$batch" | curl --fail-with-body --silent --show-error \
+    -H "Authorization: Bearer $PIPELINE_TOKEN" -H 'Content-Type: application/json' \
+    --data-binary @- "$PIPELINE_ORIGIN/api/distribution/compare?repository=xenonbrowser%2Fbrowser" || exit 1
+done
+```
+
+Only a separately authorized operator can apply reviewed conflict-free batches at the corresponding
+`/import` endpoint. Preserve existing mappings and private assets. Investigate conflicts using the
+original evidence. Imported milestone dates stay separate from Apple's observations in `builds`.
+An old build with `flags: null` makes no feature claim. `visible` identifies the Store-first selection
+and its original anchors. Retain entries marked `legacy` from the verified historical snapshot when
+no Pipeline edition exists. Never substitute the raw GitHub body or a private edition. `links` lists
+available fixes and their hosted anchors. A missing receipt, stale observer or partial public feed
+must be resolved before switching.
+
+For a staged handoff, serialize selection with publication under the existing release lock.
+Require a clean comparison and explicit owner approval of its exact digest. Supply that approved
+value through protected configuration, independently of the report. Never derive approval in a job.
+
+```sh
+XENON_ROLLOUT="$approved_digest" node scripts/distribution.mjs select "$work/report.json" > "$work/selection.json"
+jq -e '.writer == "pipeline" and .differences == []' "$work/selection.json"
+```
+
+The selector repeats the reads and binds approval to the main commit, observer window, release
+history, receipts, flag decisions, editions and feed. A change or expiry requires a fresh comparison.
+Use only the selected writer, once, under the lock. On error, missing output or mismatch keep Xenon
+running. Do not schedule a second writer. The selection is a handoff for the consumer migration,
+not a change to live configuration. For rollback remove the rollout input and select the original
+writer under the same lock, even when Pipeline is unavailable.
+
+```sh
+unset XENON_ROLLOUT
+node scripts/distribution.mjs select > "$work/selection.json"
+jq -e '.writer == "xenon"' "$work/selection.json"
+```
+
+Keep the existing observer, credentials, last verified site snapshot and private receipts through
+verification. Never replay an upload, notification or deployment to restore ownership.
+
 ### Frozen builds
 
 Enrollment is a coordinated migration. Until then, leave both the manifest and the repository variable

@@ -90,7 +90,7 @@ function inputDigest({ proof, ...inputs }) {
   return hash("sha256", JSON.stringify(inputs));
 }
 
-function verifyInputs(archive, identity) {
+export function verifyInputs(archive, identity = uploadIdentity(archive.identity)) {
   const { current, releases, sources, publishedAt, whatsNew, proof } = archive;
   if (!SHA_RE.test(archive.renderer) || !archive.pages ||
       !isDeepStrictEqual(archive.identity, identity) || !Array.isArray(releases) || !Array.isArray(sources) ||
@@ -104,7 +104,7 @@ function verifyInputs(archive, identity) {
 
 // A receipt predates signing. Its immutable input digest binds the observations
 // to the selected SHA, variant, number, notes, dispatch and reviewed probes.
-function checkProducts(archive, products) {
+export function checkProducts(archive, products) {
   const { features, proof } = archive;
   if (products?.inputs !== proof.inputs || products.observed?.length !== features.length) {
     throw new Error("Missing or conflicting signed feature evidence. Recover the original upload proof.");

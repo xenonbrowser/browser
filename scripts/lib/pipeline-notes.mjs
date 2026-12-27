@@ -42,9 +42,13 @@ export function featureNotes(sha) {
   return entries;
 }
 
+export function feedAnchor(appId, sourceId) {
+  return hash("sha256", JSON.stringify([appId, sourceId])).slice(0, 32);
+}
+
 function line(entry, text, appId = catalog) {
   // Match the opaque anchor in Pipeline's public feed. Local previews have no Apple identity.
-  const anchor = "note-" + hash("sha256", JSON.stringify([appId, entry.sourceId])).slice(0, 32);
+  const anchor = "note-" + feedAnchor(appId, entry.sourceId);
   return { category: entry.summary ? "Added" : "Changed", summary: text, anchor };
 }
 
@@ -72,7 +76,7 @@ function firstHighlights(snapshot, entries, publications) {
   return first;
 }
 
-function project(snapshot, entries, preview) {
+export function projectEdition(snapshot, entries, preview) {
   const { id, runId, version, number, variant, included, repository } = snapshot;
   const internal = variant === "internalOnly";
   const edit = preview?.edit;
@@ -143,7 +147,7 @@ export async function frozenNotes(identity, snapshot, installed, context) {
     }
     if (!preview) throw new Error("Missing Pipeline edition. Stage the private request and retry the original run.");
   }
-  return project(snapshot, entries, preview);
+  return projectEdition(snapshot, entries, preview);
 }
 
 // Run by the scoped editorial publisher, outside Actions. The create-only
@@ -181,7 +185,7 @@ export async function stageNotes(identity, context, api) {
     }
     preview.firstHighlights = firstHighlights(snapshot, entries, history.publications);
   }
-  project(snapshot, entries, preview);
+  projectEdition(snapshot, entries, preview);
   await uploadReceipt(identity, context, preview, "edition");
 }
 
