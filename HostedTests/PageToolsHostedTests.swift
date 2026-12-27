@@ -127,9 +127,14 @@ final class PageToolsHostedTests: HostedView {
         try await press("Stop Listening", in: window)
     }
 
-    // WebKit can adjust the offset as it adopts the browser's insets. Scroll in the
-    // mounted document and let it report the position after the next paint.
+    // The side toolbar appears before the page's top edge starts sliding up to the status band, and
+    // that slide moves the page with it. Scroll once the edge rests there, then let the document
+    // report the position after the next paint.
     private func scrollArticle(in web: WKWebView) async throws {
+        let host = try XCTUnwrap(web.superview as? BrowserWebView.PageHost)
+        try await awaitCondition("Page at rest below the status band") {
+            !host.sliding && web.scrollView.contentInset.top == web.window?.safeAreaInsets.top
+        }
         let offset = try await underHostCeiling("Article scroll position") {
             try await web.callAsyncJavaScript("""
                 await new Promise(requestAnimationFrame);

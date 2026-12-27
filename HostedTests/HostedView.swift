@@ -557,6 +557,8 @@ extension HostedView {
 
     /// SwiftUI's side taps, holds and drags need a full contact stream. Use the simulator's
     /// UIKit event queue for this key window only, as in WebKit's iOS test runner.
+    /// Returns once UIKit has delivered the release. On a busy Mac the queue still holds the last touches
+    /// after they are sent, and a swipe action chosen before they arrive makes UIKit raise an exception.
     func gesture(in window: UIWindow, from start: CGPoint, to end: CGPoint? = nil,
                  holdingUntil name: String? = nil, whilePressed: (() async throws -> Void)? = nil) async throws {
         let application = UIApplication.shared
@@ -604,20 +606,46 @@ extension HostedView {
             target(event, context, 0, 0, nil, 0, 0)
             enqueue(application, enqueueSelector, event)
         }
+        let contact = ContactObserver()
+        window.addGestureRecognizer(contact)
+        defer { window.removeGestureRecognizer(contact) }
         var current = start
+        var pressed = true
+        func release() {
+            guard pressed else { return }
+            pressed = false
+            send(.ended, at: current)
+        }
         send(.began, at: start)
-        defer { send(.ended, at: current) }
+        defer { release() }
         try await whilePressed?()
         if let name { try await awaitElement(name, in: window) }
-        guard let end else {
+        if let end {
+            for index in 1...12 {
+                try await commitDisplay(of: window)
+                current = CGPoint(x: start.x + (end.x - start.x) * CGFloat(index) / 12,
+                                  y: start.y + (end.y - start.y) * CGFloat(index) / 12)
+                send(.moved, at: current)
+            }
+        } else {
             try await commitDisplay(of: window)
-            return
         }
-        for index in 1...12 {
-            try await commitDisplay(of: window)
-            current = CGPoint(x: start.x + (end.x - start.x) * CGFloat(index) / 12,
-                              y: start.y + (end.y - start.y) * CGFloat(index) / 12)
-            send(.moved, at: current)
-        }
+        release()
+        try await awaitCondition("Delivery of the gesture's release") { contact.ended }
     }
+}
+
+/// Sees every touch in its window without recognizing, delaying or cancelling any.
+private final class ContactObserver: UIGestureRecognizer {
+    private(set) var ended = false
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { ended = true }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { ended = true }
 }
