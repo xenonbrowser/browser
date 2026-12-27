@@ -152,32 +152,6 @@ final class StartPageUITests: BrowserUITests {
         XCTAssertEqual(add.frame.midY, scrolled, accuracy: 1, "The original tab must keep its scroll position")
     }
 
-    func testTheStartPageShowsTheSectionsChosenForIt() {
-        // The choice is given to this launch alone, so it is not left behind for the next test.
-        configure(["-xenon.start.sections": "recentlyClosed"])
-        openPrivateTab()
-        let customize = app.buttons["Customize start page"]
-        XCTAssertTrue(customize.appears())
-        XCTAssertFalse(app.buttons["Add favorite"].exists)
-        // Its own button opens the choice, where Favorites waits to be shown again.
-        customize.tap()
-        XCTAssertTrue(app.navigationBars["Start Page"].appears())
-        XCTAssertTrue(app.buttons["Show Favorites"].exists)
-        // The sheet keeps a stack of its own, which must carry the Background page too.
-        app.buttons["Background"].tap()
-        XCTAssertTrue(app.navigationBars["Background"].appears())
-    }
-
-    func testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed() {
-        configure(["-xenon.notes.owed": "YES"])
-        // A restored window may still be showing an article from its own session.
-        openTab(named: "New Tab")
-        let offer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'What’s New in Xenon'")).firstMatch
-        XCTAssertTrue(offer.appears())
-        app.buttons["Close What’s New"].tap()
-        XCTAssertTrue(offer.disappears())
-    }
-
     func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() {
         // A new tab opens with the keyboard up, and nothing lies over its start page.
         openPrivateTab()
@@ -202,19 +176,5 @@ final class StartPageUITests: BrowserUITests {
             waitForKeyboardDismissal(resting: address)
             waitForAddress(address, toEqual: "127.0.0.1")
         }
-    }
-
-    @MainActor func testSwitchingCollectionsEndsFavoriteReordering() throws {
-        try openScrollableStartPage(favoriteCount: 2)
-        app.buttons["Favorites"].firstMatch.tap()
-        let reorder = app.buttons["Reorder Favorites"]
-        XCTAssertTrue(reorder.appears())
-        reorder.tap()
-        XCTAssertTrue(app.buttons["Done Reordering"].exists)
-        let picker = app.segmentedControls.firstMatch
-        picker.buttons["Bookmarks"].tap()
-        XCTAssertTrue(app.buttons["New Folder"].appears(within: controlTimeout))
-        picker.buttons["Favorites"].tap()
-        XCTAssertTrue(reorder.appears(within: controlTimeout), "Leaving Favorites must end reordering")
     }
 }

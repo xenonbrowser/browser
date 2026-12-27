@@ -120,47 +120,6 @@ final class PageToolsUITests: BrowserUITests {
                       "Markup must open the page's PDF for editing")
     }
 
-    func testToolbarListenGivesItsPlaceToPauseUntilStopped() throws {
-        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
-                   "-xenon.pill.overflow": "", "-xenon.pill.buttons": "tabs,handle,listen,share"])
-        _ = try launchOntoReadingFixture(path: "reader-auto")
-        let listen = app.buttons["Listen to Page"].firstMatch
-        guard listen.appears() else { return XCTFail("The side toolbar must offer Listen to Page") }
-        listen.waitForRest()
-        let place = listen.frame
-        listen.tap()
-        let pause = app.buttons["Pause Listening"]
-        XCTAssertTrue(pause.appears(), "The toolbar button must start reading the page")
-        XCTAssertFalse(listen.exists, "Listen and Pause must not show together")
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "Listening from the toolbar"
-        image.lifetime = .keepAlways
-        add(image)
-        app.buttons["Stop Listening"].tap()
-        XCTAssertTrue(listen.appears(), "Stop must bring the button back")
-        listen.waitForFrame { $0.matches(place) }
-        XCTAssertFalse(pause.exists)
-    }
-
-    func testListenKeptInMorePausesWhenThePauseButtonIsOff() throws {
-        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
-                   "-xenon.toolbars.hiddenContextualButtons": "pauseResume",
-                   "-xenon.pill.overflow": "listen", "-xenon.pill.buttons": "tabs,handle,share"])
-        _ = try launchOntoReadingFixture(path: "reader-auto")
-        let more = app.buttons["More Toolbar Buttons"]
-        guard more.appears() else { return XCTFail("Listen to Page kept in More needs its menu") }
-        more.tap()
-        chooseMenuItem("Listen to Page")
-        XCTAssertTrue(app.buttons["Stop Listening"].appears(), "More must start reading the page")
-        more.tap()
-        chooseMenuItem("Pause Listening")
-        more.tap()
-        // A second reading would offer Pause again.
-        chooseMenuItem("Resume Listening")
-        more.tap()
-        XCTAssertTrue(app.collectionViews.buttons["Pause Listening"].firstMatch.appears())
-    }
-
     func testReaderAndListeningShareTheSideToolbar() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share",
@@ -185,53 +144,6 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Sepia"].appears(), "The toolbar should open Reader Appearance")
         XCTAssertTrue(app.buttons["Increase text size"].isHittable)
         attachScreenshot(named: "Reader toolbar popup")
-    }
-
-    func testDisablingContextualButtonsLeavesListeningInThePageMenu() throws {
-        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
-                   "-xenon.toolbars.smartButtons": "NO", "-xenon.pill.overflow": "settings",
-                   "-xenon.pill.buttons": "tabs,handle,share"])
-        // The toolbar above is under test and listening has no private path, so the page is restored at launch.
-        _ = try launchOntoReadingFixture(path: "reader-auto")
-        openPageMenu()
-        chooseMenuItem("More Page Tools", "Listen to Page")
-        openPageMenu()
-        chooseMenuItem("More Page Tools")
-        XCTAssertTrue(app.collectionViews.buttons["Stop Listening"].firstMatch.appears())
-        chooseMenuItem("Pause Listening")
-        let more = app.buttons["More Toolbar Buttons"]
-        XCTAssertTrue(more.appears())
-        XCTAssertFalse(app.buttons["Resume Listening"].exists, "The side toolbar must respect the contextual setting")
-        more.tap()
-        XCTAssertTrue(app.collectionViews.buttons["Settings"].firstMatch.appears())
-        XCTAssertFalse(app.collectionViews.buttons["Stop Listening"].firstMatch.exists)
-    }
-
-    func testListeningMakesRoomOnTheSideToolbar() throws {
-        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
-                   "-xenon.pill.overflow": "",
-                   "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])
-        _ = try openReadingFixture(path: "reader-auto")
-        let history = app.buttons["History"].firstMatch
-        XCTAssertTrue(history.appears())
-        openPageMenu()
-        chooseMenuItem("More Page Tools", "Listen to Page")
-        let pause = app.buttons["Pause Listening"]
-        XCTAssertTrue(pause.appears(), "Listening should add transport controls to the side toolbar")
-        XCTAssertFalse(history.exists)
-        pause.tap()
-        let resume = app.buttons["Resume Listening"]
-        XCTAssertTrue(resume.appears())
-        app.buttons["More Toolbar Buttons"].tap()
-        chooseMenuItem("History")
-        XCTAssertTrue(app.staticTexts["No history"].appears())
-        app.buttons["Close"].tap()
-        XCTAssertTrue(settles { resume.isHittable })
-        resume.tap()
-        XCTAssertTrue(pause.appears())
-        app.buttons["Stop Listening"].tap()
-        XCTAssertTrue(history.appears())
-        XCTAssertFalse(app.buttons["More Toolbar Buttons"].exists)
     }
 
     func testListenRetryClearsTheUnavailableNoticeOnTheSamePage() throws {
@@ -291,22 +203,6 @@ final class PageToolsUITests: BrowserUITests {
         start.press(forDuration: 0, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 58)),
                     withVelocity: XCUIGestureVelocity(480), thenHoldForDuration: 0)
         XCTAssertTrue(dismiss.disappears(), "A downward swipe must dismiss the notice")
-    }
-
-    func testWebsiteReaderOpensArticlesOnTheNextVisit() throws {
-        _ = try launchOntoReadingFixture()
-        let url = try XCTUnwrap(origin).url()
-        openPageMenu()
-        chooseMenuItem("More Page Tools", "Website Settings")
-        expandSheet()
-        let automatic = app.switches["Use Reader Automatically"]
-        guard automatic.appears() else { return XCTFail("Website Settings needs the automatic Reader switch") }
-        automatic.flipSwitch()
-        app.buttons["Close"].tap()
-
-        openTab(named: "New Tab")
-        openAddress(url.absoluteString + "reader-auto")
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["3 min read"].appears())
     }
 
     func testLeavingReaderRestoresTheOriginalPageScrollPosition() throws {

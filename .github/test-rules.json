@@ -93,6 +93,12 @@
       "patterns": ["\\.opensDownload\\([^\\n]*covers:(?:(?!\\n    \\}|waitForPageOutput\\()[\\s\\S])*?\\.dismiss\\("],
       "message": "test-audit ready: waitForPageOutput(in:) must see the preview attached and presented before dismissal. The download cover binding changes while Quick Look is still opening."
     },
+    "heavy-recursive-first-match": {
+      "paths": ["Core/Tests", "UITests"],
+      "multiline": true,
+      "patterns": ["\\bfunc\\s+(\\w+)\\s*\\([^)]*\\)[^{]*\\{(?:(?!\\n\\s*func\\b)[\\s\\S]){0,900}?\\.lazy\\.compactMap\\s*\\{[^\\n]*\\b\\1\\s*\\([^\\n]*\\}\\.first\\b"],
+      "message": "test-audit heavy. Return the first matching child in a loop. Swift's lazy compactMap followed by first can repeat the recursive search at every level."
+    },
     "heavy-filter-publication": {
       "paths": ["Core/Tests"],
       "multiline": true,

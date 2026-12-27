@@ -29,7 +29,7 @@ test("the generated Xcode project builds without adding smoke tests to the selec
 
 test("PR smoke preserves direct edits without expanding shared or unknown inputs to whole targets", () => {
   const path = "UITests/LibraryUITests.swift";
-  const direct = "XenonUITests/LibraryUITests/testClearLatestDayKeepsEarlierHistory";
+  const direct = "XenonUITests/LibraryUITests/testBookmarkEditorFromSettingsNeedsNoOpenTab";
   for (const shared of ["UITests/BrowserUITests.swift", "Core/Tests/XenonCoreTests/LocalPageFixture.swift",
     "XenonApp/Browser/BrowserStore.swift", "XenonApp/Unknown.swift", "Future/Widget.swift", "project.yml"]) {
     const selected = plan([shared, path], new Map([[path, [direct]]]));
@@ -1218,10 +1218,10 @@ test("CI keeps the favorite menu on the standard iPad for direct, suite and rele
   const cwd = simulatorFixture(t), cli = queueRunner(cwd), git = join(cwd, "git");
   const favoriteMenu = "XenonUITests/StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible";
   assert.deepEqual(affected([".github/actions/setup-ios/action.yml"]), [favoriteMenu]);
-  const other = "XenonUITests/StartPageUITests/testTheStartPageShowsTheSectionsChosenForIt";
+  const other = "XenonUITests/StartPageUITests/testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard";
   const suite = (menuCall, otherCall = "check") => `final class StartPageUITests: BrowserUITests {
     @MainActor func testFavoriteMenuKeepsTheTitleAndRemovalVisible() throws { ${menuCall}() }
-    func testTheStartPageShowsTheSectionsChosenForIt() { ${otherCall}() }
+    func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() { ${otherCall}() }
 }`;
   const path = "UITests/StartPageUITests.swift";
   writeFileSync(join(cwd, "original"), suite("old"));
@@ -1252,7 +1252,9 @@ test("package-only changes avoid simulators and WebKit owners keep their hosted 
   const cookie = plan(["XenonApp/Browser/CookieAnswers.swift", "Core/Tests/XenonCoreTests/SessionNavigationTests.swift"]);
   assert.ok(cookie.pad.includes("XenonTests/BrowserSessionTests/testChefCookieKeepsProfilingOff"));
   assert.ok(cookie.pad.includes("XenonTests/SessionCookieRulesTests/testNoBundledRuleAcceptsOptionalCookies"));
-  assert.ok(cookie.pad.every(id => /^XenonTests\/(BrowserSession|SessionCookieRules)Tests\/test/.test(id)));
+  const signIn = "XenonTests/SessionDarkPageTests/testRevealedPasswordInPrivateTab";
+  assert.ok(cookie.pad.includes(signIn));
+  assert.ok(cookie.pad.every(id => /^XenonTests\/(BrowserSession|SessionCookieRules|SessionDarkPage)Tests\/test/.test(id)));
   assert.deepEqual(cookie.handset, []);
   const [answers, calledBy] = ["Resources/PageScripts/AnswerCookies.js", "Browser/CookieAnswers.swift"].map(file => plan(["XenonApp/" + file]));
   assert.deepEqual(answers, calledBy);

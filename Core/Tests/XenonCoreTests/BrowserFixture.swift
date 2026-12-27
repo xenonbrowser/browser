@@ -119,7 +119,7 @@ extension BrowserSessionTestCase {
     /// Use the real chrome, with the same window and defaults for its sheets. Never leave
     /// accessibility automation on or a presented controller in front of the next test.
     func withBrowserWindow(buttons: String = "handle,tabs", privateTab: Bool = false,
-                           largeText: Bool = false,
+                           largeText: Bool = false, articlePath: String? = nil, forMenus: Bool = false,
                            prepare: (BrowserFixture) throws -> Void = { _ in },
                            configure: (BrowserStore) throws -> Void = { _ in },
                            check: (BrowserStore, UIWindow) async throws -> Void) async throws {
@@ -138,21 +138,31 @@ extension BrowserSessionTestCase {
         let browser = fixture.launch()
         browser.privacy.startContentRules()
         await browser.tabManager.finishRestoration()
-        if privateTab { browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false }
+        if privateTab, articlePath == nil { browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false }
         await browser.privacy.prepareContentRules()
+        // Open directly at the fixture URL so a blank tab never requests the address keyboard.
+        let page = try articlePath.map { _ in try article() }
+        defer { withExtendedLifetime(page) {} }
+        if let page, let articlePath {
+            let tab = browser.tabManager.newTab(isPrivate: privateTab, url: try page.url(articlePath))
+            guard await completedNavigation(of: tab, action: { _ = tab.displayWebView() }) else { return }
+        }
         try configure(browser)
         browser.returnToForeground()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
+        // Menu presentation needs a key window, without the unrelated foreground app scan.
+        let presentsMenus = forMenus || articlePath != nil
         let root = BrowserRootView(windowScene: scene)
             .environmentObject(profiles)
+            .environment(\.scenePhase, presentsMenus ? .inactive : .active)
             .environment(\.dynamicTypeSize, largeText ? .accessibility5 : .large)
-        try await withPublishedView(root, of: browser, fixture) { window in
+        try await withPublishedView(root, of: browser, fixture, key: presentsMenus) { window in
             try await check(browser, window)
         }
     }
 
-    func withPublishedView(_ view: some View, of browser: BrowserStore, _ fixture: BrowserFixture,
+    func withPublishedView(_ view: some View, of browser: BrowserStore, _ fixture: BrowserFixture, key: Bool = false,
                            check: (UIWindow) async throws -> Void) async throws {
         let stop = try publishAccessibility()
         defer { stop() }
@@ -160,16 +170,23 @@ extension BrowserSessionTestCase {
         // Match the simulator's fast-motion window for state checks. Leave
         // SwiftUI's transactions and the app's own window untouched.
         window.layer.speed = 3
+        let restore = key ? makingKey(window) : nil
         defer {
             window.rootViewController?.dismiss(animated: false)
-            window.isHidden = true
-            window.rootViewController = nil
+            if let restore { restore() }
+            else {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
         }
         try await check(window)
     }
 
     func article(title: String = "Reading fixture") throws -> LocalPageFixture {
         try LocalPageFixture { path in
+            if path == "/reader-auto" {
+                return ("text/html", Data("<title>\(title)</title>\(LocalPageFixture.readerArticle)".utf8))
+            }
             guard path == "/" else { return nil }
             return ("text/html", Data("""
                 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -237,13 +254,15 @@ extension BrowserSessionTestCase {
         return found
     }
 
-    func accessible(_ name: String, in root: NSObject) -> NSObject? {
+    func accessible(_ name: String, in root: NSObject, prefix: Bool = false,
+                    matching: (NSObject) -> Bool = { _ in true }) -> NSObject? {
         elements(in: root, firstOnly: true) { element in
-            if element.accessibilityLabel == name { return true }
+            if prefix { return element.accessibilityLabel?.hasPrefix(name) == true && matching(element) }
+            if element.accessibilityLabel == name { return matching(element) }
             // SwiftUI's accessibility objects can implement the UIKit getter without
             // declaring conformance to UIAccessibilityIdentification.
             let getter = #selector(getter: UIAccessibilityIdentification.accessibilityIdentifier)
-            return element.responds(to: getter) && element.value(forKey: "accessibilityIdentifier") as? String == name
+            return element.responds(to: getter) && element.value(forKey: "accessibilityIdentifier") as? String == name && matching(element)
         }.first
     }
 
@@ -268,10 +287,12 @@ extension BrowserSessionTestCase {
     }
 
     @discardableResult
-    func control(_ name: String, in root: NSObject, file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
+    func control(_ name: String, in root: NSObject, prefix: Bool = false,
+                 matching: @escaping (NSObject) -> Bool = { _ in true },
+                 file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         var match: NSObject?
         try await rendered(name, file: file, line: line) {
-            match = self.accessible(name, in: root)
+            match = self.accessible(name, in: root, prefix: prefix, matching: matching)
             return match != nil
         }
         return try XCTUnwrap(match, name, file: file, line: line)

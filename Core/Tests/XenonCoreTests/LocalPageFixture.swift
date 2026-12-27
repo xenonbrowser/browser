@@ -23,6 +23,25 @@ final class LocalPageFixture: @unchecked Sendable {
         }
     }
 
+    static let readerArticle: String = {
+        let paragraph = String(repeating: "The path follows the river from the bridge, past the old mill, and into the hills. ", count: 3)
+        return "<article>" + String(repeating: "<p>\(paragraph)</p>", count: 12) + "</article>"
+    }()
+
+    func assertUsernameSubmission() {
+        XCTAssertEqual(submissions("/login/password"), [
+            "POST username=reader%40example.test&emailAtEntry=email-username&email=email-username"
+        ])
+    }
+
+    func assertSignInSubmission(reveal: Bool) {
+        let entry = reveal ? "&emailAtEntry=email-username" : ""
+        XCTAssertEqual(submissions("/session"), [
+            "POST username=reader%40example.test&password=sample123" + entry + "&email=email-username" +
+            "&secretAtEntry=password-current-password&secret=password-current-password"
+        ])
+    }
+
     /// Both flows submit real forms. Include the credential hints WebKit sees at entry and submission.
     static func signIn(timeout: TimeInterval) throws -> LocalPageFixture {
         try LocalPageFixture(timeout: timeout) { path in

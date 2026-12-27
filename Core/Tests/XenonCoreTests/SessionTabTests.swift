@@ -1,4 +1,5 @@
 #if !SWIFT_PACKAGE && os(iOS)
+import Combine
 import Foundation
 import QuickLook
 import SwiftUI
@@ -1635,6 +1636,222 @@ extension BrowserSessionTests {
         XCTAssertEqual(spoken.whileLocked, 0, "A locked private tab was read out")
     }
 
+    /// Read the menu UIKit actually presented. Its collection cells don't implement
+    /// accessibilityActivate, but each enabled UIAction retains the app's handler.
+    private func menu(_ title: String, in window: UIWindow, submenu: String? = nil,
+                      file: StaticString = #filePath, line: UInt = #line) async throws -> [UIAction] {
+        func visibleMenu(in view: UIView) -> (UIContextMenuInteraction, UIMenu)? {
+            for case let interaction as UIContextMenuInteraction in view.interactions {
+                var presented: UIMenu?
+                interaction.updateVisibleMenu { presented = $0; return $0 }
+                if let presented { return (interaction, presented) }
+            }
+            for child in view.subviews {
+                if let menu = visibleMenu(in: child) { return menu }
+            }
+            return nil
+        }
+        func items(_ menu: UIMenu) -> [UIMenuElement] {
+            menu.children.flatMap { child -> [UIMenuElement] in
+                if let group = child as? UIMenu, group.options.contains(.displayInline) { return items(group) }
+                return [child]
+            }
+        }
+        // SwiftUI can expose the menu label before installing its interaction.
+        // Once the system accepts activation, wait only for the resulting presentation.
+        var activated = false
+        var presentation: (UIContextMenuInteraction, UIMenu)?
+        try await rendered("Open \(title)") {
+            if !activated { activated = self.accessible(title, in: window)?.accessibilityActivate() == true }
+            presentation = visibleMenu(in: window)
+            return presentation != nil
+        }
+        let (interaction, visible) = try XCTUnwrap(presentation, title, file: file, line: line)
+        interaction.dismissMenu()
+        try await rendered("Close \(title)") { visibleMenu(in: window) == nil }
+        var entries = items(visible)
+        if let submenu {
+            let group = try XCTUnwrap(entries.first { $0.title == submenu } as? UIMenu, submenu, file: file, line: line)
+            entries = items(group)
+        }
+        return entries.compactMap { $0 as? UIAction }.filter { !$0.attributes.contains(.hidden) }
+    }
+
+    private func choose(_ item: String, from actions: [UIAction], file: StaticString = #filePath, line: UInt = #line) throws {
+        let action = try XCTUnwrap(actions.first { $0.title == item && !$0.attributes.contains(.disabled) },
+                                   "Missing \(item) in \(actions.map(\.title))", file: file, line: line)
+        UIControl().sendAction(action)
+    }
+
+    private func withListeningToolbar(_ buttons: String = "tabs,handle,share", more: String = "", privateTab: Bool = false,
+                                      contextual: Bool = true, hidden: String = "",
+                                      check: (UIWindow) async throws -> Void) async throws {
+        try await withBrowserWindow(buttons: buttons, privateTab: privateTab, articlePath: "/reader-auto", prepare: { fixture in
+            fixture.defaults.set(more, forKey: ToolbarButton.overflowKey)
+            fixture.defaults.set(contextual, forKey: ToolbarOptions.contextualKey)
+            fixture.defaults.set(hidden, forKey: ContextualButton.hiddenKey)
+            fixture.defaults.set(true, forKey: "xenon.listen.voiceTipConsidered")
+        }) { _, window in
+            defer { SpokenArticle.shared.stop() }
+            try await check(window)
+        }
+    }
+
+    func testToolbarListenGivesItsPlaceToPauseUntilStopped() async throws {
+        try await withListeningToolbar("tabs,handle,listen,share") { window in
+            let listen = try await self.control("Listen to Page", in: window)
+            let place = listen.accessibilityFrame
+            XCTAssertFalse(place.isEmpty)
+            try await self.activate("Listen to Page", in: window)
+            try await self.control("Pause Listening", in: window)
+            XCTAssertNil(self.accessible("Listen to Page", in: window))
+            try await self.activate("Stop Listening", in: window)
+            try await self.control("Listen to Page", in: window, matching: { button in
+                let frame = button.accessibilityFrame
+                return abs(frame.minX - place.minX) <= 1 && abs(frame.minY - place.minY) <= 1
+                    && abs(frame.width - place.width) <= 1 && abs(frame.height - place.height) <= 1
+            })
+            XCTAssertNil(self.accessible("Pause Listening", in: window))
+        }
+    }
+
+    func testListenKeptInMorePausesWhenThePauseButtonIsOff() async throws {
+        try await withListeningToolbar(more: "listen", hidden: "pauseResume") { window in
+            let more = "More Toolbar Buttons"
+            try self.choose("Listen to Page", from: await self.menu(more, in: window))
+            try await self.control("Stop Listening", in: window)
+            try self.choose("Pause Listening", from: await self.menu(more, in: window))
+            try self.choose("Resume Listening", from: await self.menu(more, in: window))
+            let resumed = try await self.menu(more, in: window)
+            XCTAssertTrue(resumed.contains { $0.title == "Pause Listening" })
+        }
+    }
+
+    func testDisablingContextualButtonsLeavesListeningInThePageMenu() async throws {
+        try await withListeningToolbar(more: "settings", contextual: false) { window in
+            try self.choose("Listen to Page", from: await self.menu("Xenon menu", in: window, submenu: "More Page Tools"))
+            try await self.rendered("Start listening") { SpokenArticle.shared.tabID != nil }
+            let tools = try await self.menu("Xenon menu", in: window, submenu: "More Page Tools")
+            XCTAssertTrue(tools.contains { $0.title == "Stop Listening" })
+            try self.choose("Pause Listening", from: tools)
+            try await self.control("More Toolbar Buttons", in: window, matching: { _ in SpokenArticle.shared.paused })
+            XCTAssertNil(self.accessible("Resume Listening", in: window))
+            let more = try await self.menu("More Toolbar Buttons", in: window)
+            XCTAssertTrue(more.contains { $0.title == "Settings" })
+            XCTAssertFalse(more.contains { $0.title == "Stop Listening" })
+        }
+    }
+
+    func testListeningMakesRoomOnTheSideToolbar() async throws {
+        try await withListeningToolbar("tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history", privateTab: true) { window in
+            try await self.control("History", in: window)
+            try self.choose("Listen to Page", from: await self.menu("Xenon menu", in: window, submenu: "More Page Tools"))
+            try await self.control("Pause Listening", in: window)
+            XCTAssertNil(self.accessible("History", in: window))
+            try await self.activate("Pause Listening", in: window)
+            try await self.control("Resume Listening", in: window)
+            try self.choose("History", from: await self.menu("More Toolbar Buttons", in: window))
+            try await self.control("No history", in: window)
+            try await self.activate("Close", in: window)
+            try await self.activate("Resume Listening", in: window)
+            try await self.control("Pause Listening", in: window)
+            try await self.activate("Stop Listening", in: window)
+            try await self.control("History", in: window)
+            XCTAssertNil(self.accessible("More Toolbar Buttons", in: window))
+        }
+    }
+
+    func testWebsiteReaderOpensArticlesOnTheNextVisit() async throws {
+        try await withBrowserWindow(articlePath: "/") { browser, window in
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            let page = try XCTUnwrap(tab.url).appendingPathComponent("reader-auto")
+            try self.choose("Website Settings", from: await self.menu("Xenon menu", in: window, submenu: "More Page Tools"))
+            try await self.activate("Use Reader Automatically", in: window)
+            try await self.activate("Close", in: window)
+            let next = browser.tabManager.newTab(url: page)
+            let shown = self.expectation(description: "Reader opened the next article")
+            let observer = next.reader.$isReader.first(where: { $0 }).sink { _ in shown.fulfill() }
+            defer { observer.cancel() }
+            guard await self.completedNavigation(of: next, action: { _ = next.displayWebView() }) else { return }
+            await self.fulfillment(of: [shown], timeout: 15)
+            let view = try XCTUnwrap(next.loadedWebView)
+            let body = try await view.evaluateJavaScript("document.body.innerText")
+            XCTAssertTrue(try XCTUnwrap(body as? String).contains("3 min read"))
+        }
+    }
+
+    func testTheStartPageShowsTheSectionsChosenForIt() async throws {
+        try await withBrowserWindow(privateTab: true, prepare: { fixture in
+            fixture.defaults.set("recentlyClosed", forKey: StartSection.key)
+        }) { _, window in
+            try await self.control("Customize start page", in: window)
+            XCTAssertNil(self.accessible("Add favorite", in: window))
+            try await self.activate("Customize start page", in: window)
+            try await self.control("Start Page", in: window)
+            try await self.control("Show Favorites", in: window)
+            try await self.activate("Background", in: window)
+            try await self.control("Background", in: window, matching: { $0.accessibilityTraits.contains(.header) })
+        }
+    }
+
+    func testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed() async throws {
+        try await withBrowserWindow(prepare: { fixture in
+            fixture.defaults.set(true, forKey: BrowserStore.Keys.owesNotes)
+        }) { browser, window in
+            let title = "What’s New in Xenon"
+            try await self.control(title, in: window, prefix: true)
+            try await self.activate("Close What’s New", in: window)
+            try await self.rendered("Dismiss What’s New") {
+                self.accessible(title, in: window, prefix: true) == nil
+            }
+            XCTAssertFalse(browser.profile.updates.owesNotes)
+        }
+    }
+
+    func testSwitchingCollectionsEndsFavoriteReordering() async throws {
+        try await withBrowserWindow(prepare: { fixture in
+            try fixture.write([QuickLink(title: "One", address: "https://one.test"),
+                               QuickLink(title: "Two", address: "https://two.test")], key: BrowserStore.Keys.shortcuts)
+        }) { _, window in
+            try await self.activate("Favorites", in: window)
+            try await self.activate("Reorder Favorites", in: window)
+            try await self.control("Done Reordering", in: window)
+            try await self.activate("Bookmarks", in: window)
+            try await self.control("New Folder", in: window)
+            try await self.activate("Favorites", in: window)
+            try await self.control("Reorder Favorites", in: window)
+        }
+    }
+
+    func testBookmarkConfirmationUndoesTheSaveInThePresentingTab() async throws {
+        try await withBrowserWindow(privateTab: true, articlePath: "/", prepare: { fixture in
+            fixture.defaults.set(-1, forKey: NoticeKind.bookmarkSaved.durationKey)
+        }) { browser, window in
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            let page = try XCTUnwrap(tab.url)
+            try self.choose("Add Bookmark", from: await self.menu("Xenon menu", in: window))
+            try await self.activate("Undo bookmark", in: window)
+            let restored = try await self.menu("Xenon menu", in: window)
+            XCTAssertTrue(restored.contains { $0.title == "Add Bookmark" })
+            XCTAssertFalse(browser.library.isBookmarked(page))
+        }
+    }
+
+    func testLockedHistoryHidesVisitsAndToolbarActions() async throws {
+        try await withBrowserWindow(forMenus: true, prepare: { fixture in
+            fixture.defaults.set(true, forKey: PrivacyController.historyLockKey)
+            let visit = HistoryEntry(title: "Private Visit", url: try XCTUnwrap(URL(string: "https://a.test")))
+            try fixture.write([visit], key: BrowserStore.Keys.history)
+        }) { browser, window in
+            try self.choose("History", from: await self.menu("Xenon menu", in: window, submenu: "Library"))
+            try await self.control("History Is Locked", in: window)
+            XCTAssertEqual(browser.profile.history.map(\.title), ["Private Visit"])
+            XCTAssertNil(self.accessible("Private Visit,", in: window, prefix: true))
+            XCTAssertNil(self.accessible("Clear history", in: window))
+            XCTAssertNil(self.accessible("Filter", in: window))
+        }
+    }
+
     func testTheToolbarHandleIsNamedForWhatItDoes() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1661,7 +1878,6 @@ extension BrowserSessionTests {
         XCTAssertEqual(hide.actionHandler?(hide), true)
         XCTAssertEqual(tab.controls, .away)
     }
-
 }
 
 /// Stands in for VoiceOver, and hears what the notices would have it say.

@@ -293,33 +293,17 @@ final class XenonUITests: BrowserUITests {
     }
 
     func testRevealedPasswordInRegularTab() throws {
-        try signIn(reveal: true, privateTab: false, darkPages: "Off", shields: "standard")
-    }
-
-    func testRevealedPasswordInPrivateTab() throws {
-        try signIn(reveal: true, privateTab: true, darkPages: "On", shields: "aggressive")
-    }
-
-    func testPasswordOnNextPageInRegularTab() throws {
-        try signIn(reveal: false, privateTab: false, darkPages: "On", shields: "aggressive")
+        try signIn(reveal: true, privateTab: false)
     }
 
     func testPasswordOnNextPageInPrivateTab() throws {
-        try signIn(reveal: false, privateTab: true, darkPages: "Off", shields: "standard")
+        try signIn(reveal: false, privateTab: true)
     }
 
-    func testRevealedPasswordMatchingSystemAppearance() throws {
-        try signIn(reveal: true, privateTab: false, darkPages: "Match System", shields: "aggressive")
-    }
-
-    func testPasswordOnNextPageMatchingSystemAppearance() throws {
-        try signIn(reveal: false, privateTab: true, darkPages: "Match System", shields: "standard")
-    }
-
-    private func signIn(reveal: Bool, privateTab: Bool, darkPages: String, shields: String) throws {
-        configure(["-xenon.site.darkPages": darkPages, "-xenon.private.darkPages": "NO",
+    private func signIn(reveal: Bool, privateTab: Bool) throws {
+        configure(["-xenon.site.darkPages": "Off", "-xenon.private.darkPages": "NO",
                    "-xenon.private.block": "YES", "-xenon.privacy.cookiePopups": "YES"])
-        seedLibrary("-browser.preferences.v1", Data(#"{"privacy":{"shieldLevel":"\#(shields)"}}"#.utf8))
+        seedLibrary("-browser.preferences.v1", Data(#"{"privacy":{"shieldLevel":"standard"}}"#.utf8))
         let local = try LocalPageFixture.signIn(timeout: uiTimeout)
         origin = local
         openTab(named: privateTab ? "New Private Tab" : "New Tab")
@@ -337,7 +321,7 @@ final class XenonUITests: BrowserUITests {
         let password = page.secureTextFields["Password"]
         XCTAssertTrue(password.appears())
         if !reveal {
-            XCTAssertEqual(local.submissions("/login/password"), ["POST username=reader%40example.test&emailAtEntry=email-username&email=email-username"])
+            local.assertUsernameSubmission()
             // A new document needs a user gesture. An in-page reveal must keep focus without another tap.
             password.tap()
         }
@@ -346,11 +330,7 @@ final class XenonUITests: BrowserUITests {
         XCTAssertTrue(submit.appears())
         submit.tap()
         XCTAssertTrue(page.staticTexts["Signed in"].appears())
-        let entry = reveal ? "&emailAtEntry=email-username" : ""
-        XCTAssertEqual(local.submissions("/session"), [
-            "POST username=reader%40example.test&password=sample123" + entry + "&email=email-username" +
-            "&secretAtEntry=password-current-password&secret=password-current-password"
-        ])
+        local.assertSignInSubmission(reveal: reveal)
     }
 
     @MainActor
