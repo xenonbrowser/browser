@@ -385,31 +385,23 @@ stable so a rebuild can match its history. The file is public source, so keep se
 Use `node scripts/lib/pipeline-notes.mjs check` for CI validation and `node scripts/release-notes.mjs --dev`
 for local preview. Dev reads the working tree and makes no publication.
 
-**At cutover**, configure the scoped editorial publisher before enabling feature notes. GitHub workflow
-identity can reserve and verify a build. Pipeline grants editorial writes separately. When the trusted
-receipt job writes its create-only `.request.json` asset, the publisher runs the following command
-outside Actions with the exact tag, number, channel (`internal` or `release`) and selected SHA printed
-by that job. Use the reviewed dispatch tools, `GITHUB_TOKEN` with access to the private drafts,
-`PIPELINE_ORIGIN` and a repository-scoped `PIPELINE_TOKEN` with `flagOwner` permission. Never install
-that token in the workflow.
+The feature flag alone decides whether a feature ships. A feature without an approved summary ships without a
+line, and the run summary names it. An internal build also takes the `testing` text. Unapproved copy appears in
+no public page, tester text or release body.
 
-```sh
-node scripts/lib/pipeline-notes.mjs stage "$TAG" "$BUILD" "$CHANNEL" "$SHA"
-```
-
-The publisher matches the run and snapshot, submits the complete edition with optimistic concurrency
-and reads back the saved revision. It writes the preview once as a private `.edition.json` asset.
-The workflow checks every feature line against the pinned catalog and compiled selection. A missing or
-conflicting edition stops signing. Recover a missing response by staging the same request and retrying
-the original workflow. Never overwrite assets or edit the edition after staging. Start a new build
-for changes. During migration a build with no catalog and no included flags needs no editorial handoff.
+The receipt job saves the edition in Pipeline with the GitHub identity that reserved the build, reads the saved
+revision back and stores it once as a private `.edition.json` asset. No person or API token takes part. The
+workflow then checks every feature line against the pinned catalog and compiled selection. A conflicting edition
+stops signing. Rerun the original workflow after a lost response. Never overwrite assets or edit the edition
+afterwards. Start a new build for changes. A build with no catalog and no included flags saves no edition.
+Until Pipeline tracks the app in App Store Connect (**Settings → Connections**), builds ship without feature lines.
 
 Pipeline supplies the audience's tester delta, installed version history and cumulative Store history.
 Only confirmed publications consume introductions. A promotable archive always uses public copy.
 Ordinary entries retain the Git ranges above. A pending enrolled release carries only a placeholder
 and its build cursor, including in compressed history. On confirmed availability, reconciliation checks
 the private receipt and signed product before restoring public Markdown. Neither internal copy nor
-editorial records are published. Keep the publisher and private drafts available through rollback.
+editorial records are published. Keep the private drafts available through rollback.
 
 ## A release that never got a Mac
 

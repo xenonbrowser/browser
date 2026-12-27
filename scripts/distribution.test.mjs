@@ -12,7 +12,6 @@ import * as archiveTools from "./archive-notes.mjs";
 import { deployIfChanged, fixEvidence, reconcile, storeBase, publish } from "./distribution.mjs";
 import { history, observation, publication, unpack } from "../site/distribution.mjs";
 import { build } from "../site/build.mjs";
-import { stageNotes } from "./lib/pipeline-notes.mjs";
 import { buildNotes } from "./release-notes.mjs";
 import { selectInternalBuild } from "./testflight-internal.mjs";
 import { makeTempRepo, gitEnv, standInEnv } from "./test-helpers.mjs";
@@ -253,6 +252,7 @@ function pipelineFixture(t, variant = "", completed = [], files = {}, page) {
     state.calls.push(path);
     if (state.status) return new Response(null, { status: state.status });
     if (method === "GET" && path === "snapshot") return state.saved ? Response.json(state.saved) : new Response(null, { status: 404 });
+    if (method === "GET" && path === "notes") return new Response(null, { status: 404 });
     if (method === "GET" && path === "preview?sha=" + sha) return Response.json({ build: { ...build, flags: state.flags, blocked: [] } });
     const input = JSON.parse(body);
     if (method === "POST" && path === "reserve") {
@@ -276,6 +276,7 @@ test("Pipeline dispatch binds reviewed intent and rejects stale source, missing 
   const { env, state, client, identity, pending } = pipelineFixture(t);
   const reserve = overrides => reserveBuild(client(), { ...identity, ...overrides });
   assert.equal(selectInternalBuild().sha, identity.sha);
+  assert.equal(await client().api("notes"), null, "an app without an Apple observer has no edition");
   env.BUILD_INTENT = JSON.stringify({ ...state.build, version: identity.version });
   await assert.rejects(reserve({ sha: pending }), /stale Pipeline declarations/u);
   await assert.rejects(reserveBuild(client(), identity, { uploaded: true }), /original Pipeline run/u);
@@ -1034,7 +1035,7 @@ function notesFixture(t, entries = [launch, testing], page) {
   const { identity, state, prepare, git, sha, context } = fixture;
   git("tag", "v1.5.0", sha);
   async function build(number, { internal = false, enabled = true, delta = [], versionNotes = delta,
-    storeNotes = versionNotes, version = identity.version, retry = false, publications = [] } = {}) {
+    storeNotes = versionNotes, version = identity.version, retry = false, publications = [], unobserved = false } = {}) {
     const input = { ...identity, version, tag: "v" + version, variant: internal ? "internal" : "", number };
     const included = enabled ? ["import"] : [];
     const variant = internal ? "internalOnly" : "distribution";
@@ -1049,26 +1050,21 @@ function notesFixture(t, entries = [launch, testing], page) {
       edit: { snapshotId: snapshot.id, revision: 4, runId: number, version, number, variant, included,
         entries, launches: enabled ? [launch] : [] },
       internal: view, beta: internal ? null : view, store: internal ? null : { ...view, storeNotes: storeNotes.map(note) } };
-    const { tag, bundleId, platform } = input;
-    const key = { tag, sha: input.sha, bundleId, platform, number, version, variant: input.variant };
-    context.wait = async () => {
+    let edited = false;
+    context.builds = { api: async (path, body) => {
       assert.ok(!retry, "A retry must not ask for a new edition");
-      let edited = false;
-      await stageNotes(key, context, async (path, body) => {
-        if (path === "/history?repository=xenonbrowser%2Fbrowser") return { revision: 4, publications };
-        if (!body) {
-          assert.equal(path, "?repository=xenonbrowser%2Fbrowser&runId=" + number);
-          return edited ? preview : { ...preview, edit: null, revision: 3 };
-        }
-        assert.equal(body.expectedRevision, 3);
-        assert.equal(body.snapshotId, snapshot.id);
-        assert.deepEqual(body.entries.filter(row => row.featureId).map(({ highlights, ...row }) => row), entries);
-        if (version === "1.6.0") assert.ok(body.entries.some(row => !row.featureId && row.summary === "Close tabs."));
-        preview.edit.entries = body.entries;
-        edited = true;
-        return { revision: 4, audit: preview.edit };
-      });
-    };
+      if (unobserved) return null;
+      if (path === "notes/history") return { revision: 4, publications };
+      assert.equal(path, "notes");
+      if (!body) return edited ? preview : { ...preview, edit: null, revision: 3 };
+      assert.equal(body.expectedRevision, 3);
+      assert.equal(body.snapshotId, snapshot.id);
+      assert.deepEqual(body.entries.filter(row => row.featureId).map(({ highlights, ...row }) => row), entries);
+      if (version === "1.6.0") assert.ok(body.entries.some(row => !row.featureId && row.summary === "Close tabs."));
+      preview.edit.entries = body.entries;
+      edited = true;
+      return { revision: 4, audit: preview.edit };
+    } };
     return prepare({ ...input, enrolled: true, reservation: { snapshot }, base: identity.sha,
       delta: "Private subject (#99)", whatsNew: "Private subject (#99)" });
   }
@@ -1118,6 +1114,20 @@ test("Pipeline editions isolate same-version internal and public archives and fr
   assert.deepEqual(retry.proof, publicBuild.proof);
   assert.deepEqual(retry.pages, publicBuild.pages);
 });
+
+for (const [why, entries, options = {}] of [
+  ["not approved", [{ ...launch, summary: "Private draft.", approved: false }]], ["missing", []], ["unobservable", [launch], { unobserved: true }],
+]) {
+  test("an enabled feature ships without a line while its note is " + why, async t => {
+    const { build, context } = notesFixture(t, entries);
+    context.summary = join(scratch(t), "summary.md");
+    const archive = await build("1", options);
+    assert.deepEqual(archive.snapshot.included, ["import"]);
+    assert.match(archive.page, /Close tabs/u);
+    assert.doesNotMatch(JSON.stringify([archive.pages, archive.current, archive.whatsNew]), /Private|Open documents|import[.]/u);
+    assert.equal(/Included without a release note\n\n- import\n/u.test(readFileSync(context.summary, "utf8")), !options.unobserved);
+  });
+}
 
 test("only confirmed introductions leave the tester delta while version and Store history survive", async t => {
   const { build } = notesFixture(t);
