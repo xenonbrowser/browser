@@ -46,7 +46,8 @@ async function decision(api, declaration, base) {
     [e.appId, e.repositoryId, e.runId, e.number].every(n => typeof n === "string" && /^[1-9]\d*$/u.test(n)) &&
     Number.isSafeInteger(e.revision) && e.revision > 0 && e.revision <= revision && SEMVER_RE.test(e.version) &&
     SHA_RE.test(e.sha) && e.snapshotId && e.appleBuildId && /^[a-f0-9]{64}$/u.test(e.archiveSha256) &&
-    Number.isFinite(Date.parse(e.observedAt)) && Date.parse(e.observedAt) >= Date.parse(e.storeAt), "Missing verified Store cleanup and ticket for " + featureId);
+    Number.isFinite(Date.parse(e.observedAt)) && ["testflight", "store"].includes(e.channel) &&
+    Date.parse(e.observedAt) >= Date.parse(e.availableAt), "Missing verified public cleanup and ticket for " + featureId);
   return { revision, cleanup: cleanup.ticket.key, evidence: e };
 }
 
@@ -56,13 +57,13 @@ async function shipment(api, e) {
   const { snapshot, receipt } = archive ?? {};
   const matches = (row, fields) => fields.every(key => row?.[key] === e[key]);
   const product = ["appId", "platform", "bundleId", "version", "number", "sha"];
-  check(detail?.verified === true && apple?.id === e.appleBuildId && apple.storeAt === e.storeAt &&
+  check(detail?.verified === true && apple?.id === e.appleBuildId && apple[e.channel === "store" ? "storeAt" : "publicAt"] === e.availableAt &&
     matches(apple, ["version", "number"]) && snapshot?.variant === "distribution" && snapshot.id === e.snapshotId &&
     matches(snapshot, [...product, "repository", "repositoryId", "runId", "revision"]) &&
     Array.isArray(snapshot.included) && snapshot.included.includes(e.featureId) && snapshot.flags.some(f => f.id === e.featureId && f.included === true &&
-      f.availability === "distribution" && !f.hold), "Store shipment does not match the enabled build");
+      f.availability === "distribution" && !f.hold), "Public shipment does not match the enabled build");
   check(receipt?.variant === "distribution" && matches(receipt, [...product, "snapshotId", "archiveSha256"]) &&
-    isDeepStrictEqual(receipt.included, snapshot.included), "Verified product receipt differs from the Store build");
+    isDeepStrictEqual(receipt.included, snapshot.included), "Verified product receipt differs from the public build");
 }
 
 async function retireDeclaration(api, feature, decision, proof, base) {
@@ -81,7 +82,7 @@ async function retireDeclaration(api, feature, decision, proof, base) {
     }
   }
   const approval = "Pipeline Distribution " + id + " revision " + revision + " (" + cleanup + ")";
-  feature.resolution = { outcome: "activated", approval, evidence: "App Store " + evidence.version + " (" + evidence.number + ")",
+  feature.resolution = { outcome: "activated", approval, evidence: (evidence.channel === "store" ? "App Store " : "Public TestFlight ") + evidence.version + " (" + evidence.number + ")",
     retirement: { revision, cleanup, digest: digest(evidence) } };
   Object.assign(decision, { decision: "include", approval, review: evidence.version });
 }
@@ -171,7 +172,7 @@ function preview(base, rows, feature, cleanup) {
     writeFileSync(registry, json([...rows.values()].map(row => row.feature)));
     writeFileSync(decisionsPath, json([...rows.values()].map(row => row.decision)));
     mkdirSync("changelog.d", { recursive: true });
-    writeFileSync("changelog.d/" + cleanup + ".json", json({ skip: "Removed a build condition after App Store publication." }), { flag: "wx" });
+    writeFileSync("changelog.d/" + cleanup + ".json", json({ skip: "Removed a build condition after publication." }), { flag: "wx" });
     execFileSync(process.execPath, ["scripts/xcodegen.cjs", "generate"], { stdio: "pipe" });
     execFileSync(process.execPath, ["scripts/lib/features.mjs", "check", base], { env, stdio: "pipe" });
     stage("add", "-A");

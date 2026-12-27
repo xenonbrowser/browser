@@ -158,8 +158,8 @@ For each image, color or data set include `--proof Assets.car=AssetName`. Never 
 Repeat without `--dry-run` to write the declaration, an `exclude` decision in `Config/FeatureReleases.json` with no completed prerequisites,
 a Dev settings file, a guarded package test file and the owned directories. It runs the existing XcodeGen
 command. Neither command contacts Pipeline or changes release availability. Keep the ID, owner and activation
-ticket stable. Unfinished work stays excluded across releases. Once all prerequisites are complete, a build
-needs an explicit owner hold, activation or cancellation. Follow [TestFlight feature checks](releasing.md#testflight-feature-checks).
+ticket stable. Unfinished work stays excluded across releases. Its flag in Pipeline
+decides which builds include it. Follow [TestFlight feature checks](releasing.md#testflight-feature-checks).
 
 At a known merge commit, `node scripts/lib/features.mjs catalog` emits the import descriptor on stdout.
 Schema version 1 has `schemaVersion` and `features`. Each row contains `id`, `name`, `reason`, `owner`, `activation`
@@ -237,7 +237,8 @@ history, including the original file names and probes. Never reuse its ID.
 
 #### Retire a shipped flag
 
-For a Pipeline-managed feature, keep the guard through activation and Store shipment. Start a
+For a Pipeline-managed feature, keep the guard until its build is in public TestFlight or
+on the App Store. Start a
 separate cleanup PR from fresh `origin/main` only after the owner reviews the Pipeline cleanup
 ticket. This procedure is for a scaffold created above. A legacy layout needs a manual migration.
 Leave held features, including Sync, alone.
@@ -252,7 +253,7 @@ pnpm feature retire IMPORT --apply <digest-from-preview>
 ```
 
 The preview shows the full patch. Stop there to cancel. Check the cleanup ticket, Distribution
-decision, Store build number and selected source against Pipeline. The CLI checks the Apple build,
+decision, public build number and selected source against Pipeline. The CLI checks the Apple build,
 frozen snapshot and verified archive receipt, regenerates in a disposable directory, and reads the
 decision again before applying the reviewed patch. A changed base, revision, hold, local edit or
 different patch invalidates the preview. If a source is ambiguous, simplify the reported guard to

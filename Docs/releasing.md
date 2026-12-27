@@ -86,6 +86,11 @@ identifies the owner, activation ticket, prerequisites and product probes. A sep
 `Config/FeatureReleases.json` covers **both** internal and release builds, including rebuilds. Keep both arrays
 empty when there are no gates. Never add a dummy feature for an ordinary build.
 
+**In an enrolled build the flag in Pipeline decides.** Dev leaves the feature out, Internal puts it in
+internal-only builds, and Public puts it in promotable builds too.
+Pending tickets are listed in the workflow summary and stop nothing, and a feature left on Dev needs no decision
+here. A hold in this file still keeps its feature out. The rules below apply to a build outside Pipeline.
+
 - Start with `{"id":"IMPORT","decision":"exclude","completed":[]}`. Keep the declared prerequisites stable.
   Add each finished ticket to `completed` in the PR that finishes it. For external work, land the reviewed
   update before the next build. Reconcile the list with the activation ticket before dispatch. The workflow
@@ -148,7 +153,7 @@ registered features keep their original format and make no feature claim.
 Xenon is the default writer. The comparison and selector produce private JSON on stdout.
 Neither starts a publisher, registers an observer, applies an import, edits a release, redeploys the
 site or sends notifications. The site, feedback publisher and scheduled observer stay on the
-existing path until [operator cutover](#switching-distribution-consumers). Leave the build audience guard in place.
+existing path until [operator cutover](#switching-distribution-consumers).
 
 After provisioning, configure Pipeline for the same numeric Apple app as `dev.kil.xenon`, platform
 `IOS`, storefront `us`, the external **Public** group ID and Xenon's exact invitation link. Enable
@@ -319,8 +324,7 @@ There is no runtime service in the app. Local Dev continues to use all pending f
 1. Generate the reviewed declaration with `pnpm --silent feature pipeline > .github/feature-flags.json`.
    Commit it on main at cutover. After that, `pnpm xcodegen generate` maintains it from the registry.
    Pipeline IDs are lowercase. Import that exact blob in Pipeline and reconcile prerequisites and holds.
-   Keep Sync and Accounts on hold, including internal builds. Keep the audience expansion guard
-   until comparison and explicit cutover approval on XEN-861.
+   Keep Sync and Accounts on hold, including internal builds. Every other flag ships where Pipeline has it.
 2. Configure Pipeline's frozen builds v1 trust for this repository's name and numeric ID, main, the
    Apple app ID, `dev.kil.xenon` and `IOS`. Bind `release.yml` to `distribution` and
    `testflight-internal.yml` to `internalOnly`. Set the repository variable `PIPELINE_BUILDS` to JSON
