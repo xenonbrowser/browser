@@ -14,6 +14,7 @@ final class XenonUITests: BrowserUITests {
         XCTAssertTrue(profile.appears())
         XCTAssertEqual(profile.value as? String, "Default")
         XCTAssertEqual(next.textFields.firstMatch.label, "Address")
+        attachScreenshot(named: "Fresh regular scenario")
         #if DEBUG && targetEnvironment(simulator)
         let environment = ProcessInfo.processInfo.environment
         if environment["XENON_COLD"] == nil && environment["XENON_COVERAGE"] == nil {

@@ -456,7 +456,6 @@ final class BrowserProfiles: ObservableObject {
         focusRevision += 1
         _ = await erasing?.value
         let profiles = [original] + Array(loaded.values)
-        parked.removeAll()
         var folders = [DownloadStore.folder, support.appending(path: "Reading")]
         for profile in profiles {
             profile.indexing?.cancel()
@@ -464,8 +463,14 @@ final class BrowserProfiles: ObservableObject {
             profile.hydrateLibrary?.cancel()
             profile.loadToken?.cancel()
             await profile.dispose()
+            // A publish already handed to the system can outlive cancellation.
+            await profile.indexing?.value
+            await profile.painting?.value
+            await profile.systemLibrary?.finishPublishing()
             await profile.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
         }
+        // Profile.windows holds weak references. Retain every parked store through retirement.
+        parked.removeAll()
         for id in catalog.ids {
             original.defaults.removePersistentDomain(forName: suite(id))
             folders += [directory(support, id), directory(original.cachesDirectory, id)]

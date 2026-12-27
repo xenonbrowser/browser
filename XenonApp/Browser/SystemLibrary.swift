@@ -167,6 +167,11 @@ actor SystemLibrary {
     private var pending: Library?
     private var draining: Task<Void, Never>?
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// A newer indexing task can replace its predecessor while this actor still writes its copies.
+    func finishPublishing() async { await draining?.value }
+    #endif
+
     /// Project the library, or withdraw it with `nil`. Requests carry the main actor's revision,
     /// so one issued before a lock change can never undo it, and every caller waits for its own.
     @discardableResult

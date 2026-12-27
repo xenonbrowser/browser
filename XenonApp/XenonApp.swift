@@ -91,7 +91,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    private(set) static var scenarioID: UUID?
+    private(set) static var scenarioID = ProcessInfo.processInfo.environment["XENON_SCENARIO_ID"].flatMap(UUID.init(uuidString:))
     private var resetting = false
     private lazy var scenarios = URLSession(configuration: .xenonEphemeral())
 
@@ -100,7 +100,6 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         guard let address = ProcessInfo.processInfo.environment["XENON_SCENARIOS"],
               let url = URL(string: address), url.scheme == "http", url.host == "127.0.0.1",
               UUID(uuidString: url.lastPathComponent) != nil else { return }
-        Self.scenarioID = UUID()
         var token: Int32 = 0
         notify_register_dispatch(url.lastPathComponent, &token, .main) { [weak self] _ in
             Task { @MainActor in await self?.resetScenario(from: url) }

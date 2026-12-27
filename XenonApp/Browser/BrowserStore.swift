@@ -37,7 +37,7 @@ final class BrowserStore {
 
         /// A withdrawal needs no library, so a lock never waits for the library to load.
         func refreshSystemLibrary() {
-            guard let systemLibrary, hydrateLibrary == nil || hidesSystemActivity else { return }
+            guard !disposed, let systemLibrary, hydrateLibrary == nil || hidesSystemActivity else { return }
             indexing?.cancel()
             indexing = Task {
                 await Task.yield()
@@ -68,7 +68,7 @@ final class BrowserStore {
 
         /// Send the widget a changed theme. `again` retries one that locked storage may have refused.
         func paintWidget(again: Bool = false) {
-            guard let systemLibrary, let appearance = widgetAppearance, again || appearance != paintedAppearance else { return }
+            guard !disposed, let systemLibrary, let appearance = widgetAppearance, again || appearance != paintedAppearance else { return }
             paintedAppearance = appearance
             let earlier = painting
             painting = Task {

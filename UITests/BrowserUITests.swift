@@ -155,6 +155,7 @@ private final class ScenarioChannel {
         }
         endpoint = try fixture.url(path)
         app.launchEnvironment["XENON_SCENARIOS"] = endpoint.absoluteString
+        app.launchEnvironment["XENON_SCENARIO_ID"] = endpoint.lastPathComponent
     }
 
     func reset(_ arguments: [String: String]) throws {
@@ -168,6 +169,8 @@ private final class ScenarioChannel {
                   XCTWaiter.wait(for: [response], timeout: pageStartTimeout) == .completed
             else { throw URLError(.timedOut) }
         }
+        // A real restart must reconnect the downloads of the most recent successful reset.
+        app.launchEnvironment["XENON_SCENARIO_ID"] = receipt
     }
 }
 #endif
@@ -320,6 +323,13 @@ class BrowserUITests: XCTestCase {
     private static var channel: ScenarioChannel?
     private static var failed = Set<String>()
 
+    private func matches(_ selector: Selector) -> Bool {
+        // XCTest reports the Swift name. Objective-C selectors for throwing methods also
+        // carry an NSError out parameter, e.g. testRestoreAndReturnError:.
+        let method = NSStringFromSelector(selector).replacingOccurrences(of: "AndReturnError:", with: "")
+        return name.contains(method)
+    }
+
     // Keep the original frame clock for every journey that measures a transition, including
     // the two callers of tryLockedChoice. Other tests can configure -xenon.fastMotion NO.
     private var measuresMotion: Bool {
@@ -333,7 +343,7 @@ class BrowserUITests: XCTestCase {
             #selector(SettingsUITests.testSwipingBackFromSupportReturnsToLockedTheme),
             #selector(SettingsUITests.testSupportXenonOpensFromSettingsWithoutAnAccount),
             #selector(SettingsUITests.testFeaturesOpensAndReturnsWithoutMoving)
-        ].contains { name.contains(NSStringFromSelector($0)) }
+        ].contains { matches($0) }
     }
 
     private var warmCandidate: Bool {
@@ -361,7 +371,7 @@ class BrowserUITests: XCTestCase {
             #selector(EdgeToolbarUITests.testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch),
             #selector(EdgeToolbarUITests.testExistingTesterSeesTheTipOverTheRestoredWebsite),
             #selector(XenonUITests.testAllowedLocationHoldsAfterAReloadAndARelaunch)
-        ].contains { name.contains(NSStringFromSelector($0)) }
+        ].contains { matches($0) }
     }
     #endif
 
@@ -387,6 +397,7 @@ class BrowserUITests: XCTestCase {
             .flatMap { [$0.key, $0.value.hasPrefix("-") ? "<integer>\($0.value)</integer>" : $0.value] }
         #if DEBUG && targetEnvironment(simulator)
         Self.channel = nil
+        application.launchEnvironment.removeValue(forKey: "XENON_SCENARIOS")
         if running == nil, warmCandidate {
             do { Self.channel = try ScenarioChannel(application) }
             catch { XCTFail("Could not start the scenario fixture: \(error)") }

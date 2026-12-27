@@ -1581,6 +1581,7 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     `);
     const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
       { cwd, stdio: "pipe", env: { ...standInEnv(cwd), XENON_IPAD: "", OUTCOME: outcome,
+        TEST_RUNNER_XENON_COLD: undefined, RECORD_COVERAGE: undefined,
         NODE_OPTIONS: "--require " + join(cwd, "clock.cjs"),
         GITHUB_STEP_SUMMARY: join(cwd, "summary") } });
     const recovered = ["recovered", ...startupOutcomes].includes(outcome);

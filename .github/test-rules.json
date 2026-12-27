@@ -25,6 +25,12 @@
       "patterns": ["\\b(?:exec|execFile|spawn)(?:Sync)?\\(\\s*[\"'](?:/bin/)?(?:ba|z)?sh[\"']"],
       "message": "test-audit host: run a shell script with standInShell in scripts/test-helpers.mjs. It leaves this machine's tools off PATH and ends background jobs before it removes the stand-ins."
     },
+    "leak-retry-environment": {
+      "paths": ["scripts/xenon-tests.test.mjs"],
+      "multiline": true,
+      "patterns": ["\\.\\.\\.standInEnv\\(cwd\\),(?=[^}]*\\bOUTCOME:\\s*outcome\\b)(?![^}]*\\bTEST_RUNNER_XENON_COLD:\\s*undefined\\b)(?=[^}]*\\bXENON_IPAD:)", "\\.\\.\\.standInEnv\\(cwd\\),(?=[^}]*\\bOUTCOME:\\s*outcome\\b)(?![^}]*\\bRECORD_COVERAGE:\\s*undefined\\b)(?=[^}]*\\bXENON_IPAD:)"],
+      "message": "test-audit leak: unset TEST_RUNNER_XENON_COLD and RECORD_COVERAGE in the retry fixture so the caller cannot force a cold first attempt."
+    },
     "leak-git-maintenance": {
       "paths": ["scripts", "site"],
       "patterns": ["[\"']init[\"'](?!.*--bare)"],
