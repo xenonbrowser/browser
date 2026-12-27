@@ -67,6 +67,10 @@ final class ViewportHostedTests: HostedView {
     }
 
     func testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck() async throws {
+        let key = ToolbarHiding.key
+        let previous = UserDefaults.standard.string(forKey: key)
+        defer { UserDefaults.standard.set(previous, forKey: key) }
+        UserDefaults.standard.set(ToolbarHiding.onScroll.rawValue, forKey: key)
         let (window, web) = try await showPage()
         func checkPage() async throws {
             try await assertViewport(web, in: window, zoom: 100)
@@ -75,9 +79,16 @@ final class ViewportHostedTests: HostedView {
             XCTAssertEqual(frame.height, window.bounds.height, accuracy: 1)
         }
         try await checkPage()
-        try await press("Toolbar handle", in: window)
+        // Scrolling tucks the toolbars. Tapping the handle hides them until recalled.
+        let frame = web.convert(web.bounds, to: window.screen.coordinateSpace)
+        try await gesture(in: window, from: CGPoint(x: frame.midX, y: frame.midY + frame.height / 4),
+                          to: CGPoint(x: frame.midX, y: frame.midY - frame.height / 4))
         try await awaitElement("Show toolbars", in: window)
         try await awaitNoElement("Tabs", in: window)
+        try await awaitCondition("Article finished scrolling") {
+            !web.scrollView.isDragging && !web.scrollView.isDecelerating
+        }
+        XCTAssertGreaterThan(web.scrollView.contentOffset.y, 0, "The article must scroll when the toolbars tuck")
         try await checkPage()
     }
 
