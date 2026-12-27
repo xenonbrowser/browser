@@ -154,3 +154,19 @@ test("feature note validation rejects ambiguous or unreviewed publication inputs
     assert.throws(() => featureNotes(), /feature note|feature-notes/u);
   }
 });
+
+test("retired launches remain readable on their pinned builds and leave future editions", t => {
+  const cwd = process.cwd();
+  const { dir, commit } = makeTempRepo(t);
+  t.after(() => process.chdir(cwd));
+  process.chdir(dir);
+  const launch = { sourceId: "reader.launch", featureId: "reader", summary: "Read offline.", approved: true };
+  const other = { sourceId: "index.test", featureId: "index", testing: "Try indexing.", approved: false };
+  const flags = [{ id: "READER" }, { id: "INDEX" }];
+  const pinned = commit("Ship reader", { "Config/Features.json": JSON.stringify(flags),
+    ".github/feature-notes.json": JSON.stringify([launch, other]) });
+  flags[0].resolution = { outcome: "activated", retirement: { revision: 3 } };
+  const next = commit("Retire reader", { "Config/Features.json": JSON.stringify(flags) });
+  assert.deepEqual(featureNotes(pinned), [launch, other]);
+  assert.deepEqual(featureNotes(next), [other]);
+});

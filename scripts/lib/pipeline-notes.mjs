@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 import { git, SEMVER_RE, SHA_RE } from "./cli.mjs";
+import { firstHighlights } from "./features.mjs";
 import { uploadReceipt } from "../upload-receipts.mjs";
 import { REPO } from "../../site/repository.mjs";
 
@@ -39,7 +40,9 @@ export function featureNotes(sha) {
       shared.parseFragment(catalog, JSON.stringify({ entries: [{ category: "Added", summary: text }] }));
     }
   }
-  return entries;
+  // Retain the pinned source catalog for old builds. Pipeline rejects new
+  // editions referencing an ID that is no longer declared.
+  return entries.filter(entry => !flags.get(entry.featureId).resolution?.retirement);
 }
 
 export function feedAnchor(appId, sourceId) {
@@ -54,26 +57,6 @@ function line(entry, text, appId = catalog) {
 
 export function devNotes() {
   return featureNotes().map(entry => line(entry, entry.testing ?? entry.summary));
-}
-
-// Only a confirmed publication consumes an introduction. Project the private
-// history down to build identities for the exact approved pages in this edition.
-function firstHighlights(snapshot, entries, publications) {
-  const internal = snapshot.variant === "internalOnly";
-  const first = [];
-  for (const { featureId, sourceId, highlights = [] } of entries) {
-    if (!snapshot.included.includes(featureId)) continue;
-    for (const id of highlights) {
-      const rows = publications.filter(p => (internal ? p.channel === "internal" : ["beta", "store"].includes(p.channel)) &&
-        p.delta.some(n => n.featureId === featureId && n.sourceId === sourceId && n.highlights?.includes(id)));
-      if (rows.length) {
-        const [{ version, number }] = rows.sort((a, b) =>
-          a.version.localeCompare(b.version, "en", { numeric: true }) || Number(a.number) - Number(b.number));
-        first.push({ featureId, id, version, number });
-      }
-    }
-  }
-  return first;
 }
 
 export function projectEdition(snapshot, entries, preview) {
