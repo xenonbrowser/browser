@@ -55,6 +55,31 @@ final class HostedViewSmokeTests: HostedView {
         try await awaitElement("Browser Theme", in: window)
     }
 
+    func testFeedbackSettingsUsesTheOriginatingTabsPaletteAndInbox() async throws {
+        let host = try await HostedBrowser(in: self, feedbackPreview: FeedbackPreview())
+        let reports = try XCTUnwrap(host.feedback.reports)
+        let tabs = host.browser.tabManager
+        let regular = try XCTUnwrap(tabs.selectedTab)
+        tabs.newTab(isPrivate: true).wantsAddressFocus = false
+
+        // Sample the clear canvas below the rows, away from the navigation bar.
+        let point = CGPoint(x: HostedSize.phone.width / 2, y: HostedSize.phone.height * 0.85)
+        let privateWindow = try host.mount(.settings(.feedback))
+        try await awaitElement("Feedback", in: privateWindow)
+        let purple = try await windowPixels(privateWindow, at: [point])[0]
+        XCTAssertNil(accessible(SettingsPage.Control.myReports, in: privateWindow))
+        XCTAssertFalse(reports.loaded)
+        XCTAssertGreaterThan(purple.red, purple.green)
+        hostedScene.dismantleWindows()
+
+        tabs.select(regular)
+        let regularWindow = try host.mount(.settings(.feedback))
+        try await awaitElement(SettingsPage.Control.myReports, in: regularWindow)
+        try await awaitCondition("Feedback loaded the preview inbox") { reports.loaded }
+        let blue = try await windowPixels(regularWindow, at: [point])[0]
+        XCTAssertLessThan(blue.red, blue.green)
+    }
+
     /// Read both palettes from the same mounted tree as Settings. Its saved choice
     /// identifies the update even if the surrounding palette did not follow it.
     private struct PaletteReadout: View {
