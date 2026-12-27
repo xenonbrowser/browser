@@ -163,6 +163,10 @@ export function normalizeReleases(raw, links = new Map(), { archive = false } = 
       return selected && { r, tag, version, selected, builds };
     })
     .filter(Boolean);
+  // Check GitHub’s own snapshot before overlaying newer Pipeline selections.
+  if (!archive && !consistentDistribution(eligible.flatMap(row => row.builds), { allowLegacy: true })) {
+    for (const { selected } of eligible) if (selected.status === "testflight") selected.status = "historical";
+  }
   if (feed) {
     for (const row of feed.versions) {
       const tag = "v" + row.version;
@@ -186,11 +190,10 @@ export function normalizeReleases(raw, links = new Map(), { archive = false } = 
     }
   }
   const tags = new Set(eligible.map(row => row.tag));
-  const consistent = archive || consistentDistribution(eligible.flatMap(row => row.builds), { allowLegacy: true });
   const rows = eligible
     .map(({ r, tag, version, selected }) => {
       const { body, number, storeAt, publicAt, publicBeta } = selected;
-      const status = !consistent && selected.status === "testflight" ? "historical" : selected.status;
+      const { status } = selected;
       const publishedAt = storeAt || (archive ? r.published_at || r.publishedAt || "" : publicAt);
       const parsed = selected.parsed ?? parseReleaseBody(body);
       // A public release can compare against the last Git tag even if it never shipped.

@@ -326,7 +326,16 @@ function firstAvailable(builds, change) {
 
 // A publisher reads public data only. Never infer availability from a tag,
 // a receipt, the rebuild cursor, or the release selected for display.
-export function fixEvidence(releases, inclusions) {
+export function fixEvidence(releases, verifiedArchives) {
+  // Retired flags disappear from the snapshot. Their permanent code still
+  // has a verified include decision in the archive that shipped it.
+  const inclusions = verifiedArchives && new Map(verifiedArchives.map(({ snapshot, features }) => {
+    const included = new Set(snapshot.included);
+    for (const { feature, decision } of features) {
+      if (feature.resolution?.outcome === "activated" && decision.decision === "include") included.add(feature.id.toLowerCase());
+    }
+    return [snapshot.version + "/" + snapshot.number + "/" + snapshot.sha, included];
+  }));
   const main = sourceGit(["rev-parse", "--verify", "refs/remotes/origin/main"]);
   const sources = buildSources(main);
   const commits = new Map();
@@ -367,7 +376,7 @@ export function fixEvidence(releases, inclusions) {
       const add = (channel, date, active, notes) => {
         const publishedAt = Date.parse(date) <= Date.now() ? date : null;
         channels[channel].push({ channel, version, number, sha, publishedAt, at: commits.get(sha),
-          included: inclusions?.get(version + "/" + number), live: consistent && active === true && publishedAt !== null, notes: noted(notes), hosted });
+          included: inclusions?.get(version + "/" + number + "/" + sha), live: consistent && active === true && publishedAt !== null, notes: noted(notes), hosted });
       };
       add("testflight", build.publicAt, build.active, build.delta);
       add("store", build.storeAt, build.storeActive, build.notes);
@@ -421,15 +430,14 @@ export async function currentFixes(env) {
   if (!verified) return fixEvidence(releases);
   const { receiptHistory } = await import("./upload-receipts.mjs");
   const { checkProducts, verifyInputs } = await import("./archive-notes.mjs");
-  const inclusions = new Map();
+  const archives = [];
   for (const { archive, products } of await receiptHistory({ releases })) {
     if (archive.snapshot?.variant !== "distribution" || !products) continue;
     verifyInputs(archive);
     checkProducts(archive, products);
-    const { version, number, included } = archive.snapshot;
-    inclusions.set(version + "/" + number, new Set(included));
+    archives.push(archive);
   }
-  return fixEvidence(verified.releases, inclusions);
+  return fixEvidence(verified.releases, archives);
 }
 
 function checkMain(head) {

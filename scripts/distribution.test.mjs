@@ -1230,11 +1230,13 @@ test("Pipeline fixes require exact product inclusion for a gated prerequisite ev
   const live = { ...first, sha, storeAt: "2026-01-01T00:00:00Z", storeActive: true };
   live.observation = observation([live]);
   const releases = [{ tag_name: live.tag, ...publication([live]) }];
-  const inclusions = new Map([[live.version + "/" + live.number, new Set()]]);
-  const available = () => fixEvidence(releases, inclusions).changes.find(c => c.pr === 765).builds.filter(b => b.available);
-  assert.deepEqual(available(), []);
-  inclusions.get(live.version + "/" + live.number).add("sync");
-  assert.deepEqual(available().map(b => [b.number, b.channel]), [[live.number, "store"]]);
+  const snapshot = { version: live.version, number: live.number, sha, included: [] };
+  const available = features => fixEvidence(releases, [{ snapshot, features }]).changes
+    .find(c => c.pr === 765).builds.filter(b => b.available).map(b => b.channel);
+  assert.deepEqual(available([]), []);
+  assert.deepEqual(available([{ feature: { ...sync, resolution: { outcome: "activated" } }, decision: { decision: "include" } }]), ["store"]);
+  snapshot.included.push("sync");
+  assert.deepEqual(available([]), ["store"]);
 });
 
 test("Pipeline archives use the confirmed Store base and exclude never-published versions from installed pages", async t => {

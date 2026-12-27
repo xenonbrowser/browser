@@ -2,7 +2,7 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, statSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { publication } from "./distribution.mjs";
+import { observation, publication } from "./distribution.mjs";
 import { tmpdir } from "node:os";
 import { defineDesignCheckConfig, launchPinnedBrowser, runBrowserAudit, runSourceAudit, VIEWPORT_MATRIX } from "@xenonbrowser/design/check";
 
@@ -1556,13 +1556,17 @@ test("Pipeline publishes the selected beta while keeping private builds out and 
   const row = { ...beta, version: "2.0.0", active: true, history: [beta],
     notes: [{ anchor: "b".repeat(32), text: "Restore closed tabs." }] };
   t.mock.method(globalThis, "fetch", async () => Response.json({ schema: 1, versions: [row] }));
-  const read = async () => [publicRelease("1.0.0", "- Old change."),
-    recordedRelease("2.0.0", [{ number: "4", sha: "c".repeat(40), notes: "- Internal only." }])];
+  const store = { number: "1", sha: "a".repeat(40), notes: "- Old change.", storeAt: "2026-01-01T00:00:00Z", storeActive: true };
+  const prior = { number: "2", sha: "b".repeat(40), notes: "- Earlier beta.", publicAt: "2026-01-02T00:00:00Z", active: true };
+  store.observation = prior.observation = observation([store, prior]);
+  const read = async () => [recordedRelease("1.0.0", [store]),
+    recordedRelease("2.0.0", [prior, { number: "4", sha: "c".repeat(40), notes: "- Internal only." }])];
   const dir = mkdtempSync(join(tmpdir(), "pipeline-feed-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   build(dir, { releases: await releasesFor(env, read), env: {} });
   const html = readFileSync(join(dir, "changelog/2.0.0/index.html"), "utf8");
   assert.match(html, /Restore closed tabs\./u);
+  assert.match(html, /Join TestFlight beta/u);
   assert.doesNotMatch(html, /Internal only/u);
   assert.ok(existsSync(join(dir, "changelog/1.0.0/index.html")));
   row.history = [{ ...beta, channel: "internal" }];
