@@ -86,7 +86,8 @@ identifies the owner, activation ticket, prerequisites and product probes. A sep
 `Config/FeatureReleases.json` covers **both** internal and release builds, including rebuilds. Keep both arrays
 empty when there are no gates. Never add a dummy feature for an ordinary build.
 
-**In an enrolled build the flag in Pipeline decides.** Dev leaves the feature out, Internal and Public put it in.
+**In an enrolled build the flag in Pipeline decides.** Dev leaves the feature out, Internal puts it in
+internal-only builds, and Public puts it in promotable builds too.
 Pending tickets are listed in the workflow summary and stop nothing, and a feature left on Dev needs no decision
 here. A hold in this file still keeps its feature out. The rules below apply to a build outside Pipeline.
 
