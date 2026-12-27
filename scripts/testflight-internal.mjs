@@ -82,8 +82,7 @@ export function evaluateBuildReadiness(builds) {
   return { ready: false, state: rows[0]?.attributes?.processingState || "UNKNOWN" };
 }
 
-async function checkCompletedBuild({ version, buildNumber }) {
-  const api = appleClient();
+export async function checkCompletedBuild({ version, buildNumber }, api = appleClient()) {
   return evaluateBuildReadiness(await ios.list(api, "/v1/builds", {
     "filter[app]": await xenonApp(api),
     "filter[preReleaseVersion.version]": version,

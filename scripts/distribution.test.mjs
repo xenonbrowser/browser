@@ -188,13 +188,18 @@ test("TestFlight refuses an enrolled build without its frozen reservation before
 });
 
 test("TestFlight selects only the frozen audience and refuses a stale or wider flag set", t => {
-  const { pending: sha } = gatedUpload(t);
+  const { importer, index, pending, change, exclude } = gatedUpload(t);
+  const features = [importer, index];
+  const complete = change(features, features.map(f => ({ ...exclude(f.id), completed: f.prerequisites })));
+  let sha = pending;
   const resolve = (variant, included, overrides) => releaseFeatures(sha, { sha, version: "1.6.0", variant }, undefined, {
     revision: 3, declared: ["import", "index"], included, flags: [
       { id: "import", availability: "distribution", included: true, hold: null },
       { id: "index", availability: "internal", included: Boolean(variant), hold: null },
     ], ...overrides,
   }).map(row => row.decision.decision);
+  assert.throws(() => resolve("", ["import"]), /IMPORT.*prerequisites/u);
+  sha = complete;
   assert.deepEqual(resolve("", ["import"]), ["include", "exclude"]);
   assert.deepEqual(resolve("internal", ["import", "index"]), ["include", "include"]);
   assert.throws(() => resolve("", ["import", "index"]), /INDEX.*audience/u);
@@ -202,7 +207,7 @@ test("TestFlight selects only the frozen audience and refuses a stale or wider f
   assert.throws(() => resolve("", ["import"], { declared: ["import"] }), /declarations/u);
 });
 
-function pipelineFixture(t, variant = "") {
+function pipelineFixture(t, variant = "", completed = []) {
   const fixture = gatedUpload(t);
   const { importer, index, change, exclude } = fixture;
   const features = [importer, index];
@@ -210,7 +215,8 @@ function pipelineFixture(t, variant = "") {
     id: id.toLowerCase(), name: id === "IMPORT" ? "Import" : "Index", rationale: reason, owner,
     activationTicket: activation, prerequisites,
   })) };
-  const sha = change(features, features.map(f => exclude(f.id)), { ".github/feature-flags.json": JSON.stringify(manifest) });
+  const decisions = features.map(f => ({ ...exclude(f.id), completed: f.prerequisites.filter(key => completed.includes(key)) }));
+  const sha = change(features, decisions, { ".github/feature-flags.json": JSON.stringify(manifest) });
   const identity = { sha, bundleId: "dev.kil.xenon", platform: "IOS", version: "1.6.0", tag: "v1.6.0", number: "7", variant };
   const origin = "https://pipeline.example";
   const env = { GITHUB_SHA: sha, GITHUB_RUN_ID: "9", GITHUB_REPOSITORY_ID: "33", GITHUB_REF: "refs/heads/main",
@@ -283,7 +289,11 @@ test("a new Pipeline run advances past an abandoned number and keeps its own num
 
 test("internal builds compare the last proven set, freeze a material change and never refresh a retry", async t => {
   const { client, state, identity } = pipelineFixture(t, "internal");
-  const reserve = included => reserveBuild(client(), identity, { previous: async () => ({ included }) });
+  const reserve = (included, readiness = { ready: true, state: "VALID" }) =>
+    reserveBuild(client(), identity, { previous: async () => ({ included, readiness }) });
+  for (const state of ["PROCESSING", "MISSING", "EXPIRED"]) {
+    await assert.rejects(reserve([], { ready: false, state }), new RegExp("Recover.*" + state));
+  }
   assert.equal(await reserve([]), null);
   state.build.included = ["index"];
   await assert.rejects(reserve([]), /highlights filtering/u);
@@ -302,12 +312,11 @@ test("internal builds compare the last proven set, freeze a material change and 
 });
 
 test("internal product evidence requires the internal-only export and every selected dependency", async t => {
-  const { client, state, identity, importer } = pipelineFixture(t, "internal");
-  const { snapshot } = await reserveBuild(client(), identity);
-  // Exercise a synthetic enabled snapshot without enabling audience changes in the publisher.
-  snapshot.included = ["import"];
-  Object.assign(snapshot.flags.find(row => row.id === "import"), { availability: "internal", included: true });
-  state.saved.snapshot = structuredClone(snapshot);
+  const { client, state, identity, importer } = pipelineFixture(t, "internal", ["XEN-13"]);
+  // Supply an already enabled product fixture without widening the publisher's audience.
+  const snapshot = { ...state.build, version: identity.version, number: identity.number, id: "saved", included: ["import"],
+    flags: state.flags.map(row => row.id === "import" ? { ...row, availability: "internal", included: true } : row) };
+  state.saved = { snapshot, receipt: null };
   const features = releaseFeatures(identity.sha, identity, undefined, snapshot);
   features[0].feature.proof.push({ path: "Xenon", contains: "libImporter" });
   const directory = scratch(t);

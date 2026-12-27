@@ -90,8 +90,12 @@ export async function reserveBuild(client, identity, { uploaded, base = "", prev
       throw new Error("Pipeline build number changed");
     }
     if (uploaded && !saved.receipt) throw new Error("Missing original Pipeline product");
-  } else if (internal && previous && isDeepStrictEqual((await previous())?.included, plan.included)) {
-    return null;
+  } else if (internal && previous) {
+    const prior = await previous();
+    if (isDeepStrictEqual(prior?.included, plan.included)) {
+      if (!prior.readiness?.ready) throw new Error("Recover the original internal run. TestFlight state: " + (prior.readiness?.state ?? "UNKNOWN"));
+      return null;
+    }
   }
   // XEN-858 and XEN-859 must both filter the installed content before widening any audience.
   if (plan.included.length) throw new Error("Pipeline audience expansion requires release notes and highlights filtering");

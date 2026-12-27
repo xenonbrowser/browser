@@ -299,7 +299,11 @@ async function priorInternal(identity, context) {
       throw new Error("Recover the original internal upload and its Pipeline proof");
     }
     verifyInputs(archive, key);
-    return checkProducts(archive, await uploadReceipt(key, context, undefined, "products")).receipt;
+    const { receipt } = checkProducts(archive, await uploadReceipt(key, context, undefined, "products"));
+    // Only the dispatch checkout has the internal selector and its CI routing table.
+    const { checkCompletedBuild } = await import("./testflight-internal.mjs");
+    const readiness = await checkCompletedBuild({ version, buildNumber: key.number }, context.api);
+    return { included: receipt.included, readiness };
   }
 }
 

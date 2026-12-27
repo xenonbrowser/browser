@@ -167,7 +167,8 @@ There is no runtime service in the app. Local Dev continues to use all pending f
    internal-only export can include Distribution and internal features. A promotable build can include
    Distribution features only. Public promotion reuses the same processed build.
 4. Internal uploads use a run-specific variant. A new run compares the last verified internal upload
-   for that version and source with the proposed set. An unchanged set skips the Mac. A changed set
+   for that version and source with the proposed set. An unchanged set skips the Mac only when Apple
+   reports a valid, unexpired build. Otherwise recover the original run. A changed set
    requires a new Apple number, even at the same SHA. Use an explicit SHA when no app file changed
    since the tag. Formal rebuilds still require a newer main commit under shared release preflight.
 

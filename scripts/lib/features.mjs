@@ -579,6 +579,7 @@ export function releaseFeatures(dispatch, { sha, version, variant }, summary, sn
     } else if (snapshot) {
       const row = snapshot.flags.find(item => item.id === id.toLowerCase());
       details.push("Pipeline revision " + snapshot.revision, hold?.reason ?? (row.hold ? "owner hold" : row.availability));
+      if (row.included && pending.length) problems.push(label + "incomplete prerequisites: " + pending.join(", "));
       if (!pending.length && !hold && !row.hold && row.availability === "dev") {
         problems.push(label + "all prerequisites complete. An owner decision is required to activate or withhold.");
       }
