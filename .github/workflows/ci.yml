@@ -110,11 +110,16 @@ jobs:
       # The selector imports only Node built-ins and the shared router. Resolve it from the same
       # pinned checkout without installing the browser, site or their build dependencies.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: &queue github.event_name == 'merge_group' && steps.suites.outputs.landingBase != ''
+        if: github.event_name == 'merge_group' || (github.event_name == 'pull_request' && steps.suites.outputs.ios == 'true')
         with:
           node-version-file: .node-version
+      - name: Check development feature declarations and graduation against the base
+        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && steps.suites.outputs.ios == 'true'
+        env:
+          BASE: ${{ steps.suites.outputs.landingBase || steps.suites.outputs.base }}
+        run: node scripts/lib/features.mjs check "${BASE:?Missing feature comparison base}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: *queue
+        if: &queue github.event_name == 'merge_group' && steps.suites.outputs.landingBase != ''
         with:
           repository: MaudeCode/.github
           ref: fb2e3002b0921785a463c2ceb1e20b6d176f731d

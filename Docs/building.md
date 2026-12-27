@@ -130,6 +130,83 @@ and Diamond themes and app icons. Each works alone, starts off and remembers its
 profiles. Turn both off to test the locked gallery. The previews are compiled only with `XENON_DEV` and require the
 Xenon Dev bundle ID.
 
+### Temporary features
+
+Use a gate only when a large feature needs several PRs and a partial release would be unsafe. Explain why on the
+feature ticket, create **Activate <feature> for TestFlight**, link the remaining work as blockers and set a review
+release before merging the first slice. Leave fixes, independent slices, diagnostics and permanent previews alone.
+
+Add one object to the array in `Config/Features.json`. For example, a hypothetical importer might use
+
+```json
+{
+  "id": "IMPORT",
+  "kind": "inseparable-multi-pr",
+  "reason": "Imported documents would be unreadable until the reader lands.",
+  "owner": "XEN-1001",
+  "activation": "XEN-1002",
+  "prerequisites": ["XEN-1003"],
+  "files": ["ImportTemplates.json"],
+  "proof": [
+    {"path": "Xenon", "contains": "document-import-v1"},
+    {"path": "PlugIns/OpenLink.appex/OpenLink", "contains": "open-import-document"}
+  ]
+}
+```
+
+Keep the ID, owner and activation ticket stable. Record the independently reviewed release decision in
+`Config/FeatureReleases.json`, for example `{"id":"IMPORT","decision":"exclude","review":"2.0.0"}`. Revisit
+at that release or when the last prerequisite lands, whichever comes first. Neither the date of review nor a
+change of intent enables anything. Never infer intent from the generated project.
+
+1. Put the shared entry point and all feature-only Swift behind plain `#if XENON_FEATURE_IMPORT` blocks. Include
+   imports, implementation, migrations, task registration, requests, extension hooks and announcement surfaces.
+   Xcode passes the same Dev override to local Swift packages and extensions. Leave the condition out of
+   `Package.swift`, Debug defaults and distribution settings. Select Dev explicitly with
+   `-xcconfig Config/Dev.xcconfig` for either a Release build or a development simulator. A normal simulator
+   build and a standalone Swift package build leave temporary features off.
+2. List individually copied app or extension resources by unique basename in `files` (otherwise use `[]`).
+   XcodeGen excludes them at project level. Target overrides must preserve `$(inherited)`. A file inside a copied
+   directory, an asset compiled into a shared catalog or a package resource needs its own isolated build input.
+   Keep feature-only frameworks behind guarded imports. Do not add unconditional package dependencies, copy phases,
+   plist entries or entitlements. If a capability requires different signing inputs, isolate the approved files
+   through the Dev override and verify the app and each affected extension. Stop if isolation cannot be proved.
+3. Pick stable bytes the real code needs in each affected product, including a distinct app executable probe.
+   Use bundle-relative paths to files present in both variants. Include dependency load names where applicable.
+   Never add a marker just to pass the check. Test the actual entry point and absence of side effects separately.
+4. Run the following from the repository root and commit the regenerated Dev config and project with the declaration.
+
+```sh
+pnpm xcodegen generate
+node scripts/lib/features.mjs check origin/main
+node --test scripts/feature-products.test.mjs
+pnpm test --dry-run
+```
+
+PR CI checks registration, intent, history and the generated conditions without building the app. The merge queue
+checks the generated project and runs the disposable Xcode builds on affected bundle inputs. They execute a local
+Swift package and an extension under Dev, distribution and independent graduation. No fixture enters Xenon.
+
+For the actual feature, compare `xcodebuild -showBuildSettings` and both products from the same commit. Run
+`node scripts/lib/features.mjs inspect "$APP"` on each built `.app` (for an existing archive use
+`$ARCHIVE/Products/Applications/Xenon.app`). It reports observed bytes, SHA-256 digests of the probed binaries
+and matching resource paths for each ID, independent of release intent. Every probe must agree with the expected
+presence. A mixture, missing executable or missing feature is a failure. Check signed entitlements with
+`codesign -d --entitlements -` on each signed product and inspect compiled assets separately. Record the
+commit, evidence and focused behavior tests in the PR. This check does not authorize an archive or upload.
+
+**Graduate** only after all prerequisites and explicit owner approval. In the activation PR remove every temporary
+guard for that ID, promote its build inputs to the normal configuration and keep its declaration and probes.
+Add `"resolution":{"outcome":"activated","approval":"<owner decision reference>","evidence":"<production behavior proof>"}`
+to the declaration, set its release decision to `include` and add a visible entry in
+`changelog.d/<activation ticket>.json`. Regenerate, repeat the checks above and prove production behavior with
+the override absent. Close the activation ticket only after verification on main.
+
+**Cancel** by removing the implementation, guards and all dedicated inputs, keeping the exclusion decision and
+recording a resolution with outcome `cancelled`, the decision reference and removal evidence. Regenerate and
+prove absence in both builds. In either case generation removes just that gate. Keep the resolved record as
+history, including the original file names and probes. Never reuse its ID.
+
 ## Alternate app icons
 
 For each `.icon`, `actool` adds three 1024 px bitmaps that only iOS versions before 26 draw, at 180 px or less. They

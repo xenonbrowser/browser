@@ -1384,6 +1384,10 @@ test("CI skips the package and icon checks only when a readable base shows neith
   assert.equal(cli("base"), "package=true\nbundle=false");
   writeFileSync(join(cwd, "git"), '#!/bin/sh\nprintf "XenonApp/Resources/GoldIcon.icon/icon.json\\0"\n');
   assert.equal(cli("base"), "package=false\nbundle=true");
+  for (const path of ["Config/Dev.xcconfig", "Config/Features.json", "scripts/feature-products.test.mjs", "scripts/lib/features.mjs"]) {
+    writeFileSync(join(cwd, "git"), `#!/bin/sh\nprintf "${path}\\0"\n`);
+    assert.equal(cli("base"), "package=false\nbundle=true", path);
+  }
 });
 
 test("a widely used UI helper samples two classes without dropping directly edited cases", () => {

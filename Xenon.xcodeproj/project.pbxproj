@@ -1299,7 +1299,7 @@
 				CODE_SIGN_ENTITLEMENTS = "$(APP_ENTITLEMENTS_FILE)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				EXCLUDED_SOURCE_FILE_NAMES = "ActionController.swift $(XENON_ACCOUNTS_CATALOG)";
+				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) ActionController.swift $(XENON_ACCOUNTS_CATALOG)";
 				INFOPLIST_FILE = Config/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

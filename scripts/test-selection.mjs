@@ -223,8 +223,10 @@ export function testOwner(name) {
 const converterInput = path => path.startsWith("Core/AdblockFFI/") || path === "rust-toolchain.toml";
 export const packageInput = path => converterInput(path) || path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved" || path.startsWith("patches/");
 
-// What the icon and bundle script tests read, and what can change the compiled app icons.
+// Inputs to the disposable bundle, icon and development feature builds.
 export const bundleInput = path => path.startsWith("XenonApp/Resources/") || path === "project.yml" ||
+  /^Config\/(?:.*\.xcconfig|Feature(?:Releases|s)\.json)$/.test(path) ||
+  ["scripts/xcodegen.cjs", "scripts/lib/features.mjs", "scripts/feature-products.test.mjs", "Package.swift"].includes(path) ||
   /^scripts\/(actool$|app-icon|third-party|check-filter-catalog)/.test(path);
 
 // A page script is tested by whatever tests the Swift file that calls it.
@@ -251,7 +253,7 @@ export function plan(paths, methods = new Map(), {
   const chosen = new Set();
   const phoneMethods = new Set();
   const checks = new Set(paths.filter(path =>
-    ["scripts/check-responsiveness.mjs", "scripts/third-party.test.mjs", "scripts/app-icon-bitmaps.test.mjs"].includes(path)));
+    ["scripts/check-responsiveness.mjs", "scripts/third-party.test.mjs", "scripts/app-icon-bitmaps.test.mjs", "scripts/feature-products.test.mjs"].includes(path)));
   let native = false, fallback;
   for (const entry of select(routes, paths).paths) {
     if (!entry.suites.includes("ios")) continue;
