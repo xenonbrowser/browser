@@ -2,9 +2,9 @@
 // knows nothing about the build variant, release plan or expected outcome.
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { appendFileSync, existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { appendFileSync, existsSync, globSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import { git, SEMVER_RE, SHA_RE } from "./cli.mjs";
 
 const registry = "Config/Features.json";
@@ -34,6 +34,10 @@ function declarations(entries) {
   const tickets = new Set(), files = new Set(), probes = new Set();
   for (const feature of features.values()) {
     const { id, kind, reason, owner, activation, prerequisites, proof, resolution } = feature;
+    requireValue(Object.keys(feature).every(key => ["id", "name", "kind", "reason", "owner", "activation",
+      "prerequisites", "config", "files", "proof", "resolution", "root", "extensions"].includes(key)),
+      id + " unsupported feature field");
+    requireValue(feature.root !== undefined || feature.extensions === undefined, id + " extensions require an owned root");
     requireValue(kind === "inseparable-multi-pr", id + " must be an inseparable multi-PR feature");
     requireValue(text(reason), id + " needs a reason");
     for (const [field, key] of Object.entries({ owner, activation })) {
@@ -62,21 +66,170 @@ function declarations(entries) {
       requireValue(!probes.has(key), id + " duplicate product proof");
       probes.add(key);
     }
+    if (feature.root !== undefined) validateTree(feature);
     requireValue(proof.some(p => p.path === "Xenon" || p.path === "Contents/MacOS/Xenon"), id + " needs executable proof");
   }
   return features;
 }
 
+// The owned trees are outside both the synchronized app folder and SwiftPM's
+// automatic source discovery. Only these explicit build inputs enter a target.
+const trees = "Core/Sources/Features";
+const mirrors = "Core/Sources/XenonCore/GeneratedFeatures";
+const json = value => JSON.stringify(value, null, 2) + "\n";
+
+function extensionTargets() {
+  const spec = readFileSync("project.yml", "utf8");
+  if (spec.trimStart().startsWith("{")) {
+    return Object.entries(JSON.parse(spec).targets).filter(([, target]) => target.type === "app-extension").map(([name]) => name);
+  }
+  return [...spec.matchAll(/^  (\w+):\n    templates: \[BrowserExtension(?:, [\w, ]+)?\]$/gmu)].map(match => match[1]);
+}
+
+function validateTree(feature) {
+  const { id, root, name, extensions = [], config, proof } = feature;
+  requireValue(root === trees + "/" + id, id + " invalid or overlapping feature root");
+  requireValue(text(name) && name === name.trim() && !/[\r\n]/u.test(name), id + " needs a name");
+  requireValue(config === undefined || config === id + ".xcconfig", id + " needs its own Dev config");
+  requireValue(Array.isArray(extensions) && new Set(extensions).size === extensions.length, id + " invalid extensions");
+  for (const target of extensions) {
+    requireValue(typeof target === "string" && /^\w+$/u.test(target) && proof.some(probe =>
+      probe.path.endsWith("/" + target + ".appex/" + target) ||
+      probe.path.endsWith("/" + target + ".appex/Contents/MacOS/" + target)), id + " needs extension proof for " + target);
+  }
+}
+
+// Validate each path component before traversing it, including catalog contents.
+function children(path) {
+  requireValue(lstatSync(path).isDirectory(), "Expected a directory, not a link: " + path);
+  return readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : 1).filter(entry => {
+    if (entry.name === ".DS_Store" || entry.name === ".gitkeep") return false;
+    requireValue((entry.isFile() || entry.isDirectory()) && /^[\w-]+[\w.-]*$/u.test(entry.name),
+      "Unsupported feature input " + path + "/" + entry.name);
+    return true;
+  });
+}
+
+function catalogNames(path) {
+  const names = [];
+  for (const entry of children(path)) {
+    if (!entry.isDirectory()) continue;
+    const asset = /^(.*)\.(?:imageset|colorset|dataset)$/u.exec(entry.name);
+    requireValue(asset || !entry.name.includes("."), "Unsupported catalog input " + entry.name);
+    if (asset) names.push(asset[1]);
+    names.push(...catalogNames(join(path, entry.name)));
+  }
+  return names;
+}
+
+function treeInputs(features, generate) {
+  const targets = {}, core = new Map(), exclusions = new Map();
+  const roots = new Set([...features.values()].filter(f => f.root && !f.resolution).map(f => f.root));
+  if (existsSync(trees)) {
+    for (const entry of children(trees)) requireValue(roots.has(join(trees, entry.name)), "Unowned feature root " + entry.name);
+  }
+  if (!roots.size) return { targets, core, exclusions };
+  const used = new Set(globSync(["XenonApp/**/*", "Extensions/**/*", "Core/Sources/XenonCore/**/*.swift",
+    "Core/Tests/**/*.swift", "HostedTests/**/*.swift", "UITests/**/*.swift"])
+    .filter(path => !path.startsWith(mirrors + "/")).map(path => basename(path).toLowerCase()));
+  let changed = false;
+  for (const feature of features.values()) {
+    const { root, id, extensions = [], resolution } = feature;
+    if (!root || resolution) continue;
+    const setting = new RegExp("^XENON_" + id + "_[A-Z0-9_]+\\s*=");
+    const config = feature.config ? readFileSync(join("Config", feature.config), "utf8") : "";
+    for (const line of config.split("\n").map(line => line.trim())) {
+      requireValue(!line || line.startsWith("//") || (setting.test(line) &&
+        !/^XENON_(?:EXCLUDED_FILES|PENDING_CONDITIONS)\s*=/u.test(line) && !line.endsWith("\\")),
+        id + " unsupported Dev override: " + line);
+    }
+    const files = [], excluded = [];
+    exclusions.set(id, excluded);
+    function walk(path, target, resources = false) {
+      for (const entry of children(path)) {
+        const file = join(path, entry.name);
+        const catalog = entry.name.endsWith(".xcassets");
+        if (entry.isDirectory() && !catalog && !entry.name.includes(".")) {
+          walk(file, target, resources);
+          continue;
+        }
+        if (resources) {
+          requireValue(catalog ? entry.isDirectory() : entry.isFile() && /\.(?:txt|json|png|jpe?g|heic|pdf|html|js|css|svg)$/u.test(file),
+            "Unsupported feature resource " + file);
+          if (catalog) {
+            const names = catalogNames(file);
+            requireValue(names.length && names.every(name => feature.proof.some(probe =>
+              basename(probe.path) === "Assets.car" && probe.contains === name)), id + " missing compiled catalog proof");
+          }
+          files.push(entry.name);
+        } else {
+          requireValue(entry.isFile() && file.endsWith(".swift"), "Unsupported feature source " + file);
+          if (target === "XenonCore") {
+            const source = readFileSync(file, "utf8");
+            const output = id + "_" + entry.name;
+            requireValue(!used.has(output.toLowerCase()), "Duplicate package source " + file);
+            used.add(output.toLowerCase());
+            core.set(output, "#if " + flag(id) + '\n#sourceLocation(file: "' + file + '", line: 1)\n' + source + "\n#endif\n");
+            continue;
+          }
+        }
+        // EXCLUDED_SOURCE_FILE_NAMES is project-wide and matches basenames.
+        const key = entry.name.toLowerCase();
+        requireValue(!used.has(key), "Duplicate feature input " + file);
+        used.add(key);
+        excluded.push(entry.name);
+        (targets[target] ??= { sources: [] }).sources.push({ path: file, buildPhase: resources ? "resources" : "sources" });
+      }
+    }
+    const dirs = children(root).map(entry => entry.name);
+    requireValue(dirs.every(dir => ["App", "Core", "Resources", "Extensions"].includes(dir)), id + " unknown input directory");
+    walk(root + "/App", "Xenon");
+    walk(root + "/Core", "XenonCore");
+    walk(root + "/Resources", "Xenon", true);
+    if (extensions.length || dirs.includes("Extensions")) {
+      const declared = children(root + "/Extensions").map(entry => entry.name);
+      requireValue(isDeepStrictEqual(declared, [...extensions].sort()), id + " undeclared or missing extension");
+      for (const target of extensions) {
+        requireValue(extensionTargets().includes(target), "Unknown extension " + target);
+        walk(root + "/Extensions/" + target, target);
+      }
+    }
+    if (!isDeepStrictEqual(files.sort(), feature.files)) {
+      requireValue(generate, id + " resources changed. Run pnpm xcodegen generate");
+      feature.files = files;
+      changed = true;
+    }
+  }
+  if (changed) declarations([...features.values()]);
+  return { targets, core, exclusions, changed };
+}
+
+// SwiftPM does not inherit project exclusions. Give it one guarded source per
+// original so imports, file-private scope and compiler locations stay local.
+function generateCore(core) {
+  if (core.size) mkdirSync(mirrors, { recursive: true });
+  if (!existsSync(mirrors)) return;
+  for (const entry of children(mirrors)) {
+    const path = join(mirrors, entry.name);
+    requireValue(entry.isFile() && readFileSync(path, "utf8").startsWith("#if XENON_FEATURE_"), "Unexpected file " + path);
+    if (!core.has(entry.name)) unlinkSync(path);
+  }
+  for (const [name, contents] of core) {
+    const path = join(mirrors, name);
+    if (!existsSync(path) || readFileSync(path, "utf8") !== contents) writeFileSync(path, contents);
+  }
+}
+
 // Existing permanent switches.
 const existing = new Set(["XENON_DEV", "XENON_WIDGET", "XENON_PREVIEW_FEEDBACK", "XENON_PREVIEW_HIGHLIGHTS"]);
 
-function checkSources(pending, features) {
+function checkSources(pending, features, requireConnections) {
   const seen = new Set();
   const paths = globSync(["XenonApp/**/*.swift", "Extensions/**/*.swift", "Core/Sources/**/*.swift",
     "Core/Tests/**/*.swift", "HostedTests/**/*.swift", "UITests/**/*.swift",
     "Config/**/*.xcconfig", "Package.swift", "project.yml", "Xenon.xcodeproj/project.pbxproj"]);
   for (const path of paths) {
-    if (path === generated) continue;
+    if (path === generated || path.startsWith(mirrors + "/")) continue;
     for (const line of readFileSync(path, "utf8").split("\n")) {
       const code = line.split("//", 1)[0];
       const swiftGuard = /^\s*#(?:if|elseif)\b/u.test(code);
@@ -86,12 +239,13 @@ function checkSources(pending, features) {
         const guard = /^\s*#if\s+(\w+)\s*$/u.exec(code)?.[1];
         requireValue(path.endsWith(".swift") && path !== "Package.swift" && guard === condition && pending.has(condition),
           path + ": unregistered or misplaced " + condition);
-        if (/^(XenonApp|Extensions|Core\/Sources)\//u.test(path)) seen.add(condition);
+        if (/^(XenonApp|Extensions|Core\/Sources\/XenonCore)\//u.test(path)) seen.add(condition);
       }
     }
   }
   for (const condition of pending.keys()) {
-    requireValue(seen.has(condition), "orphan condition " + condition);
+    // A scaffold can generate locally. CI still requires a real shared entry point.
+    requireValue(seen.has(condition) || (!requireConnections && pending.get(condition).root), "orphan condition " + condition);
   }
   // The router runs before dependency installation. Count explicit package resources from the spec.
   const spec = existsSync("project.yml") ? readFileSync("project.yml", "utf8") : "";
@@ -101,6 +255,7 @@ function checkSources(pending, features) {
     const cancelled = feature.resolution?.outcome === "cancelled";
     if (feature.resolution && !cancelled) continue;
     if (feature.config && !cancelled) requireValue(existsSync(join("Config", feature.config)), feature.id + " missing Dev config");
+    if (feature.root && !cancelled) continue;
     for (const file of feature.files) {
       const matches = globSync(["XenonApp/**/" + file, "Extensions/**/" + file]);
       matches.push(...packages.filter(name => name === file));
@@ -245,30 +400,114 @@ function checkHistory(current, base) {
   }
 }
 
-export function buildFeatures({ generate = false, base } = {}) {
+function descriptor({ id, name, reason, owner, activation, prerequisites, resolution }) {
+  return { id, name: name ?? id[0] + id.slice(1).toLowerCase(), reason, owner, activation, prerequisites,
+    ...(resolution && { resolution: resolution.outcome }) };
+}
+
+function createFeature(args) {
+  const multiple = { type: "string", multiple: true };
+  const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
+    reason: { type: "string" }, owner: { type: "string" }, activation: { type: "string" },
+    prerequisite: multiple, proof: multiple, extension: multiple, "dry-run": { type: "boolean" },
+  } });
+  requireValue(positionals.length === 2, 'Use create ID "Name" --reason ... --owner ... --activation ... --prerequisite ... --proof path=value');
+  const [id, name] = positionals;
+  const root = trees + "/" + id;
+  const extensions = (values.extension ?? []).sort();
+  const feature = { id, name, kind: "inseparable-multi-pr", reason: values.reason, owner: values.owner,
+    activation: values.activation, prerequisites: values.prerequisite, root, extensions, config: id + ".xcconfig", files: [],
+    proof: (values.proof ?? []).map(value => {
+      const at = value.indexOf("=");
+      requireValue(at > 0, "Expected --proof path=value");
+      return { path: value.slice(0, at), contains: value.slice(at + 1) };
+    }) };
+  const entries = [...read(registry), feature];
+  const decisions = [...read(decisionsPath), { id, decision: "exclude", completed: [] }];
+  plan(path => path === registry ? entries : decisions);
+  for (const target of extensions) requireValue(extensionTargets().includes(target), "Unknown extension " + target);
+  const config = join("Config", feature.config);
+  const tests = "Core/Tests/XenonCoreTests/" + id + "Tests.swift";
+  for (const path of [root, config, tests]) {
+    requireValue(!lstatSync(path, { throwIfNoEntry: false }), "Already exists: " + path);
+  }
+  const parent = lstatSync(trees, { throwIfNoEntry: false });
+  requireValue(!parent || parent.isDirectory(), "Invalid feature directory " + trees);
+  if (!values["dry-run"]) {
+    const originals = new Map([registry, decisionsPath, generated].map(path => [path, readFileSync(path)]));
+    const created = [];
+    try {
+      mkdirSync(trees, { recursive: true });
+      mkdirSync(root);
+      created.push(root);
+      for (const dir of ["App", "Core", "Resources", ...extensions.map(target => "Extensions/" + target)]) {
+        mkdirSync(join(root, dir), { recursive: true });
+        writeFileSync(join(root, dir, ".gitkeep"), "");
+      }
+      mkdirSync(dirname(tests), { recursive: true });
+      writeFileSync(tests, "#if " + flag(id) + "\nimport Testing\n@testable import XenonCore\n\n" +
+        "@Suite struct " + id + "Tests {\n    // Add the first behavior test before connecting the shared entry point.\n}\n#endif\n", { flag: "wx" });
+      created.push(tests);
+      writeFileSync(config, "// Dev-only XENON_" + id + "_ values for shared plist substitutions.\n", { flag: "wx" });
+      created.push(config);
+      writeFileSync(registry, json(entries));
+      writeFileSync(decisionsPath, json(decisions));
+      execFileSync(process.execPath, ["scripts/xcodegen.cjs", "generate"], { stdio: ["ignore", "inherit", "inherit"] });
+    } catch (error) {
+      for (const [path, contents] of originals) writeFileSync(path, contents);
+      for (const path of created) rmSync(path, { recursive: true, force: true });
+      throw error;
+    }
+  }
+  console.log(json(descriptor(feature)).trimEnd());
+}
+
+function selection(features, ids) {
+  const selected = new Set(ids);
+  requireValue(selected.size === ids.length, "Duplicate feature selection");
+  for (const id of selected) requireValue(features.has(id) && !features.get(id).resolution, "Unknown or resolved feature " + id);
+  return selected;
+}
+
+function override(features, exclusions, selected, absolute = false) {
+  const active = [...selected].sort().map(id => features.get(id));
+  const files = [...features.values()].filter(feature => !feature.resolution && !selected.has(feature.id))
+    .flatMap(feature => exclusions.get(feature.id) ?? feature.files).sort();
+  const config = "// Generated by pnpm xcodegen generate from " + registry + "\n" +
+    ["XENON_PENDING_CONDITIONS =", ...active.map(feature => flag(feature.id))].join(" ") + "\n" +
+    ["XENON_EXCLUDED_FILES =", ...files].join(" ") + "\n" +
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(XENON_PENDING_CONDITIONS)\n" +
+    active.map(feature => feature.config).filter(Boolean).map(file =>
+      '#include "' + (absolute ? resolve("Config", file) : file) + '"\n').join("");
+  return { config, files };
+}
+
+export function buildFeatures({ generate = false, base, ids } = {}) {
   const current = plan(read);
   const features = new Map(), pending = new Map();
   for (const [id, { feature }] of current) {
     features.set(id, feature);
     if (!feature.resolution) pending.set(flag(id), feature);
   }
-  checkSources(pending, features);
+  const { targets, exclusions, core, changed } = treeInputs(features, generate);
+  checkSources(pending, features, Boolean(base));
   if (base) checkHistory(current, base);
-  const conditions = [...pending.keys()].sort();
-  const dev = "// Generated by pnpm xcodegen generate from " + registry + "\n" +
-    ["XENON_PENDING_CONDITIONS =", ...conditions].join(" ") + "\nXENON_EXCLUDED_FILES =\n" +
-    "SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(XENON_PENDING_CONDITIONS)\n" +
-    conditions.map(key => pending.get(key).config).filter(Boolean).map(file => '#include "' + file + '"\n').join("");
-  if (generate) writeFileSync(generated, dev);
-  else requireValue(readFileSync(generated, "utf8") === dev, "Run pnpm xcodegen generate");
-  const files = [...pending.values()].flatMap(feature => feature.files).sort();
-  return files.length ? { XENON_EXCLUDED_FILES: files.join(" "), EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) $(XENON_EXCLUDED_FILES)" } : {};
+  const dev = override(features, exclusions, new Set([...pending.values()].map(feature => feature.id))).config;
+  if (generate) {
+    generateCore(core);
+    if (changed) writeFileSync(registry, json([...features.values()]));
+    writeFileSync(generated, dev);
+  } else requireValue(readFileSync(generated, "utf8") === dev, "Run pnpm xcodegen generate");
+  const { files, config } = override(features, exclusions, selection(features, ids ?? []), true);
+  const settings = files.length ? { XENON_EXCLUDED_FILES: files.join(" "), EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) $(XENON_EXCLUDED_FILES)" } : {};
+  return { settings, targets, config };
 }
 
 // SwiftPM has no xcconfig input. Only explicit test runs opt into pending package code.
-export function swiftTestFlags() {
-  const config = readFileSync(new URL("../../" + generated, import.meta.url), "utf8");
-  return (config.match(/\bXENON_FEATURE_\w+/gu) ?? []).flatMap(flag => ["-Xswiftc", "-D" + flag]);
+export function swiftTestFlags(ids = []) {
+  const config = ids.length ? buildFeatures({ ids }).config : readFileSync(new URL("../../" + generated, import.meta.url), "utf8");
+  const conditions = config.match(/^XENON_PENDING_CONDITIONS =.*$/mu)?.[0] ?? "";
+  return (conditions.match(/\bXENON_FEATURE_\w+/gu) ?? []).flatMap(flag => ["-Xswiftc", "-D" + flag]);
 }
 
 // Reconcile the two immutable trees. A candidate cannot forget a gate by
@@ -333,7 +572,7 @@ export function inspect(app, features = declarations(read(registry)).values()) {
       }
       if (!products.has(path)) {
         const bytes = readFileSync(join(app, path));
-        const assets = path === "Assets.car" ? JSON.parse(execFileSync("xcrun", ["assetutil", "--info", join(app, path)],
+        const assets = basename(path) === "Assets.car" ? JSON.parse(execFileSync("xcrun", ["assetutil", "--info", join(app, path)],
           { encoding: "utf8", maxBuffer: 32 << 20 })) : undefined;
         products.set(path, { bytes, assets, sha256: hash("sha256", bytes) });
       }
@@ -355,7 +594,7 @@ function productProbes(feature) {
 export function checkObservations(features, observed, dev = false) {
   for (const [index, { feature, decision }] of features.entries()) {
     const row = observed[index];
-    const expected = dev ? feature.resolution?.outcome !== "cancelled" : decision.decision === "include";
+    const expected = decision.decision === "include" || (!feature.resolution && (dev === true || dev instanceof Set && dev.has(feature.id)));
     const probes = productProbes(feature);
     const label = feature.id + " " + feature.activation + " expected " + (expected ? "include" : "exclude");
     if (row.id !== feature.id || row.observations.length !== probes.length) throw new Error(label + ": missing probes");
@@ -374,20 +613,27 @@ export function checkObservations(features, observed, dev = false) {
 
 if (import.meta.main) {
   const [mode, input, sha, version, channel] = process.argv.slice(2);
-  if (mode === "check") buildFeatures({ base: input });
-  else if (mode === "swift-flags") console.log(swiftTestFlags().join(" "));
+  if (mode === "create") createFeature(process.argv.slice(3));
+  else if (mode === "catalog") {
+    const features = [...plan(read).values()].map(({ feature }) => descriptor(feature));
+    console.log(json({ schemaVersion: 1, features }).trimEnd());
+  } else if (mode === "select") process.stdout.write(buildFeatures({ ids: process.argv.slice(3) }).config);
+  else if (mode === "check") buildFeatures({ base: input });
+  else if (mode === "swift-flags") console.log(swiftTestFlags(process.argv.slice(3)).join(" "));
   else if (mode === "inspect" && input) {
     const variant = sha;
     const observed = inspect(input);
     if (variant !== undefined) {
-      requireValue(["dev", "distribution"].includes(variant), "Expected dev or distribution");
+      requireValue(["dev", "distribution", "selected"].includes(variant), "Expected dev, distribution or selected");
       const features = [...plan(read).values()];
       requireValue(features.length, "No registered features to verify");
-      checkObservations(features, observed, variant === "dev");
+      const selected = variant === "selected" ? selection(declarations(read(registry)), process.argv.slice(5)) : variant === "dev";
+      checkObservations(features, observed, selected);
     }
     console.log(JSON.stringify(observed, null, 2));
   } else if (mode === "release" && ["internal", "release"].includes(channel)) {
     const features = releaseFeatures(input, { sha, version, variant: channel === "internal" ? channel : "" });
     if (!features.length) console.log("No registered features for " + version + " " + channel + " " + sha);
-  } else throw new Error("Use check [base], inspect <app> [dev|distribution] or release <dispatch SHA> <selected SHA> <version> <internal|release>");
+  } else throw new Error('Use create ID "Name" [options], catalog, select [IDs], swift-flags [IDs], check [base], ' +
+    "inspect <app> [dev|distribution|selected IDs] or release <dispatch SHA> <selected SHA> <version> <internal|release>");
 }

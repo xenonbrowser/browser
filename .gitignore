@@ -11,3 +11,4 @@ XenonApp/Resources/Changelog/*
 Xenon.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
 /Core/AdblockFFI/target/
+/Core/Sources/XenonCore/GeneratedFeatures/

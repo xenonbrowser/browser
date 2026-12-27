@@ -10,7 +10,7 @@ if (require.main === module) {
   try {
     const root = join(__dirname, "..");
     process.chdir(root);
-    const featureSettings = require("./lib/features.mjs").buildFeatures({ generate: true });
+    const { settings, targets } = require("./lib/features.mjs").buildFeatures({ generate: true });
     const binary = install("XcodeGen");
     execFileSync("scripts/third-party.sh", ["--build"], { stdio: "inherit", cwd: root });
     // Xcode's script sandbox grants individual files. Derive those paths from the copy manifest.
@@ -44,8 +44,8 @@ if (require.main === module) {
       }
     }
     writeFileSync(join(root, "node_modules/.cache/third-party.json"), JSON.stringify({
-      settings: { base: featureSettings },
-      targets: { Xenon: { preBuildScripts: [{
+      settings: { base: settings },
+      targets: { ...targets, Xenon: { ...targets.Xenon, preBuildScripts: [{
         name: "Bundle third-party resources",
         script: 'scripts/third-party.sh --copy "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"',
         basedOnDependencyAnalysis: false,

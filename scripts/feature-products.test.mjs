@@ -37,7 +37,7 @@ after(() => {
 });
 
 function fixture(t) {
-  const { dir, commit } = makeTempRepo(t);
+  const { dir, commit, git } = makeTempRepo(t);
   const { XCODE_XCCONFIG_FILE, SDKROOT, ...env } = gitEnv;
   const run = (cmd, ...args) => execFileSync(cmd, args, {
     cwd: dir, env, stdio: "pipe", encoding: "utf8", maxBuffer: 8 << 20,
@@ -60,7 +60,7 @@ function fixture(t) {
       base: {
         LD_ENTRY_POINT: "_main", GENERATE_INFOPLIST_FILE: "YES", PRODUCT_BUNDLE_IDENTIFIER: "example." + sources,
         // The product records the settings it was built with. Asking xcodebuild for them starts Xcode a second time.
-        INFOPLIST_KEY_NSHumanReadableCopyright: "$(SWIFT_ACTIVE_COMPILATION_CONDITIONS)|$(EXCLUDED_SOURCE_FILE_NAMES)",
+        INFOPLIST_KEY_NSHumanReadableCopyright: "$(SWIFT_ACTIVE_COMPILATION_CONDITIONS)|$(EXCLUDED_SOURCE_FILE_NAMES)|$(XENON_READER_PERMISSION)",
       },
       configs: { Release: { EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) Other.swift" } },
     },
@@ -119,7 +119,112 @@ print("beta-index-started")
   }
   const observed = app => JSON.parse(run(process.execPath, "scripts/lib/features.mjs", "inspect", app))
     .map(feature => feature.observations.map(probe => probe.present));
-  return { dir, run, commit, build, observed, generate };
+  const feature = (...args) => run(process.execPath, "scripts/lib/features.mjs", ...args);
+  return { dir, run, commit, build, observed, generate, feature, git };
+}
+
+const create = ["create", "READER", "Document reader", "--reason", "The importer needs a reader",
+  "--owner", "XEN-31", "--activation", "XEN-32", "--prerequisite", "XEN-33",
+  "--extension", "Share", "--proof", "Contents/MacOS/Xenon=api/reader/v1/documents",
+  "--proof", "Contents/MacOS/Xenon=libz.1", "--proof", "Contents/PlugIns/Share.appex/Contents/MacOS/Share=reader-share-registered",
+  "--proof", "Contents/Resources/Assets.car=ReaderTint", "--proof", "Contents/Info.plist=reader-permission"];
+const root = "Core/Sources/Features/READER";
+
+test("create previews the import descriptor without writing and registers only a pending feature", t => {
+  const { dir, git, feature } = fixture(t);
+  const before = git("status", "--porcelain");
+  const preview = JSON.parse(feature(...create, "--dry-run"));
+  assert.equal(git("status", "--porcelain"), before);
+  assert.equal(existsSync(join(dir, root)), false);
+  assert.throws(() => feature("create", "../ESCAPE", ...create.slice(2)), /Invalid feature id/);
+  assert.throws(() => feature(...create, "--extension", "Widgets"), /extension proof/);
+  feature(...create);
+  const catalog = JSON.parse(feature("catalog"));
+  assert.equal(catalog.schemaVersion, 1);
+  assert.deepEqual(catalog.features.find(row => row.id === "READER"), preview);
+  assert.equal(preview.name, "Document reader");
+  assert.deepEqual(preview.prerequisites, ["XEN-33"]);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "Config/FeatureReleases.json"))).at(-1),
+    { id: "READER", decision: "exclude", completed: [] });
+  assert.ok(existsSync(join(dir, "Core/Tests/XenonCoreTests/READERTests.swift")));
+  assert.throws(() => feature(...create), /duplicate/);
+  assert.throws(() => feature("check", "HEAD"), /orphan condition.*READER/);
+  assert.throws(() => feature("select", "UNKNOWN"), /UNKNOWN/);
+  assert.equal(feature("select", "READER", "BETA"), feature("select", "BETA", "READER"));
+  assert.equal(feature("swift-flags", "READER"), "-Xswiftc -DXENON_FEATURE_READER");
+});
+
+test("generation refuses an overlapping feature tree instead of accepting ambiguous ownership", t => {
+  const { dir, generate } = fixture(t);
+  const path = join(dir, "Config/Features.json");
+  writeFileSync(path, JSON.stringify([{ ...alpha, name: "Importer", root: "Core/Sources/Features/ALPHA" },
+    { ...beta, name: "Index", root: "Core/Sources/Features/ALPHA/Index" }]));
+  assert.throws(generate, /root|overlap/);
+});
+
+test("owned inputs reject unsupported copying, shared basenames and build setting overrides", t => {
+  const { dir, feature, generate } = fixture(t);
+  feature(...create);
+  for (const [file, reason] of [
+    ["Resources/Info.plist", /Unsupported feature resource/],
+    ["Resources/Beta.txt", /Duplicate feature input/],
+    ["Core/Dependency.a", /Unsupported feature source/],
+    ["Resources/Missing.xcassets", /missing compiled catalog proof/],
+  ]) {
+    const path = join(dir, root, file);
+    if (file.endsWith(".xcassets")) mkdirSync(path);
+    else writeFileSync(path, "");
+    assert.throws(generate, reason);
+    rmSync(path, { recursive: true });
+  }
+  writeFileSync(join(dir, "Config/READER.xcconfig"), "EXCLUDED_SOURCE_FILE_NAMES =\n");
+  assert.throws(generate, /unsupported Dev override/);
+});
+
+function reader(t) {
+  const repo = fixture(t);
+  const { dir, feature, commit, generate } = repo;
+  feature(...create);
+  const info = { version: 1, author: "xcode" };
+  const contents = JSON.stringify({ info });
+  const color = JSON.stringify({ info, colors: [{ idiom: "universal",
+    color: { "color-space": "srgb", components: { red: "0.1", green: "0.2", blue: "0.3", alpha: "1" } } }] });
+  const hook = (path, call) => readFileSync(join(dir, path), "utf8") + "\n#if XENON_FEATURE_READER\n" + call + "\n#endif\n";
+  commit("Connect the reader and add inputs after creation", {
+    "XenonApp/main.swift": hook("XenonApp/main.swift", "registerReader()"),
+    "Extensions/main.swift": hook("Extensions/main.swift", "shareReader()"),
+    "XenonApp/BaseArt.xcassets/Contents.json": contents,
+    "XenonApp/BaseArt.xcassets/BaseTint.colorset/Contents.json": color,
+    "Config/READER.xcconfig": "XENON_READER_PERMISSION = reader-permission\n",
+    [root + "/App/Nested/ReaderTasks.swift"]: "import XenonCore\nfunc registerReader() { migrateReader() }",
+    [root + "/Core/ReaderStore.swift"]: 'import zlib\npublic func migrateReader() { print("api/reader/v1/documents", zlibVersion() != nil) }',
+    [root + "/Extensions/Share/ReaderShare.swift"]: 'func shareReader() { print("reader-share-registered") }',
+    [root + "/Resources/Templates/Reader.txt"]: "reader data",
+    [root + "/Resources/Reader.xcassets/Contents.json"]: contents,
+    [root + "/Resources/Reader.xcassets/ReaderTint.colorset/Contents.json"]: color,
+  });
+  generate();
+  return repo;
+}
+
+for (const selected of ["READER", "BETA", "distribution"]) {
+  test("only " + selected + " reaches the executable, registration, extension and signed-product probes", t => {
+    const { dir, feature, run, build, observed } = reader(t);
+    const config = join(dir, "Selection.xcconfig");
+    const ordinary = selected === "distribution";
+    if (!ordinary) writeFileSync(config, feature("select", selected) + "\n");
+    const { app } = ordinary ? build() : build("-xcconfig", config);
+    // Ad hoc signatures on disposable Mac products need no key, team or provisioning profile.
+    run("codesign", "--force", "--deep", "--sign", "-", "--timestamp=none", app);
+    run("codesign", "--verify", "--deep", "--strict", app);
+    const enabled = selected === "READER";
+    const indexing = selected === "BETA";
+    const output = enabled ? "browse\napi/reader/v1/documents true" : indexing ? "browse\nbeta-index-started" : "browse";
+    assert.equal(run(join(app, "Contents/MacOS/Xenon")), output);
+    assert.equal(run(join(app, alpha.proof[2].path)), enabled ? "share\nreader-share-registered" : "share");
+    assert.deepEqual(observed(app), [[false, false, false, false], [indexing, indexing], Array(6).fill(enabled)]);
+    feature("inspect", app, ...(ordinary ? ["distribution"] : ["selected", selected]));
+  });
 }
 
 test("product verification rejects a leaked request path and incomplete Dev code", t => {

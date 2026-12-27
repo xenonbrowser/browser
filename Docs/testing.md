@@ -52,7 +52,8 @@ window. The runner sends keyboard tests to iPhone and Duo-only tests to Duo, inc
 Put `--phone` or `--duo` before the selectors to run them on that device alone. For example, to exercise a fold, run
 `pnpm test:focus --duo XenonUITests/EdgeToolbarUITests/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload`.
 
-For a pending feature, pass the generated test flags explicitly, as CI and `pnpm test:fast` do.
+For a pending feature, [regenerate owned sources](building.md#add-an-implementation) after edits.
+Pass the generated test flags explicitly, as CI and `pnpm test:fast` do.
 For example, `xcrun swift test $(node scripts/lib/features.mjs swift-flags) --filter SyncModelTests` runs the
 simulated account tests. Without those flags the package proves ordinary builds leave Sync out.
 
@@ -287,7 +288,7 @@ shrinks the icons, but only the first Mac checks the compiled catalog. The queue
 `main`. Both the queue and `main` save icon catalog and SwiftPM cache misses to GitHub. SwiftPM uses
 `.build/swiftpm` so a restore cannot replace the ad blocker, icon catalog or test results. The disposable
 bundle, icon and [feature isolation](building.md#temporary-features) tests run for changes to
-`XenonApp/Resources/`, the project or package spec, build configurations, feature declarations or their scripts. On `main`,
+`XenonApp/Resources/`, `Core/Sources/Features/`, the project or package spec, build configurations, feature declarations or their scripts. On `main`,
 shard 2 always runs them and the package tests.
 
 A change that selects no simulator test is only built. The first job also compares the built app with its [recorded
