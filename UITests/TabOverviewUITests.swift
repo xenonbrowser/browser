@@ -21,26 +21,6 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(article.appears())
     }
 
-    func testTabOverviewSelectsAndClosesAPrivateTab() throws {
-        let page = try openReadingFixture()
-        let pageWidth = page.frame.width
-        let tabs = app.buttons["Tabs"].firstMatch
-        tabs.tap()
-        let overview = app.scrollViews["browser.previewGrid"]
-        XCTAssertTrue(overview.appears())
-        XCTAssertGreaterThanOrEqual(overview.frame.width, pageWidth - 2)
-        XCTAssertFalse(app.buttons["Close tab overview"].exists, "The card itself opens the tab")
-        let privateTab = app.buttons["Private tab, Reading fixture"].firstMatch
-        XCTAssertTrue(privateTab.images["browser.pagePreview"].appears())
-        privateTab.tap()
-        XCTAssertTrue(overview.disappears())
-        XCTAssertTrue(page.staticTexts["Long article"].exists)
-        tabs.tap()
-        app.buttons["Close private tab, Reading fixture"].firstMatch.tap()
-        XCTAssertTrue(privateTab.disappears())
-        XCTAssertTrue(app.buttons["New private tab"].exists)
-    }
-
     func testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs() {
         app.buttons["Tabs"].firstMatch.tap()
         let regular = app.buttons["Start Page"].firstMatch
@@ -186,35 +166,6 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["New private tab"].exists)
     }
 
-    /// Opens the overview on a page whose card shows its picture, and returns the resting frames of the card, that
-    /// picture and the button that closes the card.
-    private func cardFrames(titled title: String) throws -> (card: CGRect, picture: CGRect, close: CGRect) {
-        launchOntoRestoredPage(try readingFixture(title: title), title: title)
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
-        app.buttons["Tabs"].firstMatch.tap()
-        let card = app.buttons[title].firstMatch
-        let picture = card.images["browser.pagePreview"]
-        XCTAssertTrue(picture.appears())
-        let close = app.buttons["Close " + title].firstMatch
-        close.waitForRest()
-        attachScreenshot()
-        return (card.frame, picture.frame, close.frame)
-    }
-
-    func testCloseStaysOffAWrappedStackTitleAtTheLargestTextSize() throws {
-        configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
-        let frames = try cardFrames(titled: "A reading fixture whose title wraps onto another line")
-        XCTAssertGreaterThanOrEqual(frames.close.minY, frames.picture.minY - 1, "Close covers the title above the page")
-        XCTAssertGreaterThanOrEqual(frames.close.minX, frames.picture.minX - 1)
-    }
-
-    func testCloseStaysInsideItsTile() throws {
-        configure(["-xenon.tabs.layout": "Tiles"])
-        let frames = try cardFrames(titled: "Reading fixture")
-        XCTAssertTrue(frames.card.insetBy(dx: -1, dy: -1).contains(frames.close),
-                      "Close at \(frames.close) leaves its tile at \(frames.card)")
-    }
-
     /// The Duo's status band is 82 points tall and holds one line of ordinary text.
     func testALargePageTitleStandsBelowTheClockOnTheDuoCover() throws {
         configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
@@ -238,17 +189,6 @@ final class TabOverviewUITests: BrowserUITests {
         let purpose = app.staticTexts["Private tabs stay out of your history, and their cookies go when you close them."]
         XCTAssertTrue(settles { purpose.frame.maxY <= page.frame.minY },
                       "The controls at \(page.frame) cover the end of the explanation at \(purpose.frame)")
-    }
-
-    func testAnEmptyTabListSaysWhatPrivateTabsAreFor() {
-        configure(["-xenon.tabs.opens": "Tab List"])
-        app.buttons["Tabs"].firstMatch.tap()
-        let side = app.buttons["Show private tabs"]
-        XCTAssertTrue(side.appears())
-        side.tap()
-        let purpose = "Private tabs stay out of your history, and their cookies go when you close them."
-        XCTAssertTrue(app.staticTexts[purpose].appears())
-        attachScreenshot()
     }
 
     func testClosingTheLastTabInTheListOffersItBack() throws {
@@ -288,71 +228,5 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["New tab"].firstMatch.tap()
         XCTAssertTrue(empty.disappears())
         XCTAssertTrue(app.textFields.firstMatch.appears())
-    }
-
-    @MainActor func testPageNoticesStayCenteredAboveTheAddressWithASideRail() {
-        XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES",
-                   "-xenon.pill.buttons": "newTab,closeTab,handle,tabs,search,darkPage",
-                   "-xenon.pill.fraction": "1", "-xenon.defaultBrowser.offerDone": "YES",
-                   "-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom"])
-        app.buttons["New Tab"].firstMatch.tap()
-        waitForAddressKeyboard()
-        endAddressEditing()
-        app.buttons["Close Tab"].firstMatch.tap()
-        // Undo Close exposes the full shared notification pill as a single accessible button.
-        let notice = app.buttons["Undo close tab"]
-        let center = windowFrame.midX
-        notice.waitForFrame { abs($0.midX - center) <= 1 }
-        let frame = notice.frame
-        XCTAssertEqual(frame.midX, windowFrame.midX, accuracy: 1, "The rail must not shift a notice that fits")
-        XCTAssertLessThan(frame.maxX, app.buttons["Dark Page"].firstMatch.frame.minX)
-        XCTAssertLessThan(frame.maxY, app.textFields.firstMatch.frame.minY)
-    }
-
-    func testUndoReopensTheClosedPageAlongsideItsNeighbor() throws {
-        let url = try readingFixture(title: "Closed article")
-        // The toolbar's New Tab keeps the privacy of the launch's regular Start Page, like the menu's.
-        let newTab = app.buttons["New Tab"].firstMatch
-        XCTAssertTrue(newTab.appears())
-        newTab.tap()
-        waitForAddressKeyboard()
-        openAddress(url.absoluteString)
-        let article = app.webViews.firstMatch.staticTexts["Long article"]
-        XCTAssertTrue(article.appears())
-        let tabs = app.buttons["Tabs"].firstMatch
-        let count = try XCTUnwrap(tabs.value as? String)
-        tabs.tap()
-        app.buttons["Close Closed article"].firstMatch.tap()
-        let undo = app.buttons["Undo close tab"].firstMatch
-        XCTAssertTrue(undo.appears())
-        awaitFixtureResponse(for: "/", createsPage: true) { undo.tap() }
-        XCTAssertTrue(article.appears())
-        XCTAssertEqual(tabs.value as? String, count)
-    }
-
-    func testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice() throws {
-        configure(["-xenon.feedback.activeSession": UUID().uuidString, "-xenon.pill.bottom": "NO",
-                   "-xenon.pill.buttons": "closeTab,handle,tabs", "-xenon.notifications.undoClose.seconds": "-1"])
-        launchOntoRestoredPage(try readingFixture(), title: "Closed article", afterBlankTab: true)
-        let article = app.webViews.firstMatch.staticTexts["Long article"]
-        XCTAssertTrue(article.appears(), "The restored article did not draw")
-        let report = app.buttons["Send Report"]
-        XCTAssertTrue(report.appears(), "The interrupted session did not offer a report")
-        let close = app.buttons["Close Tab"].firstMatch
-        close.waitForRest()
-        close.tap()
-        let undo = app.buttons["Undo close tab"]
-        XCTAssertTrue(undo.appears(), "The report offer hid Undo Close")
-        XCTAssertTrue(report.exists, "Closing a tab consumed the report offer")
-        undo.waitForRest()
-        awaitFixtureResponse(for: "/", createsPage: true) { undo.tap() }
-        XCTAssertTrue(article.appears(), "Undo did not restore the closed article")
-        XCTAssertTrue(undo.disappears(), "Undo Close stayed after restoring the tab")
-        let dismiss = app.buttons["Dismiss crash report"]
-        dismiss.waitForRest()
-        dismiss.tap()
-        XCTAssertTrue(report.disappears(), "The report offer could not be dismissed")
-        XCTAssertFalse(app.navigationBars["Send Feedback"].exists, "Undo or Dismiss opened the report")
     }
 }

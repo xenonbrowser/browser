@@ -157,42 +157,6 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(settles { field.frame.matches(before) }, "Field came back to \(field.frame), not \(before)")
     }
 
-    func testAddressFloatsOverTheFullPageAndZoomKeepsItsHeight() throws {
-        let page = try openReadingFixture()
-        let address = app.textFields.firstMatch
-        // The page starts below the status band and runs to the window's far edge, behind the address. Only
-        // its own fixed bars stop short of the address.
-        XCTAssertEqual(page.frame.minY, windowFrame.minY, accuracy: 1)
-        XCTAssertEqual(page.frame.height, windowFrame.height, accuracy: 1)
-        XCTAssertEqual(page.frame.maxY, windowFrame.maxY, accuracy: 1)
-        XCTAssertTrue(page.frame.contains(CGPoint(x: address.frame.midX, y: address.frame.midY)))
-        openPageMenu()
-        app.buttons["Page Zoom"].tap()
-        app.buttons["125%"].tap()
-        assertVHMatchesWindow(in: page, zoom: 125)
-    }
-
-    func testSiteZoomFitsAtTheLargestTextSize() throws {
-        XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.pill.buttons": "tabs,newPrivateTab,siteSettings",
-                   "-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
-        _ = try openReadingFixture()
-        app.buttons["Website Settings"].firstMatch.tap()
-        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch
-        revealSettingsControl(picker)
-        picker.waitForRest()
-        let minus = app.buttons["Decrease page zoom"]
-        let plus = app.buttons["Increase page zoom"]
-        for button in [minus, picker, plus] {
-            XCTAssertGreaterThanOrEqual(button.frame.minX, windowFrame.minX, button.label)
-            XCTAssertLessThanOrEqual(button.frame.maxX, windowFrame.maxX, button.label)
-        }
-        minus.tap()
-        XCTAssertTrue(app.staticTexts["85%"].appears())
-        plus.tap()
-        XCTAssertTrue(app.staticTexts["100%"].appears())
-    }
-
     func testZoomPickerReflectsTheSitesZoom() throws {
         // Each launch starts with no site settings, so the test ends with the page menu open instead of walking
         // back to reset the site (XEN-336). The toolbar opens the private tab and Website Settings in one tap each, where
@@ -217,24 +181,20 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["130%"].isSelected, "The menu must mark the 130% active on the page")
     }
 
-    func testToolbarZoomStaysOpenOverThePageAndSavesForTheSite() throws {
+    func testTappingToolbarZoomAgainDismissesThePopover() throws {
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
                    "-xenon.pill.buttons": "tabs,newPrivateTab,siteSettings,pageZoom"])
-        let page = try openReadingFixture()
-        app.buttons["Page Zoom"].firstMatch.tap()
+        _ = try openReadingFixture()
+        let zoom = app.buttons["Page Zoom"].firstMatch
+        zoom.tap()
         let plus = app.buttons["Increase page zoom"]
-        XCTAssertTrue(plus.appears(), "The toolbar's Page Zoom should open over the page")
+        XCTAssertTrue(plus.appears())
         plus.waitForRest()
         plus.tap()
         plus.tap()
-        // The page answers behind the open popover.
-        assertVHMatchesWindow(in: page, zoom: 125)
         XCTAssertTrue(plus.isHittable, "Repeated steps must keep the popover open")
-        app.buttons["Page Zoom"].firstMatch.tap()
+        zoom.tap()
         XCTAssertTrue(plus.disappears(), "Tapping the button again should close the popover")
-        app.buttons["Website Settings"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Website Settings"].appears())
-        XCTAssertTrue(app.staticTexts["125%"].appears(), "Website Settings must show the zoom chosen over the page")
     }
 
     func testConnectionZoomReplacesTheTabsOwnZoom() throws {

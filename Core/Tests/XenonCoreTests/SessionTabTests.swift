@@ -587,6 +587,155 @@ extension BrowserSessionTests {
         XCTAssertEqual(restored.tabManager.currentGroup, group.id)
     }
 
+    func testTabOverviewSelectsAndClosesAPrivateTab() async throws {
+        let page = try article()
+        try await withBrowserWindow(privateTab: true) { browser, window in
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            let view = try await loadArticle(page, in: tab)
+            let width = view.bounds.width
+            XCTAssertGreaterThan(width, 0)
+            try await activate("Tabs", in: window)
+            try await rendered("laid-out preview grid") {
+                guard let grid = self.accessible("browser.previewGrid", in: window) else { return false }
+                return !grid.accessibilityFrame.isEmpty
+            }
+            let grid = try await control("browser.previewGrid", in: window)
+            XCTAssertGreaterThanOrEqual(grid.accessibilityFrame.width, width - 2)
+            XCTAssertNil(accessible("Close tab overview", in: window))
+            let name = "Private tab, Reading fixture"
+            try await control(name, in: window)
+            try await control("browser.pagePreview", in: window)
+            try await activate(name, in: window)
+            try await rendered("the private article") {
+                self.accessible("browser.previewGrid", in: window) == nil && view.window === window
+            }
+            XCTAssertTrue(browser.tabManager.selectedTab === tab)
+            try await checkArticle(in: tab)
+            try await activate("Tabs", in: window)
+            try await activate("Close private tab, Reading fixture", in: window)
+            try await rendered("the empty private stack") {
+                self.accessible(name, in: window) == nil && self.accessible("New private tab", in: window) != nil
+            }
+            XCTAssertFalse(browser.tabManager.tabs.contains { $0 === tab })
+        }
+    }
+
+    func testCloseStaysOnThePreviewInStackAndInsideItsTile() async throws {
+        for tiles in [false, true] {
+            let title = tiles ? "Reading fixture" : "A reading fixture whose title wraps onto another line"
+            let page = try article(title: title)
+            try await withBrowserWindow(largeText: !tiles, prepare: { fixture in
+                fixture.defaults.set(tiles ? "Tiles" : "Stack", forKey: ToolbarOptions.tabLayoutKey)
+                try fixture.write([BrowserFixture.Tab(title: title, url: page.url(), group: nil, selected: true)],
+                                  key: "browser.session.v1")
+            }) { browser, window in
+                let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+                try await rendered("restored article preview") { tab.snapshots.cachedPreview != nil }
+                try await checkArticle(in: tab)
+                try await activate("Tabs", in: window)
+                // The flying card is replaced as the overview settles. Read its
+                // descendants from the current tree, never the outgoing button.
+                try await rendered("resting preview and close button") {
+                    guard let picture = self.accessible("browser.pagePreview", in: window),
+                          let close = self.accessible("Close " + title, in: window) else { return false }
+                    return !picture.accessibilityFrame.isEmpty && !close.accessibilityFrame.isEmpty
+                }
+                let card = try await control(title, in: window)
+                let picture = try await control("browser.pagePreview", in: window)
+                let close = try await control("Close " + title, in: window)
+                let frame = close.accessibilityFrame
+                if tiles {
+                    XCTAssertTrue(card.accessibilityFrame.insetBy(dx: -1, dy: -1).contains(frame))
+                } else {
+                    XCTAssertGreaterThanOrEqual(frame.minY, picture.accessibilityFrame.minY - 1)
+                    XCTAssertGreaterThanOrEqual(frame.minX, picture.accessibilityFrame.minX - 1)
+                }
+            }
+        }
+    }
+
+    func testAnEmptyTabListSaysWhatPrivateTabsAreFor() async throws {
+        try await withBrowserWindow(prepare: { $0.defaults.set("Tab List", forKey: ToolbarOptions.tabsOpenKey) }) { _, window in
+            try await activate("Tabs", in: window)
+            try await activate("Show private tabs", in: window)
+            try await control("Private tabs stay out of your history, and their cookies go when you close them.", in: window)
+        }
+    }
+
+    func testPageNoticesStayCenteredAboveTheAddressWithASideRail() async throws {
+        try await withBrowserWindow(buttons: "newTab,closeTab,handle,tabs,search,darkPage", prepare: { fixture in
+            fixture.defaults.set(true, forKey: ToolbarOptions.rightKey)
+            fixture.defaults.set(1.0, forKey: "xenon.pill.fraction")
+            fixture.defaults.set("Bottom", forKey: AddressPosition.foldedKey)
+            fixture.defaults.set("Bottom", forKey: AddressPosition.openKey)
+            fixture.defaults.set(-1, forKey: NoticeKind.undoClose.durationKey)
+        }) { browser, window in
+            browser.tabManager.newTab().wantsAddressFocus = false
+            try await activate("Close Tab", in: window)
+            let notice = try await control("Undo close tab", in: window)
+            let rail = try await control("Dark Page", in: window)
+            let address = try await control("Address", in: window)
+            let frame = notice.accessibilityFrame
+            XCTAssertFalse(frame.isEmpty)
+            XCTAssertEqual(frame.midX, UIAccessibility.convertToScreenCoordinates(window.bounds, in: window).midX, accuracy: 1)
+            XCTAssertLessThan(frame.maxX, rail.accessibilityFrame.minX)
+            XCTAssertLessThan(frame.maxY, address.accessibilityFrame.minY)
+        }
+    }
+
+    func testUndoReopensTheClosedPageAlongsideItsNeighbor() async throws {
+        let page = try article(title: "Closed article")
+        try await withBrowserWindow(prepare: { $0.defaults.set(-1, forKey: NoticeKind.undoClose.durationKey) }) { browser, window in
+            let neighbor = try XCTUnwrap(browser.tabManager.selectedTab)
+            let tab = browser.tabManager.newTab()
+            tab.wantsAddressFocus = false
+            try await loadArticle(page, in: tab)
+            let tabs = try await control("Tabs", in: window)
+            let count = try XCTUnwrap(tabs.accessibilityValue)
+            try await activate("Tabs", in: window)
+            try await activate("Close Closed article", in: window)
+            try await reopenArticle(page, in: browser, window: window)
+            let restored = try await control("Tabs", in: window)
+            XCTAssertEqual(restored.accessibilityValue, count)
+            XCTAssertTrue(browser.tabManager.tabs.contains { $0 === neighbor })
+        }
+    }
+
+    private func reopenArticle(_ page: LocalPageFixture, in browser: BrowserStore, window: UIWindow) async throws {
+        let before = page.count("/")
+        try await activate("Undo close tab", in: window)
+        try await rendered("the reopened document") {
+            guard let tab = browser.tabManager.selectedTab else { return false }
+            return page.count("/") > before && tab.loadedWebView?.window === window && !tab.isLoading
+                && self.accessible("Undo close tab", in: window) == nil
+        }
+        try await checkArticle(in: XCTUnwrap(browser.tabManager.selectedTab))
+    }
+
+    func testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice() async throws {
+        let page = try article()
+        try await withBrowserWindow(buttons: "closeTab,handle,tabs", prepare: { fixture in
+            fixture.defaults.set(UUID().uuidString, forKey: "xenon.feedback.activeSession")
+            fixture.defaults.set(-1, forKey: NoticeKind.unexpectedClose.durationKey)
+            fixture.defaults.set(-1, forKey: NoticeKind.undoClose.durationKey)
+            try fixture.write([BrowserFixture.Tab(title: "Start Page", url: nil, group: nil, selected: nil),
+                               BrowserFixture.Tab(title: "Closed article", url: page.url(), group: nil, selected: true)],
+                              key: "browser.session.v1")
+        }) { browser, window in
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            try await rendered("restored article") { page.count("/") > 0 && !tab.isLoading }
+            try await checkArticle(in: tab)
+            try await control("Send Report", in: window)
+            try await activate("Close Tab", in: window)
+            try await control("Undo close tab", in: window)
+            XCTAssertNotNil(accessible("Send Report", in: window))
+            try await reopenArticle(page, in: browser, window: window)
+            try await activate("Dismiss crash report", in: window)
+            try await rendered("dismissed report") { self.accessible("Send Report", in: window) == nil }
+            XCTAssertNil(accessible("Send Feedback", in: window))
+        }
+    }
+
     func testTheFrontCardOfTheStackOffersVoiceOverTheNextTab() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -597,29 +746,15 @@ extension BrowserSessionTests {
         let browser = await fixture.browser()
         browser.tabManager.tabs[0].title = "First"
         browser.tabManager.tabs[1].title = "Second"
-        // SwiftUI builds its accessibility tree only for an assistive app.
-        let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW)
-        let state = try XCTUnwrap(dlsym(library, "_AXSAutomationEnabled"))
-        let change = try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled"))
-        let wasOn = unsafeBitCast(state, to: (@convention(c) () -> Int32).self)()
-        let turn = unsafeBitCast(change, to: (@convention(c) (Int32) -> Void).self)
-        turn(1)
-        defer { turn(wasOn) }
+        let stop = try publishAccessibility()
+        defer { stop() }
         let window = try await showingOverview(of: browser, in: fixture)
         defer {
             window.isHidden = true
             window.rootViewController = nil
         }
-        func elements(_ node: NSObject) -> [NSObject] {
-            let children = (node.accessibilityElements as? [NSObject]) ?? (node as? UIView)?.subviews ?? []
-            return [node] + children.flatMap(elements)
-        }
-        // The cards join the tree a moment after they are drawn.
-        let read = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { elements(window).contains { $0.accessibilityLabel == "First" } }
-        }, object: nil)
-        await fulfillment(of: [read], timeout: 15)
-        let actions = elements(window).filter { $0.accessibilityLabel == "First" }
+        try await control("First", in: window)
+        let actions = elements(in: window) { $0.accessibilityLabel == "First" }
             .flatMap { $0.accessibilityCustomActions ?? [] }.map(\.name)
         XCTAssertTrue(actions.contains("Next Tab"), "The front card offers \(actions)")
         XCTAssertFalse(actions.contains("Previous Tab"), "The first card has no tab before it")
@@ -1305,17 +1440,6 @@ extension BrowserSessionTests {
         XCTAssertFalse(history.second.privacy.historyLocked)
     }
 
-    /// Shows `content` in a window in front, as a scene in the app would.
-    private func showingInFront(_ content: some View, of browser: BrowserStore, _ fixture: BrowserFixture) throws -> UIWindow {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: content.environment(\.scenePhase, .active)
-            .environment(browser).defaultAppStorage(fixture.defaults))
-        window.isHidden = false
-        window.layoutIfNeeded()
-        return window
-    }
-
     func testOpenSitePanelTracksDarkPageDefaultsFromAnotherWindow() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1475,24 +1599,6 @@ extension BrowserSessionTests {
         XCTAssertEqual(tab.controls, .away)
     }
 
-    /// SwiftUI builds its accessibility tree only while an assistive technology or automation runs.
-    /// The simulator keeps the setting, so call the result to put it back.
-    private func publishAccessibility() throws -> () -> Void {
-        let library = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
-        let enabled = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSAutomationEnabled")), to: (@convention(c) () -> Int32).self)
-        let enable = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled")),
-                                   to: (@convention(c) (Int32) -> Void).self)
-        let before = enabled()
-        enable(1)
-        return { enable(before) }
-    }
-
-    /// The first element VoiceOver would call `label`.
-    private func accessible(_ label: String, in root: NSObject) -> NSObject? {
-        if root.accessibilityLabel == label { return root }
-        let elements = (root.accessibilityElements ?? []) + ((root as? UIView)?.subviews ?? [])
-        return elements.lazy.compactMap { ($0 as? NSObject).flatMap { self.accessible(label, in: $0) } }.first
-    }
 }
 
 /// Stands in for VoiceOver, and hears what the notices would have it say.

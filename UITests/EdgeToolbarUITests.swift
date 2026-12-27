@@ -3,29 +3,16 @@ import UIKit
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
-    func testSideToolbarSwitchesProfileInPlace() {
-        launchWithWorkProfile()
-        let control = app.buttons["Switch Profile"].firstMatch
-        guard control.appears() else { return XCTFail("Multiple profiles need a quick switcher on the side toolbar") }
-        XCTAssertEqual(control.value as? String, "Default")
-        control.tap()
-        let work = app.buttons["Switch to Work"]
-        XCTAssertTrue(work.appears())
-        XCTAssertTrue(app.buttons["Profile settings"].exists)
-        work.tap()
-        XCTAssertTrue(settles { control.value as? String == "Work" }, "The switcher still names the old profile")
-        control.tap()
-        XCTAssertTrue(app.buttons["Switch to Default"].appears())
-    }
-
     func testFirstAddressLoadsAfterSwitchingIntoAProfile() throws {
         launchWithWorkProfile()
         let url = try readingFixture()
         let control = app.buttons["Switch Profile"].firstMatch
         XCTAssertTrue(control.appears())
+        XCTAssertEqual(control.value as? String, "Default")
         control.tap()
         let work = app.buttons["Switch to Work"]
         XCTAssertTrue(work.appears())
+        XCTAssertTrue(app.buttons["Profile settings"].exists)
         work.tap()
         XCTAssertTrue(settles { control.value as? String == "Work" }, "The switcher still names the old profile")
         let address = app.textFields["Address"].firstMatch
@@ -36,6 +23,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         awaitFixtureResponse(for: "/", createsPage: true, submitsAddress: true) { address.typeText("\n") }
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears(),
                       "The first page must render without opening a second tab")
+        waitForKeyboardDismissal(resting: control)
+        control.tap()
+        XCTAssertTrue(app.buttons["Switch to Default"].appears())
     }
 
     func testReturningToLoadedProfileShowsTheDocumentEvenAfterReload() throws {
@@ -464,17 +454,6 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Area"].appears())
     }
 
-    func testExistingTesterSeesTheTipOverTheRestoredWebsite() throws {
-        let url = try readingFixture()
-        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "NO",
-                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,search"])
-        // The update that brings the tip reopens the website the tester left in front.
-        launchOntoRestoredPage(url, title: "Reading fixture")
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears(),
-                      "The restored website did not draw after its response")
-        XCTAssertTrue(app.buttons["Dismiss feedback tip"].appears(), "The feedback tip did not appear over the restored website")
-    }
-
     private func reportCurrentPage() {
         let feedback = app.buttons["Send Feedback"]
         XCTAssertTrue(feedback.appears())
@@ -588,13 +567,6 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(settles { address.frame.minY > 82 && address.frame.width > 250 },
                       "The address is typed in at \(address.frame), not across the pane", file: file, line: line)
         attachScreenshot()
-    }
-
-    func testStartPageCanBeReportedFromTheSideToolbar() {
-        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
-        // A launch with no saved tabs opens on the start page.
-        reportCurrentPage()
-        XCTAssertTrue(app.staticTexts["Start Page"].appears())
     }
 
     func testWholePageReportOfAPanelPageSaysOnlyTheVisibleAreaWasCaptured() throws {
@@ -831,36 +803,6 @@ final class EdgeToolbarUITests: BrowserUITests {
         paste()
         XCTAssertTrue(app.staticTexts["Screenshots 3/3"].appears(), "The remaining places must fill from the clipboard")
         XCTAssertTrue(app.staticTexts["Attach up to 3 images."].appears(), "The report must say why an image was left out")
-    }
-
-    func testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress() throws {
-        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
-        seedLibrary("-xenon.feedback.privateRecovery.v1", Data("""
-            {"draft":{"requestId":"\(UUID())","mode":"pageProblem","kind":"bug","title":"","notes":"Saved page issue",
-            "includeDiagnostics":false,"pageContext":{"isPrivate":true},"siteSharing":"omit","images":[],"problems":[],"areas":[]},
-            "refused":false}
-            """.utf8))
-        _ = try openReadingFixture()
-        reportCurrentPage()
-        let resume = app.buttons["Resume Saved Private Report"]
-        XCTAssertTrue(resume.appears())
-        resume.tap()
-        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
-        waitForAddress(message, toEqual: "Saved page issue")
-        XCTAssertFalse(app.switches["Include Page URL"].exists)
-    }
-
-    func testPrivatePageReportOffersTheAddressAndCanOmitIt() throws {
-        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
-        _ = try openReadingFixture()
-        reportCurrentPage()
-        let share = app.switches["Include Page URL"].firstMatch
-        XCTAssertTrue(share.appears())
-        XCTAssertEqual(share.value as? String, "1")
-        let preview = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "http://127.0.0.1")).firstMatch
-        XCTAssertTrue(preview.appears())
-        share.flipSwitch()
-        XCTAssertTrue(preview.disappears(within: controlTimeout))
     }
 
     func testASitesBottomTabBarStandsAboveTheAddressAndTakesTaps() throws {

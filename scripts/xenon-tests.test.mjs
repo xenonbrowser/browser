@@ -979,8 +979,8 @@ test("queue declaration owners follow a Swift extension across files and widen o
   const chrome = "XenonApp/UI/BrowserChrome.swift", split = "XenonApp/UI/Zoom.swift";
   const source = 'extension BrowserChrome {\n    func pageZoomButton() {\n        render("}") // }\n    }\n    func historyButton() { history() }\n}\n';
   const { commit, dispatch } = queueStack(t, { [chrome]: source });
-  const zoom = "XenonUITests/ViewportUITests/testToolbarZoomStaysOpenOverThePageAndSavesForTheSite";
-  const profile = "XenonUITests/EdgeToolbarUITests/testSideToolbarSwitchesProfileInPlace";
+  const zoom = "XenonTests/SessionViewportTests/testToolbarZoomStaysOpenOverThePageAndSavesForTheSite";
+  const profile = "XenonUITests/EdgeToolbarUITests/testFirstAddressLoadsAfterSwitchingIntoAProfile";
   for (const change of [{ [chrome]: source.replace("render", "draw") },
     { [chrome]: source.replace(/    func pageZoomButton[^]*?    }\n/, ""), [split]: source.replace(/    func historyButton.*\n/, "") }]) {
     commit("zoom", change);
@@ -1012,7 +1012,7 @@ test("shell members select their own journeys on the affected devices", t => {
     commit(member, { [path + ".swift"]: source.replace("before()", "after()") });
     const { pad } = dispatch().queue.selected;
     assert.ok(pad.some(id => id.endsWith("/" + journey)), member);
-    assert.ok(!pad.some(id => id.endsWith("/testSideToolbarSwitchesProfileInPlace")), member);
+    assert.ok(!pad.some(id => id.endsWith("/testFirstAddressLoadsAfterSwitchingIntoAProfile")), member);
   }
 });
 
