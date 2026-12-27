@@ -22,6 +22,8 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>XenonHighlights</key>
+	<string>$(XENON_HIGHLIGHTS)</string>
 	<key>XenonPreviousRelease</key>
 	<string>$(XENON_PREVIOUS_RELEASE)</string>
 	<key>CFBundleVersion</key>

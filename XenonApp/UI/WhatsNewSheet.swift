@@ -23,6 +23,7 @@ struct WhatsNewSheet: View {
 
     /// Nothing to show without a highlight.
     init?(highlights: [ReleaseNotes.Highlight]) {
+        let highlights = highlights.filter(\.isAvailable)
         guard let first = highlights.first else { return nil }
         self.highlights = highlights
         _position = State(initialValue: WalkthroughPosition(page: first))

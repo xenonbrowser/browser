@@ -152,8 +152,8 @@ There is no runtime service in the app. Local Dev continues to use all pending f
 1. Generate the reviewed declaration with `pnpm --silent feature pipeline > .github/feature-flags.json`.
    Commit it on main at cutover. After that, `pnpm xcodegen generate` maintains it from the registry.
    Pipeline IDs are lowercase. Import that exact blob in Pipeline and reconcile prerequisites and holds.
-   Keep Sync and Accounts on hold, including internal builds. No flag can widen the audience until
-   the highlights check also lands and cutover is approved.
+   Keep Sync and Accounts on hold, including internal builds. Keep the audience expansion guard
+   until comparison and explicit cutover approval on XEN-861.
 2. Configure Pipeline's frozen builds v1 trust for this repository's name and numeric ID, main, the
    Apple app ID, `dev.kil.xenon` and `IOS`. Bind `release.yml` to `distribution` and
    `testflight-internal.yml` to `internalOnly`. Set the repository variable `PIPELINE_BUILDS` to JSON
@@ -281,7 +281,7 @@ ask the owner. Implement it in the feature PR by adding an entry to `ReleaseNote
 a benefit, a native preview and, optionally, a live control. Array order is page order. Keep earlier entries for
 people who skip releases. Written notes still use `changelog.d/` and open separately in Settings → About → Release Notes.
 
-Set `after` to the last shipped tag without the feature, without the v. Keep that boundary fixed for each batch.
+For ordinary pages, set `after` to the last shipped tag without the feature, without the v. Keep that boundary fixed for each batch.
 Check the tag again before merging if a release shipped during review. The first newer version containing the
 catalog entry introduces it. The automatic popup includes missed releases. The installation shares pending IDs across profiles
 until dismissal and remembers acknowledgements across rollbacks. Switching profiles never triggers a presentation.
@@ -306,6 +306,58 @@ renderers in [WhatsNewSheet.swift](../XenonApp/UI/WhatsNewSheet.swift). Add a pr
 or a Settings control to `lesson`. Draw decorative previews locally with the shared theme,
 without loading sites or reading tabs. Invalid version intervals, empty copy and duplicate IDs are filtered before
 presentation. The first supported entry wins.
+
+### Feature highlights
+
+Use the existing catalog and sheet for a delayed introduction. Give the entry the lowercase Pipeline
+`featureID` alongside its permanent page `id`. A signed introduction replaces the `after` boundary
+for feature pages. Never recycle the ID.
+
+Register the page in its feature’s `highlights` in `Config/Features.json`. A Dev preview starts
+with only an ID and any page-only resource basenames. Follow the owner preview and approval
+steps above. Remove a declined preview before merge. Record the explicit decision in `approval`
+only when the owner keeps the page. Feature activation and a ticket label cannot approve a page.
+
+For example, a hypothetical `READER` feature could include the following declaration.
+
+```json
+{
+  "highlights": [{
+    "id": "offline", "files": ["Offline.xcassets"],
+    "approval": "Owner approved the offline page on the feature ticket"
+  }]
+}
+```
+
+Keep the approved launch summary in [feature release notes](#feature-release-notes). The publisher
+includes only separately approved page IDs with that summary. It reads Pipeline’s confirmed
+publication history under the same editorial revision and saves the first matching build for each
+page in the private edition. If there is no prior introduction, only a matching highlight in the
+audience’s current delta can introduce it. A failed attempt consumes nothing. Never enter a
+predicted version or build on an active feature.
+
+Internal-only builds use internal history. Distribution uses beta and Store history together,
+including when the same binary is promoted. When retiring a flag, retain the page and proof.
+Copy its confirmed first introductions into the activated declaration, for example
+`"internal": {"version": "2.0.0", "number": "7"}` and
+`"distribution": {"version": "2.0.0", "number": "9"}`. Omit an audience without evidence.
+Keep the permanent ID and the page guard. Never add a second unflagged copy.
+
+Wrap the catalog append, preview and control cases, sheet branches, strings and page-only helpers
+in the same plain `#if XENON_HIGHLIGHT_OFFLINE`. The suffix is the page ID in uppercase with
+hyphens replaced by underscores. Put page resources in their own files or catalog in the feature’s
+resources. List them in the page’s `files` and include `"highlight": "offline"` on each page-only
+product probe in the feature’s `proof`. Probe the executable for distinctive copy and control code,
+and `Assets.car` for each page asset. Retain separate proof for the feature itself.
+Run `pnpm xcodegen generate` and check both Dev and distribution products.
+
+The archive restores conditions, file exclusions and `XenonHighlights` from the frozen inputs.
+Verification checks the signed plist and product probes before upload. Use the original receipt for
+retries. The app needs no Pipeline connection. An upgrade can offer earlier missed pages. About
+and Settings search use only eligible pages introduced in the installed marketing version. A
+rebuild keeps replay and an acknowledgement. Internal and Dev acknowledgements stay separate.
+
+### Checking highlights
 
 Run `xcrun swift test --filter ReleaseNotesTests` for the release matrix. In the Xenon simulator scheme,
 launch with `-xenon.version 0.0.0 -xenon.walkthrough.seen YES` on a disposable install to cross the preview

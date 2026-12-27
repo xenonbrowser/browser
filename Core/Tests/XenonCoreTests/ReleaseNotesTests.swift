@@ -33,6 +33,46 @@ struct ReleaseNotesTests {
         #expect(!available.owesNotes)
     }
 
+    @Test func featureHighlightsFollowTheInstalledAudienceAcrossRebuilds() {
+        let page = ReleaseNotes.Highlight(id: "offline", after: "1.0.0", title: "Read offline", detail: "Save a page.",
+                                          preview: .readerAppearance, featureID: "reader")
+        func launch(_ record: String, _ number: String, version: String = "2.0.0", last: String? = "2.0.0",
+                    seen: [String] = [], pending: [String] = []) -> UpdateNoticeState {
+            UpdateNoticeState(lastVersion: last, runningVersion: version, previousRelease: "1.9.0",
+                              legacyInstall: false, walkthroughSeen: true, seen: seen, pending: pending,
+                              canEnrollFeedback: false, previouslyOwed: false, catalog: [page],
+                              introductions: record, buildNumber: number)
+        }
+        let internalBuild = "internal:reader:offline:2.0.0:7"
+        let distribution = "distribution:reader:offline:2.0.0:9"
+        let trial = launch(internalBuild, "7", last: "1.9.0")
+        #expect(trial.highlights.map(\.id) == ["offline"])
+        var preview = trial.history
+        preview.dismiss()
+        let seen = Array(preview.seen)
+        #expect(launch(internalBuild, "8", seen: seen).highlights.isEmpty)
+        let shipped = launch(distribution, "9", seen: seen)
+        #expect(shipped.highlights.map(\.id) == ["offline"])
+        #expect(shipped.replayHighlights.map(\.id) == ["offline"])
+        let pending = Array(shipped.history.pending)
+        for record in ["", "distribution:other:offline:2.0.0:1", distribution] {
+            let rollback = launch(record, "8", pending: pending)
+            #expect(rollback.highlights.isEmpty && rollback.replayHighlights.isEmpty)
+            #expect(rollback.history.pending == ["offline"])
+        }
+        var restored = launch(distribution, "9", pending: pending).history
+        restored.dismiss()
+        for number in ["9", "10"] {
+            let promoted = launch(distribution, number, seen: Array(restored.seen))
+            #expect(promoted.highlights.isEmpty)
+            #expect(promoted.replayHighlights.map(\.id) == ["offline"])
+        }
+        let skipped = launch(distribution, "1", version: "2.1.0", last: "1.9.0")
+        #expect(skipped.highlights.map(\.id) == ["offline"])
+        #expect(skipped.replayHighlights.isEmpty)
+        #expect(launch(distribution, "9", last: nil).highlights.isEmpty)
+    }
+
     private let storage = TestStorage()
 
     @Test func theNotesOfAVersionAreOwedAfterAnUpdateAndNotOnAFirstLaunch() {

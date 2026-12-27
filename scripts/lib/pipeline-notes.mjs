@@ -15,7 +15,7 @@ export const catalog = ".github/feature-notes.json";
 export function featureNotes(sha) {
   const read = path => JSON.parse(sha ? git(["show", sha + ":" + path]) : readFileSync(path, "utf8"));
   if (!(sha ? git(["ls-tree", "--name-only", sha, "--", catalog]) : existsSync(catalog))) return [];
-  const flags = new Set(read("Config/Features.json").map(f => f.id.toLowerCase()));
+  const flags = new Map(read("Config/Features.json").map(f => [f.id.toLowerCase(), f]));
   const entries = read(catalog);
   if (!Array.isArray(entries) || entries.length > 200) throw new Error("Invalid feature notes catalog");
   const ids = new Set(), launches = new Set();
@@ -27,6 +27,10 @@ export function featureNotes(sha) {
         Object.keys(entry).some(k => !["sourceId", "featureId", "testing", "summary", "approved"].includes(k))) {
       throw new Error("Invalid or duplicate feature note in " + catalog);
     }
+    // A reviewed summary alone never opts a page in. The registry owns
+    // explicit page approvals, including for older selected revisions.
+    const pages = (flags.get(featureId).highlights ?? []).filter(page => page.approval).map(page => page.id);
+    if (approved && pages.length) entry.highlights = pages;
     ids.add(sourceId);
     if (summary) launches.add(featureId);
     for (const text of [testing, summary]) {
@@ -48,6 +52,26 @@ export function devNotes() {
   return featureNotes().map(entry => line(entry, entry.testing ?? entry.summary));
 }
 
+// Only a confirmed publication consumes an introduction. Project the private
+// history down to build identities for the exact approved pages in this edition.
+function firstHighlights(snapshot, entries, publications) {
+  const internal = snapshot.variant === "internalOnly";
+  const first = [];
+  for (const { featureId, sourceId, highlights = [] } of entries) {
+    if (!snapshot.included.includes(featureId)) continue;
+    for (const id of highlights) {
+      const rows = publications.filter(p => (internal ? p.channel === "internal" : ["beta", "store"].includes(p.channel)) &&
+        p.delta.some(n => n.featureId === featureId && n.sourceId === sourceId && n.highlights?.includes(id)));
+      if (rows.length) {
+        const [{ version, number }] = rows.sort((a, b) =>
+          a.version.localeCompare(b.version, "en", { numeric: true }) || Number(a.number) - Number(b.number));
+        first.push({ featureId, id, version, number });
+      }
+    }
+  }
+  return first;
+}
+
 function project(snapshot, entries, preview) {
   const { id, runId, version, number, variant, included, repository } = snapshot;
   const internal = variant === "internalOnly";
@@ -56,7 +80,8 @@ function project(snapshot, entries, preview) {
   if (repository !== REPO || preview?.snapshotId !== id || !Number.isSafeInteger(edit?.revision) || edit.revision < 1 ||
       !Number.isSafeInteger(preview.revision) || edit.revision > preview.revision || preview.verified !== false ||
       !Object.entries(expected).every(([key, value]) => isDeepStrictEqual(edit[key], value)) ||
-      !isDeepStrictEqual(edit.entries.map(({ highlights, ...row }) => row), entries)) {
+      !isDeepStrictEqual(edit.entries.map(row => ({ highlights: [], ...row })),
+        entries.map(row => ({ highlights: [], ...row })))) {
     throw new Error("Pipeline edition differs from the frozen build or reviewed sources");
   }
   const catalogById = new Map(entries.map(row => [row.sourceId, row]));
@@ -81,7 +106,17 @@ function project(snapshot, entries, preview) {
   if (tester.some(row => !installed.some(n => n.anchor === row.anchor) || !store.some(n => n.anchor === row.anchor))) {
     throw new Error("Incomplete Pipeline edition");
   }
-  return { revision: edit.revision, tester, installed, store };
+  const highlights = [];
+  for (const { featureId, sourceId, highlights: ids = [] } of entries) {
+    if (!included.includes(featureId)) continue;
+    for (const page of ids) {
+      const prior = preview.firstHighlights?.find(row => row.featureId === featureId && row.id === page);
+      const launch = view.delta.find(row => row.sourceId === sourceId && row.featureId === featureId);
+      if (prior) highlights.push(prior);
+      else if (launch?.highlights?.includes(page)) highlights.push({ featureId, id: page, version, number });
+    }
+  }
+  return { revision: edit.revision, tester, installed, store, highlights };
 }
 
 export async function frozenNotes(identity, snapshot, installed, context) {
@@ -138,6 +173,13 @@ export async function stageNotes(identity, context, api) {
     if (saved.revision !== preview.edit?.revision || !isDeepStrictEqual(saved.audit, preview.edit)) {
       throw new Error("Pipeline edition changed while staging");
     }
+  }
+  if (entries.some(row => row.highlights?.length && snapshot.included.includes(row.featureId))) {
+    const history = await api("/history?repository=" + encodeURIComponent(REPO));
+    if (history.revision !== preview.revision || !Array.isArray(history.publications)) {
+      throw new Error("Pipeline history changed while staging");
+    }
+    preview.firstHighlights = firstHighlights(snapshot, entries, history.publications);
   }
   project(snapshot, entries, preview);
   await uploadReceipt(identity, context, preview, "edition");

@@ -69,6 +69,7 @@ extension BrowserSessionTests {
         fixture.defaults.set("0.0.0", forKey: "xenon.version")
         fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
         fixture.defaults.set(false, forKey: BrowserTab.cookiePopupsKey)
+        fixture.defaults.set(["internal:offline"], forKey: BrowserStore.Keys.pendingHighlights)
         let first = await fixture.browser()
         let other = fixture.launch(sceneID: "other", sharing: first)
         await other.tabManager.finishRestoration()
@@ -100,6 +101,7 @@ extension BrowserSessionTests {
         resumed.dismissHighlights()
         let acknowledged = await fixture.browser()
         XCTAssertFalse(acknowledged.beginHighlights())
+        XCTAssertEqual(fixture.defaults.stringArray(forKey: BrowserStore.Keys.pendingHighlights), ["internal:offline"])
         XCTAssertFalse(acknowledged.profile.updates.replayHighlights.isEmpty)
         XCTAssertFalse(fixture.defaults.bool(forKey: BrowserTab.cookiePopupsKey))
 

@@ -97,8 +97,8 @@ export async function reserveBuild(client, identity, { uploaded, base = "", prev
       return null;
     }
   }
-  // XEN-859 still needs to filter the installed highlights before widening any audience.
-  if (plan.included.length) throw new Error("Pipeline audience expansion requires highlights filtering");
+  // XEN-861 requires comparison and explicit cutover approval before widening any audience.
+  if (plan.included.length) throw new Error("Pipeline audience expansion requires approved cutover");
   const input = { ...plan, number: saved?.snapshot.number ?? number, approvedNotes };
   // Apple cannot see an abandoned Pipeline reservation. Only this explicit
   // conflict lets a fresh run advance. Never replay an ambiguous write.
@@ -155,8 +155,10 @@ export async function reportProduct(client, archive, observed, options, director
       options.manageAppVersionAndBuildNumber !== false || internal !== (identity.variant === "internal")) {
     throw new Error("Wrong TestFlight export options");
   }
+  // checkObservations verifies every probe, including absent optional pages.
+  // Count only the feature's own executable proof towards the selected set.
   const included = observed.filter((row, i) => !features[i].feature.resolution &&
-    row.observations.every(probe => probe.present)).map(row => row.id.toLowerCase()).sort();
+    features[i].feature.proof.some((probe, j) => !probe.highlight && row.observations[j].present)).map(row => row.id.toLowerCase()).sort();
   const product = { snapshotId: snapshot.id, appId: client.appId, bundleId: identity.bundleId, platform: identity.platform,
     sha: identity.sha, version: identity.tag.slice(1), number: identity.number, included,
     variant: internal ? "internalOnly" : "distribution" };
