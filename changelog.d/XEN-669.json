@@ -1,1 +1,1 @@
-{"entries": [{"category": "Fixed", "summary": "The message before you remove a profile no longer says synced data stays on a server. Xenon keeps your profiles on this device."}]}
+{"entries": [{"category": "Fixed", "summary": "The confirmation message now explains what removing a profile deletes from this device."}]}

@@ -97,8 +97,8 @@ export async function reserveBuild(client, identity, { uploaded, base = "", prev
       return null;
     }
   }
-  // XEN-858 and XEN-859 must both filter the installed content before widening any audience.
-  if (plan.included.length) throw new Error("Pipeline audience expansion requires release notes and highlights filtering");
+  // XEN-859 still needs to filter the installed highlights before widening any audience.
+  if (plan.included.length) throw new Error("Pipeline audience expansion requires highlights filtering");
   const input = { ...plan, number: saved?.snapshot.number ?? number, approvedNotes };
   // Apple cannot see an abandoned Pipeline reservation. Only this explicit
   // conflict lets a fresh run advance. Never replay an ambiguous write.

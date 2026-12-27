@@ -9,7 +9,7 @@ const digest = body => "sha256:" + hash("sha256", body);
 export async function uploadReceipt({ bundleId, platform, version, number, sha, variant },
   { releases, request = fetch, token = process.env.GITHUB_TOKEN }, save, kind = "notes") {
   const storageTag = "xenon-archive-receipts-" + version;
-  const name = hash("sha256", JSON.stringify([bundleId, platform, version, number, sha, variant])) + (kind === "products" ? ".products.json" : ".json");
+  const name = hash("sha256", JSON.stringify([bundleId, platform, version, number, sha, variant])) + (kind === "notes" ? ".json" : "." + kind + ".json");
   // Every request, including the GitHub client's, ends on its own instead of holding the release.
   const bounded = (url, options) => request(url, { ...options, signal: AbortSignal.timeout(30_000) });
   const github = git.github({ repository: REPO, token, fetch: bounded });
@@ -25,6 +25,7 @@ export async function uploadReceipt({ bundleId, platform, version, number, sha, 
     if (created.status !== 201 || !draft?.draft || draft.tag_name !== storageTag) {
       throw new Error("Cannot create private receipt draft");
     }
+    if (!releases.some(r => r.id === draft.id)) releases.push(draft);
   }
 
   const assets = [];

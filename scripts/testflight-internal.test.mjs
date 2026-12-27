@@ -45,7 +45,7 @@ test("selectInternalBuild skips non-app changes after a release tag and picks ne
   assert.equal(selected.sha, appSha);
   assert.equal(selected.version, "1.0.1");
   assert.equal(selected.tag, "v1.0.1");
-  assert.equal(selected.subject, "fix: keep tabs aligned");
+  assert.ok(!Object.hasOwn(selected, "subject"));
 
   const explicit = selectInternalBuild({ cwd: dir, shaInput: siteSha.slice(0, 7) });
   assert.equal(explicit.hasChanges, true);
@@ -67,7 +67,7 @@ test("selectInternalBuild uploads for every input of the archive, and not for it
     assert.equal(selectInternalBuild({ cwd: dir }).hasChanges, false, path);
   }
   for (const path of ["Core/AdblockFFI/src/lib.rs", "rust-toolchain.toml", "patches/darkreader.patch", "scripts/third-party.json",
-    "scripts/third-party.sh", "LICENSE", "changelog.d/XEN-1.json", ".github/app-size.json"]) {
+    "scripts/third-party.sh", "LICENSE", "changelog.d/XEN-1.json", ".github/app-size.json", ".github/feature-notes.json"]) {
     git("tag", "-f", "v1.0.0", last);
     last = commit("build: change " + path, { [path]: "change" });
     const { hasChanges, sha } = selectInternalBuild({ cwd: dir });
@@ -75,7 +75,7 @@ test("selectInternalBuild uploads for every input of the archive, and not for it
   }
 });
 
-test("formatInternalWhatsNew prefixes short SHA and falls back to commit subject", () => {
+test("formatInternalWhatsNew prefixes short SHA without exposing a filtered commit subject", () => {
   assert.equal(
     formatInternalWhatsNew({
       sha: "6aa886b82ba381ff108eb4a645150c84164b8a27",
@@ -91,7 +91,7 @@ test("formatInternalWhatsNew prefixes short SHA and falls back to commit subject
       subject: "fix: align controls",
       notesText: "   ",
     }),
-    "Internal build (6aa886b): fix: align controls"
+    "Internal build (6aa886b)"
   );
 
   const nearLimitNotes = Array.from({ length: 20 }, (_, i) => `- Change ${i + 1}: ${"x".repeat(186)}`).join("\n");

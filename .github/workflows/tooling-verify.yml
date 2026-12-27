@@ -16,6 +16,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
+      - name: Validate feature release notes
+        run: node scripts/lib/pipeline-notes.mjs check
       - name: Check UI test boundaries
         run: node scripts/check-ui-tests.mjs
       - name: Enforce browser responsiveness

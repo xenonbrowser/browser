@@ -9,6 +9,7 @@ import { latestVersion, parseVersion } from "@maudecode/ci/lib/release.js";
 import routes from "../.github/ci-suites.json" with { type: "json" };
 import { appleClient, xenonApp } from "./distribution.mjs";
 import { git } from "./lib/cli.mjs";
+import { catalog } from "./lib/pipeline-notes.mjs";
 import { pipelineManifest } from "./lib/features.mjs";
 
 export const WHATS_NEW_LIMIT = 4000;
@@ -17,7 +18,7 @@ export const WHATS_NEW_LIMIT = 4000;
 // tooling suite covers the scripts that only run locally or in CI. Tests and checks never reach the archive.
 const APP_PATHS = [
   ...routes.rules.filter(({ suites }) => suites.includes("ios") && !suites.includes("tooling")).flatMap(({ paths }) => paths),
-  "LICENSE", pipelineManifest,
+  "LICENSE", pipelineManifest, catalog,
   "changelog.d/**",
 ].map((path) => ":(glob)" + path).concat(
   ["UITests/**", "HostedTests/**", "Core/Tests/**", "**/*.test.*", "scripts/check-responsiveness.mjs"]
@@ -52,7 +53,7 @@ function truncateToLimit(text, limit) {
   return `${text.slice(0, maxBody).trimEnd()}${ellipsis}`;
 }
 
-export function formatInternalWhatsNew({ sha, subject = "", notesText = "", limit = WHATS_NEW_LIMIT }) {
+export function formatInternalWhatsNew({ sha, notesText = "", limit = WHATS_NEW_LIMIT }) {
   const shortSha = String(sha ?? "").trim().slice(0, 7);
   const header = shortSha ? `Internal build (${shortSha})` : "Internal build";
   const trimmedNotes = String(notesText ?? "").trim();
@@ -62,10 +63,6 @@ export function formatInternalWhatsNew({ sha, subject = "", notesText = "", limi
     const bodyBudget = limit - header.length - 2;
     if (bodyBudget <= 3) return truncateToLimit(header, limit);
     return `${header}\n\n${truncateToLimit(trimmedNotes, bodyBudget)}`;
-  }
-  const trimmedSubject = String(subject ?? "").trim();
-  if (trimmedSubject) {
-    return truncateToLimit(`${header}: ${trimmedSubject}`, limit);
   }
   return truncateToLimit(header, limit);
 }
@@ -132,11 +129,9 @@ export function selectInternalBuild({ shaInput = "", force = false, cwd = proces
     }
   }
 
-  const subject = git(["show", "-s", "--format=%s", sha], { cwd });
   return {
     sha,
     shortSha: sha.slice(0, 7),
-    subject,
     latestTag: latestTag ?? "",
     version,
     tag,
@@ -147,7 +142,7 @@ export function selectInternalBuild({ shaInput = "", force = false, cwd = proces
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values, positionals: [command] } = parseArgs({ allowPositionals: true, options: {
-    sha: { type: "string" }, force: { type: "boolean" }, subject: { type: "string" }, "notes-file": { type: "string" },
+    sha: { type: "string" }, force: { type: "boolean" }, "notes-file": { type: "string" },
     version: { type: "string" }, "build-number": { type: "string" },
   } });
   // Printed when run by hand.
@@ -161,7 +156,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ios.record(output, {
       sha: result.sha,
       "short-sha": result.shortSha,
-      subject: result.subject,
       "latest-tag": result.latestTag,
       version: result.version,
       tag: result.tag,
@@ -182,7 +176,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     // JSON keeps the text on the one line that an output has. The workflow reads it with fromJSON.
     ios.record(output, { "whats-new": JSON.stringify(formatInternalWhatsNew({
       sha: values.sha,
-      subject: values.subject,
       notesText,
     })) });
   } else if (command === "check-build") {

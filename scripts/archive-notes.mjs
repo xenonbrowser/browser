@@ -13,11 +13,12 @@ import git from "@maudecode/ci/lib/release.js";
 import { DESIGN_PIN_RE, SEMVER_RE, SHA_RE, git as sourceGit } from "./lib/cli.mjs";
 import { buildFeatures, checkObservations, inspect, releaseFeatures } from "./lib/features.mjs";
 import { reportProduct, reserveBuild, verifyReservation, workflowBuild } from "./lib/pipeline-build.mjs";
+import { frozenNotes } from "./lib/pipeline-notes.mjs";
 import { uploadReceipt } from "./upload-receipts.mjs";
 import { buildAppBundle, designFile, designRoot, fetchReleases } from "../site/build.mjs";
 import { appleClient, bundleId as xenonBundleId, storeBase, xenonApp } from "./distribution.mjs";
-import { pack, unpack } from "../site/distribution.mjs";
-import { buildNotes, buildSources } from "./release-notes.mjs";
+import { distribution, history, pack, unpack } from "../site/distribution.mjs";
+import { buildNotes, buildSources, versionEntries } from "./release-notes.mjs";
 
 function files(directory) {
   const result = {};
@@ -39,7 +40,12 @@ export function previousRelease({ releases, current }) {
 export function packageNotes(directory, { releases, current, sources }) {
   const { version, sha, number, notes } = current;
   validateBuild(current);
-  buildAppBundle(directory, { releases, current: { ...current, body: notes }, sources });
+  // A processed replacement is only a cursor until Apple confirms distribution.
+  const previous = releases.filter(r => {
+    const builds = history(r);
+    return !builds.some(b => b.pending) || distribution(builds, r.tag_name);
+  });
+  buildAppBundle(directory, { releases: previous, current: { ...current, body: notes }, sources });
   for (const folder of [directory, join(directory, "testflight")]) {
     const installed = readFileSync(join(folder, version + ".html"), "utf8");
     if (!installed.includes("Installed build " + number + "<") || !installed.includes("Xenon " + version + "</h1>")) {
@@ -167,10 +173,17 @@ export async function prepareNotes(directory, input, context) {
   }
   if (!saved) {
     const { tag, version, number, sha } = identity;
-    const { delta, whatsNew } = input;
+    const { delta, base } = input;
+    let { whatsNew } = input;
     const releases = published.map(({ tag_name, body, published_at, html_url }) => ({ tag_name, body, published_at, html_url }));
     const sources = buildSources(sha);
-    const notes = buildNotes({ sha, tag, store, delta, releases, features, whatsNew, variant: identity.variant }, sources);
+    const installed = versionEntries({ tag, sha, releases, base, features }, sources);
+    const edition = snapshot && await frozenNotes(identity, snapshot, installed, context);
+    const { formatInternalWhatsNew, WHATS_NEW_LIMIT } = await import("./testflight-internal.mjs");
+    const textLimit = identity.variant ? WHATS_NEW_LIMIT - formatInternalWhatsNew({ sha }).length - 2 : undefined;
+    const { text, ...notes } = buildNotes({ sha, tag, store, delta, releases, features, whatsNew,
+      variant: identity.variant, edition, base, textLimit }, sources, installed);
+    if (edition) whatsNew = identity.variant ? formatInternalWhatsNew({ sha, notesText: text }) : text;
     const current = { tag, version, number, sha, store, ...notes };
     const publishedAt = new Date().toISOString();
     const proof = packageNotes(directory, { releases, current: { ...current, publishedAt }, sources });
@@ -187,6 +200,7 @@ export async function prepareNotes(directory, input, context) {
     const archive = { identity, current: pack([current])[0], releases, sources, publishedAt, whatsNew, renderer, pages };
     if (features.length || snapshot) Object.assign(archive, { dispatch, features });
     if (snapshot) archive.snapshot = snapshot;
+    if (edition) archive.edition = edition;
     archive.proof = { ...proof, inputs: inputDigest(archive) };
     verifyInputs(archive, identity);
     verifyPackage(directory, archive.proof, identity);
@@ -196,7 +210,25 @@ export async function prepareNotes(directory, input, context) {
 }
 
 export function publicationRecord(archive) {
-  return unpack([structuredClone(archive.current)])[0];
+  if (archive.identity.variant) throw new Error("Internal notes cannot be published");
+  if (!archive.edition) return unpack([structuredClone(archive.current)])[0];
+  const { tag, sha, number, version, store } = archive.current;
+  const notes = "Awaiting public distribution.";
+  return { tag, sha, number, version, store, pending: true, notes, delta: notes };
+}
+
+// Resolve only an Apple-confirmed cursor. No fresh rendering and no private
+// edition fields, product evidence or editorial IDs in the public history.
+export async function confirmedNotes(build, context) {
+  const { tag, sha, number, version, store } = build;
+  const identity = uploadIdentity({ tag, sha, number, version, bundleId: xenonBundleId, platform: "IOS", variant: "" });
+  const archive = await uploadReceipt(identity, context);
+  if (!archive?.edition || !archive.snapshot || archive.snapshot.variant !== "distribution" ||
+      archive.current.store !== store) throw new Error("Missing or conflicting private distribution edition");
+  verifyInputs(archive, identity);
+  checkProducts(archive, await uploadReceipt(identity, context, undefined, "products"));
+  const [{ notes, delta }] = unpack([archive.current]);
+  return { notes, delta };
 }
 
 export function encodeReceipt(archive) {
@@ -350,8 +382,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const { formatInternalWhatsNew } = await import("./testflight-internal.mjs");
     const reservation = client && JSON.parse(readFileSync(reservationFile, "utf8"));
     const archive = await prepareNotes(join(temp, "Changelog"), { ...input, number: reservation?.snapshot.number ?? number,
-      enrolled: Boolean(client), reservation, uploaded: existing, delta,
-      whatsNew: variant ? formatInternalWhatsNew({ sha, subject: process.env.SUBJECT, notesText: whatsNew }) : whatsNew },
+      enrolled: Boolean(client), reservation, uploaded: existing, delta, base: process.env.PREVIOUS,
+      whatsNew: variant ? formatInternalWhatsNew({ sha, notesText: whatsNew }) : whatsNew },
       { releases: await fetchReleases(), summary: process.env.GITHUB_STEP_SUMMARY });
     if (client && existing) await resumeUploaded(archive);
     const record = variant ? "" : Buffer.from(JSON.stringify(publicationRecord(archive))).toString("base64");

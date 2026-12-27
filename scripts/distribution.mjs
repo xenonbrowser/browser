@@ -23,7 +23,12 @@ async function writeRelease(api, release, changes) {
   Object.assign(release, data);
 }
 
-export async function publish(api, record, previous) {
+async function confirmedCopy(build, context) {
+  const { confirmedNotes } = await import("./archive-notes.mjs");
+  return confirmedNotes(build, context ?? { releases: await fetchReleases() });
+}
+
+export async function publish(api, record, previous, context) {
   const { tag, sha, number } = record;
   if (!git.parseVersion(tag) || !record.notes?.trim() || !record.delta?.trim() ||
       !SHA_RE.test(sha) || !/^\d+(?:\.\d+)*$/u.test(number)) throw new Error("Invalid processed build");
@@ -33,9 +38,12 @@ export async function publish(api, record, previous) {
   const builds = history(release);
   const known = builds.find(b => b.number === number);
   if (known?.sha === sha) {
+    // On a retry after promotion, compare against the exact public copy from
+    // the original private receipt, never the pre-publication placeholder.
+    const copy = record.pending && (known.publicAt || known.storeAt) ? await confirmedCopy(record, context) : record;
     // A reviewed backfill may have added anchors to a pre-anchor receipt.
     if (["tag", "version", "store"].some(k => known[k] !== record[k]) ||
-        ["notes", "delta"].some(k => known[k] !== record[k] && plainNotes(known[k]) !== record[k])) {
+        ["notes", "delta"].some(k => known[k] !== copy[k] && plainNotes(known[k]) !== copy[k])) {
       throw new Error("Conflicting published archive for " + tag);
     }
     return;
@@ -152,7 +160,7 @@ async function backfill(api, github, release, app, version, evidence, releases) 
 
 const byVersion = (a, b) => ios.compareNumbers(a.version, b.version) || ios.compareNumbers(a.number, b.number);
 
-export async function reconcile({ api, github, releases, lookup, dryRun, evidence, now = new Date().toISOString() }) {
+export async function reconcile({ api, github, releases, lookup, dryRun, evidence, request, token, now = new Date().toISOString() }) {
   const { app, members, stores, enabled } = await appleSnapshot(api, lookup);
   const mapped = new Set();
   const candidates = [];
@@ -211,6 +219,11 @@ export async function reconcile({ api, github, releases, lookup, dryRun, evidenc
       }
       if (active) build.publicAt ??= now;
       if (build.publicAt) build.active = active;
+      if (build.pending && (build.publicAt || build.storeAt)) {
+        if (!active && !(store?.id === row.id && !store.replaced)) throw new Error("Unconfirmed pending distribution");
+        Object.assign(build, await confirmedCopy(build, { releases, request, token }));
+        delete build.pending;
+      }
     }
     candidates.push({ release, builds });
   }

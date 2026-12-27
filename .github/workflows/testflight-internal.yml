@@ -39,7 +39,6 @@ jobs:
       sha: ${{ steps.select.outputs.sha }}
       version: ${{ steps.select.outputs.version }}
       tag: ${{ steps.select.outputs.tag }}
-      subject: ${{ steps.select.outputs.subject }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,7 +113,6 @@ jobs:
       ref: ${{ needs.prepare.outputs.sha }}
       version: ${{ needs.prepare.outputs.version }}
       tag: ${{ needs.prepare.outputs.tag }}
-      subject: ${{ needs.prepare.outputs.subject }}
       internal-only: true
       verify-project: false
     secrets: inherit
