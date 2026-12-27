@@ -1999,8 +1999,9 @@ for (const [name, inputs, shard, expected, outcome = "success"] of [
     ["removed old", "ci-shard 3 3", "ci-duo"], "failure"],
   ["main with an unavailable runtime", { base: "", background: true }, 2,
     ["removed tv", "removed tv-copy", "-downloadPlatform iOS -buildVersion 27.3", "ci-shard 2 5"]],
-  ["main with a missing runtime", { base: "", background: true }, 1,
-    ["removed tv", "removed tv-copy", "-downloadPlatform iOS -buildVersion 27.3", "ci-shard 1 5"]],
+  ["main with a missing runtime whose first download fails", { base: "", background: true }, 1,
+    ["removed tv", "removed tv-copy", "-downloadPlatform iOS -buildVersion 27.3",
+      "-downloadPlatform iOS -buildVersion 27.3", "ci-shard 1 5"]],
   ["main's last Mac", { base: "", background: true }, 5,
     ["removed tv", "removed tv-copy", "ci-shard 5 5"]],
 ]) test(`simulator tests wait for the runtime removal and the warm-up in ${name}`, async t => {
@@ -2032,7 +2033,8 @@ for (const [name, inputs, shard, expected, outcome = "success"] of [
       esac ;;
     *"runtime delete"*) [ -n "$FOREGROUND" ] || ${hold("waiting")}; echo "removed \${@: -1}" >> "$RUNNER_TEMP/order" ;;
   esac`);
-  stub("xcodebuild", `echo "$*" >> "$RUNNER_TEMP/order"`);
+  stub("xcodebuild", `echo "$*" >> "$RUNNER_TEMP/order"
+    [ "$SHARD/$TOTAL" != 1/5 ] || [ "$(grep -c downloadPlatform "$RUNNER_TEMP/order")" = 2 ]`);
   stub("node", `echo "\${@:2:$#-2}" "\${@:$#}" | sed "s| $RUNNER_TEMP/.*||" >> "$RUNNER_TEMP/order"
     if [ "$2" = ci-warm ]; then ${hold("waiting-for-warm-up")}; echo warmed >> "$RUNNER_TEMP/order"; fi`);
   stub("sleep", `if [ -n "$FOREGROUND" ]; then
