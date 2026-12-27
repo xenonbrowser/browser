@@ -119,6 +119,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// The window that holds the tab.
     weak var host: (any BrowserTabHost)?
+    weak var updates: UpdateNotices?
     private(set) lazy var snapshots = TabSnapshotController(self)
     private(set) lazy var reader = TabReaderController(self)
     private(set) lazy var translator = TabTranslationController(self)
@@ -314,7 +315,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             configuration.applicationNameForUserAgent = "\(Self.safariVersion) Mobile/15E148 Safari/604.1"
         }
         configuration.setURLSchemeHandler(
-            BundledChangelogSchemeHandler(tabShortID: String(id.uuidString.prefix(6)), isPrivate: isPrivate),
+            BundledChangelogSchemeHandler(tabShortID: String(id.uuidString.prefix(6)), isPrivate: isPrivate, updates: updates),
             forURLScheme: ReleaseNotes.bundledScheme
         )
         return activate(configuration)
@@ -680,7 +681,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func startPendingLoad(in webView: WKWebView) {
         guard let pendingLoad, !shouldDeferPendingLoad(pendingLoad) else { return }
         let url: URL
-        if pendingLoad.prefersBundled, let bundled = Self.bundledChangelogURL(for: Self.publicURL(pendingLoad.url)) {
+        if pendingLoad.prefersBundled, let bundled = bundledChangelogURL(for: Self.publicURL(pendingLoad.url)) {
             url = bundled
         } else {
             guard privacySettings != nil else { return }
@@ -699,8 +700,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         Kagi.withoutToken(ReleaseNotes.publicURL(for: url))
     }
 
-    private static func bundledChangelogURL(for url: URL) -> URL? {
-        guard let directory = FeedbackConfiguration.changelog(preview: FeedbackConfiguration.shared.preview) else { return nil }
+    private func bundledChangelogURL(for url: URL) -> URL? {
+        guard let directory = FeedbackConfiguration.changelog(preview: updates?.preview ?? FeedbackConfiguration.shared.preview) else { return nil }
         return ReleaseNotes.bundledURL(for: url, in: directory)
     }
 
@@ -709,7 +710,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard !isPrivate, let view = loadedWebView, let raw = view.url,
               raw.scheme == ReleaseNotes.bundledScheme,
               Self.publicURL(raw) == ReleaseNotes.page(BrowserStore.version),
-              let reports = FeedbackConfiguration.shared.reports, let build = reports.installed?.build else { return }
+              let reports = updates?.reports, let build = reports.installed?.build else { return }
         let notes = host?.canShowReports == true && !isSceneBackgrounded() ? reports.reportedNotes : []
         guard hasReportMarkers || !notes.isEmpty else { return }
         hasReportMarkers = true
@@ -1642,7 +1643,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         if let failedURL,
            failedURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
-           let bundled = Self.bundledChangelogURL(for: failedURL) {
+           let bundled = bundledChangelogURL(for: failedURL) {
             failedNavigation = nil
             let fallback = webView.load(URLRequest(url: bundled))
             track(fallback, restoring: restoring, picked: pickedAddress)
@@ -1876,7 +1877,7 @@ extension BrowserTab: WKNavigationDelegate {
            navigationResponse.isForMainFrame,
            let responseURL = http.url,
            responseURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
-           let bundled = Self.bundledChangelogURL(for: responseURL) {
+           let bundled = bundledChangelogURL(for: responseURL) {
             failedNavigation = nil
             let fallback = webView.load(URLRequest(url: bundled))
             track(fallback, restoring: reconstruction != nil, picked: pickedAddress)

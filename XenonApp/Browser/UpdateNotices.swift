@@ -29,7 +29,14 @@ final class UpdateNotices {
 
     var owesNotes: Bool { didSet { defaults.set(owesNotes, forKey: Keys.owesNotes) } }
 
-    init(defaults: UserDefaults) {
+    // The notice, local page and report markers must describe the same installation.
+    let reports: FeedbackReports?
+    let preview: Bool
+
+    init(defaults: UserDefaults, reports: FeedbackReports? = FeedbackConfiguration.shared.reports,
+         preview: Bool = FeedbackConfiguration.shared.preview) {
+        self.reports = reports
+        self.preview = preview
         self.defaults = defaults
         let last = defaults.string(forKey: Keys.version)
         let legacyInstall = last == nil && defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty == false
@@ -40,7 +47,7 @@ final class UpdateNotices {
             legacyInstall: legacyInstall, walkthroughSeen: walkthroughSeen,
             seen: defaults.stringArray(forKey: Keys.seenHighlights) ?? [],
             pending: defaults.stringArray(forKey: Keys.pendingHighlights) ?? [],
-            canEnrollFeedback: FeedbackConfiguration.shared.reports?.canEnroll == true,
+            canEnrollFeedback: reports?.canEnroll == true,
             previouslyOwed: defaults.bool(forKey: Keys.owesNotes)
         )
         previouslyInstalled = state.previouslyInstalled

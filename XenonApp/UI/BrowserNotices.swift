@@ -37,7 +37,7 @@ struct BrowserNotices: View {
             } else {
                 pageNotice
                 if primary {
-                    if !tab.isPrivate, let openReportedFix, let reports = FeedbackConfiguration.shared.reports {
+                    if !tab.isPrivate, let openReportedFix, let reports = browser.profile.updates.reports {
                         fixNotice(reports, open: openReportedFix)
                     }
                     downloadNotice

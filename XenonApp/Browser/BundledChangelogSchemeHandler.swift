@@ -8,7 +8,10 @@ final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler {
     private let isPrivate: Bool
     private var requests: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    init(tabShortID: String, isPrivate: Bool) {
+    private weak var updates: UpdateNotices?
+
+    init(tabShortID: String, isPrivate: Bool, updates: UpdateNotices? = nil) {
+        self.updates = updates
         self.tabShortID = tabShortID
         self.isPrivate = isPrivate
     }
@@ -19,9 +22,8 @@ final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler {
         requests[id] = Task {
             defer { requests[id] = nil }
             // The distributor lookup can stall. Never hold a local page waiting for it.
-            let feedback = FeedbackConfiguration.shared
-            let preview = feedback.preview
-            let isTestFlight = feedback.reports?.installed.map { $0.build.channel == .testflight } ?? BrowserApplication.profile.isTestFlight
+            let preview = updates?.preview ?? FeedbackConfiguration.shared.preview
+            let isTestFlight = updates?.reports?.installed.map { $0.build.channel == .testflight } ?? BrowserApplication.profile.isTestFlight
             let resource = await Task.detached { () -> ReleaseNotes.BundledResource? in
                 guard let url, let directory = FeedbackConfiguration.changelog(preview: preview) else { return nil }
                 return ReleaseNotes.bundledResource(for: url, in: directory, isTestFlight: isTestFlight)

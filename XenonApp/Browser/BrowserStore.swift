@@ -1046,6 +1046,7 @@ final class BrowserStore {
 
     func bind(_ tab: BrowserTab) {
         tab.host = self
+        tab.updates = profile.updates
         tab.downloads = profile.downloads
         tab.siteIcons = profile.siteIcons
         if privacy.rulesReady { privacy.configure(tab) }

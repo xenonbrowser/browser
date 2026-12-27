@@ -52,6 +52,7 @@ struct BrowserFixture {
         sceneID: String = "single",
         supportsMultipleScenes: Bool = true,
         sharing: BrowserStore? = nil,
+        updates: UpdateNotices? = nil,
         systemLibrary: SystemLibrary? = nil,
         downloads: DownloadStore = DownloadStore(),
         support: SupportStore? = nil,
@@ -66,7 +67,7 @@ struct BrowserFixture {
         syncAccount: @escaping @Sendable (SyncService.Hosted, String) -> SyncAccount = SyncModel.keychainAccount
     ) -> BrowserStore {
         let profile = sharing?.profile ?? BrowserStore.Profile(
-            defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
+            updates: updates, defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
             kagiSession: kagi, clock: clock, websiteDataStore: data,
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
             support: support ?? SupportStore(defaults: defaults),

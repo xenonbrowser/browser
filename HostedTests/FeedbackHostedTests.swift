@@ -1,0 +1,409 @@
+import UIKit
+import WebKit
+import XCTest
+@testable import Xenon
+import XenonCore
+
+final class FeedbackHostedTests: HostedView {
+    private let portrait = HostedVariant(size: HostedSize.padPortrait)
+
+    private func browser(following: Bool = true, interrupted: Bool = false) async throws -> HostedBrowser {
+        let host = try await HostedBrowser(in: self, feedbackPreview: FeedbackPreview(), following: following) { fixture in
+            fixture.defaults.set(true, forKey: BrowserStore.Keys.feedbackTipSeen)
+            fixture.defaults.set(false, forKey: ToolbarOptions.bottomKey)
+            fixture.defaults.set("handle,settings,tabs", forKey: ToolbarButton.key)
+            if interrupted { fixture.defaults.set(UUID().uuidString, forKey: BrowserStore.Keys.activeSession) }
+        }
+        host.profiles.markTestFlight()
+        return host
+    }
+
+    private func reports(_ messages: [String] = ["Sample fix"]) async throws -> HostedBrowser {
+        let host = try await browser()
+        let inbox = try XCTUnwrap(host.feedback.reports)
+        await inbox.load()
+        for message in messages {
+            host.feedback.edit { $0.notes = message }
+            host.feedback.followChoice = .once
+            await host.feedback.send()
+        }
+        XCTAssertEqual(inbox.items.count, messages.count)
+        // Leave the feed unread until the list is on screen. A refresh before
+        // mounting can acknowledge the notice behind the incoming sheet.
+        await inbox.load()
+        _ = try XCTUnwrap(inbox.installed, "The simulator must bundle its preview release")
+        return host
+    }
+
+    private func reportRow(_ status: String, in window: UIWindow, updated: Bool? = nil) -> NSObject? {
+        elements(in: window, firstOnly: true) {
+            $0.accessibilityTraits.contains(.button) && $0.accessibilityLabel?.contains(status) == true &&
+                !$0.accessibilityFrame.isEmpty && (updated == nil || ($0.accessibilityValue == "Updated") == updated)
+        }.first
+    }
+
+    private func row(_ status: String, in window: UIWindow, updated: Bool? = nil) async throws -> NSObject {
+        var match: NSObject?
+        try await awaitCondition("Report showing \(status)") {
+            match = self.reportRow(status, in: window, updated: updated)
+            return match != nil
+        }
+        return try XCTUnwrap(match)
+    }
+
+    private func reportList(_ host: HostedBrowser, variant: HostedVariant? = nil) throws -> UIWindow {
+        host.browser.pendingEntry = .init(url: BrowserEntry.link("report"))
+        return try host.mount(.browser, variant: variant ?? portrait)
+    }
+
+    private func viewFix(_ host: HostedBrowser, in window: UIWindow, count: Int, first: String) async throws {
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let link = try await awaitElement("View fix", in: window)
+        guard await completedNavigation(of: tab, action: { XCTAssertTrue(HostedAccessibility.activate(link)) }) else { return }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        XCTAssertEqual(view.url?.scheme, ReleaseNotes.bundledScheme)
+        XCTAssertEqual(tab.url, ReleaseNotes.page(BrowserStore.version))
+        // The isolated content world badges the page after navigation finishes.
+        let result = try await underHostCeiling("Waiting for reported entries in the installed changelog") {
+            let checks = try await view.callAsyncJavaScript("""
+                const badges = () => [...document.querySelectorAll('.cl-reported')];
+                if (!badges().length) await new Promise(resolve => {
+                    const observer = new MutationObserver(() => {
+                        if (badges().length) { observer.disconnect(); resolve(); }
+                    });
+                    observer.observe(document.body, {childList: true, subtree: true});
+                });
+                const row = badges()[0].parentElement;
+                const rect = row.getBoundingClientRect();
+                const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                return [badges().filter(b => b.innerText === 'You reported this').length === count,
+                        row.innerText.includes(first) && row.contains(hit),
+                        [...document.links].some(link => link.innerText.includes('All releases'))];
+                """, arguments: ["count": count, "first": first], contentWorld: .page)
+            return try XCTUnwrap(checks as? [Bool])
+        }
+        XCTAssertEqual(result, [true, true, true], "Expected \(count) badges, a hittable first result (\(first)) and All releases")
+    }
+
+    func testInstalledFixNoticeOpensTheChangeWithoutAlerts() async throws {
+        let host = try await reports(["Sample fix 2", "Sample fix"])
+        let window = try reportList(host, variant: .init(size: HostedSize.padPortrait, style: .dark, textSize: .extraLarge))
+        _ = try await row("Fix available", in: window)
+        XCTAssertEqual(host.feedback.reports?.reportedNotes.count, 2)
+        XCTAssertNotNil(host.feedback.reports?.nextFix)
+        try await press("Close", in: window)
+        try await awaitCondition("My Reports closed") { window.rootViewController?.presentedViewController == nil }
+        try await commitDisplay(of: window)
+        let notice = "You helped make Xenon better"
+        _ = try XCTUnwrap(accessible(notice, in: window), "The installed fixes must surface without alerts")
+        try await viewFix(host, in: window, count: 2, first: "Find a saved bookmark faster.")
+        try await awaitNoElement(notice, in: window)
+    }
+
+    func testFollowedFixOpensItsInstalledEntry() async throws {
+        let host = try await reports()
+        let window = try reportList(host)
+        let fixed = try await row("Fix available", in: window)
+        XCTAssertTrue(HostedAccessibility.activate(fixed))
+        try await awaitElement("Sample fix", in: window)
+        try await viewFix(host, in: window, count: 1, first: "Tabs reopen in the right order.")
+    }
+
+    func testInstalledFixMovesItsOpenedReportToArchived() async throws {
+        let host = try await reports()
+        let window = try host.mount(.reports, variant: portrait)
+        let fixed = try await row("Fix available", in: window, updated: true)
+        XCTAssertNil(accessible("Archived Reports", in: window))
+        XCTAssertTrue(HostedAccessibility.activate(fixed))
+        try await awaitElement("Sample fix", in: window)
+        try await awaitCondition("Read fix archived") { host.feedback.reports?.archived.count == 1 }
+        try await back(from: "Report Details", in: window)
+        try await awaitElement("No Active Reports", in: window)
+        XCTAssertNil(reportRow("Fix available", in: window))
+        try await press("Archived Reports", in: window)
+        try await navigationBar("Archived Reports", in: window)
+        let archived = try await row("Fix available", in: window, updated: false)
+        XCTAssertTrue(HostedAccessibility.activate(archived))
+        try await awaitElement("Sample fix", in: window)
+        try await awaitElement("Status History", in: window)
+        try await awaitElement("Forget Report", in: window)
+    }
+
+    func testMarkAllAsReadClearsEveryUpdatedReport() async throws {
+        let host = try await reports(["A sample report", "Sample fix for the App Store", "Sample fix"])
+        let window = try host.mount(.reports, variant: portrait)
+        _ = try await row("Fix available", in: window, updated: true)
+        _ = try await row("In progress", in: window, updated: true)
+        try await press("Mark All as Read", in: window)
+        try await awaitElement("Archived Reports", in: window)
+        try await awaitNoElement("Mark All as Read", in: window)
+        _ = try await row("In progress", in: window, updated: false)
+        XCTAssertNil(reportRow("Fix available", in: window))
+        let other = try await row("Fixed", in: window, updated: false)
+        XCTAssertTrue(HostedAccessibility.activate(other))
+        try await awaitElement("Fixed, coming in a future update", in: window)
+        XCTAssertNil(accessible("Fix available", in: window))
+        XCTAssertNil(accessible("App Store", in: window, prefix: true))
+    }
+
+    func testStillHappeningSendsANewReportAboutAFixWithoutANote() async throws {
+        let sample = "Sample fix without a note"
+        let host = try await reports([sample])
+        let window = try reportList(host, variant: .init(size: HostedSize.padPortrait, textSize: .accessibilityMedium))
+        let fixed = try await row("Fix available", in: window)
+        XCTAssertTrue(HostedAccessibility.activate(fixed))
+        try await awaitElement("Your version of Xenon should already have this fix.", in: window)
+        let again = try await requireElementScrolling("Still Happening", in: window)
+        XCTAssertNil(accessible("View fix", in: try frontView(in: window)))
+        XCTAssertTrue(HostedAccessibility.activate(again))
+        try await value("feedback.message", equals: sample, in: window)
+        _ = try await requireElementScrolling("Include Browser Diagnostics", in: window)
+        try await flip("Include Browser Diagnostics", from: true, in: window)
+        let version = try await requireElementScrolling("feedback.version", in: window)
+        let shown = (version.accessibilityLabel ?? "") + (version.accessibilityValue ?? "")
+        XCTAssertTrue(shown.contains(/Xenon Version.*\d+\.\d+.* \(\d+\)/), shown)
+        try await press("feedback.sendButton", in: window)
+        try await press("Send Report", in: window)
+        try await awaitElement("Feedback Sent", in: window)
+    }
+
+    private func feedbackSettings(_ host: HostedBrowser) async throws -> UIWindow {
+        let window = try host.mount(.browser, variant: portrait)
+        try await press("Settings", in: window)
+        try await openSettingsRow("Feedback", in: window)
+        try await navigationBar("Feedback", in: window)
+        return window
+    }
+
+    func testStillHappeningReplacesSettingsWithTheFilledReport() async throws {
+        let host = try await reports()
+        let window = try await feedbackSettings(host)
+        try await press("My Reports", in: window)
+        try await navigationBar("My Reports", in: window)
+        // Feedback's summary can also say "Fix available" during the push.
+        let fixed = try await row("Fix available", in: window, updated: true)
+        XCTAssertTrue(HostedAccessibility.activate(fixed))
+        try await awaitElement("View fix", in: window)
+        try await press("Still Happening", in: window)
+        try await value("feedback.message", equals: "Sample fix", in: window)
+        try await awaitNoElement("Report Details", in: window)
+    }
+
+    func testMyReportsWithNoOpenTabs() async throws {
+        let host = try await browser()
+        let tabs = host.browser.tabManager
+        let window = try host.mount(.browser, variant: portrait)
+        try await awaitElement("Tabs", in: window)
+        tabs.close(try XCTUnwrap(tabs.selectedTab))
+        try await awaitElement("No Tabs", in: window)
+        try await press("Tab options", in: window)
+        try await press("Settings", in: window)
+        try await openSettingsRow("Feedback", in: window)
+        try await press("My Reports", in: window)
+        try await navigationBar("My Reports", in: window)
+        try await awaitElement("No Followed Reports", in: window)
+        XCTAssertNil(tabs.selectedTab)
+    }
+
+    func testAlwaysFollowHelpFitsBesideOtherInfoButtons() async throws {
+        let host = try await browser()
+        let window = try host.mount(.settings(.feedback), variant: portrait)
+        try await press("About Always Follow Reports", in: window)
+        let body = try await help("Turning this off keeps", in: window)
+        let scroll = try reader(for: body, in: window)
+        try await commitDisplay(of: window)
+        let frame = scroll.convert(scroll.bounds, to: window.screen.coordinateSpace)
+        XCTAssertLessThanOrEqual(body.accessibilityFrame.maxY, frame.maxY + 1)
+        let close = try await awaitElement("Close help", in: window)
+        XCTAssertTrue(isHittable(close, in: window))
+    }
+
+    private func openGeneral(in window: UIWindow) async throws {
+        try await awaitElement("This Page", in: window)
+        try await press("Xenon in General", in: window)
+        try await navigationBar("Send Feedback", in: window)
+        _ = try await area(in: window)
+    }
+
+    private func area(in window: UIWindow) async throws -> NSObject {
+        // SwiftUI combines the label and current selection in one navigation link.
+        try await control("Area", in: window, prefix: true, matching: {
+            $0.accessibilityTraits.contains(.button) && !$0.accessibilityFrame.isEmpty
+        })
+    }
+
+    private func general(_ host: HostedBrowser, variant: HostedVariant? = nil) async throws -> UIWindow {
+        let window = try host.mount(.browser, variant: variant ?? portrait)
+        try await press("Send Feedback", in: window)
+        try await openGeneral(in: window)
+        return window
+    }
+
+    private func write(_ text: String, in window: UIWindow) async throws {
+        let field = try await control("feedback.message", in: window, matching: { ($0 as? UITextView)?.isEditable == true })
+        let input = try XCTUnwrap(field as? UITextView)
+        XCTAssertTrue(input.becomeFirstResponder())
+        input.insertText(text)
+        try await value("feedback.message", equals: text, in: window)
+        input.resignFirstResponder()
+    }
+
+    private func submit(in window: UIWindow) async throws {
+        try await write("A sample report", in: window)
+        try await press("feedback.sendButton", in: window)
+    }
+
+    func testFeedbackFollowChoiceIsVoluntary() async throws {
+        let host = try await browser()
+        let window = try await general(host, variant: .init(size: HostedSize.padLandscape))
+        try await submit(in: window)
+        try await toggle("Follow Report", isOn: true, in: window)
+        try await toggle("Always Follow", isOn: false, in: window)
+        try await press("About Follow Report", in: window)
+        _ = try await help("private, even from us", in: window)
+        try await toggle("Follow Report", isOn: true, in: window)
+        XCTAssertTrue(try XCTUnwrap(host.feedback.reports).items.isEmpty)
+    }
+
+    func testFollowedFeedbackOpensVerifiedHistory() async throws {
+        let host = try await browser()
+        let window = try await general(host)
+        try await submit(in: window)
+        try await flip("Always Follow", from: false, in: window)
+        try await press("Send Report", in: window)
+        try await awaitElement("Report Notifications", in: window)
+        try await press("My Reports", in: window)
+        let item = try await row("In progress", in: window)
+        let label = try XCTUnwrap(item.accessibilityLabel)
+        XCTAssertTrue(label.contains("General Report"))
+        XCTAssertFalse(label.contains("A sample report"))
+        XCTAssertTrue(HostedAccessibility.activate(item))
+        try await navigationBar("Report Details", in: window)
+        try await awaitElement("Issue created", in: window)
+        try await awaitElement("A sample report", in: window)
+        try await awaitElement("Forget Report", in: window)
+        try await control("First seen", in: window, prefix: true)
+    }
+
+    func testAlwaysFollowSettingOffersSkipAfterRelaunch() async throws {
+        let host = try await browser()
+        let settings = try host.mount(.settings(.feedback), variant: portrait)
+        try await flip("Always Follow Reports", from: false, in: settings)
+        hostedScene.dismantleWindows()
+        // Recreate the inbox and composer from disk, so an in-memory toggle alone cannot pass.
+        let reopened = try HostedBrowser.composer(FeedbackPreview(), fixture: host.fixture)
+        let window = try host.mount(BrowserRootView(windowScene: nil, feedbackStore: reopened), variant: portrait)
+        try await press("Send Feedback", in: window)
+        try await openGeneral(in: window)
+        _ = try await requireElementScrolling("Follow This Report", in: window)
+        try await flip("Follow This Report", from: true, in: window)
+        try await submit(in: window)
+        try await awaitElement("Feedback Sent", in: window)
+        XCTAssertNil(accessible("My Reports", in: window))
+        XCTAssertFalse(reopened.requestedFollow)
+    }
+
+    func testPrivateGeneralFeedbackDoesNotOfferFollowing() async throws {
+        let host = try await browser()
+        host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false
+        try await host.load(article())
+        let window = try await general(host)
+        try await submit(in: window)
+        try await awaitElement("Feedback Sent", in: window)
+        XCTAssertNil(accessible("My Reports", in: window))
+        XCTAssertNil(accessible("Report Notifications", in: window))
+        XCTAssertTrue(try XCTUnwrap(host.feedback.reports).items.isEmpty)
+    }
+
+    func testFeedbackPageLeadsWithSendFeedbackWithoutFollowing() async throws {
+        let host = try await browser(following: false)
+        let window = try host.mount(.browser, variant: portrait)
+        try await press("Settings", in: window)
+        try await openSettingsRow("About", in: window)
+        try await navigationBar("About", in: window)
+        let sheet = try frontView(in: window)
+        XCTAssertNil(accessible("Send Feedback", in: sheet))
+        try await back(from: "About", in: window)
+        try await press("Feedback", in: window)
+        try await navigationBar("Feedback", in: window)
+        let send = try await control("Send Feedback", in: sheet)
+        XCTAssertNil(accessible("My Reports", in: sheet))
+        XCTAssertNil(accessible("Always Follow Reports", in: sheet))
+        XCTAssertTrue(HostedAccessibility.activate(send))
+        try await openGeneral(in: window)
+    }
+
+    func testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications() async throws {
+        let host = try await browser()
+        let window = try await feedbackSettings(host)
+        let sheet = try frontView(in: window)
+        let send = try await control("Send Feedback", in: sheet)
+        let reports = try await control("My Reports", in: sheet)
+        XCTAssertLessThan(send.accessibilityFrame.maxY, reports.accessibilityFrame.minY)
+        try await awaitElement("Always Follow Reports", in: window)
+        XCTAssertNil(accessible("Report Notifications", in: sheet))
+        try await press("Notifications", in: window)
+        try await navigationBar("Notifications", in: window)
+        let master = "Report Notifications"
+        let toggle = try await awaitElement(master, in: window)
+        let initial = try XCTUnwrap(toggle.accessibilityValue)
+        // Milestones are device choices, independent of the active profile.
+        let key = ReportNotice.started.key
+        let previous = UserDefaults.standard.object(forKey: key) as? Bool
+        defer { UserDefaults.standard.set(previous, forKey: key) }
+        try await flip("Work Started", from: previous ?? ReportNotice.started.defaultEnabled, in: window)
+        let current = try await awaitElement(master, in: window)
+        XCTAssertEqual(current.accessibilityValue, initial)
+        let push = try await requireElementScrolling("Background Push", in: window)
+        XCTAssertTrue(push.accessibilityTraits.contains(.notEnabled))
+    }
+
+    func testGeneralFeedbackLetsYouOptOutOfTriage() async throws {
+        let host = try await browser(following: false)
+        let window = try await general(host)
+        try await write("General feedback", in: window)
+        let diagnostics = "Include Browser Diagnostics", triage = "AI triage", send = "feedback.sendButton"
+        _ = try await requireElementScrolling(diagnostics, in: window)
+        try await flip(diagnostics, from: true, in: window)
+        _ = try await requireElementScrolling(triage, in: window)
+        try await control(send, in: window, matching: { !$0.accessibilityTraits.contains(.notEnabled) })
+        XCTAssertNil(accessible("Email Support", in: window))
+        try await flip(triage, from: true, in: window)
+        try await awaitElement("Email Support", in: window)
+        try await control(send, in: window, matching: { $0.accessibilityTraits.contains(.notEnabled) })
+        try await flip(diagnostics, from: false, in: window)
+        try await toggle(triage, isOn: false, in: window)
+        try await control(send, in: window, matching: { $0.accessibilityTraits.contains(.notEnabled) })
+        XCTAssertNil(accessible("This report changed in another window", in: window, prefix: true))
+        _ = try await requireElementScrolling("Email Support", in: window)
+        let button = try await control("Email Support", in: window, matching: { !$0.accessibilityTraits.contains(.notEnabled) })
+        let cell = try XCTUnwrap(elements(in: window) { node in
+            guard let cell = node as? UICollectionViewCell else { return false }
+            return self.accessible("Email Support", in: cell) === button
+        }.first as? UICollectionViewCell)
+        try await commitDisplay(of: window)
+        let frame = cell.convert(cell.bounds, to: window.screen.coordinateSpace)
+        try await gesture(in: window, from: CGPoint(x: frame.minX + frame.width * 0.85, y: frame.midY))
+        try await awaitElement("Share Diagnostics", in: window)
+    }
+
+    func testUnexpectedCloseOpensCrashReportForReview() async throws {
+        let host = try await browser(interrupted: true)
+        let window = try host.mount(.browser, variant: portrait)
+        try await press("Send Report", in: window)
+        try await value("feedback.message", equals: "Xenon closed unexpectedly.", in: window)
+        try await awaitElement("feedback.sendButton", in: window)
+        let before = try await navigationBar("Send Feedback", in: window).frame.minY
+        let link = try await area(in: window)
+        XCTAssertTrue(HostedAccessibility.activate(link))
+        try await awaitElement("Crash or freeze", in: window)
+        let bar = try await navigationBar("Area", in: window)
+        XCTAssertEqual(bar.frame.minY, before, accuracy: 2)
+        try await back(from: "Area", in: window)
+        try await awaitElement("feedback.message", in: window)
+        try await press("Close", in: window)
+        try await awaitNoElement("feedback.message", in: window)
+        XCTAssertNil(accessible("Send Report", in: window))
+        XCTAssertNil(host.browser.interruptedSession)
+    }
+}

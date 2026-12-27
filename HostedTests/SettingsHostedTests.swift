@@ -5,6 +5,33 @@ import XCTest
 import XenonCore
 
 extension HostedView {
+    func help(_ text: String, in window: UIWindow) async throws -> NSObject {
+        var body: NSObject?
+        try await awaitCondition("Help containing \(text)") {
+            body = self.elements(in: window, firstOnly: true) {
+                $0.accessibilityLabel?.contains(text) == true && !$0.accessibilityFrame.isEmpty
+            }.first
+            return body != nil
+        }
+        return try XCTUnwrap(body)
+    }
+
+    func reader(for body: NSObject, in window: UIWindow) throws -> UIScrollView {
+        let scrolls = elements(in: window) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
+        return try XCTUnwrap(scrolls.first { scroll in elements(in: scroll) { $0 === body }.first != nil })
+    }
+
+    @discardableResult
+    func navigationBar(_ title: String, in window: UIWindow) async throws -> UINavigationBar {
+        var bar: UINavigationBar?
+        try await awaitCondition("Navigation bar for \(title)") {
+            bar = self.elements(in: window) { $0 is UINavigationBar }.compactMap { $0 as? UINavigationBar }
+                .last { $0.topItem?.title == title && !$0.isHidden && !$0.bounds.isEmpty }
+            return bar != nil
+        }
+        return try XCTUnwrap(bar)
+    }
+
     /// Measure from the first laid-out row through the navigation transition, including the final layout.
     @discardableResult
     func arrives(_ name: String, on page: String, in window: UIWindow, before: CGRect? = nil) async throws -> NSObject {
@@ -13,13 +40,8 @@ extension HostedView {
             !element.accessibilityFrame.isEmpty && (page != "Settings" || element.accessibilityTraits.contains(.button))
         }
         let first = try await control(name, in: window, matching: matches).accessibilityFrame
-        var bar: UINavigationBar?
-        try await awaitCondition("Navigation bar for \(page)") {
-            bar = self.elements(in: window) { $0 is UINavigationBar }.compactMap { $0 as? UINavigationBar }
-                .last { $0.topItem?.title == page && !$0.isHidden && !$0.bounds.isEmpty }
-            return bar != nil
-        }
-        let navigation = try XCTUnwrap(bar?.delegate as? UINavigationController)
+        let bar = try await navigationBar(page, in: window)
+        let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
         var movement: CGFloat = 0
         try await awaitCondition("Completed slide to \(page)") {
             guard let row = self.accessible(name, in: window, matching: matches) else { return false }
@@ -55,22 +77,6 @@ final class SettingsHostedTests: HostedView {
     private func settings(_ page: SettingsPage? = nil, text: UIContentSizeCategory = .large) async throws -> UIWindow {
         let host = try await HostedBrowser(in: self)
         return try host.mount(.settings(page), variant: .init(size: HostedSize.padPortrait, textSize: text))
-    }
-
-    private func help(_ text: String, in window: UIWindow) async throws -> NSObject {
-        var body: NSObject?
-        try await awaitCondition("Help containing \(text)") {
-            body = self.elements(in: window, firstOnly: true) {
-                $0.accessibilityLabel?.contains(text) == true && !$0.accessibilityFrame.isEmpty
-            }.first
-            return body != nil
-        }
-        return try XCTUnwrap(body)
-    }
-
-    private func reader(for body: NSObject, in window: UIWindow) throws -> UIScrollView {
-        let scrolls = elements(in: window) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
-        return try XCTUnwrap(scrolls.first { scroll in elements(in: scroll) { $0 === body }.first != nil })
     }
 
     func testSettingHelpPointsDownWhenThereIsRoomAbove() async throws {
