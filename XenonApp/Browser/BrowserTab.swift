@@ -124,7 +124,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) lazy var reader = TabReaderController(self)
     private(set) lazy var translator = TabTranslationController(self)
     private(set) lazy var popUps = TabPopUpController(self)
-    private(set) lazy var dialogs = TabPageDialogs(self)
+    private var pageDialogs: TabPageDialogs?
+    var dialogs: TabPageDialogs {
+        if let pageDialogs { return pageDialogs }
+        let dialogs = TabPageDialogs(self)
+        pageDialogs = dialogs
+        return dialogs
+    }
     /// Only a live WebKit child has an opener. Restoring a tab never restores this permission.
     private var openerID: UUID?
     /// The tab whose tapped link opened this one, kept in memory only. A script's window has none.
@@ -464,7 +470,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         loadedWebView = nil
     }
 
-    deinit {
+    isolated deinit {
+        pageDialogs?.cancelPanel()
         processRiskGrace?.cancel()
         scriptPreparation?.cancel()
         webProcessWarmup?.cancel()
@@ -1425,9 +1432,7 @@ extension BrowserTab: WKNavigationDelegate {
         if offeredTheme != nil { offeredTheme = nil }
         if offersVoiceDownload { offersVoiceDownload = false }
         controls = .shown
-        reader.pageReplaced()
-        translator.pageReplaced()
-        documents += 1
+        replaceDocument()
         (webView.superview as? BrowserWebView.PageHost)?.seatPage()
         faviconURL = nil
         pickedAddress = nil
@@ -1499,8 +1504,17 @@ extension BrowserTab: WKNavigationDelegate {
         }
     }
 
+    /// Invalidate outstanding script replies and release their controls together, even
+    /// when the process ends behind an error and no new navigation will commit.
+    private func replaceDocument() {
+        documents += 1
+        reader.pageReplaced()
+        translator.pageReplaced()
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if loadedWebView === webView {
+            replaceDocument()
             cancelScreenshot()
             endDocumentPrompts()
         }
@@ -1519,7 +1533,6 @@ extension BrowserTab: WKNavigationDelegate {
         hasRenderedDocument = false
         retireNavigation()
         pendingLoad = nil
-        documents += 1
         snapshots.clearPagePreview()
         if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme, !attemptedBundledRecovery {
             attemptedBundledRecovery = true
@@ -1833,7 +1846,10 @@ extension BrowserTab: WKNavigationDelegate {
         if navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload {
             traceNavigation("policy asked", in: webView)
             await preparePageScripts(for: url, in: webView)
-            if loadedWebView === webView { allowedNavigation = true }
+            if loadedWebView === webView, departure == departures {
+                dialogs.mainFrameDestination = url
+                allowedNavigation = true
+            }
             traceNavigation("policy allowed", in: webView)
         }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
@@ -1946,8 +1962,11 @@ extension BrowserTab: WKUIDelegate {
 
     @available(iOS 27.0, *)
     func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
-                 initiatedBy frame: WKFrameInfo) async -> WKPermissionDecision {
-        await dialogs.locationPermission(in: webView, host: origin.host)
+                 initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        // An async delegate would keep the tab alive until the question it owns was answered.
+        Task.immediate { [dialogs, host = origin.host] in
+            decisionHandler(await dialogs.locationPermission(in: webView, host: host))
+        }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,

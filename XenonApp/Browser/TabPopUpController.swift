@@ -129,10 +129,11 @@ final class TabPopUpController: TabController {
               tab.isDisplayedInWindow(), !tab.isPrivateLocked(), !tab.isSceneBackgrounded(),
               // A lock that came and went while the app answered took the offer with it.
               blockedPopUps.recent.contains(where: { $0.id == id }),
-              let child = tab.host?.openWindow(view.configuration, url: destination, prompt: prompt, from: tab)
+              let child = tab.host?.openWindow(view.configuration, url: destination, prompt: prompt, from: tab),
+              let opened = child.uiDelegate as? BrowserTab
         else { return false }
         // Unlike a live WebKit window, this request was cancelled before a child existed.
-        child.load(URLRequest(url: destination))
+        opened.load(destination, routed: true)
         return true
     }
 

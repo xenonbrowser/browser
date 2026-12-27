@@ -426,6 +426,39 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertNil(root.presentedViewController, "A hidden tab")
     }
 
+    func testProvisionalSignInUsesOnlyTheDestinationEvenBeforeWebKitUpdatesItsURL() async throws {
+        let destination = try XCTUnwrap(URL(string: "HTTPS://router.example/settings"))
+        let basic = NSURLAuthenticationMethodHTTPBasic
+        let server = signInSpace(port: 443, protocol: "https", method: basic)
+        for previous in [nil, URL(string: "http://old.example:8080/")] {
+            let tab = BrowserTab(isPrivate: true, websiteDataStore: .nonPersistent()).hosted()
+            let view = tab.displayWebView()
+            let window = try showing(view)
+            defer { tab.dialogs.cancelPanel(); window.isHidden = true }
+            let root = try XCTUnwrap(window.rootViewController)
+            if let previous {
+                await completedNavigation(of: tab) { view.loadHTMLString("Earlier", baseURL: previous) }
+            }
+            // Hold the load at the privacy gate so the view still names the old page.
+            tab.load(destination)
+            XCTAssertFalse(tab.committed)
+            XCTAssertEqual(view.url, previous)
+            for other in [signInSpace("old.example", method: basic), signInSpace(port: 8443, protocol: "https", method: basic)] {
+                XCTAssertEqual(challenge(tab, in: view, other).dispositions, [.performDefaultHandling])
+                XCTAssertNil(root.presentedViewController)
+                tab.dialogs.cancelPanel()
+                try await promptLeaves(root)
+            }
+            let answers = challenge(tab, in: view, server)
+            let prompt = root.presentedViewController as? UIAlertController
+            XCTAssertEqual(prompt?.title, "https://router.example")
+            XCTAssertNil(prompt?.message)
+            XCTAssertTrue(answers.dispositions.isEmpty)
+            tab.dialogs.cancelPanel()
+            try await promptLeaves(root)
+        }
+    }
+
     /// Leaving the page takes its sign-in away, and WebKit hears one answer.
     func testServerSignInLeavesWithItsPage() async throws {
         let fixture = try BrowserFixture()
@@ -454,6 +487,34 @@ final class BrowserPrivacyTests: XCTestCase {
             XCTAssertEqual(answers.dispositions, [.performDefaultHandling], name)
             tab.dialogs.cancelPanel()
             XCTAssertEqual(answers.dispositions.count, 1, name)
+        }
+    }
+
+    func testPendingSignInEndsOnceWhenTheAlertOrTabGoesAway() async throws {
+        let page = try XCTUnwrap(URL(string: "http://router.example:8080/"))
+        for releaseTab in [false, true] {
+            var tab: BrowserTab? = BrowserTab(isPrivate: true, websiteDataStore: .nonPersistent()).hosted()
+            let view = try XCTUnwrap(tab?.displayWebView())
+            let window = try showing(view)
+            let root = try XCTUnwrap(window.rootViewController)
+            defer { root.dismiss(animated: false); window.isHidden = true }
+            await completedNavigation(of: try XCTUnwrap(tab)) { view.loadHTMLString("Router", baseURL: page) }
+            let answers = challenge(try XCTUnwrap(tab), in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
+            let alert = try XCTUnwrap(root.presentedViewController as? UIAlertController)
+            try await rendered("Sign-in ready") { alert.viewIfLoaded?.window != nil && !alert.isBeingPresented }
+            XCTAssertTrue(answers.dispositions.isEmpty)
+            if releaseTab {
+                let released: @MainActor () -> Bool = { [weak tab] in tab == nil }
+                tab = nil
+                try await rendered("Tab released", released)
+            } else {
+                await withCheckedContinuation { done in root.dismiss(animated: false) { done.resume() } }
+                try await promptLeaves(root)
+                await ScreenRefreshes.wait(1)
+            }
+            XCTAssertEqual(answers.dispositions, [.performDefaultHandling], releaseTab ? "Tab released" : "Alert dismissed")
+            tab?.dialogs.cancelPanel()
+            XCTAssertEqual(answers.dispositions.count, 1)
         }
     }
 

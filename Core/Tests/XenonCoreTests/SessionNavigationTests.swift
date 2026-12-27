@@ -1217,6 +1217,33 @@ extension BrowserSessionTests {
         }
     }
 
+    func testTerminatedPageReleasesReaderAndTranslationBeforeAnotherCommit() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let page = try article()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab), view = tab.displayWebView()
+        let url = try page.url("/reader-auto")
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        tab.reader.toggleReader()
+        try await rendered("Reader opened") { tab.reader.isReader }
+
+        // End the process in the same actor turn, before Reader's suspended work can finish.
+        tab.reader.toggleReader()
+        XCTAssertTrue(tab.reader.changingReader)
+        try endProcess(of: view)
+        XCTAssertFalse(tab.reader.changingReader)
+        XCTAssertFalse(tab.reader.isReader)
+        tab.translator.toggleTranslation()
+        XCTAssertNotNil(tab.translator.translation.request)
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertEqual(tab.translator.translation, .original)
+        tab.reader.toggleReader()
+        XCTAssertTrue(tab.reader.changingReader)
+        tab.webViewWebContentProcessDidTerminate(view)
+    }
+
     func testPrivateReaderAppliesTheSavedFontOnlyAfterUnlock() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1458,6 +1485,34 @@ extension BrowserSessionTests {
         try LocalPageFixture { path in
             ("text/html", Data((path == "/" ? "<script>window.open('/receipt')</script>" : "<p>Receipt</p>").utf8))
         }
+    }
+
+    func testRecoveredPopUpWaitsForRulesAndTracksItsFirstFailure() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let source = try XCTUnwrap(browser.tabManager.selectedTab)
+        // Give only the opener its rules. A new window still has to wait for its own.
+        browser.privacy.configure(source)
+        let local = try pageWithBlockedPopUp()
+        let url = try local.url()
+        guard await completedNavigation(of: source, action: { source.load(url); _ = source.displayWebView() }) else { return }
+        let offer = try XCTUnwrap(source.popUps.blockedPopUps.recent.first)
+        let opened = await source.popUps.openPopUp(offer.id)
+        XCTAssertTrue(opened)
+        let child = try XCTUnwrap(browser.tabManager.selectedTab)
+        XCTAssertFalse(child === source)
+        let view = try XCTUnwrap(child.loadedWebView)
+        defer { view.stopLoading() }
+        XCTAssertTrue(child.holdsLoad)
+        XCTAssertFalse(view.isLoading)
+        XCTAssertNil(child.currentNavigation)
+        browser.privacy.configure(child)
+        let navigation = try XCTUnwrap(child.currentNavigation, "Track the load before WebKit calls didStart")
+        child.webView(view, didFailProvisionalNavigation: navigation, withError: URLError(
+            .cannotConnectToHost, userInfo: [NSURLErrorFailingURLErrorKey: offer.url]))
+        XCTAssertEqual(child.pageError?.destination, offer.url)
+        XCTAssertTrue(child.snapshots.hasDrawn)
     }
 
     func testMovingBetweenWindowsTransfersTheLiveTabWithoutClosingIt() async throws {

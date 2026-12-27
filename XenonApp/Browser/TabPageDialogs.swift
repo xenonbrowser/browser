@@ -5,13 +5,40 @@ import XenonCore
 /// The questions a tab's page asks: sign-in, JavaScript panels and permissions.
 @MainActor
 final class TabPageDialogs: TabController {
-    private weak var panel: UIAlertController?
-    private var answer: (([String]?) -> Void)?
+    // A programmatic dismissal skips both actions and presentation delegate callbacks.
+    // Observe the presentation container without subclassing or changing the alert.
+    private final class PanelAnswer: UIView {
+        weak var alert: UIAlertController?
+        var completion: (([String]?) -> Void)?
+
+        func finish(_ values: [String]?) {
+            let reply = completion
+            completion = nil
+            reply?(values)
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window == nil else { return }
+            // UIKit delivers the selected action at the end of the dismissal transition.
+            DispatchQueue.main.async {
+                if self.window == nil { self.finish(nil) }
+            }
+        }
+
+        isolated deinit { finish(nil) }
+    }
+
+    private weak var answer: PanelAnswer?
+    private var panel: UIAlertController? { answer?.alert }
     /// The page that heard a location answer its site's settings don't hold, until that page is replaced.
     private var unsavedLocationPage: WKNavigation?
+    /// An allowed main-frame request, including a redirect that WebKit hasn't published yet.
+    var mainFrameDestination: URL?
 
     /// Until now the committed page could not ask. Any question came from the page it replaces.
     func pageCommitted(_ navigation: WKNavigation?) {
+        mainFrameDestination = nil
         if unsavedLocationPage === navigation { unsavedLocationPage = nil }
     }
 
@@ -30,13 +57,13 @@ final class TabPageDialogs: TabController {
     /// in the site's settings. A private tab leaves the question to WebKit, and neither reads nor writes that choice.
     func locationPermission(in view: WKWebView, host: String) async -> WKPermissionDecision {
         let decision = permission(in: view, host: host)
-        guard decision == .prompt, let tab, !tab.isPrivate else { return decision }
-        unsavedLocationPage = tab.currentNavigation
+        guard decision == .prompt, tab?.isPrivate == false else { return decision }
+        unsavedLocationPage = tab?.currentNavigation
         // While another page loads, the one being left can still ask, and WebKit without
         // https://bugs.webkit.org/show_bug.cgi?id=306286 names the next page's site for it. Never answer that from a saved choice.
-        guard tab.committed else { return .prompt }
+        guard tab?.committed == true else { return .prompt }
         let site = URL(string: "https://\(host)/")
-        if let allowed = tab.siteSettings(site).location { return allowed ? .grant : .deny }
+        if let allowed = tab?.siteSettings(site).location { return allowed ? .grant : .deny }
         // WebKit can ask over a sheet that is already open. That answer lasts as long as the page.
         guard answer == nil, presenter(over: view) != nil else { return .prompt }
         let answer = await withCheckedContinuation { continuation in
@@ -46,7 +73,7 @@ final class TabPageDialogs: TabController {
             }
         }
         // Leaving the page or locking it dismisses the question unanswered.
-        guard let answer else { return .deny }
+        guard let answer, let tab else { return .deny }
         unsavedLocationPage = nil
         tab.host?.rememberLocation(answer == "allow", for: site)
         return answer == "allow" && permission(in: view, host: host) == .prompt ? .grant : .deny
@@ -55,7 +82,7 @@ final class TabPageDialogs: TabController {
     /// Dismisses the page's modal only. A tab moving to another window keeps its document and blocked pop-ups.
     func cancelPanel() {
         panel?.dismiss(animated: false)
-        finishPanel(nil)
+        answer?.finish(nil)
     }
 
     /// Dismisses the page's modal once its tab has left both panes. Panes swap tabs one at a time, so this looks after both.
@@ -65,13 +92,6 @@ final class TabPageDialogs: TabController {
             guard let self, tab?.isDisplayedInWindow() != true else { return }
             cancelPanel()
         }
-    }
-
-    private func finishPanel(_ values: [String]?) {
-        let completion = answer
-        answer = nil
-        panel = nil
-        completion?(values)
     }
 
     /// An origin as a panel names it, without the port its scheme implies.
@@ -91,13 +111,17 @@ final class TabPageDialogs: TabController {
     func signIn(to challenge: URLAuthenticationChallenge, in webView: WKWebView,
                 completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let space = challenge.protectionSpace
-        guard Self.passwordMethods.contains(space.authenticationMethod), !space.isProxy(),
-              let page = webView.url, page.scheme == space.protocol, page.host?.lowercased() == space.host.lowercased(),
-              (page.port ?? Self.defaultPort(page.scheme)) == space.port else {
+        guard let tab, tab.loadedWebView === webView, Self.passwordMethods.contains(space.authenticationMethod),
+              !space.isProxy() else { return completionHandler(.performDefaultHandling, nil) }
+        // Never accept both origins. The previous page can still be in the view while the next one signs in.
+        let destination = tab.allowedNavigation ? mainFrameDestination : nil
+        let page = tab.committed ? webView.url ?? tab.url : destination ?? tab.url ?? webView.url
+        guard let page, let scheme = page.scheme?.lowercased(), page.isHTTPOrHTTPS,
+              scheme == space.protocol?.lowercased(), page.host?.lowercased() == space.host.lowercased(),
+              (page.port ?? Self.defaultPort(scheme)) == space.port else {
             return completionHandler(.performDefaultHandling, nil)
         }
         let refused = challenge.previousFailureCount > 0
-        let scheme = page.scheme ?? "http"
         let message = [refused ? "The user name or password is incorrect." : nil,
                        scheme == "https" ? nil : "Your password will be sent without encryption."].compactMap(\.self)
         ask(webView, title: Self.originTitle(scheme, space.host, space.port),
@@ -152,7 +176,14 @@ final class TabPageDialogs: TabController {
     /// Shows the panel now, or once a closing sheet has gone, unless the page's question ended meanwhile.
     private func show(_ alert: UIAlertController, over view: WKWebView) {
         if let presenter = presenter(over: view) {
-            presenter.present(alert, animated: true)
+            presenter.present(alert, animated: true) { [weak self, weak alert] in
+                guard let alert, let answer = self?.answer, answer.alert === alert else { return }
+                guard let container = alert.presentationController?.containerView, container.window != nil else {
+                    answer.finish(nil)
+                    return
+                }
+                container.addSubview(answer)
+            }
         } else if let sheet = closingSheet(over: view) {
             sheet.animate(alongsideTransition: nil) { [weak self] _ in
                 DispatchQueue.main.async {
@@ -161,7 +192,7 @@ final class TabPageDialogs: TabController {
                 }
             }
         } else {
-            finishPanel(nil)
+            answer?.finish(nil)
         }
     }
 
@@ -171,17 +202,22 @@ final class TabPageDialogs: TabController {
                      fields: [(UITextField) -> Void] = [], completion: @escaping ([String]?) -> Void) {
         guard answer == nil else { completion(nil); return }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        let pending = PanelAnswer()
+        pending.alert = alert
+        pending.completion = { [weak self, weak pending] values in
+            if self?.answer === pending { self?.answer = nil }
+            completion(values)
+        }
         for field in fields { alert.addTextField(configurationHandler: field) }
         for choice in choices {
-            alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { [weak self, weak alert] _ in
-                guard let self, let alert, panel === alert else { return }
-                finishPanel(choice.answer.map { value in
+            alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { [weak alert] _ in
+                guard let alert else { return }
+                pending.finish(choice.answer.map { value in
                     fields.isEmpty ? [value] : (alert.textFields ?? []).map { $0.text ?? "" }
                 })
             })
         }
-        answer = completion
-        panel = alert
+        answer = pending
         show(alert, over: view)
     }
 }
