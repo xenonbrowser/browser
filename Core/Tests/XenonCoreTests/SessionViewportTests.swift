@@ -223,11 +223,13 @@ final class SessionViewportTests: BrowserSessionTestCase {
 
     /// Shows a tab's page as its pane does, filling the window and inset below an 82pt status band, or as the `lower`
     /// pane of a horizontal split, which has no band.
-    private func showingPane(of tab: BrowserTab, keepsBarsBelowTop: Bool = true, lower: Bool = false) throws -> UIWindow {
+    private func showingPane(of tab: BrowserTab, keepsBarsBelowTop: Bool = true, lower: Bool = false,
+                             top: CGFloat? = nil) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
+        let band = top ?? (lower ? 0 : 82)
         window.rootViewController = UIHostingController(rootView:
-            BrowserWebView(tab: tab, top: lower ? 0 : 82, atWindowTop: !lower, keepsBarsBelowTop: keepsBarsBelowTop,
+            BrowserWebView(tab: tab, top: band, atWindowTop: !lower, keepsBarsBelowTop: keepsBarsBelowTop,
                            defaultZoom: 1, folded: true, onPinchClosed: {})
                 .ignoresSafeArea())
         window.isHidden = false
@@ -518,7 +520,11 @@ final class SessionViewportTests: BrowserSessionTestCase {
             """.utf8)) }
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
-        let window = try showingPane(of: tab)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // A landscape phone has no portrait status band above the page; an 82pt band leaves less room above the
+        // landscape keyboard's Done bar than the 44pt field itself.
+        let topBand: CGFloat = scene.coordinateSpace.bounds.width > scene.coordinateSpace.bounds.height ? 0 : 82
+        let window = try showingPane(of: tab, top: topBand)
         let restoreKey = makingKey(window)
         defer { restoreKey() }
         let page = try local.url()
@@ -536,13 +542,18 @@ final class SessionViewportTests: BrowserSessionTestCase {
         let bar = try XCTUnwrap(field.inputAccessoryView)
         let edge = view.convert(bar.bounds, from: bar).minY
         // Where the field ends in the web view, once the page has stopped bringing it up.
-        let fieldEnd: @MainActor @Sendable () async throws -> CGFloat? = {
+        let fieldEnd: @MainActor @Sendable (Bool) async throws -> CGFloat? = { requireRoom in
             try await view.callAsyncJavaScript("""
-                while (globalThis.__xenonShell?.rising || globalThis.__xenonGlide) await new Promise(requestAnimationFrame);
+                while ((requireRoom && !globalThis.__xenonShell?.room)
+                       || globalThis.__xenonShell?.rising || globalThis.__xenonGlide) {
+                    await new Promise(requestAnimationFrame);
+                }
                 return document.querySelector('input').getBoundingClientRect().bottom;
-                """, contentWorld: .defaultClient) as? CGFloat
+                """, arguments: ["requireRoom": requireRoom], contentWorld: .defaultClient) as? CGFloat
         }
-        let revealed = try await underHostCeiling("the page never finished bringing its field up", fieldEnd)
+        let revealed = try await underHostCeiling("the page never finished bringing its field up") {
+            try await fieldEnd(true)
+        }
         let top = view.scrollView.contentInset.top
         XCTAssertLessThanOrEqual(try XCTUnwrap(revealed ?? nil) + top, edge, "The keyboard's first frame")
 
@@ -551,8 +562,30 @@ final class SessionViewportTests: BrowserSessionTestCase {
         keys.origin.y += bar.bounds.height
         NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: window.screen,
                                         userInfo: [UIResponder.keyboardFrameEndUserInfoKey: keys])
-        let left = try await underHostCeiling("the page never answered the second frame", fieldEnd)
+        let left = try await underHostCeiling("the page never answered the second frame") {
+            try await fieldEnd(true)
+        }
         XCTAssertLessThanOrEqual(try XCTUnwrap(left ?? nil) + top, edge, "The field stops behind the Done bar")
+
+        // A rising notification can arrive before the field is first responder or before the keyboard frame is on
+        // screen. Once keyboardDidShow reports the on-screen frame, the page must still reveal the field above the bar.
+        var hidden = try XCTUnwrap(announced)
+        hidden.origin.y = window.screen.bounds.maxY
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: window.screen,
+                                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: hidden])
+        _ = try await underHostCeiling("the page never lowered its field") {
+            try await view.callAsyncJavaScript("""
+                while (globalThis.__xenonShell?.room || globalThis.__xenonGlide) await new Promise(requestAnimationFrame);
+                return true;
+                """, contentWorld: .defaultClient) as? Bool
+        }
+        NotificationCenter.default.post(name: UIResponder.keyboardDidShowNotification, object: window.screen,
+                                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: keys])
+        let recovered = try await underHostCeiling("the page never answered keyboardDidShow") {
+            try await fieldEnd(false)
+        }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(recovered ?? nil) + top, edge,
+                                 "keyboardDidShow reveals the field above the Done bar")
     }
 
     private func address(in window: UIWindow, isShown shown: Bool) -> XCTNSPredicateExpectation {

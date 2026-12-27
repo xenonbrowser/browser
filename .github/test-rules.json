@@ -83,6 +83,12 @@
       "patterns": ["\\ballElementsBoundByIndex\\s*\\.\\s*(?:flatMap|compactMap|map|contains|filter|reduce)\\b"],
       "message": "test-audit snapshot: read several elements from one app.snapshot(). An element bound by index fails the test when its view leaves between the count and the read."
     },
+    "snapshot-removed-accessible": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["rendered\\([^)]*\\)\\s*\\{(?:(?!==\\s*nil)(?:[^{}]|\\{[^{}]*\\}))*\\}\\s*\\n\\s*XCTAssertNil\\((?:self\\.)?accessible\\("],
+      "message": "test-audit snapshot: wait until removed views are gone inside rendered(...). A replacement can appear in accessibility before the outgoing view finishes leaving."
+    },
     "ready-web-content-termination": {
       "paths": ["Core/Tests"],
       "patterns": ["\\b_killWebContentProcess\\b"],

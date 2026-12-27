@@ -1301,12 +1301,13 @@ final class BrowserSessionTests: BrowserSessionTestCase {
     func testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress() async throws {
         let page = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/current"))
         try await withPageReport(privatePage: page, resuming: true) { window in
+            try await control("Include Page URL", in: window)
             try await activate("Resume Saved Private Report", in: window)
-            try await rendered("saved private notes") {
+            try await rendered("saved private notes without current address") {
                 self.elements(in: window) { ($0 as? UITextView)?.text == "Saved page issue" }.count == 1
+                    && self.accessible("Include Page URL", in: window) == nil
+                    && self.accessible(page.absoluteString, in: window) == nil
             }
-            XCTAssertNil(accessible("Include Page URL", in: window))
-            XCTAssertNil(accessible(page.absoluteString, in: window))
         }
     }
 
