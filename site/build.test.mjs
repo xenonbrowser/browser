@@ -6,7 +6,7 @@ import { deflateRawSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { defineDesignCheckConfig, launchPinnedBrowser, runBrowserAudit, runSourceAudit, VIEWPORT_MATRIX } from "@xenonbrowser/design/check";
 
-import { build, buildAppBundle, fetchReleases, normalizeIntakeOrigin, parseReleaseBody, publishedReleases, siteChanged, splitPage, wantsBuild } from "./build.mjs";
+import { build, buildAppBundle, buildWanted, fetchReleases, normalizeIntakeOrigin, parseReleaseBody, publishedReleases, releasesFor, siteChanged, splitPage, wantsBuild } from "./build.mjs";
 import { makeTempRepo } from "../scripts/test-helpers.mjs";
 import { message as supportMessage, send as sendSupportReport } from "./src/support.js";
 
@@ -1459,4 +1459,16 @@ test("entry anchors survive channel regrouping in hosted and offline pages witho
   assert.match(beta, /data-installed="testflight:2.0.0:2"/u);
   assert.match(readPage("offline/2.0.0.html"), /data-installed="store:2.0.0:2"/u);
   assert.doesNotMatch(readPage("changelog/2.0.0/index.html"), /data-installed=/u);
+});
+
+test("only production asks GitHub for releases when a push leaves the site alone", async () => {
+  const refused = async () => { throw new Error("returned 403"); };
+  assert.equal(await buildWanted({ changed: false, env: { VERCEL_ENV: "preview" }, read: refused }), false);
+  assert.equal(await buildWanted({ changed: true, env: { VERCEL_ENV: "preview" }, read: refused }), true);
+  await assert.rejects(buildWanted({ changed: false, env: { VERCEL_ENV: "production" }, read: refused }), /403/);
+  assert.equal(await buildWanted({ changed: false, env: { VERCEL_ENV: "production" }, read: async () => ({ releases: [], published: [] }) }), false);
+
+  assert.ok((await releasesFor({ VERCEL_ENV: "preview" }, refused)).length > 0);
+  await assert.rejects(releasesFor({ VERCEL_ENV: "production" }, refused), /403/);
+  assert.deepEqual(await releasesFor({ VERCEL_ENV: "production" }, async () => [{ tag_name: "v1.0.0" }]), [{ tag_name: "v1.0.0" }]);
 });

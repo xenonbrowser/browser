@@ -94,6 +94,28 @@ ${Array.from(paths, (path) => `  <url><loc>${esc(SITE_ORIGIN + path)}</loc></url
   writeFileSync(join(output, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`);
 }
 
+/**
+ * Vercel's Ignored Build Step. Only the release deploy hook needs GitHub's releases compared with the served changelog,
+ * and it only builds production, so a preview that left the site alone skips without asking GitHub: every pull request,
+ * agent branch and merge queue entry asking is what uses up GitHub's limit for requests without a token.
+ */
+export async function buildWanted({ changed, env, read = async () => ({ published: await publishedReleases(), releases: await fetchReleases() }) }) {
+  if (changed) return true;
+  if (env.VERCEL_ENV === "preview") return false;
+  return wantsBuild({ changed, ...(await read()) });
+}
+
+/** GitHub's releases for an online build. A preview that cannot read them shows the sample history; production fails, so a failed read never replaces its history. */
+export async function releasesFor(env, read = fetchReleases) {
+  try {
+    return await read();
+  } catch (err) {
+    if (env.VERCEL_ENV !== "preview") throw err;
+    console.warn(`[site/build] Preview uses src/releases.json: ${err.message}`);
+    return loadFallbackReleases();
+  }
+}
+
 // Run as a command, not when tests import it.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values: args } = parseArgs({
@@ -116,10 +138,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     let wanted = true;
     try {
       const changed = siteChanged(fileURLToPath(new URL(".", import.meta.url)));
-      if (!changed) {
-        const published = await publishedReleases();
-        wanted = wantsBuild({ changed, releases: await fetchReleases(), published });
-      }
+      wanted = await buildWanted({ changed, env: process.env });
     } catch (err) {
       console.warn(`[site/build] Building, as what is published could not be read: ${err.message}`);
     }
@@ -152,7 +171,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
 
   const online = process.env.VERCEL || process.env.FETCH_RELEASES === "1";
-  // A failed API read must not replace production history with sample data.
-  const releases = online ? await fetchReleases() : loadFallbackReleases();
+  const releases = online ? await releasesFor(process.env) : loadFallbackReleases();
   build(fileURLToPath(new URL("dist", import.meta.url)), { releases, sources: releaseSources(online) });
 }
