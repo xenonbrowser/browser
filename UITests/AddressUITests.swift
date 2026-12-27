@@ -117,18 +117,7 @@ final class AddressUITests: BrowserUITests {
 
     /// Opens a page whose two pop-ups Xenon blocks, and waits for the notice that counts them.
     private func openPageWithBlockedPopUps() throws -> LocalPageFixture {
-        let local = try LocalPageFixture(timeout: uiTimeout) { path in
-            let html = switch path {
-            case "/": """
-                <!doctype html><meta name="viewport" content="width=device-width">
-                <title>Orders</title><main style="padding:120px 24px;height:400vh">Orders</main>
-                <script>window.open('/invoice'); window.open('/receipt')</script>
-                """
-            case "/invoice": "<p>Selected invoice</p>"
-            default: "<p>Order receipt</p>"
-            }
-            return ("text/html", Data(html.utf8))
-        }
+        let local = try LocalPageFixture.blockedPopUps(timeout: uiTimeout)
         origin = local
         // A loaded Mac can take longer to look for the notice than the five seconds it stays.
         configure(["-xenon.website.popUpBanners.seconds": "-1"])
@@ -139,7 +128,7 @@ final class AddressUITests: BrowserUITests {
     }
 
     func testALeavingPopUpNoticeLeavesTheLockItsTaps() throws {
-        _ = try openPageWithBlockedPopUps()
+        let local = try openPageWithBlockedPopUps()
         // The dismissed notice slides over the lock for a third of a second and must not take a tap there (XEN-339).
         // Aim first: finding the lock after the dismissal gives the notice longer to leave. Only a fast Mac taps in time.
         let lock = app.buttons["Connection is not secure"].firstMatch
@@ -149,6 +138,19 @@ final class AddressUITests: BrowserUITests {
         app.buttons["Dismiss pop-up"].firstMatch.tap()
         aim.tap()
         XCTAssertTrue(app.navigationBars["Connection"].appears(), "The leaving notice took the tap on the lock")
+
+        // The hosted owner checks the retained list. Follow one real tap through
+        // the panel dismissal to the document in the new WebKit window.
+        let blocked = app.buttons["Blocked Pop-ups"].firstMatch
+        XCTAssertTrue(blocked.appears())
+        blocked.tap()
+        XCTAssertTrue(app.navigationBars["Blocked Pop-ups"].appears())
+        let invoice = app.buttons.matching(NSPredicate(format: "label CONTAINS '/invoice'")).firstMatch
+        XCTAssertTrue(invoice.appears())
+        XCTAssertEqual(local.count("/invoice"), 0)
+        awaitFixtureResponse(for: "/invoice", createsPage: true) { invoice.tap() }
+        XCTAssertTrue(app.webViews.staticTexts["Selected invoice"].appears())
+        XCTAssertEqual(local.count("/receipt"), 0)
     }
 
     func testTypingReplacesOnlyTheCompletedAddressSuffix() {

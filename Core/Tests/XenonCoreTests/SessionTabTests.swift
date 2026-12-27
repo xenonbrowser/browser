@@ -621,35 +621,45 @@ extension BrowserSessionTests {
     }
 
     func testCloseStaysOnThePreviewInStackAndInsideItsTile() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let title = "A reading fixture whose title wraps onto another line"
+        let page = try article(title: title)
+        try fixture.write([BrowserFixture.Tab(title: title, url: page.url(), group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let web = try showing(tab.displayWebView())
+        defer { web.isHidden = true; web.rootViewController = nil }
+        try await rendered("restored article preview") { tab.snapshots.cachedPreview != nil }
+        try await checkArticle(in: tab)
+
+        // Only the layout changes. Mount each overview over the same real preview.
+        let stop = try publishAccessibility()
+        defer { stop() }
         for tiles in [false, true] {
-            let title = tiles ? "Reading fixture" : "A reading fixture whose title wraps onto another line"
-            let page = try article(title: title)
-            try await withBrowserWindow(largeText: !tiles, prepare: { fixture in
-                fixture.defaults.set(tiles ? "Tiles" : "Stack", forKey: ToolbarOptions.tabLayoutKey)
-                try fixture.write([BrowserFixture.Tab(title: title, url: page.url(), group: nil, selected: true)],
-                                  key: "browser.session.v1")
-            }) { browser, window in
-                let tab = try XCTUnwrap(browser.tabManager.selectedTab)
-                try await rendered("restored article preview") { tab.snapshots.cachedPreview != nil }
-                try await checkArticle(in: tab)
-                try await activate("Tabs", in: window)
-                // The flying card is replaced as the overview settles. Read its
-                // descendants from the current tree, never the outgoing button.
-                try await rendered("resting preview and close button") {
-                    guard let picture = self.accessible("browser.pagePreview", in: window),
-                          let close = self.accessible("Close " + title, in: window) else { return false }
-                    return !picture.accessibilityFrame.isEmpty && !close.accessibilityFrame.isEmpty
-                }
-                let card = try await control(title, in: window)
-                let picture = try await control("browser.pagePreview", in: window)
-                let close = try await control("Close " + title, in: window)
-                let frame = close.accessibilityFrame
-                if tiles {
-                    XCTAssertTrue(card.accessibilityFrame.insetBy(dx: -1, dy: -1).contains(frame))
-                } else {
-                    XCTAssertGreaterThanOrEqual(frame.minY, picture.accessibilityFrame.minY - 1)
-                    XCTAssertGreaterThanOrEqual(frame.minX, picture.accessibilityFrame.minX - 1)
-                }
+            fixture.defaults.set(tiles ? "Tiles" : "Stack", forKey: ToolbarOptions.tabLayoutKey)
+            tab.title = tiles ? "Reading fixture" : title
+            let window = try mountOverview(of: browser, in: fixture)
+            defer { window.isHidden = true; window.rootViewController = nil }
+            window.traitOverrides.preferredContentSizeCategory = tiles ? .large : .accessibilityExtraExtraExtraLarge
+            window.layoutIfNeeded()
+            let closeTitle = "Close " + tab.title
+            try await rendered("resting preview and close button") {
+                guard let picture = self.accessible("browser.pagePreview", in: window),
+                      let close = self.accessible(closeTitle, in: window) else { return false }
+                return !picture.accessibilityFrame.isEmpty && !close.accessibilityFrame.isEmpty
+            }
+            let card = try await control(tab.title, in: window)
+            let picture = try await control("browser.pagePreview", in: window)
+            let close = try await control(closeTitle, in: window)
+            let frame = close.accessibilityFrame
+            if tiles {
+                XCTAssertTrue(card.accessibilityFrame.insetBy(dx: -1, dy: -1).contains(frame))
+            } else {
+                XCTAssertGreaterThanOrEqual(frame.minY, picture.accessibilityFrame.minY - 1)
+                XCTAssertGreaterThanOrEqual(frame.minX, picture.accessibilityFrame.minX - 1)
             }
         }
     }

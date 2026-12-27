@@ -271,8 +271,10 @@
     "aboveHelp": "XenonUITests/SettingsUITests/testSettingHelpPointsDownWhenThereIsRoomAbove",
     "privacyHelp": "XenonUITests/SettingsUITests/testPrivacyHelpLeavesTheSwitchUnchanged",
     "closeHelp": "XenonUITests/SettingsUITests/testCloseHelpStaysVisibleWhenReadingLargeText",
-    "blockedPopUps": "XenonTests/BrowserSessionTests/testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal",
-    "leavingNotice": "XenonUITests/AddressUITests/testALeavingPopUpNoticeLeavesTheLockItsTaps",
+    "blockedPopUps": [
+      "XenonTests/BrowserSessionTests/testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal",
+      "XenonUITests/AddressUITests/testALeavingPopUpNoticeLeavesTheLockItsTaps"
+    ],
     "unrecordedHighlight": "XenonUITests/SettingsUITests/testUnrecordedSitesHighlightPracticesWithoutChangingTheList",
     "contextualHighlight": "XenonUITests/SettingsUITests/testContextualHighlightOffersTheSharedSetting",
     "overflow": "XenonUITests/EdgeToolbarUITests/testSavedOverflowOpensItsToolbarAction",
@@ -374,7 +376,6 @@
       "@privacyHelp",
       "@closeHelp",
       "@blockedPopUps",
-      "@leavingNotice",
       "@feedbackImages",
       "@crashReview",
       "@siteZoom",
@@ -765,7 +766,6 @@
       "@held",
       "@crashReview",
       "@blockedPopUps",
-      "@leavingNotice",
       "@notificationsHighlight",
       "@pageNotices"
     ],
