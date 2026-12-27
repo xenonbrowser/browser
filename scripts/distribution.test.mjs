@@ -533,7 +533,7 @@ test("only verified distribution selects a build and delayed or repeated events 
 
 test("a missed deployment retries once and verifies the served release before declaring success", async t => {
   const dir = scratch(t);
-  const releases = [{ tag_name: first.tag, ...publication([first]) }];
+  const releases = [{ tag_name: first.tag, ...publication([{ ...first, publicAt: "2026-01-02T00:00:00Z" }]) }];
   build(dir, { releases });
   const manifest = JSON.parse(readFileSync(join(dir, "changelog/index.json")));
   let live = { latest: null, releases: [] };

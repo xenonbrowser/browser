@@ -89,11 +89,14 @@ release with the same notes, distribution, selected build and publication date. 
 for that comparison: a preview whose push left those files alone is skipped without a request, because every pull
 request, agent branch and merge queue entry asking uses up GitHub's limit for requests without a token.
 
-On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails a production build. A Vercel preview
-and a local build use `src/releases.json`. Each version has a permanent `/changelog/<version>` page. The archive and
-`/changelog/index.json` distinguish pending, active TestFlight, historical TestFlight and App Store versions.
-Before launch, `latest` is null and there is no `/changelog/latest`. After launch that URL shows the current
-store release. Use `?channel=all` to include pending builds or `?channel=testflight` for public beta history.
+On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails a production build. Local offline
+builds and previews that cannot read GitHub use the sample history in `src/releases.json`.
+
+The public archive, version pages and `/changelog/index.json` require a recorded public TestFlight or App Store
+milestone. Uploads, approvals and unverified tags stay out. A private rebuild leaves the public notes in place.
+A Store build takes precedence for its version, even if a later beta exists. Before the first Store release,
+`latest` is null and there is no `/changelog/latest`. After launch that URL shows the latest Store release.
+Use `?channel=all` for all public versions or `?channel=testflight` for public beta history.
 
 ## Fix evidence
 

@@ -1,13 +1,12 @@
 // Only the protected publishing jobs can update existing GitHub releases.
 // Apple is read-only. Every event requests the same fresh reconciliation.
-import { hash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
 import { fetchReleases, parseReleaseBody, wantsBuild } from "../site/build.mjs";
 import { REPO, TESTFLIGHT_URL } from "../site/repository.mjs";
-import { distribution, history, plainNotes, publication } from "../site/distribution.mjs";
+import { consistentDistribution, distribution, history, observation, plainNotes, publication } from "../site/distribution.mjs";
 import { SHA_RE, git as sourceGit } from "./lib/cli.mjs";
 import { annotateNotes, buildNotes, buildSources, generateReleaseNotes } from "./release-notes.mjs";
 
@@ -153,14 +152,6 @@ async function backfill(api, github, release, app, version, evidence, releases) 
 
 const byVersion = (a, b) => ios.compareNumbers(a.version, b.version) || ios.compareNumbers(a.number, b.number);
 
-// GitHub applies one release at a time. Bind the live flags to the entire
-// observed distribution, independent of API order and unshipped rebuilds.
-function observation(builds) {
-  const rows = builds.filter(b => b.publicAt || b.storeAt).map(b =>
-    JSON.stringify([b.tag, b.number, b.sha, b.publicAt, b.active, b.storeAt, b.storeActive]));
-  return hash("sha256", JSON.stringify(rows.sort()));
-}
-
 export async function reconcile({ api, github, releases, lookup, dryRun, evidence, now = new Date().toISOString() }) {
   const { app, members, stores, enabled } = await appleSnapshot(api, lookup);
   const mapped = new Set();
@@ -299,15 +290,12 @@ export function fixEvidence(releases) {
   const records = releases.filter(r => !r.draft && git.parseVersion(r.tag_name))
     .map(release => ({ release, builds: history(release) }));
   const all = records.flatMap(r => r.builds);
-  const snapshot = observation(all);
-  const live = all.filter(b => b.active || b.storeActive);
-  const consistent = live.every(b => b.observation === snapshot) &&
-    live.filter(b => b.active).length <= 1 && live.filter(b => b.storeActive).length <= 1;
+  const consistent = consistentDistribution(all);
   const noted = markdown => new Set(parseReleaseBody(markdown).sections
     .flatMap(section => section.items.map(item => item.anchor)));
   const channels = { testflight: [], store: [] };
   for (const { release, builds } of records) {
-    const hosted = noted(distribution(builds).body);
+    const hosted = noted(distribution(builds, release.tag_name)?.body);
     for (const build of builds) {
       const { sha, version, number, tag } = build;
       if (tag !== release.tag_name || version !== tag.slice(1).split("-")[0] || !commits.has(sha)) continue;

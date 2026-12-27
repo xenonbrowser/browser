@@ -76,7 +76,8 @@ export function build(output, options = {}) {
     writePage(spec.file, renderErrorPage(spec));
   }
 
-  const releases = normalizeReleases(options.releases ?? loadFallbackReleases(), sourceLinks(options.sources));
+  const sample = options.releases === undefined;
+  const releases = normalizeReleases(sample ? loadFallbackReleases() : options.releases, sourceLinks(options.sources), { archive: sample });
   writePage("changelog.html", { ...renderChangelogIndex(releases), current: "changelog" });
   for (const [i, release] of releases.entries()) {
     const page = { ...renderReleasePage(release, i, releases), current: "changelog" };
@@ -112,7 +113,7 @@ export async function releasesFor(env, read = fetchReleases) {
   } catch (err) {
     if (env.VERCEL_ENV !== "preview") throw err;
     console.warn(`[site/build] Preview uses src/releases.json: ${err.message}`);
-    return loadFallbackReleases();
+    return undefined;
   }
 }
 
@@ -171,6 +172,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
 
   const online = process.env.VERCEL || process.env.FETCH_RELEASES === "1";
-  const releases = online ? await releasesFor(process.env) : loadFallbackReleases();
+  const releases = online ? await releasesFor(process.env) : undefined;
   build(fileURLToPath(new URL("dist", import.meta.url)), { releases, sources: releaseSources(online) });
 }
