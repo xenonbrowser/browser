@@ -683,15 +683,21 @@ final class SessionViewportTests: BrowserSessionTestCase {
         await completedNavigation(of: tab) { tab.load(page) }
         try await view.evaluateJavaScript("scrollTo(0, 300)", contentWorld: .page)
         tab.recallTop = 46
+        let host = try XCTUnwrap(view.superview as? BrowserWebView.PageHost)
+        let coordinator = try XCTUnwrap(view.scrollView.delegate as? BrowserWebView.Coordinator)
         let green = [0, 255, 0]
         // How far the document has gone up the screen, whether its scroll or the web view's own frame took it there.
         func scrolled() -> CGFloat { view.scrollView.contentOffset.y - view.frame.minY }
         func headerStarts(at top: CGFloat) async throws {
             let points = [max(0, top - 2), top + 2, top + 42, top + 46].map { CGPoint(x: window.bounds.midX, y: $0) }
             try await rendered("The header starts \(top)pt down the pane and the document stays where it was") {
-                guard abs(scrolled() - 300) <= 1 else { return false }
+                // The button can cross the sample points before WebKit has finished the slide.
+                // Wait for the pinned bar and the final inset before drawing the window.
+                guard tab.pinsItsTop, host.band == top, coordinator.slidingTo == nil,
+                      abs(scrolled() - 300) <= 1 else { return false }
                 let shown = try? self.shownColours(in: window, at: points)
                 return shown?.map { self.matches($0, green) } == [top == 0, true, true, false]
+                    && abs(scrolled() - 300) <= 1
             }
         }
         try await headerStarts(at: 0)
