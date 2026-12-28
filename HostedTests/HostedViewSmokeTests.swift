@@ -40,6 +40,21 @@ final class HostedViewSmokeTests: HostedView {
         XCTAssertLessThan(colors[1].red, 100)
     }
 
+    /// A stalled main thread draws nothing, so an arriving control reads the same place twice, far apart in time.
+    func testAStallDuringAnEntranceIsNotStillness() {
+        var stillness = Stillness<CGFloat>()
+        var now = ContinuousClock.now
+        func settles(at place: CGFloat, after gap: Duration) -> Bool {
+            now += gap
+            return stillness.settles(at: place, now: now)
+        }
+        XCTAssertFalse(settles(at: 228, after: .zero))
+        XCTAssertFalse(settles(at: 228, after: .seconds(1)), "One stall is not rest")
+        XCTAssertFalse(settles(at: 196, after: .milliseconds(16)))
+        for _ in 1...9 { XCTAssertFalse(settles(at: 196, after: .milliseconds(16))) }
+        XCTAssertTrue(settles(at: 196, after: .milliseconds(16)), "Ten still frames are rest")
+    }
+
     func testToolbarSettingsPresentsTheProfilesSettings() async throws {
         let host = try await HostedBrowser(in: self) { fixture in
             fixture.defaults.set("handle,settings", forKey: ToolbarButton.key)

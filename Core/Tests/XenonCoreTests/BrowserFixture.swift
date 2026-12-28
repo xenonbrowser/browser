@@ -76,7 +76,9 @@ struct BrowserFixture {
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
             support: support ?? SupportStore(defaults: defaults),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
-                                                     bundled: [:], store: ruleStore),
+                                                     bundled: [:], store: ruleStore,
+                                                     // Removing the fixture clears the check date that holds back downloads.
+                                                     fetch: { _ in throw URLError(.notConnectedToInternet) }),
             systemLibrary: systemLibrary, downloads: downloads, readingDirectory: directory.appending(path: "Reading"),
             scanApps: {
                 guard let heldAppScan else { return await LinkApp.installed() }
