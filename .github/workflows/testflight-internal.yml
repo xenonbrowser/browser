@@ -26,7 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: testflight-internal
+  # A pending preview must never replace a queued upload.
+  group: ${{ inputs.preview_only && 'testflight-internal-preview' || 'testflight-internal' }}
   cancel-in-progress: false
 
 jobs:
