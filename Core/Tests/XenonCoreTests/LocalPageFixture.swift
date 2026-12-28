@@ -124,6 +124,7 @@ final class LocalPageFixture: @unchecked Sendable {
     private let credentials: String?
     private let refusal: Response
     private let forbids: String?
+    private let requiresReferrer: String?
     private var signedIn: [String: [Bool]] = [:]
     private var cookies = Set<String>()
     private var referrers = Set<String>()
@@ -145,7 +146,7 @@ final class LocalPageFixture: @unchecked Sendable {
     /// `silent` accepts every connection and never reads or answers, so a load of any scheme waits until it is stopped.
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
          silent: Bool = false, credentials: String? = nil, refusal: Response = ("text/html", Data("<p>Sign in</p>".utf8)), forbids: String? = nil,
-         contentSecurityPolicies: [String: String] = [:],
+         requiresReferrer: String? = nil, contentSecurityPolicies: [String: String] = [:],
          resumeHTML: (@Sendable () -> Void)? = nil,
          respond: @escaping @Sendable (String) -> Response?) throws {
         self.resumeHTML = resumeHTML
@@ -154,6 +155,7 @@ final class LocalPageFixture: @unchecked Sendable {
         self.credentials = credentials
         self.refusal = refusal
         self.forbids = forbids
+        self.requiresReferrer = requiresReferrer
         self.contentSecurityPolicies = contentSecurityPolicies
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -319,8 +321,9 @@ final class LocalPageFixture: @unchecked Sendable {
             }
             let cors = allowsCrossOrigin ? "Access-Control-Allow-Origin: *\r\n" : ""
             let policy = contentSecurityPolicies[path].map { "Content-Security-Policy: \($0)\r\n" } ?? ""
+            let forbidden = path == forbids || (path == requiresReferrer && !parts[0].lowercased().contains("\r\nreferer:"))
             let status = refused ? "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Fixture\""
-                : path == forbids ? "403 Forbidden" : "200 OK"
+                : forbidden ? "403 Forbidden" : "200 OK"
             let head = "HTTP/1.1 \(status)\r\n\(cors)\(policy)Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
             let truncated = path == truncateFirst && count(path) == 1
             let body = truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
