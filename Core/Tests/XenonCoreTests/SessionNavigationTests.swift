@@ -134,6 +134,7 @@ extension BrowserSessionTests {
         let url = try local.url()
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
+        _ = tab.standIn
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
         // The tab replaces every user script when it first installs its own, so add the clock only after it has.
@@ -173,6 +174,7 @@ extension BrowserSessionTests {
             if (timers.size) throw Error('Consent scan still active');
             return document.querySelector('output').textContent.split(',').filter(Boolean);
             """, arguments: ["reveal": reveal], contentWorld: world)
+        XCTAssertEqual(tab.standIn.tallies[.bannersAnswered], reveal ? 1 : nil)
         return try XCTUnwrap(result as? [String])
     }
 
@@ -1248,9 +1250,11 @@ extension BrowserSessionTests {
         let page = try article()
         let tab = try XCTUnwrap(browser.tabManager.selectedTab), view = tab.displayWebView()
         let url = try page.url("/reader-auto")
+        _ = tab.standIn
         guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
         tab.reader.toggleReader()
         try await rendered("Reader opened") { tab.reader.isReader }
+        XCTAssertEqual(tab.standIn.tallies[.articles], 1)
 
         // End the process in the same actor turn, before Reader's suspended work can finish.
         tab.reader.toggleReader()
@@ -1869,6 +1873,7 @@ extension BrowserSessionTests {
             ("text/html", Data("<script>window.attempted = window.open('/receipt') === null</script>".utf8))
         }
         let receipt = try local.url("/receipt")
+        _ = tab.standIn
         for path in ["/blocked", "/inherited", "/ordinary", "/allowed"] {
             let page = try local.url(path)
             await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
@@ -1878,6 +1883,7 @@ extension BrowserSessionTests {
             XCTAssertEqual(tab.popUps.blockedPopUps.recent.map(\.url), permitted ? [receipt] : [], path)
             XCTAssertEqual(tab.popUps.blockedPopUps.noticeID != nil, permitted, path)
         }
+        XCTAssertEqual(tab.standIn.tallies[.popUpsBlocked], 2)
         let restricted = try XCTUnwrap(tab.navigationHistory(backwards: true).first { $0.url.path == "/inherited" })
         await completedNavigation(of: tab) { tab.go(to: restricted) }
         try await reportBlockedPopUp(in: tab.displayWebView())

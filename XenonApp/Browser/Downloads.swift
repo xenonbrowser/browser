@@ -37,6 +37,8 @@ final class DownloadStore: NSObject, ObservableObject {
     @Published private(set) var entries: [(file: URL, size: Int)] = []
     var files: [URL] { entries.map(\.file) }
     @Published var completed: URL? { didSet { completion = UUID() } }
+    /// Hears of each finished download, with the address it came from.
+    var finished: ((URL?) -> Void)?
     /// One finished download. A file can come back under the address of one that was deleted.
     private(set) var completion = UUID()
     static let folder = URL.documentsDirectory.appending(path: "Downloads")
@@ -290,8 +292,10 @@ final class DownloadStore: NSObject, ObservableObject {
             do {
                 let file = try await disk.publishBackground(result.get(), name: name, mimeType: type)
                 guard !disposed else { return }
+                let source = transfers.first { $0.id == id }?.original
                 transfers.removeAll { $0.id == id }
                 completed = file
+                finished?(source)
                 if inventoryRequested { await refresh() }
                 if let journal, NoticeKind.systemDownload.enabled(in: journal) { await notify() }
             } catch {
@@ -368,6 +372,7 @@ final class DownloadStore: NSObject, ObservableObject {
                 transfers.removeAll { $0.id == item.id }
                 rememberFailures()
                 completed = file
+                finished?(item.original ?? download.originalRequest?.url)
                 if inventoryRequested { await refresh() }
             } catch {
                 if let current = transfers.firstIndex(where: { $0.id == item.id }) {

@@ -459,6 +459,9 @@ struct BrowserWebView: UIViewRepresentable {
         /// How scrolling last left the controls.
         private var left = ControlsVisibility.shown
         private var pinchedClosed = false
+        /// Where the page last stood, and how far it has moved under the finger or coasting since that was counted.
+        private var stood: CGFloat = 0
+        private var travelled: CGFloat = 0
         private weak var slidingHost: PageHost?
         private var backdropDeadline: Task<Void, Never>?
         /// Where a page's edges stand: the band over its top, its top inset, and what the controls take of
@@ -566,6 +569,7 @@ struct BrowserWebView: UIViewRepresentable {
 
         func scrollViewWillBeginDragging(_ scroll: UIScrollView) {
             anchor = scroll.contentOffset.y
+            stood = anchor
             left = tab.controls
         }
 
@@ -575,6 +579,8 @@ struct BrowserWebView: UIViewRepresentable {
 
         func scrollViewDidEndDecelerating(_ scroll: UIScrollView) {
             (tab.displayedWebView?.superview as? PageHost)?.setNeedsLayout()
+            if travelled >= 1 { tab.count(.tally(.pointsScrolled, Int(travelled))) }
+            travelled = 0
         }
 
         func scrollViewDidZoom(_ scroll: UIScrollView) {
@@ -590,6 +596,8 @@ struct BrowserWebView: UIViewRepresentable {
         func scrollViewDidScroll(_ scroll: UIScrollView) {
             (tab.displayedWebView?.superview as? PageHost)?.pageScrolled(scroll)
             tab.notePinnedTop()
+            if scroll.isDragging || scroll.isDecelerating { travelled += abs(scroll.contentOffset.y - stood) }
+            stood = scroll.contentOffset.y
             // A flung page still reports a drag while it coasts. The coast goes on with what its drag did to
             // the controls, and leaves alone what a tap has done to them since, until the next drag.
             guard scroll.isDragging, !scroll.isDecelerating || tab.controls == left else { return }

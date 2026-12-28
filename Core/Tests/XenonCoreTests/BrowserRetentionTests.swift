@@ -1,5 +1,6 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Foundation
+import SwiftUI
 import WebKit
 import XCTest
 @testable import Xenon
@@ -213,6 +214,85 @@ final class BrowserRetentionTests: XCTestCase {
         await data.httpCookieStore.setCookie(site)
         await browser.library.clearHistoryAndWebsiteData()
         XCTAssertEqual(impacts.count, 1)
+    }
+
+    func testBrowsingTotalsNeverNamePrivateOrUnrecordedSitesAndForgetClearedOnes() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let hidden = browser.tabManager.newTab(isPrivate: true, select: false)
+        browser.privacy.addUnrecordedSite("secret.example")
+        func visit(_ host: String, in tab: BrowserTab) throws {
+            tab.host?.recordNavigation(of: tab, to: try XCTUnwrap(URL(string: "https://\(host)/path?q=words")), title: "Title", countsAsVisit: true)
+        }
+        /// The files added up, so a test that runs across midnight reads the same.
+        func saved() async throws -> (counts: [String: Int], sites: Set<String>) {
+            await browser.profile.saveTotals()
+            struct Day: Decodable { let counts, sites: [String: Int] }
+            let folder = fixture.directory.appending(path: "Totals")
+            let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+            let days = try files.filter { $0.pathExtension == "json" }
+                .flatMap { try JSONDecoder().decode([String: Day].self, from: Data(contentsOf: $0)).values }
+            return (days.reduce(into: [:]) { $0.merge($1.counts, uniquingKeysWith: +) }, Set(days.flatMap(\.sites.keys)))
+        }
+        for host in ["one.example", "two.example", "three.example", "later.example", "a.later.example"] { try visit(host, in: tab) }
+        try visit("secret.example", in: tab)
+        try visit("private.example", in: hidden)
+        browser.library.rememberSearch("words", in: tab)
+        browser.library.rememberSearch("words", in: hidden)
+        var totals = try await saved()
+        XCTAssertEqual(totals.counts["pages"], 5)
+        XCTAssertEqual(totals.counts.filter { $0.key.hasPrefix("search.") }.values.reduce(0, +), 1)
+        XCTAssertEqual(totals.sites, ["one.example", "two.example", "three.example", "later.example", "a.later.example"])
+
+        let one = try XCTUnwrap(browser.profile.history.first { $0.url.host == "one.example" })
+        browser.library.clearHistory(in: Date.distantPast..<Date.distantFuture, only: one.id)
+        browser.privacy.addUnrecordedSite("later.example")
+        totals = try await saved()
+        XCTAssertEqual(totals.sites, ["two.example", "three.example"])
+        browser.library.clearHistory(in: Date.now.addingTimeInterval(-3600)..<Date.distantFuture)
+        totals = try await saved()
+        XCTAssertEqual(totals.sites, [])
+        XCTAssertEqual(totals.counts["pages"], 5, "Clearing history keeps the plain counts")
+
+        // Time is only for a page in front that may be recorded.
+        browser.returnToForeground()
+        for (address, counted) in [("https://secret.example/", false), ("https://two.example/", true)] {
+            tab.url = URL(string: address)
+            browser.profile.countTime()
+            totals = try await saved()
+            XCTAssertEqual(totals.counts.contains { $0.key.hasPrefix("seconds.") }, counted, address)
+        }
+
+        // Both windows hear one unfolding, and a hinge that stops half way is none.
+        let second = fixture.launch(sceneID: "second", sharing: browser)
+        await second.tabManager.finishRestoration()
+        for (old, new) in [(180.0, 0.0), (0.0, 90.0), (90.0, 0.0), (0.0, 180.0)] {
+            for window in [browser, second] { window.noteHinge(from: old, to: new) }
+        }
+        let before = totals.counts
+        browser.open(try XCTUnwrap(URL(string: "https://two.example/?utm_source=mail")))
+        browser.open(try XCTUnwrap(URL(string: "https://secret.example/?utm_source=mail")))
+        browser.tabManager.close(browser.tabManager.newTab(url: URL(string: "https://two.example/")))
+        browser.tabManager.undoClose()
+        browser.navigate("!w words", in: tab)
+        totals = try await saved()
+        XCTAssertEqual(totals.counts.filter { before[$0.key] == nil }, [
+            "unfolds": 1, "linksReceived": 1, "linksCleaned": 1, "tabs": 2, "mostTabs": 4, "tabsClosed": 1, "tabsReopened": 1,
+            "bang.wikipedia": 1
+        ])
+
+        try visit("two.example", in: tab)
+        let report = XenonDiagnosticsSnapshot(of: tab, in: browser, window: EnvironmentValues().browserWindow, folded: false,
+                                              layouts: LayoutPreferences()).formattedText
+        XCTAssertFalse(report.localizedCaseInsensitiveContains("totals") || report.contains("two.example"), report)
+
+        browser.profile.setCountsTotals(false)
+        try visit("two.example", in: tab)
+        totals = try await saved()
+        XCTAssertTrue(totals.counts.isEmpty && totals.sites.isEmpty)
+        await browser.tabManager.noteLeaving().value
     }
 
     func testHistoryClearRevokesAnotherWindowsPendingRemovalUndo() async throws {

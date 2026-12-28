@@ -927,6 +927,7 @@
       "XenonTests/FeedbackHostedTests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
     ],
     "UI/Settings/PrivacySettings": [
+      "XenonTests/SettingsHostedTests/testTurningOffBrowsingTotalsAsksFirst",
       "XenonTests/SettingsHostedTests/testPrivateDarkPagesCanReturnToWebsiteSettings",
       "@privacyHelp",
       "@privateChoices"
@@ -1334,6 +1335,9 @@
     "SiteIcons": [
       "XenonTests/SiteIconLifecycleTests"
     ],
+    "BrowsingTotals": [
+      "XenonTests/BrowserRetentionTests/testBrowsingTotalsNeverNamePrivateOrUnrecordedSitesAndForgetClearedOnes"
+    ],
     "SyncAccount": [
       "@accounts"
     ],
@@ -1436,6 +1440,7 @@
     "BoundedFetchTests",
     "BrowserLayoutTests",
     "BrowserMenusTests",
+    "BrowsingTotalsTests",
     "CertificateSummaryTests",
     "DefaultBrowserTests",
     "FilterListTests",

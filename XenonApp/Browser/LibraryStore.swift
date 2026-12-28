@@ -259,6 +259,8 @@ final class LibraryStore {
         profile.searchHistory.removeAll { $0.query.caseInsensitiveCompare(query) == .orderedSame }
         profile.searchHistory = Array(([BrowserStore.PastSearch(query)] + profile.searchHistory).prefix(30))
         browser.persist(profile.searchHistory, key: Keys.searches)
+        let engine = profile.preferences.searchEngine
+        browser.count(.search(engine: engine.isBuiltIn ? engine.id : "custom"), in: tab)
     }
 
     func removePastSearch(_ query: String) {
@@ -382,6 +384,11 @@ final class LibraryStore {
         profile.invalidateHistory()
         if profile.hydrateLibrary != nil, id == nil { profile.removedDates.append(range) }
         let old = profile.history.first { $0.id == id }
+        if id == nil {
+            profile.forgetTotals(in: range)
+        } else if let host = DomainName.normalize(old?.url.host) {
+            profile.forgetTotals(in: range) { $0 == host }
+        }
         var removedVisits = id == nil && clearRelatedActivity(in: range)
         profile.history = profile.history.compactMap { entry in
             if let id, entry.id != id { return entry }
@@ -441,6 +448,7 @@ final class LibraryStore {
         notice = nil
         profile.invalidateHistory()
         if profile.hydrateLibrary != nil { profile.clearedHistory = true }
+        profile.forgetTotals()
         profile.history.removeAll()
         browser.persist(profile.history, key: Keys.history)
         profile.siteIcons.clear()
@@ -472,6 +480,8 @@ final class LibraryStore {
         }
 
         guard !browser.privacy.isUnrecorded(url) else { return }
+        if let host = DomainName.normalize(url.host) { profile.count(.page(host: host)) }
+        if tab.isDarkPage { profile.count(.tally(.pagesDarkened)) }
         let key = historyKey(url)
         if let index = profile.history.firstIndex(where: { historyKey($0.url) == key }) {
             profile.history[index].recordVisit(title: title)

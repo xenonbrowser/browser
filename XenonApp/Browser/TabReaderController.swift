@@ -181,6 +181,7 @@ final class TabReaderController: TabController {
         webView = reader
         speech = article["speech"]
         isReader = true
+        tab.count(.tally(.articles))
     }
 
     /// Reader accepts just its in-memory document. The tab owns every subsequent navigation.

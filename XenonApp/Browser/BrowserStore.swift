@@ -55,6 +55,62 @@ final class BrowserStore {
         /// Windows share the downloads, so they also share what has been read out about them.
         let announcer = NoticeAnnouncer()
         let articles: OfflineArticleStore
+        @ObservationIgnored private let totals: BrowsingTotals
+        static let totalsKey = "xenon.browsingTotals"
+        var countsTotals: Bool { flag(Self.totalsKey, unset: true) }
+
+        /// The only way into the totals. Callers leave out private tabs and Unrecorded Sites, as `BrowserStore.count` does.
+        func count(_ event: BrowsingTotals.Event) {
+            guard !disposed, countsTotals else { return }
+            totals.add(event)
+        }
+
+        func setCountsTotals(_ enabled: Bool) {
+            setFlag(enabled, Self.totalsKey)
+            if !enabled { totals.eraseAll() }
+        }
+
+        /// Clearing history takes the names of the sites with it and leaves the counts.
+        func forgetTotals(in range: Range<Date>? = nil, where matches: @escaping @Sendable (String) -> Bool = { _ in true }) {
+            totals.eraseSites(in: range, where: matches)
+        }
+
+        func saveTotals() async { await totals.finish() }
+
+        @ObservationIgnored private var timing: Task<Void, Never>?
+        private static let timingStep = 10
+
+        // ponytail: samples what is in front, so a visit can be off by one step. Follow every tab and scene change if
+        // seconds ever matter.
+        private func startTiming() {
+            guard timing == nil else { return }
+            count(.version(BrowserStore.version))
+            timing = Task { [weak self] in
+                while true {
+                    try? await Task.sleep(for: .seconds(Self.timingStep))
+                    guard let self, !Task.isCancelled, windows.allObjects.contains(where: { !$0.isBackgrounded && !$0.retired })
+                    else { break }
+                    countTime()
+                }
+                self?.timing = nil
+            }
+        }
+
+        /// Two windows side by side are one person browsing.
+        func countTime() {
+            if windows.allObjects.contains(where: \.showsCountedPage) { count(.time(seconds: Self.timingStep)) }
+        }
+
+        @ObservationIgnored private var folded = false
+
+        /// Every window hears the same hinge, so the profile keeps whether it was closed.
+        func noteFold(_ angle: Double) {
+            if angle <= 30 { folded = true }
+            guard folded, angle >= 150 else { return }
+            folded = false
+            count(.tally(.unfolds))
+        }
+
         private(set) var disposed = false
         var hidesSystemActivity = false
         var ownsSystemActivity: Bool { id == nil && !disposed }
@@ -141,6 +197,7 @@ final class BrowserStore {
         private var checkedForInterruption = false
 
         func becameActive(_ window: BrowserStore) {
+            startTiming()
             guard !activeWindows.contains(window) else { return }
             let previous = defaults.string(forKey: Keys.activeSession)
             guard previous != "disabled" else { return }
@@ -306,6 +363,7 @@ final class BrowserStore {
             systemLibrary: SystemLibrary? = nil,
             downloads: DownloadStore = DownloadStore(),
             readingDirectory: URL = URL.applicationSupportDirectory.appending(path: "Reading"),
+            totalsDirectory: URL = URL.applicationSupportDirectory.appending(path: "Totals"),
             scanApps: @escaping @MainActor () async -> Set<String> = LinkApp.installed,
             handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
             redirect: @escaping @MainActor (URL) async -> URL? = LinkApp.redirect,
@@ -315,6 +373,7 @@ final class BrowserStore {
             self.systemLibrary = id == nil ? systemLibrary : nil
             self.downloads = downloads
             articles = OfflineArticleStore(directory: readingDirectory)
+            totals = BrowsingTotals(directory: totalsDirectory)
             self.supportsMultipleScenes = supportsMultipleScenes
             self.kagiSession = kagiSession
             self.clock = clock
@@ -381,6 +440,12 @@ final class BrowserStore {
                 return !PrivacyController.excludesIcon(site, manual: unrecordedSites, adult: list, excludeAdult: adult)
             }
             updateAdultSites()
+            downloads.finished = { [weak self] source in
+                guard let self, !PrivacyController.isUnrecorded(source?.host, manual: unrecordedSites,
+                                                               excludeAdultSites: flag(PrivacyController.excludeAdultSitesKey))
+                else { return }
+                count(.tally(.downloads))
+            }
             if self.systemLibrary != nil {
                 themeChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
                     .receive(on: DispatchQueue.main)
@@ -424,6 +489,8 @@ final class BrowserStore {
             linkRules = saved.links
             unrecordedSites.formUnion(saved.exclusions)
             removedHosts.formUnion(unrecordedSites)
+            // A page can finish before its rule has been read.
+            if !unrecordedSites.isEmpty { forgetTotals { [unrecordedSites] in PrivacyController.matches($0, in: unrecordedSites) } }
             shieldExceptions.formUnion(saved.exceptions)
             siteSettings.merge(saved.sites) { live, _ in live }
             if !clearedHistory {
@@ -499,6 +566,8 @@ final class BrowserStore {
             await downloads.dispose()
             await articles.dispose()
             await filterLists.dispose()
+            timing?.cancel()
+            await totals.finish()
             await snapshots.finish()
         }
 
@@ -639,6 +708,8 @@ final class BrowserStore {
         }
 
         func purgeAdultVisits() {
+            let list = AdultSiteList.bundled.current
+            forgetTotals { list?.contains($0) ?? AdultSiteList.hasAdultTLD($0) }
             let kept = history.compactMap { afterAdultPurge($0) }
             guard kept != history else { return }
             history = kept
@@ -945,8 +1016,10 @@ final class BrowserStore {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         tab.pendingProviderSearch = nil
-        let destination = searchOnly ? nil : BrowserAddressResolver(savedLink: savedLink)
-            .resolveDetailed(text, allowSearch: false)?.url
+        let resolved = searchOnly ? nil : BrowserAddressResolver(savedLink: savedLink)
+            .resolveDetailed(text, allowSearch: false)
+        let destination = resolved?.url
+        if case .bang(let key, _) = resolved?.kind { count(.bang(key), in: tab, at: destination) }
         let query = destination == nil ? text : nil
         let address = searchOnly ? text : input
         if let query, profile.restoreSettings != nil {
@@ -1144,6 +1217,21 @@ final class BrowserStore {
         return tabManager.insertTab(isPrivate: isPrivate, url: url, unlockIfLocked: true)
     }
 
+    /// Adds to the browsing totals, unless the tab is private or the page, by default the tab's own, is unrecorded.
+    func count(_ event: BrowsingTotals.Event, in tab: BrowserTab, at page: URL? = nil) {
+        guard !retired, !tab.isPrivate, !privacy.isUnrecorded(page ?? tab.url) else { return }
+        profile.count(event)
+    }
+
+    /// Whether time now is time spent on a page that may be counted.
+    var showsCountedPage: Bool {
+        guard !retired, !covered, !isBackgrounded else { return false }
+        return [tabManager.selectedTab, tabManager.splitTab].contains { tab in
+            guard let tab, !tab.isPrivate, let url = tab.url else { return false }
+            return url.isHTTPOrHTTPS && !privacy.isUnrecorded(url)
+        }
+    }
+
     func handoffURL(for tab: BrowserTab) -> URL? {
         guard !retired, profile.ownsSystemActivity, !profile.hidesSystemActivity, tabManager.tabs.contains(where: { $0 === tab }) else { return nil }
         return tab.continuationURL
@@ -1262,7 +1350,7 @@ final class BrowserStore {
         }
         guard BrowserEntry.web(url) else { return }
         leftAt = nil
-        openLink(url, routed: true)
+        count(.tally(.linksReceived), in: openLink(url, routed: true), at: url)
     }
 
     /// Keeps the token of a pasted Session Link; `false` when the paste holds none. `nil` forgets it.
@@ -1352,6 +1440,7 @@ final class BrowserStore {
 
     /// The scene stays active while the device opens or closes. A hinge at rest reports small changes too.
     func noteHinge(from old: Double?, to new: Double?) {
+        if let new { profile.noteFold(new) }
         guard let new, let last = hingeAngle ?? old else { return hingeAngle = new }
         guard abs(new - last) >= 10 else { return hingeAngle = last }
         hingeAngle = new
@@ -1374,6 +1463,7 @@ final class BrowserStore {
                              clock: profile.clock, websiteDataStore: profile.websiteDataStore)
         tab.isPinned = pinned && !isPrivate
         bind(tab)
+        if let url, destination != url { tab.count(.tally(.linksCleaned)) }
         return tab
     }
 

@@ -1213,6 +1213,7 @@ extension BrowserSessionTests {
         XCTAssertNil(tab.pageError)
         tab.webViewWebContentProcessDidTerminate(view)
         XCTAssertEqual(tab.pageError?.kind, .crashed, "A page that ends again before it reloads must not loop")
+        XCTAssertEqual(tab.standIn.failures, [.crashed], "Only the failure page counts, not the reloads before it")
         XCTAssertTrue(tab.canRetryFailedNavigation)
         await browser.tabManager.noteLeaving().value
     }
