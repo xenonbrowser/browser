@@ -962,21 +962,23 @@ extension BrowserSessionTests {
         let group = try XCTUnwrap(browser.tabManager.currentGroup)
         let first = try XCTUnwrap(browser.tabManager.selectedTab)
         let second = browser.tabManager.newTab(url: URL(string: "https://second.example/"))
+        browser.tabManager.togglePin(first)
         browser.tabManager.openInSplitView(first)
         browser.tabManager.deleteGroup(group)
         await browser.tabManager.noteLeaving().value
         XCTAssertTrue(browser.tabManager.groups.isEmpty)
         XCTAssertNil(browser.tabManager.currentGroup)
-        XCTAssertEqual(browser.tabManager.tabs(inGroup: nil).map(\.id), [main.id, first.id, second.id])
+        XCTAssertEqual(browser.tabManager.tabs(inGroup: nil).map(\.id), [first.id, main.id, second.id])
         XCTAssertEqual(browser.tabManager.selectedTab?.id, second.id)
         XCTAssertEqual(browser.tabManager.splitTab?.id, first.id)
         let restored = await fixture.browser()
         XCTAssertEqual(restored.tabManager.tabs(inGroup: nil).map(\.url), [nil, nil, second.url])
+        XCTAssertEqual(restored.tabManager.tabs.map(\.isPinned), [true, false, false])
         XCTAssertEqual(restored.tabManager.selectedTab?.url, second.url)
         XCTAssertTrue(restored.tabManager.recentlyClosed.isEmpty)
     }
 
-    func testClosingGroupMembersKeepsPinsAndRecoversOnlyEligiblePages() async throws {
+    func testClosingGroupMembersClosesPinsAndRestoresThemOnUndo() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
@@ -1004,11 +1006,12 @@ extension BrowserSessionTests {
         await browser.tabManager.noteLeaving().value
         let restored = await fixture.browser()
         XCTAssertTrue(restored.tabManager.groups.isEmpty)
-        XCTAssertEqual(restored.tabManager.tabs.map(\.isPinned), [true, false, false])
+        XCTAssertEqual(restored.tabManager.tabs.map(\.isPinned), [false, false])
         XCTAssertEqual(restored.tabManager.recentlyClosed.map(\.url), [article.url])
         XCTAssertEqual(browser.tabManager.splitTabID, main.id)
         XCTAssertEqual(browser.tabManager.selectedTabID, browser.tabManager.tabs.last?.id)
         browser.tabManager.undoClose()
+        XCTAssertEqual(browser.tabManager.tabs.map(\.isPinned), [true, false, false, false])
         XCTAssertEqual(browser.tabManager.selectedTab?.url, article.url)
         XCTAssertNil(browser.tabManager.currentGroup)
         XCTAssertEqual(browser.tabManager.tabs.map(\.url), [nil, nil, nil, article.url])

@@ -474,7 +474,7 @@ final class TabManager {
         if currentGroup == id { currentGroup = nil }
         // Move first so both the successor and any recovered pages belong to the main set.
         transfer(members, to: nil)
-        if closingTabs { close(Set(members.map(\.id))) }
+        if closingTabs { close(Set(members.map(\.id)), includingPinned: true) }
         if selectedTabID == nil && currentGroup == nil { show(group: nil) }
         persistSession()
     }

@@ -74,6 +74,20 @@ extension HostedView {
 }
 
 final class SettingsHostedTests: HostedView {
+    func testDeletingAGroupCountsPinnedTabsInTheCloseAction() async throws {
+        let host = try await HostedBrowser(in: self)
+        let manager = host.browser.tabManager
+        manager.newGroup(named: "Reading")
+        manager.togglePin(try XCTUnwrap(manager.selectedTab))
+        manager.newTab(select: false)
+        let window = try host.mount(.settings(.tabGroups))
+        try choose("Delete Tab Group", from: await menu("Group options for Reading", in: window))
+        try await answer("Keep Tabs in Main List", in: window) { alert in
+            XCTAssertEqual(alert.actions.first { $0.style == .destructive }?.title, "Close 2 Tabs")
+            XCTAssertEqual(alert.message, "Closing the group’s tabs also closes pinned tabs.")
+        }
+    }
+
     private func settings(_ page: SettingsPage? = nil, text: UIContentSizeCategory = .large) async throws -> UIWindow {
         let host = try await HostedBrowser(in: self)
         return try host.mount(.settings(page), variant: .init(size: HostedSize.padPortrait, textSize: text))
