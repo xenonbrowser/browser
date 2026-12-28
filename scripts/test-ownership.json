@@ -688,6 +688,7 @@
     "Browser/OfflineArticleStore": [
       "XenonTests/PageToolsHostedTests/testOfflineCopiesPreserveThePageEncoding",
       "@readingUndo",
+      "XenonTests/LibraryHostedTests/testMissingOfflineArticleAnnouncesOnlineRecovery",
       "XenonTests/PageToolsHostedTests/testReadingOfflineAfterOriginStops"
     ],
     "Browser/UpdateNotices": [
@@ -991,6 +992,7 @@
       "@walkthroughPractice"
     ],
     "UI/LibraryView": [
+      "XenonTests/LibraryHostedTests/testMissingOfflineArticleAnnouncesOnlineRecovery",
       "@historyActions",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
       "@library",

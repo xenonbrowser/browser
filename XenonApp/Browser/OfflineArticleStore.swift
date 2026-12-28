@@ -59,7 +59,7 @@ final class OfflineArticleStore {
 
     func text(_ page: Bookmark, for browser: BrowserStore) async -> String? {
         guard let copy = page.offlineCopy else { return nil }
-        if let text = try? await files.text(copy) { return text }
+        if let text = try? await files.text(copy), !text.isEmpty { return text }
         if browser.profile.readingList.contains(where: { $0.id == page.id && $0.offlineCopy == copy }) {
             removeCopy(page, for: browser)
             failed.insert(page.id)

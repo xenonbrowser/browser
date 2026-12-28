@@ -70,6 +70,34 @@ final class LibraryHostedTests: HostedView {
         XCTAssertEqual(text, "Saved text")
     }
 
+    func testMissingOfflineArticleAnnouncesOnlineRecovery() async throws {
+        let (host, page, file) = try await readingList()
+        try FileManager.default.removeItem(at: file)
+        var spoken: [String] = []
+        host.browser.profile.announcer.output = { spoken.append($0) }
+        var opened: URL?
+        let window = try host.mount(LibraryList(kind: .reading) { opened = $0 })
+        let row = try await control("Saved article,", in: window, prefix: true)
+        XCTAssertTrue(HostedAccessibility.activate(row))
+        let message = "This offline copy couldn’t be opened."
+        try await awaitCondition("The failed read finishes presenting or dismissing") {
+            guard host.browser.profile.articles.failed.contains(page.id) else { return false }
+            if let sheet = window.rootViewController?.presentedViewController {
+                return !sheet.isBeingPresented && !sheet.isBeingDismissed && self.accessible(message, in: window) != nil
+            }
+            return self.accessible("Saved article,", in: window, prefix: true)?.accessibilityLabel?.contains("retry") == true
+        }
+        _ = try XCTUnwrap(accessible(message, in: window), "The offline error must stay visible")
+        try await awaitCondition("VoiceOver offers the online action") {
+            spoken.contains(message + " Open Online button")
+        }
+        XCTAssertNil(opened)
+        try await press("Open Online", in: window)
+        try await awaitCondition("Open Online delivered the article address") { opened != nil }
+        try await awaitNoElement("Close offline article", in: window)
+        XCTAssertEqual(opened, page.url)
+    }
+
     private func settings(_ name: String, in host: HostedBrowser) async throws -> UIWindow {
         let tabs = host.browser.tabManager
         let window = try host.mount(.browser)
