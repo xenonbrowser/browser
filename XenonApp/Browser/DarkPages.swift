@@ -11,12 +11,14 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     // prototype. Rule edits don't mutate a DOM node. Compare the declaration at the
     // end of the page's editing turn, returning the original WebKit object throughout.
     // The page can only request a fresh read. The decision and bridge stay isolated.
-    private static let ruleChanges = WKUserScript(source: PageScripts.app.call("StyleRuleChanges"), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+    private let channel = UUID()
+    private lazy var ruleChanges = WKUserScript(source: PageScripts.app.call("StyleRuleChanges", "'\(channel.uuidString)'"),
+                                                injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
 
-    private static let source = Task.detached {
+    private static let engine = Task.detached {
         guard let file = Bundle.main.url(forResource: "darkreader", withExtension: "js"),
               let engine = try? String(contentsOf: file, encoding: .utf8) else { return "" }
-        return PageTools.darkPage(engine: engine) + ";\n" + PageScripts.app.call("DarkPageBridge")
+        return engine
     }
 
     /// The page's top colour, and its bottom colours from left to right, as red, green and blue up to 255.
@@ -60,7 +62,11 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     /// Called by navigation policy, outside view construction. Privacy refreshes reinstall the same scripts.
     func prepare() async {
         if library == nil {
-            let script = await Self.source.value
+            let script = await Task.detached { [channel] in
+                let engine = await Self.engine.value
+                guard !engine.isEmpty else { return "" }
+                return PageTools.darkPage(engine: engine, channel: channel) + ";\n" + PageScripts.app.call("DarkPageBridge")
+            }.value
             library = WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
         }
     }
@@ -69,7 +75,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         guard let library else { return }
         // Navigation policy can still become a download or fail. Only commit changes the active bridge.
         installed = enabled
-        controller.addUserScript(Self.ruleChanges)
+        controller.addUserScript(ruleChanges)
         controller.addUserScript(library)
         if enabled {
             controller.addUserScript(WKUserScript(source: "__xenonSetDark(true)", injectionTime: .atDocumentStart,

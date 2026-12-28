@@ -1,4 +1,4 @@
-loadEngine => (apply => {
+(loadEngine, channel) => (apply => {
   const appearance = matchMedia('(prefers-color-scheme: dark)');
   function authorDark() {
     // Ask WebKit for the cascaded root value, including cross-origin styles. Dark Reader
@@ -41,7 +41,17 @@ loadEngine => (apply => {
       return [...addedNodes, ...removedNodes].some(source);
     })) refresh();
   });
-  const watchScheme = () => document.dispatchEvent(new Event('__xenonWatchScheme'));
+  // The two worlds share a tab's setup channel. Only this document uses this signal.
+  const changed = crypto.getRandomValues(new Uint32Array(4)).join('-');
+  const watchScheme = () => document.dispatchEvent(new CustomEvent(channel, {detail: changed}));
+  let frame = null;
+  function schemeChanged() {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      refresh();
+    });
+  }
   function setDark(requested) {
     if (requested !== setDark.requested) {
       setDark.requested = requested;
@@ -50,18 +60,20 @@ loadEngine => (apply => {
         changes.observe(document, {subtree: true, childList: true, characterData: true,
           attributeFilter: ['name', 'content', 'href', 'rel', 'media', 'disabled']});
         appearance.addEventListener('change', refresh);
-        document.addEventListener('__xenonSchemeChanged', refresh);
+        document.addEventListener(changed, schemeChanged);
         // WebKit can start either world first. Ask now and again if the page starts later.
-        document.addEventListener('__xenonSchemeReady', watchScheme, {once: true});
+        document.addEventListener(channel + '-ready', watchScheme, {once: true});
         watchScheme();
         document.addEventListener('load', loaded, true);
         document.addEventListener('DOMContentLoaded', refresh, {once: true});
       } else {
         changes.disconnect();
         appearance.removeEventListener('change', refresh);
-        document.removeEventListener('__xenonSchemeChanged', refresh);
-        document.removeEventListener('__xenonSchemeReady', watchScheme);
-        document.dispatchEvent(new Event('__xenonUnwatchScheme'));
+        document.removeEventListener(changed, schemeChanged);
+        document.removeEventListener(channel + '-ready', watchScheme);
+        document.dispatchEvent(new CustomEvent(channel));
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = null;
         document.removeEventListener('load', loaded, true);
         document.removeEventListener('DOMContentLoaded', refresh);
       }

@@ -319,23 +319,69 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         let observer = try XCTUnwrap(controller.userScripts.first).source
         let client = try XCTUnwrap(controller.userScripts.last).source
         controller.removeAllUserScripts()
+        var channels = Set<String>()
         for clientFirst in [true, false] {
             let view = WKWebView(frame: .zero, configuration: configuration)
             _ = try await view.evaluateJavaScript("""
                 document.head.innerHTML = '<style id="theme">:root { color-scheme: dark }</style>';
-                window.edits = 0;
-                document.addEventListener('__xenonSchemeChanged', () => edits++);
+                // Observe the real signal without depending on its name.
+                window.signals = [];
+                const send = document.dispatchEvent.bind(document);
+                document.dispatchEvent = event => { signals.push(event.type); return send(event); };
+                true
                 """)
             if !clientFirst { _ = try await view.evaluateJavaScript(observer) }
             _ = try await view.callAsyncJavaScript(client + "\n;__xenonSetDark(true)", contentWorld: .defaultClient)
             if clientFirst { _ = try await view.evaluateJavaScript(observer) }
-            for (enabled, scheme, expected) in [(true, "light", 1), (false, "dark", 1), (true, "light", 2)] {
+            let signal = try await view.callAsyncJavaScript("""
+                signals.length = 0;
+                window.edit = scheme => document.getElementById('theme').sheet.cssRules[0].style.colorScheme = scheme;
+                edit('only dark');
+                await Promise.resolve();
+                return signals[0];
+                """, contentWorld: .page)
+            let name = try XCTUnwrap(signal as? String)
+            XCTAssertTrue(channels.insert(name).inserted, "Two documents shared a scheme event")
+
+            // Hold the next frame and count actual cascade reads during a burst.
+            let reads = try await view.callAsyncJavaScript("""
+                // Drop the frame requested by the edit that identified the signal.
+                __xenonSetDark(false);
+                __xenonSetDark(true);
+                const computed = getComputedStyle;
+                const frame = requestAnimationFrame;
+                const pending = [];
+                let count = 0;
+                try {
+                  window.getComputedStyle = node => { count++; return computed(node); };
+                  window.requestAnimationFrame = callback => pending.push(callback);
+                  for (let i = 0; i < 20; i++) document.dispatchEvent(new Event(name));
+                  const before = count;
+                  pending.splice(0).forEach(callback => callback(0));
+                  return [before, count];
+                } finally {
+                  window.getComputedStyle = computed;
+                  window.requestAnimationFrame = frame;
+                }
+                """, arguments: ["name": name], contentWorld: .defaultClient)
+            XCTAssertEqual(reads as? [Int], [0, 1], "A burst needs just one read on the next frame")
+
+            _ = try await view.evaluateJavaScript("""
+                signals.length = 0;
+                Map.prototype.has = () => true;
+                Object.defineProperty = () => {};
+                Reflect.apply = () => null;
+                window.Event = function() {};
+                document.dispatchEvent = () => false;
+                true
+                """)
+            for (enabled, scheme, expected) in [(true, "dark", 1), (false, "only dark", 1), (true, "dark", 2)] {
                 _ = try await view.callAsyncJavaScript("__xenonSetDark(\(enabled))", contentWorld: .defaultClient)
                 let count = try await view.callAsyncJavaScript("""
-                    document.getElementById('theme').sheet.cssRules[0].style.colorScheme = scheme;
+                    edit(scheme);
                     await Promise.resolve();
-                    return edits;
-                    """, arguments: ["scheme": scheme], contentWorld: .page)
+                    return signals.filter(type => type === name).length;
+                    """, arguments: ["scheme": scheme, "name": name], contentWorld: .page)
                 XCTAssertEqual(count as? Int, expected, "clientFirst=\(clientFirst), enabled=\(enabled)")
             }
         }
