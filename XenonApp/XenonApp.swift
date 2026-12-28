@@ -37,7 +37,10 @@ struct XenonApp: App {
                 #endif
             }
             .task(id: phase) {
-                if phase == .active, !Self.testing { await SupportStore.shared.refresh() }
+                if phase == .active, !Self.testing {
+                    PrivateLock.refreshMethod()
+                    await SupportStore.shared.refresh()
+                }
             }
         }
         .commands { BrowserCommands() }

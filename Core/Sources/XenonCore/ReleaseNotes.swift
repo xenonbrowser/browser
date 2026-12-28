@@ -42,13 +42,19 @@ public enum ReleaseNotes {
     /// Maps an `https://xenonbrowser.com/changelog` (or `/changelog/<version>`) URL to its internal
     /// `xenon-bundled://` URL when the matching HTML file is present in `directory`.
     public static func bundledURL(for url: URL, in directory: URL) -> URL? {
+        bundledURL(for: url, pages: bundledPages(in: directory))
+    }
+
+    public static func bundledPages(in directory: URL) -> Set<String> {
+        Set((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+    }
+
+    public static func bundledURL(for url: URL, pages: Set<String>) -> URL? {
         guard url.scheme?.lowercased() == "https",
               let host = url.host?.lowercased(),
               host == siteHost || host == "www.\(siteHost)",
               let page = bundledPage(for: url) else { return nil }
-        guard FileManager.default.fileExists(atPath: directory.appending(path: page.fileName).path) else {
-            return nil
-        }
+        guard pages.contains(page.fileName) else { return nil }
         var components = URLComponents()
         components.scheme = bundledScheme
         components.host = siteHost

@@ -37,6 +37,7 @@ final class UpdateNotices {
          preview: Bool = FeedbackConfiguration.shared.preview) {
         self.reports = reports
         self.preview = preview
+        _ = FeedbackConfiguration.changelogIndex(preview: preview)
         self.defaults = defaults
         let last = defaults.string(forKey: Keys.version)
         let legacyInstall = last == nil && defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty == false

@@ -577,6 +577,7 @@ final class BrowserStore {
     var hasPendingUpdate: Bool { profile.updates.owesNotes || !profile.updates.highlights.isEmpty }
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// The catalog apps iOS reports installed.
+    var linkCatalog: [LinkApp] { LinkApp.prepared ?? [] }
     private var scannedApps: Set<String>?
     var installedApps: Set<String> { scannedApps ?? [] }
     private let defaults: UserDefaults
@@ -976,7 +977,7 @@ final class BrowserStore {
     }
 
     private func linkVerdict(for url: URL) -> LinkVerdict {
-        profile.linkRules.verdict(for: url, catalog: LinkApp.catalog, installed: installedApps)
+        profile.linkRules.verdict(for: url, catalog: linkCatalog, installed: installedApps)
     }
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
@@ -1025,6 +1026,7 @@ final class BrowserStore {
     func findInstalledApps() {
         guard appScan == nil else { return }
         appScan = Task {
+            _ = await LinkApp.loadedCatalog()
             let found = await profile.scanApps()
             if scannedApps != found { scannedApps = found }
             appScan = nil

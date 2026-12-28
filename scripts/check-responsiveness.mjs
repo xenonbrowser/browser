@@ -118,6 +118,20 @@ const feedbackPresentation = [
 // Each entry applies its rules to the named declarations, extensions included, or to all code under `root`. A name
 // matches at any nesting, so Profile is also BrowserStore.Profile. `except` leaves out the declarations that own the work.
 const policy = [
+  { root: app, in: ["DownloadRows"], rules: [
+    [/\.resourceValues\b/, "Read download metadata in the disk inventory."],
+  ] },
+  { root: app, in: ["PrivateLock", "SpokenArticle"], rules: ["canEvaluatePolicy(", "setCategory(", "setActive("].map(call =>
+    [outsideDetachedTask(call), "Keep authentication probes and audio session changes off the main actor."]) },
+  { root: app, except: ["LinkApp"], rules: [
+    [/\bLinkApp\.catalog\b/, "Await the link catalog before routing or presenting apps."],
+  ] },
+  { root: app, in: ["BrowserRootView.init()"], rules: [
+    [/\.composer\(/, "Open the feedback composer on demand."],
+  ] },
+  { root: app, in: ["SiteIcons.keep()", "SiteIcons.restore()", "SiteIcons.warm()"], rules: [
+    [/\bUIImage\(data:/, "Prepare site thumbnails on the icon worker."],
+  ] },
   // Every native target shares the browser's preference. Keep direct playback in one type.
   { root: all, except: ["BrowserHaptics"], rules: [
     [/\b(?:UI(?:Impact|Notification|Selection)?FeedbackGenerator|CHHaptic\w*|SensoryFeedback|kSystemSoundID_Vibrate)\b|\.\s*(?:sensoryFeedback|impactOccurred|notificationOccurred|selectionChanged)\s*\(/,
@@ -221,7 +235,7 @@ const policy = [
     [/^(?!(?:@\w+(?:\([^()]*\))?\s+|\w+\s+)*?@concurrent\b)/, "Prepare and compile filter lists outside the main actor."],
   ] },
   { root: core, in: ["XenonFeedbackStore"], rules: [
-    [/\.write\(to:|\.createDirectory\(/, "Stage feedback screenshots outside the main actor."],
+    [/\.write\(to:|\.createDirectory\(|FileManager\.default\.removeItem\(/, "Stage feedback screenshots outside the main actor."],
   ] },
   { root: core, in: ["AsyncResource"], rules: [
     [outsideDetachedTask("await read("), "Read a resource in the detached loading task."],

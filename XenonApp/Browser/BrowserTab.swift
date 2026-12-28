@@ -703,6 +703,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func startPendingLoad(in webView: WKWebView) {
         guard let pendingLoad, !shouldDeferPendingLoad(pendingLoad) else { return }
         let url: URL
+        if pendingLoad.prefersBundled, changelogIndex.pages.current == nil {
+            let load = changelogIndex.load
+            Task { [weak self] in
+                await load.value
+                self?.resumePendingLoad()
+            }
+            return
+        }
         if pendingLoad.prefersBundled, let bundled = bundledChangelogURL(for: Self.publicURL(pendingLoad.url)) {
             url = bundled
         } else {
@@ -722,9 +730,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         Kagi.withoutToken(ReleaseNotes.publicURL(for: url))
     }
 
+    private var changelogIndex: (pages: AsyncResource<Set<String>>, load: Task<Void, Never>) {
+        FeedbackConfiguration.changelogIndex(preview: updates?.preview ?? FeedbackConfiguration.shared.preview)
+    }
+
     private func bundledChangelogURL(for url: URL) -> URL? {
-        guard let directory = FeedbackConfiguration.changelog(preview: updates?.preview ?? FeedbackConfiguration.shared.preview) else { return nil }
-        return ReleaseNotes.bundledURL(for: url, in: directory)
+        guard let pages = changelogIndex.pages.current else { return nil }
+        return ReleaseNotes.bundledURL(for: url, pages: pages)
     }
 
     /// Marks what this person reported on the installed release's own page.
@@ -1935,6 +1947,7 @@ extension BrowserTab: WKNavigationDelegate {
     /// Sends a followed link to another app when Open Links in Apps says so. One that stays may
     /// come back with the question to show over its page.
     func route(_ url: URL) async -> (handed: Bool, prompt: LinkPrompt?) {
+        _ = await LinkApp.loadedCatalog()
         switch linkVerdict(url) {
         case .stay:
             return (false, nil)
@@ -1943,7 +1956,7 @@ extension BrowserTab: WKNavigationDelegate {
         case .open(let app):
             // A web link falls back to its page. Another app's link has nowhere else to go, so say none took it.
             guard await host?.handLink(url, to: app, from: self) == true else {
-                return (false, url.isHTTPOrHTTPS ? nil : .unopened(url, catalog: LinkApp.catalog))
+                return (false, url.isHTTPOrHTTPS ? nil : .unopened(url, catalog: await LinkApp.loadedCatalog()))
             }
             if app == nil { host?.noteAppFound(for: url, from: self) }
             return (true, nil)

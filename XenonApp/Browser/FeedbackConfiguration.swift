@@ -92,6 +92,19 @@ struct FeedbackConfiguration {
         }
     }
 
+    // An installed bundle is immutable. Navigation callbacks only consult the prepared index.
+    private static var indexes: [Bool: (pages: AsyncResource<Set<String>>, load: Task<Void, Never>)] = [:]
+
+    static func changelogIndex(preview: Bool) -> (pages: AsyncResource<Set<String>>, load: Task<Void, Never>) {
+        if let cached = indexes[preview] { return cached }
+        let pages = AsyncResource<Set<String>>()
+        let load = pages.loadDetached {
+            changelog(preview: preview).map { ReleaseNotes.bundledPages(in: $0) } ?? []
+        }
+        indexes[preview] = (pages, load)
+        return (pages, load)
+    }
+
     nonisolated static func changelog(preview: Bool) -> URL? {
         guard let root = Bundle.main.url(forResource: "Changelog", withExtension: nil) else { return nil }
         #if XENON_DEV

@@ -34,7 +34,8 @@ final class DownloadStore: NSObject, ObservableObject {
     }
 
     @Published private(set) var transfers: [Transfer] = []
-    @Published private(set) var files: [URL] = []
+    @Published private(set) var entries: [(file: URL, size: Int)] = []
+    var files: [URL] { entries.map(\.file) }
     @Published var completed: URL? { didSet { completion = UUID() } }
     /// One finished download. A file can come back under the address of one that was deleted.
     private(set) var completion = UUID()
@@ -119,7 +120,7 @@ final class DownloadStore: NSObject, ObservableObject {
         let active = transfers.compactMap(\.download)
         transfers.removeAll()
         inventoryGeneration += 1
-        files.removeAll()
+        entries.removeAll()
         completed = nil
         retries.removeAll()
         if connected { session.invalidateAndCancel() }
@@ -244,7 +245,7 @@ final class DownloadStore: NSObject, ObservableObject {
         inventoryGeneration += 1
         let generation = inventoryGeneration
         let found = await disk.inventory()
-        if generation == inventoryGeneration { files = found }
+        if generation == inventoryGeneration { entries = found }
     }
 
     func delete(_ file: URL) async {
@@ -556,18 +557,18 @@ private actor DownloadFiles {
         self.isPrivate = isPrivate
     }
 
-    func inventory() -> [URL] {
+    func inventory() -> [(file: URL, size: Int)] {
         let found = (try? FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: [.creationDateKey], options: .skipsHiddenFiles)) ?? []
-        let dated: [(file: URL, date: Date)] = found.filter { reserved[$0] == nil }.map { file in
-            let date = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            return (file: file, date: date)
+            at: directory, includingPropertiesForKeys: [.creationDateKey, .fileSizeKey], options: .skipsHiddenFiles)) ?? []
+        let dated: [(file: URL, date: Date, size: Int)] = found.filter { reserved[$0] == nil }.map { file in
+            let values = try? file.resourceValues(forKeys: [.creationDateKey, .fileSizeKey])
+            return (file, values?.creationDate ?? .distantPast, values?.fileSize ?? 0)
         }
         let sorted = dated.sorted { left, right in
             if left.date == right.date { return left.file.lastPathComponent < right.file.lastPathComponent }
             return left.date > right.date
         }
-        return sorted.map(\.file)
+        return sorted.map { ($0.file, $0.size) }
     }
 
     func delete(_ file: URL) {
