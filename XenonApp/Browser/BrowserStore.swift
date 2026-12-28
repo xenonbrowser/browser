@@ -246,6 +246,10 @@ final class BrowserStore {
         var filtersReady = false
         var filters: [FilterLists.Part] = []
         private(set) var activeFilters: [WKContentRuleList] = []
+        @ObservationIgnored private var shieldUpdate: (settings: PrivacySettings, exceptions: Set<String>, task: Task<Void, Error>)?
+        @ObservationIgnored private var currentRuleJSON: String?
+        @ObservationIgnored private(set) var currentRuleList: WKContentRuleList?
+        @ObservationIgnored private(set) var privateRuleList: WKContentRuleList?
         let scanApps: @MainActor () async -> Set<String>
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
         let redirect: @MainActor (URL) async -> URL?
@@ -484,6 +488,7 @@ final class BrowserStore {
             await endPrivateSessionIfNeeded()?.value
             siteIcons.clear()
             initialFiltersTask?.cancel()
+            shieldUpdate?.task.cancel()
             importing?.cancel()
             await downloads.dispose()
             await articles.dispose()
@@ -689,6 +694,48 @@ final class BrowserStore {
         func updatePrivacy(reload tab: BrowserTab? = nil) {
             for window in windows.allObjects {
                 window.privacy.schedulePrivacyUpdate(reload: window.tabManager.tabs.contains(where: { $0 === tab }) ? tab : nil)
+            }
+        }
+
+        /// Windows join the same generation and keep its result even after WebKit evicts the disk cache.
+        func prepareBuiltInRules() async throws {
+            let settings = preferences.privacy
+            let exceptions = shieldExceptions
+            if let update = shieldUpdate, update.settings == settings, update.exceptions == exceptions {
+                return try await update.task.value
+            }
+            shieldUpdate?.task.cancel()
+            let task = Task {
+                // WebKit persists compiled rules. Only saved exceptions may enter the compiler.
+                let (json, base) = try await Task.detached(priority: .userInitiated) {
+                    let json = try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: Array(exceptions))
+                    let base = exceptions.isEmpty ? json : try ContentBlockerRuleGenerator.makeJSON(settings: settings)
+                    return (json, base)
+                }.value
+                try Task.checkCancellation()
+                guard currentRuleJSON != json else { return }
+                let regular: WKContentRuleList? = if let json { try await filterLists.builtInRules(json) } else { nil }
+                try Task.checkCancellation()
+                let privateList: WKContentRuleList?
+                if json == base {
+                    privateList = regular
+                } else if let base {
+                    privateList = try await filterLists.builtInRules(base, baseOnly: true)
+                } else {
+                    privateList = nil
+                }
+                try Task.checkCancellation()
+                guard !disposed, settings == preferences.privacy, exceptions == shieldExceptions else { throw CancellationError() }
+                currentRuleList = regular
+                privateRuleList = privateList
+                currentRuleJSON = json
+            }
+            shieldUpdate = (settings, exceptions, task)
+            do {
+                try await task.value
+            } catch {
+                if shieldUpdate?.task == task { shieldUpdate = nil }
+                throw error
             }
         }
 

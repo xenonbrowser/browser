@@ -45,9 +45,6 @@ final class PrivacyController {
     @ObservationIgnored private var privacyUpdateTask: Task<Void, Never>?
     @ObservationIgnored private var privacyUpdateNeeded = false
     @ObservationIgnored private var pendingSettingsReloads: [UUID: BrowserTab.SettingsReload] = [:]
-    @ObservationIgnored private var currentRuleList: WKContentRuleList?
-    @ObservationIgnored private var currentRuleJSON: String?
-    @ObservationIgnored private var privateRuleList: WKContentRuleList?
     @ObservationIgnored private(set) var rulesReady = false
 
     /// Open the first page with cached rules and built-in shields. Compile missing lists as it loads.
@@ -459,27 +456,8 @@ final class PrivacyController {
         defer { privacyUpdateTask = nil }
         while privacyUpdateNeeded, !browser.retired, !Task.isCancelled {
             privacyUpdateNeeded = false
-            let settings = profile.preferences.privacy
-            let exceptions = Array(profile.shieldExceptions)
             do {
-                // WebKit persists compiled lists. Only saved exceptions may enter the compiler.
-                let (json, base) = try await Task.detached(priority: .userInitiated) {
-                    let json = try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: exceptions)
-                    let base = exceptions.isEmpty ? json : try ContentBlockerRuleGenerator.makeJSON(settings: settings)
-                    return (json, base)
-                }.value
-                if currentRuleJSON != json {
-                    let regular: WKContentRuleList? = if let json { try await profile.filterLists.builtInRules(json) } else { nil }
-                    if json == base {
-                        privateRuleList = regular
-                    } else if let base {
-                        privateRuleList = try await profile.filterLists.builtInRules(base, baseOnly: true)
-                    } else {
-                        privateRuleList = nil
-                    }
-                    currentRuleList = regular
-                    currentRuleJSON = json
-                }
+                try await profile.prepareBuiltInRules()
                 if privacyError != nil { privacyError = nil }
             } catch {
                 if !Task.isCancelled { privacyError = error.localizedDescription }
@@ -531,7 +509,7 @@ final class PrivacyController {
         let privacy = profile.preferences.privacy
         let blocks = privacy.shieldLevel != .off && allowsBlocking(isPrivate: tab.isPrivate)
         tab.configurePrivacy(
-            ruleList: blocks ? (tab.isPrivate ? privateRuleList : currentRuleList) : nil,
+            ruleList: blocks ? (tab.isPrivate ? profile.privateRuleList : profile.currentRuleList) : nil,
             filters: blocks ? profile.activeFilters : [],
             settings: privacy
         )
