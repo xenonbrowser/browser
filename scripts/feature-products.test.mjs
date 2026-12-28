@@ -22,13 +22,20 @@ const beta = {
   files: ["Beta.txt"], proof: [{ path: "Contents/MacOS/Xenon", contains: "beta-index-started" }],
 };
 
+const create = ["create", "READER", "Document reader", "--reason", "The importer needs a reader",
+  "--owner", "XEN-31", "--activation", "XEN-32", "--prerequisite", "XEN-33",
+  "--extension", "Share", "--proof", "Contents/MacOS/Xenon=api/reader/v1/documents",
+  "--proof", "Contents/MacOS/Xenon=libz.1", "--proof", "Contents/PlugIns/Share.appex/Contents/MacOS/Share=reader-share-registered",
+  "--proof", "Contents/Resources/Assets.car=ReaderTint", "--proof", "Contents/Info.plist=reader-permission"];
+const root = "Core/Sources/Features/READER";
+
 // Every build shares Xcode's SDK and module caches. Products and intermediates stay in each fixture.
 const derived = mkdtempSync(join(tmpdir(), "xenon-derived-"));
 let distribution, removeDistribution;
-// The first build on a new Mac also loads Xcode's build tools, which can take as long as the build itself.
-// Make it the setup step, so no test's budget depends on running after another one.
+// The first build on a new Mac also loads Xcode's build tools, which can take as long as the build itself, and the first
+// asset catalog loads its compiler. Make both part of setup, so no test's budget depends on running after another one.
 before(() => {
-  distribution = fixture({ after: remove => removeDistribution = remove });
+  distribution = reader({ after: remove => removeDistribution = remove });
   distribution.built = distribution.build();
 });
 after(() => {
@@ -123,13 +130,6 @@ print("beta-index-started")
   return { dir, run, commit, build, observed, generate, feature, git };
 }
 
-const create = ["create", "READER", "Document reader", "--reason", "The importer needs a reader",
-  "--owner", "XEN-31", "--activation", "XEN-32", "--prerequisite", "XEN-33",
-  "--extension", "Share", "--proof", "Contents/MacOS/Xenon=api/reader/v1/documents",
-  "--proof", "Contents/MacOS/Xenon=libz.1", "--proof", "Contents/PlugIns/Share.appex/Contents/MacOS/Share=reader-share-registered",
-  "--proof", "Contents/Resources/Assets.car=ReaderTint", "--proof", "Contents/Info.plist=reader-permission"];
-const root = "Core/Sources/Features/READER";
-
 test("create previews the import descriptor without writing and registers only a pending feature", t => {
   const { dir, git, feature } = fixture(t);
   const before = git("status", "--porcelain");
@@ -207,23 +207,26 @@ function reader(t) {
   return repo;
 }
 
-for (const selected of ["READER", "BETA", "distribution"]) {
+// Ad hoc signatures on disposable Mac products need no key, team or provisioning profile.
+function sign(run, app) {
+  run("codesign", "--force", "--deep", "--sign", "-", "--timestamp=none", app);
+  run("codesign", "--verify", "--deep", "--strict", app);
+}
+
+for (const selected of ["READER", "BETA"]) {
   test("only " + selected + " reaches the executable, registration, extension and signed-product probes", t => {
     const { dir, feature, run, build, observed } = reader(t);
     const config = join(dir, "Selection.xcconfig");
-    const ordinary = selected === "distribution";
-    if (!ordinary) writeFileSync(config, feature("select", selected) + "\n");
-    const { app } = ordinary ? build() : build("-xcconfig", config);
-    // Ad hoc signatures on disposable Mac products need no key, team or provisioning profile.
-    run("codesign", "--force", "--deep", "--sign", "-", "--timestamp=none", app);
-    run("codesign", "--verify", "--deep", "--strict", app);
+    writeFileSync(config, feature("select", selected) + "\n");
+    const { app } = build("-xcconfig", config);
+    sign(run, app);
     const enabled = selected === "READER";
     const indexing = selected === "BETA";
-    const output = enabled ? "browse\napi/reader/v1/documents true" : indexing ? "browse\nbeta-index-started" : "browse";
+    const output = enabled ? "browse\napi/reader/v1/documents true" : "browse\nbeta-index-started";
     assert.equal(run(join(app, "Contents/MacOS/Xenon")), output);
     assert.equal(run(join(app, alpha.proof[2].path)), enabled ? "share\nreader-share-registered" : "share");
     assert.deepEqual(observed(app), [[false, false, false, false], [indexing, indexing], Array(6).fill(enabled)]);
-    feature("inspect", app, ...(ordinary ? ["distribution"] : ["selected", selected]));
+    feature("inspect", app, "selected", selected);
   });
 }
 
@@ -306,13 +309,16 @@ test("Dev Release starts the guarded package and extension and includes their re
 });
 
 test("distribution omits feature resources, linked dependency, work and extension hook", () => {
-  const { run, observed, built: { app, flags, excluded } } = distribution;
+  const { run, feature, observed, built: { app, flags, excluded } } = distribution;
+  sign(run, app);
   assert.equal(run(join(app, "Contents/MacOS/Xenon")), "browse");
   assert.equal(run(join(app, alpha.proof[2].path)), "share");
   assert.equal(existsSync(join(app, "Contents/Resources/Alpha.txt")), false);
   assert.deepEqual(flags, []);
-  assert.deepEqual(excluded, ["Alpha.txt", "Beta.txt", "Other.swift"]);
-  assert.deepEqual(observed(app), [[false, false, false, false], [false, false]]);
+  assert.deepEqual(excluded, ["Alpha.txt", "Beta.txt", "Other.swift",
+    "Reader.txt", "Reader.xcassets", "ReaderShare.swift", "ReaderTasks.swift"]);
+  assert.deepEqual(observed(app), [[false, false, false, false], [false, false], Array(6).fill(false)]);
+  feature("inspect", app, "distribution");
   writeFileSync(join(app, "Contents/Resources/Beta.txt"), "leak");
   assert.deepEqual(observed(app)[1], [false, true]);
 });
