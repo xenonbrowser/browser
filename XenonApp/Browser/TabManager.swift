@@ -44,7 +44,7 @@ final class TabManager {
                 profile.snapshots.save(recentlyClosed, key: session.closed)
             } else {
                 let changed = !recentlyClosed.isEmpty
-                let merged = Array((recentlyClosed + priorClosed).prefix(10))
+                let merged = Self.mergedClosedTabs(recentlyClosed, before: priorClosed)
                 recentlyClosed = profile.closedTabs(for: session.closed, restoring: merged)
                 if changed { profile.snapshots.save(recentlyClosed, key: session.closed) }
             }
@@ -541,6 +541,10 @@ final class TabManager {
         persistSession()
     }
 
+    private static func mergedClosedTabs(_ newer: [ClosedTab], before older: [ClosedTab]) -> [ClosedTab] {
+        Array((newer + older).prefix(100))
+    }
+
     private func rememberClosedTabs(_ ids: Set<UUID>) {
         var positions: [TabSet: Int] = [:]
         undoTabs = tabs.compactMap { tab in
@@ -554,7 +558,7 @@ final class TabManager {
         }
         let recents = undoTabs.reversed().filter { $0.url != nil && !browser.privacy.isUnrecorded($0.url) }
         if !recents.isEmpty {
-            recentlyClosed = Array((recents + recentlyClosed).prefix(10))
+            recentlyClosed = Self.mergedClosedTabs(recents, before: recentlyClosed)
             browser.persist(recentlyClosed, key: browser.session.closed)
         }
     }

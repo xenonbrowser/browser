@@ -1239,23 +1239,28 @@ extension BrowserSessionTests {
         await browser.tabManager.noteLeaving().value
     }
 
-    func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() async throws {
+    func testBulkCloseWritesOnlyTheFinalSessionAndKeepsTheNewestHundredPages() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let group = TabGroup(name: "Work")
-        let pages = try (0...21).map { index in
+        let pages = try (0...41).map { index in
             BrowserFixture.Tab(title: "Page \(index)", url: try XCTUnwrap(URL(string: "about:blank#page\(index)")),
                                group: index == 0 ? nil : group.id, selected: index == 7 ? true : nil)
         }
+        let now = Date()
+        let older = try (1...61).map { index in
+            Bookmark(title: "Older \(index)", url: try XCTUnwrap(URL(string: "about:blank#older\(index)")), createdAt: now)
+        }
+        try fixture.write(older, key: "browser.recentlyClosed.v1")
         try fixture.write([group], key: "browser.groups.v1")
         try fixture.write(pages, key: "browser.session.v1")
         let browser = await fixture.browser()
-        let survivor = browser.tabManager.tabs[21]
+        let survivor = browser.tabManager.tabs[41]
         browser.tabManager.openInSplitView(survivor)
         let sessionWrites = fixture.defaults.writeCount("browser.session.v1")
         let recentWrites = fixture.defaults.writeCount("browser.recentlyClosed.v1")
 
-        let batch = Set(browser.tabManager.tabs[1...20].map(\.id))
+        let batch = Set(browser.tabManager.tabs[1...40].map(\.id))
         var impacts: [BrowserHaptics.Impact] = []
         browser.haptics.output = { impacts.append($0) }
         browser.tabManager.close(batch)
@@ -1265,27 +1270,28 @@ extension BrowserSessionTests {
         XCTAssertEqual(browser.tabManager.tabCloseEvents, 1)
         await browser.tabManager.noteLeaving().value
 
-        XCTAssertEqual(browser.tabManager.tabs.map(\.url), [pages[0].url, pages[21].url])
+        XCTAssertEqual(browser.tabManager.tabs.map(\.url), [pages[0].url, pages[41].url])
         XCTAssertEqual(browser.tabManager.selectedTab?.id, survivor.id)
         XCTAssertNil(browser.tabManager.splitTab)
         XCTAssertEqual(browser.tabManager.currentGroup, group.id)
-        XCTAssertEqual(browser.tabManager.recentlyClosed.map(\.url), pages[11...20].reversed().compactMap(\.url))
+        let expected: [URL?] = pages[1...40].reversed().map(\.url) + older.prefix(60).map(\.url)
+        XCTAssertEqual(browser.tabManager.recentlyClosed.map(\.url), expected)
         XCTAssertEqual(fixture.defaults.writeCount("browser.session.v1") - sessionWrites, 1)
         XCTAssertEqual(fixture.defaults.writeCount("browser.recentlyClosed.v1") - recentWrites, 1)
         XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1").map(\.selected),
                        [nil, true])
 
-        let removed = try XCTUnwrap(browser.tabManager.recentlyClosed.first)
+        let removed = try XCTUnwrap(browser.tabManager.recentlyClosed.last)
         browser.tabManager.removeClosed([removed.id])
         await browser.tabManager.noteLeaving().value
         let recent = await fixture.browser().tabManager.recentlyClosed.map(\.url)
-        XCTAssertEqual(recent, pages[11...19].reversed().compactMap(\.url))
+        XCTAssertEqual(recent, Array(expected.dropLast()))
         browser.tabManager.clearClosed()
         browser.tabManager.undoClose()
         browser.tabManager.reopen(removed)
         await browser.tabManager.noteLeaving().value
         let restored = await fixture.browser()
-        XCTAssertEqual(restored.tabManager.tabs.map(\.url), [pages[0].url, pages[21].url])
+        XCTAssertEqual(restored.tabManager.tabs.map(\.url), [pages[0].url, pages[41].url])
         XCTAssertTrue(restored.tabManager.recentlyClosed.isEmpty)
     }
 
