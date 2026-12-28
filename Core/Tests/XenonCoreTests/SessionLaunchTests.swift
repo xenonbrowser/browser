@@ -190,6 +190,7 @@ extension BrowserSessionTests {
         XCTAssertNotNil(browser.tabManager.selectedTab)
         await browser.tabManager.finishRestoration()
         XCTAssertFalse(fixture.defaults.readLibraryOnMain)
+        XCTAssertEqual(fixture.defaults.launchReadsOnMain, [])
     }
 
     func testAddressAndSplitRemainUsableWhileTheLibraryIsHeld() async throws {

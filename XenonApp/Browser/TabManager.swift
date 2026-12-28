@@ -14,10 +14,8 @@ final class TabManager {
     init(browser: BrowserStore) {
         self.browser = browser
         profile = browser.profile
-        let session = browser.session
-        recentlyClosed = profile.closedTabs(for: session.closed)
-        groups = profile.snapshots.pendingValue(forKey: session.groups)
-            ?? BrowserStore.read(profile.defaults, [TabGroup].self, key: session.groups) ?? []
+        recentlyClosed = []
+        groups = []
     }
 
     /// Shows a start page at once and brings the saved tabs back behind it. Called once the window is complete,
@@ -28,6 +26,26 @@ final class TabManager {
         selectedTabID = start.id
         let session = browser.session
         let source = BrowserStore.SnapshotReader(defaults: profile.defaults)
+        let savedGroups: [TabGroup]? = profile.snapshots.pendingValue(forKey: session.groups)
+        let savedClosed: [ClosedTab]? = profile.snapshots.pendingValue(forKey: session.closed)
+        restoreMetadata = Task { [browser] in
+            let (priorGroups, priorClosed) = await source.offPool { reader in
+                (savedGroups ?? BrowserStore.read(reader.defaults, [TabGroup].self, key: session.groups) ?? [],
+                 savedClosed ?? BrowserStore.read(reader.defaults, [ClosedTab].self, key: session.closed) ?? [])
+            }
+            await profile.restoreSettings?.value
+            defer { restoreMetadata = nil }
+            guard !browser.discarded else { return }
+            let addedGroups = !groups.isEmpty
+            groups = priorGroups + groups
+            if addedGroups { browser.persist(groups, key: session.groups) }
+            if !clearedDuringRestore {
+                let changed = !recentlyClosed.isEmpty
+                let merged = Array((recentlyClosed + priorClosed).prefix(10))
+                recentlyClosed = profile.closedTabs(for: session.closed, restoring: merged)
+                if changed { browser.persist(recentlyClosed, key: session.closed) }
+            }
+        }
         let pending: [SavedTab]? = profile.snapshots.pendingValue(forKey: session.tabs)
         let request = launchPictureRequest
         let generation = start.snapshots.previewGeneration
@@ -36,6 +54,7 @@ final class TabManager {
             let (picture, saved) = await source.offPool { reader in
                 (previews ? reader.picture(for: session) : nil, pending ?? reader.tabs(key: session.tabs))
             }
+            await browser.tabManager.restoreMetadata?.value
             await browser.tabManager.restore(saved, replacing: start, picture: picture, request: request, generation: generation)
         }
         startPageReveal = Task { [browser] in await browser.tabManager.revealStartPage() }
@@ -107,6 +126,8 @@ final class TabManager {
     /// The tab group the overview and new regular tabs use; `nil` is the ungrouped set.
     private(set) var currentGroup: UUID?
 
+    @ObservationIgnored private(set) var restoreMetadata: Task<Void, Never>?
+    private var clearedDuringRestore = false
     @ObservationIgnored private(set) var restoreSession: Task<Void, Never>?
     @ObservationIgnored private var closedSelectionDuringRestore: UUID?
     @ObservationIgnored private var lastSavedTabs: [SavedTab]?
@@ -562,6 +583,7 @@ final class TabManager {
     }
 
     func clearClosed() {
+        clearedDuringRestore = true
         let changed = !recentlyClosed.isEmpty || !undoTabs.isEmpty
         undoTabs.removeAll()
         removeClosed(Set(recentlyClosed.map(\.id)))
@@ -738,6 +760,7 @@ final class TabManager {
         let closed: String
         let picture: String
         let file: URL
+        var keys: [String] { [tabs, groups, closed, picture] }
 
         init(id: String, original: String?, directory: URL) {
             let suffix = original == id ? "" : "." + id

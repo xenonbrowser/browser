@@ -139,6 +139,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         defaults.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
         Self.scenarioID = id
         Self.profiles = Self.makeProfiles()
+        await Self.profiles.routingTask?.value
         Self.profile.downloads.reconnect()
         if defaults.bool(forKey: "xenon.testFlight") { Self.profiles.markTestFlight() }
         scene.connectScenario(Self.profiles, session: session)
@@ -163,8 +164,11 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
-        guard let downloads = Self.profiles.downloads(for: identifier) else { completionHandler(); return }
-        downloads.backgroundCompletion = completionHandler
+        Task {
+            await Self.profiles.routingTask?.value
+            guard let downloads = Self.profiles.downloads(for: identifier) else { completionHandler(); return }
+            downloads.backgroundCompletion = completionHandler
+        }
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
@@ -218,6 +222,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         Task { @MainActor in
             defer { completion() }
             guard open else { return }
+            await Self.profiles.routingTask?.value
             if let report {
                 Self.route(BrowserEntry.link("report/\(asks ? "details/" : "")\(report)"), target: Self.profiles.identity(nil))
             } else if bundle {
@@ -247,7 +252,14 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
 
     func application(_ application: UIApplication, didDiscardSceneSessions sessions: Set<UISceneSession>) {
         let discarded = sessions.compactMap { $0.role == .windowApplication ? $0.persistentIdentifier : nil }
-        Self.discard(sceneIDs: discarded, connected: Self.connectedSceneIDs(in: application))
+        if let routing = Self.profiles.routingTask {
+            Task {
+                await routing.value
+                Self.discard(sceneIDs: discarded, connected: Self.connectedSceneIDs(in: application))
+            }
+        } else {
+            Self.discard(sceneIDs: discarded, connected: Self.connectedSceneIDs(in: application))
+        }
     }
 
     private static func connectedSceneIDs(in application: UIApplication) -> Set<String> {
@@ -346,6 +358,19 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         sessionID = session.persistentIdentifier
         didDisconnect = false
         Self.activeScenes.add(self)
+        if let routing = profiles.routingTask {
+            Task { [weak self, weak scene] in
+                await routing.value
+                guard let self, let scene, self.sessionID == session.persistentIdentifier else { return }
+                self.finishConnection(scene, session: session, options: options)
+                self.drainEntries()
+            }
+        } else {
+            finishConnection(scene, session: session, options: options)
+        }
+    }
+
+    private func finishConnection(_ scene: UIScene, session: UISceneSession, options: UIScene.ConnectionOptions) {
         let newWindow = BrowserApplication.profile.supportsMultipleScenes &&
             !BrowserApplication.profile.knowsScene(session.persistentIdentifier)
         connectBrowser(session.persistentIdentifier, background: scene.activationState == .background,
@@ -514,6 +539,10 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     /// Ask the receiving window before crossing profiles with a regular link.
     @discardableResult
     func receive(_ url: URL, target: BrowserProfiles.Identity? = nil) -> Task<Void, Never>? {
+        if browser == nil, profiles.routingTask != nil, sessionID != nil {
+            BrowserApplication.route(url, target: target)
+            return nil
+        }
         guard let browser, let sessionID,
               let destination = target ?? profiles.destination(for: url, in: sessionID) else { return nil }
         if BrowserStore.Entry.canRequestProfile(for: url) {

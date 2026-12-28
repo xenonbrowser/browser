@@ -102,7 +102,7 @@ const outsideDetachedTask = call => ({
   exec(code) {
     const blocks = [];
     for (let i = 0; i < code.length; i++) {
-      if (code[i] === "{") blocks.push(/\b(?:Task\.detached\s*(?:\([^)]*\))?|loadDetached)\s*$/.test(code.slice(Math.max(0, i - 120), i)));
+      if (code[i] === "{") blocks.push(/\b(?:Task\.detached\s*(?:\([^)]*\))?|loadDetached|\.updatePicture)\s*$/.test(code.slice(Math.max(0, i - 120), i)));
       else if (code[i] === "}") blocks.pop();
       else if (code.startsWith(call, i) && !blocks.includes(true)) return { index: i };
     }
@@ -118,6 +118,9 @@ const feedbackPresentation = [
 // Each entry applies its rules to the named declarations, extensions included, or to all code under `root`. A name
 // matches at any nesting, so Profile is also BrowserStore.Profile. `except` leaves out the declarations that own the work.
 const policy = [
+  { root: app, in: ["Profile.init()", "TabManager.init()", "FilterLists.init()", "UpdateNotices.init()"], rules: [
+    [/\b(?:JSONDecoder|persistentDomain|BrowserStore\.read)\s*\(/, "Restore launch settings on the snapshot reader."],
+  ] },
   { root: app, in: ["DownloadRows"], rules: [
     [/\.resourceValues\b/, "Read download metadata in the disk inventory."],
   ] },

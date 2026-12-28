@@ -133,6 +133,15 @@ struct BrowserFixture {
     }
 }
 
+extension BrowserProfiles {
+    // Most hosted fixtures start at an already selected scene. Seed its routing
+    // metadata before connecting it. Cold launch uses the app initializer.
+    convenience init(original: BrowserStore.Profile, support: URL,
+                     credentials: @escaping (UUID) -> KagiSession = KagiSession.device(for:)) {
+        self.init(original: original, support: support, routing: Self.routing(in: original.defaults), credentials: credentials)
+    }
+}
+
 extension BrowserStore.Profile {
     /// Waits for the widget to get the last change. Defaults and StoreKit access are both noticed one turn of the main queue later.
     func widgetPainted() async {
@@ -515,8 +524,13 @@ final class RecordingDefaults: UserDefaults, @unchecked Sendable {
     /// Runs before the first window's saved tabs are read off the main thread.
     var beforeSessionRead: (@Sendable () -> Void)?
     private(set) var readLibraryOnMain = false
+    private(set) var launchReadsOnMain: Set<String> = []
 
     override func data(forKey key: String) -> Data? {
+        if Thread.isMainThread, [BrowserStore.Keys.preferences, BrowserStore.Keys.unrecordedSites,
+            BrowserStore.Keys.shieldExceptions, BrowserStore.Keys.searches, BrowserStore.Keys.sites,
+            BrowserStore.Keys.links, BrowserStore.Keys.groups, BrowserStore.Keys.recentlyClosed,
+            "xenon.filters.snapshot"].contains(key) { launchReadsOnMain.insert(key) }
         if key == "browser.bookmarks.v1" {
             if Thread.isMainThread { readLibraryOnMain = true }
             else { beforeLibraryRead?() }

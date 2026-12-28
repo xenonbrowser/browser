@@ -50,6 +50,7 @@ extension BrowserSessionTests {
         try fixture.write(closed, key: "browser.recentlyClosed.v1")
         try fixture.write([HistoryEntry(title: "Saved", url: hidden)], key: "browser.history.v1")
         let browser = fixture.launch()
+        await browser.tabManager.restoreMetadata?.value
         XCTAssertEqual(browser.tabManager.recentlyClosed.map(\.url), [other])
         await browser.privacy.removeUnrecordedSite("example.org")
         // If interrupted now, even a saved removal must not reveal either old record.

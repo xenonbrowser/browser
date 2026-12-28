@@ -167,7 +167,7 @@ final class BrowserStore {
 
         var preferences: BrowserPreferences {
             didSet {
-                snapshots.save(preferences, key: Keys.preferences)
+                if !applyingSettings { save(preferences, key: Keys.preferences) }
                 if preferences.privacy != oldValue.privacy { updatePrivacy() }
                 if filtersReady, preferences.privacy.blockAds != oldValue.privacy.blockAds ||
                     preferences.privacy.blockTrackers != oldValue.privacy.blockTrackers {
@@ -210,7 +210,7 @@ final class BrowserStore {
 
         var linkRules: LinkRules {
             didSet {
-                snapshots.save(linkRules, key: Keys.links)
+                if !applyingSettings { save(linkRules, key: Keys.links) }
                 for window in windows.allObjects {
                     for tab in window.tabManager.tabs {
                         if let prompt = tab.linkPrompt, !linkRules.canAnswer(prompt) { tab.linkPrompt = nil }
@@ -331,19 +331,17 @@ final class BrowserStore {
                     throw DefaultBrowser.RateLimit(retry: (error as NSError).userInfo[key] as? Date)
                 }
             }
-            preferences = BrowserStore.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
+            preferences = BrowserPreferences()
             folders = []
             bookmarks = []
             readingList = []
             shortcuts = []
             history = []
-            let exclusions = Set(BrowserStore.read(defaults, [String].self, key: Keys.unrecordedSites) ?? [])
-            unrecordedSites = exclusions
-            removedHosts = exclusions
-            shieldExceptions = Set(BrowserStore.read(defaults, [String].self, key: Keys.shieldExceptions) ?? [])
-            pastSearches = BrowserStore.read(defaults, [String].self, key: Keys.searches) ?? []
-            siteSettings = BrowserStore.read(defaults, [String: SiteSettings].self, key: Keys.sites) ?? [:]
-            linkRules = BrowserStore.read(defaults, LinkRules.self, key: Keys.links) ?? LinkRules()
+            unrecordedSites = []
+            shieldExceptions = []
+            pastSearches = []
+            siteSettings = [:]
+            linkRules = LinkRules()
             // Nothing is kept before the first launch ends, so anything kept at all means Xenon ran before.
             let notices = updates ?? UpdateNotices(defaults: defaults)
             // New secondary profiles are initialized at creation, even if first opened after a restart.
@@ -362,10 +360,49 @@ final class BrowserStore {
                     .sink { [weak self] _ in self?.paintWidget() }
                 followThemeAccess()
             }
+            restoreSettings = Task { [weak self] in
+                let saved = await SnapshotReader(defaults: defaults).offPool { $0.settings() }
+                guard let self, !disposed else { return }
+                apply(saved)
+                restoreSettings = nil
+            }
             self.filterLists.didCommit = { [weak self] parts in
                 self?.filters = parts
                 self?.applyFilters()
             }
+        }
+
+        @ObservationIgnored private(set) var restoreSettings: Task<Void, Never>?
+        @ObservationIgnored private var applyingSettings = false
+        var pendingSettings = Set<String>()
+
+        // No writer can replace an unread value. Keep edits made from the first
+        // frame and commit the merged snapshot only after the read completes.
+        private func apply(_ saved: SnapshotReader.Settings) {
+            applyingSettings = true
+            defer { applyingSettings = false }
+            if !pendingSettings.contains(Keys.preferences) { preferences = saved.preferences }
+            if !pendingSettings.contains(Keys.links) { linkRules = saved.links }
+            unrecordedSites.formUnion(saved.exclusions)
+            removedHosts.formUnion(unrecordedSites)
+            shieldExceptions.formUnion(saved.exceptions)
+            siteSettings.merge(saved.sites) { live, _ in live }
+            if !clearedHistory {
+                let live = Set(pastSearches.map { $0.lowercased() })
+                pastSearches = Array((pastSearches + saved.searches.filter { !live.contains($0.lowercased()) }).prefix(30))
+            }
+            for key in pendingSettings {
+                switch key {
+                case Keys.preferences: snapshots.save(preferences, key: key)
+                case Keys.links: snapshots.save(linkRules, key: key)
+                case Keys.sites: snapshots.save(siteSettings, key: key)
+                case Keys.unrecordedSites: snapshots.save(unrecordedSites.sorted(), key: key)
+                case Keys.shieldExceptions: snapshots.save(shieldExceptions.sorted(), key: key)
+                case Keys.searches: snapshots.save(pastSearches, key: key)
+                default: break
+                }
+            }
+            pendingSettings.removeAll()
         }
 
         private func session(for id: String) -> TabManager.Session {
@@ -437,14 +474,12 @@ final class BrowserStore {
             let session = session(for: id)
             retireOwner(of: session)
             if sceneIDs.remove(id) != nil { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
-            for key in [session.tabs, session.groups, session.closed] { snapshots.remove(key) }
-            forgetPicture(for: session)
+            for key in session.keys { snapshots.remove(key) }
+            snapshots.updatePicture { try? FileManager.default.removeItem(at: session.file) }
         }
 
         // A rule can reach disk before a window's cleanup. Enforce it at restore too.
-        func closedTabs(for key: String) -> [TabManager.ClosedTab] {
-            let saved: [TabManager.ClosedTab] = snapshots.pendingValue(forKey: key)
-                ?? BrowserStore.read(defaults, [TabManager.ClosedTab].self, key: key) ?? []
+        func closedTabs(for key: String, restoring saved: [TabManager.ClosedTab]) -> [TabManager.ClosedTab] {
             let excludeAdult = flag(PrivacyController.excludeAdultSitesKey)
             guard !unrecordedSites.isEmpty || excludeAdult else { return saved }
             let kept = saved.filter {
@@ -462,7 +497,11 @@ final class BrowserStore {
                 keys.remove(key)
                 if let kept = window.tabManager.forgetUnrecorded() { snapshots.save(kept, key: key) }
             }
-            for key in keys { _ = closedTabs(for: key) }
+            for key in keys {
+                let saved = snapshots.pendingValue(forKey: key)
+                    ?? BrowserStore.read(defaults, [TabManager.ClosedTab].self, key: key) ?? []
+                _ = closedTabs(for: key, restoring: saved)
+            }
         }
 
         func reconcileAdultSiteExclusion() {
@@ -1154,6 +1193,26 @@ final class BrowserStore {
     /// UserDefaults supports concurrent reads. Only immutable values leave this reader.
     struct SnapshotReader: @unchecked Sendable {
         let defaults: UserDefaults
+
+        struct Settings: Sendable {
+            var preferences: BrowserPreferences
+            var exclusions: [String]
+            var exceptions: [String]
+            var searches: [String]
+            var sites: [String: SiteSettings]
+            var links: LinkRules
+        }
+
+        func settings() -> Settings {
+            Settings(
+                preferences: BrowserStore.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? .init(),
+                exclusions: BrowserStore.read(defaults, [String].self, key: Keys.unrecordedSites) ?? [],
+                exceptions: BrowserStore.read(defaults, [String].self, key: Keys.shieldExceptions) ?? [],
+                searches: BrowserStore.read(defaults, [String].self, key: Keys.searches) ?? [],
+                sites: BrowserStore.read(defaults, [String: SiteSettings].self, key: Keys.sites) ?? [:],
+                links: BrowserStore.read(defaults, LinkRules.self, key: Keys.links) ?? .init()
+            )
+        }
 
         /// Storage can stall. A read waits on a dispatch thread, never on one Swift concurrency's
         /// fixed pool needs, so a held read cannot keep another window from restoring.

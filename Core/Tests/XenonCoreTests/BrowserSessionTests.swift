@@ -357,6 +357,60 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertTrue(again, "Retrying a finished removal changes nothing")
     }
 
+    func testDiscardErasesOnlyTheClosedSceneWithoutStartingDormantProfiles() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let original = await fixture.browser()
+        let profiles = BrowserProfiles(original: original.profile, support: fixture.directory) { _ in
+            XCTFail("Discard started a dormant profile")
+            return KagiSession(read: { nil }, write: { _ in })
+        }
+        let id = profiles.create()
+        let suite = try XCTUnwrap(Bundle.main.bundleIdentifier) + ".profile." + id.uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let folder = fixture.directory.appending(path: "Profiles/\(id.uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let closed = TabManager.Session(id: "gone", original: "gone", directory: folder)
+        let other = TabManager.Session(id: "open", original: "gone", directory: folder)
+        defaults.set("gone", forKey: BrowserStore.Keys.originalScene)
+        defaults.set(["gone", "open"], forKey: BrowserStore.Keys.scenes)
+        for slot in [closed, other] {
+            for key in [slot.tabs, slot.groups, slot.closed, slot.picture] { defaults.set(Data([1]), forKey: key) }
+            try Data([1]).write(to: slot.file)
+        }
+        profiles.discard("gone")
+        await original.profile.snapshots.finish()
+        XCTAssertEqual(defaults.stringArray(forKey: BrowserStore.Keys.scenes), ["open"])
+        for key in [closed.tabs, closed.groups, closed.closed, closed.picture] { XCTAssertNil(defaults.data(forKey: key)) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: closed.file.path))
+        XCTAssertEqual(defaults.data(forKey: other.tabs), Data([1]))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.file.path))
+    }
+
+    func testLegacyProfilePicturesLeaveTheRoutingCatalogAndSurviveRelaunch() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let key = "browser.profiles.v1"
+        var legacy = ProfileCatalog()
+        legacy.identities = [.init(id: nil, name: "Original", picture: LocalPageFixture.pixel, locked: true)]
+        try fixture.write(legacy, key: key)
+        let first = await fixture.browser()
+        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory, routing: nil)
+        await profiles.routingTask?.value
+        XCTAssertTrue(profiles.isLocked("single"))
+        profiles.showsIcon = true
+        await first.profile.snapshots.finish()
+        let saved = try fixture.read(ProfileCatalog.self, key: key)
+        XCTAssertNil(saved.identity(nil).picture, "Switching windows must not rewrite avatar bytes")
+        let second = await fixture.browser()
+        let restored = BrowserProfiles(original: second.profile, support: fixture.directory, routing: nil)
+        await restored.routingTask?.value
+        await second.profile.snapshots.finish()
+        XCTAssertTrue(restored.showsIcon)
+        XCTAssertEqual(restored.identity(nil).picture, LocalPageFixture.pixel)
+    }
+
     func testProtectedProfileCreationSavesItsPhotoWithoutSwitching() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -381,6 +435,7 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertFalse(profiles.showsIcon)
         profiles.showsIcon = true
         let reopened = BrowserProfiles(original: fixture.launch().profile, support: fixture.directory)
+        await reopened.original.snapshots.finish()
         XCTAssertTrue(reopened.showsIcon)
         let work = try XCTUnwrap(reopened.choices.first { $0.name == draft.name })
         XCTAssertEqual(work.picture, picture)

@@ -487,6 +487,7 @@ extension BrowserStore.Profile {
     func readLibrary() {
         hydrateLibrary = Task {
             let library = await BrowserStore.SnapshotReader(defaults: defaults).offPool { $0.library() }
+            await restoreSettings?.value
             await hydrate(library)
         }
     }
@@ -583,6 +584,11 @@ extension BrowserStore.Profile {
 
     // Hydration belongs to the profile even when the window that started it has retired.
     func save<T: Encodable & Sendable>(_ value: T, key: String) {
+        if restoreSettings != nil, [Keys.preferences, Keys.links, Keys.sites, Keys.unrecordedSites,
+                                    Keys.shieldExceptions, Keys.searches].contains(key) {
+            pendingSettings.insert(key)
+            return
+        }
         if hydrateLibrary != nil, [Keys.bookmarks, Keys.folders, Keys.readingList, Keys.shortcuts, Keys.history].contains(key),
            !(key == Keys.history && clearedHistory) {
             pendingLibraryWrites.insert(key)

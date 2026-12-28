@@ -55,6 +55,8 @@ final class PrivacyController {
         guard !browser.retired else { return }
         if profile.initialFiltersTask == nil {
             profile.initialFiltersTask = Task { [profile] in
+                await profile.restoreSettings?.value
+                guard !profile.disposed else { return }
                 await profile.filterLists.load(compiling: false, settings: profile.preferences.privacy)
                 guard !profile.disposed else { return }
                 profile.filtersReady = true
@@ -358,6 +360,8 @@ final class PrivacyController {
         // Keep the persisted rule until both activity stores are clean. A restart
         // before then replays the purge, even for a removal during launch.
         let generation = lockGeneration
+        await profile.restoreSettings?.value
+        for window in profile.windows.allObjects { await window.tabManager.restoreMetadata?.value }
         profile.purgeClosedTabs()
         await profile.hydrateLibrary?.value
         await profile.snapshots.finish(includingPictures: false)
