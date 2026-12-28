@@ -378,6 +378,11 @@
       "XenonTests/SessionViewportTests/testStatusBandUsesTheColourAfterAHardStopAtTheTopEdge",
       "XenonTests/SessionViewportTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
     ],
+    "filterDownloads": [
+      "XenonTests/BrowserPrivacyTests/testFilterUpdatesUseNoStoredData",
+      "XenonTests/BrowserPrivacyTests/testFilterDownloadRefusesAPlaintextRedirectBeforeContactingItsTarget",
+      "XenonTests/BrowserPrivacyTests/testFilterDownloadRejectsAnOversizedStream"
+    ],
     "filters": [
       "XenonTests/BrowserPrivacyTests/testLinkListCleansOpenedLinksAndKeepsItsLastWorkingEdition",
       "XenonTests/BrowserPrivacyTests/testFreshInstallCompilesBundledFiltersOffline",
@@ -655,7 +660,9 @@
       "@darkPages"
     ],
     "Browser/FilterLists": [
-      "@filters"
+      "@filters",
+      "@filterDownloads",
+      "XenonTests/BrowserPrivacyTests/testUnsupportedDownloadKeepsSharedEditionWhileSiblingAdvances"
     ],
     "Browser/AppLinks": [
       "@link",
@@ -1215,6 +1222,7 @@
       "XenonTests/SettingsHostedTests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
     ],
     "BoundedFetch": [
+      "@filterDownloads",
       "@darkPages",
       "XenonTests/DownloadStoreTests",
       "XenonTests/PageToolsHostedTests/testReadingOfflineAfterOriginStops"

@@ -56,6 +56,7 @@ final class FilterLists: ObservableObject {
     typealias Response = (data: Data, http: HTTPURLResponse)
     typealias Fetch = @MainActor (URLRequest) async throws -> Response
     typealias Compiler = @MainActor (WKContentRuleListStore, String, String) async throws -> WKContentRuleList?
+    nonisolated static let downloadSession = URLSession(configuration: .xenonEphemeral())
     private static let choicesKey = "xenon.filters.choices"
     private static let checkedKey = "xenon.filters.checked"
     private static let linkRulesCheckedKey = "xenon.filters.linkRulesChecked"
@@ -100,7 +101,7 @@ final class FilterLists: ObservableObject {
         bundled: [String: URL]? = nil,
         store: WKContentRuleListStore? = .default(),
         now: @escaping () -> Date = { .now },
-        fetch: @escaping Fetch = { try await FilterLists.download($0, using: .shared) },
+        fetch: @escaping Fetch = { try await FilterLists.download($0) },
         saveDownloads: @escaping @MainActor ([String: Data], URL) async throws -> Void = {
             try await FilterLists.save($0, in: $1)
         },
@@ -554,12 +555,15 @@ final class FilterLists: ObservableObject {
         return replacement
     }
 
-    nonisolated static func download(_ request: URLRequest, using session: URLSession) async throws -> Response {
-        let (data, response) = try await session.boundedData(for: request, maxBytes: 20 * 1024 * 1024,
-                                                            requireSuccess: false, accepting: { response in
-            guard let http = response as? HTTPURLResponse else { return false }
-            return http.statusCode == 200 || http.statusCode == 304
-        })
+    nonisolated static func download(_ request: URLRequest, using session: URLSession = downloadSession) async throws -> Response {
+        let (data, response) = try await session.boundedData(
+            for: request, maxBytes: 20 * 1024 * 1024, requireSuccess: false,
+            accepting: { response in
+                guard let http = response as? HTTPURLResponse else { return false }
+                return http.statusCode == 200 || http.statusCode == 304
+            },
+            allowingRedirect: { $0.scheme?.lowercased() == "https" }
+        )
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         return (data, http)
     }

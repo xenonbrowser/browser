@@ -2305,8 +2305,31 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(compiles, 1, "An exception-only source has no WebKit part of its own")
     }
 
+    func testFilterUpdatesUseNoStoredData() {
+        let configuration = FilterLists.downloadSession.configuration
+        XCTAssertNil(configuration.httpCookieStorage)
+        XCTAssertFalse(configuration.httpShouldSetCookies)
+        XCTAssertEqual(configuration.httpCookieAcceptPolicy, .never)
+        XCTAssertNil(configuration.urlCredentialStorage)
+        XCTAssertNil(configuration.urlCache)
+    }
+
+    func testFilterDownloadRefusesAPlaintextRedirectBeforeContactingItsTarget() async throws {
+        let target = try LocalPageFixture { _ in ("text/plain", Data("||ads.example^".utf8)) }
+        let origin = try LocalPageFixture(redirects: ["/list": target.url("/destination")]) { _ in ("text/plain", Data()) }
+        let request = try URLRequest(url: origin.url("/list"))
+        do {
+            _ = try await FilterLists.download(request)
+            XCTFail("Followed a plaintext filter-list redirect")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .unsupportedURL)
+        }
+        XCTAssertEqual(origin.count("/list"), 1)
+        XCTAssertEqual(target.count("/destination"), 0)
+    }
+
     func testFilterDownloadRejectsAnOversizedStream() async throws {
-        let configuration = URLSessionConfiguration.xenonEphemeral()
+        let configuration = FilterLists.downloadSession.configuration
         configuration.protocolClasses = [BoundedFetchTests.Site.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
