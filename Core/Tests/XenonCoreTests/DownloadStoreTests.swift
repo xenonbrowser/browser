@@ -80,6 +80,35 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertEqual(try fixture.removalMarkers(), [])
     }
 
+    func testDownloadInANewWindowReturnsToTheOpener() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let bytes = Data("invoice".utf8)
+        let local = try LocalPageFixture { path in
+            if path == "/invoice.bin" { return ("application/octet-stream", bytes) }
+            return ("text/html", Data("<a target='_blank' href='/invoice.bin'>Invoice</a>".utf8))
+        }
+        let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
+        let browser = fixture.launch(downloads: downloads)
+        let tabs = browser.tabManager
+        await tabs.finishRestoration()
+        await browser.privacy.prepareContentRules()
+        let source = try XCTUnwrap(tabs.selectedTab)
+        let view = source.displayWebView()
+        let page = try local.url()
+        await completedNavigation(of: source) { source.load(page) }
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let neighbor = tabs.newTab(select: false, url: try local.url("/other"))
+        try await observeDownload(downloads, in: source, returningTo: page, from: local, path: "/invoice.bin") {
+            _ = try await view.evaluateJavaScript("document.querySelector('a').click()")
+        }
+        let file = try XCTUnwrap(downloads.completed)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        XCTAssertEqual(tabs.tabs.map(\.id), [source.id, neighbor.id])
+        XCTAssertTrue(tabs.selectedTab === source)
+        XCTAssertTrue(tabs.undoTabs.isEmpty)
+    }
+
     func testAnonymousDownloadPublishesOnceWithoutForwardingTheReferringPage() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

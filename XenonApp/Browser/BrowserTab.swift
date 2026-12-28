@@ -1985,11 +1985,23 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        downloads?.track(download, fromForm: loadedFromForm || submittingForm)
+        var mainFrame = navigationResponse.isForMainFrame
+        if #available(iOS 27.0, *), let currentNavigation,
+           navigationResponse.mainFrameNavigation !== currentNavigation { mainFrame = false }
+        track(download, in: webView, mainFrame: mainFrame, fromForm: loadedFromForm || submittingForm)
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        downloads?.track(download, fromForm: loadedFromForm)
+        track(download, in: webView, mainFrame: navigationAction.targetFrame?.isMainFrame == true, fromForm: loadedFromForm)
+    }
+
+    private func track(_ download: WKDownload, in webView: WKWebView, mainFrame: Bool, fromForm: Bool) {
+        guard let downloads else { return }
+        downloads.track(download, fromForm: fromForm)
+        // Wait for the transfer to have an owner. A cancellation alone need not be a download.
+        if mainFrame, documents == 0, pickedAddress == nil, pendingLoad == nil {
+            webViewDidClose(webView)
+        }
     }
 
     func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
