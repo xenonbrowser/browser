@@ -259,8 +259,6 @@ final class LibraryStore {
         profile.searchHistory.removeAll { $0.query.caseInsensitiveCompare(query) == .orderedSame }
         profile.searchHistory = Array(([BrowserStore.PastSearch(query)] + profile.searchHistory).prefix(30))
         browser.persist(profile.searchHistory, key: Keys.searches)
-        let engine = profile.preferences.searchEngine
-        browser.count(.search(engine: engine.isBuiltIn ? engine.id : "custom"), in: tab)
     }
 
     func removePastSearch(_ query: String) {

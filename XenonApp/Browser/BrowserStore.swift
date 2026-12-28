@@ -1047,7 +1047,11 @@ final class BrowserStore {
             return
         }
         let tab = savedLink ? resolveTargetTab(preferring: tab, routed: url) : tab
-        if let query { library.rememberSearch(query, in: tab) }
+        if let query {
+            library.rememberSearch(query, in: tab)
+            let engine = profile.preferences.searchEngine
+            count(.search(engine: engine.isBuiltIn ? engine.id : "custom"), in: tab, at: url)
+        }
         tab.load(url, prefersBundled: prefersBundled, addressInput: input, searchQuery: query, routed: true)
     }
 

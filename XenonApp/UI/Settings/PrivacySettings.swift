@@ -93,7 +93,10 @@ private struct BrowsingTotalsToggle: View {
             site names.
             """)
         .confirmationDialog("Turn off Local Browsing Stats?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Turn Off and Erase", role: .destructive) { browser.profile.setCountsTotals(false) }
+            Button("Turn Off and Erase", role: .destructive) {
+                browser.profile.setCountsTotals(false)
+                browser.haptics.play(.discard)
+            }
         } message: {
             Text("This erases all the stats this profile has kept. It can’t be undone.")
         }

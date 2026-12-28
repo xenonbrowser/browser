@@ -239,11 +239,8 @@ final class BrowserRetentionTests: XCTestCase {
         for host in ["one.example", "two.example", "three.example", "later.example", "a.later.example"] { try visit(host, in: tab) }
         try visit("secret.example", in: tab)
         try visit("private.example", in: hidden)
-        browser.library.rememberSearch("words", in: tab)
-        browser.library.rememberSearch("words", in: hidden)
         var totals = try await saved()
         XCTAssertEqual(totals.counts["pages"], 5)
-        XCTAssertEqual(totals.counts.filter { $0.key.hasPrefix("search.") }.values.reduce(0, +), 1)
         XCTAssertEqual(totals.sites, ["one.example", "two.example", "three.example", "later.example", "a.later.example"])
 
         let one = try XCTUnwrap(browser.profile.history.first { $0.url.host == "one.example" })
@@ -282,6 +279,22 @@ final class BrowserRetentionTests: XCTestCase {
             "unfolds": 1, "linksReceived": 1, "linksCleaned": 1, "tabs": 2, "mostTabs": 4, "tabsClosed": 1, "tabsReopened": 1,
             "bang.wikipedia": 1
         ])
+
+        // A search counts by the site it goes to, not by the page it leaves.
+        func searches() async throws -> Int {
+            try await saved().counts.filter { $0.key.hasPrefix("search.") }.values.reduce(0, +)
+        }
+        let engine = try XCTUnwrap(browser.profile.preferences.searchEngine.searchURL(for: "words")?.host)
+        tab.url = URL(string: "https://secret.example/")
+        browser.search("words", in: tab)
+        browser.search("words", in: hidden)
+        let counted = try await searches()
+        XCTAssertEqual(counted, 1)
+        browser.privacy.addUnrecordedSite(engine)
+        tab.url = URL(string: "https://two.example/")
+        browser.search("more", in: tab)
+        let unrecorded = try await searches()
+        XCTAssertEqual(unrecorded, counted)
 
         try visit("two.example", in: tab)
         let report = XenonDiagnosticsSnapshot(of: tab, in: browser, window: EnvironmentValues().browserWindow, folded: false,

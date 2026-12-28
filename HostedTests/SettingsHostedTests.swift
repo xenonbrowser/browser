@@ -285,13 +285,17 @@ final class SettingsHostedTests: HostedView {
     func testTurningOffBrowsingTotalsAsksFirst() async throws {
         let host = try await HostedBrowser(in: self)
         let window = try host.mount(.settings(.privacy))
+        var taps = 0
+        host.browser.haptics.output = { _ in taps += 1 }
         _ = try await requireElementScrolling("Local Browsing Stats", in: window)
         try await flip("Local Browsing Stats", from: true, in: window, asksFirst: true)
         try await answer("Turn Off and Erase", in: window) { _ in
             XCTAssertTrue(host.browser.profile.countsTotals, "Nothing changes before the answer")
+            XCTAssertEqual(taps, 0)
         }
         try await toggle("Local Browsing Stats", isOn: false, in: window)
         XCTAssertFalse(host.browser.profile.countsTotals)
+        XCTAssertEqual(taps, 1)
     }
 
     func testUnrecordedSitesLockHidesTheEditor() async throws {
