@@ -857,7 +857,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
         defer { window.isHidden = true; window.rootViewController = nil }
         let coordinator = BrowserWebView.Coordinator(tab: tab)
         defer { coordinator.stopBandAnimation() }
-        try await view.evaluateJavaScript("""
+        _ = try await view.evaluateJavaScript("""
             globalThis.__xenonSettledBackground = () => new Promise(resolve => {
                 globalThis.releaseBand = resolve;
                 document.title = 'waiting for paint';
@@ -867,6 +867,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
         coordinator.slideEdges(of: host, from: .init(band: 0, inset: 0, bottom: 0),
                                to: .init(band: 24, inset: 24, bottom: 0), lift: -24)
         try await rendered("WebKit is holding the final background sample") { view.title == "waiting for paint" }
+        await fulfillment(of: [clock.started], timeout: 15)
         XCTAssertTrue(host.sliding)
         XCTAssertEqual(clock.deadlines, [.milliseconds(250)], "Missing native backdrop deadline")
         guard !clock.deadlines.isEmpty else { return }

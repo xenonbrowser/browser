@@ -90,14 +90,14 @@ final class SessionSystemCopiesTests: BrowserSessionTestCase {
     func testFailedHandoffAfterDismissalCancelsAndDiscardsTheReceipt() async throws {
         let page = try XCTUnwrap(URL(string: "https://share.example/page"))
         var sheet: ShareAction? = try ShareAction(.open, sharing: [])
-        weak var controller = sheet
+        let released = { [weak sheet] in sheet == nil }
         let folder = try XCTUnwrap(sheet).incoming()
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = try BrowserEntry.submit(page, action: .open, in: folder)
         let context = try XCTUnwrap(sheet?.shared)
         let completion = try XCTUnwrap(sheet).handoff(file, context: context)
         sheet = nil
-        XCTAssertNil(controller)
+        XCTAssertTrue(released())
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         completion(false)
         let error = try XCTUnwrap(context.refusal as? URLError)

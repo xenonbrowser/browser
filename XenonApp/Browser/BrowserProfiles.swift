@@ -473,7 +473,7 @@ final class BrowserProfiles: ObservableObject {
         next.assignments = next.assignments.filter { $0.value != id }
         next.removing.insert(id)
         catalog = next
-        await retryRemovals().value
+        _ = await retryRemovals().value
         return catalog.removing.contains(id) ? .incomplete : .erased
     }
 
@@ -545,7 +545,7 @@ final class BrowserProfiles: ObservableObject {
 
 /// A plain UserDefaults() would read and write the installation's private data.
 /// Refuse reads and writes for this profile until its suite can be opened again.
-private final class UnavailablePreferences: UserDefaults, @unchecked Sendable {
+private final class UnavailablePreferences: UserDefaults {
     override func object(forKey key: String) -> Any? { nil }
     override func data(forKey key: String) -> Data? { nil }
     override func string(forKey key: String) -> String? { nil }
