@@ -5,6 +5,22 @@ import XCTest
 
 @Suite("Bookmark and history models")
 struct LibraryModelsTests {
+    @Test func bookmarkTransferMessagesCountAddedAndSkippedPages() {
+        for (added, total, expected) in [
+            (0, 0, "Added 0 of 0 bookmarks."),
+            (0, 1, "Added 0 of 1 bookmark. 1 was already saved."),
+            (1, 1, "Added 1 of 1 bookmark."),
+            (1, 3, "Added 1 of 3 bookmarks. 2 were already saved."),
+            (2, 3, "Added 2 of 3 bookmarks. 1 was already saved."),
+            (3, 3, "Added 3 of 3 bookmarks.")
+        ] {
+            #expect(BookmarkFile.importMessage(added: added, total: total) == expected)
+        }
+        #expect(BookmarkFile.exportMessage(count: 0) == "Exported 0 bookmarks.")
+        #expect(BookmarkFile.exportMessage(count: 1) == "Exported 1 bookmark.")
+        #expect(BookmarkFile.exportMessage(count: 3) == "Exported 3 bookmarks.")
+    }
+
     @Test func historyGroupsAndDeletesTheSameLocalDayAcrossDaylightSaving() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))

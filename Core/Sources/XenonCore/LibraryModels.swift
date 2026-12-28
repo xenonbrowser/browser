@@ -135,6 +135,21 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
 
 /// Bookmarks as the HTML file every browser imports and exports.
 public enum BookmarkFile {
+    public static func importMessage(added: Int, total: Int) -> String {
+        let summary = message("Added \(added) of ^[\(total) bookmarks](inflect: true).")
+        let skipped = total - added
+        guard skipped > 0 else { return summary }
+        return summary + " " + message("^[\(skipped) were](inflect: true) already saved.")
+    }
+
+    public static func exportMessage(count: Int) -> String {
+        message("Exported ^[\(count) bookmarks](inflect: true).")
+    }
+
+    private static func message(_ value: String.LocalizationValue) -> String {
+        String(AttributedString(localized: value, locale: Locale(identifier: "en")).characters)
+    }
+
     /// Merge immutable snapshots off the caller's actor. Preserve the first exact URL, including
     /// fragments, and every distinct path (including empty folders).
     public static func merging(_ imported: [Bookmark], folders importedFolders: [Bookmark.Path],

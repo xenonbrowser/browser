@@ -1,0 +1,6 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Undoing a Reading List removal now brings back the offline copy too."},
+  {"category": "Fixed", "summary": "If an offline copy won’t open, you can open the page online."},
+  {"category": "Fixed", "summary": "If a photo can’t be opened, Favorites tells you and keeps the current icon."},
+  {"category": "Fixed", "summary": "Bookmark imports and exports now use the right wording for one bookmark and mention skipped pages only when there are any."}
+]}
