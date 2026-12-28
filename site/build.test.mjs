@@ -562,14 +562,20 @@ test("screen readers get the Element 54 facts as one named choice and only the f
   const facts = page.getByRole("group", { name: "Element 54 facts" });
   const names = await facts.getByRole("radio").evaluateAll((radios) => radios.map((radio) => radio.getAttribute("aria-label")));
   assert.deepEqual(names, ["Xenon emblem idle", ...Array.from({ length: 10 }, (_, index) => `Xenon fact ${index + 1} of 10`)]);
-  assert.equal(await facts.getByRole("paragraph").count(), 0, "No fact is read before one is chosen");
+  // Visibility changes at the end of the fade, including when the initial styles take effect.
+  async function readableFacts() {
+    await page.waitForFunction(() => {
+      const items = document.querySelectorAll(".xe-fact-item");
+      return items.length > 0 && [...items].every(item => !item.getAnimations().length);
+    });
+    return facts.getByRole("paragraph").allTextContents();
+  }
+  assert.equal((await readableFacts()).length, 0, "No fact is read before one is chosen");
   for (const [number, text] of [[3, /IMAX projectors/u], [10, /neutron stars/u]]) {
     await facts.getByRole("radio", { name: `Xenon fact ${number} of 10`, exact: true }).focus();
     await page.keyboard.press("Space");
     await facts.getByRole("paragraph").filter({ hasText: text }).waitFor();
-    // The previous fact leaves once it has faded.
-    await page.waitForFunction(() => [...document.querySelectorAll(".xe-fact-item")].every((item) => !item.getAnimations().length));
-    assert.match((await facts.getByRole("paragraph").allTextContents()).join("|"), new RegExp(`^[^|]*${text.source}[^|]*$`, "u"));
+    assert.match((await readableFacts()).join("|"), new RegExp(`^[^|]*${text.source}[^|]*$`, "u"));
   }
 });
 
