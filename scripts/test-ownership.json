@@ -666,7 +666,12 @@
       "XenonTests/BrowserSessionTests/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
       "XenonTests/BrowserSessionTests/testHistoryLockHidesHistoryInOtherWindowsAtOnce"
     ],
+    "Browser/WebText": [
+      "XenonTests/PageToolsHostedTests/testOfflineCopiesPreserveThePageEncoding",
+      "XenonTests/SessionDarkPageTests/testPrivateDarkPageThemesCrossOriginSheet"
+    ],
     "Browser/OfflineArticleStore": [
+      "XenonTests/PageToolsHostedTests/testOfflineCopiesPreserveThePageEncoding",
       "XenonTests/PageToolsHostedTests/testReadingOfflineAfterOriginStops"
     ],
     "Browser/UpdateNotices": [

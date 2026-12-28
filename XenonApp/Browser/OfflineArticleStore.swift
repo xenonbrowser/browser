@@ -81,11 +81,10 @@ private actor OfflineArticles {
         guard url.isHTTPOrHTTPS else { throw URLError(.unsupportedURL) }
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
-        let (data, _) = try await session.boundedData(for: URLRequest(url: url), maxBytes: 8 * 1024 * 1024) {
+        let (data, response) = try await session.boundedData(for: URLRequest(url: url), maxBytes: 8 * 1024 * 1024) {
             ["text/html", "application/xhtml+xml", "text/plain"].contains($0.mimeType ?? "")
         }
-        guard let html = String(data: data, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
-        return html
+        return response.decodedWebText(data)
     }
 
     func write(_ text: String) throws -> UUID {
