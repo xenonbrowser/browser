@@ -366,6 +366,12 @@ final class BrowserStore {
             self.updates = notices
             needsWalkthrough = id == nil && notices.needsWalkthrough
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
+            // Only regular tabs download site icons. All windows of this profile use this data store.
+            siteIcons.websiteDataStore = websiteDataStore
+            siteIcons.shieldsEnabled = { [weak self] page in
+                guard let self else { return true }
+                return preferences.privacy.shieldLevel != .off && !PrivacyController.matches(page.host, in: shieldExceptions)
+            }
             siteIcons.allowsDownload = { [weak self] site in
                 guard let self, !disposed, restoreSettings == nil else { return false }
                 let adult = flag(PrivacyController.excludeAdultSitesKey)

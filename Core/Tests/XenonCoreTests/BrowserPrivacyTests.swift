@@ -21,7 +21,8 @@ final class BrowserPrivacyTests: XCTestCase {
         let signals = """
         Object.fromEntries(['webdriver', 'hardwareConcurrency', 'globalPrivacyControl', 'doNotTrack']
           .filter(key => key in navigator).map(key => [key, String(navigator[key])])
-          .concat([['hardwareGetter', String(Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get)]]))
+          .concat([['hardwareGetter', String(Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get)],
+                   ['canvasExport', Function.prototype.toString.call(HTMLCanvasElement.prototype.toDataURL)]]))
         """
         let html = "<script>window.firstRead = \(signals)</script>"
         for mask in 0..<8 {

@@ -80,14 +80,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) var lastDarkPreference = false
 
     private struct InstalledScripts: Equatable {
-        var fingerprinting: Bool
         var gpc: Bool
         var dnt: Bool
         var dark: Bool?
         var reader: Bool
         var consent: Bool
 
-        var hasPrivacy: Bool { fingerprinting || gpc || dnt }
+        var hasPrivacy: Bool { gpc || dnt }
     }
     /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
     @Published private(set) var pinsItsTop = false
@@ -1431,7 +1430,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func installScripts(in webView: WKWebView, dark: Bool) {
         let desired = InstalledScripts(
-            fingerprinting: privacySettings?.blockFingerprinting == true,
             gpc: privacySettings?.sendGlobalPrivacyControl == true,
             dnt: privacySettings?.sendDoNotTrack == true,
             dark: darkPages?.hasLibrary == true ? dark : nil,
@@ -1442,11 +1440,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let previous = installedScripts
         installedScripts = desired
         let controller = webView.configuration.userContentController
-        let privacyScript: WKUserScript? = if let privacySettings,
-            privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
+        let privacyScript: WKUserScript? = if desired.hasPrivacy {
             WKUserScript(
-                source: PageScripts.app.call("PrivacySignals", "\(privacySettings.blockFingerprinting)",
-                                             "\(privacySettings.sendGlobalPrivacyControl)", "\(privacySettings.sendDoNotTrack)"),
+                source: PageScripts.app.call("PrivacySignals", "\(desired.gpc)", "\(desired.dnt)"),
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: false
             )

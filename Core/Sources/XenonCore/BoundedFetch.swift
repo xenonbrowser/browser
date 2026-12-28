@@ -22,17 +22,20 @@ extension URLSessionConfiguration {
 extension URLSession {
     /// The answer to `request`, given up on as soon as it is known to be larger than `maxBytes`.
     ///
-    /// `accepting` judges the answer's headers before any of its body is read. `receiving` is told the size of each
+    /// `allowingRedirect` can reject a hop before it leaves the device. `followRedirects: false` instead
+    /// returns the original response. `accepting` judges headers before reading the body. `receiving` sees each
     /// part as it arrives, and stops the download by throwing.
     public func boundedData(
         for request: URLRequest, maxBytes: Int, requireSuccess: Bool = true, followRedirects: Bool = true,
         accepting: @escaping @Sendable (URLResponse) -> Bool = { _ in true },
+        allowingRedirect: @escaping @Sendable (URL) -> Bool = { _ in true },
         receiving: (Int) async throws -> Void = { _ in }
     ) async throws -> (Data, URLResponse) {
         try Task.checkCancellation()
         let (parts, arrivals) = AsyncThrowingStream<Data, any Error>.makeStream()
         let task = dataTask(with: request)
-        task.delegate = BoundedReceiver(room: maxBytes, followRedirects: followRedirects, arrivals: arrivals) { response in
+        task.delegate = BoundedReceiver(room: maxBytes, redirect: followRedirects ? allowingRedirect : nil,
+                                        arrivals: arrivals) { response in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             return (!requireSuccess || (200..<300).contains(status)) && accepting(response)
         }
@@ -64,21 +67,26 @@ extension URLSession {
 /// Unchecked because the session calls its delegates one at a time, and nothing else reads `room`.
 private final class BoundedReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var room: Int
-    private let followRedirects: Bool
+    private let redirect: (@Sendable (URL) -> Bool)?
     private let arrivals: AsyncThrowingStream<Data, any Error>.Continuation
     private let accepting: @Sendable (URLResponse) -> Bool
 
-    init(room: Int, followRedirects: Bool, arrivals: AsyncThrowingStream<Data, any Error>.Continuation,
+    init(room: Int, redirect: (@Sendable (URL) -> Bool)?, arrivals: AsyncThrowingStream<Data, any Error>.Continuation,
          accepting: @escaping @Sendable (URLResponse) -> Bool) {
         self.room = room
-        self.followRedirects = followRedirects
+        self.redirect = redirect
         self.arrivals = arrivals
         self.accepting = accepting
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(followRedirects ? request : nil)
+        guard let redirect else { return completionHandler(nil) }
+        guard let url = request.url, redirect(url) else {
+            arrivals.finish(throwing: URLError(.unsupportedURL))
+            return completionHandler(nil)
+        }
+        completionHandler(request)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
