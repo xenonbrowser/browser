@@ -2,6 +2,57 @@ import SwiftUI
 import UIKit
 import XenonCore
 
+/// Reader and the error page cover WebKit's own history gestures. Use the original tab's
+/// history for both. Like the native Back and Forward gestures, these are silent.
+struct PageHistorySwipe: ViewModifier {
+    @Environment(\.browserAnimation) private var motion
+    @ObservedObject var tab: BrowserTab
+    let error: PageError?
+    @State private var paneWidth: CGFloat = 0
+    @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag: CGFloat = 0
+    @State private var leaving: CGFloat?
+
+    func body(content: Content) -> some View {
+        let enabled = error != nil ? tab.canGoBack : tab.pageError == nil && tab.reader.isReader && (tab.canGoBack || tab.canGoForward)
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { paneWidth = $0 }
+            .geometryGroup()
+            .offset(x: motion == nil ? 0 : leaving ?? drag)
+            .simultaneousGesture(swipe, isEnabled: enabled)
+    }
+
+    private func pull(_ value: DragGesture.Value) -> CGFloat {
+        let shift = value.translation
+        guard abs(shift.width) > abs(shift.height), leaving == nil else { return 0 }
+        if shift.width > 0, value.startLocation.x < 24, tab.canGoBack { return shift.width }
+        if shift.width < 0, value.startLocation.x > paneWidth - 24, error == nil, tab.canGoForward { return shift.width }
+        return 0
+    }
+
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .updating($drag) { value, shift, _ in shift = pull(value) }
+            .onEnded { value in
+                let distance = pull(value)
+                let direction: CGFloat = distance > 0 ? 1 : -1
+                guard distance != 0, direction * value.predictedEndTranslation.width > paneWidth / 2 else { return }
+                let reader = tab.reader.webView
+                let departure = tab.departures
+                @MainActor func navigate() {
+                    guard tab.departures == departure, tab.pageError == error, tab.reader.webView === reader,
+                          !tab.isPrivateLocked(), tab.isDisplayedInWindow() else { return }
+                    if direction > 0 { tab.goBack() } else { tab.goForward() }
+                }
+                guard motion != nil else { return navigate() }
+                leaving = distance
+                withAnimation(motion) { leaving = direction * paneWidth } completion: {
+                    leaving = nil
+                    navigate()
+                }
+            }
+    }
+}
+
 /// Native Xenon error page over a theme-aware ground, tailored per failure kind via one shared split-glass
 /// artwork renderer and an opt-in Ion Drift mini-game on Offline and Timed Out states.
 struct PageErrorView: View {
@@ -20,14 +71,9 @@ struct PageErrorView: View {
 
     @State private var drift = IonDriftSession()
     @State private var stageWidth: CGFloat = 320
-    @State private var paneWidth: CGFloat = 320
     @State private var showDetails = false
     @State private var copiedDetails = false
     @State private var isPageTapDown = false
-    @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var backDrag: CGFloat = 0
-    /// Where a finished swipe has the error on its way off the pane.
-    @State private var leaving: CGFloat?
-
     private static let stageHeight: CGFloat = 200
 
     private var palette: PageErrorPalette {
@@ -92,10 +138,7 @@ struct PageErrorView: View {
         }
         .padding(controls[tab.id]?.insets ?? EdgeInsets())
         .background { PageErrorGround(palette: palette) }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { paneWidth = $0 }
-        .geometryGroup()
-        .offset(x: motion == nil ? 0 : leaving ?? backDrag)
-        .simultaneousGesture(backSwipe, including: tab.canGoBack ? .all : .subviews)
+        .modifier(PageHistorySwipe(tab: tab, error: error))
         .background {
             if spaceShortcutEnabled {
                 Button("Drift") { handleStageTap() }
@@ -237,26 +280,6 @@ struct PageErrorView: View {
                 }
             }
         }
-    }
-
-    /// The error covers the page's own back swipe, so it has the same one. Like Back, it is silent.
-    private var backSwipe: some Gesture {
-        func pull(_ drag: DragGesture.Value) -> CGFloat {
-            let shift = drag.translation
-            return drag.startLocation.x < 24 && shift.width > abs(shift.height) ? shift.width : 0
-        }
-        return DragGesture(minimumDistance: 10)
-            .updating($backDrag) { drag, shift, _ in shift = pull(drag) }
-            .onEnded { drag in
-                guard pull(drag) > 0, drag.predictedEndTranslation.width > paneWidth / 2 else { return }
-                guard motion != nil else { return tab.goBack() }
-                leaving = pull(drag)
-                withAnimation(motion) { leaving = paneWidth } completion: {
-                    leaving = nil
-                    // Another way back can finish first.
-                    if tab.pageError == error { tab.goBack() }
-                }
-            }
     }
 
     private func recovery(sideBySide: Bool) -> some View {

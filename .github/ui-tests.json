@@ -2,6 +2,7 @@
   "tests": {
     "AddressUITests/testKeyboardCommandsNavigateThePageWithoutInterruptingTyping": {"boundary": "webkit-gesture", "reason": "Hardware commands must reach the focused web page without stealing text input."},
     "AddressUITests/testKeyboardCommandsSwitchCloseAndReopenTabsWhileThePageHasFocus": {"boundary": "webkit-gesture", "reason": "A focused WKWebView must dispatch tab shortcuts through the responder chain."},
+    "AddressUITests/testReaderSwipesUseTheTabsBackAndForwardHistory": {"boundary": "webkit-gesture", "reason": "Only a real edge drag over the Reader web view proves that WebKit scrolling and the tab’s history gesture coexist."},
     "AddressUITests/testReturnOpensTheAddressEditedOnAWrappedLine": {"boundary": "system-ui", "reason": "The software keyboard must deliver Return to the wrapped address editor."},
     "AddressUITests/testSwipingBackFromAFailedLinkShowsThePageAgain": {"boundary": "webkit-gesture", "reason": "A real WebKit back swipe must restore the page behind the failed navigation."},
     "EdgeToolbarUITests/testCustomizeToolbarFromTheHandle": {"boundary": "e2e-smoke", "reason": "Exercise the full hold, customize, drag and save journey from the live toolbar."},
