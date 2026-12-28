@@ -93,6 +93,14 @@ struct BrowserFixture {
         try JSONDecoder().decode(type, from: XCTUnwrap(defaults.data(forKey: key)))
     }
 
+    /// Routing alone needs a catalog entry, without creating or erasing another WebKit store.
+    func routingProfiles(original: BrowserStore.Profile, alternative: UUID) throws -> BrowserProfiles {
+        var catalog = ProfileCatalog()
+        catalog.ids.insert(alternative)
+        try write(catalog, key: "browser.profiles.v1")
+        return BrowserProfiles(original: original, support: directory)
+    }
+
     /// A downloaded file in a profile's own folder.
     func profileFile(_ id: UUID) throws -> URL {
         let folder = directory.appending(path: "Profiles/\(id.uuidString)/Downloads")

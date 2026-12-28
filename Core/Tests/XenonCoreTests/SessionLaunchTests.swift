@@ -278,6 +278,70 @@ extension BrowserSessionTests {
         return (browser, held)
     }
 
+    func testColdEntriesReplaceOnlyTheUnusedLaunchTab() async throws {
+        let saved = try XCTUnwrap(URL(string: "https://saved.example/"))
+        let external = try XCTUnwrap(URL(string: "https://incoming.example/"))
+        for url in [BrowserEntry.link("search"), BrowserEntry.link("new"), BrowserEntry.link("private"), external] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            try fixture.write([BrowserFixture.Tab(title: "Saved", url: saved, group: nil, selected: true)],
+                              key: "browser.session.v1")
+            let browser = fixture.launch()
+            browser.privacy.setAlwaysOpenPrivateTabs(url == external)
+            // No suspension until the incoming action has selected its destination.
+            browser.open(url)
+            let target = try XCTUnwrap(browser.tabManager.selectedTab)
+            await browser.tabManager.finishRestoration()
+            XCTAssertTrue(browser.tabManager.selectedTab === target, url.absoluteString)
+            XCTAssertEqual(target.isPrivate, url == external || url == BrowserEntry.link("private"))
+            XCTAssertEqual(browser.tabManager.tabs.map(\.url), [saved, url == external ? external : nil], url.absoluteString)
+            await browser.profile.snapshots.finish()
+            let session = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
+            XCTAssertEqual(session.map(\.url), target.isPrivate ? [saved] : [saved, nil], url.absoluteString)
+        }
+    }
+
+    func testClosingTheLaunchTabRestoresTheSavedSelection() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let front = try XCTUnwrap(URL(string: "https://front.example/"))
+        try fixture.write([BrowserFixture.Tab(title: "Other", url: nil, group: nil, selected: nil),
+                           BrowserFixture.Tab(title: "Front", url: front, group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let browser = fixture.launch()
+        browser.tabManager.close(try XCTUnwrap(browser.tabManager.selectedTab))
+        await browser.tabManager.finishRestoration()
+        XCTAssertEqual(browser.tabManager.selectedTab?.url, front)
+        XCTAssertEqual(browser.tabManager.selectedTabID, browser.tabManager.tabs.last?.id)
+    }
+
+    func testForegroundDeadlineYieldsToPendingLinksAndProfilePrompts() async throws {
+        let url = try XCTUnwrap(URL(string: "https://incoming.example/"))
+        for alwaysPrivate in [false, true] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            fixture.defaults.set(5, forKey: BrowserRootView.startPageAfterKey)
+            let browser = await fixture.browser()
+            let work = UUID()
+            let profiles = try fixture.routingProfiles(original: browser.profile, alternative: work)
+            profiles.setWebsite("incoming.example", profile: work.uuidString)
+            let window = profiles.connect("single")
+            window.open(try XCTUnwrap(URL(string: "https://existing.example/")))
+            let original = try XCTUnwrap(window.tabManager.selectedTabID)
+            window.noteBackgrounding()
+            if alwaysPrivate {
+                window.privacy.setAlwaysOpenPrivateTabs(true)
+                window.pendingEntry = BrowserStore.Entry(url: url, incoming: true)
+            } else {
+                XCTAssertTrue(window.requestProfile(for: url, incoming: true))
+            }
+            window.returnToForeground(at: .distantFuture)
+            if alwaysPrivate { XCTAssertEqual(window.pendingEntry?.url, url) }
+            else { XCTAssertEqual(window.profilePrompt?.target.id, work) }
+            XCTAssertEqual(window.tabManager.tabs.map(\.id), [original])
+        }
+    }
+
     func testAWindowsStartPageWaitsForItsOwnSavedTabs() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

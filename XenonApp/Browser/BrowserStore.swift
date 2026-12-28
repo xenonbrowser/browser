@@ -1023,7 +1023,8 @@ final class BrowserStore {
         if let leftAt {
             self.leftAt = nil
             let minutes = defaults.integer(forKey: BrowserRootView.startPageAfterKey)
-            if minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, tabManager.selectedTab?.url != nil {
+            if deferredEntry == nil, pendingEntry == nil, profilePrompt == nil,
+               minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, tabManager.selectedTab?.url != nil {
                 tabManager.insertTab()
             }
         }

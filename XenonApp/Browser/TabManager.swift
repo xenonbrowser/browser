@@ -133,10 +133,12 @@ final class TabManager {
         guard !browser.discarded else { return }
         let groupIDs = Set(groups.map(\.id))
         for tab in restored where tab.group.map(groupIDs.contains) == false { tab.group = nil }
-        let untouched = tabs.count == 1 && selectedTab === start && start.url == nil
+        let placeholder = start.url == nil && splitTabID != start.id
             && !start.editingAddress && !start.wantsAddressFocus && start.group == nil && !start.isPinned
+        let untouched = placeholder && tabs.count == 1 && selectedTab === start
+        let front = zip(saved, restored).first(where: { $0.0.selected == true })?.1 ?? restored.first
         restoreSession = nil
-        if let front = zip(saved, restored).first(where: { $0.0.selected == true })?.1 ?? restored.first, untouched {
+        if let front, untouched {
             // Only the placeholder can receive preview invalidations before the restored tabs are published.
             if let picture, launchPictureRequest == request, start.snapshots.previewGeneration == generation,
                front.url == picture.metadata.url, !front.isPrivate, front.snapshots.previewsEnabled {
@@ -150,7 +152,13 @@ final class TabManager {
             selectedTabID = front.id
             currentGroup = front.group
         } else if !untouched {
-            tabs = orderedByPin(restored + tabs)
+            // An incoming action can select a new tab before the saved session arrives.
+            let live = placeholder && selectedTabID != start.id ? tabs.filter { $0 !== start } : tabs
+            tabs = orderedByPin(restored + live)
+            if selectedTabID == nil, let front {
+                selectedTabID = front.id
+                currentGroup = front.group
+            }
             persistSession()
         }
     }
