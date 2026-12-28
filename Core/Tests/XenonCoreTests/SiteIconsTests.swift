@@ -134,7 +134,16 @@ final class SiteIconLifecycleTests: XCTestCase {
         defer { fixture.remove() }
         let local = try LocalPageFixture { path in
             if path == "/mark.png" { return ("image/png", LocalPageFixture.pixel) }
-            let html = path == "/" ? "<link rel='icon' href='/mark.png'><a href='/next'>Next</a>" : "<p>Next</p>"
+            let html = path == "/" ? """
+                <link rel="icon" href="/mark.png"><a href="/next">Next</a>
+                <script>
+                const from = Array.from;
+                Array.from = function (items, ...args) {
+                    if (items instanceof NodeList) return [{href: location.origin + '/forged.png'}];
+                    return from.call(this, items, ...args);
+                };
+                </script>
+                """ : "<p>Next</p>"
             return ("text/html", Data(html.utf8))
         }
         let browser = await fixture.browser()
@@ -143,7 +152,10 @@ final class SiteIconLifecycleTests: XCTestCase {
         let first = try local.url()
         let mark = try local.url("/mark.png")
         let icon = expectation(description: "Discovered the first document's icon")
-        let observation = tab.$faviconURL.first { $0 == mark }.sink { _ in icon.fulfill() }
+        let observation = tab.$faviconURL.compactMap { $0 }.first().sink { url in
+            XCTAssertEqual(url, mark, "Page scripts must not substitute the tab icon")
+            icon.fulfill()
+        }
         defer { observation.cancel() }
         await completedNavigation(of: tab) { tab.load(first); _ = tab.displayWebView() }
         await fulfillment(of: [icon], timeout: 15)

@@ -1916,6 +1916,39 @@ extension BrowserSessionTests {
         }
     }
 
+    func testSameHostPopUpIgnoresCaseWhenCheckingForApps() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { path in
+            // Preserve the spelling at the message boundary. new URL() would lowercase it first.
+            let html = path == "/" ? """
+                <script>window.webkit.messageHandlers.xenonBlockedPopUp.postMessage(
+                    'http://LocalHost:' + location.port + '/receipt')</script>
+                """ : "<p>Receipt</p>"
+            return ("text/html", Data(html.utf8))
+        }
+        let page = try XCTUnwrap(URL(string: local.url().absoluteString.replacingOccurrences(of: "127.0.0.1", with: "localhost")))
+        let tab = browser.tabManager.newTab()
+        await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        let link = try XCTUnwrap(tab.popUps.blockedPopUps.recent.first)
+        XCTAssertEqual(link.url.host, "LocalHost")
+        XCTAssertEqual(tab.loadedWebView?.url?.host, "localhost")
+        tab.standIn.linkVerdict = { _ in
+            XCTFail("A same-host link must stay in the browser without checking for an app")
+            return .stay
+        }
+        let loaded = expectation(description: "Opened the receipt in a new tab")
+        let observer = observeNewWindow(in: browser, finished: loaded)
+        defer { observer.cancel() }
+        let opened = await tab.popUps.openPopUp(link.id)
+        XCTAssertTrue(opened)
+        await fulfillment(of: [loaded], timeout: 15)
+        XCTAssertEqual(local.count("/receipt"), 1)
+        XCTAssertEqual(local.count("/"), 1)
+    }
+
     func testPopUpOpenDiscardsALateAppReplyAfterNavigation() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

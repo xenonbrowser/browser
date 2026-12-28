@@ -113,7 +113,7 @@ final class TabPopUpController: TabController {
         let document = tab.documents
         let source = view.url
         var prompt: LinkPrompt?
-        if destination.host != source?.host {
+        if BrowserTab.changesHost(destination, from: source) {
             let result = await tab.route(destination)
             if result.handed { return true }
             prompt = result.prompt
@@ -152,7 +152,7 @@ final class TabPopUpController: TabController {
         }
         var prompt: LinkPrompt?
         let destination = tab.linkDestination(for: navigationAction, url: url)
-        if url.isHTTPOrHTTPS, url.host != webView.url?.host,
+        if url.isHTTPOrHTTPS, BrowserTab.changesHost(url, from: webView.url),
            case .ask(let question) = tab.linkVerdict(destination) { prompt = question }
         // WebKit carries an opener's sandbox into the auxiliary window across navigations.
         // A subframe can add restrictions we cannot establish from the main response.

@@ -89,6 +89,29 @@ final class SessionViewportTests: BrowserSessionTestCase {
         }
     }
 
+    func testCancelledAppLinkPreservesTheDesktopUserAgent() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<a href='maps://place'>Map</a>".utf8)) }
+        let page = try local.url()
+        browser.privacy.updateSite(for: page) { $0.desktop = true }
+        let tab = browser.tabManager.newTab()
+        let view = tab.displayWebView()
+        await completedNavigation(of: tab) { tab.load(page) }
+        let agent = view.customUserAgent
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertTrue(agent?.contains("Macintosh") == true)
+        }
+        tab.standIn.linkVerdict = { _ in .open(nil) }
+        tab.standIn.handLink = { _, _ in false }
+        _ = try await view.evaluateJavaScript("document.links[0].click()")
+        try await rendered("The app link was cancelled") { tab.linkPrompt?.failed == true }
+        XCTAssertEqual(view.customUserAgent, agent)
+        XCTAssertEqual(view.url, page)
+    }
+
     func testSiteAppearanceFollowsTheDisplayedPageUntilCommit() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

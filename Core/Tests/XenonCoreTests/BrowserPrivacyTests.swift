@@ -77,12 +77,116 @@ final class BrowserPrivacyTests: XCTestCase {
     // WebKit creates the navigation action. Stop the request before it reaches the network.
     private final class NavigationCapture: NSObject, WKNavigationDelegate {
         var action: WKNavigationAction?
+        var response: WKNavigationResponse?
+        var captureResponse = false
         let captured = XCTestExpectation(description: "WebKit requested a navigation decision")
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
             action = navigationAction
+            if captureResponse { return .allow }
             captured.fulfill()
             return .cancel
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+            response = navigationResponse
+            captured.fulfill()
+            return .cancel
+        }
+    }
+
+    func testLockDuringAppHandoffDiscardsTheReply() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.privacy.prepareContentRules()
+        await browser.privacy.setPrivateLock(true)
+        let tab = browser.tabManager.newTab(isPrivate: true)
+        let view = tab.displayWebView()
+        let page = try XCTUnwrap(URL(string: "https://source.test/"))
+        await completedNavigation(of: tab) {
+            view.loadHTMLString("<a href='https://other.test/'>Web</a><a href='maps://place'>Map</a>", baseURL: page)
+        }
+        let original = try XCTUnwrap(tab.currentNavigation)
+        tab.standIn.linkVerdict = { _ in .open(nil) }
+        tab.standIn.handLink = { [weak browser] _, _ in
+            browser?.privacy.relock()
+            return false
+        }
+        for index in 0...1 {
+            let capture = NavigationCapture()
+            view.navigationDelegate = capture
+            _ = try await view.evaluateJavaScript("document.links[\(index)].click()")
+            await fulfillment(of: [capture.captured], timeout: 15)
+            let action = try XCTUnwrap(capture.action)
+            view.navigationDelegate = tab
+            XCTAssertFalse(tab.isPrivateLocked())
+            let (decision, _) = await tab.webView(view, decidePolicyFor: action, preferences: WKWebpagePreferences())
+            XCTAssertTrue(tab.isPrivateLocked(), "The handoff must reach the app")
+            XCTAssertEqual(decision, .cancel)
+            XCTAssertNil(tab.linkPrompt, "A late scheme failure must not present a question")
+            XCTAssertTrue(tab.currentNavigation === original, "A late web failure must not start a fallback load")
+            await browser.privacy.unlockPrivate()
+        }
+    }
+
+    func testReplacementDuringScriptReadCancelsTheOldPolicy() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(DarkPageMode.off.rawValue, forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("Old".utf8)) }
+        let page = try local.url()
+        browser.privacy.updateSite(for: page) { $0.darkPage = true }
+        // Capture away from the blank tab so its prewarm never sees the old site's dark preference.
+        let source = WKWebView()
+        let capture = NavigationCapture()
+        capture.captureResponse = true
+        source.navigationDelegate = capture
+        let first = try XCTUnwrap(source.load(URLRequest(url: page)))
+        await fulfillment(of: [capture.captured], timeout: 15)
+        let action = try XCTUnwrap(capture.action)
+        let response = try XCTUnwrap(capture.response)
+        let next = NavigationCapture()
+        source.navigationDelegate = next
+        let second = try XCTUnwrap(source.loadHTMLString("New", baseURL: nil))
+        await fulfillment(of: [next.captured], timeout: 15)
+        let tab = browser.tabManager.newTab()
+        let view = tab.displayWebView()
+        try await rendered("The blank tab installed its initial scripts") { tab.pageScriptsReady }
+        let controller = view.configuration.userContentController
+        func darkAtStart() -> Bool { controller.userScripts.contains { $0.source == "__xenonSetDark(true)" } }
+        XCTAssertFalse(darkAtStart())
+        let reading = PageScripts.reading
+        defer {
+            PageScripts.reading = reading
+            PageScripts.loaded = true
+        }
+        for navigation in [first, second] {
+            // Replace the navigation inside the read, before policy can stage the old site's scripts.
+            var stagedOldRules = false
+            PageScripts.loaded = false
+            PageScripts.reading = Task { @MainActor in
+                tab.webView(view, didStartProvisionalNavigation: navigation)
+                tab.standIn.isExcepted = { url in
+                    if url == page { stagedOldRules = true }
+                    return url == page
+                }
+            }
+            if navigation === first {
+                let (decision, _) = await tab.webView(view, decidePolicyFor: action, preferences: WKWebpagePreferences())
+                XCTAssertEqual(decision, .cancel)
+                XCTAssertFalse(tab.allowedNavigation)
+            } else {
+                let decision = await tab.webView(view, decidePolicyFor: response)
+                XCTAssertEqual(decision, .cancel)
+                XCTAssertFalse(tab.allowedResponse)
+            }
+            XCTAssertTrue(tab.currentNavigation === navigation)
+            tab.standIn.isExcepted = nil
+            XCTAssertFalse(stagedOldRules)
+            XCTAssertFalse(darkAtStart())
         }
     }
 
@@ -390,6 +494,15 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(tab.dialogs.permission(in: view, host: host), .deny)
     }
 
+    /// Supplying a URL to newTab would queue a second load while privacy rules are pending.
+    private func inlinePage(_ html: String, at page: URL, in browser: BrowserStore, isPrivate: Bool = false,
+                            file: StaticString = #filePath, line: UInt = #line) async -> (BrowserTab, WKWebView) {
+        let tab = browser.tabManager.newTab(isPrivate: isPrivate)
+        let view = tab.displayWebView()
+        await completedNavigation(of: tab, action: { view.loadHTMLString(html, baseURL: page) }, file: file, line: line)
+        return (tab, view)
+    }
+
     func testLocationChoiceBelongsToOneSiteInVisibleRegularTabs() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -397,8 +510,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let allowed = URL(string: "https://www.maps.example/")!, declined = URL(string: "https://ads.maps.example/")!
         browser.privacy.updateSite(for: allowed) { $0.location = true }
         browser.privacy.updateSite(for: declined) { $0.location = false }
-        let regular = browser.tabManager.newTab(url: allowed), view = regular.displayWebView()
-        await completedNavigation(of: regular) { view.loadHTMLString("Maps", baseURL: allowed) }
+        let (regular, view) = await inlinePage("Maps", at: allowed, in: browser)
         var decision = await regular.dialogs.locationPermission(in: view, host: "www.maps.example")
         XCTAssertEqual(decision, .grant)
         decision = await regular.dialogs.locationPermission(in: view, host: "ads.maps.example")
@@ -429,8 +541,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let browser = await fixture.browser()
         let source = URL(string: "https://source.example/")!, allowed = URL(string: "https://maps.example/")!
         browser.privacy.updateSite(for: allowed) { $0.location = true }
-        let tab = browser.tabManager.newTab(url: source), view = tab.displayWebView()
-        await completedNavigation(of: tab) { view.loadHTMLString("Source", baseURL: source) }
+        let (tab, view) = await inlinePage("Source", at: source, in: browser)
         let next = try XCTUnwrap(view.loadHTMLString("Maps", baseURL: allowed))
         tab.webView(view, didStartProvisionalNavigation: next)
         var decision = await tab.dialogs.locationPermission(in: view, host: "maps.example")
@@ -445,8 +556,7 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let page = URL(string: "https://maps.example/")!
-        let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
-        await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
+        let (tab, view) = await inlinePage("Maps", at: page, in: browser)
         var reloads = 0
         func denyLocation() {
             tab.siteSettingsChanged(for: "maps.example", from: SiteSettings(), to: SiteSettings(location: false)) { _ in
@@ -477,10 +587,9 @@ final class BrowserPrivacyTests: XCTestCase {
         let browser = await fixture.browser()
         let page = URL(string: "https://maps.example/")!
         for isPrivate in [false, true] {
-            let tab = browser.tabManager.newTab(isPrivate: isPrivate, url: page), view = tab.displayWebView()
+            let (tab, view) = await inlinePage("Maps", at: page, in: browser, isPrivate: isPrivate)
             let window = try showing(view)
             defer { window.isHidden = true }
-            await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
             let root = try XCTUnwrap(window.rootViewController)
             async let decision = tab.dialogs.locationPermission(in: view, host: "maps.example")
             if isPrivate {
@@ -504,10 +613,9 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let page = URL(string: "http://router.example:8080/")!
-        let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
+        let (tab, view) = await inlinePage("Router", at: page, in: browser)
         let window = try showing(view)
         defer { window.isHidden = true }
-        await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
         let root = try XCTUnwrap(window.rootViewController)
         let basic = NSURLAuthenticationMethodHTTPBasic
         let unasked: [(String, URLProtectionSpace)] = [
@@ -586,10 +694,9 @@ final class BrowserPrivacyTests: XCTestCase {
             })
         ]
         for (name, leave) in leaving {
-            let tab = browser.tabManager.newTab(isPrivate: true, url: page), view = tab.displayWebView()
+            let (tab, view) = await inlinePage("Router", at: page, in: browser, isPrivate: true)
             let window = try showing(view)
             defer { window.isHidden = true }
-            await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
             let root = try XCTUnwrap(window.rootViewController)
             let answers = challenge(tab, in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
             XCTAssertTrue(root.presentedViewController is UIAlertController, name)
@@ -635,10 +742,9 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let page = URL(string: "http://router.example:8080/")!
-        let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
+        let (tab, view) = await inlinePage("Router", at: page, in: browser)
         let window = try showing(view)
         defer { window.isHidden = true }
-        await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
         browser.tabManager.newTab()
         browser.tabManager.openInSplitView(tab)
         let answers = challenge(tab, in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
