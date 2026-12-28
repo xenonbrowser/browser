@@ -169,8 +169,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         offeredTheme = nil
     }
 
-    /// A tapped link is still on its way, through redirects, to the page it ends on.
-    private var followsTap = false
     /// The link this tab loaded again as its own, which iOS hands to no app.
     private var ownLoad: URL?
     /// Addresses Xenon has loaded without their tracking since the last tap or address. A site that answers one
@@ -710,7 +708,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         heldForRules = false
         submittingForm = false
         snapshots.clearLaunchPicture()
-        followsTap = false
         cleanedLoads = [url]
         snapshots.clearPagePreview()
         let canonical = Self.publicURL(url)
@@ -1576,7 +1573,6 @@ extension BrowserTab: WKNavigationDelegate {
             if isCallbackDocument { title = url?.host ?? Self.startTitle }
             isCallbackDocument = PrivacySettings.hasAuthorizationResult(url)
         }
-        followsTap = false
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
         if offeredTheme != nil { offeredTheme = nil }
         if offersVoiceDownload { offersVoiceDownload = false }
@@ -1889,6 +1885,13 @@ extension BrowserTab: WKNavigationDelegate {
         guard let url = navigationAction.request.url else {
             return (.cancel, preferences)
         }
+        guard !Self.blocksNavigation(to: url) else { return (.cancel, preferences) }
+        if url.scheme?.lowercased() == "blob" {
+            // Only WebKit's first load of the document the opener gave this new window.
+            guard openerID != nil, documents == 0, ownLoad == url,
+                  navigationAction.targetFrame?.isMainFrame == true else { return (.cancel, preferences) }
+            ownLoad = nil
+        }
         if url.scheme?.lowercased() == ReleaseNotes.bundledScheme {
             guard navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload,
                   navigationAction.request.httpMethod == "GET",
@@ -1940,7 +1943,9 @@ extension BrowserTab: WKNavigationDelegate {
                 track(webView.load(URLRequest(url: destination)), restoring: reconstruction != nil, picked: picked)
                 return (.cancel, preferences)
             }
-            if let result = await route(url, in: webView) { linkPrompt = result.prompt }
+            if navigationAction.isMainFrameLink, let result = await route(url, in: webView) {
+                linkPrompt = result.prompt
+            }
             return (.cancel, preferences)
         }
         if #available(iOS 18.4, *), navigationAction.navigationType == .linkActivated,
@@ -1968,32 +1973,26 @@ extension BrowserTab: WKNavigationDelegate {
         let destination = linkDestination(for: navigationAction, url: url)
         // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
         // must return the new view synchronously and cannot wait for another app.
-        if navigationAction.targetFrame == nil, url.isHTTPOrHTTPS, !navigationAction.shouldPerformDownload,
+        if navigationAction.targetFrame == nil, navigationAction.isMainFrameLink, url.isHTTPOrHTTPS,
            Self.changesHost(url, from: webView.url) {
             guard let result = await route(destination, in: webView), !result.handed else { return (.cancel, preferences) }
         }
         if navigationAction.targetFrame?.isMainFrame == true, url.isHTTPOrHTTPS {
             historyDestination = navigationAction.navigationType == .backForward ? page : nil
-            switch navigationAction.navigationType {
-            case .linkActivated:
-                followsTap = true
-                cleanedLoads = []
-            case .other: break // a redirect of the tap, or a load Xenon started
-            default: followsTap = false
-            }
+            if navigationAction.navigationType == .linkActivated { cleanedLoads = [] }
             // iOS hands a tapped link to another site's app when one claims it, without asking. A load
             // Xenon starts itself is never handed over, so a link that stays is loaded again as one.
             // ponytail: the second load drops the tap's user-gesture state, and a script that follows a
             // tap on its own is not seen as a link; WebKit's switch for both is private API.
             let isOwnLoad = url == ownLoad
             if isOwnLoad { ownLoad = nil }
-            let handoff = !isOwnLoad && followsTap && !navigationAction.shouldPerformDownload
-                && Self.changesHost(url, from: webView.url)
-            if handoff {
+            let reloadLink = !isOwnLoad && navigationAction.navigationType == .linkActivated
+                && !navigationAction.shouldPerformDownload && Self.changesHost(url, from: webView.url)
+            if reloadLink && navigationAction.isMainFrameLink {
                 guard let result = await route(destination, in: webView), !result.handed else { return (.cancel, preferences) }
                 linkPrompt = result.prompt
             }
-            if handoff || destination != url {
+            if reloadLink || destination != url {
                 var request = navigationAction.request
                 request.url = destination
                 ownLoad = destination
@@ -2028,9 +2027,14 @@ extension BrowserTab: WKNavigationDelegate {
         destination.host?.lowercased() != source?.host?.lowercased()
     }
 
+    static func blocksNavigation(to url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return [BrowserEntry.scheme, "xenon", "xenon.dev", "file", "javascript", "data"].contains(scheme)
+    }
+
     static func canDisplay(_ url: URL) -> Bool {
         guard let scheme = url.scheme else { return url.absoluteString.isEmpty }
-        return ["http", "https", "about", "data", "blob", ReleaseNotes.bundledScheme].contains(scheme.lowercased())
+        return ["http", "https", "about", "blob", ReleaseNotes.bundledScheme].contains(scheme.lowercased())
     }
 
     /// WebKit owns forms, history, downloads and subframes. Only replace a top-level link.
@@ -2057,7 +2061,7 @@ extension BrowserTab: WKNavigationDelegate {
 
     /// Sends a followed link to another app when Open Links in Apps says so. One that stays may
     /// come back with the question to show over its page.
-    func route(_ url: URL) async -> (handed: Bool, prompt: LinkPrompt?) {
+    func route(_ url: URL, allowOpening: Bool = true) async -> (handed: Bool, prompt: LinkPrompt?) {
         let catalog = await LinkApp.loadedCatalog()
         switch linkVerdict(url) {
         case .stay:
@@ -2065,6 +2069,8 @@ extension BrowserTab: WKNavigationDelegate {
         case .ask(let prompt):
             return (false, prompt)
         case .open(let app):
+            // A script window may ask in the opener, but cannot act on a remembered answer.
+            guard allowOpening else { return (false, nil) }
             // A web link falls back to its page. Another app's link has nowhere else to go, so say none took it.
             guard await host?.handLink(url, to: app, from: self) == true else {
                 return (false, url.isHTTPOrHTTPS ? nil : .unopened(url, catalog: catalog))

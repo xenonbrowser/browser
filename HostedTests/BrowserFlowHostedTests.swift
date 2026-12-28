@@ -6,6 +6,18 @@ import XCTest
 @testable import XenonCore
 
 final class BrowserFlowHostedTests: HostedView {
+    func testSchemePromptExposesTheFullDestination() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let address = "maps://directions/central-station/to/museum-of-natural-history?entrance=west"
+        let url = try XCTUnwrap(URL(string: address))
+        tab.linkPrompt = LinkPrompt(url: url, key: "maps", isScheme: true, apps: [LinkApp(name: "Maps")])
+        let window = try hostWindow(PagePromptCard(tab: tab).environment(host.browser))
+        try await awaitElement("Open Once", in: window)
+        try await commitDisplay(of: window)
+        XCTAssertNotNil(accessible(address, in: window), "VoiceOver needs the full address before Open Once")
+    }
+
     func testOnlyRegularAppPromptsRequestAnIcon() async throws {
         let host = try await HostedBrowser(in: self)
         let icons = try LocalPageFixture { _ in ("image/png", LocalPageFixture.pixel) }
