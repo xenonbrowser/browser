@@ -1,0 +1,6 @@
+{"entries":[
+  {"category":"Changed","summary":"When deleting a tab group, you can close all its tabs, including pinned ones, or keep them in the main list."},
+  {"category":"Fixed","summary":"Tabs moved between windows keep their previews and land where you drop them. Moving an unlocked private tab onto another unlocked tab keeps it unlocked."},
+  {"category":"Fixed","summary":"When you turn on adult site exclusion, Xenon finishes removing matching pages from history and recently closed tabs even if you close that window."},
+  {"category":"Fixed","summary":"Xenon keeps the picture of your last page when a tab preview refreshes as you leave the app."}
+]}

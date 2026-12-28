@@ -72,7 +72,6 @@ struct GroupDialogs: ViewModifier {
         let group = edit.deleting
         let members = group.map { browser.tabManager.tabs(inGroup: $0.id) } ?? []
         let count = members.count
-        let eligible = members.filter { !$0.isPinned }.count
         let title = "Delete “\(group?.name ?? "")” (\(count == 1 ? "1 tab" : "\(count) tabs"))?"
         content
             .alert(edit.renaming == nil ? "New Tab Group" : "Rename Tab Group", isPresented: $edit.naming) {
@@ -95,15 +94,15 @@ struct GroupDialogs: ViewModifier {
                     browser.tabManager.deleteGroup(target.id)
                     show(nil)
                 }
-                if eligible > 0 {
-                    Button(eligible == 1 ? "Close 1 Tab" : "Close \(eligible) Tabs", role: .destructive) {
+                if count > 0 {
+                    Button(count == 1 ? "Close 1 Tab" : "Close \(count) Tabs", role: .destructive) {
                         browser.tabManager.deleteGroup(target.id, closingTabs: true)
                         show(nil)
                     }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                if count > eligible { Text("Pinned tabs move to the main tab list.") }
+                if members.contains(where: \.isPinned) { Text("Closing the group’s tabs also closes pinned tabs.") }
             }
     }
 }

@@ -31,6 +31,23 @@ extension BrowserSessionTestCase {
 }
 
 final class SessionViewportTests: BrowserSessionTestCase {
+    func testThumbnailRefreshDoesNotReplaceTheLaunchPicture() async throws {
+        let page = try article()
+        try await withBrowserWindow { browser, _ in
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            let view = try await self.loadArticle(page, in: tab)
+            try await self.rendered("Initial thumbnail") { tab.snapshots.cachedPreview != nil }
+            tab.snapshots.clearPagePreview()
+            var picture: UIImage?
+            // Both requests start on the main actor before WebKit delivers either picture.
+            tab.snapshots.capturePagePreview { picture = $0 }
+            tab.snapshots.capturePagePreview()
+            try await self.rendered("Replacement thumbnail") { tab.snapshots.cachedPreview != nil }
+            let full = try XCTUnwrap(picture, "A thumbnail replaced the launch picture")
+            XCTAssertEqual(full.size.width, view.bounds.width, accuracy: 1)
+        }
+    }
+
     func testFirstTabOverviewShowsThePageThatDarkenedAfterLoading() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
