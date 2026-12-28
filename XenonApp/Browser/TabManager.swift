@@ -244,7 +244,7 @@ final class TabManager {
                    prefersBundled: Bool = false, unlockIfLocked: Bool = false) -> BrowserTab {
         if select, !undoTabs.isEmpty { dismissUndo() }
         let tab = browser.makeTab(url: url, isPrivate: isPrivate, group: currentGroup, prefersBundled: prefersBundled)
-        if isPrivate, select, browser.privacy.privateIsLocked, url == nil || unlockIfLocked {
+        if isPrivate, select, url == nil || unlockIfLocked {
             browser.privacy.unlock(tab)
         }
         tabs.append(tab)
@@ -272,7 +272,7 @@ final class TabManager {
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView? {
         guard !browser.retired, !browser.covered, tabs.contains(where: { $0 === tab }) else { return nil }
         let child = browser.makeTab(isPrivate: tab.isPrivate, group: tab.group)
-        if tab.isPrivate, !browser.privacy.isLocked(tab), browser.privacy.privateIsLocked { browser.privacy.unlock(child) }
+        browser.privacy.unlock(child, inheritingFrom: tab)
         let view = child.openWindow(configuration, from: tab.id, url: url, prompt: prompt)
         tabs.append(child)
         if splitTabID == tab.id { splitTabID = child.id }

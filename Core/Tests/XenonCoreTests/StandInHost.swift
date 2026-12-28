@@ -33,7 +33,9 @@ final class StandInHost: BrowserTabHost {
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView? {
         window?.openWindow(configuration, url: url, prompt: prompt, from: tab)
     }
-    func closeWindow(of tab: BrowserTab, returningTo openerID: UUID) { window?.closeWindow(of: tab, returningTo: openerID) }
+    func closeWindow(of tab: BrowserTab, returningTo openerID: UUID, forDownload: Bool) {
+        window?.closeWindow(of: tab, returningTo: openerID, forDownload: forDownload)
+    }
     func handLink(_ url: URL, to app: LinkApp?, from tab: BrowserTab) async -> Bool {
         if let handLink { return await handLink(url, app) }
         return await window?.handLink(url, to: app, from: tab) == true

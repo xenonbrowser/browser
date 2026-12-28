@@ -159,7 +159,11 @@ final class PrivacyController {
     }
 
     /// Leaves one new private tab in sight while the tabs already open stay behind the lock.
-    func unlock(_ tab: BrowserTab) { unlockedPrivateTabIDs.insert(tab.id) }
+    func unlock(_ tab: BrowserTab, inheritingFrom source: BrowserTab? = nil) {
+        guard tab.isPrivate, privateIsLocked else { return }
+        if let source, !unlockedPrivateTabIDs.contains(source.id) { return }
+        unlockedPrivateTabIDs.insert(tab.id)
+    }
 
     func forgetClosed(_ ids: Set<UUID>) {
         for id in ids { pendingSettingsReloads.removeValue(forKey: id) }

@@ -11,7 +11,7 @@ protocol BrowserTabHost: AnyObject {
     func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool)
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView?
-    func closeWindow(of tab: BrowserTab, returningTo openerID: UUID)
+    func closeWindow(of tab: BrowserTab, returningTo openerID: UUID, forDownload: Bool)
     func handLink(_ url: URL, to app: LinkApp?, from tab: BrowserTab) async -> Bool
     func cleanLink(_ url: URL, in tab: BrowserTab) -> URL
     /// Where a followed link goes, from Open Links in Apps.

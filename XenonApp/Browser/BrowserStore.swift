@@ -33,10 +33,15 @@ final class BrowserStore {
         }
 
         /// Parked windows still own their tabs. Discarded windows no longer count.
+        func hasPrivateTabs(excluding closed: BrowserTab? = nil) -> Bool {
+            windows.allObjects.contains { window in
+                window.tabManager.tabs.contains { $0.isPrivate && $0 !== closed }
+            }
+        }
+
         @discardableResult
         func endPrivateDownloadsIfNeeded() -> Task<Void, Never>? {
-            guard let store = privateDownloads,
-                  !windows.allObjects.contains(where: { $0.tabManager.tabs.contains(where: \.isPrivate) }) else { return nil }
+            guard let store = privateDownloads, !hasPrivateTabs() else { return nil }
             privateDownloads = nil
             return store.retire()
         }
@@ -1172,8 +1177,14 @@ extension BrowserStore: BrowserTabHost {
         tabManager.openWindow(configuration, url: url, prompt: prompt, from: tab)
     }
 
-    func closeWindow(of tab: BrowserTab, returningTo openerID: UUID) {
+    func closeWindow(of tab: BrowserTab, returningTo openerID: UUID, forDownload: Bool) {
         guard holds(tab) else { return }
+        if forDownload, tab.isPrivate, !profile.hasPrivateTabs(excluding: tab) {
+            // The opener closed while the request was pending. Keep a private start page so
+            // removing the download window cannot end the session and erase all its files.
+            let replacement = tabManager.insertTab(isPrivate: true, select: false)
+            privacy.unlock(replacement, inheritingFrom: tab)
+        }
         tabManager.close([tab.id], includingPinned: true, returningTo: openerID, scripted: true)
     }
 

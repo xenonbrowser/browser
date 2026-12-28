@@ -2004,7 +2004,7 @@ extension BrowserTab: WKNavigationDelegate {
         downloads.track(download, fromForm: fromForm)
         // Wait for the transfer to have an owner. A cancellation alone need not be a download.
         if mainFrame, documents == 0, pickedAddress == nil, pendingLoad == nil {
-            webViewDidClose(webView)
+            closeWindow(in: webView, forDownload: true)
         }
     }
 
@@ -2062,8 +2062,12 @@ extension BrowserTab: WKUIDelegate {
     }
 
     func webViewDidClose(_ webView: WKWebView) {
+        closeWindow(in: webView, forDownload: false)
+    }
+
+    private func closeWindow(in webView: WKWebView, forDownload: Bool) {
         guard webView === loadedWebView, let openerID else { return }
-        host?.closeWindow(of: self, returningTo: openerID)
+        host?.closeWindow(of: self, returningTo: openerID, forDownload: forDownload)
     }
 
     /// Tells the page's host about a field that takes focus, before the keyboard rises for it.
