@@ -341,6 +341,8 @@ struct TabDialogs: ViewModifier {
             .animation(motion, value: tools.selection)
             .animation(motion, value: tools.sorting)
             .onChange(of: page) { tools = TabTools() }
+            .onChange(of: page.isPrivate, initial: true) { browser.tabManager.showsPrivateTabs = page.isPrivate }
+            .onDisappear { browser.tabManager.showsPrivateTabs = false }
             .onChange(of: browser.privacy.privateIsLocked) { if page.isPrivate { tools = TabTools() } }
             .onChange(of: tools.query) { if tools.selection != nil { tools.selection = [] } }
             .onChange(of: tabs.map(\.id)) { if tools.pulledToClose { tools.pulledToClose = false } }

@@ -135,7 +135,7 @@ struct BrowserRootView: View {
             if was == .active, phase != .active { browser.tabManager.noteLeaving() }
             if phase == .background {
                 feedbackStore?.flushEdits()
-                browser.noteBackgrounding()
+                if !browser.isBackgrounded { browser.noteBackgrounding() }
                 if let sheet, [.feedback, .crashReport].contains(sheet.destination), sheet.tab.map(browser.privacy.isLocked) == true { self.sheet = nil }
             } else if phase == .active {
                 browser.returnToForeground()

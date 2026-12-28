@@ -82,6 +82,51 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertNil(transition.superview, "No previous appearance may cover a private tab")
     }
 
+    func testPrivatePageStaysCoveredUntilTheLockTakesOver() async throws {
+        let scene = try await foregroundBrowserScene()
+        let ui = try XCTUnwrap(scene.windowScene)
+        let window = try XCTUnwrap(ui.keyWindow)
+        let browser = try XCTUnwrap(scene.browser)
+        let tabs = browser.tabManager
+        await tabs.finishRestoration()
+        let original = tabs.selectedTabID
+        let key = PrivacyController.privateLockKey
+        let prior = browser.profile.defaults.object(forKey: key)
+        browser.profile.setFlag(false, key)
+        let regular = tabs.newTab()
+        let hidden = tabs.newTab(isPrivate: true, select: false)
+        defer {
+            browser.profile.defaults.set(prior, forKey: key)
+            tabs.selectedTabID = original
+            tabs.close(hidden)
+            tabs.close(regular)
+            browser.returnToForeground()
+            scene.sceneDidBecomeActive(ui)
+        }
+        let previous = window.subviews
+        scene.sceneWillResignActive(ui)
+        XCTAssertEqual(window.subviews, previous, "A background private tab must not hide a regular page")
+        scene.sceneDidBecomeActive(ui)
+        tabs.select(hidden)
+        scene.sceneWillResignActive(ui)
+        let cover = try XCTUnwrap(window.subviews.last.flatMap { previous.contains($0) ? nil : $0 },
+                                  "The private page must be covered before backgrounding")
+        XCTAssertEqual(cover.frame, window.bounds)
+        XCTAssertEqual(cover.backgroundColor?.cgColor.alpha, 1)
+        scene.sceneDidBecomeActive(ui)
+        XCTAssertNil(cover.superview)
+
+        await browser.privacy.setPrivateLock(true)
+        XCTAssertFalse(browser.privacy.isLocked(hidden))
+        scene.sceneWillResignActive(ui)
+        let shield = try XCTUnwrap(window.subviews.last)
+        scene.sceneDidEnterBackground(ui)
+        scene.sceneDidBecomeActive(ui)
+        XCTAssertTrue(browser.privacy.isLocked(hidden))
+        XCTAssertIdentical(shield.superview, window, "SwiftUI has not replaced the private page yet")
+        try await rendered("Private lock has taken over from the shield") { shield.superview == nil }
+    }
+
     func testThemeTransitionStaysOnTheBrowserWhenAnotherWindowHasFocus() async throws {
         let delegate = try await foregroundBrowserScene()
         let scene = try XCTUnwrap(delegate.windowScene)
