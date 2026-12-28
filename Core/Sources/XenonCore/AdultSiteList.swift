@@ -12,12 +12,12 @@ public final class AdultSiteList: Sendable {
     public init(upstream: String, additions: String = "") {
         var parsed = Set<String>()
         for text in [upstream, additions] {
-            text.enumerateLines { line, _ in
+            for line in text.split(whereSeparator: \.isNewline) {
                 let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty, !trimmed.hasPrefix("#"),
                       !trimmed.contains(where: \.isWhitespace),
                       let domain = Self.normalize(trimmed),
-                      domain.contains(".") else { return }
+                      domain.contains(".") else { continue }
                 parsed.insert(domain)
             }
         }
@@ -39,14 +39,29 @@ public final class AdultSiteList: Sendable {
         return Self.hasAdultTLD(normalized) || DomainName.matches(normalized, in: domains)
     }
 
-    /// Starts once at launch off the main actor. Lookups never block on file I/O.
+    /// All enabled profiles share one read. A window does not own the preference.
     public static let bundled = Source()
-    public static let loading = bundled.load(
-        upstream: { Bundle.main.url(forResource: "AdultSites", withExtension: "txt") },
-        additions: { Bundle.main.url(forResource: "AdultSiteAdditions", withExtension: "txt") }
-    )
+    @MainActor private static let profiles = NSHashTable<AnyObject>.weakObjects()
+    @MainActor public private(set) static var loading: Task<Void, Never>?
 
-    public static func preload() { _ = loading }
+    @MainActor public static func setEnabled(_ enabled: Bool, for profile: AnyObject) {
+        if enabled {
+            profiles.add(profile)
+            if loading == nil {
+                loading = bundled.load(
+                    upstream: { Bundle.main.url(forResource: "AdultSites", withExtension: "txt") },
+                    additions: { Bundle.main.url(forResource: "AdultSiteAdditions", withExtension: "txt") }
+                )
+            }
+        } else {
+            profiles.remove(profile)
+            if profiles.allObjects.isEmpty, let task = loading {
+                task.cancel()
+                loading = nil
+                bundled.clear()
+            }
+        }
+    }
 
     public static func matchesBundled(_ host: String?) -> Bool {
         if let list = bundled.current { return list.contains(host) }

@@ -310,7 +310,6 @@ final class BrowserStore {
             self.authenticateOwner = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: true) }
             self.authenticateProfile = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: false) }
             self.defaults = defaults
-            AdultSiteList.preload()
             // The blocker and each tab read the same fallback without overwriting a saved opt-out.
             PrivacySettings.registerDefaults(in: defaults)
             self.cachesDirectory = cachesDirectory
@@ -349,11 +348,7 @@ final class BrowserStore {
             self.updates = notices
             needsWalkthrough = id == nil && notices.needsWalkthrough
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
-            Task { [weak self] in
-                await AdultSiteList.loading.value
-                guard let self, !self.disposed else { return }
-                self.reconcileAdultSiteExclusion()
-            }
+            updateAdultSites()
             if self.systemLibrary != nil {
                 themeChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
                     .receive(on: DispatchQueue.main)
@@ -442,6 +437,7 @@ final class BrowserStore {
 
         func dispose() async {
             disposed = true
+            updateAdultSites()
             #if XENON_FEATURE_SYNC
             sync.close()
             #endif
@@ -504,7 +500,22 @@ final class BrowserStore {
             }
         }
 
-        func reconcileAdultSiteExclusion() {
+        @ObservationIgnored private(set) var adultSiteUpdate: Task<Void, Never>?
+
+        func updateAdultSites() {
+            adultSiteUpdate?.cancel()
+            adultSiteUpdate = nil
+            let enabled = !disposed && flag(PrivacyController.excludeAdultSitesKey)
+            AdultSiteList.setEnabled(enabled, for: self)
+            guard enabled, let load = AdultSiteList.loading else { return }
+            adultSiteUpdate = Task { [weak self] in
+                await load.value
+                guard !Task.isCancelled, let self, !disposed else { return }
+                reconcileAdultSiteExclusion()
+            }
+        }
+
+        private func reconcileAdultSiteExclusion() {
             guard flag(PrivacyController.excludeAdultSitesKey) else { return }
             if hydrateLibrary == nil {
                 let before = history.count

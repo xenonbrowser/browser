@@ -118,6 +118,12 @@ const feedbackPresentation = [
 // Each entry applies its rules to the named declarations, extensions included, or to all code under `root`. A name
 // matches at any nesting, so Profile is also BrowserStore.Profile. `except` leaves out the declarations that own the work.
 const policy = [
+  { root: app, rules: [
+    [/\bAdultSiteList\.preload\(/, "Load adult domains only for profiles that opted in."],
+  ] },
+  { root: core, in: ["AdultSiteList"], rules: [
+    [/\.enumerateLines\b/, "Split the domain list with native Swift."],
+  ] },
   { root: app, in: ["Profile.init()", "TabManager.init()", "FilterLists.init()", "UpdateNotices.init()"], rules: [
     [/\b(?:JSONDecoder|persistentDomain|BrowserStore\.read)\s*\(/, "Restore launch settings on the snapshot reader."],
   ] },

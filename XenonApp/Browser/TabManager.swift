@@ -235,7 +235,7 @@ final class TabManager {
 
     func finishRestoration() async {
         await readSavedState()
-        await AdultSiteList.loading.value
+        await profile.adultSiteUpdate?.value
         await startPageReveal?.value
     }
 

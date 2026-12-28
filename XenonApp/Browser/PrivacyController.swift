@@ -293,6 +293,7 @@ final class PrivacyController {
     func setExcludeAdultSites(_ enabled: Bool) {
         guard !browser.retired else { return }
         profile.setFlag(enabled, Self.excludeAdultSitesKey)
+        profile.updateAdultSites()
         profile.invalidateSuggestions()
         guard enabled else { return }
         if profile.hydrateLibrary != nil { profile.purgedAdultSites = true }
@@ -303,12 +304,6 @@ final class PrivacyController {
         }
         for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.history) }
         profile.purgeClosedTabs()
-        if AdultSiteList.bundled.current == nil {
-            Task { [weak self] in
-                await AdultSiteList.loading.value
-                self?.profile.reconcileAdultSiteExclusion()
-            }
-        }
     }
 
     func isUnrecorded(_ url: URL?) -> Bool {

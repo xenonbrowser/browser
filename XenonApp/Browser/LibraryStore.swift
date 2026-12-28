@@ -518,7 +518,7 @@ extension BrowserStore.Profile {
             shortcuts = saved.shortcuts.filter { !favorites.contains($0.address) } + shortcuts
         }
         if flag(PrivacyController.excludeAdultSitesKey) || purgedAdultSites {
-            await AdultSiteList.loading.value
+            await adultSiteUpdate?.value
         }
         guard !disposed else { return }
         let purgeAdult = flag(PrivacyController.excludeAdultSitesKey) || purgedAdultSites

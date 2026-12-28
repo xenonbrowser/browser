@@ -1383,6 +1383,7 @@ extension BrowserSessionTests {
 
         // Opt-in: off by default so adult sites are recorded normally until enabled.
         XCTAssertFalse(fixture.defaults.bool(forKey: "xenon.privacy.excludeAdultSites"))
+        XCTAssertNil(AdultSiteList.bundled.current, "A disabled launch allocated the domain set")
         XCTAssertFalse(browser.privacy.isUnrecorded(adult))
         XCTAssertFalse(browser.privacy.isUnrecorded(adultTLD))
         start.host?.recordNavigation(of: start, to: adult, title: "Adult", countsAsVisit: true)
@@ -1390,6 +1391,8 @@ extension BrowserSessionTests {
 
         // Enabling the opt-in treats matching domains and adult TLDs as unrecorded without false positives.
         browser.privacy.setExcludeAdultSites(true)
+        await browser.tabManager.finishRestoration()
+        XCTAssertNotNil(AdultSiteList.bundled.current)
         XCTAssertTrue(fixture.defaults.bool(forKey: "xenon.privacy.excludeAdultSites"))
         XCTAssertFalse(browser.profile.history.contains { $0.url == adult },
                        "Enabling adult-site exclusion must purge existing matching history")
@@ -1416,6 +1419,7 @@ extension BrowserSessionTests {
         let other = fixture.launch(sceneID: "other", sharing: browser)
         await other.tabManager.finishRestoration()
         browser.privacy.setExcludeAdultSites(false)
+        XCTAssertNil(AdultSiteList.bundled.current, "The last disabled profile retained the domain set")
         browser.library.clearHistory()
         start.host?.recordNavigation(of: start, to: adult, title: "Adult", countsAsVisit: true)
         let entry = try XCTUnwrap(browser.profile.history.first)
@@ -1426,6 +1430,7 @@ extension BrowserSessionTests {
         XCTAssertNil(browser.library.notice, "Enabling exclusion must invalidate pending History Undo even when History is empty")
         undo.perform(browser.library)
         XCTAssertTrue(browser.profile.history.isEmpty, "Invalidated History Undo must not restore an excluded adult site")
+        other.privacy.setExcludeAdultSites(false)
         await other.tabManager.noteLeaving().value
     }
 
