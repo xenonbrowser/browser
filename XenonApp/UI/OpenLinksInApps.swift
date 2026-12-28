@@ -98,6 +98,16 @@ struct PagePromptCard: View {
             } answers: {
                 ProfilePromptActions(prompt: prompt)
             }
+        } else if let id = tab.formReload {
+            let cancel = { tab.answerFormReload(id, send: false) }
+            card(close: cancel) {
+                Image(systemName: "arrow.clockwise").font(.title2).accessibilityHidden(true)
+            } message: {
+                Text("Send this form again?").font(.headline).fixedSize(horizontal: false, vertical: true)
+            } answers: {
+                Button("Cancel", role: .cancel, action: cancel)
+                Button("Send Again") { tab.answerFormReload(id, send: true) }.buttonStyle(.borderedProminent)
+            }
         } else if let prompt = tab.linkPrompt {
             let app = prompt.apps.first { $0.name == chosen } ?? prompt.apps.first
             let failed = prompt.failed, openOnce = "Open Once"
@@ -156,7 +166,7 @@ struct PagePromptCard: View {
                 BrowserControl(dismissing: "Close", action: close)
                     .padding(-10)
             }
-            if browser.profilePrompt?.sourceID == tab.id || tab.linkPrompt?.failed != true {
+            if browser.profilePrompt?.sourceID == tab.id || tab.formReload != nil || tab.linkPrompt?.failed != true {
                 // Keep the answers legible at accessibility sizes.
                 let large = typeSize.isAccessibilitySize || browser.profilePrompt?.sourceID == tab.id
                 let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))

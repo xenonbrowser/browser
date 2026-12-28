@@ -1096,29 +1096,39 @@ final class BrowserPrivacyTests: XCTestCase {
     }
 
     func testToolbarDesktopRequestReloadsThePendingSite() async throws {
-        try await checkPendingDesktopChange { _, tab, _ in tab.toggleDesktopSite() }
+        try await checkPendingDesktopChange(afterPost: true) { _, tab, _ in tab.toggleDesktopSite() }
     }
 
-    private func checkPendingDesktopChange(_ change: @escaping @MainActor (BrowserStore, BrowserTab, URL) -> Void) async throws {
+    private func checkPendingDesktopChange(afterPost: Bool = false,
+                                           _ change: @escaping @MainActor (BrowserStore, BrowserTab, URL) -> Void) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
         await browser.privacy.prepareContentRules()
-        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Article</title>".utf8)) }
+        let local = try LocalPageFixture { _ in
+            ("text/html", Data("<title>Article</title><form method='post' action='/sent'></form>".utf8))
+        }
         let page = try local.url()
         let next = try XCTUnwrap(URL(string: "http://localhost:\(try XCTUnwrap(page.port))/next"))
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
-        _ = tab.displayWebView()
+        let view = tab.displayWebView()
         guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        if afterPost {
+            guard await completedNavigation(of: tab, action: {
+                view.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil)
+            }) else { return }
+            XCTAssertEqual(local.submissions("/sent"), ["POST "])
+        }
         try await completedNavigation(of: tab) {
             tab.load(next)
             let pending = try XCTUnwrap(tab.currentNavigation)
             change(browser, tab, next)
             XCTAssertNotNil(tab.currentNavigation)
-            XCTAssertFalse(tab.currentNavigation === pending)
+            XCTAssertFalse(tab.currentNavigation === pending, "The pending GET must restart in desktop mode")
         }
         XCTAssertEqual(tab.displayedPage, next)
         XCTAssertTrue(tab.isDesktopSite)
+        if afterPost { XCTAssertEqual(local.count("/sent"), 1) }
     }
 
     func testDesktopChangeDuringBackKeepsForwardHistory() async throws {

@@ -58,6 +58,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     let willOpenPage = PassthroughSubject<Void, Never>()
     /// One time the connection dropped while the page on screen was still arriving.
     @Published var loadCutShort: UUID?
+    @Published private(set) var formReload: UUID?
+    @Published var deferredSettingsNotice: UUID?
     @Published var offersVoiceDownload = false
     private var readerEngine: WKUserScript?
     @Published private(set) var isDarkPage = false
@@ -252,7 +254,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
     private(set) var finished = false
     private(set) var hasRenderedDocument = false
+    // A provisional link may fail or turn into a download, leaving the old document on screen.
+    private var submittingForm = false
     private var loadedFromForm = false
+    private let formPages = NSHashTable<WKBackForwardListItem>.weakObjects()
     /// Whether the reload under way is one Xenon offered, which must never send a form again.
     private var reloadsByAddress = false
     /// Shows the error when the page cannot say whether it has anything to read.
@@ -410,6 +415,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsLinkPreview = true
         webView.isFindInteractionEnabled = true
+        let refresh = UIRefreshControl()
+        refresh.addAction(UIAction { [weak self, weak webView, weak refresh] _ in
+            refresh?.endRefreshing()
+            guard let self, let webView, loadedWebView === webView, !webView.isLoading,
+                  !isPrivateLocked(), failedNavigation == nil else { return }
+            reload()
+        }, for: .valueChanged)
+        webView.scrollView.refreshControl = refresh
         observeWebView(webView)
         scriptDefaults = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
             .receive(on: DispatchQueue.main)
@@ -658,7 +671,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         attemptedBundledRecovery = false
         recovering = false
         heldForRules = false
-        loadedFromForm = false
+        submittingForm = false
         snapshots.clearLaunchPicture()
         followsTap = false
         cleanedLoads = [url]
@@ -836,8 +849,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return UIColor(red: band.red, green: band.green, blue: band.blue, alpha: 1)
     }
 
-    /// Reloads the current page, keeping bundled offline changelog pages offline instead of hitting the network.
-    func reload(countsAsVisit: Bool = true) {
+    func reload() {
+        // An interrupted response already retries by address, without replaying the request.
+        if loadedFromForm, failedNavigation == nil, loadCutShort == nil {
+            guard formReload == nil, !isPrivateLocked(), loadedWebView != nil else { return }
+            formReload = UUID()
+            return
+        }
+        performReload(countsAsVisit: true)
+    }
+
+    func answerFormReload(_ id: UUID, send: Bool) {
+        guard formReload == id else { return }
+        formReload = nil
+        guard send, loadedFromForm, !isPrivateLocked(), failedNavigation == nil,
+              loadedWebView?.isLoading == false else { return }
+        performReload(countsAsVisit: true)
+    }
+
+    /// Let WebKit replay its own entry. Xenon never copies the form data.
+    private func performReload(countsAsVisit: Bool) {
         guard let webView = loadedWebView else { return }
         // Settings can replace a committed page before didFinish records its first visit.
         let countsAsVisit = countsAsVisit || (committed && !finished && currentNavigation != nil && reconstruction == nil)
@@ -888,33 +919,32 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         case page(navigation: WKNavigation, url: URL?)
     }
 
-    func applySettingsReload(_ request: SettingsReload) {
+    func applySettingsReload(_ request: SettingsReload, countsAsVisit: Bool = false) {
         // Changing settings never requests a retry of a failed destination.
         guard failedNavigation == nil else { return }
         if case let .page(navigation, target) = request {
             // A provisional navigation keeps its identity when it commits a new document.
             guard currentNavigation === navigation, url == target else { return }
-            return reloadForSiteChange(countsAsVisit: false)
         }
-        reload(countsAsVisit: false)
-    }
-
-    private func reloadForSiteChange(countsAsVisit: Bool) {
-        guard !committed, failedNavigation == nil, let target = url, let currentNavigation else {
-            return reload(countsAsVisit: countsAsVisit)
+        if case let .page(_, target?) = request, !committed, !submittingForm {
+            guard loadedWebView?.isLoading == true, target.isHTTPOrHTTPS, !holdsCallback else { return }
+            // Let Back or Forward select its history item before deciding whether that page can reload.
+            if historyDestination == target {
+                historyReload = request
+                return
+            }
+            if target != displayedPage {
+                // Restart the pending GET directly. WebKit's reload still targets the previous document,
+                // which may itself be a POST response.
+                return queueLoad(target, prefersBundled: true, countsAsVisit: reconstruction == nil,
+                                 picked: pickedAddress != nil, addressInput: addressInput, searchQuery: pendingSearchQuery)
+            }
         }
-        guard loadedWebView?.isLoading == true, target.isHTTPOrHTTPS, !loadedFromForm, !holdsCallback else { return }
-        // A fresh load would replace Back or Forward. Let WebKit select its history
-        // item first, then reload only if that navigation committed at the same URL.
-        if historyDestination == target {
-            historyReload = .page(navigation: currentNavigation, url: target)
-        } else if target != displayedPage {
-            // Before commit WebKit's reload still targets the previous page.
-            queueLoad(target, prefersBundled: true, countsAsVisit: reconstruction == nil,
-                      picked: pickedAddress != nil, addressInput: addressInput, searchQuery: pendingSearchQuery)
-        } else {
-            reload(countsAsVisit: countsAsVisit)
+        guard !loadedFromForm, !submittingForm else {
+            deferredSettingsNotice = UUID()
+            return
         }
+        performReload(countsAsVisit: countsAsVisit)
     }
 
     /// Appearance belongs to the document on screen. A reload belongs to the navigation in progress.
@@ -943,7 +973,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func toggleDesktopSite() {
         desktopRequest = !isDesktopSite
-        reloadForSiteChange(countsAsVisit: true)
+        if let currentNavigation {
+            applySettingsReload(.page(navigation: currentNavigation, url: url), countsAsVisit: true)
+        }
     }
 
     func findOnPage() {
@@ -1435,6 +1467,10 @@ extension BrowserTab: WKNavigationDelegate {
         committed = true
         dialogs.pageCommitted(navigation)
         hasRenderedDocument = true
+        let item = webView.backForwardList.currentItem
+        if submittingForm, let item { formPages.add(item) }
+        loadedFromForm = submittingForm || formPages.contains(item)
+        submittingForm = false
         traceNavigation("committed", in: webView)
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(snapshots.hasDrawn)")
         snapshots.clearPagePreview()
@@ -1556,7 +1592,7 @@ extension BrowserTab: WKNavigationDelegate {
         let destination = url ?? webView.url.map(Self.publicURL)
         guard let destination else { return }
         let wasRendered = hasRenderedDocument
-        let wasForm = loadedFromForm
+        let wasForm = loadedFromForm || submittingForm
         let mayReload = isSceneBackgrounded() || !isDisplayedInWindow() || processAtRisk
         hasRenderedDocument = false
         retireNavigation()
@@ -1624,7 +1660,7 @@ extension BrowserTab: WKNavigationDelegate {
     private func deferOrRecoverBackgroundFailure(_ error: NSError, destination: URL?, restoring: Bool) -> Bool {
         guard isSceneBackgrounded() || navigationSuspendedInBackground else { return false }
         guard Self.isBackgroundTransientError(error),
-              !loadedFromForm,
+              !loadedFromForm, !submittingForm,
               !isPrivateLocked(),
               canKeepPage,
               let destination,
@@ -1769,7 +1805,6 @@ extension BrowserTab: WKNavigationDelegate {
         }
         if reloadsByAddress, navigationAction.targetFrame?.isMainFrame == true {
             reloadsByAddress = false
-            loadedFromForm = false
             // WebKit reloads its entry as it was first sent. A form's answer is asked for by address instead, or
             // not at all once its process ended: that would leave the sent form one step behind it in history.
             if navigationAction.request.httpMethod != "GET" {
@@ -1798,9 +1833,6 @@ extension BrowserTab: WKNavigationDelegate {
             }
             linkPrompt = await route(url).prompt
             return (.cancel, preferences)
-        }
-        if navigationAction.navigationType == .formSubmitted || navigationAction.navigationType == .formResubmitted {
-            loadedFromForm = true
         }
         if #available(iOS 18.4, *), navigationAction.navigationType == .linkActivated,
            !navigationAction.shouldPerformDownload, BrowserEntry.web(url),
@@ -1837,14 +1869,7 @@ extension BrowserTab: WKNavigationDelegate {
             switch navigationAction.navigationType {
             case .linkActivated:
                 followsTap = true
-                loadedFromForm = false
                 cleanedLoads = []
-            case .backForward:
-                followsTap = false
-                loadedFromForm = false
-            case .formSubmitted, .formResubmitted:
-                followsTap = false
-                loadedFromForm = true
             case .other: break // a redirect of the tap, or a load Xenon started
             default: followsTap = false
             }
@@ -1876,6 +1901,7 @@ extension BrowserTab: WKNavigationDelegate {
             traceNavigation("policy asked", in: webView)
             await preparePageScripts(for: url, in: webView)
             if loadedWebView === webView, departure == departures {
+                submittingForm = navigationAction.request.httpMethod != "GET"
                 dialogs.mainFrameDestination = url
                 allowedNavigation = true
             }
@@ -1955,7 +1981,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        downloads?.track(download, fromForm: loadedFromForm)
+        downloads?.track(download, fromForm: loadedFromForm || submittingForm)
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -1978,6 +2004,8 @@ extension BrowserTab: WKNavigationDelegate {
 
     /// The document is going away or behind a lock, so nothing it asked for stays on offer.
     private func endDocumentPrompts() {
+        if formReload != nil { formReload = nil }
+        if deferredSettingsNotice != nil { deferredSettingsNotice = nil }
         clearPopUps()
         dialogs.cancelPanel()
     }

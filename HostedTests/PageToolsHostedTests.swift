@@ -22,6 +22,78 @@ final class PageToolsHostedTests: HostedView {
         return (window, web)
     }
 
+    private func formResult(privateTab: Bool = false) async throws -> (HostedBrowser, UIWindow, BrowserTab, LocalPageFixture) {
+        let site = try LocalPageFixture { _ in
+            ("text/html", Data("<form method='post' action='/sent'><input name='q' value='cats'></form>".utf8))
+        }
+        let host = try await toolbarBrowser(privateTab ? "tabs,handle,share" : "tabs,handle,reload",
+                                            more: privateTab ? "reload" : "")
+        if privateTab { host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false }
+        try await host.load(site)
+        let window = try host.mount(.browser, variant: portrait)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let web = try XCTUnwrap(tab.loadedWebView)
+        guard await completedNavigation(of: tab, action: {
+            web.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil)
+        }) else { throw CancellationError() }
+        XCTAssertEqual(site.submissions("/sent"), ["POST q=cats"])
+        return (host, window, tab, site)
+    }
+
+    func testReloadWaitsForConsentBeforeSendingAnotherPost() async throws {
+        let (host, window, tab, site) = try await formResult()
+        let original = try XCTUnwrap(tab.currentNavigation)
+        try await press("Reload", in: window)
+        try await awaitCondition("Reload decision or repeated submission") {
+            self.accessible("Send Again", in: window) != nil || site.count("/sent") > 1
+        }
+        XCTAssertEqual(site.count("/sent"), 1, "Reload sent the form before consent")
+        guard site.count("/sent") == 1 else { return }
+        try await awaitElement("Send this form again?", in: window)
+        try await press("Cancel", in: window)
+        try await awaitNoElement("Send Again", in: window)
+        XCTAssertTrue(tab.currentNavigation === original)
+        host.browser.tabManager.perform(.reload, in: tab)
+        let send = try await settledElement("Send Again", in: window)
+        XCTAssertEqual(site.count("/sent"), 1)
+        guard await completedNavigation(of: tab, action: {
+            XCTAssertTrue(HostedAccessibility.activate(send))
+        }) else { return }
+        XCTAssertEqual(site.submissions("/sent"), ["POST q=cats", "POST q=cats"])
+        try await awaitNoElement("Send Again", in: window)
+    }
+
+    func testPrivateFormDefersSettingsUntilTheNextLoad() async throws {
+        let (host, window, tab, site) = try await formResult(privateTab: true)
+        let original = try XCTUnwrap(tab.currentNavigation)
+        let privacy = host.browser.privacy
+        privacy.toggleShields(for: tab)
+        await privacy.prepareContentRules()
+        XCTAssertTrue(tab.currentNavigation === original, "Shields must not reload a submitted form")
+        guard tab.currentNavigation === original else { return }
+        let notice = "Changes apply the next time this page loads."
+        try await awaitElement(notice, in: window)
+        try await press("Dismiss settings notice", in: window)
+        try await awaitNoElement(notice, in: window)
+        tab.toggleDesktopSite()
+        try await awaitElement(notice, in: window)
+        XCTAssertTrue(tab.currentNavigation === original)
+        XCTAssertNil(accessible("Send Again", in: window))
+        try choose("Reload", from: await menu("More Toolbar Buttons", in: window))
+        try await press("Cancel", in: window)
+        try await awaitNoElement("Send Again", in: window)
+        let web = try XCTUnwrap(tab.loadedWebView)
+        let refresh = try XCTUnwrap(web.scrollView.refreshControl)
+        refresh.sendActions(for: .valueChanged)
+        try await awaitElement("Send Again", in: window)
+        let next = try site.url("/next")
+        await completedNavigation(of: tab) { tab.load(next) }
+        try await awaitNoElement("Send Again", in: window)
+        XCTAssertEqual(site.count("/sent"), 1)
+        XCTAssertFalse(web.configuration.websiteDataStore.isPersistent)
+        XCTAssertTrue(host.browser.profile.history.isEmpty)
+    }
+
     func testConnectionSharesThePageWhenThePageMenuHidesShare() async throws {
         let (window, _) = try await page(article(), buttons: "tabs") { $0.set("share", forKey: "xenon.menu.hidden") }
         let actions = try await menu("Xenon menu", in: window)

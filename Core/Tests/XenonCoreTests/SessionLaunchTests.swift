@@ -1052,6 +1052,47 @@ extension BrowserSessionTests {
         await browser.tabManager.noteLeaving().value
     }
 
+    func testSearchAndEmbeddedFormsLeaveThePageRecoverable() async throws {
+        let (browser, tab, local) = try await foldingPage()
+        defer { withExtendedLifetime(local) {} }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        guard await completedNavigation(of: tab, action: {
+            view.evaluateJavaScript("""
+                const form = document.forms[0];
+                form.method = 'get';
+                form.innerHTML = '<input name="q" value="cats">';
+                form.submit()
+                """, completionHandler: nil)
+        }) else { return }
+        let results = "/sent?q=cats"
+        XCTAssertEqual(local.count(results), 1)
+        browser.noteBackgrounding()
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertNil(tab.pageError, "A search result should recover when the tab returns")
+        guard tab.pageError == nil, await completedNavigation(of: tab, action: { browser.returnToForeground() }) else { return }
+        XCTAssertEqual(local.count(results), 2)
+
+        _ = try await view.callAsyncJavaScript("""
+            const frame = document.createElement('iframe');
+            frame.name = 'child';
+            document.body.append(frame);
+            const form = document.forms[0];
+            form.target = frame.name;
+            await new Promise(resolve => {
+                frame.onload = () => { if (frame.contentWindow.location.pathname === '/sent') resolve(); };
+                form.submit();
+            });
+            """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(local.count("/sent"), 1)
+        browser.noteBackgrounding()
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertNil(tab.pageError, "An embedded POST does not own the page")
+        guard tab.pageError == nil, await completedNavigation(of: tab, action: { browser.returnToForeground() }) else { return }
+        XCTAssertEqual(local.count(results), 3)
+        XCTAssertEqual(local.count("/sent"), 1)
+        await browser.tabManager.noteLeaving().value
+    }
+
     func testFoldingNeverSendsAFormAgain() async throws {
         let (browser, tab, local) = try await foldingPage()
         defer { withExtendedLifetime(local) {} }
