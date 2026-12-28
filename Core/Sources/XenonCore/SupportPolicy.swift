@@ -56,8 +56,8 @@ public struct SupportAccess: Sendable {
     }
 
     public func fallback(for installed: String, in catalog: AppIconCatalog, saved: String?) -> AppIconEntry? {
-        guard catalog.icons.contains(where: { $0.id == installed }),
-              !availableIcons(in: catalog).icons.contains(where: { $0.id == installed }) else { return nil }
+        guard let icon = catalog.icons.first(where: { $0.alternateIconName == installed }),
+              !availableIcons(in: catalog).icons.contains(icon) else { return nil }
         let free = catalog.available(unlockedT3: unlockedT3)
         return free.icons.first { $0.id == saved } ?? free.primaryIcon
     }

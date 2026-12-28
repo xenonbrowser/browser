@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {"category": "Fixed", "summary": "Retrying profile removal now finishes earlier cleanup attempts even while another profile is being removed."},
+    {"category": "Fixed", "summary": "Links sent while Xenon opens now arrive in order, and closing a locked window clears its privacy cover."},
+    {"category": "Fixed", "summary": "The area above a page keeps updating when the toolbars move, even if the page stops responding."},
+    {"category": "Fixed", "summary": "If Open in Xenon fails after the share sheet closes, the other app can finish sharing and Xenon discards the temporary link."},
+    {"category": "Fixed", "summary": "Xenon avoids processing purchases twice at startup and checks the installed app icon before restoring a free one."}
+  ]
+}

@@ -113,28 +113,42 @@ final class SupportStore {
     @ObservationIgnored private var reconciliation: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
 
+    @ObservationIgnored private(set) var listeners: [Task<Void, Never>] = []
+
+    private var started: Bool { !listeners.isEmpty }
+
+    deinit { for listener in listeners { listener.cancel() } }
+
     func start() {
-        Task { await follow(Transaction.updates) }
-        Task {
-            // Entering and leaving billing grace need not produce a new transaction.
-            for await _ in Product.SubscriptionInfo.Status.updates {
-                await refresh()
+        guard !started else { return }
+        listeners = [
+            follow(Transaction.updates),
+            Task { [weak self] in
+                // Entering and leaving billing grace need not produce a new transaction.
+                for await _ in Product.SubscriptionInfo.Status.updates {
+                    guard let self, !Task.isCancelled else { return }
+                    await self.refresh()
+                }
+            },
+            Task { [weak self] in
+                for await case .verified(let transaction) in Transaction.unfinished {
+                    guard let self, !Task.isCancelled else { return }
+                    await self.deliver(transaction)
+                }
             }
-        }
-        Task {
-            for await case .verified(let transaction) in Transaction.unfinished {
-                await deliver(transaction)
-            }
-        }
+        ]
     }
 
     /// Renewals, refunds, approvals and purchases made elsewhere arrive here while Xenon runs.
-    func follow(_ updates: some AsyncSequence<VerificationResult<Transaction>, Never>) async {
-        for await result in updates {
-            if case .verified(let transaction) = result {
-                await deliver(transaction)
-            } else {
-                await refresh()
+    func follow(_ updates: some AsyncSequence<VerificationResult<Transaction>, Never>) -> Task<Void, Never> {
+        Task { [weak self] in
+            for await result in updates {
+                guard let self, !Task.isCancelled else { return }
+                if case .verified(let transaction) = result {
+                    await self.deliver(transaction)
+                } else {
+                    await self.refresh()
+                }
             }
         }
     }
