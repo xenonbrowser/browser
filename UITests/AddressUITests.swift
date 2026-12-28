@@ -105,6 +105,21 @@ final class AddressUITests: BrowserUITests {
         }
     }
 
+    func testKeyboardCanLeaveALockedPrivateTab() throws {
+        configure(["-xenon.private.lock": "YES", "-xenon.pill.buttons": "tabs,handle,newPrivateTab"])
+        _ = try openReadingFixture()
+        awaitKeyboardCommands()
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: uiTimeout) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        let lock = app.staticTexts["Private Browsing Is Locked"].firstMatch
+        XCTAssertTrue(lock.appears())
+        lock.waitForRest()
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(lock.disappears(), "Close Tab must work after the page menu leaves the screen")
+        XCTAssertTrue(app.buttons["New Private Tab"].firstMatch.appears())
+    }
+
     func testKeyboardCommandsNavigateThePageWithoutInterruptingTyping() throws {
         let url = try readingFixture(title: "Keyboard article")
         launchOntoRestoredPage(url, title: "Keyboard article")

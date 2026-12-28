@@ -1,5 +1,6 @@
 {
   "tests": {
+    "AddressUITests/testKeyboardCanLeaveALockedPrivateTab": {"boundary": "system-ui", "reason": "Only the live keyboard can verify shortcut registration after backgrounding removes the private tab’s page menu."},
     "AddressUITests/testKeyboardCommandsNavigateThePageWithoutInterruptingTyping": {"boundary": "webkit-gesture", "reason": "Hardware commands must reach the focused web page without stealing text input."},
     "AddressUITests/testKeyboardCommandsSwitchCloseAndReopenTabsWhileThePageHasFocus": {"boundary": "webkit-gesture", "reason": "A focused WKWebView must dispatch tab shortcuts through the responder chain."},
     "AddressUITests/testReaderSwipesUseTheTabsBackAndForwardHistory": {"boundary": "webkit-gesture", "reason": "Only a real edge drag over the Reader web view proves that WebKit scrolling and the tab’s history gesture coexist."},

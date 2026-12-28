@@ -66,15 +66,27 @@ struct BrowserRootView: View {
     static let startPageAfterKey = "xenon.features.startPageAfter"
 
     var body: some View {
+        let acceptsCommands = !browser.showsWalkthrough && !showsTabOverview && !showsSettings && sheet == nil
         NavigationStack { workspace.statusClusterInCorner() }
         // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
-        .focusedSceneValue(\.browserTab, browser.showsWalkthrough || showsTabOverview || showsSettings || sheet != nil ? nil : browser.tabManager.selectedTab)
+        .focusedSceneValue(\.browserTab, acceptsCommands ? browser.tabManager.selectedTab : nil)
         // The system hands a default browser its links here, and a page handed over from another device.
         .onChange(of: browser.tabManager.selectedTabID) { _, _ in activePane = nil }
         .background {
             if scenePhase == .active, !showsTabOverview, !showsSettings, sheet == nil,
                let tab = browser.tabManager.splitTab?.id == activePane ? (browser.tabManager.splitTab ?? browser.tabManager.selectedTab) : browser.tabManager.selectedTab {
                 PageActivity(tab: tab)
+                if acceptsCommands, browser.privacy.isLocked(tab) {
+                    // Like the empty tab overview, the lock has no page menu to carry the shortcuts.
+                    browserShortcuts(haptics: browser.haptics, openSettings: {
+                        openSettings(isPrivate: true, tab: tab)
+                    }) {
+                        tabShortcuts(in: browser.tabManager, for: tab) {}
+                    }
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
             }
         }
         .fullScreenCover(isPresented: Bindable(browser).showsWalkthrough) {
