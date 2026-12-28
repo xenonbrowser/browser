@@ -1,0 +1,5 @@
+{"entries": [
+  {"category": "Fixed", "summary": "The strip above a page now matches the header where two colours meet at a sharp edge."},
+  {"category": "Fixed", "summary": "Dark Pages stops updating embedded pages after a site removes them."},
+  {"category": "Fixed", "summary": "Reader handles more article layouts, and focusing a field while a page loads no longer interrupts keyboard adjustments."}
+]}

@@ -425,6 +425,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
     /// keeps one to fade in once the page scrolls. `check` gets the header's and the screen's last colours as the
     /// page has them.
     private func showingAWebAppsOwnScreen(dark: Bool, footer: String,
+                                          background: String = "linear-gradient(315deg,#0067b9 .15%,#296b9f 27.85%,#243959 54.6%)",
                                           check: (UIWindow, [[Int]]) throws -> Void) async throws {
         guard #available(iOS 26, *) else { throw XCTSkip("The page ends above the controls from iOS 26") }
         let fixture = try BrowserFixture()
@@ -436,7 +437,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
             <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
             <style>html,body{margin:0;height:100%;overflow:hidden;position:relative}html{background:#f4f5f5}
             #app,.screen{position:absolute;inset:0}
-            .screen{background:linear-gradient(315deg,#0067b9 .15%,#296b9f 27.85%,#243959 54.6%)}
+            .screen{background:\(background)}
             header,.stuck div{height:56px}.stuck{position:absolute;inset:0 0 auto;opacity:0}.stuck div{background:#fff}
             footer{position:absolute;bottom:0;width:100%;height:50px;background:#7a1f1f}</style>
             <div id="app"></div>
@@ -482,6 +483,16 @@ final class SessionViewportTests: BrowserSessionTestCase {
 
     func testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOff() async throws {
         try await assertTheEdgesContinueAWebAppsOwnScreen(dark: false)
+    }
+
+    func testStatusBandUsesTheColourAfterAHardStopAtTheTopEdge() async throws {
+        // The top edge cuts through the middle of a 100px tile, exactly where the two stops meet.
+        let fill = "linear-gradient(to bottom, #112233 50%, #445566 50%) 0 -50px / 100% 100px"
+        try await showingAWebAppsOwnScreen(dark: false, footer: "", background: fill) { window, _ in
+            let shown = try shownColours(in: window, at: [CGPoint(x: window.bounds.midX, y: 40)],
+                                         attachment: "Hard stop at the top edge")[0]
+            XCTAssertTrue(matches(shown, [68, 85, 102]), "Expected #445566 at the hard stop, got \(shown)")
+        }
     }
 
     func testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide() async throws {

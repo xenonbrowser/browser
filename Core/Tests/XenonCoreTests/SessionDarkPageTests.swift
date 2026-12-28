@@ -646,6 +646,35 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         XCTAssertEqual(denied as? Bool, true)
     }
 
+    func testTogglesBoundFrameWorkAndStopTargetingInvalidFrames() async throws {
+        final class FrameView: WKWebView {
+            var targets = 0
+
+            override func __evaluateJavaScript(_ script: String, inFrame frame: WKFrameInfo?, in world: WKContentWorld,
+                                               completionHandler: (@MainActor @Sendable (Any?, Error?) -> Void)?) {
+                guard frame != nil else { completionHandler?(nil, nil); return }
+                targets += 1
+                // One target disappeared without pagehide. A script failure in another is recoverable.
+                completionHandler?(nil, WKError(targets == 1 ? .javaScriptInvalidFrameTarget : .javaScriptExceptionOccurred))
+            }
+        }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let bridge = DarkPages(configuration: configuration, network: .ephemeral)
+        let view = FrameView(frame: .zero, configuration: configuration)
+        // Exercise the registration path with distinct document IDs using one real child frame.
+        _ = try await view.callAsyncJavaScript("""
+            const child = document.body.appendChild(document.createElement('iframe'));
+            const bridge = child.contentWindow.webkit.messageHandlers.darkPages;
+            await Promise.all(Array.from({length: 65}, (_, i) => bridge.postMessage({id: String(i), active: true})));
+            """, contentWorld: .defaultClient)
+        bridge.apply(to: view, enabled: true)
+        let first = view.targets
+        XCTAssertEqual(first, 64)
+        bridge.apply(to: view, enabled: true)
+        XCTAssertEqual(view.targets - first, first - 1, "Only the invalid target should be gone on the next refresh")
+    }
+
     func testRemovingAFrameReleasesItsStylesheetSlots() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
