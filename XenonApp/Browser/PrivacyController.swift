@@ -55,6 +55,8 @@ final class PrivacyController {
         guard !browser.retired else { return }
         if profile.initialFiltersTask == nil {
             profile.initialFiltersTask = Task { [profile] in
+                await profile.restoreSettings?.value
+                guard !profile.disposed else { return }
                 await profile.filterLists.load(compiling: false, settings: profile.preferences.privacy)
                 guard !profile.disposed else { return }
                 profile.filtersReady = true
@@ -291,22 +293,12 @@ final class PrivacyController {
     func setExcludeAdultSites(_ enabled: Bool) {
         guard !browser.retired else { return }
         profile.setFlag(enabled, Self.excludeAdultSitesKey)
+        profile.updateAdultSites()
         profile.invalidateSuggestions()
         guard enabled else { return }
-        if profile.hydrateLibrary != nil { profile.purgedAdultSites = true }
-        let before = profile.history.count
-        profile.history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
-        if profile.history.count != before {
-            browser.persist(profile.history, key: Keys.history)
-        }
+        profile.purgeAdultVisits()
         for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.history) }
         profile.purgeClosedTabs()
-        if AdultSiteList.bundled.current == nil {
-            Task { [weak self] in
-                await AdultSiteList.loading.value
-                self?.profile.reconcileAdultSiteExclusion()
-            }
-        }
     }
 
     func isUnrecorded(_ url: URL?) -> Bool {
@@ -358,6 +350,8 @@ final class PrivacyController {
         // Keep the persisted rule until both activity stores are clean. A restart
         // before then replays the purge, even for a removal during launch.
         let generation = lockGeneration
+        await profile.restoreSettings?.value
+        for window in profile.windows.allObjects { await window.tabManager.restoreMetadata?.value }
         profile.purgeClosedTabs()
         await profile.hydrateLibrary?.value
         await profile.snapshots.finish(includingPictures: false)

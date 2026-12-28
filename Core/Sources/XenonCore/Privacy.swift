@@ -159,6 +159,30 @@ public struct BrowserPreferences: Codable, Equatable, Sendable {
         self.searchEngine = searchEngine
     }
 
+    /// Replay one edit made while the saved preferences were still loading.
+    /// Compare successive values so toggling twice also overrides a saved choice.
+    public mutating func applyEdit(from before: Self, to after: Self) {
+        func copy<Value: Equatable>(_ key: WritableKeyPath<Self, Value>) {
+            if before[keyPath: key] != after[keyPath: key] { self[keyPath: key] = after[keyPath: key] }
+        }
+        copy(\.privacy.shieldLevel)
+        copy(\.privacy.blockAds)
+        copy(\.privacy.blockTrackers)
+        copy(\.privacy.stripTrackingParameters)
+        copy(\.privacy.blockThirdPartyCookies)
+        copy(\.privacy.blockFingerprinting)
+        copy(\.privacy.blockScripts)
+        copy(\.privacy.upgradeConnections)
+        copy(\.privacy.sendGlobalPrivacyControl)
+        copy(\.privacy.sendDoNotTrack)
+        if before.customSearchEngines != after.customSearchEngines {
+            let previous = Set(before.customSearchEngines.map(\.id))
+            customSearchEngines.removeAll { previous.contains($0.id) }
+            customSearchEngines.append(contentsOf: after.customSearchEngines)
+        }
+        copy(\.searchEngineID)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case searchEngineID = "searchEngine"
         case customSearchEngines

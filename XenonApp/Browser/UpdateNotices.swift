@@ -37,9 +37,15 @@ final class UpdateNotices {
          preview: Bool = FeedbackConfiguration.shared.preview) {
         self.reports = reports
         self.preview = preview
+        _ = FeedbackConfiguration.changelogIndex(preview: preview)
         self.defaults = defaults
         let last = defaults.string(forKey: Keys.version)
-        let legacyInstall = last == nil && defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty == false
+        // Earlier versions wrote browser state but no version. Do not copy the
+        // entire application domain (which can contain a large library) to detect them.
+        let legacyInstall = last == nil && [Keys.originalScene, Keys.scenes, Keys.session, Keys.preferences,
+                                           Keys.bookmarks, Keys.history, Keys.walkthroughSeen].contains {
+            defaults.object(forKey: $0) != nil
+        }
         let walkthroughSeen = defaults.object(forKey: Keys.walkthroughSeen) == nil ? nil : defaults.bool(forKey: Keys.walkthroughSeen)
         let state = UpdateNoticeState(
             lastVersion: last, runningVersion: BrowserStore.version,

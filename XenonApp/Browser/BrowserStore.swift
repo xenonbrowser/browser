@@ -120,7 +120,10 @@ final class BrowserStore {
         var pendingLibraryWrites = Set<String>()
         var clearedHistory = false
         var removedHosts = Set<String>()
-        var purgedAdultSites = false
+        // Non-nil after opting out while an earlier purge still owns the list.
+        // Only visits made up to that point are part of the purge.
+        private var pendingAdultVisits: [UUID: Int]?
+        var needsAdultPurge: Bool { pendingAdultVisits != nil || flag(PrivacyController.excludeAdultSitesKey) }
         var removedDates: [Range<Date>] = []
         var libraryRevision = 0
         let defaults: UserDefaults
@@ -167,7 +170,12 @@ final class BrowserStore {
 
         var preferences: BrowserPreferences {
             didSet {
-                snapshots.save(preferences, key: Keys.preferences)
+                if !applyingSettings {
+                    if restoreSettings != nil {
+                        settingsEdits.append { [preferences] in $0.preferences.applyEdit(from: oldValue, to: preferences) }
+                    }
+                    save(preferences, key: Keys.preferences)
+                }
                 if preferences.privacy != oldValue.privacy { updatePrivacy() }
                 if filtersReady, preferences.privacy.blockAds != oldValue.privacy.blockAds ||
                     preferences.privacy.blockTrackers != oldValue.privacy.blockTrackers {
@@ -210,7 +218,12 @@ final class BrowserStore {
 
         var linkRules: LinkRules {
             didSet {
-                snapshots.save(linkRules, key: Keys.links)
+                if !applyingSettings {
+                    if restoreSettings != nil {
+                        settingsEdits.append { [linkRules] in $0.links.applyEdit(from: oldValue, to: linkRules) }
+                    }
+                    save(linkRules, key: Keys.links)
+                }
                 for window in windows.allObjects {
                     for tab in window.tabManager.tabs {
                         if let prompt = tab.linkPrompt, !linkRules.canAnswer(prompt) { tab.linkPrompt = nil }
@@ -310,7 +323,6 @@ final class BrowserStore {
             self.authenticateOwner = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: true) }
             self.authenticateProfile = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: false) }
             self.defaults = defaults
-            AdultSiteList.preload()
             // The blocker and each tab read the same fallback without overwriting a saved opt-out.
             PrivacySettings.registerDefaults(in: defaults)
             self.cachesDirectory = cachesDirectory
@@ -331,19 +343,17 @@ final class BrowserStore {
                     throw DefaultBrowser.RateLimit(retry: (error as NSError).userInfo[key] as? Date)
                 }
             }
-            preferences = BrowserStore.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
+            preferences = BrowserPreferences()
             folders = []
             bookmarks = []
             readingList = []
             shortcuts = []
             history = []
-            let exclusions = Set(BrowserStore.read(defaults, [String].self, key: Keys.unrecordedSites) ?? [])
-            unrecordedSites = exclusions
-            removedHosts = exclusions
-            shieldExceptions = Set(BrowserStore.read(defaults, [String].self, key: Keys.shieldExceptions) ?? [])
-            pastSearches = BrowserStore.read(defaults, [String].self, key: Keys.searches) ?? []
-            siteSettings = BrowserStore.read(defaults, [String: SiteSettings].self, key: Keys.sites) ?? [:]
-            linkRules = BrowserStore.read(defaults, LinkRules.self, key: Keys.links) ?? LinkRules()
+            unrecordedSites = []
+            shieldExceptions = []
+            pastSearches = []
+            siteSettings = [:]
+            linkRules = LinkRules()
             // Nothing is kept before the first launch ends, so anything kept at all means Xenon ran before.
             let notices = updates ?? UpdateNotices(defaults: defaults)
             // New secondary profiles are initialized at creation, even if first opened after a restart.
@@ -351,21 +361,67 @@ final class BrowserStore {
             self.updates = notices
             needsWalkthrough = id == nil && notices.needsWalkthrough
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
-            Task { [weak self] in
-                await AdultSiteList.loading.value
-                guard let self, !self.disposed else { return }
-                self.reconcileAdultSiteExclusion()
-            }
+            updateAdultSites()
             if self.systemLibrary != nil {
                 themeChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
                     .receive(on: DispatchQueue.main)
                     .sink { [weak self] _ in self?.paintWidget() }
                 followThemeAccess()
             }
+            restoreSettings = Task { [weak self] in
+                let saved = await SnapshotReader(defaults: defaults).offPool { $0.settings() }
+                guard let self, !disposed else { return }
+                apply(saved)
+                restoreSettings = nil
+                for window in windows.allObjects { window.resumeSearches() }
+            }
             self.filterLists.didCommit = { [weak self] parts in
                 self?.filters = parts
                 self?.applyFilters()
             }
+        }
+
+        private(set) var restoreSettings: Task<Void, Never>?
+        @ObservationIgnored private var settingsEdits: [(inout SnapshotReader.Settings) -> Void] = []
+
+        func resetLinkRules() {
+            linkRules = LinkRules()
+            if restoreSettings != nil { settingsEdits.append { $0.links = LinkRules() } }
+        }
+
+        @ObservationIgnored private var applyingSettings = false
+        var pendingSettings = Set<String>()
+
+        // No writer can replace an unread value. Keep edits made from the first
+        // frame and commit the merged snapshot only after the read completes.
+        private func apply(_ saved: SnapshotReader.Settings) {
+            applyingSettings = true
+            defer { applyingSettings = false }
+            var saved = saved
+            for edit in settingsEdits { edit(&saved) }
+            settingsEdits.removeAll()
+            preferences = saved.preferences
+            linkRules = saved.links
+            unrecordedSites.formUnion(saved.exclusions)
+            removedHosts.formUnion(unrecordedSites)
+            shieldExceptions.formUnion(saved.exceptions)
+            siteSettings.merge(saved.sites) { live, _ in live }
+            if !clearedHistory {
+                let live = Set(pastSearches.map { $0.lowercased() })
+                pastSearches = Array((pastSearches + saved.searches.filter { !live.contains($0.lowercased()) }).prefix(30))
+            }
+            for key in pendingSettings {
+                switch key {
+                case Keys.preferences: snapshots.save(preferences, key: key)
+                case Keys.links: snapshots.save(linkRules, key: key)
+                case Keys.sites: snapshots.save(siteSettings, key: key)
+                case Keys.unrecordedSites: snapshots.save(unrecordedSites.sorted(), key: key)
+                case Keys.shieldExceptions: snapshots.save(shieldExceptions.sorted(), key: key)
+                case Keys.searches: snapshots.save(pastSearches, key: key)
+                default: break
+                }
+            }
+            pendingSettings.removeAll()
         }
 
         private func session(for id: String) -> TabManager.Session {
@@ -405,6 +461,7 @@ final class BrowserStore {
 
         func dispose() async {
             disposed = true
+            updateAdultSites()
             #if XENON_FEATURE_SYNC
             sync.close()
             #endif
@@ -437,14 +494,12 @@ final class BrowserStore {
             let session = session(for: id)
             retireOwner(of: session)
             if sceneIDs.remove(id) != nil { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
-            for key in [session.tabs, session.groups, session.closed] { snapshots.remove(key) }
-            forgetPicture(for: session)
+            for key in session.keys { snapshots.remove(key) }
+            snapshots.updatePicture { try? FileManager.default.removeItem(at: session.file) }
         }
 
         // A rule can reach disk before a window's cleanup. Enforce it at restore too.
-        func closedTabs(for key: String) -> [TabManager.ClosedTab] {
-            let saved: [TabManager.ClosedTab] = snapshots.pendingValue(forKey: key)
-                ?? BrowserStore.read(defaults, [TabManager.ClosedTab].self, key: key) ?? []
+        func closedTabs(for key: String, restoring saved: [TabManager.ClosedTab]) -> [TabManager.ClosedTab] {
             let excludeAdult = flag(PrivacyController.excludeAdultSitesKey)
             guard !unrecordedSites.isEmpty || excludeAdult else { return saved }
             let kept = saved.filter {
@@ -462,21 +517,69 @@ final class BrowserStore {
                 keys.remove(key)
                 if let kept = window.tabManager.forgetUnrecorded() { snapshots.save(kept, key: key) }
             }
-            for key in keys { _ = closedTabs(for: key) }
+            for key in keys {
+                let saved = snapshots.pendingValue(forKey: key)
+                    ?? BrowserStore.read(defaults, [TabManager.ClosedTab].self, key: key) ?? []
+                _ = closedTabs(for: key, restoring: saved)
+            }
         }
 
-        func reconcileAdultSiteExclusion() {
-            guard flag(PrivacyController.excludeAdultSitesKey) else { return }
-            if hydrateLibrary == nil {
-                let before = history.count
-                history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
-                if history.count != before {
-                    snapshots.save(history, key: Keys.history)
+        @ObservationIgnored private(set) var adultSiteUpdate: Task<Void, Never>?
+
+        func updateAdultSites() {
+            let enabled = !disposed && flag(PrivacyController.excludeAdultSitesKey)
+            if !disposed, !enabled, adultSiteUpdate != nil, hydrateLibrary != nil || AdultSiteList.bundled.current == nil {
+                // Opt-out stops filtering new visits immediately. The original read
+                // must still finish before we can erase earlier matching visits.
+                if pendingAdultVisits == nil {
+                    pendingAdultVisits = Dictionary(history.map { ($0.id, $0.visitCount) }, uniquingKeysWith: max)
                 }
+                return
+            }
+            pendingAdultVisits = nil
+            adultSiteUpdate?.cancel()
+            adultSiteUpdate = nil
+            AdultSiteList.setEnabled(enabled, for: self)
+            guard enabled, let load = AdultSiteList.loading else { return }
+            adultSiteUpdate = Task { [weak self] in
+                await load.value
+                guard !Task.isCancelled, let self, !disposed else { return }
+                reconcileAdultSiteExclusion()
+            }
+        }
+
+        func purgeAdultVisits() {
+            let kept = history.compactMap { afterAdultPurge($0) }
+            guard kept != history else { return }
+            history = kept
+            save(history, key: Keys.history)
+        }
+
+        private func afterAdultPurge(_ entry: HistoryEntry) -> HistoryEntry? {
+            guard AdultSiteList.matchesBundled(entry.url.host) else { return entry }
+            guard let pendingAdultVisits else { return nil }
+            guard let earlier = pendingAdultVisits[entry.id] else { return entry }
+            guard entry.visitCount > earlier else { return nil }
+            return HistoryEntry(id: entry.id, title: entry.title, url: entry.url,
+                                lastVisitedAt: entry.lastVisitedAt, visitCount: entry.visitCount - earlier)
+        }
+
+        func finishAdultPurge() {
+            guard pendingAdultVisits != nil else { return }
+            pendingAdultVisits = nil
+            adultSiteUpdate = nil
+            AdultSiteList.setEnabled(false, for: self)
+        }
+
+        private func reconcileAdultSiteExclusion() {
+            guard needsAdultPurge else { return }
+            if hydrateLibrary == nil {
+                purgeAdultVisits()
                 for window in windows.allObjects { window.library.invalidateUndo(for: Keys.history) }
             }
             purgeClosedTabs()
             invalidateSuggestions()
+            if hydrateLibrary == nil { finishAdultPurge() }
         }
 
         func invalidateHistory() {
@@ -690,30 +793,53 @@ final class BrowserStore {
 
     var interruptedSession: UUID?
 
-    func navigate(_ input: String, in tab: BrowserTab, savedLink: Bool = false) {
-        guard let (url, query) = resolve(input, savedLink: savedLink) else { return }
-        submit(url, input: input, query: query, in: tab, prefersBundled: true)
-    }
-
-    /// The address `input` leads to, and what it searches for when it is not an address itself.
-    private func resolve(_ input: String, savedLink: Bool) -> (url: URL, query: String?)? {
-        let resolver = BrowserAddressResolver(searchEngine: profile.preferences.searchEngine, savedLink: savedLink)
-        guard let resolved = resolver.resolveDetailed(input) else { return nil }
-        let query: String? = if case .search(let query, _) = resolved.kind { query } else { nil }
-        return (resolved.url, query)
+    func navigate(_ input: String, in tab: BrowserTab) {
+        openInput(input, in: tab)
     }
 
     func search(_ input: String, in tab: BrowserTab) {
-        let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty, let url = profile.preferences.searchEngine.searchURL(for: query) else { return }
-        submit(url, input: query, query: query, in: tab, prefersBundled: false)
+        openInput(input, in: tab, searchOnly: true)
+    }
+
+    func openSavedLink(_ input: String, in tab: BrowserTab) {
+        openInput(input, in: tab, savedLink: true)
+    }
+
+    /// Addresses and bangs never wait for preferences. For searches, do not
+    /// construct, route or remember a provider URL until its owner is known.
+    private func openInput(_ input: String, in tab: BrowserTab, savedLink: Bool = false, searchOnly: Bool = false) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        tab.pendingProviderSearch = nil
+        let destination = searchOnly ? nil : BrowserAddressResolver(savedLink: savedLink)
+            .resolveDetailed(text, allowSearch: false)?.url
+        let query = destination == nil ? text : nil
+        let address = searchOnly ? text : input
+        if let query, profile.restoreSettings != nil {
+            tab.pendingProviderSearch = (address, query, savedLink, !searchOnly)
+            return
+        }
+        guard let url = destination ?? profile.preferences.searchEngine.searchURL(for: text) else { return }
+        submit(url, input: address, query: query, in: tab, prefersBundled: !searchOnly, savedLink: savedLink)
+    }
+
+    private func resumeSearches() {
+        for tab in tabManager.tabs {
+            guard let pending = tab.pendingProviderSearch else { continue }
+            tab.pendingProviderSearch = nil
+            guard !retired, !covered, !privacy.isLocked(tab),
+                  let url = profile.preferences.searchEngine.searchURL(for: pending.query) else { continue }
+            submit(url, input: pending.input, query: pending.query, in: tab,
+                   prefersBundled: pending.prefersBundled, savedLink: pending.savedLink)
+        }
     }
 
     private func submit(_ url: URL, input: String?, query: String?, in tab: BrowserTab,
-                        prefersBundled: Bool, routed: Bool = false) {
+                        prefersBundled: Bool, savedLink: Bool = false, routed: Bool = false) {
         if !routed, requestProfile(for: url, from: tab, input: input, query: query, prefersBundled: prefersBundled) {
             return
         }
+        let tab = savedLink ? resolveTargetTab(preferring: tab, routed: url) : tab
         if let query { library.rememberSearch(query, in: tab) }
         tab.load(url, prefersBundled: prefersBundled, addressInput: input, searchQuery: query, routed: true)
     }
@@ -867,13 +993,6 @@ final class BrowserStore {
         return target
     }
 
-    func openSavedLink(_ input: String, in tab: BrowserTab? = nil) {
-        guard let (url, query) = resolve(input, savedLink: true),
-              !requestProfile(for: url, from: tab, input: input, query: query, prefersBundled: true) else { return }
-        submit(url, input: input, query: query, in: resolveTargetTab(preferring: tab, routed: url),
-               prefersBundled: true, routed: true)
-    }
-
     /// The tab a link opens in: `tab` while it can take one, else the empty start tab in front, else a new tab.
     /// Always Open Private Tabs rules out regular and locked tabs. `url` has already passed `requestProfile`. A
     /// new tab starts on it, so its page process waits until the tab is displayed.
@@ -976,7 +1095,7 @@ final class BrowserStore {
     }
 
     private func linkVerdict(for url: URL) -> LinkVerdict {
-        profile.linkRules.verdict(for: url, catalog: LinkApp.catalog, installed: installedApps)
+        profile.linkRules.verdict(for: url, catalog: LinkApp.prepared ?? [], installed: installedApps)
     }
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
@@ -1025,6 +1144,7 @@ final class BrowserStore {
     func findInstalledApps() {
         guard appScan == nil else { return }
         appScan = Task {
+            _ = await LinkApp.loadedCatalog()
             let found = await profile.scanApps()
             if scannedApps != found { scannedApps = found }
             appScan = nil
@@ -1134,6 +1254,9 @@ final class BrowserStore {
     @discardableResult
     func persist<T: Encodable & Sendable>(_ value: T, key: String) -> Bool {
         guard !retired else { return false }
+        // Early group and recent-tab edits are merged by restoreMetadata. Saving
+        // them first could replace the very snapshot that worker is reading.
+        if key == session.groups || key == session.closed, tabManager.restoreMetadata != nil { return true }
         profile.save(value, key: key)
         return true
     }
@@ -1152,6 +1275,26 @@ final class BrowserStore {
     /// UserDefaults supports concurrent reads. Only immutable values leave this reader.
     struct SnapshotReader: @unchecked Sendable {
         let defaults: UserDefaults
+
+        struct Settings: Sendable {
+            var preferences: BrowserPreferences
+            var exclusions: [String]
+            var exceptions: [String]
+            var searches: [String]
+            var sites: [String: SiteSettings]
+            var links: LinkRules
+        }
+
+        func settings() -> Settings {
+            Settings(
+                preferences: BrowserStore.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? .init(),
+                exclusions: BrowserStore.read(defaults, [String].self, key: Keys.unrecordedSites) ?? [],
+                exceptions: BrowserStore.read(defaults, [String].self, key: Keys.shieldExceptions) ?? [],
+                searches: BrowserStore.read(defaults, [String].self, key: Keys.searches) ?? [],
+                sites: BrowserStore.read(defaults, [String: SiteSettings].self, key: Keys.sites) ?? [:],
+                links: BrowserStore.read(defaults, LinkRules.self, key: Keys.links) ?? .init()
+            )
+        }
 
         /// Storage can stall. A read waits on a dispatch thread, never on one Swift concurrency's
         /// fixed pool needs, so a held read cannot keep another window from restoring.

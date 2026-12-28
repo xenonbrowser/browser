@@ -14,11 +14,18 @@ import os
         return published.withLock { $0 }
     }
 
+    @MainActor func clear() {
+        withMutation(keyPath: \.current) {
+            published.withLock { $0 = nil }
+        }
+    }
+
     /// Runs `read` in a detached task. A nil answer leaves `current` as it was.
-    public func loadDetached(_ read: @escaping @Sendable () async -> Value?) -> Task<Void, Never> {
+    @discardableResult public func loadDetached(_ read: @escaping @Sendable () async -> Value?) -> Task<Void, Never> {
         Task.detached {
             guard let value = await read() else { return }
             await MainActor.run {
+                guard !Task.isCancelled else { return }
                 self.withMutation(keyPath: \.current) {
                     self.published.withLock { $0 = value }
                 }

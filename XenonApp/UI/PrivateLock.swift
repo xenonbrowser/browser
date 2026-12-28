@@ -14,14 +14,19 @@ struct PrivateLock: View {
     var showTabs: (() -> Void)?
 
     /// What the device asks with, for the setting's name and the unlock button.
-    static var method: (name: String, symbol: String) {
-        let context = LAContext()
-        _ = context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
-        switch context.biometryType {
-        case .touchID: return ("Touch ID", "touchid")
-        case .faceID: return ("Face ID", "faceid")
-        case .opticID: return ("Optic ID", "opticid")
-        default: return ("Passcode", "lock.open")
+    private static let probe = AsyncResource<(name: String, symbol: String)>()
+    static var method: (name: String, symbol: String) { probe.current ?? ("Passcode", "lock.open") }
+
+    static func refreshMethod() {
+        probe.loadDetached {
+            let context = LAContext()
+            _ = context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+            switch context.biometryType {
+            case .touchID: return ("Touch ID", "touchid")
+            case .faceID: return ("Face ID", "faceid")
+            case .opticID: return ("Optic ID", "opticid")
+            default: return ("Passcode", "lock.open")
+            }
         }
     }
 

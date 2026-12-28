@@ -726,8 +726,7 @@ struct DownloadsList: View {
                 ForEach(downloads.transfers) { item in
                     TransferRow(downloads: downloads, item: item).listRowSeparator(.hidden)
                 }
-                ForEach(downloads.files, id: \.self) { file in
-                    let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                ForEach(downloads.entries, id: \.file) { file, size in
                     LibraryRow(title: file.lastPathComponent, url: file,
                                detail: Int64(size).formatted(.byteCount(style: .file)), symbol: "doc") {
                         previewed = $0
@@ -739,7 +738,7 @@ struct DownloadsList: View {
                 }
             }
             .overlay {
-                if downloads.transfers.isEmpty, downloads.files.isEmpty {
+                if downloads.transfers.isEmpty, downloads.entries.isEmpty {
                     DownloadsList.empty(isPrivate: isPrivate)
                 }
             }

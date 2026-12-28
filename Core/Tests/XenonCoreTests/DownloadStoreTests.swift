@@ -624,6 +624,7 @@ final class DownloadStoreTests: XCTestCase {
 
         await downloads.refresh()
         XCTAssertEqual(downloads.files, [newer, older])
+        XCTAssertEqual(downloads.entries.map(\.size), [8, 8])
         await downloads.delete(newer)
         XCTAssertEqual(downloads.files, [older])
         XCTAssertFalse(FileManager.default.fileExists(atPath: newer.path))

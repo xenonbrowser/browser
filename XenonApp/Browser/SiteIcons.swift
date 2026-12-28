@@ -113,7 +113,7 @@ struct ObservingIcons<Content: View>: View {
             missing = missing.dropFirst(Self.batch)
             // What is on screen waits for this read, so it runs ahead of the tiles' own.
             let found = await onDisk(qos: .userInitiated) { store in
-                batch.compactMap { site in store.data(for: site).flatMap { UIImage(data: $0) }.map { (site, $0) } }
+                batch.compactMap { site in store.data(for: site).flatMap(Self.thumbnail).map { (site, $0) } }
             }
             guard generation == started, !Task.isCancelled else { return }
             // A tile already on screen drew its placeholder before this read; it draws again for the icon.
@@ -146,12 +146,16 @@ struct ObservingIcons<Content: View>: View {
         }
     }
 
+    private nonisolated static func thumbnail(_ data: Data) -> UIImage? {
+        UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 192, height: 192))
+    }
+
     private func restore(_ site: String, since started: Int) async -> UIImage? {
         if let task = diskReads[site] { return await task.value }
         let task = Task<UIImage?, Never> {
             defer { if generation == started { diskReads[site] = nil } }
-            guard let data = await onDisk({ $0.data(for: site) }), generation == started,
-                  let image = UIImage(data: data) else { return nil }
+            guard let image = await onDisk({ $0.data(for: site).flatMap(Self.thumbnail) }),
+                  generation == started else { return nil }
             shown.setObject(image, forKey: site as NSString)
             return image
         }
@@ -176,12 +180,16 @@ struct ObservingIcons<Content: View>: View {
             // Offline or cut short says nothing about the icon, so a later tile asks again.
             do { answer = try await fetch(url) } catch { return nil }
             guard generation == started else { return nil }
-            guard let data = answer, let image = UIImage(data: data) else {
+            let image = await onDisk { store in
+                guard let data = answer, let image = Self.thumbnail(data) else { return nil as UIImage? }
+                store.keep(data, for: site)
+                return image
+            }
+            guard generation == started else { return nil }
+            guard let image else {
                 misses.insert(url)
                 return nil
             }
-            await onDisk { $0.keep(data, for: site) }
-            guard generation == started else { return nil }
             // A tile that only looks on the device, as in the tab overview, may have found nothing before this.
             objectWillChange.send()
             shown.setObject(image, forKey: site as NSString)

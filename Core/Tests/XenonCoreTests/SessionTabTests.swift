@@ -50,6 +50,7 @@ extension BrowserSessionTests {
         try fixture.write(closed, key: "browser.recentlyClosed.v1")
         try fixture.write([HistoryEntry(title: "Saved", url: hidden)], key: "browser.history.v1")
         let browser = fixture.launch()
+        await browser.tabManager.restoreMetadata?.value
         XCTAssertEqual(browser.tabManager.recentlyClosed.map(\.url), [other])
         await browser.privacy.removeUnrecordedSite("example.org")
         // If interrupted now, even a saved removal must not reveal either old record.
@@ -1371,6 +1372,28 @@ extension BrowserSessionTests {
         XCTAssertEqual(restoredTitle, pages.last?.title)
     }
 
+    func testTurningExclusionOffDuringRestoreStillPurgesEarlierVisits() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let listed = try XCTUnwrap(URL(string: "https://www.pornhub.com/old"))
+        let later = try XCTUnwrap(URL(string: "https://www.pornhub.com/new"))
+        let safe = try XCTUnwrap(URL(string: "https://example.org/"))
+        let key = BrowserStore.Keys.history
+        try fixture.write([listed, safe].map { HistoryEntry(title: "Saved", url: $0) }, key: key)
+        let browser = fixture.launch()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        // Both changes happen before either the library or the domain list can publish.
+        browser.privacy.setExcludeAdultSites(true)
+        browser.privacy.setExcludeAdultSites(false)
+        browser.library.recordNavigation(tab: tab, url: later, title: "After", countsAsVisit: true)
+        await browser.tabManager.finishRestoration()
+        await browser.profile.snapshots.finish()
+        XCTAssertEqual(browser.profile.history.map(\.url), [later, safe])
+        XCTAssertEqual(try fixture.read([HistoryEntry].self, key: key).map(\.url), [later, safe])
+        XCTAssertFalse(browser.privacy.excludeAdultSites)
+        XCTAssertNil(AdultSiteList.bundled.current)
+    }
+
     func testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1382,6 +1405,7 @@ extension BrowserSessionTests {
 
         // Opt-in: off by default so adult sites are recorded normally until enabled.
         XCTAssertFalse(fixture.defaults.bool(forKey: "xenon.privacy.excludeAdultSites"))
+        XCTAssertNil(AdultSiteList.bundled.current, "A disabled launch allocated the domain set")
         XCTAssertFalse(browser.privacy.isUnrecorded(adult))
         XCTAssertFalse(browser.privacy.isUnrecorded(adultTLD))
         start.host?.recordNavigation(of: start, to: adult, title: "Adult", countsAsVisit: true)
@@ -1389,6 +1413,8 @@ extension BrowserSessionTests {
 
         // Enabling the opt-in treats matching domains and adult TLDs as unrecorded without false positives.
         browser.privacy.setExcludeAdultSites(true)
+        await browser.tabManager.finishRestoration()
+        XCTAssertNotNil(AdultSiteList.bundled.current)
         XCTAssertTrue(fixture.defaults.bool(forKey: "xenon.privacy.excludeAdultSites"))
         XCTAssertFalse(browser.profile.history.contains { $0.url == adult },
                        "Enabling adult-site exclusion must purge existing matching history")
@@ -1415,6 +1441,7 @@ extension BrowserSessionTests {
         let other = fixture.launch(sceneID: "other", sharing: browser)
         await other.tabManager.finishRestoration()
         browser.privacy.setExcludeAdultSites(false)
+        XCTAssertNil(AdultSiteList.bundled.current, "The last disabled profile retained the domain set")
         browser.library.clearHistory()
         start.host?.recordNavigation(of: start, to: adult, title: "Adult", countsAsVisit: true)
         let entry = try XCTUnwrap(browser.profile.history.first)
@@ -1425,6 +1452,7 @@ extension BrowserSessionTests {
         XCTAssertNil(browser.library.notice, "Enabling exclusion must invalidate pending History Undo even when History is empty")
         undo.perform(browser.library)
         XCTAssertTrue(browser.profile.history.isEmpty, "Invalidated History Undo must not restore an excluded adult site")
+        other.privacy.setExcludeAdultSites(false)
         await other.tabManager.noteLeaving().value
     }
 

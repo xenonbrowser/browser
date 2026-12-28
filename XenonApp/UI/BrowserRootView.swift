@@ -29,18 +29,22 @@ struct BrowserRootView: View {
     @Environment(\.privateBrowserTheme) private var privateTheme
     let settings: SettingsView.Presentation
     private var refreshReports: Bool {
-        feedbackStore.reports != nil && scenePhase == .active && browser.tabManager.startPageReady &&
+        reportInbox != nil && scenePhase == .active && browser.tabManager.startPageReady &&
             browser.canShowReports
     }
     private var showsSettings: Bool { settings.isPresented }
-    @State private var feedbackStore: XenonFeedbackStore
+    @State private var feedbackStore: XenonFeedbackStore?
+    private var reportInbox: FeedbackReports? {
+        if let feedbackStore { return feedbackStore.reports }
+        return FeedbackConfiguration.shared.reports
+    }
 
     // Reports travel with the composer so the sheet and notification routes use the same inbox.
     init(windowScene: UIWindowScene?, settings: SettingsView.Presentation = .init(),
          feedbackStore: XenonFeedbackStore? = nil) {
         self.windowScene = windowScene
         self.settings = settings
-        _feedbackStore = State(initialValue: feedbackStore ?? FeedbackConfiguration.shared.composer())
+        _feedbackStore = State(initialValue: feedbackStore)
     }
 
     @State private var viewportSize = CGSize.zero
@@ -130,6 +134,7 @@ struct BrowserRootView: View {
         .onChange(of: scenePhase, initial: true) { was, phase in
             if was == .active, phase != .active { browser.tabManager.noteLeaving() }
             if phase == .background {
+                feedbackStore?.flushEdits()
                 browser.noteBackgrounding()
                 if let sheet, [.feedback, .crashReport].contains(sheet.destination), sheet.tab.map(browser.privacy.isLocked) == true { self.sheet = nil }
             } else if phase == .active {
@@ -139,7 +144,7 @@ struct BrowserRootView: View {
         }
         .onHingeAngle(browser.noteHinge)
         .task(id: refreshReports ? pendingReport : nil) {
-            guard refreshReports, let request = pendingReport, let reports = feedbackStore.reports else { return }
+            guard refreshReports, let request = pendingReport, let reports = reportInbox else { return }
             // A running app already holds the archive. Reading it again would wait behind a refresh.
             if !reports.loaded { await reports.load() }
             guard !Task.isCancelled, pendingReport == request, refreshReports else { return }
@@ -161,7 +166,7 @@ struct BrowserRootView: View {
         .onChange(of: browser.requestedReportFix) { _, id in
             guard let id else { return }
             browser.requestedReportFix = nil
-            guard refreshReports, let reports = feedbackStore.reports, let note = reports.fix(for: id) else { return }
+            guard refreshReports, let reports = reportInbox, let note = reports.fix(for: id) else { return }
             reports.acknowledgeFixes()
             sheet = nil
             revealPage()
@@ -178,13 +183,13 @@ struct BrowserRootView: View {
             if let sheet { next.id = sheet.id }
             sheet = next
         }
-        .onChange(of: refreshReports ? feedbackStore.reports?.reportedNotes : nil) { _, _ in
+        .onChange(of: refreshReports ? reportInbox?.reportedNotes : nil) { _, _ in
             for tab in browser.tabManager.tabs where tab.url == ReleaseNotes.page(BrowserStore.version) {
                 tab.updateReportedNotes()
             }
         }
         .task(id: refreshReports) {
-            if refreshReports { await feedbackStore.reports?.refresh() }
+            if refreshReports { await reportInbox?.refresh() }
         }
         .task(id: scenePhase) {
             if scenePhase == .active {
@@ -214,7 +219,8 @@ struct BrowserRootView: View {
         guard browser.canShowReports, !browser.retired else { return }
         if let data = UserDefaults.standard.data(forKey: "xenon.test.reports") {
             // Never send test data to an ordinary intake or manufacture a verified receipt.
-            guard FeedbackConfiguration.shared.preview, let reports = feedbackStore.reports else { return }
+            guard FeedbackConfiguration.shared.preview, let reports = reportInbox else { return }
+            let feedbackStore = feedbackStore ?? FeedbackConfiguration.shared.composer()
             await reports.load()
             for message in String(decoding: data, as: UTF8.self).split(separator: "\n") {
                 guard !Task.isCancelled, !browser.retired, browser.canShowReports else { return }
@@ -312,14 +318,18 @@ struct BrowserRootView: View {
                     .sheetSurface(palette)
                     .presentationDetents([.height(420), .large])
             case .feedback, .crashReport:
-                FeedbackModalView(store: feedbackStore, tab: tab,
-                                  initialMode: presentation.destination == .crashReport ? .general : presentation.feedback?.mode,
-                                  crashReport: presentation.destination == .crashReport,
-                                  fromPrivate: tab?.isPrivate ?? settings.fromPrivate,
-                                  stillHappening: presentation.feedback?.report) { page in
-                    XenonDiagnosticsSnapshot(of: page, in: browser, window: browserWindow, folded: hasActiveFold, layouts: layouts)
+                if let feedbackStore {
+                    FeedbackModalView(store: feedbackStore, tab: tab,
+                                      initialMode: presentation.destination == .crashReport ? .general : presentation.feedback?.mode,
+                                      crashReport: presentation.destination == .crashReport,
+                                      fromPrivate: tab?.isPrivate ?? settings.fromPrivate,
+                                      stillHappening: presentation.feedback?.report) { page in
+                        XenonDiagnosticsSnapshot(of: page, in: browser, window: browserWindow, folded: hasActiveFold, layouts: layouts)
+                    }
+                    .id(presentation.report)
+                } else {
+                    Color.clear.task { feedbackStore = FeedbackConfiguration.shared.composer() }
                 }
-                .id(presentation.report)
             case .shields:
                 if let tab, browser.tabManager.tabs.contains(where: { $0 === tab }) {
                     SiteSettingsPanel(tab: tab) {
@@ -336,7 +346,7 @@ struct BrowserRootView: View {
             case .downloads, .report:
                 NavigationStack {
                     Group {
-                        if presentation.destination == .report, let reports = feedbackStore.reports {
+                        if presentation.destination == .report, let reports = reportInbox {
                             if refreshReports { MyReportsView(reports: reports, reportID: presentation.reportID) }
                         } else {
                             DownloadsList(isPrivate: isPrivate).settingsPage("Downloads")
@@ -371,7 +381,7 @@ struct BrowserRootView: View {
               browser.profile.updates.highlights.isEmpty, let tab = browser.tabManager.selectedTab else { return nil }
         return { id in
             guard refreshReports, browser.tabManager.selectedTab === tab,
-                  feedbackStore.reports?.fix(for: id) != nil else { return }
+                  reportInbox?.fix(for: id) != nil else { return }
             browser.requestedReportFix = id
         }
     }

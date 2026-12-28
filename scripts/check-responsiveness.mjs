@@ -102,7 +102,7 @@ const outsideDetachedTask = call => ({
   exec(code) {
     const blocks = [];
     for (let i = 0; i < code.length; i++) {
-      if (code[i] === "{") blocks.push(/\b(?:Task\.detached\s*(?:\([^)]*\))?|loadDetached)\s*$/.test(code.slice(Math.max(0, i - 120), i)));
+      if (code[i] === "{") blocks.push(/\b(?:Task\.detached\s*(?:\([^)]*\))?|loadDetached|\.updatePicture)\s*$/.test(code.slice(Math.max(0, i - 120), i)));
       else if (code[i] === "}") blocks.pop();
       else if (code.startsWith(call, i) && !blocks.includes(true)) return { index: i };
     }
@@ -118,6 +118,29 @@ const feedbackPresentation = [
 // Each entry applies its rules to the named declarations, extensions included, or to all code under `root`. A name
 // matches at any nesting, so Profile is also BrowserStore.Profile. `except` leaves out the declarations that own the work.
 const policy = [
+  { root: app, rules: [
+    [/\bAdultSiteList\.preload\(/, "Load adult domains only for profiles that opted in."],
+  ] },
+  { root: core, in: ["AdultSiteList"], rules: [
+    [/\.enumerateLines\b/, "Split the domain list with native Swift."],
+  ] },
+  { root: app, in: ["Profile.init()", "TabManager.init()", "FilterLists.init()", "UpdateNotices.init()"], rules: [
+    [/\b(?:JSONDecoder|persistentDomain|BrowserStore\.read)\s*\(/, "Restore launch settings on the snapshot reader."],
+  ] },
+  { root: app, in: ["DownloadRows"], rules: [
+    [/\.resourceValues\b/, "Read download metadata in the disk inventory."],
+  ] },
+  { root: app, in: ["PrivateLock", "SpokenArticle"], rules: ["canEvaluatePolicy(", "setCategory(", "setActive("].map(call =>
+    [outsideDetachedTask(call), "Keep authentication probes and audio session changes off the main actor."]) },
+  { root: app, except: ["LinkApp"], rules: [
+    [/\bLinkApp\.catalog\b/, "Await the link catalog before routing or presenting apps."],
+  ] },
+  { root: app, in: ["BrowserRootView.init()"], rules: [
+    [/\.composer\(/, "Open the feedback composer on demand."],
+  ] },
+  { root: app, in: ["SiteIcons.keep()", "SiteIcons.restore()", "SiteIcons.warm()"], rules: [
+    [/\bUIImage\(data:/, "Prepare site thumbnails on the icon worker."],
+  ] },
   // Every native target shares the browser's preference. Keep direct playback in one type.
   { root: all, except: ["BrowserHaptics"], rules: [
     [/\b(?:UI(?:Impact|Notification|Selection)?FeedbackGenerator|CHHaptic\w*|SensoryFeedback|kSystemSoundID_Vibrate)\b|\.\s*(?:sensoryFeedback|impactOccurred|notificationOccurred|selectionChanged)\s*\(/,
@@ -221,7 +244,7 @@ const policy = [
     [/^(?!(?:@\w+(?:\([^()]*\))?\s+|\w+\s+)*?@concurrent\b)/, "Prepare and compile filter lists outside the main actor."],
   ] },
   { root: core, in: ["XenonFeedbackStore"], rules: [
-    [/\.write\(to:|\.createDirectory\(/, "Stage feedback screenshots outside the main actor."],
+    [/\.write\(to:|\.createDirectory\(|FileManager\.default\.removeItem\(/, "Stage feedback screenshots outside the main actor."],
   ] },
   { root: core, in: ["AsyncResource"], rules: [
     [outsideDetachedTask("await read("), "Read a resource in the detached loading task."],

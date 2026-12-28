@@ -254,7 +254,9 @@ struct OpenLinksSettings: View {
         }
         .task { browser.findInstalledApps() }
         .alert("Reset all app link settings?", isPresented: $confirmsReset) {
-            Button("Reset All", role: .destructive) { browser[editing: \.linkRules] = LinkRules() }
+            Button("Reset All", role: .destructive) {
+                if !browser.retired { browser.profile.resetLinkRules() }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Saved site and scheme choices and apps you added will be removed.")
@@ -282,6 +284,7 @@ struct OpenLinksSettings: View {
 }
 
 private struct YourApps: View {
+    @State private var catalog: [LinkApp] = []
     @Environment(BrowserStore.self) private var browser
     @State private var search = ""
 
@@ -289,7 +292,7 @@ private struct YourApps: View {
         Form {
             Section {
                 // An app that only names a scheme, like Mail, has no site to be offered for.
-                ForEach(LinkApp.catalog.filter { !$0.sites.isEmpty && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }) { app in
+                ForEach(catalog.filter { !$0.sites.isEmpty && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }) { app in
                     let detected = browser.installedApps.contains(app.name)
                     Toggle(isOn: Binding { browser.profile.linkRules.offers(app, installed: browser.installedApps) } set: { on in
                         // The same as what iOS reports needs no note of its own.
@@ -314,6 +317,9 @@ private struct YourApps: View {
             }
         }
         .searchable(text: $search)
-        .task { browser.findInstalledApps() }
+        .task {
+            browser.findInstalledApps()
+            catalog = await LinkApp.loadedCatalog()
+        }
     }
 }

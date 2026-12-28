@@ -487,6 +487,7 @@ extension BrowserStore.Profile {
     func readLibrary() {
         hydrateLibrary = Task {
             let library = await BrowserStore.SnapshotReader(defaults: defaults).offPool { $0.library() }
+            await restoreSettings?.value
             await hydrate(library)
         }
     }
@@ -516,11 +517,10 @@ extension BrowserStore.Profile {
             let favorites = Set(shortcuts.map(\.address))
             shortcuts = saved.shortcuts.filter { !favorites.contains($0.address) } + shortcuts
         }
-        if flag(PrivacyController.excludeAdultSitesKey) || purgedAdultSites {
-            await AdultSiteList.loading.value
-        }
+        if needsAdultPurge { await adultSiteUpdate?.value }
         guard !disposed else { return }
-        let purgeAdult = flag(PrivacyController.excludeAdultSitesKey) || purgedAdultSites
+        let purgeAdult = needsAdultPurge
+        if purgeAdult { purgeAdultVisits() }
         if !clearedHistory {
             var previous = saved.history
             if !removedHosts.isEmpty || purgeAdult {
@@ -531,8 +531,8 @@ extension BrowserStore.Profile {
             }
             for range in removedDates { previous = previous.compactMap { $0.excluding(range) } }
             if !removedDates.isEmpty { previous.sort { $0.lastVisitedAt > $1.lastVisitedAt } }
-            let liveHistory = (!removedHosts.isEmpty || purgeAdult)
-                ? history.filter { !PrivacyController.isUnrecorded($0.url.host, manual: removedHosts, excludeAdultSites: purgeAdult) }
+            let liveHistory = !removedHosts.isEmpty
+                ? history.filter { !PrivacyController.isUnrecorded($0.url.host, manual: removedHosts, excludeAdultSites: false) }
                 : history
             if liveHistory.count != history.count { pendingLibraryWrites.insert(Keys.history) }
             if !liveHistory.isEmpty {
@@ -545,10 +545,6 @@ extension BrowserStore.Profile {
                 previous = new + previous.filter { byPage[historyKey($0.url)] != nil }
             }
             history = Array(previous.prefix(1_000))
-        } else if purgeAdult {
-            let before = history.count
-            history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
-            if history.count != before { pendingLibraryWrites.insert(Keys.history) }
         }
         if purgeAdult {
             purgeClosedTabs()
@@ -558,7 +554,7 @@ extension BrowserStore.Profile {
         refreshSystemLibrary()
         removedDates.removeAll()
         removedHosts.removeAll()
-        purgedAdultSites = false
+        finishAdultPurge()
         for key in pendingLibraryWrites {
             switch key {
             case Keys.bookmarks: save(bookmarks, key: key)
@@ -583,6 +579,11 @@ extension BrowserStore.Profile {
 
     // Hydration belongs to the profile even when the window that started it has retired.
     func save<T: Encodable & Sendable>(_ value: T, key: String) {
+        if restoreSettings != nil, [Keys.preferences, Keys.links, Keys.sites, Keys.unrecordedSites,
+                                    Keys.shieldExceptions, Keys.searches].contains(key) {
+            pendingSettings.insert(key)
+            return
+        }
         if hydrateLibrary != nil, [Keys.bookmarks, Keys.folders, Keys.readingList, Keys.shortcuts, Keys.history].contains(key),
            !(key == Keys.history && clearedHistory) {
             pendingLibraryWrites.insert(key)

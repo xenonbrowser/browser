@@ -75,7 +75,8 @@ final class FilterLists: ObservableObject {
     private(set) var linkRulesTask: Task<Void, Never>?
     @Published private(set) var pending = Set<String>()
     @Published private(set) var failed = Set<String>()
-    @Published private var snapshot: Snapshot
+    @Published private var snapshot = Snapshot()
+    private var restoredSnapshot = false
     @Published private var choices: [String: Bool]
     var didCommit: (([Part]) -> Void)?
     // A saved snapshot alone is no proof of coverage after a cold cache miss.
@@ -119,7 +120,6 @@ final class FilterLists: ObservableObject {
         self.removeList = removeList
         self.compiler = compiler
         choices = defaults.dictionary(forKey: Self.choicesKey) as? [String: Bool] ?? [:]
-        snapshot = defaults.data(forKey: Self.snapshotKey).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) } ?? Snapshot()
     }
 
     func dispose() async {
@@ -156,6 +156,17 @@ final class FilterLists: ObservableObject {
     func load(compiling: Bool = true, settings: PrivacySettings = .init()) async -> [Part] {
         guard let store else { return [] }
         let request = revision
+        if !restoredSnapshot {
+            let key = Self.snapshotKey
+            let saved = await BrowserStore.SnapshotReader(defaults: defaults).offPool {
+                BrowserStore.read($0.defaults, Snapshot.self, key: key)
+            }
+            guard request == revision, !disposed else { return [] }
+            if !restoredSnapshot {
+                snapshot = saved ?? Snapshot()
+                restoredSnapshot = true
+            }
+        }
         if sources.isEmpty {
             let catalog = await Task.detached(priority: .userInitiated) {
                 Bundle.main.decodeJSON([Source].self, resource: "catalog", subdirectory: "FilterLists", fallback: [])

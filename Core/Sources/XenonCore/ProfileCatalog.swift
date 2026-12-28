@@ -5,6 +5,8 @@ public struct ProfileIdentity: Codable, Identifiable, Equatable, Sendable {
     public var name: String
     public var symbol: String
     public var picture: Data?
+    /// A committed file is authoritative. Older catalogs instead carry picture bytes.
+    public var pictureFile: UUID?
     public var locked: Bool
 
     public init(id: UUID?, name: String, symbol: String = "person.crop.circle", picture: Data? = nil, locked: Bool = false) {

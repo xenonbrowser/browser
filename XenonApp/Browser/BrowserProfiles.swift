@@ -14,11 +14,11 @@ final class BrowserProfiles: ObservableObject {
 
     nonisolated static func routingID(_ id: UUID?) -> String { Identity.routingID(id) }
 
-    private static let websiteKey = "browser.websiteProfiles.v1"
+    private nonisolated static let websiteKey = "browser.websiteProfiles.v1"
     private static let focusKey = "browser.focusProfile.v1"
     @Published private(set) var websites: [String: WebsiteRule] {
         didSet {
-            if let data = try? JSONEncoder().encode(websites) {
+            if routingTask == nil, let data = try? JSONEncoder().encode(websites) {
                 original.defaults.set(data, forKey: Self.websiteKey)
             }
         }
@@ -38,6 +38,7 @@ final class BrowserProfiles: ObservableObject {
     }
 
     func refreshFocus() async {
+        await routingTask?.value
         let revision = focusRevision
         let filter = try? await BrowsingFocusFilter.current
         guard revision == focusRevision else { return }
@@ -63,7 +64,7 @@ final class BrowserProfiles: ObservableObject {
         catalog.preferred(for: host, in: slot(scene), websites: websites, focus: focusID, excludingExact: excludingExact)
     }
 
-    private static let key = "browser.profiles.v1"
+    private nonisolated static let key = "browser.profiles.v1"
     let original: BrowserStore.Profile
     private let support: URL
     private var loaded: [UUID: BrowserStore.Profile] = [:]
@@ -73,7 +74,15 @@ final class BrowserProfiles: ObservableObject {
     @Published private var unlocked: Set<String> = []
     @Published private var catalog: Catalog {
         didSet {
-            if let data = try? JSONEncoder().encode(catalog) {
+            guard routingTask == nil else { return }
+            var routing = catalog
+            routing.identities = catalog.identities?.map { item in
+                var saved = item
+                // Keep a legacy picture until the atomic file write succeeds.
+                if saved.pictureFile != nil { saved.picture = nil }
+                return saved
+            }
+            if let data = try? JSONEncoder().encode(routing) {
                 original.defaults.set(data, forKey: Self.key)
             }
         }
@@ -94,18 +103,43 @@ final class BrowserProfiles: ObservableObject {
     #endif
     private let credentials: (UUID) -> KagiSession
 
-    init(original: BrowserStore.Profile, support: URL = .applicationSupportDirectory,
+    private(set) var routingTask: Task<Void, Never>?
+
+    nonisolated static func routing(in defaults: UserDefaults) -> (ProfileCatalog, [String: WebsiteRule]) {
+        (BrowserStore.read(defaults, ProfileCatalog.self, key: key) ?? .init(),
+         BrowserStore.read(defaults, [String: WebsiteRule].self, key: websiteKey) ?? [:])
+    }
+
+    convenience init(original: BrowserStore.Profile, in support: URL = .applicationSupportDirectory) {
+        let saved = original.defaults.object(forKey: Self.key) != nil || original.defaults.object(forKey: Self.websiteKey) != nil
+        self.init(original: original, support: support, routing: saved ? nil : (Catalog(), [:]))
+    }
+
+    init(original: BrowserStore.Profile, support: URL, routing: (ProfileCatalog, [String: WebsiteRule])?,
          credentials: @escaping (UUID) -> KagiSession = KagiSession.device(for:)) {
         self.original = original
         self.support = support
         self.credentials = credentials
-        websites = original.defaults.data(forKey: Self.websiteKey).flatMap {
-            try? JSONDecoder().decode([String: WebsiteRule].self, from: $0)
-        } ?? [:]
         focusID = original.defaults.string(forKey: Self.focusKey)
-        catalog = original.defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }
-            ?? Catalog()
+        websites = routing?.1 ?? [:]
+        catalog = routing?.0 ?? Catalog()
+        if routing == nil {
+            // Never expose the default workspace while resolving an assigned or locked identity.
+            original.hidesSystemActivity = true
+            let source = BrowserStore.SnapshotReader(defaults: original.defaults)
+            routingTask = Task {
+                (catalog, websites) = await source.offPool { Self.routing(in: $0.defaults) }
+                routingTask = nil
+                start()
+            }
+        } else {
+            start()
+        }
+    }
+
+    private func start() {
         original.hidesSystemActivity = identity(nil).locked
+        restorePictures()
         #if XENON_FEATURE_SYNC
         guardAccount(of: original)
         #endif
@@ -133,6 +167,47 @@ final class BrowserProfiles: ObservableObject {
     }
     #endif
 
+    private func pictureDirectory(_ id: UUID?) -> URL {
+        (id.map { directory(support, $0) } ?? support).appending(path: "Avatars", directoryHint: .isDirectory)
+    }
+
+    private nonisolated static func writePicture(_ bytes: Data, to file: URL) async -> Bool {
+        await Task.detached {
+            do {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try bytes.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                return true
+            } catch { return false }
+        }.value
+    }
+
+    private func restorePictures() {
+        for item in catalog.identities ?? [] where item.picture != nil || item.pictureFile != nil {
+            let id = item.pictureFile ?? UUID()
+            let file = pictureDirectory(item.id).appending(path: id.uuidString)
+            original.snapshots.updatePicture { [weak self] in
+                let bytes: Data
+                if let legacy = item.picture {
+                    guard await Self.writePicture(legacy, to: file) else { return }
+                    bytes = legacy
+                } else {
+                    guard let data = try? Data(contentsOf: file) else { return }
+                    bytes = data
+                }
+                await self?.finishPicture(bytes, file: id, replacing: item)
+            }
+        }
+    }
+
+    private func finishPicture(_ bytes: Data, file: UUID, replacing prior: Identity) {
+        guard let index = catalog.identities?.firstIndex(where: { $0.id == prior.id }),
+              var item = catalog.identities?[index], item.pictureFile == prior.pictureFile,
+              item.picture == prior.picture else { return }
+        item.picture = bytes
+        item.pictureFile = file
+        catalog.identities?[index] = item
+    }
+
     func identity(_ id: UUID?) -> Identity { catalog.identity(id) }
     var hasAlternatives: Bool { !catalog.ids.isEmpty }
     var choices: [Identity] { catalog.choices }
@@ -149,15 +224,19 @@ final class BrowserProfiles: ObservableObject {
     var suggestedName: String { catalog.suggestedName }
 
     @discardableResult
-    func create(name: String? = nil, symbol: String = "person.crop.circle", picture: Data? = nil, locked: Bool = false) -> UUID {
+    func create(name: String? = nil, symbol: String = "person.crop.circle", locked: Bool = false) -> UUID {
         let id = UUID()
-        let item = Identity(id: id, name: name ?? suggestedName, symbol: symbol, picture: picture, locked: locked)
+        let item = Identity(id: id, name: name ?? suggestedName, symbol: symbol, locked: locked)
+        insert(item, id: id)
+        return id
+    }
+
+    private func insert(_ item: Identity, id: UUID) {
         var next = catalog
         DarkPageMode.prepare(preferences(for: id), existing: false)
         next.ids.insert(id)
         next.identities = (next.identities ?? []) + [item]
         catalog = next
-        return id
     }
 
     /// Commit the identity and its protection together. A declined prompt
@@ -166,6 +245,25 @@ final class BrowserProfiles: ObservableObject {
               theme: XenonTheme.Collection? = nil) async -> Bool {
         let key = slot(scene)
         guard !isLocked(scene) else { return false }
+        var draft = draft
+        let id = previous == nil ? UUID() : draft.id
+        let directory = pictureDirectory(id)
+        var staged: URL?
+        defer {
+            if let staged { Task.detached { try? FileManager.default.removeItem(at: staged) } }
+        }
+        if draft.picture != previous?.picture {
+            draft.pictureFile = nil
+            if let bytes = draft.picture {
+                let name = UUID()
+                let file = directory.appending(path: name.uuidString)
+                guard await Self.writePicture(bytes, to: file) else { return false }
+                staged = file
+                draft.pictureFile = name
+            }
+        } else {
+            draft.pictureFile = previous?.pictureFile
+        }
         let changingLock = draft.locked != (previous?.locked ?? false)
         let protectedEdit = previous?.locked == true && draft.id != catalog.assignments[key]
         if changingLock || protectedEdit {
@@ -175,7 +273,11 @@ final class BrowserProfiles: ObservableObject {
         guard !Task.isCancelled, !isLocked(scene), available(draft.name, excluding: previous) else { return false }
         if let theme, !original.support.availableThemes.contains(theme) { return false }
         guard let previous else {
-            let id = create(name: draft.name, symbol: draft.symbol, picture: draft.picture, locked: draft.locked)
+            guard let id else { return false }
+            var created = Identity(id: id, name: draft.name, symbol: draft.symbol, picture: draft.picture, locked: draft.locked)
+            created.pictureFile = draft.pictureFile
+            insert(created, id: id)
+            staged = nil
             theme?.apply(in: preferences(for: id))
             return true
         }
@@ -190,6 +292,11 @@ final class BrowserProfiles: ObservableObject {
             }
         }
         catalog.identities = (catalog.identities ?? []).filter { $0.id != draft.id } + [draft]
+        staged = nil
+        if let old = previous.pictureFile, old != draft.pictureFile {
+            let file = directory.appending(path: old.uuidString)
+            original.snapshots.updatePicture { try? FileManager.default.removeItem(at: file) }
+        }
         if changingLock, !draft.locked {
             // The active scene's entry and foreground observers can run before
             // its parent appears. Uncover only live windows of this profile now.
@@ -403,11 +510,41 @@ final class BrowserProfiles: ObservableObject {
         background(scene)
         parked[slot(scene)] = nil
         // The same UIKit session can have a saved workspace in several profiles.
-        for profile in [original] + catalog.ids.map({ owner($0) }) { profile.discard(sceneID: scene) }
+        original.discard(sceneID: scene)
+        let multiple = original.supportsMultipleScenes
+        for id in catalog.ids {
+            if let profile = loaded[id] {
+                profile.discard(sceneID: scene)
+                continue
+            }
+            let suite = suite(id)
+            let cache = directory(original.cachesDirectory, id)
+            original.snapshots.updatePicture { [weak self] in
+                guard let defaults = UserDefaults(suiteName: suite),
+                      multiple || defaults.string(forKey: BrowserStore.Keys.singleScene) == scene else { return }
+                let key = multiple ? scene : "single"
+                let session = TabManager.Session(id: key, original: defaults.string(forKey: BrowserStore.Keys.originalScene),
+                                                 directory: cache)
+                guard await self?.stillDormant(id, discarding: scene) == true else { return }
+                let scenes = defaults.stringArray(forKey: BrowserStore.Keys.scenes) ?? []
+                if scenes.contains(key) { defaults.set(scenes.filter { $0 != key }, forKey: BrowserStore.Keys.scenes) }
+                for key in session.keys { defaults.removeObject(forKey: key) }
+                try? FileManager.default.removeItem(at: session.file)
+            }
+        }
         if original.supportsMultipleScenes {
             catalog.assignments.removeValue(forKey: scene)
             catalog.beforeFocus?[scene] = nil
         }
+    }
+
+    private func stillDormant(_ id: UUID, discarding scene: String) -> Bool {
+        guard catalog.ids.contains(id) else { return false }
+        if let profile = loaded[id] {
+            profile.discard(sceneID: scene)
+            return false
+        }
+        return true
     }
 
     func downloads(for identifier: String) -> DownloadStore? {
@@ -426,7 +563,7 @@ final class BrowserProfiles: ObservableObject {
         focusRevision += 1
         _ = await erasing?.value
         let profiles = [original] + Array(loaded.values)
-        var folders = [downloadsFolder, support.appending(path: "Reading")]
+        var folders = [downloadsFolder, support.appending(path: "Reading"), pictureDirectory(nil)]
         for profile in profiles {
             profile.indexing?.cancel()
             profile.painting?.cancel()
@@ -586,7 +723,8 @@ struct FocusProfile: AppEntity {
         }
 
         @MainActor func suggestedEntities() async throws -> [FocusProfile] {
-            BrowserApplication.profiles.choices.map { FocusProfile(id: $0.routingID, name: $0.name) }
+            await BrowserApplication.profiles.routingTask?.value
+            return BrowserApplication.profiles.choices.map { FocusProfile(id: $0.routingID, name: $0.name) }
         }
     }
 }
@@ -603,6 +741,7 @@ struct BrowsingFocusFilter: SetFocusFilterIntent {
     }
 
     @MainActor func perform() async throws -> some IntentResult {
+        await BrowserApplication.profiles.routingTask?.value
         BrowserApplication.profiles.setFocus(profile?.id)
         return .result()
     }

@@ -301,11 +301,17 @@ final class FeedbackTests: XCTestCase {
 
     @MainActor
     func testFeedbackDraftSurvivesARestart() throws {
-        let idea = DraftedIdea(defaults: makeIsolatedDefaults(), directory: makeTemporaryDirectory())
-        _ = try idea.draft()
+        let defaults = makeIsolatedDefaults()
+        let idea = DraftedIdea(defaults: defaults, directory: makeTemporaryDirectory())
+        let editor = try idea.draft()
+        let saved = try XCTUnwrap(defaults.data(forKey: XenonFeedbackStore.storageKey))
+        editor.edit { $0.notes += " Now" }
+        editor.edit { $0.notes += "." }
+        XCTAssertEqual(defaults.data(forKey: XenonFeedbackStore.storageKey), saved,
+                       "Typing must not rewrite the draft on each keystroke")
         let restored = try idea.launch()
-        XCTAssertEqual(restored.draft.notes, "Add keyboard shortcut for split view.")
-        XCTAssertEqual(restored.draft.reportTitle, "Add keyboard shortcut for split view.")
+        XCTAssertEqual(restored.draft.notes, "Add keyboard shortcut for split view. Now.")
+        XCTAssertEqual(restored.draft.reportTitle, "Add keyboard shortcut for split view. Now.")
     }
 
     @MainActor
@@ -410,7 +416,7 @@ final class FeedbackTests: XCTestCase {
         let privateTab = XenonPageContext(url: URL(string: "https://private.example/secret")!, isPrivate: true)
         store.open(mode: .pageProblem, pageContext: privateTab)
         XCTAssertTrue(store.draft.images.isEmpty)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: stagedFile.path))
+        await settle { !FileManager.default.fileExists(atPath: stagedFile.path) }
     }
 
     private func fixtureImage() throws -> Data {
@@ -443,6 +449,7 @@ final class FeedbackTests: XCTestCase {
             defaults: defaults, directory: directory, diagnosticStore: diagnostics, nowProvider: { now })
         store.open(mode: .pageProblem, pageContext: XenonPageContext(url: URL(string: "https://secret.example"), isPrivate: false))
         store.edit { $0.notes = "Saved notes" }
+        store.flushEdits()
         let saved = try XCTUnwrap(defaults.data(forKey: XenonFeedbackStore.storageKey))
         let review = XenonFeedbackStore(crashReportSharing: store)
         await review.prepareDiagnostics()
@@ -559,7 +566,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertFalse(report.buildPayload(snapshot: nil).body.contains("new.example"))
         await report.send()
         XCTAssertNotNil(report.confirmation)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: savedFile.path))
+        await settle { !FileManager.default.fileExists(atPath: savedFile.path) }
         XCTAssertFalse(XenonFeedbackStore(privateReportFor: page, sharing: next).canResumePrivateReport)
     }
 
@@ -578,6 +585,7 @@ final class FeedbackTests: XCTestCase {
             device: StubDeviceAttestation(), defaults: defaults, directory: directory,
             diagnosticStore: FeedbackDiagnosticStore(directory: directory))
         regular.edit { $0.notes = "Unsent general feedback" }
+        regular.flushEdits()
         let key = XenonFeedbackStore.storageKey
         let saved = try XCTUnwrap(defaults.data(forKey: key))
         let page = try XCTUnwrap(URL(string: "https://user:pass@private.example/story?token=secret#section"))
@@ -829,7 +837,7 @@ final class FeedbackTests: XCTestCase {
         await report.send()
         XCTAssertEqual(report.confirmation?.reference, "abcdef12")
         XCTAssertEqual(transport.requests.last?.httpBody, bytes)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        await settle { !FileManager.default.fileExists(atPath: file.path) }
     }
 
     @MainActor
@@ -1359,7 +1367,7 @@ extension FeedbackTests {
             XCTAssertTrue(store.isLocked)
             XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
             XCTAssertTrue(store.discardLegacyReport(), "An unsent report must not trap the composer")
-            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+            await settle { !FileManager.default.fileExists(atPath: file.path) }
             for next in [store, await launch()] {
                 XCTAssertTrue(next.isEditable)
                 XCTAssertFalse(next.draft.hasContent)

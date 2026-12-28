@@ -684,6 +684,7 @@ public final class XenonFeedbackStore {
         self.diagnosticStore = diagnosticStore
         self.nowProvider = nowProvider
 
+        Self.typing.object(forKey: defaults)?.flushEdits()
         Self.reclaimImages(in: directory, defaults: defaults)
         let data = defaults.data(forKey: Self.storageKey)
         var stored = StoredState.restore(data)
@@ -701,11 +702,7 @@ public final class XenonFeedbackStore {
             stored = nil
         }
         savedRevision = stored == nil ? nil : data
-        var loadedDraft = stored?.draft ?? XenonFeedbackDraft()
-        if stored?.pendingBody == nil {
-            loadedDraft.images.removeAll { !FileManager.default.fileExists(atPath: directory.appending(path: $0.fileName).path) }
-        }
-        self.draft = loadedDraft
+        self.draft = stored?.draft ?? XenonFeedbackDraft()
         self.pendingBody = stored?.pendingBody
         pendingFollow = stored?.pendingFollow
         preparingFollow = stored?.preparingFollow == true
@@ -716,6 +713,15 @@ public final class XenonFeedbackStore {
         if reviewingLegacyReport && stored?.approvedRetry == nil { persist() }
         if pendingBody != nil {
             self.error = FeedbackClient.unconfirmedGuidance
+        } else if !draft.images.isEmpty {
+            let images = draft.images
+            Task { [weak self] in
+                let missing = await Task.detached {
+                    images.filter { !FileManager.default.fileExists(atPath: $0.url(in: directory).path) }
+                }.value
+                guard let self, !missing.isEmpty, isEditable, !isSending else { return }
+                draft.images.removeAll { missing.contains($0) }
+            }
         }
     }
 
@@ -835,14 +841,13 @@ public final class XenonFeedbackStore {
     }
 
     private func removeFiles(_ images: [PreparedFeedbackImage]) {
-        for image in images {
-            try? FileManager.default.removeItem(at: imageURL(for: image))
-        }
+        for image in images { image.discard(from: directory) }
     }
 
     private var revisionMatches: Bool {
         if temporary && !resumed { return true }
         if temporary { return Self.recoveries(in: defaults).first == savedRevision }
+        if let writer = Self.typing.object(forKey: defaults), writer !== self { writer.flushEdits() }
         return defaults.data(forKey: Self.storageKey) == savedRevision
     }
 
@@ -970,8 +975,14 @@ public final class XenonFeedbackStore {
             refused = false
             error = nil
         }
+        var textEdit = draft
+        textEdit.notes = updated.notes
         draft = updated
-        persist()
+        if !temporary, updated == textEdit {
+            scheduleSave()
+        } else {
+            persist()
+        }
         return true
     }
 
@@ -1253,6 +1264,7 @@ public final class XenonFeedbackStore {
     }
 
     private func clearReport() {
+        cancelSave()
         diagnosticReports = []
         if !temporary {
             defaults.removeObject(forKey: Self.storageKey)
@@ -1278,18 +1290,54 @@ public final class XenonFeedbackStore {
         imageError = nil
     }
 
+    // The shared draft has only one writer. An editor opening in another window must
+    // see the pending text before checking its own revision or taking ownership.
+    private static let typing = NSMapTable<UserDefaults, XenonFeedbackStore>.weakToWeakObjects()
+    @ObservationIgnored private var pendingSave: Task<Void, Never>?
+
+    private func cancelSave() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        if Self.typing.object(forKey: defaults) === self { Self.typing.removeObject(forKey: defaults) }
+    }
+
+    public func flushEdits() {
+        guard pendingSave != nil else { return }
+        guard checkRevision() else { cancelSave(); return }
+        persist()
+    }
+
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        Self.typing.setObject(self, forKey: defaults)
+        pendingSave = Task {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            let state = storedState
+            let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(state) }.value
+            guard !Task.isCancelled else { return }
+            cancelSave()
+            if checkRevision(), let data { commit(data) }
+        }
+    }
+
+    private var storedState: StoredState {
+        StoredState(draft: draft, pendingBody: pendingBody, refused: refused,
+                    pendingFollow: pendingBody == nil ? nil : pendingFollow,
+                    preparingFollow: pendingBody != nil && preparingFollow ? true : nil,
+                    pendingOrigin: pendingBody == nil ? nil : pendingOrigin,
+                    rememberAt: pendingBody == nil ? nil : rememberAt,
+                    approvedRetry: pendingBody != nil, reviewingLegacyReport: reviewingLegacyReport)
+    }
+
     private func persist() {
         guard !temporary else { return }
-        let state = StoredState(draft: draft, pendingBody: pendingBody, refused: refused,
-                                pendingFollow: pendingBody == nil ? nil : pendingFollow,
-                                preparingFollow: pendingBody != nil && preparingFollow ? true : nil,
-                                pendingOrigin: pendingBody == nil ? nil : pendingOrigin,
-                                rememberAt: pendingBody == nil ? nil : rememberAt,
-                                approvedRetry: pendingBody != nil, reviewingLegacyReport: reviewingLegacyReport)
-        if let data = try? JSONEncoder().encode(state) {
-            savedRevision = data
-            defaults.set(data, forKey: Self.storageKey)
-        }
+        cancelSave()
+        if let data = try? JSONEncoder().encode(storedState) { commit(data) }
+    }
+
+    private func commit(_ data: Data) {
+        savedRevision = data
+        defaults.set(data, forKey: Self.storageKey)
     }
 }
 

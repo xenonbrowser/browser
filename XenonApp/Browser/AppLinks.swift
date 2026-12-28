@@ -6,8 +6,13 @@ extension LinkApp {
     static let catalog = Bundle.main.decodeJSON([LinkApp].self, resource: "LinkApps", fallback: [])
 
     /// The first read decodes the file, so it stays off the main actor.
-    static func loadedCatalog() async -> [LinkApp] {
-        await Task.detached(priority: .utility) { catalog }.value
+    @MainActor private(set) static var prepared: [LinkApp]?
+
+    @MainActor static func loadedCatalog() async -> [LinkApp] {
+        if let prepared { return prepared }
+        let apps = await Task.detached(priority: .utility) { catalog }.value
+        prepared = apps
+        return apps
     }
 
     /// The catalog apps iOS reports installed. It answers only for the schemes Info.plist lists, 50 at most.

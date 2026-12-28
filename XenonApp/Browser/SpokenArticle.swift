@@ -23,12 +23,36 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     private var current: AVSpeechUtterance?
     private var audioEvents: AnyCancellable?
     private var interrupted = false
+    private var needsActivation = false
+    private var resumeAttempt: UUID?
     private var title = ""
     @Published private(set) var tabID: UUID?
     @Published private(set) var paused = false
     @Published private(set) var previewing = false
 
     private var controls: AnyCancellable?
+    private var audioChange: Task<Bool, Never>?
+    private var ownsAudio = false
+
+    // Chain before suspending. Stop and replacement always run after an in-flight activation.
+    private func audio(_ active: Bool) -> Task<Bool, Never> {
+        ownsAudio = active
+        let change = Task.detached(priority: .userInitiated) { [previous = audioChange] in
+            _ = await previous?.value
+            let session = AVAudioSession.sharedInstance()
+            do {
+                if active {
+                    try session.setCategory(.playback, mode: .spokenAudio)
+                    try session.setActive(true)
+                } else {
+                    try session.setActive(false, options: .notifyOthersOnDeactivation)
+                }
+                return true
+            } catch { return false }
+        }
+        audioChange = change
+        return change
+    }
 
     private func enableControls() {
         // MediaPlayer needs a synchronous reply off actor. Invalidate this reading's
@@ -85,12 +109,11 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         let text = await tab.reader.articleText()
         guard stillCurrent else { return }
         guard let text, !text.isEmpty else { tab.reader.readerUnavailable = true; return }
-        let audio = AVAudioSession.sharedInstance()
-        do {
-            try audio.setCategory(.playback, mode: .spokenAudio)
-            try audio.setActive(true)
-        } catch {
-            tab.reader.readerUnavailable = true
+        observeAudio()
+        let activated = await audio(true).value
+        guard stillCurrent, activated else {
+            if stillCurrent { tab.reader.readerUnavailable = true }
+            if request == token { stop() }
             return
         }
         startSpeaking(text, using: articleVoice)
@@ -105,17 +128,21 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         guard tabID == nil else { return }
         stop()
         previewing = true
+        observeAudio()
         startSpeaking("The river winds through the hills. A flock of birds rises above the trees.", using: selection)
         haptics.play(.tap)
     }
 
-    private func startSpeaking(_ text: String, using selection: AVSpeechSynthesisVoice?) {
+    private func observeAudio() {
         let center = NotificationCenter.default
         let session = AVAudioSession.sharedInstance()
         audioEvents = center.publisher(for: AVAudioSession.interruptionNotification, object: session)
             .merge(with: center.publisher(for: AVAudioSession.routeChangeNotification, object: session))
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.audioSessionChanged($0) }
+    }
+
+    private func startSpeaking(_ text: String, using selection: AVSpeechSynthesisVoice?) {
         // A short preview uses the synthesizer's managed session. It must not
         // take over the app's media controls or synchronously activate audio.
         voice.usesApplicationAudioSession = !previewing
@@ -127,6 +154,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     func pause(haptics: BrowserHaptics? = nil) {
+        resumeAttempt = nil
         interrupted = false
         guard tabID != nil, !paused, voice.pauseSpeaking(at: .immediate) else { return }
         paused = true
@@ -135,8 +163,23 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     func resume(haptics: BrowserHaptics? = nil) {
-        guard current != nil, paused else { return }
-        do { try AVAudioSession.sharedInstance().setActive(true) } catch { stop(); return }
+        guard current != nil, paused, resumeAttempt == nil else { return }
+        // A manual pause leaves the session active. Only an interruption relinquishes it.
+        guard needsActivation else { continueReading(haptics); return }
+        let attempt = UUID()
+        resumeAttempt = attempt
+        let change = audio(true)
+        Task {
+            let activated = await change.value
+            guard resumeAttempt == attempt else { return }
+            resumeAttempt = nil
+            guard activated else { stop(); return }
+            needsActivation = false
+            continueReading(haptics)
+        }
+    }
+
+    private func continueReading(_ haptics: BrowserHaptics?) {
         guard voice.continueSpeaking() else { stop(); return }
         paused = false
         haptics?.play(.tap)
@@ -145,9 +188,14 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 
     func stop(haptics: BrowserHaptics? = nil) {
         request = UUID()
-        guard current != nil else { return }
-        controls = nil
+        resumeAttempt = nil
+        needsActivation = false
         audioEvents = nil
+        guard current != nil else {
+            if ownsAudio { _ = audio(false) }
+            return
+        }
+        controls = nil
         current = nil
         voice.stopSpeaking(at: .immediate)
         haptics?.play(.tap)
@@ -160,7 +208,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         paused = false
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         title = ""
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        _ = audio(false)
     }
 
     private func publish() {
@@ -170,17 +218,18 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     private func audioSessionChanged(_ note: Notification) {
-        guard current != nil else { return }
         if note.name == AVAudioSession.routeChangeNotification {
             guard let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
             // Even when already paused, cancel any pending resume from an interruption.
-            if previewing { stop() } else { pause() }
+            if previewing || current == nil { stop() } else { pause() }
             return
         }
         guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
         if type == AVAudioSession.InterruptionType.began.rawValue {
-            if previewing { stop(); return }
+            if previewing || current == nil { stop(); return }
+            needsActivation = true
+            resumeAttempt = nil
             guard !paused else { return }
             pause()
             interrupted = true

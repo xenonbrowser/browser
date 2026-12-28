@@ -79,7 +79,7 @@ struct FeedbackModalView: View {
         .presentationDetents(expanding ? [short, .large] : [selected], selection: .constant(selected))
         .presentationDragIndicator(.hidden)
         // Pushing a category hides the composer, but the same report still owns its transfer.
-        .onDisappear { transfer?.cancel() }
+        .onDisappear { transfer?.cancel(); store.flushEdits() }
         .onAppear {
             if let initialMode, mode == nil { open(initialMode) }
         }
