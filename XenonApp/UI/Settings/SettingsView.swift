@@ -9,7 +9,20 @@ struct SettingsView: View {
     @MainActor @Observable
     final class Presentation {
         enum Action { case showPage, releaseNotes, feedback }
-        var isPresented = false
+        /// Stored before it is announced. SwiftUI can redraw during the announcement, and nothing tells it again
+        /// if it read the old value then: the sheet it was asked for never opens.
+        var isPresented: Bool {
+            get {
+                access(keyPath: \.isPresented)
+                return presented
+            }
+            set {
+                guard newValue != presented else { return }
+                presented = newValue
+                withMutation(keyPath: \.isPresented) {}
+            }
+        }
+        @ObservationIgnored private var presented = false
         var fromPrivate = false
         var tabID: UUID?
         var page: SettingsPage?
