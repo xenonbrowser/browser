@@ -20,6 +20,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         return synthesizer
     }()
     private var request = UUID()
+    private weak var source: BrowserTab?
     private var current: AVSpeechUtterance?
     private var audioEvents: AnyCancellable?
     private var interrupted = false
@@ -77,6 +78,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         let release = [
             bind(commands.pauseCommand) { $0.pause() },
             bind(commands.playCommand) { $0.resume() },
+            bind(commands.togglePlayPauseCommand) { $0.paused ? $0.resume() : $0.pause() },
             bind(commands.stopCommand) { $0.stop() }
         ]
         controls = AnyCancellable {
@@ -89,6 +91,8 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         guard !Task.isCancelled, tab.isDisplayedInWindow(), !tab.isPrivateLocked() else { return }
         stop()
         let token = request
+        source = tab
+        defer { if request == token, tabID == nil { source = nil } }
         let url = tab.url
         let document = tab.documents
         var stillCurrent: Bool {
@@ -164,6 +168,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 
     func resume(haptics: BrowserHaptics? = nil) {
         guard current != nil, paused, resumeAttempt == nil else { return }
+        guard source?.isPrivateLocked() == false else { stop(); return }
         // A manual pause leaves the session active. Only an interruption relinquishes it.
         guard needsActivation else { continueReading(haptics); return }
         let attempt = UUID()
@@ -180,14 +185,21 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     private func continueReading(_ haptics: BrowserHaptics?) {
-        guard voice.continueSpeaking() else { stop(); return }
+        guard source?.isPrivateLocked() == false, voice.continueSpeaking() else { stop(); return }
         paused = false
         haptics?.play(.tap)
         publish()
     }
 
+    /// The one reading can belong to a different window. Check its actual owner,
+    /// including while voice lookup or audio activation is still pending.
+    func stopIfLocked() {
+        if source?.isPrivateLocked() == true { stop() }
+    }
+
     func stop(haptics: BrowserHaptics? = nil) {
         request = UUID()
+        source = nil
         resumeAttempt = nil
         needsActivation = false
         audioEvents = nil

@@ -1,6 +1,7 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Combine
 import Foundation
+import LocalAuthentication
 import Network
 import WebKit
 import XCTest
@@ -92,6 +93,31 @@ final class BrowserPrivacyTests: XCTestCase {
             response = navigationResponse
             captured.fulfill()
             return .cancel
+        }
+    }
+
+    func testOnlyMissingPasscodeAllowsTheUnavailableFallback() async {
+        final class Unavailable: LAContext {
+            var failure: NSError?
+            override func canEvaluatePolicy(_ policy: LAPolicy, error: NSErrorPointer) -> Bool {
+                error?.pointee = failure
+                return false
+            }
+        }
+        let context = Unavailable()
+        func allowed(_ error: NSError?, fallback: Bool = true) async -> Bool {
+            context.failure = error
+            return await PrivacyController.authenticate("Show private tabs", using: context, ifUnavailable: fallback)
+        }
+        let noPasscode = LAError(.passcodeNotSet) as NSError
+        let privateTabs = await allowed(noPasscode)
+        let profile = await allowed(noPasscode, fallback: false)
+        XCTAssertTrue(privateTabs)
+        XCTAssertFalse(profile)
+        let other = NSError(domain: "fixture", code: noPasscode.code)
+        for error in [LAError(.biometryLockout) as NSError, LAError(.notInteractive) as NSError, other, nil] {
+            let opened = await allowed(error)
+            XCTAssertFalse(opened, "Opened protected content for \(String(describing: error))")
         }
     }
 

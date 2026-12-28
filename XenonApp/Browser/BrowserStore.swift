@@ -320,8 +320,8 @@ final class BrowserStore {
             self.scanApps = scanApps
             self.handLink = handLink
             self.redirect = redirect
-            self.authenticateOwner = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: true) }
-            self.authenticateProfile = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: false) }
+            self.authenticateOwner = authenticateOwner ?? { await PrivacyController.authenticate($0, using: .init(), ifUnavailable: true) }
+            self.authenticateProfile = authenticateOwner ?? { await PrivacyController.authenticate($0, using: .init(), ifUnavailable: false) }
             self.defaults = defaults
             // The blocker and each tab read the same fallback without overwriting a saved opt-out.
             PrivacySettings.registerDefaults(in: defaults)
@@ -1484,7 +1484,9 @@ extension BrowserStore: BrowserTabHost {
 
     func pageAccess(for tab: BrowserTab) -> BrowserTab.PageAccess {
         guard !discarded, !covered, !privacy.isLocked(tab) else { return .locked }
-        return parked ? .parked : .available
+        // A parked tab still belongs to the previous profile, not the scene's new assignment.
+        if parked { return .parked }
+        return profiles?.isLocked(profileScene) == true ? .locked : .available
     }
 
     func isExcepted(_ page: URL, in tab: BrowserTab) -> Bool {

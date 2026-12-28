@@ -292,6 +292,7 @@ final class BrowserProfiles: ObservableObject {
             }
         }
         catalog.identities = (catalog.identities ?? []).filter { $0.id != draft.id } + [draft]
+        if changingLock, draft.locked { SpokenArticle.shared.stopIfLocked() }
         staged = nil
         if let old = previous.pictureFile, old != draft.pictureFile {
             let file = directory.appending(path: old.uuidString)
@@ -331,7 +332,10 @@ final class BrowserProfiles: ObservableObject {
         if !original.supportsMultipleScenes, let singleScene, singleScene != scene { return }
         let key = slot(scene)
         requests[key] = nil
-        if unlocked.contains(key) { unlocked.remove(key) }
+        if unlocked.contains(key) {
+            unlocked.remove(key)
+            SpokenArticle.shared.stopIfLocked()
+        }
     }
 
     /// Authentication is a one-window grant. A newer action, backgrounding or a

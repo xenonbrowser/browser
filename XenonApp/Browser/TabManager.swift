@@ -101,6 +101,12 @@ final class TabManager {
 
     @ObservationIgnored private var showsRegularTab = false
 
+    // The overview and list can show private previews over a selected regular page.
+    @ObservationIgnored var showsPrivateTabs = false
+    var displaysPrivateContent: Bool {
+        showsPrivateTabs || selectedTab?.isPrivate == true || splitTab?.isPrivate == true
+    }
+
     /// A cold profile replaces its temporary start tab when the saved session arrives. Only consecutive regular
     /// tabs, each filling the window, can share the same fade between themes.
     private func updateBlend() {

@@ -429,6 +429,9 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     }
 
     private var shield: UIView?
+    private var shieldHandoff: UIUpdateLink? {
+        didSet { oldValue?.isEnabled = false }
+    }
     var lockVisible = false {
         didSet {
             if lockVisible { endBlend() }
@@ -437,13 +440,15 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     }
 
     private func removeShield() {
+        shieldHandoff = nil
         shield?.removeFromSuperview()
         shield = nil
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
         endBlend()
-        guard let browser, profiles.identity(browser.profile.id).locked,
+        shieldHandoff = nil
+        guard let browser, profiles.identity(browser.profile.id).locked || browser.tabManager.displaysPrivateContent,
               let window = browserWindow ?? windowScene?.windows.first, shield == nil else { return }
         installShield(in: window)
     }
@@ -459,13 +464,30 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
 
     func sceneDidEnterBackground(_ scene: UIScene) {
         if let sessionID { profiles.background(sessionID) }
+        // A quick return can precede SwiftUI's background update.
+        if let browser, !browser.isBackgrounded { browser.noteBackgrounding() }
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
         #if DEBUG && targetEnvironment(simulator)
         if Spring.fastMotion { browserWindow?.layer.speed = 3 }
         #endif
-        if let sessionID, lockVisible || !profiles.isLocked(sessionID) { removeShield() }
+        if let sessionID, shield != nil, lockVisible || !profiles.isLocked(sessionID) {
+            if !lockVisible, browser?.privacy.privateIsLocked == true, let windowScene {
+                // Keep the previous frame covered until the relocked view has committed.
+                let link = UIUpdateLink(windowScene: windowScene)
+                link.addAction(to: .afterCATransactionCommit) { [weak self] link, _ in
+                    link.isEnabled = false
+                    guard let self, self.shieldHandoff === link else { return }
+                    self.removeShield()
+                }
+                link.requiresContinuousUpdates = true
+                shieldHandoff = link
+                link.isEnabled = true
+            } else {
+                removeShield()
+            }
+        }
         drainEntries()
     }
 
