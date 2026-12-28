@@ -494,6 +494,7 @@
         "showLibrary()": ["@library"],
         "showRestoredLibrary()": ["@library"],
         "showReleaseNotes()": ["@replayHighlights", "@reportFix", "@reportNotice"],
+        "linkForProfileSwitch": ["@lockedProfileLinks"],
         "requestProfile()": ["@profilePages", "@quickProfiles", "@lockedProfileLinks"],
         "openInProfile()": ["@profilePages", "@websiteProfile"],
         "rememberLocation()": ["@siteLocation"],
@@ -651,7 +652,6 @@
     ],
     "Browser/BrowserStore": [
       "@shared",
-      "@lockedProfileLinks",
       "@profilePages"
     ],
     "Browser/TabManager": [
