@@ -27,6 +27,7 @@ final class TabManager {
         let session = browser.session
         let source = BrowserStore.SnapshotReader(defaults: profile.defaults)
         let savedGroups: [TabGroup]? = profile.snapshots.pendingValue(forKey: session.groups)
+        removedDuringRestore = profile.closedRanges.removeValue(forKey: session.closed)?.dates ?? []
         let savedClosed: [ClosedTab]? = profile.snapshots.pendingValue(forKey: session.closed)
         restoreMetadata = Task { [browser] in
             let ((priorGroups, priorClosed), reader) = await source.readLists { reader in
@@ -36,15 +37,17 @@ final class TabManager {
             await profile.restoreSettings?.value
             restoreMetadata = nil
             guard !browser.discarded else { return }
-            reader.reportDamage(excluding: clearedDuringRestore ? session.closed : nil)
+            reader.reportDamage(excluding: clearedDuringRestore || !removedDuringRestore.isEmpty ? session.closed : nil)
             let addedGroups = !groups.isEmpty
             groups = priorGroups + groups
             if addedGroups { profile.snapshots.save(groups, key: session.groups) }
             if clearedDuringRestore {
                 profile.snapshots.save(recentlyClosed, key: session.closed)
             } else {
-                let changed = !recentlyClosed.isEmpty
-                let merged = Self.mergedClosedTabs(recentlyClosed, before: priorClosed)
+                let prior = priorClosed.filter { !$0.closed(in: removedDuringRestore) }
+                removedDuringRestore.removeAll()
+                let changed = !recentlyClosed.isEmpty || prior.count != priorClosed.count
+                let merged = Self.mergedClosedTabs(recentlyClosed, before: prior)
                 recentlyClosed = profile.closedTabs(for: session.closed, restoring: merged)
                 if changed { profile.snapshots.save(recentlyClosed, key: session.closed) }
             }
@@ -124,6 +127,12 @@ final class TabManager {
         var position: Int?
         var pinned: Bool?
         var selected: Bool?
+        var closedAt: Date?
+
+        func closed(in ranges: [Range<Date>]) -> Bool {
+            guard let closedAt else { return false }
+            return ranges.contains { $0.contains(closedAt) }
+        }
     }
 
     /// Whether the start page can draw its final layout: this window's saved tabs are back, the library is read
@@ -140,6 +149,7 @@ final class TabManager {
 
     @ObservationIgnored private(set) var restoreMetadata: Task<Void, Never>?
     private var clearedDuringRestore = false
+    private var removedDuringRestore: [Range<Date>] = []
     @ObservationIgnored private(set) var restoreSession: Task<Void, Never>?
     @ObservationIgnored private var closedSelectionDuringRestore: UUID?
     @ObservationIgnored private var lastRegularTabID: UUID?
@@ -558,6 +568,7 @@ final class TabManager {
 
     private func rememberClosedTabs(_ ids: Set<UUID>) {
         var positions: [TabSet: Int] = [:]
+        let closedAt = Date.now
         undoTabs = tabs.compactMap { tab in
             guard !tab.isPrivate else { return nil }
             let position = positions[tab.set, default: 0]
@@ -565,7 +576,7 @@ final class TabManager {
             guard ids.contains(tab.id), tab.canKeepPage else { return nil }
             return ClosedTab(id: tab.id, title: tab.title, url: tab.sessionURL.map(Kagi.withoutToken),
                              group: tab.group, position: position, pinned: tab.isPinned,
-                             selected: tab.id == selectedTabID)
+                             selected: tab.id == selectedTabID, closedAt: closedAt)
         }
         let recents = undoTabs.reversed().filter { $0.url != nil && !browser.privacy.isUnrecorded($0.url) }
         if !recents.isEmpty {
@@ -598,21 +609,35 @@ final class TabManager {
         browser.persist(recentlyClosed, key: browser.session.closed)
     }
 
-    /// Drops closed tabs whose site is no longer recorded. Returns what is left when any were.
-    func forgetUnrecorded() -> [ClosedTab]? {
+    func forgetUnrecorded() {
         let kept = recentlyClosed.filter { !browser.privacy.isUnrecorded($0.url) }
-        guard kept.count != recentlyClosed.count else { return nil }
+        guard kept.count != recentlyClosed.count else { return }
         recentlyClosed = kept
-        return kept
+        profile.snapshots.save(kept, key: browser.session.closed)
+    }
+
+    // A profile clear also owns parked windows. Only the initiating action confirms.
+    func eraseClosed(in range: Range<Date>?) -> Bool {
+        let before = recentlyClosed.count + undoTabs.count
+        if let range {
+            if restoreMetadata != nil { removedDuringRestore.append(range) }
+            recentlyClosed.removeAll { $0.closedAt.map(range.contains) == true }
+            undoTabs.removeAll { $0.closedAt.map(range.contains) == true }
+        } else {
+            clearedDuringRestore = true
+            if restoreMetadata != nil { profile.snapshots.remove(browser.session.closed) }
+            removedDuringRestore.removeAll()
+            recentlyClosed.removeAll()
+            undoTabs.removeAll()
+        }
+        if restoreMetadata == nil { profile.snapshots.save(recentlyClosed, key: browser.session.closed) }
+        return before != recentlyClosed.count + undoTabs.count
     }
 
     func clearClosed() {
-        clearedDuringRestore = true
-        if !browser.retired { profile.forgetBackup(for: browser.session.closed) }
-        let changed = !recentlyClosed.isEmpty || !undoTabs.isEmpty
-        undoTabs.removeAll()
-        removeClosed(Set(recentlyClosed.map(\.id)))
-        if changed { browser.haptics.play(.discard) }
+        guard !browser.retired else { return }
+        profile.forgetBackup(for: browser.session.closed)
+        if eraseClosed(in: nil) { browser.haptics.play(.discard) }
     }
 
     func reopen(_ closed: ClosedTab, in tab: BrowserTab? = nil) {
@@ -746,6 +771,7 @@ final class TabManager {
         return Task { [restoreSession, profile] in
             await restoreSession?.value
             await profile.hydrateLibrary?.value
+            await profile.closedCleanup?.value
             await profile.snapshots.finish()
             finish()
         }

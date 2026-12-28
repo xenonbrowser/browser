@@ -318,6 +318,14 @@ final class PrivacyController {
         matches(host, in: manual) || (excludeAdultSites && AdultSiteList.matchesBundled(host))
     }
 
+    // The cache key includes the port. Match the host with the rule snapshot that requested the purge,
+    // even if the user switches off automatic exclusion before the file worker runs.
+    nonisolated static func excludesIcon(_ site: String, manual: Set<String>, adult: AdultSiteList?,
+                                         excludeAdult: Bool) -> Bool {
+        let host = URL(string: "https://\(site)")?.host
+        return matches(host, in: manual) || (excludeAdult && (adult?.contains(host) ?? AdultSiteList.hasAdultTLD(host)))
+    }
+
     func addUnrecordedSite(_ host: String) {
         guard !browser.retired else { return }
         guard let host = PrivacySettings.newUnrecordedHost(host, existing: profile.unrecordedSites) else { return }
@@ -329,6 +337,7 @@ final class PrivacyController {
         browser.persist(profile.history, key: Keys.history)
         for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.history) }
         profile.purgeClosedTabs()
+        profile.purgeUnrecordedIcons()
         browser.haptics.play(.libraryChange)
     }
 
@@ -355,6 +364,7 @@ final class PrivacyController {
         for window in profile.windows.allObjects { await window.tabManager.restoreMetadata?.value }
         profile.purgeClosedTabs()
         await profile.hydrateLibrary?.value
+        await profile.siteIcons.finishPurging()
         await profile.snapshots.finish(includingPictures: false)
         guard generation == lockGeneration, !sites.isDisjoint(with: profile.unrecordedSites) else { return }
         profile.unrecordedSites.subtract(sites)

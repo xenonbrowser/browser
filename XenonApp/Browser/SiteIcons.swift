@@ -53,7 +53,7 @@ struct IconTile: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
         .accessibilityHidden(true)
-        .task(id: [site, url?.absoluteString]) {
+        .task(id: [site, url?.absoluteString, String(icons.lastPurge)]) {
             guard icons.kept(for: site) == nil else { return }
             let generation = icons.generation
             let image: UIImage?
@@ -95,6 +95,10 @@ struct ObservingIcons<Content: View>: View {
     /// The addresses that answered with something other than an icon. They are not asked again until the icons
     /// are cleared or Xenon is launched again.
     private var misses = Set<URL>()
+    // A tile and a finished navigation share the same download policy. An existing
+    // saved icon can still be read without contacting the site.
+    var allowsDownload: (String) -> Bool = { _ in true }
+    private(set) var lastPurge = 0
     /// An answer that arrives after its history was cleared is discarded.
     @Published private(set) var generation = 0
 
@@ -180,7 +184,7 @@ struct ObservingIcons<Content: View>: View {
         let cached = await restore(site, since: started)
         guard generation == started, !Task.isCancelled else { return nil }
         if let cached { return cached }
-        guard let url, !misses.contains(url) else { return nil }
+        guard let url, !misses.contains(url), allowsDownload(site) else { return nil }
         if let task = downloads[site] { return await task.value }
         let task = Task<UIImage?, Never> {
             defer { if generation == started { downloads[site] = nil } }
@@ -240,14 +244,41 @@ struct ObservingIcons<Content: View>: View {
         defaults.set(true, forKey: key)
     }
 
-    func clear() {
+    private func invalidate() {
         generation += 1
         diskReads.values.forEach { $0.cancel() }
         diskReads.removeAll()
         downloads.values.forEach { $0.cancel() }
         downloads.removeAll()
         misses.removeAll()
-        Self.files.async { [store] in store.clear() }
         shown.removeAllObjects()
+    }
+
+    func clear() {
+        invalidate()
+        Self.files.async { [store] in store.clear() }
+    }
+
+    func purge(manual: Set<String>, adult: AdultSiteList?, excludeAdult: Bool,
+               bookmarks: [Bookmark], favorites: [QuickLink]) {
+        guard !manual.isEmpty || excludeAdult else { return }
+        invalidate()
+        // Remount visible tiles from the retained files after a selective purge.
+        lastPurge = generation
+        Self.files.async { [store] in
+            var saved = Set(bookmarks.compactMap { AddressSuggestions.site(of: $0.url) })
+            for favorite in favorites {
+                if let url = BrowserAddressResolver.resolveSaved(favorite.address),
+                   let site = AddressSuggestions.site(of: url) { saved.insert(site) }
+            }
+            store.remove { site in
+                guard !saved.contains(site) else { return false }
+                return PrivacyController.excludesIcon(site, manual: manual, adult: adult, excludeAdult: excludeAdult)
+            }
+        }
+    }
+
+    func finishPurging() async {
+        await onDisk { _ in () }
     }
 }

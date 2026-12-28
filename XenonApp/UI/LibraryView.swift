@@ -4,6 +4,8 @@ import SwiftUI
 import XenonCore
 
 struct LibraryView: View {
+    static let clearHistoryMessage = "This also clears past searches, Recently Closed, and Undo Close in every window of this profile. Open tabs stay open."
+
     @Environment(BrowserStore.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserTheme) private var theme
@@ -271,6 +273,9 @@ private struct HistoryRange: View {
                     }
                     dismiss()
                 }
+            } message: {
+                Text(all ? LibraryView.clearHistoryMessage :
+                    "This also removes past searches and clears Recently Closed and Undo Close for these dates in every window of this profile.")
             }
         }.presentationDetents([.medium, .large])
     }

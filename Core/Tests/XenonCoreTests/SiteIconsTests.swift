@@ -129,6 +129,64 @@ final class SiteIconLifecycleTests: XCTestCase {
         XCTAssertNil(icons.kept(for: Self.sites[SiteIcons.batch]), "An icon read before the clear must not come back")
     }
 
+    func testUnrecordedVisitCannotKeepItsIconOnDisk() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            if path == "/mark.png" { return ("image/png", LocalPageFixture.pixel) }
+            return ("text/html", Data("<link rel='icon' href='/mark.png'>".utf8))
+        }
+        let page = try local.url()
+        let site = try XCTUnwrap(AddressSuggestions.site(of: page))
+        let disk = SiteIconStore(directory: fixture.directory.appending(path: "Icons"))
+        let icons = SiteIcons(directory: disk.directory) { _ in LocalPageFixture.pixel }
+        let browser = await fixture.browser(icons: icons)
+        await browser.privacy.prepareContentRules()
+        browser.privacy.addUnrecordedSite(try XCTUnwrap(page.host))
+        XCTAssertTrue(browser.privacy.isUnrecorded(page))
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let found = expectation(description: "Discovered the unrecorded page’s icon")
+        let observation = tab.$faviconURL.compactMap { $0 }.first().sink { _ in found.fulfill() }
+        defer { observation.cancel() }
+        await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        await fulfillment(of: [found], timeout: 15)
+        // A tile can request the same icon while the visit's download is in flight.
+        await icons.keep(from: try XCTUnwrap(tab.faviconURL), for: site, since: icons.generation)
+        XCTAssertNil(disk.data(for: site))
+        XCTAssertNil(icons.kept(for: site))
+        browser.privacy.setExcludeAdultSites(true)
+        defer { browser.privacy.setExcludeAdultSites(false) }
+        await browser.profile.adultSiteUpdate?.value
+        await icons.keep(from: page, for: "example.adult", since: icons.generation)
+        XCTAssertNil(disk.data(for: "example.adult"))
+    }
+
+    func testUnrecordedSiteDropsOnlyUnsavedIconsIncludingLateDownloads() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let disk = SiteIconStore(directory: fixture.directory.appending(path: "Icons"))
+        let kept = ["book.example.org", "favorite.example.org", "other.test"]
+        let removed = ["example.org", "sub.example.org:8080"]
+        for site in kept + removed { disk.keep(LocalPageFixture.pixel, for: site) }
+        try fixture.write([Bookmark(title: "Book", url: URL(string: "https://book.example.org/")!)], key: BrowserStore.Keys.bookmarks)
+        try fixture.write([QuickLink(title: "Favorite", address: "https://favorite.example.org")], key: BrowserStore.Keys.shortcuts)
+        var exclude: (() -> Void)?
+        let icons = SiteIcons(directory: disk.directory) { _ in
+            exclude?()
+            return LocalPageFixture.pixel
+        }
+        let browser = await fixture.browser(icons: icons)
+        await icons.warm(["example.org"])
+        XCTAssertNotNil(icons.kept(for: "example.org"))
+        exclude = { [weak browser] in browser?.privacy.addUnrecordedSite("example.org") }
+        await icons.keep(from: URL(string: "https://late.example.org/icon"), for: "late.example.org", since: icons.generation)
+        XCTAssertNil(icons.kept(for: "example.org"))
+        let reopened = SiteIcons(directory: disk.directory)
+        await reopened.warm(kept + removed + ["late.example.org"])
+        for site in kept { XCTAssertNotNil(reopened.kept(for: site), site) }
+        for site in removed + ["late.example.org"] { XCTAssertNil(disk.data(for: site), site) }
+    }
+
     func testSameSiteLinkDropsThePreviousDocumentsIcon() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

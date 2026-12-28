@@ -72,6 +72,8 @@ struct PrivacySettingsPage: View {
                     isClearing = false
                 }
             }
+        } message: {
+            Text(LibraryView.clearHistoryMessage)
         }
     }
 }
