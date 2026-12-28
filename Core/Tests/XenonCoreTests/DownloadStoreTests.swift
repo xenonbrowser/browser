@@ -201,6 +201,90 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertEqual(AddableFile.name("invite.ics", mimeType: "application/octet-stream"), "invite.ics")
     }
 
+    private func anonymousDownloads() -> (DownloadStore, WKWebView) {
+        let store = DownloadStore(directory: makeTemporaryDirectory(), journal: makeIsolatedDefaults())
+        addTeardownBlock { await store.dispose() }
+        store.reconnect()
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        return (store, WKWebView(frame: .zero, configuration: configuration))
+    }
+
+    private func download(_ name: String, from local: LocalPageFixture, into store: DownloadStore,
+                          in view: WKWebView, referringTo page: URL? = nil) async throws {
+        var request = URLRequest(url: try local.url("/" + name))
+        request.setValue(page?.absoluteString, forHTTPHeaderField: "Referer")
+        store.completed = nil
+        let finished = expectation(description: "Download saved or refused")
+        let observer = store.$completed.combineLatest(store.$transfers)
+            .first { file, transfers in
+                // A refusal handed to WebKit is published before its replacement transfer starts.
+                file != nil || transfers.contains { $0.failure != nil && ($0.background == nil || !$0.needsWebKit) }
+            }
+            .sink { _ in finished.fulfill() }
+        defer { observer.cancel() }
+        let accepted = await store.begin(request, in: view)
+        guard accepted else { return XCTFail("The request should start anonymously") }
+        await fulfillment(of: [finished], timeout: 15)
+    }
+
+    private func checkSavedNames(_ cases: [(String, String)]) async throws {
+        let bytes = Data("file".utf8)
+        let local = try LocalPageFixture { _ in ("application/octet-stream", bytes) }
+        let (store, view) = anonymousDownloads()
+        for (suggested, expected) in cases {
+            try await download(suggested, from: local, into: store, in: view)
+            XCTAssertEqual(store.completed?.lastPathComponent, expected, store.transfers.first?.failure ?? "")
+            if let file = store.completed { XCTAssertEqual(try Data(contentsOf: file), bytes) }
+            for transfer in store.transfers { store.cancel(transfer) }
+        }
+    }
+
+    func testSavedNamesFitIncludingTheCopyNumber() async throws {
+        let limit = String(repeating: "a", count: 251) + ".txt"
+        let emoji = "👩🏽‍💻"
+        try await checkSavedNames([
+            ("long" + limit, "long" + String(repeating: "a", count: 247) + ".txt"),
+            (limit, limit), (limit, String(repeating: "a", count: 249) + " 2.txt"),
+            (String(repeating: "界", count: 90) + ".txt", String(repeating: "界", count: 83) + ".txt"),
+            (String(repeating: emoji, count: 18) + ".txt", String(repeating: emoji, count: 16) + ".txt"),
+            ("a." + String(repeating: "x", count: 260), "a." + String(repeating: "x", count: 253))
+        ])
+    }
+
+    func testSavedNamesExposeTheRealExtension() async throws {
+        try await checkSavedNames([
+            ("invoice\u{202E}fdp.exe", "invoicefdp.exe"),
+            ("عربي\u{200E}עברית\u{2067}👩🏽‍💻\u{2069}\u{7}.txt", "عربيעברית👩🏽‍💻.txt"),
+            ("\u{200F}\u{202A}\u{202C}", "Download")
+        ])
+    }
+
+    func testForbiddenDownloadUsesThePageRequestOnlyForThatFile() async throws {
+        let bytes = Data("file".utf8)
+        let local = try LocalPageFixture(requiresReferrer: "/notes.txt") { _ in ("application/octet-stream", bytes) }
+        let (store, view) = anonymousDownloads()
+        let page = try local.url("/article")
+        try await download("notes.txt", from: local, into: store, in: view, referringTo: page)
+        XCTAssertEqual(local.count("/notes.txt"), 2)
+        XCTAssertTrue(local.sentReferrer("/notes.txt"))
+        let saved = try XCTUnwrap(store.completed)
+        XCTAssertEqual(try Data(contentsOf: saved), bytes)
+        try await download("other.txt", from: local, into: store, in: view, referringTo: page)
+        XCTAssertFalse(local.sentReferrer("/other.txt"))
+        XCTAssertEqual(store.completed?.lastPathComponent, "other.txt")
+    }
+
+    func testRepeatedForbiddenStopsWithoutSavingTheErrorPage() async throws {
+        let local = try LocalPageFixture(forbids: "/denied.txt") { _ in ("text/html", Data("Denied".utf8)) }
+        let (store, view) = anonymousDownloads()
+        try await download("denied.txt", from: local, into: store, in: view)
+        XCTAssertEqual(local.count("/denied.txt"), 2)
+        XCTAssertEqual(store.transfers.first?.failure, "The site refused this download.")
+        await store.refresh()
+        XCTAssertTrue(store.files.isEmpty)
+    }
+
     func testFormsAndAuthenticatedDownloadsStayWithWebKit() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

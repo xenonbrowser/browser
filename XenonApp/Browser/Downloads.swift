@@ -15,8 +15,10 @@ final class DownloadStore: NSObject, ObservableObject {
         weak var page: WKWebView?
         var background: URLSessionDownloadTask?
         var original: URL?
+        /// Keep the page's GET in memory only. Neither the background session nor the journal gets its headers.
+        var pageRequest: URLRequest?
         var fromForm = false
-        /// The site asked for a sign-in, which only WebKit has.
+        /// The site refused an anonymous transfer.
         var needsWebKit = false
         @MainActor var progress: Progress? { background?.progress ?? download?.progress }
         var destination: URL?
@@ -24,7 +26,7 @@ final class DownloadStore: NSObject, ObservableObject {
         var finishing = false
 
         @MainActor var retryRequest: URLRequest? {
-            if let original { return URLRequest(url: original) }
+            if let original { return pageRequest ?? URLRequest(url: original) }
             guard !fromForm, let request = download?.originalRequest, request.httpMethod == "GET",
                   request.url?.isHTTPOrHTTPS == true else { return nil }
             return request
@@ -160,21 +162,22 @@ final class DownloadStore: NSObject, ObservableObject {
               let host = url.host?.lowercased(), !challenged.contains(host) else { return false }
         let cookies = await view.configuration.websiteDataStore.httpCookieStore.allCookies()
         guard !disposed, !cookies.contains(where: { host.isHost(within: $0.domain) }) else { return false }
-        start(url)
+        start(url, request: request, page: view)
         return true
     }
 
-    private func start(_ url: URL) {
+    private func start(_ url: URL, request: URLRequest?, page: WKWebView?) {
         let task = session.downloadTask(with: url)
-        _ = attach(task)
+        _ = attach(task, request: request, page: page)
         completed = nil
         task.resume()
     }
 
-    private func attach(_ task: URLSessionDownloadTask) -> Int? {
+    private func attach(_ task: URLSessionDownloadTask, request: URLRequest? = nil, page: WKWebView? = nil) -> Int? {
         guard !disposed, !cancelled.contains(task.taskIdentifier), let url = task.originalRequest?.url else { return nil }
         if let index = transfers.firstIndex(where: { $0.background?.taskIdentifier == task.taskIdentifier }) { return index }
-        transfers.append(Transfer(name: AddableFile.name(url.lastPathComponent), background: task, original: url))
+        transfers.append(Transfer(name: AddableFile.name(url.lastPathComponent), page: page, background: task,
+                                  original: url, pageRequest: request))
         return transfers.count - 1
     }
 
@@ -206,11 +209,11 @@ final class DownloadStore: NSObject, ObservableObject {
         if let url = item.original, !item.needsWebKit {
             transfers.remove(at: index)
             rememberFailures()
-            start(url)
+            start(url, request: item.pageRequest, page: item.page)
             return
         }
         let next = Transfer(name: item.name, page: item.page ?? item.download?.webView, original: item.original,
-                            needsWebKit: item.needsWebKit)
+                            pageRequest: item.pageRequest, needsWebKit: item.needsWebKit)
         transfers[index] = next
         rememberFailures()
         completed = nil
@@ -283,14 +286,17 @@ final class DownloadStore: NSObject, ObservableObject {
                 failed.finishing = false
                 failed.failure = error.localizedDescription
                 let challengedRequest = (error as? URLError)?.code == .userAuthenticationRequired
+                // Only a sign-in challenge applies to later files from this host. Keep its profile-only retry.
+                failed.needsWebKit = challengedRequest || (task.response as? HTTPURLResponse)?.statusCode == 403
                 if challengedRequest {
-                    failed.needsWebKit = true
+                    failed.page = nil
+                    failed.pageRequest = nil
                     if let host = failed.original?.host?.lowercased() { challenged.insert(host) }
                 }
                 transfers[current] = failed
                 // The refusal sent no file, so asking again as the page would repeats nothing. WebKit needs Xenon
                 // open. In the background, and when WebKit is refused too, the transfer waits for the person.
-                if challengedRequest && UIApplication.shared.applicationState != .background { return retry(failed) }
+                if failed.needsWebKit && UIApplication.shared.applicationState != .background { return retry(failed) }
                 rememberFailures()
             }
         }
@@ -317,6 +323,9 @@ final class DownloadStore: NSObject, ObservableObject {
     /// The page a site sends with a failure is not the file.
     private nonisolated static func requireFile(_ response: URLResponse?) throws {
         guard let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) else { return }
+        if status == 403 {
+            throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "The site refused this download."])
+        }
         guard status == 401 else { throw URLError(.badServerResponse) }
         throw URLError(.userAuthenticationRequired, userInfo: [
             NSLocalizedDescriptionKey: "This file needs a sign-in. Sign in on its site, then retry."
@@ -387,7 +396,7 @@ extension DownloadStore: WKDownloadDelegate {
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String) async -> URL? {
         guard let index = transfers.firstIndex(where: { $0.download === download }) else { return nil }
-        transfers[index].name = AddableFile.name(URL(filePath: suggestedFilename).lastPathComponent)
+        transfers[index].name = AddableFile.name(suggestedFilename)
         do {
             try Self.requireFile(response)
             if disk.isPrivate { await Self.privateCleanup.value }
@@ -481,8 +490,13 @@ enum AddableFile: CaseIterable {
     }
 
     /// iOS knows no extension for a pass's type, so a file the server named only by its type keeps it in its name.
-    static func name(_ component: String, mimeType: String? = nil) -> String {
-        let name = component.isEmpty || component == "/" || component == "." || component == ".." ? "Download" : component
+    static func name(_ suggested: String, mimeType: String? = nil) -> String {
+        // Keep the visible component identical in progress and on disk. Emoji joiners are not controls.
+        let component = (suggested as NSString).lastPathComponent
+        let clean = String(component.unicodeScalars.filter {
+            $0.properties.generalCategory != .control && !$0.properties.isBidiControl
+        })
+        let name = clean.isEmpty || clean == "/" || clean == "." || clean == ".." ? "Download" : clean
         guard let type = mimeType?.lowercased(), let kind = allCases.first(where: { $0.mimeTypes.contains(type) }),
               AddableFile(file: URL(filePath: name)) != kind else { return name }
         return name + "." + kind.extensions[0]
@@ -572,17 +586,26 @@ private actor DownloadFiles {
             values.isExcludedFromBackup = true
             try folder.setResourceValues(values)
         }
-        // The server names the file; only its last path component is trusted.
-        let name = URL(filePath: suggestedFilename).lastPathComponent
-        let wanted = directory.appending(path: AddableFile.name(name, mimeType: mimeType))
-        var destination = wanted
-        var copy = 2
-        while reserved[destination] != nil || FileManager.default.fileExists(atPath: destination.path) {
-            let stem = wanted.deletingPathExtension().lastPathComponent + " \(copy)"
-            destination = directory.appending(path: stem)
-            if !wanted.pathExtension.isEmpty { destination.appendPathExtension(wanted.pathExtension) }
+        let wanted = AddableFile.name(suggestedFilename, mimeType: mimeType)
+        let ext = (wanted as NSString).pathExtension
+        let suffix = ext.isEmpty ? "" : "." + ext
+        var copy = 1
+        var destination: URL
+        repeat {
+            let counter = copy == 1 ? "" : " \(copy)"
+            // A suffix that leaves no room for a stem is itself part of the name to shorten.
+            let available = 255 - counter.utf8.count
+            let ending = suffix.utf8.count < available ? suffix : ""
+            let budget = available - ending.utf8.count
+            var room = budget
+            let stem = wanted.dropLast(ending.count).prefix { character in
+                room -= character.utf8.count
+                return room >= 0
+            }
+            let prefix = stem.isEmpty ? "Download".prefix(budget) : stem
+            destination = directory.appending(component: String(prefix) + counter + ending)
             copy += 1
-        }
+        } while reserved[destination] != nil || FileManager.default.fileExists(atPath: destination.path)
         // WebKit can leave a truncated file at its destination on failure. Publish
         // atomically only after success, without ever deleting a Files user's file.
         let temporary = isPrivate ? directory.appending(path: "." + UUID().uuidString)
