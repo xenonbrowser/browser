@@ -494,6 +494,15 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(tab.dialogs.permission(in: view, host: host), .deny)
     }
 
+    /// Supplying a URL to newTab would queue a second load while privacy rules are pending.
+    private func inlinePage(_ html: String, at page: URL, in browser: BrowserStore, isPrivate: Bool = false,
+                            file: StaticString = #filePath, line: UInt = #line) async -> (BrowserTab, WKWebView) {
+        let tab = browser.tabManager.newTab(isPrivate: isPrivate)
+        let view = tab.displayWebView()
+        await completedNavigation(of: tab, action: { view.loadHTMLString(html, baseURL: page) }, file: file, line: line)
+        return (tab, view)
+    }
+
     func testLocationChoiceBelongsToOneSiteInVisibleRegularTabs() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -501,8 +510,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let allowed = URL(string: "https://www.maps.example/")!, declined = URL(string: "https://ads.maps.example/")!
         browser.privacy.updateSite(for: allowed) { $0.location = true }
         browser.privacy.updateSite(for: declined) { $0.location = false }
-        let regular = browser.tabManager.newTab(url: allowed), view = regular.displayWebView()
-        await completedNavigation(of: regular) { view.loadHTMLString("Maps", baseURL: allowed) }
+        let (regular, view) = await inlinePage("Maps", at: allowed, in: browser)
         var decision = await regular.dialogs.locationPermission(in: view, host: "www.maps.example")
         XCTAssertEqual(decision, .grant)
         decision = await regular.dialogs.locationPermission(in: view, host: "ads.maps.example")
@@ -533,8 +541,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let browser = await fixture.browser()
         let source = URL(string: "https://source.example/")!, allowed = URL(string: "https://maps.example/")!
         browser.privacy.updateSite(for: allowed) { $0.location = true }
-        let tab = browser.tabManager.newTab(url: source), view = tab.displayWebView()
-        await completedNavigation(of: tab) { view.loadHTMLString("Source", baseURL: source) }
+        let (tab, view) = await inlinePage("Source", at: source, in: browser)
         let next = try XCTUnwrap(view.loadHTMLString("Maps", baseURL: allowed))
         tab.webView(view, didStartProvisionalNavigation: next)
         var decision = await tab.dialogs.locationPermission(in: view, host: "maps.example")
@@ -549,8 +556,7 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let page = URL(string: "https://maps.example/")!
-        let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
-        await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
+        let (tab, view) = await inlinePage("Maps", at: page, in: browser)
         var reloads = 0
         func denyLocation() {
             tab.siteSettingsChanged(for: "maps.example", from: SiteSettings(), to: SiteSettings(location: false)) { _ in
@@ -581,10 +587,9 @@ final class BrowserPrivacyTests: XCTestCase {
         let browser = await fixture.browser()
         let page = URL(string: "https://maps.example/")!
         for isPrivate in [false, true] {
-            let tab = browser.tabManager.newTab(isPrivate: isPrivate, url: page), view = tab.displayWebView()
+            let (tab, view) = await inlinePage("Maps", at: page, in: browser, isPrivate: isPrivate)
             let window = try showing(view)
             defer { window.isHidden = true }
-            await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
             let root = try XCTUnwrap(window.rootViewController)
             async let decision = tab.dialogs.locationPermission(in: view, host: "maps.example")
             if isPrivate {
@@ -608,10 +613,9 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let page = URL(string: "http://router.example:8080/")!
-        let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
+        let (tab, view) = await inlinePage("Router", at: page, in: browser)
         let window = try showing(view)
         defer { window.isHidden = true }
-        await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
         let root = try XCTUnwrap(window.rootViewController)
         let basic = NSURLAuthenticationMethodHTTPBasic
         let unasked: [(String, URLProtectionSpace)] = [
@@ -690,10 +694,9 @@ final class BrowserPrivacyTests: XCTestCase {
             })
         ]
         for (name, leave) in leaving {
-            let tab = browser.tabManager.newTab(isPrivate: true, url: page), view = tab.displayWebView()
+            let (tab, view) = await inlinePage("Router", at: page, in: browser, isPrivate: true)
             let window = try showing(view)
             defer { window.isHidden = true }
-            await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
             let root = try XCTUnwrap(window.rootViewController)
             let answers = challenge(tab, in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
             XCTAssertTrue(root.presentedViewController is UIAlertController, name)
@@ -739,10 +742,9 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let page = URL(string: "http://router.example:8080/")!
-        let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
+        let (tab, view) = await inlinePage("Router", at: page, in: browser)
         let window = try showing(view)
         defer { window.isHidden = true }
-        await completedNavigation(of: tab) { view.loadHTMLString("Router", baseURL: page) }
         browser.tabManager.newTab()
         browser.tabManager.openInSplitView(tab)
         let answers = challenge(tab, in: view, signInSpace(method: NSURLAuthenticationMethodHTTPBasic))
