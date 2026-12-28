@@ -67,6 +67,20 @@ struct LibraryModelsTests {
         #expect(entry.visitCount == 5)
         #expect(entry.excluding(first..<latest)?.visitCount == 2)
         #expect(entry.excluding(latest..<Date.distantFuture)?.lastVisitedAt == first)
+        entry.includeVisits(from: HistoryEntry(title: "Late", url: page, lastVisitedAt: first))
+        #expect(entry.lastVisitedAt == latest)
+        #expect(entry.days == [first: 4, latest: 2])
+    }
+
+    @Test func revisitingAnEarlierTimestampKeepsAllVisits() throws {
+        let first = Date(timeIntervalSince1970: 1_700_000_000)
+        let next = try #require(Calendar.current.date(byAdding: .day, value: 1, to: first))
+        var entry = HistoryEntry(title: "A", url: URL(string: "https://example.org")!,
+                                 lastVisitedAt: first, visitCount: 3)
+        entry.recordVisit(at: next)
+        entry.recordVisit(at: first)
+        #expect(entry.days == [first: 4, next: 1])
+        #expect(entry.excluding(next..<Date.distantFuture)?.visitCount == 4)
     }
 
     @Test func historyEntryClampsInitialVisitCount() {

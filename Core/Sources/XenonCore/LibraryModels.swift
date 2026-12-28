@@ -73,7 +73,9 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
 
     public var days: [Date: Int] {
         var visits = previousDays ?? [:]
-        visits[lastVisitedAt] = visitCount - visits.values.reduce(0, +)
+        // A clock change can put the current timestamp back in the saved buckets.
+        visits.removeValue(forKey: lastVisitedAt)
+        visits[lastVisitedAt] = max(1, visitCount - visits.values.reduce(0, +))
         return visits
     }
 
@@ -113,7 +115,7 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
         var combined = days
         for (date, count) in newer.days { combined[date, default: 0] += count }
         title = newer.title
-        lastVisitedAt = newer.lastVisitedAt
+        lastVisitedAt = max(lastVisitedAt, newer.lastVisitedAt)
         visitCount += newer.visitCount
         combined.removeValue(forKey: lastVisitedAt)
         previousDays = combined.isEmpty ? nil : combined
