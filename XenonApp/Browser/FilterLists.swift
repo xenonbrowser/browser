@@ -53,6 +53,7 @@ final class FilterLists: ObservableObject {
     typealias Compiler = @MainActor (WKContentRuleListStore, String, String) async throws -> WKContentRuleList?
     private static let choicesKey = "xenon.filters.choices"
     private static let checkedKey = "xenon.filters.checked"
+    private static let linkRulesCheckedKey = "xenon.filters.linkRulesChecked"
     private static let shieldsKey = "xenon.filters.shields"
     // Raise this when the converter's output changes, or cached editions keep the rules they had.
     private nonisolated static let identifierPrefix = "dev.kil.xenon.filters.v7."
@@ -82,6 +83,10 @@ final class FilterLists: ObservableObject {
     private var revision = 0
     private var disposed = false
     private var operation: Task<[Part]?, Never>?
+    private var refreshing = Set<String>()
+    private var shieldsRevision = 0
+    private var shieldTasks: [String: Task<WKContentRuleList, Error>] = [:]
+    private var shieldCleanup: Task<Void, Never>?
 
     init(
         defaults: UserDefaults = .standard,
@@ -179,12 +184,27 @@ final class FilterLists: ObservableObject {
         return await rebuild(settings).value ?? []
     }
 
+    // Another window can activate before the first finishes. Only completed checks belong on disk.
+    private func beginRefresh(_ key: String) -> Bool {
+        guard !disposed, !Task.isCancelled, now().timeIntervalSince1970 - defaults.double(forKey: key) > 86_400
+        else { return false }
+        return refreshing.insert(key).inserted
+    }
+
     @discardableResult
     func refresh(settings: PrivacySettings = .init()) async -> [Part]? {
-        let checked = now().timeIntervalSince1970
-        guard !disposed, checked - defaults.double(forKey: Self.checkedKey) > 86_400 else { return nil }
-        defaults.set(checked, forKey: Self.checkedKey)
-        let parts = await rebuild(settings, downloading: Set(selected(settings).map(\.id))).value
+        var parts: [Part]?
+        if store != nil, beginRefresh(Self.checkedKey) {
+            defer { refreshing.remove(Self.checkedKey) }
+            let ids = Set(selected(settings).map(\.id))
+            let task = rebuild(settings, downloading: ids)
+            let request = revision
+            parts = await task.value
+            // Every selected source was requested. A valid unchanged edition also counts as a success.
+            if request == revision, !task.isCancelled, !Task.isCancelled, ids.isEmpty || !ids.isSubset(of: failed) {
+                defaults.set(now().timeIntervalSince1970, forKey: Self.checkedKey)
+            }
+        }
         await refreshLinkRules(settings)
         return parts
     }
@@ -197,11 +217,15 @@ final class FilterLists: ObservableObject {
 
     /// The current rules stay until a download proves usable.
     private func refreshLinkRules(_ settings: PrivacySettings) async {
-        guard let source = linkSource, source.group.allowed(by: settings) else { return }
+        guard let source = linkSource, source.group.allowed(by: settings), beginRefresh(Self.linkRulesCheckedKey)
+        else { return }
+        defer { refreshing.remove(Self.linkRulesCheckedKey) }
         await linkRulesTask?.value
-        guard let data = try? await fetch(source.address), let rules = await Self.linkRules(from: data), !disposed else { return }
+        guard !disposed, !Task.isCancelled, let data = try? await fetch(source.address),
+              let rules = await Self.linkRules(from: data), !disposed, !Task.isCancelled else { return }
         linkRules = rules
-        try? await saveDownloads([source.id: data], directory)
+        guard (try? await saveDownloads([source.id: data], directory)) != nil, !disposed, !Task.isCancelled else { return }
+        defaults.set(now().timeIntervalSince1970, forKey: Self.linkRulesCheckedKey)
     }
 
     @concurrent private static func linkRules(from files: [URL?]) async -> LinkCleaningRules? {
@@ -263,12 +287,13 @@ final class FilterLists: ObservableObject {
         }
         guard !Task.isCancelled else { return nil }
         let old = snapshot
+        let hasLiveCoverage = !liveOwners.isEmpty && liveOwners == Set(old.selection).subtracting(old.missing)
         let date = now()
         var rejected: [String: Set<String>] = [:]
         while !Task.isCancelled {
             let prepared = await Self.prepare(selection, downloaded: downloads, bundled: bundled,
                                               directory: directory, previous: old, date: date,
-                                              downloading: downloading, excluding: rejected)
+                                              downloading: downloading, excluding: rejected, hasLiveCoverage: hasLiveCoverage)
             guard !Task.isCancelled else { return nil }
             let next = prepared.snapshot
             // Missing contains only selected sources that exhausted every fallback.
@@ -364,7 +389,7 @@ final class FilterLists: ObservableObject {
     @concurrent private static func prepare(
         _ selection: [Source], downloaded: [String: Data], bundled: [String: URL]?,
         directory: URL, previous: Snapshot, date: Date,
-        downloading: Set<String>, excluding rejected: [String: Set<String>]
+        downloading: Set<String>, excluding rejected: [String: Set<String>], hasLiveCoverage: Bool
     ) async -> Prepared {
         var result = Prepared(snapshot: Snapshot(editions: previous.editions, selection: selection.map(\.id)))
         var failures = (previous.rejected ?? []).intersection(result.snapshot.selection).subtracting(downloading)
@@ -395,7 +420,7 @@ final class FilterLists: ObservableObject {
         }
         result.snapshot.identifier = identifierPrefix + SHA256.hash(data: Data(identities.joined(separator: ",").utf8)).hexString
         result.snapshot.rejected = failures
-        if !downloading.isEmpty, result.snapshot.identifier == previous.identifier,
+        if hasLiveCoverage, !downloading.isEmpty, result.snapshot.identifier == previous.identifier,
            result.snapshot.selection == previous.selection {
             result.unchanged = true
             result.snapshot.owners = previous.owners
@@ -443,12 +468,30 @@ final class FilterLists: ObservableObject {
     func builtInRules(_ json: String) async throws -> WKContentRuleList {
         guard !disposed, let store else { throw CocoaError(.fileWriteUnknown) }
         let id = "dev.kil.xenon.shields." + SHA256.hash(data: Data(json.utf8)).hexString
-        if let cached = try? await lookup(store, id) { return cached }
-        guard let list = try await compiler(store, id, json) else { throw CocoaError(.fileWriteUnknown) }
+        shieldsRevision += 1
+        let request = shieldsRevision
+        // A window switching back must not reuse a list while WebKit is deleting it.
+        await shieldCleanup?.value
         guard !disposed else { throw CancellationError() }
+        let task = shieldTasks[id] ?? Task {
+            if let cached = try? await lookup(store, id) { return cached }
+            guard let list = try await compiler(store, id, json) else { throw CocoaError(.fileWriteUnknown) }
+            return list
+        }
+        shieldTasks[id] = task
+        defer { if shieldTasks[id] == task { shieldTasks[id] = nil } }
+        let list = try await task.value
+        guard !disposed else { throw CancellationError() }
+        guard request == shieldsRevision else { return list }
         let previous = defaults.string(forKey: Self.shieldsKey) ?? "dev.kil.xenon.shields"
+        guard previous != id else { return list }
         defaults.set(id, forKey: Self.shieldsKey)
-        if previous != id { try? await removeList(store, previous) }
+        shieldTasks[previous] = nil
+        shieldCleanup = Task {
+            defer { shieldCleanup = nil }
+            try? await removeList(store, previous)
+        }
+        await shieldCleanup?.value
         return list
     }
 

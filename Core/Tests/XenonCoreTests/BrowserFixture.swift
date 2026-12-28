@@ -34,6 +34,7 @@ struct BrowserFixture {
         try FileManager.default.createDirectory(at: rules, withIntermediateDirectories: true)
         ruleStore = try XCTUnwrap(WKContentRuleListStore(url: rules))
         defaults.set(Date.distantFuture.timeIntervalSince1970, forKey: "xenon.filters.checked")
+        defaults.set(Date.distantFuture.timeIntervalSince1970, forKey: "xenon.filters.linkRulesChecked")
     }
 
     func browser(

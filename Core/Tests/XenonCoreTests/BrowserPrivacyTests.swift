@@ -179,6 +179,52 @@ final class BrowserPrivacyTests: XCTestCase {
         }
     }
 
+    func testOnlyTheLatestWindowCommitsBuiltInRules() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = #"[{"trigger":{"url-filter":"first"},"action":{"type":"block"}}]"#
+        let second = #"[{"trigger":{"url-filter":"second"},"action":{"type":"block"}}]"#
+        let started = expectation(description: "First window compiling shields")
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        var compiles = 0
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory, bundled: [:],
+                                store: fixture.ruleStore, compiler: { store, id, json in
+            compiles += 1
+            if compiles == 1 {
+                started.fulfill()
+                var iterator = gate.stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        let slow = Task { try await lists.builtInRules(first) }
+        await fulfillment(of: [started], timeout: 15)
+        let joined = expectation(description: "Another window requesting the same shields")
+        let peer = Task {
+            joined.fulfill()
+            return try await lists.builtInRules(first)
+        }
+        await fulfillment(of: [joined], timeout: 15)
+        let newer = try await lists.builtInRules(second)
+        gate.continuation.finish()
+        let older = try await slow.value
+        let shared = try await peer.value
+        XCTAssertEqual(older.identifier, shared.identifier)
+        XCTAssertEqual(compiles, 2)
+        let key = "xenon.filters.shields"
+        XCTAssertEqual(fixture.defaults.string(forKey: key), newer.identifier)
+        let kept = await fixture.ruleStore.availableIdentifiers() ?? []
+        XCTAssertTrue(kept.contains(newer.identifier))
+
+        // Switching back uses the cached first list and retires the second.
+        _ = try await lists.builtInRules(first)
+        XCTAssertEqual(compiles, 2)
+        XCTAssertEqual(fixture.defaults.string(forKey: key), older.identifier)
+        let remaining = await fixture.ruleStore.availableIdentifiers() ?? []
+        XCTAssertEqual(remaining, [older.identifier])
+    }
+
     func testTurningOffBuiltInRulesDetachesThemFromEveryOpenTabUntilTheyReturn() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -740,11 +786,14 @@ final class BrowserPrivacyTests: XCTestCase {
         let fetched = fixture.directory.appending(path: "Fetched")
         try edition("1", rule: "$removeparam=first").write(to: bundled)
         fixture.defaults.removeObject(forKey: "xenon.filters.checked")
+        fixture.defaults.removeObject(forKey: "xenon.filters.linkRulesChecked")
         var instant = Date(timeIntervalSince1970: 1_700_000_000)
+        let ads = edition("1", rule: "/ad.png$image")
         // AdGuard comments out the header of this list.
         var remote = Data("!".utf8) + edition("2", rule: "$removeparam=second")
         let lists = FilterLists(defaults: fixture.defaults, directory: fetched, bundled: ["adguard-links": bundled],
                                 store: fixture.ruleStore, now: { instant }, fetch: { url in
+            if url.lastPathComponent == "easylist.txt" { return ads }
             guard url.lastPathComponent == "17.txt" else { throw URLError(.notConnectedToInternet) }
             return remote
         })
@@ -755,17 +804,25 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(browser.privacy.cleanLink(link, isPrivate: false).query, "second=2")
         XCTAssertFalse(lists.sources.contains { $0.id == "adguard-links" }, "Settings offers no second switch")
 
+        await lists.refresh(settings: .init(stripTrackingParameters: false))
+        XCTAssertEqual(browser.privacy.cleanLink(link, isPrivate: false).query, "second=2")
+        await lists.refresh()
+        XCTAssertEqual(browser.privacy.cleanLink(link, isPrivate: false).query, "first=1")
+        remote = edition("3", rule: "$removeparam=first")
         await lists.refresh()
         XCTAssertEqual(browser.privacy.cleanLink(link, isPrivate: false).query, "first=1")
         instant.addTimeInterval(86_401)
         remote = Data("<html>Sign in to this network</html>".utf8)
         await lists.refresh()
         XCTAssertEqual(browser.privacy.cleanLink(link, isPrivate: false).query, "first=1")
+        remote = edition("3", rule: "$removeparam=first")
+        await lists.refresh()
+        XCTAssertEqual(browser.privacy.cleanLink(link, isPrivate: false).query, "second=2")
 
         let reopened = FilterLists(defaults: fixture.defaults, directory: fetched, bundled: [:], store: fixture.ruleStore)
         await reopened.load(compiling: false)
         await reopened.linkRulesTask?.value
-        XCTAssertEqual(PrivacySettings().cleanedLink(link, rules: reopened.linkRules).query, "first=1")
+        XCTAssertEqual(PrivacySettings().cleanedLink(link, rules: reopened.linkRules).query, "second=2")
     }
 
     func testChangingOnlyTheSearchEngineSavesWithoutUpdatingPrivacyRules() async throws {
@@ -1387,6 +1444,35 @@ final class BrowserPrivacyTests: XCTestCase {
         try await checkBlockedImage(adsEnabled ? "optional" : "ad", in: [browser.tabManager.newTab()])
     }
 
+    func testUnchangedDownloadRebuildsEvictedRulesOnlyUntilTheyAreLive() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let ads = fixture.directory.appending(path: "ads.txt")
+        let data = edition("1", rule: "/ad.png$image")
+        try data.write(to: ads)
+        let directory = fixture.directory.appending(path: "Fetched")
+        let first = FilterLists(defaults: fixture.defaults, directory: directory, bundled: ["easylist": ads],
+                                store: fixture.ruleStore)
+        let original = await first.load()
+        let id = try XCTUnwrap(original.first?.list.identifier)
+        try await fixture.ruleStore.removeContentRuleList(forIdentifier: id)
+
+        var compiled: [String] = []
+        let lists = FilterLists(defaults: fixture.defaults, directory: directory, bundled: ["easylist": ads],
+                                store: fixture.ruleStore, fetch: { _ in data }, compiler: { store, id, json in
+            compiled.append(id)
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        var activated: [String] = []
+        lists.didCommit = { activated += $0.compactMap { $0.list.identifier } }
+        let cached = await lists.load(compiling: false)
+        XCTAssertTrue(cached.isEmpty)
+        _ = await lists.rebuild(.init(), downloading: ["easylist"]).value
+        XCTAssertEqual(activated, [id])
+        _ = await lists.rebuild(.init(), downloading: ["easylist"]).value
+        XCTAssertEqual(compiled, [id])
+    }
+
     func testUnchangedRefreshDuringCleanupKeepsCommittedRules() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1721,6 +1807,30 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertFalse(lists.failed.contains("easyprivacy"))
     }
 
+    func testSupersededRefreshRetriesOnTheNextActivation() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.removeObject(forKey: "xenon.filters.checked")
+        let update = edition("1", rule: "/ad.png$image")
+        var supersede: (() -> Void)?
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                bundled: [:], store: fixture.ruleStore, fetch: { url in
+            guard url.lastPathComponent == "easylist.txt" else { throw URLError(.notConnectedToInternet) }
+            supersede?()
+            return update
+        })
+        await lists.load(compiling: false)
+        var replacement: Task<[FilterLists.Part]?, Never>?
+        supersede = { replacement = lists.rebuild(.init()) }
+        await lists.refresh()
+        supersede = nil
+        let rebuild = try XCTUnwrap(replacement)
+        _ = await rebuild.value
+        XCTAssertTrue(lists.compiledVersions().isEmpty)
+        await lists.refresh()
+        XCTAssertEqual(lists.compiledVersions(), ["easylist": "1"])
+    }
+
     func testRefreshKeepsTheLastCompleteEditionAndHonorsTheForegroundInterval() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1738,9 +1848,10 @@ final class BrowserPrivacyTests: XCTestCase {
             defaults: fixture.defaults, directory: fetched, bundled: ["easylist": bundled], store: fixture.ruleStore,
             now: { instant },
             fetch: { url in
-                requests += 1
                 XCTAssertEqual(url.scheme, "https")
                 guard url.lastPathComponent == "easylist.txt" else { throw URLError(.notConnectedToInternet) }
+                requests += 1
+                instant.addTimeInterval(60)
                 if remote.isEmpty { throw URLError(.serverCertificateUntrusted) }
                 return remote
             },
@@ -1765,21 +1876,22 @@ final class BrowserPrivacyTests: XCTestCase {
         let accepted = await filters.refresh()
         XCTAssertEqual(accepted?.count, 2)
         XCTAssertEqual(filters.compiledVersions(), ["easylist": "2"])
-        XCTAssertEqual(requests, 9)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(fixture.defaults.double(forKey: "xenon.filters.checked"), instant.timeIntervalSince1970)
         let tooSoon = await filters.refresh()
         XCTAssertNil(tooSoon)
-        XCTAssertEqual(requests, 9)
+        XCTAssertEqual(requests, 1)
 
         instant.addTimeInterval(86_401)
         remote = Data()
         let declined = await filters.refresh()
         XCTAssertNil(declined)
-        XCTAssertEqual(requests, 18)
+        XCTAssertEqual(requests, 2)
         XCTAssertEqual(filters.compiledVersions(), ["easylist": "2"])
-        instant.addTimeInterval(86_401)
         remote = edition("3", rule: "/wrong.png$image\n##.advert")
         let rejected = await filters.refresh()
         XCTAssertNil(rejected)
+        XCTAssertEqual(requests, 3)
         let failedID = try XCTUnwrap(rejectedPart)
         XCTAssertTrue(failedID.hasSuffix(".1"))
         XCTAssertEqual(filters.compiledVersions(), ["easylist": "2"])

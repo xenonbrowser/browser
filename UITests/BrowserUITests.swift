@@ -215,6 +215,7 @@ class BrowserUITests: XCTestCase {
         "-xenon.pill.overflow": "",
         "-xenon.address.fillIn": "YES",
         "-xenon.filters.checked": String(Date.distantFuture.timeIntervalSince1970),
+        "-xenon.filters.linkRulesChecked": String(Date.distantFuture.timeIntervalSince1970),
         // The test bundle shares the app's marketing version. Ordinary launches have
         // neither an upgrade nor a deferred sheet left by an interrupted preview.
         "-xenon.version": Bundle(for: BrowserUITests.self).object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0",
