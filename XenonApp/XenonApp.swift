@@ -80,6 +80,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         #endif
         UNUserNotificationCenter.current().delegate = self
         _ = DownloadStore.privateCleanup
+        PageDocument.sweepAbandonedExports()
         Self.profile.downloads.reconnect()
         Task { await Self.profiles.refreshFocus() }
         // Off the launch path, once after an update.

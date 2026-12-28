@@ -579,6 +579,7 @@
       "@reader"
     ],
     "Browser/PageOutput": [
+      "XenonTests/PageToolsHostedTests/testClosingLastPrivateTabRemovesOnlyAbandonedPageExports",
       "@connectionShare",
       "@screenshot",
       "@toolbarScreenshot",
@@ -660,6 +661,7 @@
       "XenonTests/SettingsHostedTests/testHapticStrengthPersistsWhenOpenedFromSearch"
     ],
     "Browser/BrowserStore": [
+      "XenonTests/PageToolsHostedTests/testClosingLastPrivateTabRemovesOnlyAbandonedPageExports",
       "@shared",
       "@profilePages"
     ],

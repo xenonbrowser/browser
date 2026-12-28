@@ -48,6 +48,7 @@ final class BrowserStore {
             privateShieldExceptions.removeAll()
             guard let store = privateDownloads else { return nil }
             privateDownloads = nil
+            PageDocument.sweepAbandonedExports()
             return store.retire()
         }
 

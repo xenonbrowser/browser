@@ -388,6 +388,21 @@ private extension UIScrollView {
 /// Only an explicit save or share survives dismissal.
 final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate,
                                   UIDocumentPickerDelegate, @unchecked Sendable {
+    private nonisolated static let root = FileManager.default.temporaryDirectory.appending(path: "XenonPageExports")
+    private nonisolated static let active = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    nonisolated static func sweepAbandonedExports() {
+        Task.detached(priority: .utility) {
+            let files = FileManager.default
+            guard let folders = try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+            // List first, then check ownership. A concurrent writer registers before creating its folder.
+            let live = active.withLock { $0 }
+            for folder in folders where folder.hasDirectoryPath && !live.contains(folder.lastPathComponent) {
+                try? files.removeItem(at: folder)
+            }
+        }
+    }
+
     let file: URL
     @MainActor private var retained: PageDocument?
     @MainActor private weak var presenter: UIViewController?
@@ -396,12 +411,15 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     @MainActor private weak var controller: UIViewController?
 
     nonisolated init(data: Data, type: UTType = .pdf) throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let id = UUID().uuidString
+        let directory = Self.root.appending(path: id)
         file = directory.appending(path: "Page").appendingPathExtension(for: type)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        _ = Self.active.withLock { $0.insert(id) }
         do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: file, options: [.atomic, .completeFileProtection])
         } catch {
+            _ = Self.active.withLock { $0.remove(id) }
             try? FileManager.default.removeItem(at: directory)
             throw error
         }
@@ -463,7 +481,9 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     }
 
     deinit {
-        Task.detached { [file] in try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let directory = file.deletingLastPathComponent()
+        _ = Self.active.withLock { $0.remove(directory.lastPathComponent) }
+        Task.detached { try? FileManager.default.removeItem(at: directory) }
     }
 
     @MainActor func show(_ controller: UIViewController, from root: UIViewController) {

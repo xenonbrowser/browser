@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import MediaPlayer
+import UniformTypeIdentifiers
 import UIKit
 import WebKit
 import XCTest
@@ -641,6 +642,31 @@ final class PageToolsHostedTests: HostedView {
         try await press("Delete", in: window)
         try await awaitCondition("Deleted the completed download") {
             !downloads.files.contains(saved) && self.accessible(name + ",", in: window, prefix: true) == nil
+        }
+    }
+
+    func testClosingLastPrivateTabRemovesOnlyAbandonedPageExports() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tabs = host.browser.tabManager
+        let tab = tabs.newTab(isPrivate: true)
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: "XenonPageExports")
+        let data = Data("Private page".utf8)
+        let active = try [UTType.pdf, .png].map { try PageDocument(data: data, type: $0) }
+        for document in active {
+            let folder = document.file.deletingLastPathComponent()
+            guard folder.deletingLastPathComponent().path == root.path else {
+                return XCTFail("Page exports outside XenonPageExports cannot be swept after a crash")
+            }
+        }
+        // Leave an identical export behind without a live preview, as a terminated process would.
+        let orphan = root.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: orphan) }
+        try files.copyItem(at: active[0].file.deletingLastPathComponent(), to: orphan)
+        tabs.close(tab)
+        try await awaitCondition("Abandoned export removed") { !files.fileExists(atPath: orphan.path) }
+        for document in active {
+            XCTAssertEqual(try Data(contentsOf: document.file), data)
         }
     }
 
