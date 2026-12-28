@@ -16,7 +16,7 @@ const filesUnder = (dir) =>
 const pageScripts = [...filesUnder("XenonApp/Resources/PageScripts"), ...filesUnder("Core/Sources/XenonCore/Resources/PageScripts")];
 
 test("a documentation or release-note change runs no suite", () => {
-  for (const path of ["changelog.d/XEN-1.json", "README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "site/README.md", ".github/pull_request_template.md", ".coderabbit.yaml", ".gitignore", ...filesUnder("Docs")]) {
+  for (const path of ["changelog.d/XEN-1.json", "README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "TRADEMARKS.md", "LICENSE", "site/README.md", ".github/pull_request_template.md", ".coderabbit.yaml", ".gitignore", ...filesUnder("Docs")]) {
     assert.deepEqual(select(config, [path]).selected, [], path);
   }
 });

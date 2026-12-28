@@ -21,6 +21,8 @@
   <a href="#documentation">Documentation</a>
 </p>
 
+The [GPLv3 license](LICENSE) covers the software. See the [Xenon brand policy](TRADEMARKS.md) for names, logos, app icons and merchandise.
+
 ## Browsing
 
 <p align="center">

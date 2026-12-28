@@ -6,7 +6,7 @@
     "site": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json", "node --test site/build.test.mjs"]}
   },
   "rules": [
-    {"paths": ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "Docs/**", "site/README.md", "changelog.d/**", ".coderabbit.yaml", ".gitignore"], "suites": []},
+    {"paths": ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "TRADEMARKS.md", "LICENSE", "Docs/**", "site/README.md", "changelog.d/**", ".coderabbit.yaml", ".gitignore"], "suites": []},
     {"paths": ["Core/AdblockFFI/**", "rust-toolchain.toml"], "suites": ["ios", "rust"]},
     {"paths": ["UITests/**", "XenonApp/Resources/PageScripts/**", "Core/Sources/XenonCore/Resources/PageScripts/**"], "suites": ["ios", "tooling"]},
     {"paths": ["XenonApp/**", "Core/**", "HostedTests/**", "Extensions/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "patches/**", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party-bangs.js", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m", "scripts/app-icon-bitmaps.test.mjs", "scripts/feature-products.test.mjs"], "suites": ["ios"]},
