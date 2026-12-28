@@ -942,9 +942,9 @@ public final class FeedbackReports {
                 deadline = Task { [timeout] in
                     do { try await timeout() } catch { return }
                     guard !Task.isCancelled else { return }
-                    // Only an unanswered feed is a failure. A slow presentation is not.
+                    // Only an unanswered feed is a failure.
                     if pass.feedPending { feedUnavailable = true }
-                    finishRefresh(pass.changed)
+                    finishRefresh(false)
                 }
                 operation = Task {
                     guard !Task.isCancelled else { return }
@@ -975,7 +975,6 @@ public final class FeedbackReports {
     // One per shared pass, so a late operation cannot report for its successor.
     @MainActor private final class Pass {
         var feedPending = false
-        var changed = false
     }
 
     private func refreshOnce(_ pass: Pass) async -> Bool {
@@ -999,7 +998,9 @@ public final class FeedbackReports {
         apply(result.state)
         // Another report's unreadable receipt keeps the warning without hiding this pass's matches.
         feedUnavailable = result.partial
-        pass.changed = before != items.map(\.history)
+        let changed = before != items.map(\.history)
+        // Once consumed, a notice cannot be retried. Keep background callers waiting for the system handoff.
+        deadline?.cancel()
         var consumed: [FollowedReport] = []
         for item in items where item.pendingNotices != nil {
             do {
@@ -1013,9 +1014,9 @@ public final class FeedbackReports {
             }
             consumed.append(item)
         }
-        // The handoffs are committed. Finish them even if this pass has ended.
+        // Finish committed handoffs even if the last caller explicitly cancelled.
         await present(consumed)
-        return pass.changed
+        return changed
     }
 
     /// One report with news keeps its own sentence. Several share one alert and one sound.

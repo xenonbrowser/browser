@@ -2127,6 +2127,8 @@ private final class TestDeadline: @unchecked Sendable {
     private var pending: CheckedContinuation<Void, Error>?
     // A deadline fired before its pass started waiting still expires it.
     private var fired = false
+    private var cancelled = false
+    var wasCancelled: Bool { lock.withLock { cancelled } }
 
     func wait() async throws {
         try await withTaskCancellationHandler {
@@ -2152,6 +2154,7 @@ private final class TestDeadline: @unchecked Sendable {
 
     private func take() -> CheckedContinuation<Void, Error>? {
         lock.withLock {
+            cancelled = true
             defer { pending = nil }
             return pending
         }
@@ -2245,12 +2248,37 @@ extension FeedbackTests {
 
             transport.duringFeed = nil
             transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
-            alerts.hold(.add) { deadline.fire() }
             let changed = await reports.refresh()
-            XCTAssertTrue(changed, "The deadline still reports the committed update")
-            XCTAssertFalse(reports.unavailable, "A slow presentation is not a feed failure")
+            XCTAssertTrue(changed)
+            XCTAssertFalse(reports.unavailable, "An answered feed clears the warning")
+            XCTAssertEqual(alerts.shown.compactMap(FollowedReport.id(forAlert:)), [item.id])
+        }
+    }
+
+    @MainActor
+    func testBackgroundRefreshWaitsForConsumedAlertPastDeadline() async throws {
+        let publisher = TestPublisher()
+        let alerts = TestAlerts()
+        let deadline = TestDeadline()
+        try await following([negotiate] + registration + [accepted], publisher: publisher,
+                            alerts: alerts, deadline: deadline) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Slow alert" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            let item = try XCTUnwrap(reports.items.first)
+            transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
+
+            alerts.hold(.add) { deadline.fire() }
+            let wake = Task { await reports.backgroundRefresh(silent: true, pushAllowed: true) }
+            await settle { !alerts.added.isEmpty && (deadline.wasCancelled || !reports.refreshing) }
+            XCTAssertTrue(alerts.shown.isEmpty)
+            XCTAssertTrue(reports.refreshing, "The background wake ended before the notification center accepted the alert")
             alerts.release()
-            await settle { alerts.lookups == 1 }
+            let changed = await wake.value
+            XCTAssertTrue(changed)
+            XCTAssertFalse(reports.unavailable, "A slow presentation is not a feed failure")
             XCTAssertEqual(alerts.shown.compactMap(FollowedReport.id(forAlert:)), [item.id],
                            "A slow but current presentation keeps its alert")
         }
@@ -2627,9 +2655,7 @@ extension FeedbackTests {
     func testLateAttemptCannotRemoveANewerAlertAndForgetClearsEveryAttempt() async throws {
         let publisher = TestPublisher()
         let alerts = TestAlerts()
-        let deadline = TestDeadline()
-        try await following([negotiate] + registration + [accepted], publisher: publisher,
-                            alerts: alerts, deadline: deadline) { transport, _, launch in
+        try await following([negotiate] + registration + [accepted], publisher: publisher, alerts: alerts) { transport, _, launch in
             let store = await launch()
             store.edit { $0.notes = "Followed" }
             store.followChoice = .once
@@ -2642,8 +2668,10 @@ extension FeedbackTests {
                               try publisher.page(3, ["ticketCreated", "inProgress", "closedWithoutFix"], for: requests)])
 
             // The old attempt is accepted, then stalls looking up earlier alerts.
-            alerts.hold(.lookup) { deadline.fire() }
-            _ = await reports.refresh()
+            var caller: Task<Bool, Never>?
+            alerts.hold(.lookup) { caller?.cancel() }
+            caller = Task { await reports.refresh() }
+            _ = await caller?.value
             let successor = await reports.refresh()
             XCTAssertTrue(successor)
             XCTAssertEqual(alerts.added.count, 2)
