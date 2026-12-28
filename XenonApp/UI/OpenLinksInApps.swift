@@ -112,7 +112,7 @@ struct PagePromptCard: View {
             let app = prompt.apps.first { $0.name == chosen } ?? prompt.apps.first
             let failed = prompt.failed, openOnce = "Open Once"
             card(close: { tab.linkPrompt = nil }) {
-                IconTile(url: app?.icon, initial: app?.name.prefix(1).uppercased() ?? "↗", size: 48)
+                IconTile.app(app, isPrivate: tab.isPrivate, size: 48)
             } message: {
                 question(prompt, app: app).fixedSize(horizontal: false, vertical: true)
                 if prompt.apps.count > 1, !failed {
@@ -210,6 +210,7 @@ struct PagePromptCard: View {
 
 /// Settings: which links leave Xenon for another app.
 struct OpenLinksSettings: View {
+    let fromPrivate: Bool
     @Environment(BrowserStore.self) private var browser
     @State private var confirmsReset = false
 
@@ -227,7 +228,7 @@ struct OpenLinksSettings: View {
                     rows.forEach { browser[editing: \.linkRules].sites[sites[$0]] = nil }
                 }
                 others(Bindable(browser)[editing: \.linkRules].otherSites)
-                NavigationLink("Your Apps") { YourApps().settingsPage("Your Apps") }
+                NavigationLink("Your Apps") { YourApps(fromPrivate: fromPrivate).settingsPage("Your Apps") }
             } header: {
                 SettingHelpLabel(title: "Site Links",
                                  explanation: "Ask lets you decide before opening web links in an app. Allow skips the prompt. Deny keeps links in Xenon. Saved site choices override Other links.")
@@ -284,6 +285,7 @@ struct OpenLinksSettings: View {
 }
 
 private struct YourApps: View {
+    let fromPrivate: Bool
     @State private var catalog: [LinkApp] = []
     @Environment(BrowserStore.self) private var browser
     @State private var search = ""
@@ -307,7 +309,7 @@ private struct YourApps: View {
                                     .foregroundStyle(.secondary)
                             }
                         } icon: {
-                            IconTile(url: app.icon, initial: app.name.prefix(1).uppercased(), size: 32)
+                            IconTile.app(app, isPrivate: fromPrivate, size: 32)
                         }
                     }
                 }

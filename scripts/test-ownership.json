@@ -494,6 +494,7 @@
     },
     "declarations": {
       "BrowserStore": {
+        "Profile.endPrivateSessionIfNeeded()": ["XenonTests/PageToolsHostedTests/testClosingLastPrivateTabRemovesOnlyAbandonedPageExports"],
         "Entry": ["@incomingLink", "@lockedProfileLinks"],
         "showLibrary()": ["@library"],
         "showRestoredLibrary()": ["@library"],
@@ -579,6 +580,8 @@
       "@reader"
     ],
     "Browser/PageOutput": [
+      "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
+      "XenonTests/PageToolsHostedTests/testClosingLastPrivateTabRemovesOnlyAbandonedPageExports",
       "@connectionShare",
       "@screenshot",
       "@toolbarScreenshot",
@@ -845,6 +848,7 @@
       "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/BrowserChrome": [
+      "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
       "XenonTests/ViewportHostedTests/testTappingTheButtonPillsHandleHidesTheToolbars",
       "XenonTests/ViewportHostedTests/testControlsMoveAsideFromEdgeTargetsAndReturnToTheirPlace",
       "@contextualChoices",
@@ -939,6 +943,7 @@
       "XenonTests/SettingsHostedTests/testBackgroundChoicesOpenWhileReorderingStartSections"
     ],
     "UI/OpenLinksInApps": [
+      "XenonTests/BrowserFlowHostedTests/testOnlyRegularAppPromptsRequestAnIcon",
       "@link",
       "XenonTests/BrowserSessionTests/testALinkNoAppOpensIsReadOutEachTimeItFails",
       "@settings"
@@ -1073,6 +1078,7 @@
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription"
     ],
     "Browser/SiteIcons": [
+      "XenonTests/BrowserFlowHostedTests/testOnlyRegularAppPromptsRequestAnIcon",
       "XenonTests/SiteIconLifecycleTests"
     ],
     "UI/BrowserControls": [

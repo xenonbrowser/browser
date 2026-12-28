@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 import XenonCore
 
 /// Native Xenon error page over a theme-aware ground, tailored per failure kind via one shared split-glass
@@ -481,17 +480,7 @@ struct PageErrorView: View {
     }
 
     private func copyDetails() {
-        if tab.isPrivate {
-            UIPasteboard.general.setItems(
-                [[UTType.plainText.identifier: error.formattedDetails]],
-                options: [
-                    .localOnly: true,
-                    .expirationDate: Date().addingTimeInterval(120),
-                ]
-            )
-        } else {
-            UIPasteboard.general.string = error.formattedDetails
-        }
+        UIPasteboard.general.copyText(error.formattedDetails, isPrivate: tab.isPrivate, privateLifetime: 120)
         browser.haptics.play(.tap)
         copiedDetails = true
     }

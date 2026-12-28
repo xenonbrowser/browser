@@ -92,8 +92,11 @@ private struct PageActions: ViewModifier {
             browser.tabManager.newTab(isPrivate: tab?.isPrivate == true || browser.privacy.alwaysOpenPrivateTabs, url: url)
             finish()
         }
-        let shareable = browser.privacy.cleanLink(Kagi.withoutToken(url), isPrivate: tab?.isPrivate ?? false)
-        Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = shareable }
+        let isPrivate = tab?.isPrivate == true
+        let shareable = browser.privacy.cleanLink(Kagi.withoutToken(url), isPrivate: isPrivate)
+        Button("Copy Link", systemImage: "doc.on.doc") {
+            UIPasteboard.general.copyLink(shareable, isPrivate: isPrivate)
+        }
         ShareLink(item: shareable)
     }
 

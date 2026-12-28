@@ -119,6 +119,7 @@ struct ConnectionPanel<Tools: View>: View {
                 }
             }
         }
+        .environmentObject(tab)
         // A page has no trust of its own until it commits, so look again at commit, at the end of loading and when its
         // security changes.
         .task(id: PageState(url: tab.shownAddress, committed: tab.committed, isLoading: tab.isLoading, connection: connection)) {
@@ -308,6 +309,7 @@ private struct CertificateDetail: View {
 
 /// A long value in monospaced text, with icon buttons that copy and share it.
 private struct ExportableValue: View {
+    @EnvironmentObject private var tab: BrowserTab
     let title: String
     let value: String
     var lines: Int?
@@ -316,10 +318,14 @@ private struct ExportableValue: View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline).foregroundStyle(.secondary)
-                Text(value).font(.footnote.monospaced()).lineLimit(lines).textSelection(.enabled)
+                let field = Text(value).font(.footnote.monospaced()).lineLimit(lines)
+                // The system selection menu would bypass the private Copy action.
+                if tab.isPrivate { field } else { field.textSelection(.enabled) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            BrowserControl(title: "Copy \(title)", symbol: "doc.on.doc") { UIPasteboard.general.string = value }
+            BrowserControl(title: "Copy \(title)", symbol: "doc.on.doc") {
+                UIPasteboard.general.copyText(value, isPrivate: tab.isPrivate)
+            }
             ShareLink(item: value) {
                 Label("Share \(title)", systemImage: "square.and.arrow.up")
             }

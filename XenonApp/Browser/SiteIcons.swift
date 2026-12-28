@@ -16,13 +16,17 @@ struct IconTile: View {
     var site: String?
     let initial: String
     let size: CGFloat
-    /// The icon a fetch brought back, and the site it is for: the tile is reused as the site changes.
-    @State private var fetched: (site: String, icon: UIImage, generation: Int)?
+    /// A reused tile must not show the previous app's image, even for the first private frame.
+    @State private var fetched: (site: String?, url: URL?, icon: UIImage, generation: Int)?
     @Environment(\.profileIcons) private var profileIcons
 
     /// Where a site keeps the icon it offers for a home screen. Asking for it tells the site it was asked.
     static func siteIcon(host: String?) -> URL? {
         host.flatMap { URL(string: "https://\($0)/apple-touch-icon.png") }
+    }
+
+    static func app(_ app: LinkApp?, isPrivate: Bool, size: CGFloat) -> Self {
+        Self(url: isPrivate ? nil : app?.icon, initial: app?.name.prefix(1).uppercased() ?? "↗", size: size)
     }
 
     var body: some View {
@@ -31,7 +35,8 @@ struct IconTile: View {
 
     private func tile(_ icons: SiteIcons) -> some View {
         Group {
-            let shown = fetched?.site == site && fetched?.generation == icons.generation ? fetched?.icon : nil
+            let shown = fetched?.site == site && fetched?.url == url && fetched?.generation == icons.generation
+                ? fetched?.icon : nil
             if let icon = icons.kept(for: site) ?? shown {
                 Image(uiImage: icon).resizable().scaledToFill()
             } else if let site, let mark = Self.bundled[site] {
@@ -39,25 +44,29 @@ struct IconTile: View {
                     .padding(mark.asset == "GitHubMark" ? size * 0.14 : 0)
                     .background(Color(white: 0.10))
             } else {
-                AsyncImage(url: site == nil ? url : nil) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Text(initial)
-                        .font(.system(size: size * 0.4, weight: .semibold))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.tint.opacity(0.1))
-                }
+                Text(initial)
+                    .font(.system(size: size * 0.4, weight: .semibold))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.tint.opacity(0.1))
             }
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
         .accessibilityHidden(true)
         .task(id: [site, url?.absoluteString]) {
-            guard let site, icons.kept(for: site) == nil else { return }
+            guard icons.kept(for: site) == nil else { return }
             let generation = icons.generation
-            let image = await icons.keep(from: url, for: site, since: generation)
+            let image: UIImage?
+            if let site {
+                image = await icons.keep(from: url, for: site, since: generation)
+            } else if let url {
+                image = await icons.appIcon(from: url)
+            } else {
+                fetched = nil
+                return
+            }
             guard !Task.isCancelled, generation == icons.generation else { return }
-            fetched = image.map { (site, $0, generation) }
+            fetched = image.map { (site, url, $0, generation) }
         }
     }
 }
@@ -199,6 +208,12 @@ struct ObservingIcons<Content: View>: View {
         return await task.value
     }
 
+    /// App artwork lasts only as long as its tile. It never enters the profile's site store.
+    func appIcon(from url: URL) async -> UIImage? {
+        guard let data = try? await fetch(url), !Task.isCancelled else { return nil }
+        return await Task.detached { Self.thumbnail(data) }.value
+    }
+
     /// One session for every icon, so a site's next one reuses its connection. It keeps no cookies.
     private nonisolated static let session = URLSession(configuration: .xenonEphemeral())
 
@@ -213,8 +228,7 @@ struct ObservingIcons<Content: View>: View {
     }
 
     /// Earlier versions showed a tab's icon through the app's shared session, which kept the answers and cookies of
-    /// every profile's sites on disk. Both are emptied once, off the main actor. What still uses that session, such
-    /// as filter lists and other apps' icons, loads again without them.
+    /// every profile's sites on disk. Both are emptied once, off the main actor.
     static func removeSharedCopies(defaults: UserDefaults = .standard, cache: URLCache = .shared,
                                    cookies: HTTPCookieStorage = .shared) async {
         let key = "xenon.sharedIconsRemoved"
