@@ -4,8 +4,8 @@ import Foundation
 /// from the tab that runs them, so that they can be run against a page in a test.
 public enum PageTools {
     /// Installed in WebKit's isolated client world. Leave the library dormant until the page needs it.
-    public static func darkPage(engine: String) -> String {
-        PageScripts.core.call("DarkPage", "function() {\n\(engine)\n}")
+    public static func darkPage(engine: String, channel: UUID = UUID()) -> String {
+        PageScripts.core.call("DarkPage", "function() {\n\(engine)\n}", "'\(channel.uuidString)'")
     }
 
     public static func readerSource(in directory: URL) throws -> String {

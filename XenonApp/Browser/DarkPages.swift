@@ -11,12 +11,14 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     // prototype. Rule edits don't mutate a DOM node. Compare the declaration at the
     // end of the page's editing turn, returning the original WebKit object throughout.
     // The page can only request a fresh read. The decision and bridge stay isolated.
-    private static let ruleChanges = WKUserScript(source: PageScripts.app.call("StyleRuleChanges"), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+    private let channel = UUID()
+    private lazy var ruleChanges = WKUserScript(source: PageScripts.app.call("StyleRuleChanges", "'\(channel.uuidString)'"),
+                                                injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
 
-    private static let source = Task.detached {
+    private static let engine = Task.detached {
         guard let file = Bundle.main.url(forResource: "darkreader", withExtension: "js"),
               let engine = try? String(contentsOf: file, encoding: .utf8) else { return "" }
-        return PageTools.darkPage(engine: engine) + ";\n" + PageScripts.app.call("DarkPageBridge")
+        return engine
     }
 
     /// The page's top colour, and its bottom colours from left to right, as red, green and blue up to 255.
@@ -60,7 +62,11 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     /// Called by navigation policy, outside view construction. Privacy refreshes reinstall the same scripts.
     func prepare() async {
         if library == nil {
-            let script = await Self.source.value
+            let script = await Task.detached { [channel] in
+                let engine = await Self.engine.value
+                guard !engine.isEmpty else { return "" }
+                return PageTools.darkPage(engine: engine, channel: channel) + ";\n" + PageScripts.app.call("DarkPageBridge")
+            }.value
             library = WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
         }
     }
@@ -69,7 +75,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         guard let library else { return }
         // Navigation policy can still become a download or fail. Only commit changes the active bridge.
         installed = enabled
-        controller.addUserScript(Self.ruleChanges)
+        controller.addUserScript(ruleChanges)
         controller.addUserScript(library)
         if enabled {
             controller.addUserScript(WKUserScript(source: "__xenonSetDark(true)", injectionTime: .atDocumentStart,
@@ -157,7 +163,9 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         if message.body as? String == "restored" { return replyHandler(enabled, nil) }
         let child = message.body as? [String: String]
         let owner = child?["id"]
+        let origin = message.frameInfo.securityOrigin
         guard message.frameInfo.isMainFrame || frames.contains(where: { $0.id == owner }),
+              !origin.host.isEmpty, origin.protocol == "http" || origin.protocol == "https",
               enabled, !policyTransition, let address = child?["url"] ?? message.body as? String, let url = URL(string: address),
               url.user == nil, url.password == nil, url.host != nil, url.scheme == "https", url.port == nil else {
             return replyHandler(nil, "Unsupported stylesheet URL")
@@ -178,7 +186,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
                 }
                 guard self?.enabled == true else { return replyHandler(nil, "Dark Pages is off") }
                 try Task.checkCancellation()
-                let text = try await Self.stylesheet(url, session: session, limit: limit) { [weak self] amount in
+                let text = try await Self.stylesheet(url, origin: origin.serialized, session: session, limit: limit) { [weak self] amount in
                     // A cancelled task can refund only its own document. It cannot reserve more.
                     guard let self, self.document == document, amount <= remainingBytes,
                           amount < 0 || fetches[id] != nil else { return false }
@@ -194,24 +202,87 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         fetches[id] = (owner, task)
     }
 
+    /// The bridge only accepts HTTPS URLs on the default port. Use the same origin
+    /// comparison for the network preflight and the response check.
+    private nonisolated static func crossOriginHost(_ url: URL, from origin: String) -> String? {
+        guard let host = url.host, origin != "https://\(host)" else { return nil }
+        return host
+    }
+
     /// WebKit exposes no standalone rule matcher. A parent sheet on another origin hides
     /// its imports, so ask WebKit to preload the child as CSS in the requesting frame.
     /// The preload uses that frame's rules without applying a second copy of the stylesheet.
     static func allowsStylesheet(_ address: String, in frame: WKFrameInfo?, of view: WKWebView) async throws -> Bool {
-        try await view.callAsyncJavaScript("return " + PageScripts.app.call("StylesheetAccess", "address"), arguments: ["address": address], in: frame, contentWorld: .defaultClient) as? Bool == true
+        // A native HTTPS read can trigger a WebKit preload. Check the destination before either request.
+        if let frame, let url = URL(string: address), url.scheme == "https",
+           let host = crossOriginHost(url, from: frame.securityOrigin.serialized) {
+            let allowed = await withCheckedContinuation { reply in
+                DispatchQueue.global(qos: .utility).async { reply.resume(returning: publicHost(host)) }
+            }
+            guard allowed, !Task.isCancelled else { return false }
+        }
+        return try await view.callAsyncJavaScript("return " + PageScripts.app.call("StylesheetAccess", "address"), arguments: ["address": address], in: frame, contentWorld: .defaultClient) as? Bool == true
+    }
+
+    /// Check every IPv4 and IPv6 answer, including numeric hosts. An unresolved name is not a grant.
+    private nonisolated static func publicHost(_ host: String) -> Bool {
+        let name = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        guard !name.isEmpty, !name.utf8.contains(0) else { return false }
+        var head: UnsafeMutablePointer<addrinfo>?
+        var hints = addrinfo()
+        hints.ai_socktype = SOCK_STREAM
+        guard getaddrinfo(name, nil, &hints, &head) == 0, let head else { return false }
+        defer { freeaddrinfo(head) }
+        var next: UnsafeMutablePointer<addrinfo>? = head
+        while let entry = next?.pointee {
+            guard let address = entry.ai_addr else { return false }
+            switch entry.ai_family {
+            case AF_INET:
+                let ip = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+                guard publicIPv4(withUnsafeBytes(of: ip) { Data($0) }) else { return false }
+            case AF_INET6:
+                let ip = address.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { $0.pointee.sin6_addr }
+                let bytes = withUnsafeBytes(of: ip) { Data($0) }
+                guard let v6 = IPv6Address(bytes), !v6.isAny, !v6.isLoopback, !v6.isLinkLocal,
+                      !v6.isMulticast, bytes[0] & 0xfe != 0xfc else { return false }
+                if let v4 = v6.asIPv4, !publicIPv4(v4.rawValue) { return false }
+                // The well-known NAT64 prefix embeds the IPv4 destination in the last four bytes.
+                if bytes.starts(with: [0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0]),
+                   !publicIPv4(Data(bytes.suffix(4))) { return false }
+            default: return false
+            }
+            next = entry.ai_next
+        }
+        return true
+    }
+
+    private nonisolated static func publicIPv4(_ bytes: Data) -> Bool {
+        switch (bytes[0], bytes[1]) {
+        case (0, _), (10, _), (100, 64...127), (127, _), (169, 254), (172, 16...31),
+             (192, 168), (224...255, _): false
+        default: true
+        }
     }
 
     nonisolated static func stylesheet(
-        _ url: URL, session: URLSession, limit: Int, reserve: @MainActor @Sendable (Int) -> Bool
+        _ url: URL, origin: String, session: URLSession, limit: Int, reserve: @MainActor @Sendable (Int) -> Bool
     ) async throws -> String {
+        let crossOrigin = crossOriginHost(url, from: origin) != nil
+        var request = URLRequest(url: url)
+        if crossOrigin { request.setValue(origin, forHTTPHeaderField: "Origin") }
         var delivered = 0
         var reserved = 0
         let answer: Result<(Data, URLResponse), any Error>
         do {
             // A redirect target, even on the same host, has not passed WebKit's path rules.
             answer = .success(try await session.boundedData(
-                for: URLRequest(url: url), maxBytes: limit, followRedirects: false,
-                accepting: { $0.mimeType == "text/css" },
+                for: request, maxBytes: limit, followRedirects: false,
+                accepting: { response in
+                    guard response.mimeType == "text/css" else { return false }
+                    guard crossOrigin else { return true }
+                    let permission = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Access-Control-Allow-Origin")
+                    return permission == "*" || permission == origin
+                },
                 receiving: { count in
                     delivered += count
                     while reserved < delivered {

@@ -362,6 +362,8 @@
       "XenonTests/SessionDarkPageTests/testDarkPageUpgradePreservesImplicitAndPrivateChoices",
       "XenonTests/SessionDarkPageTests/testDarkPageButtonKeepsItsChoiceForTheSite",
       "XenonTests/SessionDarkPageTests/testDarkPageDefaultsAndZoomFollowTheCurrentSite",
+      "XenonTests/SessionDarkPageTests/testCrossOriginStylesheetsStayOffPrivateNetworks",
+      "XenonTests/SessionDarkPageTests/testPrivateDarkPageThemesCrossOriginSheet",
       "XenonTests/SessionDarkPageTests/testLiveSchemeObservationInEitherScriptOrder",
       "XenonTests/SessionDarkPageTests/testTogglesBoundFrameWorkAndStopTargetingInvalidFrames",
       "XenonTests/SessionDarkPageTests/testPrivateDarkPageReevaluatesLateStylesAndAppearance",
