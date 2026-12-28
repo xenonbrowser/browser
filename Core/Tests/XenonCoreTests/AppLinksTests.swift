@@ -335,14 +335,23 @@ final class LinkConsentTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         var handed: [String] = []
-        let browser = fixture.launch(scanApps: { ["Apollo"] }, handLink: { _, app in
+        let started = expectation(description: "Installed-app scan started")
+        let release = XCTestExpectation(description: "Return installed apps")
+        let browser = fixture.launch(heldAppScan: (started, release, ["Apollo"]), handLink: { _, app in
             handed.append(app?.name ?? "none")
             return true
         })
         await browser.tabManager.finishRestoration()
         browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true)
         let post = try XCTUnwrap(URL(string: "https://reddit.com/r/swift"))
-        await browser.open(.init(url: post, incoming: true))?.value
+        let opening = try XCTUnwrap(browser.open(.init(url: post, incoming: true)))
+        var finished = false
+        let completion = Task { await opening.value; finished = true }
+        await fulfillment(of: [started], timeout: 15)
+        XCTAssertFalse(finished)
+        XCTAssertTrue(handed.isEmpty)
+        release.fulfill()
+        await completion.value
         XCTAssertEqual(handed, ["Apollo"])
     }
 
@@ -523,7 +532,13 @@ final class LinkConsentTests: XCTestCase {
         let (scene, browser, _) = await incoming(fixture) { _, _ in attempts += 1; return false }
         browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
         let post = URL(string: "https://www.reddit.com/r/swift")!
-        await deliver(post, to: scene)
+        await scene.receive(post)?.value
+        let entry = try XCTUnwrap(browser.pendingEntry)
+        browser.pendingEntry = nil
+        await browser.open(entry)?.value
+        // BrowserRootView must reveal the page again if a sheet opened during the handoff.
+        XCTAssertEqual(browser.pendingEntry, BrowserStore.Entry(url: post))
+        await settle(browser)
         XCTAssertEqual(attempts, 1)
         XCTAssertEqual(browser.tabManager.tabs.map(\.url), [post])
         await browser.tabManager.noteLeaving().value

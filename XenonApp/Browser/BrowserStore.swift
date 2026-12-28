@@ -931,7 +931,7 @@ final class BrowserStore {
             // Another window can change the choice during the wait.
             if let page, case .open(let app) = verdict, linkVerdict(for: url) == verdict,
                await profile.handIncoming(page, to: app) { return }
-            if !retired { open(entry.url, routed: true) }
+            if !retired { pendingEntry = Entry(url: entry.url) }
         }
     }
 
