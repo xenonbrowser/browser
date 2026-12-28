@@ -728,14 +728,32 @@ test("a late screen from the previous theme does not replace the iPhone Duo view
   assert.ok(await duoPicture(page) === light, "The light screens stay");
 });
 
+// The hero and lazy fallback share the viewer's URLs. Observe the actual script-created
+// images even when the browser has already fetched either file for the HTML.
+function trackViewerScreens() {
+  const images = [];
+  window.Image = new Proxy(Image, {
+    construct(target, args) {
+      const image = new target(...args);
+      images.push(image);
+      return image;
+    },
+  });
+  window.viewerScreens = async () => {
+    const screens = images.filter(image => image.src.startsWith(location.origin + "/shots/duo-"));
+    await Promise.all(screens.map(image => image.decode()));
+    return screens.map(image => new URL(image.src).pathname).sort();
+  };
+}
+
 test("the iPhone Duo viewer fetches its screens only as it comes near", async (t) => {
-  const requests = [];
-  const page = await openPage(t, output, "/", { requests, colorScheme: "light" });
-  // The hero shows the cover screen too, so only the inner one tells the viewer's requests apart.
-  assert.deepEqual(requests.filter((path) => path.startsWith("/shots/duo-split-")), []);
-  const asked = page.waitForRequest("**/shots/duo-split-*.webp");
-  await page.locator(".duo-stage").scrollIntoViewIfNeeded();
-  assert.equal((await asked).url(), "https://site.test/shots/duo-split-light.webp");
+  const page = await openPage(t, output, "/", { init: trackViewerScreens, colorScheme: "light" });
+  await observersReport(page, ".duo-stage");
+  assert.deepEqual(await page.evaluate(() => window.viewerScreens()), []);
+  await scrollInto(page, ".duo-stage");
+  assert.deepEqual(await page.evaluate(() => window.viewerScreens()), [
+    "/shots/duo-page-light.webp", "/shots/duo-split-light.webp",
+  ]);
 });
 
 // Runs the error page game one frame at a time with fixed randomness, and records what its last frame drew.
