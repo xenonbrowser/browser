@@ -176,6 +176,28 @@ final class BrowserStore {
         var pastSearches: [String]
         var siteSettings: [String: SiteSettings]
         var kagiToken: String?
+        @ObservationIgnored private var tokenRevision = 0
+        @ObservationIgnored private var tokenWrite: Task<Bool, Never>?
+
+        /// Order requests before the first suspension, even while the initial Keychain read is pending.
+        func replaceKagiToken(with token: String?) async -> Bool {
+            tokenRevision += 1
+            let revision = tokenRevision
+            let write = Task { [previous = tokenWrite] in
+                _ = await previous?.value
+                await loadToken?.value
+                guard !disposed else { return false }
+                let stored = await kagiSession.replace(with: token)
+                guard !disposed else { return false }
+                if revision == tokenRevision, kagiToken != stored { kagiToken = stored }
+                return stored == token
+            }
+            tokenWrite = write
+            let saved = await write.value
+            if revision == tokenRevision { tokenWrite = nil }
+            return saved
+        }
+
         var linkRules: LinkRules {
             didSet {
                 snapshots.save(linkRules, key: Keys.links)
@@ -358,6 +380,7 @@ final class BrowserStore {
             sync.close()
             #endif
             for window in windows.allObjects { retireOwner(of: window.session) }
+            _ = await tokenWrite?.value
             await endPrivateDownloadsIfNeeded()?.value
             siteIcons.clear()
             initialFiltersTask?.cancel()
@@ -955,13 +978,9 @@ final class BrowserStore {
     @discardableResult
     func setKagiSession(_ pasted: String?) async -> Bool {
         let token = pasted.flatMap(Kagi.token(from:))
-        guard pasted == nil || token != nil else { return false }
-        await profile.loadToken?.value
-        guard !retired else { return false }
-        let stored = await profile.kagiSession.replace(with: token)
-        guard !retired else { return false }
-        profile.kagiToken = stored
-        return profile.kagiToken == token
+        guard !retired, pasted == nil || token != nil else { return false }
+        let saved = await profile.replaceKagiToken(with: token)
+        return saved && !retired
     }
 
     /// Apps come and go while Xenon is away.
@@ -1023,7 +1042,8 @@ final class BrowserStore {
         if let leftAt {
             self.leftAt = nil
             let minutes = defaults.integer(forKey: BrowserRootView.startPageAfterKey)
-            if minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, tabManager.selectedTab?.url != nil {
+            if deferredEntry == nil, pendingEntry == nil, profilePrompt == nil,
+               minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, tabManager.selectedTab?.url != nil {
                 tabManager.insertTab()
             }
         }

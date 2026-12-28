@@ -309,8 +309,14 @@ public final class BrowserSnapshots {
     }
 
     public func finish(includingPictures: Bool = true) async {
-        if includingPictures { await picture?.value }
-        await writer?.value
+        while true {
+            let lastPicture = includingPictures ? picture : nil
+            await lastPicture?.value
+            await writer?.value
+            // Pictures can queue new pictures and metadata during either wait.
+            // A drained writer clears itself, while the last picture stays as the chain's tail.
+            if writer == nil, !includingPictures || picture == lastPicture { return }
+        }
     }
 }
 
