@@ -97,7 +97,7 @@ final class DownloadStore: NSObject, ObservableObject {
         let needsWebKit = journal.dictionary(forKey: webKitKey) as? [String: String] ?? [:]
         for (address, message) in journal.dictionary(forKey: sessionID) as? [String: String] ?? [:] {
             guard let url = URL(string: address), BrowserEntry.web(url) else { continue }
-            transfers.append(Transfer(name: url.lastPathComponent, original: url,
+            transfers.append(Transfer(name: AddableFile.name(url.lastPathComponent), original: url,
                                       needsWebKit: needsWebKit[address] == message, failure: message))
         }
         Task {
@@ -174,15 +174,14 @@ final class DownloadStore: NSObject, ObservableObject {
     private func attach(_ task: URLSessionDownloadTask) -> Int? {
         guard !disposed, !cancelled.contains(task.taskIdentifier), let url = task.originalRequest?.url else { return nil }
         if let index = transfers.firstIndex(where: { $0.background?.taskIdentifier == task.taskIdentifier }) { return index }
-        let name = url.lastPathComponent
-        transfers.append(Transfer(name: name.isEmpty ? "Download" : name, background: task, original: url))
+        transfers.append(Transfer(name: AddableFile.name(url.lastPathComponent), background: task, original: url))
         return transfers.count - 1
     }
 
     func track(_ download: WKDownload, fromForm: Bool = false) {
         guard !disposed else { download.cancel { _ in }; return }
         let name = download.originalRequest?.url?.lastPathComponent ?? ""
-        transfers.append(Transfer(name: name.isEmpty ? "Download" : name, download: download, fromForm: fromForm))
+        transfers.append(Transfer(name: AddableFile.name(name), download: download, fromForm: fromForm))
         completed = nil
         download.delegate = self
     }
@@ -283,14 +282,15 @@ final class DownloadStore: NSObject, ObservableObject {
                 var failed = transfers[current]
                 failed.finishing = false
                 failed.failure = error.localizedDescription
-                if (error as? URLError)?.code == .userAuthenticationRequired {
+                let challengedRequest = (error as? URLError)?.code == .userAuthenticationRequired
+                if challengedRequest {
                     failed.needsWebKit = true
                     if let host = failed.original?.host?.lowercased() { challenged.insert(host) }
-                    // The refusal sent no file, so asking again as the page would repeats nothing. WebKit needs Xenon
-                    // open. In the background, and when WebKit is refused too, the transfer waits for the person.
-                    if UIApplication.shared.applicationState != .background { return retry(failed) }
                 }
                 transfers[current] = failed
+                // The refusal sent no file, so asking again as the page would repeats nothing. WebKit needs Xenon
+                // open. In the background, and when WebKit is refused too, the transfer waits for the person.
+                if challengedRequest && UIApplication.shared.applicationState != .background { return retry(failed) }
                 rememberFailures()
             }
         }
@@ -326,26 +326,29 @@ final class DownloadStore: NSObject, ObservableObject {
     private func finish(_ download: WKDownload, error: (any Error)? = nil) {
         guard let index = transfers.firstIndex(where: { $0.download === download && $0.failure == nil }) else { return }
         let item = transfers[index]
-        if let error {
-            release(item.destination)
+        func fail(at index: Int, with error: any Error) {
+            transfers[index].finishing = false
             transfers[index].failure = error.localizedDescription
             rememberFailures()
+        }
+        guard error == nil, let file = item.destination else {
+            release(item.destination)
+            fail(at: index, with: error ?? CocoaError(.fileNoSuchFile))
             completed = nil
-        } else if let file = item.destination {
-            transfers[index].finishing = true
-            Task {
-                do {
-                    try await disk.publish(file)
-                    guard !disposed else { return }
-                    transfers.removeAll { $0.id == item.id }
-                    rememberFailures()
-                    completed = file
-                    if inventoryRequested { await refresh() }
-                } catch {
-                    if let current = transfers.firstIndex(where: { $0.id == item.id }) {
-                        transfers[current].finishing = false
-                        transfers[current].failure = error.localizedDescription
-                    }
+            return
+        }
+        transfers[index].finishing = true
+        Task {
+            do {
+                try await disk.publish(file)
+                guard !disposed else { return }
+                transfers.removeAll { $0.id == item.id }
+                rememberFailures()
+                completed = file
+                if inventoryRequested { await refresh() }
+            } catch {
+                if let current = transfers.firstIndex(where: { $0.id == item.id }) {
+                    fail(at: current, with: error)
                 }
             }
         }
@@ -384,7 +387,7 @@ extension DownloadStore: WKDownloadDelegate {
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String) async -> URL? {
         guard let index = transfers.firstIndex(where: { $0.download === download }) else { return nil }
-        transfers[index].name = URL(filePath: suggestedFilename).lastPathComponent
+        transfers[index].name = AddableFile.name(URL(filePath: suggestedFilename).lastPathComponent)
         do {
             try Self.requireFile(response)
             if disk.isPrivate { await Self.privateCleanup.value }
@@ -478,7 +481,8 @@ enum AddableFile: CaseIterable {
     }
 
     /// iOS knows no extension for a pass's type, so a file the server named only by its type keeps it in its name.
-    static func name(_ name: String, mimeType: String?) -> String {
+    static func name(_ component: String, mimeType: String? = nil) -> String {
+        let name = component.isEmpty || component == "/" || component == "." || component == ".." ? "Download" : component
         guard let type = mimeType?.lowercased(), let kind = allCases.first(where: { $0.mimeTypes.contains(type) }),
               AddableFile(file: URL(filePath: name)) != kind else { return name }
         return name + "." + kind.extensions[0]
@@ -570,8 +574,7 @@ private actor DownloadFiles {
         }
         // The server names the file; only its last path component is trusted.
         let name = URL(filePath: suggestedFilename).lastPathComponent
-        let wanted = directory.appending(path: AddableFile.name(
-            name.isEmpty || name == "/" || name == "." || name == ".." ? "Download" : name, mimeType: mimeType))
+        let wanted = directory.appending(path: AddableFile.name(name, mimeType: mimeType))
         var destination = wanted
         var copy = 2
         while reserved[destination] != nil || FileManager.default.fileExists(atPath: destination.path) {

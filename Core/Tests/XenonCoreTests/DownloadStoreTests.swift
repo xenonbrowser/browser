@@ -217,11 +217,60 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertTrue(downloads.transfers.isEmpty)
     }
 
+    func testReconnectedFailuresHaveNamesEvenAtTheSiteRoot() async {
+        let journal = makeIsolatedDefaults()
+        let downloads = DownloadStore(directory: makeTemporaryDirectory(), journal: journal)
+        journal.set(["https://a.test": "Offline", "https://b.test/": "Offline"], forKey: downloads.sessionID)
+        downloads.reconnect()
+        XCTAssertEqual(downloads.transfers.map(\.name), ["Download", "Download"])
+        await downloads.dispose()
+    }
+
+    func testFinishingWithoutADestinationLeavesADismissibleFailure() async throws {
+        let local = try LocalPageFixture { _ in ("application/octet-stream", Data([1])) }
+        let downloads = DownloadStore(directory: makeTemporaryDirectory())
+        let view = WKWebView()
+        let download = await view.startDownload(using: URLRequest(url: try local.url("/file")))
+        downloads.track(download)
+        // Deliver completion before WebKit can request a destination.
+        downloads.downloadDidFinish(download)
+        let item = try XCTUnwrap(downloads.transfers.first)
+        XCTAssertNotNil(item.failure)
+        _ = await download.cancel()
+        downloads.cancel(item)
+        XCTAssertTrue(downloads.transfers.isEmpty)
+    }
+
+    func testPublicationFailureSurvivesRelaunch() async throws {
+        let site = try await SignedInSite(self)
+        // Files can take the reserved name before WebKit hands over the temporary file.
+        let observer = site.downloads.$transfers.compactMap { $0.first?.destination }.first().sink { file in
+            XCTAssertTrue(FileManager.default.createFile(atPath: file.path, contents: Data([1])))
+        }
+        defer { observer.cancel() }
+        let item = try await site.refusal { try await site.tapLink() }
+        let file = try XCTUnwrap(item.destination)
+        XCTAssertEqual(try Data(contentsOf: file), Data([1]))
+        let failure = try XCTUnwrap(item.failure)
+        await site.downloads.dispose()
+        site.relaunchDownloads()
+        XCTAssertEqual(site.downloads.transfers.first?.failure, failure)
+        await site.downloads.dispose()
+    }
+
     /// WebKit answers a site's challenge from its own memory after the policy decision, so nothing in the request shows
     /// that the file needs a sign-in. WebKit takes over once the site refuses the anonymous transfer.
     func testSignInChallengeFinishesWithWebKitsCredentials() async throws {
         let site = try await SignedInSite(self)
+        var challenged: DownloadStore.Transfer?
+        let observer = site.downloads.$transfers.sink { transfers in
+            if let item = transfers.first, item.background != nil, item.needsWebKit { challenged = item }
+        }
+        defer { observer.cancel() }
         try await site.save(self) { try await site.tapLink() }
+        let failed = try XCTUnwrap(challenged, "The background transfer must leave finishing before WebKit retries")
+        XCTAssertFalse(failed.finishing)
+        XCTAssertNotNil(failed.failure)
         XCTAssertEqual(site.local.signedInRequests(site.file).first, false, "The background transfer must stay anonymous")
         XCTAssertEqual(site.local.signedInRequests(site.file).last, true)
     }
@@ -394,7 +443,7 @@ final class DownloadStoreTests: XCTestCase {
             let known = Set(downloads.transfers.map(\.id))
             let failed = XCTestExpectation(description: "The refused transfer reported its failure")
             let observer = downloads.$transfers
-                .first { $0.contains { $0.failure != nil && !known.contains($0.id) } }
+                .first { $0.contains { $0.background == nil && $0.failure != nil && !known.contains($0.id) } }
                 .sink { _ in failed.fulfill() }
             defer { observer.cancel() }
             try await action()
