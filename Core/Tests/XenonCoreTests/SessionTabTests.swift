@@ -279,6 +279,44 @@ extension BrowserSessionTests {
         }
     }
 
+    func testPrivateLockKeepsTheBitmapReservedUntilTheScreenshotWorkerExits() async throws {
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:red'>Page".utf8)) }
+        try await withScreenshotPage(local, ready: { $0.scrollView.contentSize.height > 0 }) { browser, tab, view, root in
+            let other = try XCTUnwrap(browser.tabManager.selectedTab)
+            let regular = other.displayWebView()
+            regular.frame = view.frame
+            root.view.addSubview(regular)
+            let url = try local.url("/other")
+            guard await completedNavigation(of: other, action: { other.load(url) }) else { return }
+            browser.tabManager.select(tab)
+            let config = WKPDFConfiguration()
+            let size = CGSize(width: 100, height: 100)
+            config.rect = CGRect(origin: .zero, size: size)
+            let pdf = try await view.pdf(configuration: config)
+            // Re-enter from the worker with its bitmap still alive, before encoding.
+            do {
+                _ = try await PageDocument.screenshot(pdf: pdf, size: size) {
+                    browser.noteBackgrounding()
+                    browser.returnToForeground()
+                    browser.tabManager.select(other)
+                    XCTAssertTrue(browser.tabManager.selectedTab === other)
+                    XCTAssertTrue(browser.privacy.isLocked(tab))
+                    let overlapping = try? await self.underHostCeiling("Second capture must not queue behind the first") {
+                        await other.captureWholePageForFeedback() != nil
+                    }
+                    XCTAssertEqual(overlapping, false, "Another tab converted a second bitmap while the private bitmap was held")
+                    return !browser.privacy.isLocked(tab)
+                }
+                XCTFail("Returned a private PNG after relock")
+            } catch is CancellationError {}
+            XCTAssertTrue(browser.privacy.isLocked(tab))
+            XCTAssertNil(root.presentedViewController)
+            let retry = await other.captureWholePageForFeedback()
+            let image = try XCTUnwrap(retry.flatMap { UIImage(data: $0.png)?.cgImage })
+            XCTAssertEqual(try bands(of: image), [4])
+        }
+    }
+
     func testOversizedPageRefusesScreenshotWithoutSharingAPartialImage() async throws {
         try await withScreenshotPage(height: 100_000) { browser, tab, _, root in
             await tab.shareScreenshot(haptics: browser.haptics)

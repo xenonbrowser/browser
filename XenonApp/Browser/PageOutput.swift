@@ -89,11 +89,12 @@ extension BrowserTab {
         }
 
         do {
-            let capture = try await captureWholePage(in: view, current: current)
-            let document = try await Task.detached { try PageDocument(data: capture.png, type: .png) }.value
+            let (document, visibleAreaOnly) = try await captureWholePage(in: view, current: current) {
+                try PageDocument(data: $0, type: .png)
+            }
             guard current() else { return }
             presentedDocument = document
-            guard capture.visibleAreaOnly else { return share(document, in: view, from: root, haptics: haptics) }
+            guard visibleAreaOnly else { return share(document, in: view, from: root, haptics: haptics) }
             // The document owns the notice too, so a private lock or navigation dismisses both.
             let notice = UIAlertController(title: "Only the visible area was captured",
                                            message: "This page scrolls inside a panel, so a full page screenshot can’t include the rest.",
@@ -147,13 +148,28 @@ extension BrowserTab {
         let request = UUID()
         screenshotID = request
         defer { if screenshotID == request { screenshotID = nil } }
-        return try? await captureWholePage(in: view) { [self] in
+        return try? await captureWholePage(in: view, current: { [self] in
             screenshotID == request && !Task.isCancelled && !isSceneBackgrounded() &&
                 outputView === view && canCaptureScreenshot
-        }
+        }, output: { $0 })
     }
 
-    private func captureWholePage(in view: WKWebView, current: @escaping () -> Bool) async throws -> WholePageCapture {
+    private func captureWholePage<Output: Sendable>(in view: WKWebView, current: @escaping @MainActor () -> Bool,
+                                                   output: @Sendable (Data) throws -> Output) async throws -> (Output, Bool) {
+        func drawDocument(drawn: () async -> Void = {}) async throws -> Output {
+            // WebKit draws in document coordinates, so the page's scroll position and zoom stay out of it.
+            let size = view.documentSize
+            guard Self.canDraw(size) else { throw CocoaError(.fileReadTooLarge) }
+            let config = WKPDFConfiguration()
+            config.rect = CGRect(origin: .zero, size: size)
+            let pdf = try await view.pdf(configuration: config)
+            await drawn()
+            guard current() else { throw CancellationError() }
+            let result = try await PageDocument.screenshot(pdf: pdf, size: size, current: current, output: output)
+            guard current() else { throw CancellationError() }
+            return result
+        }
+
         // A capture that was cancelled may still be putting the page back.
         await screenshotRestore?.value
         let host = view.superview as? BrowserWebView.PageHost
@@ -169,7 +185,7 @@ extension BrowserTab {
         guard current() else { throw CancellationError() }
         let panels = view.scrollingPanels
         guard !panels.isEmpty, let host else {
-            return (try await drawDocument(in: view, current: current), !panels.isEmpty)
+            return (try await drawDocument(), !panels.isEmpty)
         }
         // A page that scrolls inside a panel fits its screen, so give it a screen tall enough for all of the panel.
         let document = documents
@@ -221,7 +237,7 @@ extension BrowserTab {
         return try await withTaskCancellationHandler {
             do {
                 if try await fit(panels, in: view, host: host, current: current) {
-                    return (try await drawDocument(in: view, current: current, drawn: restore), false)
+                    return (try await drawDocument(drawn: restore), false)
                 }
                 await restore()
             } catch {
@@ -229,7 +245,7 @@ extension BrowserTab {
                 throw error
             }
             guard current() else { throw CancellationError() }
-            return (try await drawDocument(in: view, current: current), true)
+            return (try await drawDocument(), true)
         } onCancel: {
             lengthened.cancel()
         }
@@ -290,20 +306,6 @@ extension BrowserTab {
     private static func canDraw(_ size: CGSize) -> Bool {
         size.width > 0 && size.height > 0 && size.width <= 14_400 && size.height <= 32_768 &&
             size.width * size.height <= 16 * 1024 * 1024
-    }
-
-    private func drawDocument(in view: WKWebView, current: () -> Bool, drawn: () async -> Void = {}) async throws -> Data {
-        // WebKit draws in document coordinates, so the page's scroll position and zoom stay out of it.
-        let size = view.documentSize
-        guard Self.canDraw(size) else { throw CocoaError(.fileReadTooLarge) }
-        let config = WKPDFConfiguration()
-        config.rect = CGRect(origin: .zero, size: size)
-        let pdf = try await view.pdf(configuration: config)
-        await drawn()
-        guard current() else { throw CancellationError() }
-        let png = try await PageDocument.screenshot(pdf: pdf, size: size)
-        guard current() else { throw CancellationError() }
-        return png
     }
 
     func present(_ document: PageDocument, markup: Bool) {
@@ -405,7 +407,25 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         }
     }
 
-    @concurrent static func screenshot(pdf: Data, size: CGSize) async throws -> Data {
+    // A tab can invalidate its request immediately. Only the worker finishing can free the bitmap budget.
+    @MainActor private static var convertingScreenshot = false
+
+    @MainActor static func screenshot<Output: Sendable>(
+        pdf: Data, size: CGSize, current: @MainActor @Sendable () async -> Bool = { true },
+        output: @Sendable (Data) throws -> Output = { $0 }
+    ) async throws -> Output {
+        // Refuse concurrent captures instead of retaining a queue of entire PDFs.
+        guard !convertingScreenshot else { throw POSIXError(.EBUSY) }
+        convertingScreenshot = true
+        defer { convertingScreenshot = false }
+        return try await convertScreenshot(pdf: pdf, size: size, current: current, output: output)
+    }
+
+    @concurrent private static func convertScreenshot<Output: Sendable>(
+        pdf: Data, size: CGSize, current: @MainActor @Sendable () async -> Bool,
+        output: @Sendable (Data) throws -> Output
+    ) async throws -> Output {
+        try Task.checkCancellation()
         let invalid = CocoaError(.fileReadCorruptFile)
         guard let provider = CGDataProvider(data: pdf as CFData), let pages = CGPDFDocument(provider),
               pages.numberOfPages > 0,
@@ -425,6 +445,7 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
             bitmap.clip(to: box)
             bitmap.drawPDFPage(page)
             bitmap.restoreGState()
+            guard await current() else { throw CancellationError() }
         }
         // In premultiplied RGBA, transparent pixels are all zero. A solid colour is valid.
         guard abs(remaining) <= 1, let bytes = bitmap.data else { throw invalid }
@@ -437,7 +458,8 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         else { throw invalid }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { throw invalid }
-        return png as Data
+        guard await current() else { throw CancellationError() }
+        return try output(png as Data)
     }
 
     deinit {
