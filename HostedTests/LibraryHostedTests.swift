@@ -5,6 +5,71 @@ import XCTest
 import XenonCore
 
 final class LibraryHostedTests: HostedView {
+    private func readingList(orphan: UUID? = nil) async throws -> (HostedBrowser, Bookmark, URL) {
+        var page = Bookmark(title: "Saved article", url: try XCTUnwrap(URL(string: "https://article.test")))
+        let copy = UUID()
+        page.offlineCopy = copy
+        let host = try await HostedBrowser(in: self) { fixture in
+            let folder = fixture.directory.appending(path: "Reading")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("Saved text".utf8).write(to: folder.appending(path: copy.uuidString))
+            if let orphan { try Data("Removed".utf8).write(to: folder.appending(path: orphan.uuidString)) }
+            try fixture.write([page], key: BrowserStore.Keys.readingList)
+        }
+        await host.browser.profile.hydrateLibrary?.value
+        return (host, page, host.fixture.directory.appending(path: "Reading/\(copy.uuidString)"))
+    }
+
+    func testRemovalUndoRestoresReadableOfflineArticle() async throws {
+        let (host, page, _) = try await readingList()
+        let browser = host.browser
+        browser.library.removeReading(page)
+        XCTAssertTrue(browser.profile.readingList.isEmpty)
+        try XCTUnwrap(browser.library.notice).perform(browser.library)
+        let restored = try XCTUnwrap(browser.profile.readingList.first)
+        let text = await browser.profile.articles.text(restored, for: browser)
+        XCTAssertEqual(text, "Saved text")
+    }
+
+    func testDismissedRemovalDiscardsCopyAndInvalidatesCapturedUndo() async throws {
+        let (host, page, file) = try await readingList()
+        let library = host.browser.library
+        library.removeReading(page)
+        let captured = try XCTUnwrap(library.notice)
+        library.notice = nil
+        captured.perform(library)
+        XCTAssertTrue(host.browser.profile.readingList.isEmpty)
+        try await awaitCondition("Dismissed article removed") { !FileManager.default.fileExists(atPath: file.path) }
+    }
+
+    func testRevokedUndoDismissesWithoutRestoringTheArticle() async throws {
+        let (host, page, file) = try await readingList()
+        let library = host.browser.library
+        library.removeReading(page)
+        library.revokeUndo()
+        try await awaitCondition("Revoked article removed") { !FileManager.default.fileExists(atPath: file.path) }
+        try XCTUnwrap(library.notice).perform(library)
+        XCTAssertTrue(host.browser.profile.readingList.isEmpty)
+        XCTAssertNil(library.notice)
+    }
+
+    func testReplacingRemovalDiscardsOfflineCopy() async throws {
+        let (host, page, file) = try await readingList()
+        let library = host.browser.library
+        library.removeReading(page)
+        library.toggleBookmark(page.title, page.url)
+        try await awaitCondition("Replaced article removed") { !FileManager.default.fileExists(atPath: file.path) }
+    }
+
+    func testLaunchRemovesOnlyOrphanedArticles() async throws {
+        let orphan = UUID()
+        let (host, page, file) = try await readingList(orphan: orphan)
+        let old = file.deletingLastPathComponent().appending(path: orphan.uuidString)
+        try await awaitCondition("Orphaned article removed") { !FileManager.default.fileExists(atPath: old.path) }
+        let text = await host.browser.profile.articles.text(page, for: host.browser)
+        XCTAssertEqual(text, "Saved text")
+    }
+
     private func settings(_ name: String, in host: HostedBrowser) async throws -> UIWindow {
         let tabs = host.browser.tabManager
         let window = try host.mount(.browser)

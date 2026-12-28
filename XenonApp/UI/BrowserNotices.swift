@@ -217,7 +217,6 @@ struct LibraryNotice: View {
                     Text(notice.kind.title)
                     BrowserControl(title: notice.action, symbol: "arrow.uturn.backward", feedback: .actionOwned) {
                         guard browser.library.notice?.id == notice.id else { return }
-                        browser.library.notice = nil
                         notice.perform(browser.library)
                     }
                     BrowserControl(dismissing: "Dismiss", action: dismiss)

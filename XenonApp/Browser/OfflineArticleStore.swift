@@ -15,10 +15,18 @@ final class OfflineArticleStore {
 
     func dispose() async { await files.dispose() }
 
+    func clearFailure(_ id: UUID) { failed.remove(id) }
+
+    func discard(_ copy: UUID) { Task { await files.remove(copy) } }
+
+    func prune(keeping pages: [Bookmark]?) {
+        Task { await files.prune(keeping: pages) }
+    }
+
     func save(_ page: Bookmark, for browser: BrowserStore) async {
         guard browser.profile.readingList.contains(where: { $0.id == page.id && $0.offlineCopy == nil }),
               saving.insert(page.id).inserted else { return }
-        failed.remove(page.id)
+        clearFailure(page.id)
         defer {
             saving.remove(page.id)
             parsed.remove(page.id)
@@ -61,12 +69,12 @@ final class OfflineArticleStore {
 
     func removeCopy(_ page: Bookmark, for browser: BrowserStore) {
         guard !browser.retired else { return }
-        failed.remove(page.id)
+        clearFailure(page.id)
         guard let index = browser.profile.readingList.firstIndex(where: { $0.id == page.id }),
               let copy = browser.profile.readingList[index].offlineCopy else { return }
         browser.profile.readingList[index].offlineCopy = nil
         browser.persist(browser.profile.readingList, key: BrowserStore.Keys.readingList)
-        Task { await files.remove(copy) }
+        discard(copy)
     }
 }
 
@@ -74,8 +82,20 @@ final class OfflineArticleStore {
 private actor OfflineArticles {
     let directory: URL
     private var disposed = false
+    // An early save can reach disk before the profile finishes loading its Reading List.
+    private var writtenDuringLaunch: Set<UUID>? = []
     init(directory: URL) { self.directory = directory }
     func dispose() { disposed = true }
+
+    func prune(keeping pages: [Bookmark]?) {
+        defer { writtenDuringLaunch = nil }
+        guard !disposed, let pages, let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+        let kept = Set(pages.compactMap(\.offlineCopy)).union(writtenDuringLaunch ?? [])
+        for name in names {
+            guard let id = UUID(uuidString: name), !kept.contains(id) else { continue }
+            remove(id)
+        }
+    }
 
     func fetch(_ url: URL) async throws -> String {
         guard url.isHTTPOrHTTPS else { throw URLError(.unsupportedURL) }
@@ -92,6 +112,7 @@ private actor OfflineArticles {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let id = UUID()
         try Data(text.utf8).write(to: directory.appending(path: id.uuidString), options: [.atomic, .completeFileProtection])
+        writtenDuringLaunch?.insert(id)
         return id
     }
 

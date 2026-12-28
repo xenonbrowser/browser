@@ -23,28 +23,35 @@ final class LibraryStore {
         let perform: (LibraryStore) -> Void
     }
 
-    var notice: Notice?
-    @ObservationIgnored private var undo: (key: String, id: UUID)?
+    var notice: Notice? {
+        didSet { if notice == nil { revokeUndo() } }
+    }
+    @ObservationIgnored private var undo: (key: String, id: UUID, copy: UUID?)?
 
     /// Leaves the visible notice in place, with nothing behind it.
-    func revokeUndo() { undo = nil }
+    func revokeUndo() {
+        let copy = undo?.copy
+        undo = nil
+        if let copy, !profile.readingList.contains(where: { $0.offlineCopy == copy }) {
+            profile.articles.discard(copy)
+        }
+    }
 
     func invalidateUndo(for key: String) {
         guard undo?.key == key else { return }
-        undo = nil
         notice = nil
     }
 
-    /// Dismissing the visible notice alone cannot revoke an already captured action.
     private func offerUndo(for key: String, kind: NoticeKind, action: String,
+                           copy: UUID? = nil,
                            perform: @escaping (LibraryStore) -> Void) {
+        revokeUndo()
+        let id = UUID()
+        undo = (key, id, copy)
         guard kind.enabled(in: profile.defaults) else {
-            undo = nil
             notice = nil
             return
         }
-        let id = UUID()
-        undo = (key, id)
         let section: StartSection = switch key {
         case Keys.shortcuts: .favorites
         case Keys.readingList: .readingList
@@ -52,9 +59,9 @@ final class LibraryStore {
         default: .bookmarks
         }
         notice = Notice(id: id, section: section, kind: kind, action: action) { store in
-            guard store.undo?.id == id else { return }
-            store.undo = nil
-            perform(store)
+            if store.undo?.id == id { perform(store) }
+            // Check ownership after restoration, including when a newer page prevented it.
+            if store.notice?.id == id { store.notice = nil }
         }
     }
 
@@ -90,7 +97,8 @@ final class LibraryStore {
         let item = profile[keyPath: list].remove(at: index)
         browser.persist(profile[keyPath: list], key: key)
         browser.haptics.play(.libraryChange)
-        offerUndo(for: key, kind: kind, action: "Undo removal") { store in
+        let copy = key == Keys.readingList ? (item as? Bookmark)?.offlineCopy : nil
+        offerUndo(for: key, kind: kind, action: "Undo removal", copy: copy) { store in
             guard !store.profile[keyPath: list].contains(where: { $0.id == id }),
                   !store.hasNewerCopy(of: item, in: store.profile[keyPath: list]) else { return }
             store.profile[keyPath: list].insert(item, at: min(index, store.profile[keyPath: list].count))
@@ -181,7 +189,8 @@ final class LibraryStore {
     }
 
     func removeReading(_ page: Bookmark) {
-        profile.articles.removeCopy(page, for: browser)
+        guard !browser.retired else { return }
+        profile.articles.clearFailure(page.id)
         remove(page.id, from: \.readingList, key: Keys.readingList, kind: .readingRemoved)
     }
 
@@ -469,7 +478,7 @@ extension BrowserStore.Profile {
     fileprivate struct Library: Sendable {
         let bookmarks: [Bookmark]
         let folders: [Bookmark.Path]
-        let reading: [Bookmark]
+        let reading: [Bookmark]?
         let history: [HistoryEntry]
         let shortcuts: [QuickLink]
     }
@@ -491,12 +500,16 @@ extension BrowserStore.Profile {
         guard !disposed else { return }
         bookmarks = merged.pages
         folders = merged.folders
-        if readingList.isEmpty {
-            readingList = saved.reading
-        } else {
-            let kept = Set(readingList.map(\.url))
-            readingList += saved.reading.filter { !kept.contains($0.url) }
+        // An unreadable index is not evidence that every article has been removed.
+        if let reading = saved.reading {
+            if readingList.isEmpty {
+                readingList = reading
+            } else {
+                let kept = Set(readingList.map(\.url))
+                readingList += reading.filter { !kept.contains($0.url) }
+            }
         }
+        articles.prune(keeping: saved.reading == nil ? nil : readingList)
         if shortcuts.isEmpty {
             shortcuts = saved.shortcuts
         } else {
@@ -588,7 +601,8 @@ private extension BrowserStore.SnapshotReader {
             : BrowserStore.read(defaults, [QuickLink].self, key: BrowserStore.Keys.shortcuts) ?? []
         return .init(bookmarks: BrowserStore.read(defaults, [Bookmark].self, key: BrowserStore.Keys.bookmarks) ?? [],
                      folders: BrowserStore.read(defaults, [Bookmark.Path].self, key: BrowserStore.Keys.folders) ?? [],
-                     reading: BrowserStore.read(defaults, [Bookmark].self, key: BrowserStore.Keys.readingList) ?? [],
+                     reading: defaults.object(forKey: BrowserStore.Keys.readingList) == nil ? []
+                        : BrowserStore.read(defaults, [Bookmark].self, key: BrowserStore.Keys.readingList),
                      history: BrowserStore.read(defaults, [HistoryEntry].self, key: BrowserStore.Keys.history) ?? [],
                      shortcuts: shortcuts)
     }
