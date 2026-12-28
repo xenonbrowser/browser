@@ -579,6 +579,7 @@
       "@reader"
     ],
     "Browser/PageOutput": [
+      "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
       "XenonTests/PageToolsHostedTests/testClosingLastPrivateTabRemovesOnlyAbandonedPageExports",
       "@connectionShare",
       "@screenshot",
@@ -847,6 +848,7 @@
       "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/BrowserChrome": [
+      "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
       "XenonTests/ViewportHostedTests/testTappingTheButtonPillsHandleHidesTheToolbars",
       "XenonTests/ViewportHostedTests/testControlsMoveAsideFromEdgeTargetsAndReturnToTheirPlace",
       "@contextualChoices",

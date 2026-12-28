@@ -5,6 +5,25 @@ import UIKit
 import UniformTypeIdentifiers
 import WebKit
 
+extension UIPasteboard {
+    func copyLink(_ link: URL?, isPrivate: Bool) {
+        guard let link else { return }
+        guard isPrivate else { url = link; return }
+        setPrivateItem([UTType.url.identifier: link])
+    }
+
+    func copyText(_ text: String, isPrivate: Bool, privateLifetime: TimeInterval? = nil) {
+        guard isPrivate else { string = text; return }
+        setPrivateItem([UTType.plainText.identifier: text], lifetime: privateLifetime)
+    }
+
+    private func setPrivateItem(_ item: [String: Any], lifetime: TimeInterval? = nil) {
+        var options: [UIPasteboard.OptionsKey: Any] = [.localOnly: true]
+        if let lifetime { options[.expirationDate] = Date().addingTimeInterval(lifetime) }
+        setItems([item], options: options)
+    }
+}
+
 extension BrowserTab {
     private var outputView: WKWebView? {
         guard isDisplayedInWindow(), !isPrivateLocked(), pageError == nil,

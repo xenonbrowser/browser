@@ -95,6 +95,40 @@ final class PageToolsHostedTests: HostedView {
         XCTAssertTrue(host.browser.profile.history.isEmpty)
     }
 
+    func testCopyLinkStaysOnDeviceOnlyInPrivateTabs() async throws {
+        let site = try article()
+        for isPrivate in [false, true] {
+            let (window, web) = try await page(site, privateTab: isPrivate, buttons: "tabs,handle,copyLink")
+            let url = try XCTUnwrap(web.url)
+            let button = try await settledElement("Copy Link", in: window)
+            // UIKit does not expose localOnly after a write. Intercept just the synchronous activation
+            // so no test link reaches the system clipboard.
+            let board = type(of: UIPasteboard.general)
+            let setter = try XCTUnwrap(class_getInstanceMethod(board, #selector(setter: UIPasteboard.url)))
+            let writer = try XCTUnwrap(class_getInstanceMethod(board, #selector(UIPasteboard.setItems(_:options:))))
+            var copied: URL?
+            var localOnly = false
+            let setURL: @convention(block) (UIPasteboard, NSURL?) -> Void = { _, value in copied = value as URL? }
+            let setItems: @convention(block) (UIPasteboard, NSArray, NSDictionary) -> Void = { _, items, options in
+                copied = (items.firstObject as? NSDictionary)?[UTType.url.identifier] as? URL
+                localOnly = options[UIPasteboard.OptionsKey.localOnly.rawValue] as? Bool == true
+            }
+            let urlIMP = imp_implementationWithBlock(setURL)
+            let itemsIMP = imp_implementationWithBlock(setItems)
+            let originalURL = method_setImplementation(setter, urlIMP)
+            let originalItems = method_setImplementation(writer, itemsIMP)
+            defer {
+                method_setImplementation(setter, originalURL)
+                method_setImplementation(writer, originalItems)
+                imp_removeBlock(urlIMP)
+                imp_removeBlock(itemsIMP)
+            }
+            XCTAssertTrue(HostedAccessibility.activate(button))
+            XCTAssertEqual(copied, url)
+            XCTAssertEqual(localOnly, isPrivate)
+        }
+    }
+
     func testConnectionSharesThePageWhenThePageMenuHidesShare() async throws {
         let (window, _) = try await page(article(), buttons: "tabs") { $0.set("share", forKey: "xenon.menu.hidden") }
         let actions = try await menu("Xenon menu", in: window)

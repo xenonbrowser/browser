@@ -879,7 +879,7 @@ struct BrowserChrome: View {
         case .find: browser.tabManager.perform(.find, in: tab)
         case .addBookmark: browser.library.toggleBookmark(for: tab)
         case .addReadingList: browser.library.toggleReadingList(for: tab)
-        case .copyLink: UIPasteboard.general.url = tab.shareableURL
+        case .copyLink: UIPasteboard.general.copyLink(tab.shareableURL, isPrivate: tab.isPrivate)
         case .translate: tab.translator.toggleTranslation()
         case .darkPage: tab.toggleDarkPage()
         case .desktopSite: tab.toggleDesktopSite()
