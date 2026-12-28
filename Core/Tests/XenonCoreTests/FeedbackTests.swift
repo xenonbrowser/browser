@@ -156,13 +156,13 @@ final class FeedbackTests: XCTestCase {
         draft.toggle(.darkPageWrong)
         XCTAssertTrue(draft.isComplete)
         XCTAssertEqual(draft.reportKind, .bug)
-        XCTAssertEqual(draft.reportTitle, "news.example.org: Dark Page")
+        XCTAssertEqual(draft.reportTitle, "Page problem: Dark Page")
         XCTAssertTrue(draft.reportBody.contains("Site: https://news.example.org/story/1\n"))
         XCTAssertEqual(draft.selectionSummary, "Dark Page, Other")
         XCTAssertTrue(draft.reportBody.contains("Problem: Dark Page, Other"))
 
         draft.siteSharing = .domainOnly
-        XCTAssertEqual(draft.reportTitle, "news.example.org: Dark Page")
+        XCTAssertEqual(draft.reportTitle, "Page problem: Dark Page")
         XCTAssertTrue(draft.reportBody.contains("Site: news.example.org\n"))
         XCTAssertFalse(draft.reportBody.contains("/story/1"))
 
@@ -183,7 +183,7 @@ final class FeedbackTests: XCTestCase {
         var draft = XenonFeedbackDraft()
         draft.open(mode: .pageProblem, pageContext: XenonPageContext(url: URL(string: address), isPrivate: false))
         draft.notes = "The results never load"
-        XCTAssertEqual(draft.reportTitle, "news.example.org: The results never load")
+        XCTAssertEqual(draft.reportTitle, "Page problem: The results never load")
         XCTAssertEqual(draft.reportBody, "Site: \(address)\n\nThe results never load")
     }
 
@@ -208,12 +208,11 @@ final class FeedbackTests: XCTestCase {
             searchEngineName: "Kagi",
             privacy: PrivacySettings(shieldLevel: .aggressive, blockScripts: true),
             filterListVersions: ["easylist": "20261210", "easyprivacy": "20261211"],
-            privacyError: nil,
+            privacyError: "Could not compile the exception for hidden.example.org",
             layoutSummary: "Toolbar: Right, Address: Bottom, Appearance: Dark",
             siteShieldsEnabled: true,
             siteOverridesSummary: "Dark Page=on, Zoom=125%",
             activePageModes: ["Dark Page", "Reader"],
-            lastPageError: "The Internet connection appears to be offline.",
             metricKitReportCount: 2,
             devDiagnosticLogTail: nil
         )
@@ -222,6 +221,8 @@ final class FeedbackTests: XCTestCase {
         XCTAssertTrue(text.contains("Search: Kagi"))
         XCTAssertTrue(text.contains("Shields: aggressive"))
         XCTAssertTrue(text.contains("Filter lists: easylist=20261210, easyprivacy=20261211"))
+        XCTAssertTrue(text.contains("Privacy rule error"))
+        XCTAssertFalse(text.contains("hidden.example.org"))
         XCTAssertTrue(text.contains("Active page modes: Dark Page, Reader"))
         XCTAssertTrue(text.contains("MetricKit crash/hang reports attached: 2"))
         XCTAssertFalse(text.contains("Dev Diagnostic Log"))
@@ -479,7 +480,9 @@ final class FeedbackTests: XCTestCase {
         XCTAssertNil(review.draft.pageContext)
         let snapshot = XenonDiagnosticsSnapshot(appVersion: "1", buildNumber: "42", osVersion: "iOS",
             deviceModel: "iPhone", viewportSummary: "compact", searchEngineName: "Kagi", privacy: PrivacySettings(),
-            privacyError: "secret", layoutSummary: "Bottom", lastPageError: "secret", devDiagnosticLogTail: "secret")
+            privacyError: "secret", layoutSummary: "Bottom",
+            lastPageError: .classify(domain: "secret", code: 1, localizedDescription: "secret", destination: nil),
+            devDiagnosticLogTail: "secret")
         let payload = review.buildPayload(snapshot: snapshot)
         XCTAssertEqual(payload.client.diagnosticReports, [crash])
         XCTAssertEqual(payload.diagnostics, review.diagnosticsPreview(snapshot: snapshot))
@@ -947,6 +950,9 @@ final class FeedbackTests: XCTestCase {
             let image = try XCTUnwrap(bytes)
             let preview = store.diagnosticsPreview(snapshot: snapshot)
             XCTAssertEqual(context.sharedSiteValue(for: reviewed.siteSharing), expected)
+            let email = await store.supportEmail(snapshot: snapshot)
+            XCTAssertFalse(email.subject.contains("news.example.org"))
+            XCTAssertEqual(email.body, expected == nil ? reviewed.notes : reviewed.reportBody)
             if !isPrivate {
                 let reopened = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory)
                 reopened.open(mode: .pageProblem, pageContext: context)

@@ -258,8 +258,8 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         return pageContext?.sharedSiteValue(for: siteSharing)
     }
 
-    /// Titles and list labels name only the site, even when the report carries the full address.
-    fileprivate var sharedDomain: String? {
+    /// Only the on-device list uses the host as a label. Reports keep it in the Site field.
+    private var sharedDomain: String? {
         guard mode == .pageProblem, siteSharing != .omit else { return nil }
         return pageContext?.sharedSiteValue(for: .domainOnly)
     }
@@ -362,7 +362,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         case .pageProblem:
             let named = problems.filter { $0 != .other }.map(\.label)
             let problemSummary = named.isEmpty ? firstLine : named.joined(separator: ", ")
-            let prefix = pageContext?.isStartPage == true ? "Start Page" : sharedDomain ?? "Page problem"
+            let prefix = pageContext?.isStartPage == true ? "Start Page" : "Page problem"
             let combined = problemSummary.isEmpty ? prefix : "\(prefix): \(problemSummary)"
             return combined.utf16Prefix(Self.titleLimit).trimmingCharacters(in: .whitespaces)
         case .general:
@@ -409,12 +409,12 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
     public var searchEngineName: String
     public var privacy: PrivacySettings
     public var filterListVersions: [String: String]
-    public var privacyError: String?
+    private let hasPrivacyError: Bool
     public var layoutSummary: String
     public var siteShieldsEnabled: Bool?
     public var siteOverridesSummary: String?
     public var activePageModes: [String]
-    public var lastPageError: String?
+    private let lastPageError: String?
     public var metricKitReportCount: Int
     public var devDiagnosticLogTail: String?
 
@@ -433,7 +433,7 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
         siteShieldsEnabled: Bool? = nil,
         siteOverridesSummary: String? = nil,
         activePageModes: [String] = [],
-        lastPageError: String? = nil,
+        lastPageError: PageError? = nil,
         metricKitReportCount: Int = 0,
         devDiagnosticLogTail: String? = nil
     ) {
@@ -446,12 +446,14 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
         self.searchEngineName = searchEngineName
         self.privacy = privacy
         self.filterListVersions = filterListVersions
-        self.privacyError = privacyError
+        // Compiler errors can quote site exceptions. Record only whether compilation failed.
+        hasPrivacyError = privacyError?.isEmpty == false
         self.layoutSummary = layoutSummary
         self.siteShieldsEnabled = siteShieldsEnabled
         self.siteOverridesSummary = siteOverridesSummary
         self.activePageModes = activePageModes
-        self.lastPageError = lastPageError
+        // Localized errors can name a host even when they contain no URL.
+        self.lastPageError = lastPageError.map { "\($0.kind.rawValue) (\($0.domain) \($0.code))" }
         self.metricKitReportCount = metricKitReportCount
         self.devDiagnosticLogTail = devDiagnosticLogTail
     }
@@ -485,8 +487,8 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
             let formatted = filterListVersions.keys.sorted().map { "\($0)=\(filterListVersions[$0] ?? "")" }.joined(separator: ", ")
             lines.append("Filter lists: \(formatted)")
         }
-        if let privacyError, !privacyError.isEmpty {
-            lines.append("Privacy rule error: \(privacyError)")
+        if hasPrivacyError {
+            lines.append("Privacy rule error: Could not compile rules")
         }
         if let siteShieldsEnabled {
             lines.append("Site blockers: \(siteShieldsEnabled ? "on" : "off")")
@@ -497,7 +499,7 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
         if !activePageModes.isEmpty {
             lines.append("Active page modes: \(activePageModes.joined(separator: ", "))")
         }
-        if let lastPageError, !lastPageError.isEmpty {
+        if let lastPageError {
             lines.append("Last page error: \(lastPageError)")
         }
         if metricKitReportCount > 0 {
@@ -941,9 +943,7 @@ public final class XenonFeedbackStore {
     }
 
     private var fallbackTitle: String {
-        draft.reportTitle.isEmpty
-            ? (draft.mode == .pageProblem ? "Problem with \(draft.sharedDomain ?? "a page")" : "Xenon Browser feedback")
-            : draft.reportTitle
+        draft.reportTitle.isEmpty ? "Xenon Browser feedback" : draft.reportTitle
     }
 
     public func supportEmail(snapshot: XenonDiagnosticsSnapshot?) async -> SupportEmail {
@@ -951,7 +951,7 @@ public final class XenonFeedbackStore {
         let id = UUID()
         let crash = isCrashReport || (draft.kind == .bug && draft.picks(.crashOrFreeze))
         let subject = crash ? "Xenon Crash Report - \(id.uuidString)" : fallbackTitle
-        let body = draft.notes
+        let body = draft.sharedSite == nil ? draft.notes : draft.reportBody
         let preview = diagnosticsPreview(snapshot: snapshot)
         let reports = diagnosticReports
         return await Task.detached {

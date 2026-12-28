@@ -18,6 +18,45 @@ final class FeedbackHostedTests: HostedView {
         return host
     }
 
+    func testOmittedSiteStaysOutOfPageFailureReportsAndEmail() async throws {
+        let host = try await browser()
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let site = "hidden.example.org"
+        let url = try XCTUnwrap(URL(string: "https://\(site)/account"))
+        let store = host.feedback
+        store.open(mode: .pageProblem, pageContext: XenonPageContext(url: url, isPrivate: false))
+        store.edit {
+            $0.siteSharing = .omit
+            $0.toggle(.wontLoad)
+        }
+        let failures: [(Int, PageErrorKind)] = [
+            (NSURLErrorServerCertificateUntrusted, .certificate),
+            (NSURLErrorDNSLookupFailed, .notFound),
+            (NSURLErrorTimedOut, .timedOut),
+            (NSURLErrorNotConnectedToInternet, .offline),
+        ]
+        for (code, kind) in failures {
+            let error = NSError(domain: NSURLErrorDomain, code: code, userInfo: [
+                NSURLErrorFailingURLErrorKey: url,
+                NSLocalizedDescriptionKey: "You might be connecting to a server that is pretending to be “\(site)”.",
+            ])
+            tab.webView(view, didFailProvisionalNavigation: nil, withError: error)
+            let snapshot = XenonDiagnosticsSnapshot(
+                of: tab, in: host.browser, window: BrowserWindow(size: portrait.size, folds: false),
+                folded: false, layouts: LayoutPreferences()
+            )
+            let preview = try XCTUnwrap(store.diagnosticsPreview(snapshot: snapshot))
+            let report = store.buildPayload(snapshot: snapshot)
+            let email = await store.supportEmail(snapshot: snapshot)
+            XCTAssertFalse(String(decoding: try JSONEncoder().encode(report), as: UTF8.self).contains(site), kind.rawValue)
+            XCTAssertFalse(email.subject.contains(site) || email.body.contains(site))
+            XCTAssertEqual(email.diagnostics, Data(preview.utf8))
+            XCTAssertEqual(report.diagnostics, preview)
+            XCTAssertTrue(preview.contains("Last page error: \(kind.rawValue) (\(NSURLErrorDomain) \(code))"))
+        }
+    }
+
     private func reports(_ messages: [String] = ["Sample fix"]) async throws -> HostedBrowser {
         let host = try await browser()
         let inbox = try XCTUnwrap(host.feedback.reports)
