@@ -715,9 +715,9 @@ final class TabManager {
             return SavedTab(title: tab.title, url: tab.url, group: tab.group, pinned: tab.isPinned ? true : nil,
                             selected: tab.id == selectedTabID ? true : nil)
         }
-        guard saved != lastSavedTabs else { return }
+        // A parked window can still close itself. Retry its rejected snapshot on the next active save.
+        guard saved != lastSavedTabs, browser.persist(saved, key: browser.session.tabs) else { return }
         lastSavedTabs = saved
-        browser.persist(saved, key: browser.session.tabs)
     }
 
     fileprivate struct SavedTab: Codable, Equatable, Sendable {

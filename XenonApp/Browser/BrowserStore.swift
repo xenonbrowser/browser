@@ -1093,9 +1093,11 @@ final class BrowserStore {
         if privacy.rulesReady { privacy.configure(tab) }
     }
 
-    func persist<T: Encodable & Sendable>(_ value: T, key: String) {
-        guard !retired else { return }
+    @discardableResult
+    func persist<T: Encodable & Sendable>(_ value: T, key: String) -> Bool {
+        guard !retired else { return false }
         profile.save(value, key: key)
+        return true
     }
 
     /// A window that has retired still reads its profile but no longer changes it.

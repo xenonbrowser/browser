@@ -2116,6 +2116,29 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.profile.history.isEmpty)
     }
 
+    func testWindowClosedInAParkedProfileStaysClosedAfterRelaunch() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tabs = browser.tabManager
+        let source = try XCTUnwrap(tabs.selectedTab)
+        let receipt = try XCTUnwrap(URL(string: "https://shop.example/receipt"))
+        let child = try XCTUnwrap(source.host?.openWindow(source.displayWebView().configuration,
+                                                         url: receipt, prompt: nil, from: source))
+        await tabs.noteLeaving().value
+        let before = try fixture.read([BrowserFixture.Tab].self, key: browser.session.tabs)
+        XCTAssertEqual(before.first { $0.selected == true }?.url, receipt)
+        let parked = try XCTUnwrap(browser.profile.detach(sceneID: "single"))
+        child.uiDelegate?.webViewDidClose?(child)
+        XCTAssertTrue(tabs.selectedTab === source)
+        XCTAssertEqual(tabs.tabs.count, 1)
+        parked.resumeWorkspace()
+        await tabs.noteLeaving().value
+        let restored = await fixture.browser()
+        XCTAssertEqual(restored.tabManager.tabs.count, 1)
+        XCTAssertNil(restored.tabManager.selectedTab?.url)
+    }
+
     func testWindowCloseRequiresTheLiveChildAndKeepsBackgroundFocus() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
