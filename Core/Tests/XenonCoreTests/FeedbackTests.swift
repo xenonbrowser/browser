@@ -1396,6 +1396,28 @@ extension FeedbackTests {
     }
 
     @MainActor
+    func testRetryAfterReceiptSaveFailureClearsThePreviousConfirmation() async throws {
+        let failed = (Data(), 500, [String: String]())
+        try await following([negotiate] + registration + [accepted, failed, failed]) { transport, vault, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Retry receipt" }
+            store.followChoice = .once
+            vault.unreadable = { $0.hasPrefix("reader.") }
+            await store.send()
+            XCTAssertTrue(store.receiptUnavailable)
+            XCTAssertEqual(store.confirmation?.follow, .accepted)
+
+            vault.unreadable = nil
+            var showingConfirmation: [Bool] = []
+            transport.duringReport = { showingConfirmation.append(store.confirmation != nil) }
+            await store.send()
+            XCTAssertEqual(showingConfirmation, [false, false], "The retry must hide the previous confirmation while sending")
+            XCTAssertNotNil(store.error)
+            XCTAssertNil(store.confirmation, "A failed retry must not show the previous success")
+        }
+    }
+
+    @MainActor
     func testRetryHoldsTheUnsentReportNoticeInPlace() async throws {
         let failed = (Data(), 500, [String: String]())
         try await following(registration + [failed, failed, failed, failed]) { transport, _, launch in
@@ -1840,6 +1862,26 @@ extension FeedbackTests {
         XCTAssertEqual(vault.accounts.count, 1)
     }
 
+    func testFailedRelayRegistrationRetriesRegisterUntilAccepted() async throws {
+        let vault = InMemoryFeedbackReceiptStore()
+        let transport = StubTransport([503, 429, 201, 204].map { (Data(), $0, [:]) }, failures: [.timedOut])
+        let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")), app: "dev.example",
+                                                environment: "sandbox", entitlement: "development", receipts: vault,
+                                                transport: transport.send))
+        let token = Data(repeating: 4, count: 32)
+        for failure in ["timeout", "503", "429"] {
+            await relay.sync(token: token, buckets: ["0"])
+            XCTAssertTrue(vault.accounts.isEmpty, "Registration left a saved capability after \(failure)")
+        }
+        await relay.sync(token: token)
+        XCTAssertEqual(vault.accounts.count, 1)
+        await relay.sync(token: token)
+        XCTAssertEqual(transport.requests.map { $0.url?.path },
+                       ["/v1/register", "/v1/register", "/v1/register", "/v1/register", "/v1/refresh"])
+        // A lost reply may hide a successful registration. Only the original capability can reclaim that token.
+        XCTAssertEqual(Set(transport.requests.compactMap { $0.value(forHTTPHeaderField: "Authorization") }).count, 1)
+    }
+
     func testRelayRenewsChangedTokenRecoversExpiryAndRevokesWithoutReportData() async throws {
         let receipts = InMemoryFeedbackReceiptStore()
         let transport = StubTransport([204, 204, 403, 204, 503, 204].map { (Data(), $0, [:]) })
@@ -2127,6 +2169,8 @@ private final class TestDeadline: @unchecked Sendable {
     private var pending: CheckedContinuation<Void, Error>?
     // A deadline fired before its pass started waiting still expires it.
     private var fired = false
+    private var cancelled = false
+    var wasCancelled: Bool { lock.withLock { cancelled } }
 
     func wait() async throws {
         try await withTaskCancellationHandler {
@@ -2152,6 +2196,7 @@ private final class TestDeadline: @unchecked Sendable {
 
     private func take() -> CheckedContinuation<Void, Error>? {
         lock.withLock {
+            cancelled = true
             defer { pending = nil }
             return pending
         }
@@ -2245,14 +2290,43 @@ extension FeedbackTests {
 
             transport.duringFeed = nil
             transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
-            alerts.hold(.add) { deadline.fire() }
             let changed = await reports.refresh()
-            XCTAssertTrue(changed, "The deadline still reports the committed update")
+            XCTAssertTrue(changed)
+            XCTAssertFalse(reports.unavailable, "An answered feed clears the warning")
+            XCTAssertEqual(alerts.shown.compactMap(FollowedReport.id(forAlert:)), [item.id])
+        }
+    }
+
+    @MainActor
+    func testBackgroundRefreshWaitsForConsumedAlertPastDeadline() async throws {
+        let publisher = TestPublisher()
+        let alerts = TestAlerts()
+        let deadline = TestDeadline()
+        try await following([negotiate] + registration + [accepted], publisher: publisher,
+                            alerts: alerts, deadline: deadline) { transport, _, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Slow alert" }
+            store.followChoice = .once
+            await store.send()
+            let reports = try XCTUnwrap(store.reports)
+            let item = try XCTUnwrap(reports.items.first)
+            transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
+
+            alerts.hold(.add) {
+                deadline.fire()
+                Task {
+                    await self.settle { deadline.wasCancelled || !reports.refreshing }
+                    XCTAssertTrue(alerts.shown.isEmpty)
+                    XCTAssertTrue(reports.refreshing, "The background wake ended before the notification center accepted the alert")
+                    alerts.release()
+                }
+            }
+            let changed = await reports.backgroundRefresh(silent: true, pushAllowed: true)
+            XCTAssertTrue(changed)
             XCTAssertFalse(reports.unavailable, "A slow presentation is not a feed failure")
-            alerts.release()
-            await settle { alerts.lookups == 1 }
             XCTAssertEqual(alerts.shown.compactMap(FollowedReport.id(forAlert:)), [item.id],
                            "A slow but current presentation keeps its alert")
+            await settle { alerts.lookups == 1 }
         }
     }
 
@@ -2627,9 +2701,7 @@ extension FeedbackTests {
     func testLateAttemptCannotRemoveANewerAlertAndForgetClearsEveryAttempt() async throws {
         let publisher = TestPublisher()
         let alerts = TestAlerts()
-        let deadline = TestDeadline()
-        try await following([negotiate] + registration + [accepted], publisher: publisher,
-                            alerts: alerts, deadline: deadline) { transport, _, launch in
+        try await following([negotiate] + registration + [accepted], publisher: publisher, alerts: alerts) { transport, _, launch in
             let store = await launch()
             store.edit { $0.notes = "Followed" }
             store.followChoice = .once
@@ -2642,8 +2714,10 @@ extension FeedbackTests {
                               try publisher.page(3, ["ticketCreated", "inProgress", "closedWithoutFix"], for: requests)])
 
             // The old attempt is accepted, then stalls looking up earlier alerts.
-            alerts.hold(.lookup) { deadline.fire() }
-            _ = await reports.refresh()
+            var caller: Task<Bool, Never>?
+            alerts.hold(.lookup) { caller?.cancel() }
+            caller = Task { await reports.refresh() }
+            _ = await caller?.value
             let successor = await reports.refresh()
             XCTAssertTrue(successor)
             XCTAssertEqual(alerts.added.count, 2)
