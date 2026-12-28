@@ -502,7 +502,13 @@ final class PageToolsHostedTests: HostedView {
 
     func testPrivateResponseDownloadEndsWithLastPrivateTab() async throws {
         let bytes = Data("Private attachment".utf8)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
         let fixture = try LocalPageFixture { path in
+            if path == "/more.bin" {
+                guard release.wait(timeout: .now() + 15) == .success else { return nil }
+                return ("application/octet-stream", bytes)
+            }
             if path == "/notes.bin" { return ("application/octet-stream", bytes) }
             return ("text/html", Data("<a href='/notes.bin'>Notes</a>".utf8))
         }
@@ -521,12 +527,28 @@ final class PageToolsHostedTests: HostedView {
         XCTAssertTrue(regular.files.isEmpty, "Private response published into regular Downloads")
         XCTAssertEqual(directory.deletingLastPathComponent().lastPathComponent, "XenonPrivateDownloads")
         XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-        let second = tabs.newTab(isPrivate: true)
+        // The opener closes before its new window becomes a download. Only the user can end the session.
+        downloads.completed = nil
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        _ = try await view.evaluateJavaScript("void window.open('/more.bin')")
+        try await awaitCondition("Private child requested its attachment") { fixture.count("/more.bin") == 1 }
+        let child = try XCTUnwrap(tabs.selectedTab)
+        XCTAssertFalse(child === first)
         tabs.close(first)
+        release.signal()
+        try await awaitCondition("The download finished or the private store retired") {
+            downloads.completed != nil || host.browser.profile.privateDownloads == nil
+        }
+        XCTAssertTrue(host.browser.profile.privateDownloads === downloads, "Automatic close retired all private files")
+        let second = try XCTUnwrap(tabs.selectedTab)
+        XCTAssertTrue(second.isPrivate)
+        XCTAssertNil(second.pageError)
+        let extra = try XCTUnwrap(downloads.completed)
+        XCTAssertEqual(try Data(contentsOf: extra), bytes)
         XCTAssertEqual(try Data(contentsOf: file), bytes)
         let remaining = try XCTUnwrap(second.downloads)
         await remaining.refresh()
-        XCTAssertEqual(remaining.files, [file])
+        XCTAssertEqual(Set(remaining.files), [file, extra])
         tabs.close(second)
         try await awaitCondition("Private records and directory removed") {
             remaining.files.isEmpty && remaining.completed == nil && !FileManager.default.fileExists(atPath: directory.path)

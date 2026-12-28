@@ -1818,8 +1818,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         // Xenon's own loads have no source frame. One loaded again below is still going where the person asked.
         let picked = (navigationAction.sourceFrame as WKFrameInfo?) == nil ? pickedAddress : nil
-        let scheme = url.scheme?.lowercased() ?? ""
-        guard ["http", "https", "about", "data", "blob", ReleaseNotes.bundledScheme].contains(scheme) else {
+        guard Self.canDisplay(url) else {
             // Only the page itself: a frame must not move the tab by naming Safari. WebKit leaves the source
             // frame nil for a load Xenon starts.
             if (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame != false,
@@ -1910,12 +1909,21 @@ extension BrowserTab: WKNavigationDelegate {
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
     }
 
+    static func canDisplay(_ url: URL) -> Bool {
+        guard let scheme = url.scheme else { return url.absoluteString.isEmpty }
+        return ["http", "https", "about", "data", "blob", ReleaseNotes.bundledScheme].contains(scheme.lowercased())
+    }
+
     /// WebKit owns forms, history, downloads and subframes. Only replace a top-level link.
     func linkDestination(for action: WKNavigationAction, url: URL) -> URL {
         guard action.targetFrame?.isMainFrame != false, !action.shouldPerformDownload,
               action.request.httpMethod == "GET",
               action.navigationType == .linkActivated || (action.navigationType == .other && !loadedFromForm)
         else { return url }
+        // Replacing a script window's initial request or any of its redirects severs window.opener.
+        // A tapped link can arrive as .other in the child, but still needs the normal link policy.
+        if action.navigationType == .other, action.targetFrame?.isMainFrame == true,
+           openerID != nil, linkSourceID == nil, documents == 0 { return url }
         let destination = cleanLink(url)
         return action.navigationType == .other && cleanedLoads.contains(destination) ? url : destination
     }
@@ -1981,11 +1989,23 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        downloads?.track(download, fromForm: loadedFromForm || submittingForm)
+        var mainFrame = navigationResponse.isForMainFrame
+        if #available(iOS 27.0, *), let currentNavigation,
+           navigationResponse.mainFrameNavigation !== currentNavigation { mainFrame = false }
+        track(download, in: webView, mainFrame: mainFrame, fromForm: loadedFromForm || submittingForm)
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        downloads?.track(download, fromForm: loadedFromForm)
+        track(download, in: webView, mainFrame: navigationAction.targetFrame?.isMainFrame == true, fromForm: loadedFromForm)
+    }
+
+    private func track(_ download: WKDownload, in webView: WKWebView, mainFrame: Bool, fromForm: Bool) {
+        guard let downloads else { return }
+        downloads.track(download, fromForm: fromForm)
+        // Wait for the transfer to have an owner. A cancellation alone need not be a download.
+        if mainFrame, documents == 0, pickedAddress == nil, pendingLoad == nil {
+            closeWindow(in: webView, forDownload: true)
+        }
     }
 
     func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
@@ -2042,8 +2062,12 @@ extension BrowserTab: WKUIDelegate {
     }
 
     func webViewDidClose(_ webView: WKWebView) {
+        closeWindow(in: webView, forDownload: false)
+    }
+
+    private func closeWindow(in webView: WKWebView, forDownload: Bool) {
         guard webView === loadedWebView, let openerID else { return }
-        host?.closeWindow(of: self, returningTo: openerID)
+        host?.closeWindow(of: self, returningTo: openerID, forDownload: forDownload)
     }
 
     /// Tells the page's host about a field that takes focus, before the keyboard rises for it.
