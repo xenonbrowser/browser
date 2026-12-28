@@ -448,10 +448,16 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     // SwiftUI consumes one entry at a time. Wait for it to clear the slot or
     // the profile prompt before handing over another, including repeated URLs.
     fileprivate func drainEntries() {
-        guard !routing, !BrowserApplication.deferredEntries.isEmpty, let browser,
+        guard !routing, let (url, identity) = BrowserApplication.deferredEntries.first, let browser, let sessionID,
               windowScene == nil || windowScene?.activationState == .foregroundActive else { return }
         var busy: Bool {
-            browser.pendingEntry != nil || browser.profilePrompt != nil || browser.covered || browser.isBackgrounded
+            if browser.pendingEntry != nil || browser.profilePrompt != nil { return true }
+            guard browser.covered || browser.isBackgrounded else { return false }
+            // A direct switch authenticates its destination in select. Only
+            // prompts and entries for this profile need its window uncovered.
+            if BrowserStore.Entry.canRequestProfile(for: url) { return true }
+            guard let destination = identity ?? profiles.destination(for: url, in: sessionID) else { return false }
+            return destination.id == browser.profile.id
         }
         if busy {
             guard waitingFor !== browser else { return }
@@ -465,7 +471,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
             }
             return
         }
-        let (url, identity) = BrowserApplication.deferredEntries.removeFirst()
+        BrowserApplication.deferredEntries.removeFirst()
         if let selection = receive(url, target: identity) {
             routing = true
             Task {
@@ -504,7 +510,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     func receive(_ url: URL, target: BrowserProfiles.Identity? = nil) -> Task<Void, Never>? {
         guard let browser, let sessionID,
               let destination = target ?? profiles.destination(for: url, in: sessionID) else { return nil }
-        if BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search") {
+        if BrowserStore.Entry.canRequestProfile(for: url) {
             let entry = BrowserStore.Entry(url: url, incoming: BrowserEntry.web(url))
             if !browser.requestProfile(for: url, explicit: target, incoming: entry.incoming) { browser.pendingEntry = entry }
         } else if browser.profile.id != destination.id {

@@ -118,6 +118,35 @@ final class ProfileHostedTests: HostedView {
             .environment(\.supportStore, host.support), variant: portrait)
     }
 
+    func testQueuedFavoritesLeavesALockedProfileAndAuthenticatesTheDestination() async throws {
+        let work = UUID()
+        var prompts = 0
+        let host = try await HostedBrowser(in: self, prepare: { fixture in
+            var catalog = ProfileCatalog()
+            catalog.ids = [work]
+            catalog.assignments["single"] = work
+            catalog.identities = [.init(id: nil, name: "Default", locked: true),
+                                  .init(id: work, name: "Work", locked: true)]
+            try fixture.write(catalog, key: "browser.profiles.v1")
+        }, authenticateOwner: { _ in prompts += 1; return true })
+        let source = host.browser
+        XCTAssertEqual(source.profile.id, work)
+        source.coverProfile()
+        let waiting = BrowserApplication.deferredEntries
+        defer { BrowserApplication.deferredEntries = waiting }
+        let url = BrowserEntry.link("favorites")
+        BrowserApplication.deferredEntries = [(url, nil)]
+        host.scene.sceneDidBecomeActive(try XCTUnwrap(HostedScene.foreground))
+        guard BrowserApplication.deferredEntries.isEmpty else {
+            return XCTFail("Favorites is still queued behind the Work lock")
+        }
+        try await awaitCondition("Favorites reached the original profile") { host.browser.pendingEntry?.url == url }
+        XCTAssertTrue(host.browser.profile === host.profiles.original)
+        XCTAssertEqual(prompts, 1)
+        XCTAssertTrue(source.covered)
+        XCTAssertNil(source.pendingEntry)
+    }
+
     func testPendingLinkBeforeParentAppearanceWhenAnotherWindowRemovesLock() async throws {
         try await receiveAfterLockRemoval(withAlternative: false)
     }
