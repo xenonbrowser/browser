@@ -436,10 +436,16 @@ struct BrowserWebView: UIViewRepresentable {
         private var left = ControlsVisibility.shown
         private var pinchedClosed = false
         private weak var slidingHost: PageHost?
+        private var backdropDeadline: Task<Void, Never>?
         /// Where a page's edges stand: the band over its top, its top inset, and what the controls take of
         /// its bottom.
         struct Edges: Equatable {
             var band: CGFloat, inset: CGFloat, bottom: CGFloat
+
+            static func position(from: CGFloat, to: CGFloat, progress: CGFloat, scale displayScale: CGFloat) -> CGFloat {
+                let scale = max(1, displayScale)
+                return ((from + (to - from) * progress) * scale).rounded() / scale
+            }
         }
         /// `start` is the frame the slide's first step follows, and is unknown until that step.
         private var slide: (link: CADisplayLink, start: CFTimeInterval?, from: Edges, to: Edges,
@@ -465,6 +471,8 @@ struct BrowserWebView: UIViewRepresentable {
 
         func stopBandAnimation() {
             guard slide != nil else { return }
+            backdropDeadline?.cancel()
+            backdropDeadline = nil
             slide?.link.invalidate()
             slide = nil
             slidingHost?.sliding = false
@@ -486,7 +494,7 @@ struct BrowserWebView: UIViewRepresentable {
             // before taking its delta so rounding errors cannot accumulate.
             let scale = host.traitCollection.displayScale
             func at(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
-                done ? to : ((from + (to - from) * eased) * scale).rounded() / scale
+                done ? to : Edges.position(from: from, to: to, progress: eased, scale: scale)
             }
             let band = at(slide.from.band, slide.to.band), inset = at(slide.from.inset, slide.to.inset)
             let scroll = view.scrollView
@@ -516,13 +524,20 @@ struct BrowserWebView: UIViewRepresentable {
             guard band > 0 else { return stopBandAnimation() }
             // The last sample belongs to the moving viewport. Keep the old
             // backdrop until WebKit has painted and reported the final edge.
-            Task { [weak self, weak host, weak view, link = slide.link] in
-                _ = try? await view?.callAsyncJavaScript("await globalThis.__xenonSettledBackground?.()",
-                                                        contentWorld: .defaultClient)
-                guard let self, self.slide?.link === link else { return }
+            // Do not join a stalled WebKit task. Either callback may win, and
+            // a late reply must never stop the next slide.
+            let finish: @MainActor @Sendable () -> Void = { [weak self, weak link = slide.link] in
+                guard let self, let link, self.slide?.link === link else { return }
+                let host = self.slidingHost
                 self.stopBandAnimation()
                 host?.setBackdrop(self.tab.bandColour, floor: self.tab.floorColour)
             }
+            backdropDeadline = Task { [clock = tab.clock] in
+                do { try await clock.sleep(for: .milliseconds(250)) } catch { return }
+                finish()
+            }
+            view.callAsyncJavaScript("await globalThis.__xenonSettledBackground?.()", in: nil,
+                                     in: .defaultClient) { _ in finish() }
         }
 
         func scrollViewWillBeginDragging(_ scroll: UIScrollView) {

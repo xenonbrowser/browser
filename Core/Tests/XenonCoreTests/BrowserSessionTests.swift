@@ -274,6 +274,38 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         })
     }
 
+    func testRetryDuringAnotherRemovalRevisitsTheFailedProfile() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let original = await fixture.browser()
+        var catalog = ProfileCatalog()
+        catalog.removing = [UUID(), UUID()]
+        try fixture.write(catalog, key: "browser.profiles.v1")
+
+        // Whichever store is erased first fails once. Request a retry when the
+        // other store starts, while the first is still marked as attempted.
+        let failed = OSAllocatedUnfairLock<UUID?>(initialState: nil)
+        weak var owner: BrowserProfiles?
+        var joined: Task<Bool, Never>?
+        let profiles = BrowserProfiles(original: original.profile, support: fixture.directory) { id in
+            if joined == nil, let previous = failed.withLock({ $0 }), previous != id {
+                joined = owner?.retryRemovals()
+            }
+            return KagiSession(read: {
+                failed.withLock {
+                    guard $0 == nil else { return nil }
+                    $0 = id
+                    return "token"
+                }
+            }, write: { _ in })
+        }
+        owner = profiles
+        try await rendered("Retry joined the second removal") { joined != nil }
+        let erased = await (try XCTUnwrap(joined)).value
+        XCTAssertTrue(erased)
+        XCTAssertEqual(try fixture.removalMarkers(), [])
+    }
+
     func testProfileRemovalWaitsUntilItsCredentialIsDeleted() async throws {
         let keychainFails = OSAllocatedUnfairLock(initialState: false)
         try await assertRemovalWaitsForFailingStore(keychainFails: keychainFails, fail: { _, _ in

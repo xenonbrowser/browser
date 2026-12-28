@@ -636,6 +636,35 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertTrue(choices(SupportStore()).contains("PrideIcon"), "Pride must be available before any purchase")
     }
 
+    func testAnIconIdentifierAloneDoesNotIdentifyAnInstalledAlternate() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let store = SupportStore(defaults: fixture.defaults)
+        // Only a primary entry has a different system name (nil). Its catalog
+        // identifier cannot be an installed alternate, even after access changes.
+        let icon = AppIconEntry(id: "Main", title: "Main", primary: true)
+        var restricted = AppIconCategory(id: "paid", title: "Paid", icons: [icon])
+        restricted.requirement = .supporter
+        let free = AppIconEntry(id: "Sun", title: "Sun")
+        let catalog = AppIconCatalog(categories: [.init(id: "free", title: "Free", icons: [free]), restricted])
+        XCTAssertNil(store.access.fallback(for: icon.id, in: catalog, saved: free.id))
+    }
+
+    func testStartingTwiceKeepsOneSetOfStoreKitListeners() async throws {
+        _ = try session()
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let store = SupportStore(defaults: fixture.defaults)
+        store.start()
+        let first = store.listeners
+        store.start()
+        XCTAssertEqual(first.count, 3)
+        XCTAssertEqual(store.listeners, first)
+        let tasks = Set(first + store.listeners)
+        for task in tasks { task.cancel() }
+        for task in tasks { await task.value }
+    }
+
     func testFailedIconChangeStillRetiresAnUnavailableIcon() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -944,7 +973,7 @@ final class SupportStoreTests: XCTestCase {
         await store.follow(AsyncStream { updates in
             updates.yield(result)
             updates.finish()
-        })
+        }).value
         return try result.payloadValue
     }
 

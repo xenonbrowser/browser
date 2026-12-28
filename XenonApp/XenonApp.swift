@@ -121,7 +121,7 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         SpokenArticle.shared.stop()
         scene.detachScenario()
         BrowserScene.disconnected.removeAll()
-        Self.deferredEntry = nil
+        Self.deferredEntries.removeAll()
         do { try await Self.profiles.disposeForTesting() }
         catch { return } // Never acknowledge a partial reset.
         let defaults = UserDefaults.standard
@@ -226,17 +226,19 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         }
     }
 
-    static var deferredEntry: (URL, BrowserProfiles.Identity?)?
+    static var deferredEntries: [(URL, BrowserProfiles.Identity?)] = []
+    private static let entryLimit = 16
 
     static func route(_ url: URL, target identity: BrowserProfiles.Identity? = nil) {
+        // Keep recent requests if the system keeps sending intents without a window.
+        if deferredEntries.count == entryLimit { deferredEntries.removeFirst() }
+        deferredEntries.append((url, identity))
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let target = scenes.first { $0.keyWindow != nil && $0.activationState == .foregroundActive }
             ?? scenes.first { $0.activationState == .foregroundActive }
         // SwiftUI owns the scene's delegate, so find Xenon's scene by its window scene.
         if let target, let scene = BrowserScene.activeScenes.allObjects.first(where: { $0.windowScene === target }) {
-            scene.receive(url, target: identity)
-        } else {
-            deferredEntry = (url, identity)
+            scene.drainEntries()
         }
     }
 
@@ -348,7 +350,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         if let item = options.shortcutItem {
             receive(BrowserEntry.link(item.type))
         } else if newWindow, let connected = browser, !connected.isBackgrounded, options.urlContexts.isEmpty, options.userActivities.isEmpty,
-                  BrowserApplication.deferredEntry == nil {
+                  BrowserApplication.deferredEntries.isEmpty {
             connected.requestProfile(for: BrowserEntry.link("new"))
         }
         Self.disconnected.removeValue(forKey: session.persistentIdentifier)
@@ -416,6 +418,10 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         endBlend()
         guard let browser, profiles.identity(browser.profile.id).locked,
               let window = browserWindow ?? windowScene?.windows.first, shield == nil else { return }
+        installShield(in: window)
+    }
+
+    func installShield(in window: UIWindow) {
         let cover = UIView(frame: window.bounds)
         cover.backgroundColor = .systemBackground
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -433,9 +439,48 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         if Spring.fastMotion { browserWindow?.layer.speed = 3 }
         #endif
         if let sessionID, lockVisible || !profiles.isLocked(sessionID) { removeShield() }
-        if let (url, identity) = BrowserApplication.deferredEntry, browser != nil {
-            BrowserApplication.deferredEntry = nil
-            receive(url, target: identity)
+        drainEntries()
+    }
+
+    private var routing = false
+    private weak var waitingFor: BrowserStore?
+
+    // SwiftUI consumes one entry at a time. Wait for it to clear the slot or
+    // the profile prompt before handing over another, including repeated URLs.
+    fileprivate func drainEntries() {
+        guard !routing, let (url, identity) = BrowserApplication.deferredEntries.first, let browser, let sessionID,
+              windowScene == nil || windowScene?.activationState == .foregroundActive else { return }
+        var busy: Bool {
+            if browser.pendingEntry != nil || browser.profilePrompt != nil { return true }
+            guard browser.covered || browser.isBackgrounded else { return false }
+            // A direct switch authenticates its destination in select. Only
+            // prompts and entries for this profile need its window uncovered.
+            if BrowserStore.Entry.canRequestProfile(for: url) { return true }
+            guard let destination = identity ?? profiles.destination(for: url, in: sessionID) else { return false }
+            return destination.id == browser.profile.id
+        }
+        if busy {
+            guard waitingFor !== browser else { return }
+            waitingFor = browser
+            _ = withObservationTracking { busy } onChange: { [weak self, weak browser] in
+                Task { @MainActor in
+                    guard let self, self.waitingFor === browser else { return }
+                    self.waitingFor = nil
+                    self.drainEntries()
+                }
+            }
+            return
+        }
+        BrowserApplication.deferredEntries.removeFirst()
+        if let selection = receive(url, target: identity) {
+            routing = true
+            Task {
+                await selection.value
+                routing = false
+                drainEntries()
+            }
+        } else {
+            drainEntries()
         }
     }
 
@@ -456,6 +501,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
             (before.tabManager.tabs.isEmpty || before.tabManager.selectedTab?.isPrivate == false) && before.tabManager.splitTab?.isPrivate != true &&
             next.tabManager.selectedTab?.isPrivate == false && next.tabManager.splitTab?.isPrivate != true
         browser = next
+        drainEntries()
     }
 
     /// Library IDs and app-group receipts belong to the installation profile.
@@ -464,7 +510,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     func receive(_ url: URL, target: BrowserProfiles.Identity? = nil) -> Task<Void, Never>? {
         guard let browser, let sessionID,
               let destination = target ?? profiles.destination(for: url, in: sessionID) else { return nil }
-        if BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search") {
+        if BrowserStore.Entry.canRequestProfile(for: url) {
             let entry = BrowserStore.Entry(url: url, incoming: BrowserEntry.web(url))
             if !browser.requestProfile(for: url, explicit: target, incoming: entry.incoming) { browser.pendingEntry = entry }
         } else if browser.profile.id != destination.id {
@@ -482,6 +528,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        removeShield()
         endBlend()
         if let sessionID { profiles.background(sessionID) }
         didDisconnect = true

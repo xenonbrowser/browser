@@ -754,9 +754,15 @@ final class BrowserStore {
     var stillHappeningReport: FollowedReport?
     /// An address waiting for the window to open it.
     struct Entry: Equatable {
+        // Two consecutive requests for the same address are distinct SwiftUI changes.
+        let id = UUID()
         let url: URL
         /// Whether a link outside Xenon led here, so Open Links in Apps decides where it goes.
         var incoming = false
+
+        static func canRequestProfile(for url: URL) -> Bool {
+            BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search")
+        }
     }
 
     var pendingEntry: Entry?
@@ -790,7 +796,7 @@ final class BrowserStore {
                         newTab: Bool = false, incoming: Bool = false) -> Bool {
         guard !retired, let profiles, profiles.hasAlternatives,
               tab?.isPrivate != true, !privacy.alwaysOpenPrivateTabs,
-              BrowserEntry.web(url) || url == BrowserEntry.link("new") || url == BrowserEntry.link("search")
+              Entry.canRequestProfile(for: url)
         else { return false }
         // A covered window has not consented to any route. A fresh external
         // address waits for the lock. Late page callbacks cannot queue a switch.

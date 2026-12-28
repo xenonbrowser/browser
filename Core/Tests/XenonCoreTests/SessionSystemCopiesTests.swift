@@ -87,6 +87,26 @@ final class SessionSystemCopiesTests: BrowserSessionTestCase {
         XCTAssertNil(sheet.shared.refusal, "The share sheet stays until the message is read")
     }
 
+    func testFailedHandoffAfterDismissalCancelsAndDiscardsTheReceipt() async throws {
+        let page = try XCTUnwrap(URL(string: "https://share.example/page"))
+        var sheet: ShareAction? = try ShareAction(.open, sharing: [])
+        let released = { [weak sheet] in sheet == nil }
+        let folder = try XCTUnwrap(sheet).incoming()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = try BrowserEntry.submit(page, action: .open, in: folder)
+        let context = try XCTUnwrap(sheet?.shared)
+        let completion = try XCTUnwrap(sheet).handoff(file, context: context)
+        sheet = nil
+        XCTAssertTrue(released())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        completion(false)
+        let error = try XCTUnwrap(context.refusal as? URLError)
+        XCTAssertEqual(error.code, .unsupportedURL)
+        try await rendered("Failed handoff removed the staged receipt") {
+            !FileManager.default.fileExists(atPath: file.path)
+        }
+    }
+
     func testClosingTheShareSheetDiscardsAReceiptXenonNeverOpened() async throws {
         // With no window of its own yet, the action keeps its receipt until it can hand it to Xenon.
         let page = try XCTUnwrap(URL(string: "https://share.example/page"))
@@ -104,19 +124,36 @@ final class SessionSystemCopiesTests: BrowserSessionTestCase {
     func testControlCenterButtonsOpenTheirDestinationAndNoOther() async throws {
         // With no window to receive it, an entry waits where the next one to open finds it.
         let scenes = BrowserScene.activeScenes.allObjects
-        let waiting = BrowserApplication.deferredEntry
+        let waiting = BrowserApplication.deferredEntries
         BrowserScene.activeScenes.removeAllObjects()
         defer {
             scenes.forEach(BrowserScene.activeScenes.add)
-            BrowserApplication.deferredEntry = waiting
+            BrowserApplication.deferredEntries = waiting
         }
-        for (destination, address) in [("search", "xenon://search"), ("private", "xenon://private"),
-                                       ("favorites", "xenon://favorites"), ("open/receipt", nil)] {
-            BrowserApplication.deferredEntry = nil
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let original = await fixture.browser()
+        let profiles = BrowserProfiles(original: original.profile, support: fixture.directory)
+        let scene = BrowserScene(profiles: profiles, sessionID: "single")
+        let active = try XCTUnwrap(HostedScene.foreground)
+        BrowserApplication.deferredEntries.removeAll()
+        for destination in ["search", "private", "favorites", "open/receipt"] {
             _ = try await BrowserControlIntent(destination).perform()
-            XCTAssertEqual(BrowserApplication.deferredEntry?.0.absoluteString, address, destination)
-            XCTAssertNil(BrowserApplication.deferredEntry?.1, destination)
         }
+        XCTAssertEqual(BrowserApplication.deferredEntries.map { $0.0.absoluteString },
+                       ["xenon://search", "xenon://private", "xenon://favorites"])
+        XCTAssertTrue(BrowserApplication.deferredEntries.allSatisfy { $0.1 == nil })
+        scene.sceneDidBecomeActive(active)
+        let first = try XCTUnwrap(original.pendingEntry)
+        guard first.url.absoluteString == "xenon://search" else {
+            return XCTFail("First queued link was \(first.url) instead of search")
+        }
+        for address in ["xenon://private", "xenon://favorites"] {
+            original.pendingEntry = nil
+            try await rendered("Next queued Control Center link") { original.pendingEntry != nil }
+            XCTAssertEqual(original.pendingEntry?.url.absoluteString, address)
+        }
+        XCTAssertTrue(BrowserApplication.deferredEntries.isEmpty)
     }
 
     func testEachEntryLinkIsOneRouteAndAnythingExtraRefusesIt() throws {
