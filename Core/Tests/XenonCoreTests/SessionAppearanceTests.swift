@@ -367,6 +367,7 @@ final class SessionAppearanceTests: BrowserSessionTestCase {
         try await observeDownload(downloads, in: tab, returningTo: page, from: local, path: "/file.bin") {
             _ = try await view.evaluateJavaScript("location.href = '/file.bin'")
         }
+        try await assertPageTools(tab, for: page)
         XCTAssertTrue(tab.isDarkPage)
         let result = try await view.callAsyncJavaScript("""
             const frame = document.createElement('iframe');

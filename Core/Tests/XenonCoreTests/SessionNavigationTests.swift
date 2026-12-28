@@ -482,12 +482,17 @@ extension BrowserSessionTests {
         await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
         let view = try XCTUnwrap(tab.loadedWebView)
         XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http))
+        try await assertPageTools(tab, for: page)
+        let original = tab.currentNavigation
 
         try await waiting(tab, for: bank.url) {
             _ = try await view.evaluateJavaScript("location.href = '\(bank.url.absoluteString)'; 0")
         }
         XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http), "The page on screen is not the bank's")
         XCTAssertEqual(tab.editableAddress, page.absoluteString)
+        try await rendered("The link began loading") { view.isLoading && tab.currentNavigation !== original }
+        XCTAssertFalse(tab.canCaptureScreenshot)
+        XCTAssertNil(tab.continuationURL)
 
         let restored = expectation(description: "Stopping put the page's address back")
         let observer = tab.$url.first { $0 == page }.sink { _ in restored.fulfill() }
@@ -495,6 +500,24 @@ extension BrowserSessionTests {
         tab.reloadOrStop()
         await fulfillment(of: [restored], timeout: 15)
         XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .http))
+        try await assertPageTools(tab, for: page)
+        withExtendedLifetime(local) {}
+    }
+
+    func testNoContentLeavesTheDisplayedPageUsable() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture(noContent: "/empty") { _ in ("text/html", Data("<p>Article</p>".utf8)) }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab), view = tab.displayWebView()
+        let page = try local.url()
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        let sent = local.nextResponse(for: "/empty")
+        _ = try await view.evaluateJavaScript("location.href = '/empty'; 0")
+        await fulfillment(of: [sent], timeout: 15)
+        try await rendered("WebKit returned to the article after a 204") { !view.isLoading && tab.url == page }
+        try await assertPageTools(tab, for: page)
         withExtendedLifetime(local) {}
     }
 

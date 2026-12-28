@@ -119,6 +119,7 @@ final class LocalPageFixture: @unchecked Sendable {
 
     private let contentSecurityPolicies: [String: String]
     private let redirects: [String: URL]
+    private let noContent: String?
     private let resumeHTML: (@Sendable () -> Void)?
     private let truncateFirst: String?
     private let allowsCrossOrigin: Bool
@@ -148,7 +149,7 @@ final class LocalPageFixture: @unchecked Sendable {
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
          silent: Bool = false, credentials: String? = nil, refusal: Response = ("text/html", Data("<p>Sign in</p>".utf8)), forbids: String? = nil,
          requiresReferrer: String? = nil, contentSecurityPolicies: [String: String] = [:],
-         redirects: [String: URL] = [:],
+         redirects: [String: URL] = [:], noContent: String? = nil,
          resumeHTML: (@Sendable () -> Void)? = nil,
          respond: @escaping @Sendable (String) -> Response?) throws {
         self.resumeHTML = resumeHTML
@@ -160,6 +161,7 @@ final class LocalPageFixture: @unchecked Sendable {
         self.requiresReferrer = requiresReferrer
         self.contentSecurityPolicies = contentSecurityPolicies
         self.redirects = redirects
+        self.noContent = noContent
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -329,10 +331,13 @@ final class LocalPageFixture: @unchecked Sendable {
             if refused { status = "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Fixture\"" }
             else if forbidden { status = "403 Forbidden" }
             else if let target = redirects[path] { status = "302 Found\r\nLocation: \(target.absoluteString)" }
+            else if path == noContent { status = "204 No Content" }
             else { status = "200 OK" }
-            let head = "HTTP/1.1 \(status)\r\n\(cors)\(policy)Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+            let empty = status == "204 No Content"
+            let content = empty ? "" : "Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\n"
+            let head = "HTTP/1.1 \(status)\r\n\(cors)\(policy)\(content)Cache-Control: no-store\r\nConnection: close\r\n\r\n"
             let truncated = path == truncateFirst && count(path) == 1
-            let body = truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
+            let body = empty ? Data() : truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
             // Send a clean TCP FIN with the response instead of aborting the socket while WebKit still drains it.
             var response = Data(head.utf8) + body
             if let resumeHTML, reply.mime == "text/html", !body.isEmpty {
