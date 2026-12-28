@@ -1818,8 +1818,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         // Xenon's own loads have no source frame. One loaded again below is still going where the person asked.
         let picked = (navigationAction.sourceFrame as WKFrameInfo?) == nil ? pickedAddress : nil
-        let scheme = url.scheme?.lowercased() ?? ""
-        guard ["http", "https", "about", "data", "blob", ReleaseNotes.bundledScheme].contains(scheme) else {
+        guard Self.canDisplay(url) else {
             // Only the page itself: a frame must not move the tab by naming Safari. WebKit leaves the source
             // frame nil for a load Xenon starts.
             if (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame != false,
@@ -1908,6 +1907,11 @@ extension BrowserTab: WKNavigationDelegate {
             traceNavigation("policy allowed", in: webView)
         }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
+    }
+
+    static func canDisplay(_ url: URL) -> Bool {
+        guard let scheme = url.scheme else { return url.absoluteString.isEmpty }
+        return ["http", "https", "about", "data", "blob", ReleaseNotes.bundledScheme].contains(scheme.lowercased())
     }
 
     /// WebKit owns forms, history, downloads and subframes. Only replace a top-level link.

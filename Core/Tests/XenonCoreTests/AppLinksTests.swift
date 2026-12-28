@@ -583,6 +583,49 @@ final class LinkConsentTests: XCTestCase {
         XCTAssertEqual(tab.url, url)
     }
 
+    func testScriptAppLinksAskInTheOpenerWithoutCreatingATab() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        browser.profile.linkRules.otherSchemes = .ask
+        let (tab, view, page) = try await openedPage(browser)
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        for address in ["mailto:hello@example.test", "tel:5550100", "sample://item"] {
+            tab.linkPrompt = nil
+            _ = try await view.evaluateJavaScript("void window.open('\(address)')")
+            try await rendered("App question or child window for \(address)") {
+                tab.linkPrompt != nil || browser.tabManager.tabs.count > 1
+            }
+            XCTAssertEqual(browser.tabManager.tabs.count, 1, address)
+            XCTAssertEqual(tab.linkPrompt?.url.absoluteString, address)
+            XCTAssertEqual(tab.linkPrompt?.isScheme, true)
+            XCTAssertEqual(tab.linkPrompt?.failed, false)
+            XCTAssertTrue(browser.tabManager.selectedTab === tab)
+            XCTAssertEqual(view.url, try page.url())
+            if browser.tabManager.tabs.count != 1 { return }
+        }
+    }
+
+    func testBlankAndBlobWindowsStillOpenInWebKit() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let (tab, view, _) = try await openedPage(browser)
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        for address in ["''", "'about:blank'", "URL.createObjectURL(new Blob(['<title>Blob</title>'], {type:'text/html'}))"] {
+            let opened = try await view.evaluateJavaScript("window.open(\(address)) !== null")
+            XCTAssertEqual(opened as? Bool, true, address)
+            let child = try XCTUnwrap(browser.tabManager.selectedTab)
+            XCTAssertFalse(child === tab)
+            if address.hasPrefix("URL.") {
+                try await rendered("Blob document") { child.loadedWebView?.title == "Blob" }
+            }
+            XCTAssertNil(child.linkPrompt)
+            XCTAssertNil(tab.linkPrompt)
+            browser.tabManager.close(child)
+        }
+    }
+
     func testALinkWhoseSchemeOnlyStartsLikeHTTPSaysNoAppTookIt() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

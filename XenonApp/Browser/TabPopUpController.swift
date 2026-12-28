@@ -140,9 +140,25 @@ final class TabPopUpController: TabController {
     func openWindow(_ configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction,
                     from webView: WKWebView) -> WKWebView? {
         guard let tab, navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
+        guard BrowserTab.canDisplay(url) else {
+            // A new window has no page on which to ask. Keep the decision with its opener.
+            let departure = tab.departures
+            Task { [weak tab, weak webView] in
+                guard let tab, let webView else { return }
+                @MainActor func current() -> Bool {
+                    departure == tab.departures && webView === tab.loadedWebView &&
+                        tab.isDisplayedInWindow() && !tab.isPrivateLocked()
+                }
+                guard current() else { return }
+                let result = await tab.route(url)
+                if current() { tab.linkPrompt = result.prompt }
+            }
+            return nil
+        }
         var prompt: LinkPrompt?
         let destination = tab.linkDestination(for: navigationAction, url: url)
-        if url.host != webView.url?.host, case .ask(let question) = tab.linkVerdict(destination) { prompt = question }
+        if url.isHTTPOrHTTPS, url.host != webView.url?.host,
+           case .ask(let question) = tab.linkVerdict(destination) { prompt = question }
         // WebKit carries an opener's sandbox into the auxiliary window across navigations.
         // A subframe can add restrictions we cannot establish from the main response.
         let mainFrame = (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame == true
