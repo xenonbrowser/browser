@@ -108,6 +108,11 @@ the URL on the consumers together and resume the original observer. Keep old rec
 
 The app makes no runtime calls to Pipeline. Local Dev builds work offline.
 
+To check the configured origin and OIDC audience, run TestFlight Internal on `main` with
+`preview_only=true`. The preview checks the dispatch commit and app identity using the same
+Pipeline client as an upload. It ignores `sha` and `force`. Both Prepare Internal Build and
+Publish Internal TestFlight Build must be skipped. No build number is reserved.
+
 1. Commit the generated `.github/feature-flags.json` with its declaration. Pipeline discovers
    changes on the trusted default branch. New IDs default to Dev and existing decisions persist.
 

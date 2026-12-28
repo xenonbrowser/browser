@@ -1,5 +1,5 @@
 name: TestFlight Internal
-run-name: TestFlight Internal${{ inputs.sha && format(' ({0})', inputs.sha) || '' }}
+run-name: TestFlight Internal${{ inputs.preview_only && ' (Pipeline preview)' || inputs.sha && format(' ({0})', inputs.sha) || '' }}
 
 # Uploads an internal-only TestFlight build from main without running tests.
 # Designed for both manual dispatch and scheduled runs via MaudeCode/pipeline:
@@ -8,6 +8,10 @@ run-name: TestFlight Internal${{ inputs.sha && format(' ({0})', inputs.sha) || '
 on:
   workflow_dispatch:
     inputs:
+      preview_only:
+        description: Check Pipeline on main without reserving or uploading a build. Ignores sha and force.
+        type: boolean
+        default: false
       sha:
         description: Full or short SHA on main to upload; empty for the latest app commit on main
         required: false
@@ -26,9 +30,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preview:
+    name: Check Pipeline workflow identity
+    if: github.ref == 'refs/heads/main' && inputs.preview_only
+    permissions: { contents: read, id-token: write }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: testflight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - name: Verify the preview for this dispatch
+        env:
+          PIPELINE_BUILDS: ${{ vars.PIPELINE_BUILDS }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { workflowBuild } from "./scripts/lib/pipeline-build.mjs";
+          const client = workflowBuild(process.env);
+          const { build } = await client.api("preview?sha=" + client.dispatchSha);
+          if (build.repository !== client.repository || build.appId !== client.appId ||
+              build.dispatchSha !== client.dispatchSha || build.sha !== client.dispatchSha ||
+              build.variant !== "internalOnly" || !Number.isSafeInteger(build.revision) || build.revision < 1) {
+            throw new Error("Pipeline preview does not match this dispatch");
+          }
+          console.log("Verified Pipeline preview for", client.dispatchSha, "at revision", build.revision);
+          NODE
+
   prepare:
     name: Prepare Internal Build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.preview_only
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: testflight
