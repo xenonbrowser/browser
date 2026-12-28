@@ -224,6 +224,32 @@ final class SessionViewportTests: BrowserSessionTestCase {
         override var isDecelerating: Bool { coasting }
     }
 
+    func testScrollUsesTheProfilesToolbarChoiceWhenItChanges() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: BrowserWebView.bounceKey)
+        fixture.defaults.set(ToolbarHiding.never.rawValue, forKey: ToolbarHiding.key)
+        let pane = try await loadedPane(showing: try tallPage(pinned: false), in: fixture)
+        defer { pane.window.isHidden = true; pane.window.rootViewController = nil }
+        let coordinator = try XCTUnwrap(pane.view.scrollView.delegate as? BrowserWebView.Coordinator)
+        let scroll = FlungScroll(frame: pane.view.bounds)
+        scroll.contentSize = CGSize(width: scroll.bounds.width, height: 20_000)
+        func drag() {
+            coordinator.scrollViewWillBeginDragging(scroll)
+            scroll.contentOffset.y += 200
+            coordinator.scrollViewDidScroll(scroll)
+        }
+        drag()
+        XCTAssertEqual(pane.tab.controls, .shown)
+        fixture.defaults.set(ToolbarHiding.untilTapped.rawValue, forKey: ToolbarHiding.key)
+        // A second preference on the same representable marks the completed update.
+        fixture.defaults.set(false, forKey: BrowserWebView.bounceKey)
+        try await rendered("Profile preferences applied") { !pane.view.scrollView.bounces }
+        pane.tab.controls = .shown
+        drag()
+        XCTAssertEqual(pane.tab.controls, .away)
+    }
+
     func testAPageStillCoastingLeavesToolbarsThatWereBroughtBack() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -283,6 +309,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
         window.rootViewController = UIHostingController(rootView:
             BrowserWebView(tab: tab, top: band, atWindowTop: !lower, keepsBarsBelowTop: keepsBarsBelowTop,
                            defaultZoom: 1, folded: true, onPinchClosed: {})
+                .defaultAppStorage(tab.defaults)
                 .ignoresSafeArea())
         window.isHidden = false
         return window
@@ -676,6 +703,41 @@ final class SessionViewportTests: BrowserSessionTestCase {
         let type = try XCTUnwrap(NSClassFromString("UIKeyboardImpl") as? NSObjectProtocol, changed + "no UIKeyboardImpl")
         let state = try answer("keyboardStateManager", from: answer("activeInstance", from: type))
         state.perform(try selector("performKeyboardOutputInfo:", of: state), with: ["AutofillOneTimeCode": code])
+    }
+
+    func testPinnedBarsOutsideTheCentreAreFoundWithoutMeasuringTheArticle() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width">
+            <style>header,footer{position:fixed;height:42px;width:38%}header{left:0;top:0}footer{right:0;bottom:0}</style>
+            <main>\(String(repeating: "<p>article</p>", count: 3100))</main><header>News</header><footer>Share</footer>
+            """.utf8)) }
+        let pane = try await loadedPane(showing: local, in: fixture)
+        defer { pane.window.isHidden = true; pane.window.rootViewController = nil }
+        await pane.tab.readPinnedBars { true }
+        XCTAssertTrue(pane.tab.pinsItsTop)
+        // Exercise the framed (pre-obscured-insets) probe even on a current WebKit.
+        let probe = PageScripts.app.call("PinnedBars", "true", "innerHeight")
+        let result = try await pane.view.callAsyncJavaScript("""
+            const rect = Element.prototype.getBoundingClientRect;
+            const height = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+            Object.defineProperty(window, 'innerHeight', { configurable: true, value: document.documentElement.clientHeight - 1 });
+            let reads = 0;
+            Element.prototype.getBoundingClientRect = function() {
+              if (this.tagName === 'P') reads++;
+              return rect.call(this);
+            };
+            try {
+              const bars = \(probe);
+              return [Math.round(bars[1] * innerWidth), reads];
+            } finally {
+              Element.prototype.getBoundingClientRect = rect;
+              if (height) Object.defineProperty(window, 'innerHeight', height);
+              else delete window.innerHeight;
+            }
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(result as? [Int], [42, 0])
     }
 
     func testUnpinnedPageKeepsTheWholePanesViewportBehindControls() async throws {

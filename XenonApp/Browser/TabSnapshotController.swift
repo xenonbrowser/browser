@@ -26,6 +26,7 @@ final class TabSnapshotController: TabController {
     /// The covered page's last colour report, applied when the picture lifts.
     private var heldPageColours: (top: UIColor?, bottom: [UIColor])?
     private var heldPageDeadline: Task<Void, Never>?
+    private var heldPageProbe: Task<Void, Never>?
 
     @Published private var pagePreview: UIImage?
     private var previewRequest: UUID?
@@ -33,6 +34,7 @@ final class TabSnapshotController: TabController {
 
     deinit {
         coverTimeout?.cancel()
+        heldPageProbe?.cancel()
         heldPageDeadline?.cancel()
     }
 
@@ -177,9 +179,11 @@ final class TabSnapshotController: TabController {
         guard let held = heldPage, held.superview != nil, pictured || !heldPageWaitsForPictures else { return }
         guard heldPageKeepsBand else { return releaseHeldPage() }
         // The rebuilt page decides whether it pins a bar under the band, and reports its colour, before it shows.
-        Task { [weak self] in
-            await self?.tab?.readPinnedBars { [weak self] in self?.heldPage === held }
-            if let self, heldPage === held { releaseHeldPage() }
+        guard heldPageProbe == nil else { return }
+        heldPageProbe = Task { [weak self, weak held] in
+            guard !Task.isCancelled, let held else { return }
+            await self?.tab?.readPinnedBars { [weak self] in !Task.isCancelled && self?.heldPage === held }
+            if !Task.isCancelled, let self, heldPage === held { releaseHeldPage() }
         }
     }
 
@@ -202,7 +206,9 @@ final class TabSnapshotController: TabController {
             heldPageColours = nil
             tab?.notePinnedTop()
         }
+        heldPageProbe?.cancel()
         heldPageDeadline?.cancel()
+        heldPageProbe = nil
         heldPageDeadline = nil
         heldPage?.removeFromSuperview()
         heldPage = nil

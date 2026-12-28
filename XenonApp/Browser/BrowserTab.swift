@@ -507,6 +507,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         cancelTabTasks()
     }
 
+    /// The outgoing document may survive a cancelled navigation, a download or a trip to the background.
+    private func resumePageWork() {
+        translator.resumeCleanup()
+        if reader.isReader, !isSceneBackgrounded() { reader.refreshReaderAppearance() }
+    }
+
     private func retireNavigation() {
         departures += 1
         endDocumentPrompts()
@@ -598,9 +604,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func resumeAfterForeground() {
         guard !isSceneBackgrounded() else { return }
-        translator.resumeCleanup()
-        // Unlock and selecting a previously hidden tab both resume here.
-        if reader.isReader { reader.refreshReaderAppearance() }
+        resumePageWork()
         // Repair only the system's reset to zero, once, on the same document.
         // Leave genuine scrolling, navigation and a changed pane size alone.
         if let top = backgroundTop {
@@ -1173,11 +1177,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if let pins = await pinnedBars(), current() { (pinsItsTop, pinsItsBottom, topBar) = pins }
     }
 
+    /// Install the probe once in each main document, including pages restored from history.
+    private static let pinnedBarsScript = WKUserScript(
+        source: "globalThis.__xenonPinnedBars = (bottom, pane) => " + PageScripts.app.call("PinnedBars", "bottom", "pane"),
+        injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient
+    )
+
     /// A bottom bar is looked for only where the web view keeps it clear by its frame.
     private func pinnedBars() async -> (top: Bool, bottom: Bool, topBar: CGFloat)? {
         let host = loadedWebView?.superview as? BrowserWebView.PageHost
         let framed = host?.usesObscuredInsets == false
-        guard let pins = await run(PageScripts.app.call("PinnedBars", "\(framed)", "\(host?.bounds.height ?? 0)")) as? [Double],
+        let probe = "globalThis.__xenonPinnedBars?.(\(framed), \(host?.bounds.height ?? 0))"
+        guard let pins = await run(probe) as? [Double],
               pins.count == 2 else { return nil }
         return (pins[0] >= 0, pins[1] >= 0, pins[0] * (loadedWebView?.bounds.width ?? 0))
     }
@@ -1226,6 +1237,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// The provisional load ended without replacing the page. Restore its tools without recording another visit.
     private func resumeDisplayedDocument(at page: URL) {
+        resumePageWork()
         pickedAddress = nil
         url = page
         restoreTitle()
@@ -1389,6 +1401,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         traceNavigation("scripts reinstalled", in: webView)
         controller.removeAllUserScripts()
         controller.addUserScript(PopUpObserver.script)
+        controller.addUserScript(Self.pinnedBarsScript)
         if let script = FieldObserver.script { controller.addUserScript(script) }
         if let privacyScript { controller.addUserScript(privacyScript) }
         darkPages?.install(on: controller, enabled: dark)

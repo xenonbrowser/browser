@@ -17,6 +17,7 @@ struct BrowserWebView: UIViewRepresentable {
     let defaultZoom: Double
     /// Which display's Hide Toolbars choice applies.
     let folded: Bool
+    private var layouts = LayoutPreferences()
     @AppStorage(BrowserWebView.bounceKey) private var bounces = true
     @AppStorage(BrowserWebView.linkPreviewsKey) private var linkPreviews = true
 
@@ -62,7 +63,8 @@ struct BrowserWebView: UIViewRepresentable {
     func updateUIView(_ host: PageHost, context: Context) {
         guard let webView = tab.loadedWebView else { return }
         context.coordinator.onPinchClosed = onPinchClosed
-        context.coordinator.folded = folded
+        let choice = layouts.hiding(folded ? .compact : .wide).wrappedValue
+        context.coordinator.hiding = ToolbarHiding(rawValue: choice) ?? .onScroll
         let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
         if webView.overrideUserInterfaceStyle != style { webView.overrideUserInterfaceStyle = style }
         if tab.defaultZoom != defaultZoom { tab.defaultZoom = defaultZoom }
@@ -428,7 +430,7 @@ struct BrowserWebView: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
         let tab: BrowserTab
         var onPinchClosed: () -> Void = {}
-        var folded = true
+        var hiding = ToolbarHiding.onScroll
         var shownTop: CGFloat = 0
         /// Where the scroll that hides and shows the controls is measured from.
         var anchor: CGFloat = 0
@@ -572,8 +574,7 @@ struct BrowserWebView: UIViewRepresentable {
             let offset = scroll.contentOffset.y
             let top = -scroll.contentInset.top
             let end = scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height
-            guard let next = ToolbarHiding.current(folded: folded)
-                .dragged(tab.controls, from: anchor, to: offset, within: top...max(top, end)) else { return }
+            guard let next = hiding.dragged(tab.controls, from: anchor, to: offset, within: top...max(top, end)) else { return }
             anchor = offset
             left = next
             if tab.controls != next { tab.controls = next }
