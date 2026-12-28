@@ -362,6 +362,14 @@ final class BrowserStore {
             self.updates = notices
             needsWalkthrough = id == nil && notices.needsWalkthrough
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
+            siteIcons.allowsDownload = { [weak self] site in
+                guard let self, !disposed, restoreSettings == nil else { return false }
+                let adult = flag(PrivacyController.excludeAdultSitesKey)
+                guard adult || !unrecordedSites.isEmpty else { return true }
+                let list = AdultSiteList.bundled.current
+                guard !adult || list != nil else { return false }
+                return !PrivacyController.excludesIcon(site, manual: unrecordedSites, adult: list, excludeAdult: adult)
+            }
             updateAdultSites()
             if self.systemLibrary != nil {
                 themeChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
@@ -612,6 +620,13 @@ final class BrowserStore {
             }
         }
 
+        func purgeUnrecordedIcons() {
+            // Until hydration finishes we don't know which files belong to saved pages.
+            guard hydrateLibrary == nil else { return }
+            siteIcons.purge(manual: unrecordedSites, adult: AdultSiteList.bundled.current,
+                            excludeAdult: needsAdultPurge, bookmarks: bookmarks, favorites: shortcuts)
+        }
+
         func purgeAdultVisits() {
             let kept = history.compactMap { afterAdultPurge($0) }
             guard kept != history else { return }
@@ -639,6 +654,7 @@ final class BrowserStore {
             guard needsAdultPurge else { return }
             if hydrateLibrary == nil {
                 purgeAdultVisits()
+                purgeUnrecordedIcons()
                 for window in windows.allObjects { window.library.invalidateUndo(for: Keys.history) }
             }
             purgeClosedTabs()

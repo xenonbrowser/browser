@@ -568,6 +568,7 @@ extension BrowserStore.Profile {
             invalidateSuggestions()
         }
         hydrateLibrary = nil
+        purgeUnrecordedIcons()
         refreshSystemLibrary()
         removedDates.removeAll()
         removedHosts.removeAll()
@@ -607,6 +608,7 @@ extension BrowserStore.Profile {
             return
         }
         snapshots.save(value, key: key)
+        if key == Keys.bookmarks || key == Keys.shortcuts { purgeUnrecordedIcons() }
         if [Keys.bookmarks, Keys.readingList, Keys.shortcuts].contains(key) { refreshSystemLibrary() }
     }
 }
