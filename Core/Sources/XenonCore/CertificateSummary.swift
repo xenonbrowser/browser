@@ -1,6 +1,7 @@
 import Crypto
 import CryptoExtras
 import Foundation
+import Network
 import Security
 import SwiftASN1
 import X509
@@ -25,6 +26,7 @@ public struct CertificateSummary: Sendable, Hashable, Identifiable {
     public let issuer: Name
     public let notBefore: Date
     public let notAfter: Date
+    /// DNS names and IP literals, in the order they appear in Subject Alternative Names.
     public let dnsNames: [String]
     /// Upper-case hex bytes separated by colons, as browsers show a serial number.
     public let serialNumber: String
@@ -46,7 +48,16 @@ public struct CertificateSummary: Sendable, Hashable, Identifiable {
         notBefore = certificate.notValidBefore
         notAfter = certificate.notValidAfter
         dnsNames = ((try? certificate.extensions.subjectAlternativeNames) ?? nil)?.compactMap {
-            if case .dnsName(let name) = $0 { name } else { nil }
+            switch $0 {
+            case .dnsName(let name): return name
+            case .ipAddress(let address):
+                switch address.bytes.count {
+                case 4: return IPv4Address(Data(address.bytes))?.debugDescription
+                case 16: return IPv6Address(Data(address.bytes))?.debugDescription
+                default: return nil
+                }
+            default: return nil
+            }
         } ?? []
         serialNumber = Self.hex(certificate.serialNumber.bytes)
         (publicKeyAlgorithm, publicKeySize) = Self.describe(certificate.publicKey)

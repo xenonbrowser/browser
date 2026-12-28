@@ -1,0 +1,7 @@
+{
+  "entries": [
+    {"category": "Security", "summary": "Pages can open apps automatically only when you tap a link. Prompts for app-specific links show the destination."},
+    {"category": "Security", "summary": "Xenon rejects pasted web addresses with embedded sign-in details and removes those details when converting a web address to an app link."},
+    {"category": "Fixed", "summary": "Certificate details now show the IP addresses a certificate covers alongside its domain names."}
+  ]
+}
