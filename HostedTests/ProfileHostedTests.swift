@@ -216,6 +216,20 @@ final class ProfileHostedTests: HostedView {
         XCTAssertLessThan(pixel.blue - pixel.red, 20)
     }
 
+    func testDisconnectRemovesThePrivacyShield() async throws {
+        let host = try await browser()
+        let window = try hostWindow(Color.clear)
+        let scene = try XCTUnwrap(window.windowScene)
+        let key = scene.session.persistentIdentifier
+        let prior = BrowserScene.disconnected[key]
+        defer { BrowserScene.disconnected[key] = prior }
+        host.scene.installShield(in: window)
+        let cover = try XCTUnwrap(window.subviews.last)
+        XCTAssertTrue(cover.accessibilityViewIsModal)
+        host.scene.sceneDidDisconnect(scene)
+        XCTAssertNil(cover.superview)
+    }
+
     func testLockedProfileKeepsItsThemeAndAppearance() async throws {
         let (host, window) = try await lockedBrowser()
         let scene = try XCTUnwrap(window.windowScene)

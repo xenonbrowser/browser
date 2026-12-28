@@ -729,6 +729,8 @@ final class BrowserStore {
     var stillHappeningReport: FollowedReport?
     /// An address waiting for the window to open it.
     struct Entry: Equatable {
+        // Two consecutive requests for the same address are distinct SwiftUI changes.
+        let id = UUID()
         let url: URL
         /// Whether a link outside Xenon led here, so Open Links in Apps decides where it goes.
         var incoming = false
