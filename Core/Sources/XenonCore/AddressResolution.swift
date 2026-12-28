@@ -245,6 +245,16 @@ public enum AddressSuggestions {
 
         public static func request(for typed: String, engine: SearchEngine, enabled: Bool, isPrivate: Bool) -> URL? {
             guard enabled, !isPrivate, typed.count >= 2 else { return nil }
+            let input = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            // A scheme alone is enough, even when the rest of the pasted link is incomplete.
+            if let colon = input.firstIndex(of: ":"), URLComponents(string: String(input[...colon]))?.scheme != nil {
+                return nil
+            }
+            // Bare hosts can be searches. Only interpret punctuation as address parts on a direct destination.
+            if let url = BrowserAddressResolver().directURL(from: input),
+               !url.path.isEmpty || url.query != nil || url.fragment != nil || url.port != nil || url.user != nil {
+                return nil
+            }
             return engine.suggestionsURL(for: typed)
         }
 
@@ -602,7 +612,7 @@ public struct BrowserAddressResolver: Sendable {
         )
     }
 
-    private func directURL(from input: String) -> URL? {
+    fileprivate func directURL(from input: String) -> URL? {
         guard !input.contains(where: { $0.isWhitespace }) else { return nil }
 
         if input.caseInsensitiveCompare("about:blank") == .orderedSame {

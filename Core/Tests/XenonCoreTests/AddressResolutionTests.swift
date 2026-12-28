@@ -17,9 +17,37 @@ struct AddressResolutionTests {
         #expect(sections.pages.isEmpty)
         #expect(sections.searches.map(\.query) == ["guide", "guide book", "guide dog"])
         #expect(sections.searches.map(\.past) == [false, true, false])
-        let direct = AddressSuggestionSections(typed: url.absoluteString, engine: .standard, local: local,
-                                               openTabs: [], pastSearches: [], provider: [])
-        #expect(direct.address == url && direct.pages.isEmpty && direct.searches.isEmpty)
+        let saved = url.appending(path: "saved")
+        let visited = url.appending(path: "visited")
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let matches = AddressSuggestions.LocalResults(url.absoluteString,
+            visited: [.init(title: "Visited", url: visited, lastVisitedAt: now)],
+            bookmarks: [.init(title: "Guide", url: url), .init(title: "Saved", url: saved)], favorites: [], now: now)
+        let open = OpenTabCandidate(id: UUID(), title: "Open", displayHost: "example.org", url: url.appending(path: "open"))
+        let direct = AddressSuggestionSections(typed: url.absoluteString, engine: .standard, local: matches,
+                                               openTabs: [open], pastSearches: [], provider: [])
+        #expect(direct.address == url && direct.searches.isEmpty)
+        #expect(direct.tabs.map(\.id) == [open.id])
+        #expect(direct.pages.map(\.url) == [saved, visited])
+    }
+
+    @Test func suggestionRequestsSkipAddressesAndResumeForSearches() throws {
+        let custom = try #require(SearchEngine(name: "Find", searchTemplate: "find.example/?q=%s",
+                                               suggestionsTemplate: "find.example/suggest?q=%s"))
+        for engine in SearchEngine.builtIn + [custom] {
+            func request(_ text: String) -> URL? {
+                AddressSuggestions.ProviderResults.request(for: text, engine: engine, enabled: true, isPrivate: false)
+            }
+            for address in ["https://example.com", " https://user@example.com/reset?code=abc\n",
+                            "file:///private/note", "mailto:person@example.com", "custom+app:secret",
+                            "example.com/", "example.com/share", "example.com?key=abc", "example.com#secret",
+                            "127.0.0.1:8080"] {
+                #expect(request(address) == nil)
+            }
+            for search in ["cats", "where is the moon?", "example.com", "and/or", "what is 16:9"] {
+                #expect(request(search) != nil)
+            }
+        }
     }
 
     @Test @MainActor func suggestionTransportHonorsPrivacyAndRecoversWithoutChangingSchemes() async {
