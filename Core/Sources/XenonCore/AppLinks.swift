@@ -152,6 +152,22 @@ public struct LinkRules: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// A change to a default must leave individual answers intact. Replay changed
+    /// keys (including removals) without replacing unrelated saved dictionaries.
+    public mutating func applyEdit(from before: Self, to after: Self) {
+        func replay<Value: Equatable>(_ key: WritableKeyPath<Self, [String: Value]>) {
+            let old = before[keyPath: key], new = after[keyPath: key]
+            for name in Set(old.keys).union(new.keys) where old[name] != new[name] {
+                self[keyPath: key][name] = new[name]
+            }
+        }
+        replay(\.sites)
+        replay(\.schemes)
+        replay(\.offered)
+        if before.otherSites != after.otherSites { otherSites = after.otherSites }
+        if before.otherSchemes != after.otherSchemes { otherSchemes = after.otherSchemes }
+    }
+
     public func offers(_ app: LinkApp, installed: Set<String>) -> Bool {
         offered[app.name] ?? installed.contains(app.name)
     }

@@ -296,12 +296,7 @@ final class PrivacyController {
         profile.updateAdultSites()
         profile.invalidateSuggestions()
         guard enabled else { return }
-        if profile.hydrateLibrary != nil { profile.purgedAdultSites = true }
-        let before = profile.history.count
-        profile.history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
-        if profile.history.count != before {
-            browser.persist(profile.history, key: Keys.history)
-        }
+        profile.purgeAdultVisits()
         for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.history) }
         profile.purgeClosedTabs()
     }

@@ -217,6 +217,44 @@ extension BrowserSessionTests {
         XCTAssertFalse(browser.profile.pastSearches.contains("superseded"))
     }
 
+    func testEarlyLinkChoicesPreserveUneditedSitesSchemesAndApps() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let key = BrowserStore.Keys.links
+        var expected = LinkRules()
+        expected.sites["saved.example"] = LinkRule(opens: false)
+        expected.schemes["maps"] = .deny
+        expected.offered["Saved"] = true
+        expected.otherSchemes = .allow
+        try fixture.write(expected, key: key)
+        let browser = fixture.launch()
+        browser[editing: \.linkRules].otherSites = .deny
+        browser[editing: \.linkRules].offered["Other"] = false
+        expected.otherSites = .deny
+        expected.offered["Other"] = false
+        await browser.tabManager.finishRestoration()
+        await browser.profile.snapshots.finish()
+        XCTAssertEqual(browser.profile.linkRules, expected)
+        XCTAssertEqual(try fixture.read(LinkRules.self, key: key), expected)
+    }
+
+    func testResetAllDuringLaunchClearsUnreadLinkRulesButKeepsLaterEdits() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let key = BrowserStore.Keys.links
+        var saved = LinkRules()
+        saved.schemes["maps"] = .deny
+        try fixture.write(saved, key: key)
+        let browser = fixture.launch()
+        browser.profile.resetLinkRules()
+        browser[editing: \.linkRules].otherSites = .allow
+        await browser.tabManager.finishRestoration()
+        await browser.profile.snapshots.finish()
+        var expected = LinkRules()
+        expected.otherSites = .allow
+        XCTAssertEqual(try fixture.read(LinkRules.self, key: key), expected)
+    }
+
     func testPrivacyEditDuringLaunchPreservesUnrelatedPreferences() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

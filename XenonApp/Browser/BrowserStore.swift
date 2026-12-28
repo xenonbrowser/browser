@@ -120,7 +120,10 @@ final class BrowserStore {
         var pendingLibraryWrites = Set<String>()
         var clearedHistory = false
         var removedHosts = Set<String>()
-        var purgedAdultSites = false
+        // Non-nil after opting out while an earlier purge still owns the list.
+        // Only visits made up to that point are part of the purge.
+        private var pendingAdultVisits: [UUID: Int]?
+        var needsAdultPurge: Bool { pendingAdultVisits != nil || flag(PrivacyController.excludeAdultSitesKey) }
         var removedDates: [Range<Date>] = []
         var libraryRevision = 0
         let defaults: UserDefaults
@@ -168,7 +171,9 @@ final class BrowserStore {
         var preferences: BrowserPreferences {
             didSet {
                 if !applyingSettings {
-                    if restoreSettings != nil { preferenceEdits.append((oldValue, preferences)) }
+                    if restoreSettings != nil {
+                        settingsEdits.append { [preferences] in $0.preferences.applyEdit(from: oldValue, to: preferences) }
+                    }
                     save(preferences, key: Keys.preferences)
                 }
                 if preferences.privacy != oldValue.privacy { updatePrivacy() }
@@ -213,7 +218,12 @@ final class BrowserStore {
 
         var linkRules: LinkRules {
             didSet {
-                if !applyingSettings { save(linkRules, key: Keys.links) }
+                if !applyingSettings {
+                    if restoreSettings != nil {
+                        settingsEdits.append { [linkRules] in $0.links.applyEdit(from: oldValue, to: linkRules) }
+                    }
+                    save(linkRules, key: Keys.links)
+                }
                 for window in windows.allObjects {
                     for tab in window.tabManager.tabs {
                         if let prompt = tab.linkPrompt, !linkRules.canAnswer(prompt) { tab.linkPrompt = nil }
@@ -372,7 +382,13 @@ final class BrowserStore {
         }
 
         private(set) var restoreSettings: Task<Void, Never>?
-        @ObservationIgnored private var preferenceEdits: [(BrowserPreferences, BrowserPreferences)] = []
+        @ObservationIgnored private var settingsEdits: [(inout SnapshotReader.Settings) -> Void] = []
+
+        func resetLinkRules() {
+            linkRules = LinkRules()
+            if restoreSettings != nil { settingsEdits.append { $0.links = LinkRules() } }
+        }
+
         @ObservationIgnored private var applyingSettings = false
         var pendingSettings = Set<String>()
 
@@ -381,11 +397,11 @@ final class BrowserStore {
         private func apply(_ saved: SnapshotReader.Settings) {
             applyingSettings = true
             defer { applyingSettings = false }
-            var restored = saved.preferences
-            for (before, after) in preferenceEdits { restored.applyEdit(from: before, to: after) }
-            preferenceEdits.removeAll()
-            preferences = restored
-            if !pendingSettings.contains(Keys.links) { linkRules = saved.links }
+            var saved = saved
+            for edit in settingsEdits { edit(&saved) }
+            settingsEdits.removeAll()
+            preferences = saved.preferences
+            linkRules = saved.links
             unrecordedSites.formUnion(saved.exclusions)
             removedHosts.formUnion(unrecordedSites)
             shieldExceptions.formUnion(saved.exceptions)
@@ -511,9 +527,18 @@ final class BrowserStore {
         @ObservationIgnored private(set) var adultSiteUpdate: Task<Void, Never>?
 
         func updateAdultSites() {
+            let enabled = !disposed && flag(PrivacyController.excludeAdultSitesKey)
+            if !disposed, !enabled, adultSiteUpdate != nil, hydrateLibrary != nil || AdultSiteList.bundled.current == nil {
+                // Opt-out stops filtering new visits immediately. The original read
+                // must still finish before we can erase earlier matching visits.
+                if pendingAdultVisits == nil {
+                    pendingAdultVisits = Dictionary(history.map { ($0.id, $0.visitCount) }, uniquingKeysWith: max)
+                }
+                return
+            }
+            pendingAdultVisits = nil
             adultSiteUpdate?.cancel()
             adultSiteUpdate = nil
-            let enabled = !disposed && flag(PrivacyController.excludeAdultSitesKey)
             AdultSiteList.setEnabled(enabled, for: self)
             guard enabled, let load = AdultSiteList.loading else { return }
             adultSiteUpdate = Task { [weak self] in
@@ -523,18 +548,38 @@ final class BrowserStore {
             }
         }
 
+        func purgeAdultVisits() {
+            let kept = history.compactMap { afterAdultPurge($0) }
+            guard kept != history else { return }
+            history = kept
+            save(history, key: Keys.history)
+        }
+
+        private func afterAdultPurge(_ entry: HistoryEntry) -> HistoryEntry? {
+            guard AdultSiteList.matchesBundled(entry.url.host) else { return entry }
+            guard let pendingAdultVisits else { return nil }
+            guard let earlier = pendingAdultVisits[entry.id] else { return entry }
+            guard entry.visitCount > earlier else { return nil }
+            return HistoryEntry(id: entry.id, title: entry.title, url: entry.url,
+                                lastVisitedAt: entry.lastVisitedAt, visitCount: entry.visitCount - earlier)
+        }
+
+        func finishAdultPurge() {
+            guard pendingAdultVisits != nil else { return }
+            pendingAdultVisits = nil
+            adultSiteUpdate = nil
+            AdultSiteList.setEnabled(false, for: self)
+        }
+
         private func reconcileAdultSiteExclusion() {
-            guard flag(PrivacyController.excludeAdultSitesKey) else { return }
+            guard needsAdultPurge else { return }
             if hydrateLibrary == nil {
-                let before = history.count
-                history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
-                if history.count != before {
-                    snapshots.save(history, key: Keys.history)
-                }
+                purgeAdultVisits()
                 for window in windows.allObjects { window.library.invalidateUndo(for: Keys.history) }
             }
             purgeClosedTabs()
             invalidateSuggestions()
+            if hydrateLibrary == nil { finishAdultPurge() }
         }
 
         func invalidateHistory() {

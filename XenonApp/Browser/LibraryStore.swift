@@ -517,11 +517,10 @@ extension BrowserStore.Profile {
             let favorites = Set(shortcuts.map(\.address))
             shortcuts = saved.shortcuts.filter { !favorites.contains($0.address) } + shortcuts
         }
-        if flag(PrivacyController.excludeAdultSitesKey) || purgedAdultSites {
-            await adultSiteUpdate?.value
-        }
+        if needsAdultPurge { await adultSiteUpdate?.value }
         guard !disposed else { return }
-        let purgeAdult = flag(PrivacyController.excludeAdultSitesKey) || purgedAdultSites
+        let purgeAdult = needsAdultPurge
+        if purgeAdult { purgeAdultVisits() }
         if !clearedHistory {
             var previous = saved.history
             if !removedHosts.isEmpty || purgeAdult {
@@ -532,8 +531,8 @@ extension BrowserStore.Profile {
             }
             for range in removedDates { previous = previous.compactMap { $0.excluding(range) } }
             if !removedDates.isEmpty { previous.sort { $0.lastVisitedAt > $1.lastVisitedAt } }
-            let liveHistory = (!removedHosts.isEmpty || purgeAdult)
-                ? history.filter { !PrivacyController.isUnrecorded($0.url.host, manual: removedHosts, excludeAdultSites: purgeAdult) }
+            let liveHistory = !removedHosts.isEmpty
+                ? history.filter { !PrivacyController.isUnrecorded($0.url.host, manual: removedHosts, excludeAdultSites: false) }
                 : history
             if liveHistory.count != history.count { pendingLibraryWrites.insert(Keys.history) }
             if !liveHistory.isEmpty {
@@ -546,10 +545,6 @@ extension BrowserStore.Profile {
                 previous = new + previous.filter { byPage[historyKey($0.url)] != nil }
             }
             history = Array(previous.prefix(1_000))
-        } else if purgeAdult {
-            let before = history.count
-            history.removeAll { AdultSiteList.matchesBundled($0.url.host) }
-            if history.count != before { pendingLibraryWrites.insert(Keys.history) }
         }
         if purgeAdult {
             purgeClosedTabs()
@@ -559,7 +554,7 @@ extension BrowserStore.Profile {
         refreshSystemLibrary()
         removedDates.removeAll()
         removedHosts.removeAll()
-        purgedAdultSites = false
+        finishAdultPurge()
         for key in pendingLibraryWrites {
             switch key {
             case Keys.bookmarks: save(bookmarks, key: key)

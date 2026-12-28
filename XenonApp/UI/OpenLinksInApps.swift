@@ -254,7 +254,9 @@ struct OpenLinksSettings: View {
         }
         .task { browser.findInstalledApps() }
         .alert("Reset all app link settings?", isPresented: $confirmsReset) {
-            Button("Reset All", role: .destructive) { browser[editing: \.linkRules] = LinkRules() }
+            Button("Reset All", role: .destructive) {
+                if !browser.retired { browser.profile.resetLinkRules() }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Saved site and scheme choices and apps you added will be removed.")
