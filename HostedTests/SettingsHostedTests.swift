@@ -344,6 +344,35 @@ final class SettingsHostedTests: HostedView {
         try await awaitElement("Page Zoom, in Website Settings", in: window)
     }
 
+    func testBackgroundLockClosesPrivateWebsiteSettings() async throws {
+        let host = try await HostedBrowser(in: self)
+        await host.browser.privacy.setPrivateLock(true)
+        let window = try await website(host, page: article(), privateTab: true)
+        _ = try await presentedController(UIViewController.self, in: window)
+
+        host.browser.noteBackgrounding()
+        host.browser.returnToForeground()
+        try await checkLockedWebsite(in: window)
+    }
+
+    func testOtherWindowLocksPrivateWebsiteSettings() async throws {
+        let host = try await HostedBrowser(in: self)
+        let other = host.fixture.launch(sceneID: "other", sharing: host.browser)
+        await other.tabManager.finishRestoration()
+        let window = try await website(host, page: article(), privateTab: true)
+        _ = try await presentedController(UIViewController.self, in: window)
+
+        await other.privacy.setPrivateLock(true)
+        try await checkLockedWebsite(in: window)
+    }
+
+    private func checkLockedWebsite(in window: UIWindow) async throws {
+        try await awaitElement("Private Browsing Is Locked", in: window)
+        try await commitDisplay(of: window)
+        XCTAssertNil(accessible("Content Blockers", in: window), "Website Settings exposed over the private lock")
+        try await awaitCondition("Website Settings dismissed") { window.rootViewController?.presentedViewController == nil }
+    }
+
     func testWebsiteSettingsPanel() async throws {
         let host = try await HostedBrowser(in: self, feedbackPreview: FeedbackPreview())
         let window = try await website(host, page: article(), privateTab: true)
