@@ -79,3 +79,73 @@ channel, as long as the service keeps its receipt. A fix that is only on the oth
 any fix while the channel is unknown. The wake carries no report information. Renew on
 activation, retry unsubscribe when next active and let the relay expire abandoned registrations after 30 days.
 Validate live delivery separately before rollout.
+
+## Rehearse a followed fix
+
+Use this checklist after changing the [distribution path](releasing.md#switching-distribution-consumers).
+Record each result as **observed**, **simulated**, **failed** or **untested** on the verification ticket.
+Keep production read-only. A pass gives no permission to ship.
+
+### Before sending anything
+
+1. Record the deployed revisions of Relay, Pipeline, the distribution workflow, site, evidence reader and
+   publisher. Check the running images and the reader's loaded scripts. A fetch of main can update the
+   history the reader examines while its process still runs older code. Record the active TestFlight build
+   from Apple, its Public group membership, the public feed ETag, release history, served manifest and page
+   hashes, publisher health and both relays' delivery counters.
+2. Run the disposable Relay rehearsal from K8S-239 at the deployed revisions. Use synthetic signing keys,
+   observer responses, repository, dispatch receiver and release assets. Check every webhook destination,
+   including the workflow completion hook. Route website refreshes to a local server. Give the publisher
+   its own intake, receipts, key pair, feed storage, signal secret and empty notification relay database.
+   Check the outbound destinations and reject unknown ones. Start with a recording APNs substitute.
+3. Keep the physical route disconnected until the owner approves signing, the dedicated follower iPhone
+   and the non-following control. Verify the exported bundle ID, profile, push entitlement, environment,
+   APNs topic, test origins, publisher pin and recipient allowlist. Use only synthetic report text and a
+   disposable regular website. Record the installed version, build, channel and any simulated selection.
+   Stock Xenon Dev has following off and the in-process preview disables remote delivery.
+
+**Stop on uncertain isolation or any unexpected effect.** A silent wake can produce a local alert or
+change what appears on a later launch. A shared bucket cannot isolate recipients. Disconnect the test
+sender, preserve redacted counts and restore only test-owned state. Never mute production, publish
+synthetic records to it, change flags, submit a build or send a public announcement for this check.
+
+### From the event to the note
+
+1. Seed an older active beta, a pending build with a frozen fix and a newer private rebuild. Save the
+   exact version, build number, commit and installed note ID. Follow one synthetic report linked to that
+   fix. Check **Fixed** with no wake. Keep the control unfollowed. Restore the regular website on both.
+2. Deliver a signed synthetic Apple event to the test gateway with the candidate approved but unavailable.
+   Confirm the observer actually read that state. Neither approval nor the private rebuild may expose the
+   fix or signal a device. Then return an unexpired build in the enabled external Public group with
+   `IN_BETA_TESTING`. Send a new signed event without advancing to the fallback schedule.
+3. Check the gateway receipt, observer read, verified cache and one new automatic dispatch of
+   `distribution.yml` on main with `dry_run=false` **inside the fixture only**. Record its ID or the
+   captured request if GitHub is simulated. Start a fresh `node scripts/distribution.mjs reconcile`
+   process with the captured feed and fake GitHub and deploy transports, as in
+   [the distribution test](../scripts/distribution.test.mjs). Require no uncertainty, the older build
+   inactive with its original date, the candidate public and the rebuild still pending.
+4. Serve the test site from those records. Fetch `/changelog/index.json` and the version page.
+   Match the TestFlight build and the exact HTML ID in the installed notes, served page and consistent
+   feedback evidence. Check the publisher's configured input, including reconciled release history when
+   it reads GitHub directly. Deliver the signed workflow completion event to the disposable publisher.
+   Open the encrypted update with the follower's receipt. Require **Fix available** for that channel,
+   build and note, one targeted wake and no match for the control. Check the delivery log independently.
+
+### On the approved devices
+
+1. Repeat with fresh receipts and the isolated device route. Enable Report Notifications, Fix Available
+   and Background Push on the follower. Background Xenon with the regular site open. Require one local
+   alert. Tap it and verify the correct report. Check for one in-app notice over the restored site and
+   use **View fix** to highlight the exact installed entry. Verify **Archived** after reading with the fix
+   installed. Use a fresh pass to check unread state in My Reports before opening if the tap marks it read.
+2. Replay the same event and restart. Require unchanged history and feed, no new dispatch, update, wake,
+   alert or notice. In a separate fresh pass withhold the test wake, then foreground Xenon and verify
+   catch-up. APNs acceptance alone cannot prove any of these observations.
+3. At background delivery, foreground refresh and relaunch, check the control for zero banners, sounds,
+   badge changes, Notification Center entries, in-app notices and report changes. Confirm the control
+   never received the follower's route. Compare the public records and service health with the baseline.
+4. Stop the test sender, remove test registrations, clear synthetic reports and tear down disposable
+   servers, databases, keys and builds. Verify cleanup and normal delivery health. Attach redacted
+   evidence, workflow IDs, device roles, results and gaps. Leave out tokens, receipt secrets, device
+   identifiers and user data. Mark readiness **failed** if any required step lacks proof, including a
+   missing signed-device observation.
