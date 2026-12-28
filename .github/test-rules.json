@@ -817,6 +817,16 @@
       "paths": ["Core/Tests"],
       "patterns": ["\\bnot(?:Valid)?(?:Before|After)\\s*[:=]\\s*Date\\(timeIntervalSince1970:\\s*[\\d_]+\\)"],
       "message": "test-audit clock: date a fixture's certificate as a window of at most a year around today. A literal expiry passes, and the system rejects a validity of many years."
+    },
+    "vacuous-fresh-entry-equality": {
+      "paths": ["Core/Tests", "HostedTests"],
+      "patterns": [
+        "\\bXCTAssert(?:Not)?Equal\\([^\\n]*\\bBrowserStore\\.Entry\\(",
+        "\\bXCTAssert(?:Not)?Equal\\([^\\n]*\\b(?:pending|deferred)Entry\\b[^\\n]*\\.init\\(",
+        "\\b(?:pending|deferred)Entry\\b[^\\n]*(?:==|!=)[^\\n]*(?:\\bBrowserStore\\.Entry|\\.init)\\(",
+        "#expect\\([^\\n]*[!=]=[^\\n]*\\bBrowserStore\\.Entry\\("
+      ],
+      "message": "test-audit vacuous: BrowserStore.Entry carries a fresh random UUID in Equatable so SwiftUI observes repeated requests for the same URL. Compare url, incoming and id explicitly instead of asserting equality against a newly constructed Entry."
     }
   }
 }

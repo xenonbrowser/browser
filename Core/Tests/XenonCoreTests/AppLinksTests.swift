@@ -537,7 +537,10 @@ final class LinkConsentTests: XCTestCase {
         browser.pendingEntry = nil
         await browser.open(entry)?.value
         // BrowserRootView must reveal the page again if a sheet opened during the handoff.
-        XCTAssertEqual(browser.pendingEntry, BrowserStore.Entry(url: post))
+        let fallback = try XCTUnwrap(browser.pendingEntry)
+        XCTAssertNotEqual(fallback.id, entry.id)
+        XCTAssertEqual(fallback.url, post)
+        XCTAssertFalse(fallback.incoming)
         await settle(browser)
         XCTAssertEqual(attempts, 1)
         XCTAssertEqual(browser.tabManager.tabs.map(\.url), [post])
