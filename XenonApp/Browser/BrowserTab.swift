@@ -390,7 +390,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // WebKit checks the actual user gesture before either policy or UI delegate callbacks.
         // This also covers script opens from frames and leaves tapped POST windows intact.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        configuration.userContentController.add(PopUpObserver(), name: "xenonBlockedPopUp")
+        configuration.userContentController.add(PopUpObserver(), contentWorld: .defaultClient, name: "xenonBlockedPopUp")
         configuration.userContentController.add(TabTranslationController.Observer(), contentWorld: .defaultClient,
                                                 name: "xenonTranslation")
         configuration.userContentController.add(FieldObserver(), contentWorld: .defaultClient, name: "xenonField")
@@ -1451,7 +1451,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         traceNavigation("scripts reinstalled", in: webView)
         controller.removeAllUserScripts()
-        controller.addUserScript(PopUpObserver.script)
+        PopUpObserver.install(on: controller)
         controller.addUserScript(Self.pinnedBarsScript)
         if let script = FieldObserver.script { controller.addUserScript(script) }
         if let privacyScript { controller.addUserScript(privacyScript) }

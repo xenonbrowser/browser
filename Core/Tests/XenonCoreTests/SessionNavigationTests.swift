@@ -1826,7 +1826,10 @@ extension BrowserSessionTests {
             let html = switch path {
             case "/": """
                 <iframe sandbox="allow-scripts" src="/frame"></iframe>
-                <script>window.onload = () => window.open('/page-window')</script>
+                <script>
+                  window.hasPopUpBridge = !!window.webkit?.messageHandlers?.xenonBlockedPopUp;
+                  window.onload = () => window.open('/page-window');
+                </script>
                 """
             case "/frame": "<script>window.open('/frame-window')</script>"
             default: "<p>Next page</p>"
@@ -1839,6 +1842,8 @@ extension BrowserSessionTests {
         defer { observer.cancel() }
         await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
         await fulfillment(of: [offered], timeout: 15)
+        let exposed = try await source.displayWebView().evaluateJavaScript("window.hasPopUpBridge")
+        XCTAssertEqual(exposed as? Bool, false, "Page scripts can call the blocked pop-up handler")
         XCTAssertEqual(local.count("/frame"), 1)
         XCTAssertEqual(source.popUps.blockedPopUps.recent.map(\.url), [try local.url("/page-window")])
         let next = try local.url("/next")
@@ -1873,12 +1878,11 @@ extension BrowserSessionTests {
         }
         let restricted = try XCTUnwrap(tab.navigationHistory(backwards: true).first { $0.url.path == "/inherited" })
         await completedNavigation(of: tab) { tab.go(to: restricted) }
-        let report = "void window.webkit.messageHandlers.xenonBlockedPopUp.postMessage(new URL('/receipt', location.href).href)"
-        _ = try await tab.displayWebView().evaluateJavaScript(report)
+        try await reportBlockedPopUp(in: tab.displayWebView())
         XCTAssertEqual(tab.url, restricted.url)
         XCTAssertEqual(tab.popUps.blockedPopUps.count, 0)
         await completedNavigation(of: tab) { tab.goForward() }
-        _ = try await tab.displayWebView().evaluateJavaScript(report)
+        try await reportBlockedPopUp(in: tab.displayWebView())
         XCTAssertEqual(tab.popUps.blockedPopUps.recent.first?.url, receipt)
     }
 
@@ -1933,17 +1937,12 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         await browser.privacy.prepareContentRules()
-        let local = try LocalPageFixture { path in
-            // Preserve the spelling at the message boundary. new URL() would lowercase it first.
-            let html = path == "/" ? """
-                <script>window.webkit.messageHandlers.xenonBlockedPopUp.postMessage(
-                    'http://LocalHost:' + location.port + '/receipt')</script>
-                """ : "<p>Receipt</p>"
-            return ("text/html", Data(html.utf8))
-        }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<p>Receipt</p>".utf8)) }
         let page = try XCTUnwrap(URL(string: local.url().absoluteString.replacingOccurrences(of: "127.0.0.1", with: "localhost")))
         let tab = browser.tabManager.newTab()
         await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        // Preserve the spelling at the message boundary. new URL() would lowercase it first.
+        try await reportBlockedPopUp("http://LocalHost:\(try XCTUnwrap(page.port))/receipt", in: tab.displayWebView())
         let link = try XCTUnwrap(tab.popUps.blockedPopUps.recent.first)
         XCTAssertEqual(link.url.host, "LocalHost")
         XCTAssertEqual(tab.loadedWebView?.url?.host, "localhost")

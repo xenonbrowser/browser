@@ -176,7 +176,15 @@ final class TabPopUpController: TabController {
 final class PopUpObserver: NSObject, WKScriptMessageHandler {
     // A blocked open never reaches createWebViewWith. Observe WebKit's result, leaving its
     // WindowProxy, target resolution and user activation alone. A tapped noopener also returns null.
-    static let script = WKUserScript(source: PageScripts.app.call("BlockedPopUps"), injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    static func install(on controller: WKUserContentController) {
+        // Only this controller's two document-start scripts know the bootstrap name.
+        // The client generates fresh reporting credentials on every document load.
+        let channel = "'\(UUID().uuidString)'"
+        let page = PageScripts.app.call("BlockedPopUps", channel)
+        let client = PageScripts.app.call("BlockedPopUps", channel, "webkit.messageHandlers.xenonBlockedPopUp")
+        controller.addUserScript(WKUserScript(source: page, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        controller.addUserScript(WKUserScript(source: client, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+    }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         // A frame may have been denied by its sandbox. Even a direct message from it

@@ -292,6 +292,7 @@
     "privacyHelp": "XenonTests/SettingsHostedTests/testPrivacyHelpLeavesTheSwitchUnchanged",
     "closeHelp": "XenonTests/SettingsHostedTests/testCloseHelpStaysVisibleWhenReadingLargeText",
     "blockedPopUps": [
+      "XenonTests/BrowserSessionTests/testOnlyTheMainPageCanOfferABlockedPopUp",
       "XenonTests/BrowserSessionTests/testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal",
       "XenonTests/AddressHostedTests/testALeavingPopUpNoticeLeavesTheLockItsTaps"
     ],
