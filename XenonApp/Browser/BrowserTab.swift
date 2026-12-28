@@ -335,13 +335,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Starts a new tab's page process alongside the keyboard and records when it answers.
     func prewarm() {
-        let webView = displayWebView()
-        Task { [weak self] in
+        warmPageProcess(in: displayWebView())
+    }
+
+    private func warmPageProcess(in webView: WKWebView) {
+        webProcessWarmup?.cancel()
+        webProcessWarmup = Task { [weak self, weak webView] in
+            guard !Task.isCancelled, let webView else { return }
             _ = try? await webView.evaluateJavaScript("0")
-            if self?.loadedWebView === webView {
-                self?.pageProcessReady = true
-                self?.traceNavigation("process ready", in: webView)
-            }
+            guard !Task.isCancelled, let self, loadedWebView === webView else { return }
+            if !pageProcessReady { pageProcessReady = true }
+            traceNavigation("process ready", in: webView)
         }
     }
 
@@ -453,16 +457,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         // A restored tab waits for privacy rules before starting its load; launch the page process in parallel
         // so it is already running when the rules arrive.
-        webProcessWarmup?.cancel()
-        webProcessWarmup = nil
         if let pendingLoad, privacySettings == nil, !shouldDeferPendingLoad(pendingLoad) {
-            webProcessWarmup = Task { [weak self, weak webView] in
-                guard let webView else { return }
-                _ = try? await webView.evaluateJavaScript("0")
-                if let self, self.loadedWebView === webView, !self.pageProcessReady {
-                    self.pageProcessReady = true
-                }
-            }
+            warmPageProcess(in: webView)
         }
         return webView
     }
@@ -473,10 +469,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
               webView.url == nil, !webView.isLoading else { return }
         observations.removeAll()
         scriptDefaults = nil
-        scriptPreparation?.cancel()
-        scriptPreparation = nil
-        webProcessWarmup?.cancel()
-        webProcessWarmup = nil
+        cancelPageWork()
         installedScripts = nil
         darkPages = nil
         readerEngine = nil
@@ -489,9 +482,29 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     isolated deinit {
         pageDialogs?.cancelPanel()
         processRiskGrace?.cancel()
-        scriptPreparation?.cancel()
-        webProcessWarmup?.cancel()
+        readableDeadline?.cancel()
+        cancelTabTasks()
         observations.forEach { $0.invalidate() }
+    }
+
+    private func cancelTabTasks() {
+        scriptPreparation?.cancel()
+        scriptPreparation = nil
+        webProcessWarmup?.cancel()
+        webProcessWarmup = nil
+        pinCheck?.cancel()
+        pinCheck = nil
+        pinIsStale = false
+    }
+
+    private func cancelPageWork() {
+        if loadedWebView != nil {
+            snapshots.cancelCoverDeadline()
+            snapshots.releaseHeldPage()
+            translator.cancelCleanup()
+            reader.cancelFontLookup()
+        }
+        cancelTabTasks()
     }
 
     private func retireNavigation() {
@@ -506,8 +519,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         historyReload = nil
         reconstruction = nil
         navigationSuspendedInBackground = false
-        snapshots.cancelCoverDeadline()
-        snapshots.releaseHeldPage()
+        cancelPageWork()
     }
 
     func showEdges(top: UIColor?, bottom: [UIColor], in webView: WKWebView?) {
@@ -556,7 +568,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         } else {
             backgroundTop = nil
         }
-        snapshots.cancelCoverDeadline()
+        cancelPageWork()
         processRiskGrace?.cancel()
         processRiskGrace = nil
         attemptedBackgroundRecovery = false
@@ -588,7 +600,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard !isSceneBackgrounded() else { return }
         translator.resumeCleanup()
         // Unlock and selecting a previously hidden tab both resume here.
-        if isPrivate && reader.isReader { reader.refreshReaderAppearance() }
+        if reader.isReader { reader.refreshReaderAppearance() }
         // Repair only the system's reset to zero, once, on the same document.
         // Leave genuine scrolling, navigation and a changed pane size alone.
         if let top = backgroundTop {
@@ -1038,7 +1050,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return privateMode ?? (saved == true ? .on : regular)
     }
 
-    private func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {
+    func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {
         darkPageOverride(for: page) ?? inheritedDarkPage(for: page).enabled(darkAppearance: view.traitCollection.userInterfaceStyle == .dark)
     }
 
@@ -1076,7 +1088,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard darkPages != nil, view === loadedWebView else { return }
         let (engine, source) = await readPageScripts()
         traceNavigation("scripts read", in: view)
-        guard view === loadedWebView else { return }
+        guard !Task.isCancelled, view === loadedWebView else { return }
         // A prewarm call must not overwrite theme or script state for a navigation that already started.
         if page == nil, currentNavigation != nil || committed { return }
         let destination = (page ?? pendingLoad?.url ?? url).map(Self.publicURL)
@@ -1123,36 +1135,37 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Looks again at whether the page holds a bar at its top, and one at its bottom.
     func notePinnedTop() {
         // A page still under the picture is checked once it is rebuilt.
-        guard !snapshots.heldPageKeepsBand else { return }
+        guard !isSceneBackgrounded(), !snapshots.heldPageKeepsBand else { return }
         pinIsStale = true
         guard pinCheck == nil else { return }
-        pinCheck = Task {
-            // The last scroll callback can precede WebKit's sticky layout.
-            // Sample once more after the throttle interval, even if the
-            // finger stopped and there is no further scroll notification.
-            while true {
-                let settling = !pinIsStale
-                pinIsStale = false
-                let document = documents
-                if let pins = await pinnedBars(), document == documents, !snapshots.heldPageKeepsBand {
-                    if pins.top, topBar != pins.topBar { topBar = pins.topBar }
-                    for (edge, pinned) in [(\BrowserTab.pinsItsTop, pins.top), (\.pinsItsBottom, pins.bottom)]
-                    where self[keyPath: edge] != pinned {
-                        // Rubber-banding can briefly move a fixed bar off the hit-test line. Recheck
-                        // after the scroll settles before taking its space away.
-                        if !pinned, let scroll = loadedWebView?.scrollView,
-                           scroll.isDragging || scroll.isDecelerating || pinIsStale {
-                            pinIsStale = true
-                        } else {
-                            self[keyPath: edge] = pinned
-                        }
-                    }
-                }
-                if settling && !pinIsStale { break }
-                try? await Task.sleep(for: .milliseconds(200))
+        pinCheck = Task { [weak self] in
+            while !Task.isCancelled, await self?.samplePinnedBars() == true {
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
             }
-            pinCheck = nil
+            if !Task.isCancelled { self?.pinCheck = nil }
         }
+    }
+
+    /// The last scroll callback can precede sticky layout. Sample once more after scrolling settles.
+    private func samplePinnedBars() async -> Bool {
+        let settling = !pinIsStale
+        pinIsStale = false
+        let document = documents
+        if let pins = await pinnedBars(), !Task.isCancelled, document == documents, !snapshots.heldPageKeepsBand {
+            if pins.top, topBar != pins.topBar { topBar = pins.topBar }
+            for (edge, pinned) in [(\BrowserTab.pinsItsTop, pins.top), (\.pinsItsBottom, pins.bottom)]
+            where self[keyPath: edge] != pinned {
+                // Rubber-banding can briefly move a fixed bar off the hit-test line. Recheck
+                // after the scroll settles before taking its space away.
+                if !pinned, let scroll = loadedWebView?.scrollView,
+                   scroll.isDragging || scroll.isDecelerating || pinIsStale {
+                    pinIsStale = true
+                } else {
+                    self[keyPath: edge] = pinned
+                }
+            }
+        }
+        return !settling || pinIsStale
     }
 
     /// Takes the page's bars at once, if it is still the `current` one when it answers.
@@ -1986,6 +1999,8 @@ extension BrowserTab: WKNavigationDelegate {
                 navigation = currentNavigation
             }
             if let navigation, accepts(webView, navigation), !committed {
+                // A redirect can change hold eligibility while the old document is still visible.
+                snapshots.holdPage(of: webView, response: final)
                 popUps.note(navigationResponse.response, at: final, for: navigation)
             }
             await preparePageScripts(for: final, in: webView)

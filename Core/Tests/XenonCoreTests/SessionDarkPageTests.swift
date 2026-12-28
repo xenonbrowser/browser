@@ -422,6 +422,37 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         XCTAssertFalse(tab.isDarkPage)
     }
 
+    func testLightNavigationOnlyCapturesThePageForReload() async throws {
+        final class CountingView: WKWebView {
+            var captures = 0
+            override func snapshotView(afterScreenUpdates afterUpdates: Bool) -> UIView? {
+                captures += 1
+                return UIView()
+            }
+        }
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(DarkPageMode.off.rawValue, forKey: BrowserTab.darkPagesKey)
+        let local = try LocalPageFixture { _ in ("text/html", Data("<a href='/next'>Next</a>".utf8)) }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let page = try local.url()
+        _ = tab.displayWebView()
+        await completedNavigation(of: tab) { tab.load(page) }
+        let view = CountingView(frame: .zero, configuration: WKWebViewConfiguration())
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        tab.dialogs.mainFrameDestination = try local.url("/next")
+        tab.snapshots.holdPage(of: view)
+        XCTAssertEqual(view.captures, 0)
+        tab.dialogs.mainFrameDestination = page
+        tab.snapshots.holdPage(of: view)
+        XCTAssertEqual(view.captures, 1)
+        XCTAssertTrue(tab.snapshots.showHeldPage(over: view))
+        tab.snapshots.releaseHeldPage()
+    }
+
     func testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

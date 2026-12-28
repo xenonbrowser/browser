@@ -53,6 +53,12 @@ final class TabTranslationController: TabController {
         translation = .original
         updates?.finish()
         needsRestore = false
+        cancelCleanup()
+    }
+
+    deinit { translationCleanup?.cancel() }
+
+    func cancelCleanup() {
         translationCleanup?.cancel()
         translationCleanup = nil
     }

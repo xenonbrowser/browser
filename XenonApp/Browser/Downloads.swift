@@ -59,11 +59,15 @@ final class DownloadStore: NSObject, ObservableObject {
     private var publishing = 0
     private var eventsFinished = false
     var backgroundCompletion: (() -> Void)? { didSet { finishEvents() } }
-    private lazy var session: URLSession = {
+    private var createdSession: URLSession?
+    private var session: URLSession {
+        if let createdSession { return createdSession }
         let config = URLSessionConfiguration.background(withIdentifier: sessionID).withoutStoredData()
         config.sessionSendsLaunchEvents = true
-        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
-    }()
+        let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        createdSession = session
+        return session
+    }
 
     private var inventoryRequested = false
     private var inventoryGeneration = 0
@@ -102,7 +106,7 @@ final class DownloadStore: NSObject, ObservableObject {
             transfers.append(Transfer(name: AddableFile.name(url.lastPathComponent), original: url,
                                       needsWebKit: needsWebKit[address] == message, failure: message))
         }
-        Task {
+        Task { [session] in
             for case let task as URLSessionDownloadTask in await session.allTasks where task.state == .running {
                 _ = attach(task)
             }
@@ -122,7 +126,8 @@ final class DownloadStore: NSObject, ObservableObject {
         files.removeAll()
         completed = nil
         retries.removeAll()
-        if connected { session.invalidateAndCancel() }
+        createdSession?.invalidateAndCancel()
+        createdSession = nil
         backgroundCompletion?()
         backgroundCompletion = nil
         return Task { [disk] in

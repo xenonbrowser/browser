@@ -10,17 +10,42 @@ import XCTest
 
 @MainActor
 final class DownloadStoreTests: XCTestCase {
+    private func heldDownload(started: XCTestExpectation, release: DispatchSemaphore) throws -> LocalPageFixture {
+        try LocalPageFixture { _ in
+            started.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("Transfer was never released") }
+            return ("application/octet-stream", Data("file".utf8))
+        }
+    }
+
+    func testDisposingADownloadWithoutReconnectReleasesItsDelegate() async throws {
+        let started = expectation(description: "Transfer reached the local origin")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let local = try heldDownload(started: started, release: release)
+        weak var delegate: DownloadStore?
+        do {
+            let (store, view) = anonymousDownloads(reconnect: false)
+            delegate = store
+            let accepted = await store.begin(URLRequest(url: try local.url("/file")), in: view)
+            XCTAssertTrue(accepted)
+            await fulfillment(of: [started], timeout: 10)
+            let task = try XCTUnwrap(store.transfers.first?.background)
+            await store.dispose()
+            release.signal()
+            try await rendered("Transfer finished") { task.state == .completed }
+            XCTAssertEqual((task.error as? URLError)?.code, .cancelled)
+        }
+        try await rendered("URLSession released its download delegate") { delegate == nil }
+    }
+
     func testRemovingAnInactiveProfileCancelsItsRunningDownload() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let started = expectation(description: "Transfer reached the local origin")
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
-        let local = try LocalPageFixture { _ in
-            started.fulfill()
-            if release.wait(timeout: .now() + 15) != .success { XCTFail("Transfer was never released") }
-            return ("application/octet-stream", Data("file".utf8))
-        }
+        let local = try heldDownload(started: started, release: release)
         let original = await fixture.browser()
         let profiles = BrowserProfiles(original: original.profile, support: fixture.directory)
         let id = profiles.create(name: "Download")
@@ -234,10 +259,14 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertEqual(AddableFile.name("invite.ics", mimeType: "application/octet-stream"), "invite.ics")
     }
 
-    private func anonymousDownloads() -> (DownloadStore, WKWebView) {
+    private func anonymousDownloads(reconnect: Bool = true) -> (DownloadStore, WKWebView) {
         let store = DownloadStore(directory: makeTemporaryDirectory(), journal: makeIsolatedDefaults())
-        addTeardownBlock { await store.dispose() }
-        store.reconnect()
+        if reconnect {
+            addTeardownBlock { await store.dispose() }
+            store.reconnect()
+        } else {
+            addTeardownBlock { [weak store] in await store?.dispose() }
+        }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         return (store, WKWebView(frame: .zero, configuration: configuration))

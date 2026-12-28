@@ -568,6 +568,21 @@ extension BrowserSessionTests {
         try await assertFirstPageShowsRunHeading(route: "direct")
     }
 
+    func testDiscardedBlankTabIsNotKeptAliveByAPendingScrollProbe() {
+        weak var discarded: BrowserTab?
+        do {
+            let tab = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
+            tab.prewarm()
+            tab.notePinnedTop()
+            discarded = tab
+            XCTAssertNotNil(tab.loadedWebView)
+            tab.discardUnusedWebView()
+            XCTAssertNil(tab.loadedWebView)
+        }
+        // Before yielding to any of the queued main actor tasks.
+        XCTAssertNil(discarded)
+    }
+
     func testFirstPageInTheBlankTabShowsRunHeadingBeforeDeferredScriptFinishes() async throws {
         try await assertFirstPageShowsRunHeading(route: "reuse")
     }

@@ -31,7 +31,10 @@ final class TabSnapshotController: TabController {
     private var previewRequest: UUID?
     private(set) var previewGeneration = 0
 
-    deinit { coverTimeout?.cancel() }
+    deinit {
+        coverTimeout?.cancel()
+        heldPageDeadline?.cancel()
+    }
 
     // MARK: Launch cover
 
@@ -131,9 +134,12 @@ final class TabSnapshotController: TabController {
     // MARK: Held page
 
     // ponytail: the picture is taken when the next page starts loading, so a scroll during that load is not in it.
-    func holdPage(of webView: WKWebView) {
-        releaseHeldPage()
-        guard let tab, tab.hasRenderedDocument, tab.pageError == nil, webView.window != nil else { return }
+    func holdPage(of webView: WKWebView, response: URL? = nil) {
+        if response == nil { releaseHeldPage() }
+        guard heldPage == nil, let tab, tab.hasRenderedDocument, tab.pageError == nil, webView.window != nil,
+              let destination = response ?? tab.dialogs.mainFrameDestination ?? webView.url else { return }
+        let page = BrowserTab.publicURL(destination)
+        guard page == tab.displayedPage || tab.wantsDarkPage(page, in: webView) else { return }
         heldPage = webView.snapshotView(afterScreenUpdates: false)
         heldPageHeight = webView.scrollView.contentSize.height / max(webView.scrollView.zoomScale, 0.01)
         heldPageAddress = tab.displayedPage

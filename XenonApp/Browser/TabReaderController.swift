@@ -65,6 +65,12 @@ final class TabReaderController: TabController {
         return values
     }
 
+    deinit { fontLookup?.cancel() }
+
+    func cancelFontLookup() {
+        if fontLookup != nil { resetReaderFont() }
+    }
+
     func resetReaderFont() {
         fontLookup?.cancel()
         fontLookup = nil
@@ -91,6 +97,7 @@ final class TabReaderController: TabController {
                 fontLookup = Task { [weak self] in
                     guard await InstalledFontPicker.available(family), !Task.isCancelled,
                           let self, isReader, self.tab?.isPrivateLocked() == false else { return }
+                    fontLookup = nil
                     readerFamily = family
                     refreshReaderAppearance()
                 }
