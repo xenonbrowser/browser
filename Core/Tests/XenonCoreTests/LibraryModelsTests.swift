@@ -210,6 +210,21 @@ final class SnapshotOrderingTests: XCTestCase {
         }
     }
 
+    func testFinishWaitsForChainedPicturesAndTheirMetadata() async throws {
+        let defaults = makeIsolatedDefaults()
+        let snapshots = BrowserSnapshots(defaults: defaults)
+        snapshots.updatePicture {
+            // The main actor enters finish before this callback can queue the replacement.
+            await snapshots.updatePicture {
+                await snapshots.save("replacement", key: "preview")
+            }
+        }
+        await snapshots.finish()
+        let saved = defaults.data(forKey: "preview")
+        await snapshots.finish() // Drain any late work even on the failing baseline.
+        XCTAssertEqual(try JSONDecoder().decode(String.self, from: XCTUnwrap(saved)), "replacement")
+    }
+
     func testClearAndReplacementWinWhileAnOlderBatchIsEncoding() async throws {
         let defaults = makeIsolatedDefaults()
         let writer = BrowserSnapshots(defaults: defaults)
