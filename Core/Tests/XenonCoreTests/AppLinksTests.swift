@@ -42,7 +42,13 @@ struct AppLinksTests {
             return
         }
         rules.remember(opens: true, in: reddit, for: prompt)
-        #expect(rules.verdict(for: post, catalog: catalog, installed: []) == .open(reddit))
+        #expect(rules.verdict(for: post, catalog: catalog, installed: ["Reddit"]) == .open(reddit))
+        #expect(rules.verdict(for: post, catalog: catalog, installed: ["Apollo"]) == .stay)
+        rules.offered["Reddit"] = false
+        #expect(rules.verdict(for: post, catalog: catalog, installed: ["Reddit"]) == .stay)
+        rules.remember(opens: true, in: nil, for: prompt)
+        #expect(rules.verdict(for: post, catalog: catalog, installed: ["Apollo"]) == .open(apollo))
+        #expect(rules.verdict(for: post, catalog: catalog, installed: []) == .open(nil))
         rules.remember(opens: false, in: reddit, for: prompt)
         #expect(rules.verdict(for: post, catalog: catalog, installed: ["Reddit"]) == .stay)
 
@@ -50,7 +56,7 @@ struct AppLinksTests {
         rules.otherSites = .deny
         rules.sites = ["google.com": LinkRule(opens: false), "google.com/maps": LinkRule(opens: true, app: "Google Maps")]
         let place = URL(string: "https://www.google.com/maps/place/Portland")!
-        #expect(rules.verdict(for: place, catalog: catalog, installed: []) == .open(maps))
+        #expect(rules.verdict(for: place, catalog: catalog, installed: ["Google Maps"]) == .open(maps))
 
         let saved = try JSONDecoder().decode(LinkRules.self, from: JSONEncoder().encode(rules))
         #expect(saved == rules)
@@ -108,7 +114,7 @@ struct AppLinksTests {
         """.utf8)
         let rules = try JSONDecoder().decode(LinkRules.self, from: data)
         let address = try #require(URL(string: "itms-apps://apps.apple.com/app/id1"))
-        #expect(rules.verdict(for: post, catalog: catalog, installed: []) == .open(reddit))
+        #expect(rules.verdict(for: post, catalog: catalog, installed: ["Reddit"]) == .open(reddit))
         #expect(rules.verdict(for: address, catalog: catalog, installed: []) == .stay)
     }
 
@@ -325,6 +331,21 @@ final class LinkConsentTests: XCTestCase {
         }
     }
 
+    func testIncomingAllowUsesTheFirstInstalledAppScan() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var handed: [String] = []
+        let browser = fixture.launch(scanApps: { ["Apollo"] }, handLink: { _, app in
+            handed.append(app?.name ?? "none")
+            return true
+        })
+        await browser.tabManager.finishRestoration()
+        browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true)
+        let post = try XCTUnwrap(URL(string: "https://reddit.com/r/swift"))
+        await browser.open(.init(url: post, incoming: true))?.value
+        XCTAssertEqual(handed, ["Apollo"])
+    }
+
     func testALinkFromAnotherAppGoesToItsSitesApp() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -339,14 +360,20 @@ final class LinkConsentTests: XCTestCase {
         XCTAssertEqual(handed, ["Apollo \(post)"])
         XCTAssertEqual(browser.tabManager.tabs.map(\.url), [nil], "The page must not load as well")
 
+        let second = URL(string: "https://reddit.com/r/swift/comments/2")!
+        await deliver(second, to: scene)
+        XCTAssertEqual(handed, ["Apollo \(post)", "Apollo \(second)"])
+
         // An app that sends the link straight back cannot show it. Handing it over again would never end.
         // Apollo is given the site without "www." and returns it that way.
         let returned = URL(string: "https://reddit.com/r/swift/comments/1")!
         await deliver(returned, to: scene)
-        XCTAssertEqual(handed.count, 1)
         XCTAssertEqual(browser.tabManager.tabs.map(\.url), [returned])
+        await deliver(second, to: scene)
+        XCTAssertEqual(browser.tabManager.selectedTab?.url, second)
+        XCTAssertEqual(handed.count, 2, "Both returned links stay")
         await deliver(post, to: scene)
-        XCTAssertEqual(handed.count, 2, "Only the returned link stays")
+        XCTAssertEqual(handed.count, 3, "Only the returned link stays")
         await browser.tabManager.noteLeaving().value
     }
 
@@ -396,6 +423,7 @@ final class LinkConsentTests: XCTestCase {
                 await leave()
                 return answer
             })
+            browser.profile.linkRules.offered["Apollo"] = true
             browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
             let (tab, view, page) = try await openedPage(browser)
             let next = try page.url("/next")
@@ -475,7 +503,6 @@ final class LinkConsentTests: XCTestCase {
             return true
         }
         browser.profile.linkRules.otherSites = .allow
-        browser.profile.linkRules.offered["Apollo"] = true
         browser.profile.linkRules.sites["never.example"] = LinkRule(opens: false)
         browser.profile.linkRules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
         browser.profile.linkRules.setSiteChoice(.ask, for: "reddit.com")
@@ -774,6 +801,7 @@ final class LinkConsentTests: XCTestCase {
         handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool
     ) async -> (BrowserScene, BrowserStore, BrowserProfiles) {
         let browser = await fixture.browser(handLink: handLink, redirect: redirect)
+        browser.profile.linkRules.offered["Apollo"] = true
         let profiles = BrowserProfiles(original: browser.profile, support: fixture.directory)
         return (BrowserScene(profiles: profiles, sessionID: "single"), browser, profiles)
     }

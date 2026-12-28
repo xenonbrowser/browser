@@ -191,7 +191,10 @@ public struct LinkRules: Codable, Equatable, Sendable {
             case .ask: return .ask(LinkPrompt(scheme: url, catalog: catalog))
             }
         }
-        if let rule, choice == .allow { return .open(catalog.first { $0.name == rule.app }) }
+        if choice == .allow, let name = rule?.app {
+            guard let app = catalog.first(where: { $0.name == name }), offers(app, installed: installed) else { return .stay }
+            return .open(app)
+        }
         // An app that claims no site was added on purpose, so it comes before the site's own app.
         let claiming = catalog.filter { offers($0, installed: installed) && $0.site(covering: url) != nil }
         let apps = claiming.filter { $0.rewrite != nil } + claiming.filter { $0.rewrite == nil }

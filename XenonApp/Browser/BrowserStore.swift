@@ -226,10 +226,27 @@ final class BrowserStore {
         var filtersReady = false
         var filters: [FilterLists.Part] = []
         private(set) var activeFilters: [WKContentRuleList] = []
+        let scanApps: @MainActor () async -> Set<String>
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
         let redirect: @MainActor (URL) async -> URL?
-        /// What the app that took the last link from outside Xenon was given.
-        var handedLink: (address: URL, date: Date)?
+        @ObservationIgnored private var handedLinks: [URL: Date] = [:]
+
+        /// An app can give a link back to any window. Keep each returned address in Xenon once.
+        func handIncoming(_ page: URL, to app: LinkApp?) async -> Bool {
+            let address = app?.address(for: page) ?? page
+            let now = Date.now
+            handedLinks = handedLinks.filter { now.timeIntervalSince($0.value) < 10 }
+            if handedLinks.removeValue(forKey: address) != nil { return false }
+            if handedLinks.count >= 32, let oldest = handedLinks.min(by: { $0.value < $1.value }) {
+                handedLinks[oldest.key] = nil
+            }
+            handedLinks[address] = now
+            if await handLink(page, app) { return true }
+            // A later attempt may already own this address.
+            if handedLinks[address] == now { handedLinks[address] = nil }
+            return false
+        }
+
         let authenticateProfile: @MainActor (String) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
         #if XENON_FEATURE_SYNC
@@ -265,6 +282,7 @@ final class BrowserStore {
             systemLibrary: SystemLibrary? = nil,
             downloads: DownloadStore = DownloadStore(),
             readingDirectory: URL = URL.applicationSupportDirectory.appending(path: "Reading"),
+            scanApps: @escaping @MainActor () async -> Set<String> = LinkApp.installed,
             handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
             redirect: @escaping @MainActor (URL) async -> URL? = LinkApp.redirect,
             authenticateOwner: (@MainActor (String) async -> Bool)? = nil
@@ -281,6 +299,7 @@ final class BrowserStore {
             self.siteIcons = siteIcons
             self.support = support
             self.filterLists = filterLists ?? FilterLists(defaults: defaults)
+            self.scanApps = scanApps
             self.handLink = handLink
             self.redirect = redirect
             self.authenticateOwner = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: true) }
@@ -553,7 +572,8 @@ final class BrowserStore {
     var hasPendingUpdate: Bool { profile.updates.owesNotes || !profile.updates.highlights.isEmpty }
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// The catalog apps iOS reports installed.
-    private(set) var installedApps: Set<String> = []
+    private var scannedApps: Set<String>?
+    var installedApps: Set<String> { scannedApps ?? [] }
     private let defaults: UserDefaults
     let session: TabManager.Session
     private(set) var discarded = false
@@ -884,10 +904,10 @@ final class BrowserStore {
             open(entry.url, routed: true)
             return nil
         }
+        if choice == .ask || scannedApps == nil { findInstalledApps() }
         if choice == .ask {
             leftAt = nil
             let tab = openLink(entry.url, routed: true)
-            findInstalledApps()
             return Task {
                 await appScan?.value
                 guard !retired, tabManager.tabs.contains(where: { $0 === tab }), case .ask(let prompt) = linkVerdict(for: url),
@@ -895,17 +915,13 @@ final class BrowserStore {
                 tab.linkPrompt = prompt
             }
         }
-        // An app that cannot show a link may send it to the browser, which would pass it back forever.
-        if let returned = profile.handedLink, Date.now.timeIntervalSince(returned.date) < 10,
-           case .open(let app) = linkVerdict(for: url), returned.address == app?.address(for: url) ?? url {
-            profile.handedLink = nil
-            open(entry.url, routed: true)
-            return nil
-        }
         return Task {
-            _ = await LinkApp.loadedCatalog()
+            // The scan loads the catalog off the main actor before probing installed apps.
+            await appScan?.value
+            guard !retired else { return }
+            let verdict = linkVerdict(for: url)
             var page: URL?
-            if case .open(let app) = linkVerdict(for: url) { page = await self.page(for: url, in: app) }
+            if case .open(let app) = verdict { page = await self.page(for: url, in: app) }
             guard !retired else { return }
             // iOS opens another app only from a window in front, which can change during the wait above.
             guard !isBackgrounded else {
@@ -913,12 +929,9 @@ final class BrowserStore {
                 return
             }
             // Another window can change the choice during the wait.
-            if let page, case .open(let app) = linkVerdict(for: url) {
-                profile.handedLink = (app?.address(for: page) ?? page, .now)
-                if await profile.handLink(page, app) { return }
-                profile.handedLink = nil
-            }
-            if !retired { pendingEntry = Entry(url: entry.url) }
+            if let page, case .open(let app) = verdict, linkVerdict(for: url) == verdict,
+               await profile.handIncoming(page, to: app) { return }
+            if !retired { open(entry.url, routed: true) }
         }
     }
 
@@ -992,8 +1005,8 @@ final class BrowserStore {
     func findInstalledApps() {
         guard appScan == nil else { return }
         appScan = Task {
-            let found = await LinkApp.installed()
-            if installedApps != found { installedApps = found }
+            let found = await profile.scanApps()
+            if scannedApps != found { scannedApps = found }
             appScan = nil
         }
     }

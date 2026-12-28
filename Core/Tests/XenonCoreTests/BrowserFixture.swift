@@ -61,6 +61,7 @@ struct BrowserFixture {
         downloads: DownloadStore = DownloadStore(),
         support: SupportStore? = nil,
         clock: any Clock<Duration> = ContinuousClock(),
+        scanApps: @escaping @MainActor () async -> Set<String> = LinkApp.installed,
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
         icons: SiteIcons? = nil,
@@ -77,7 +78,7 @@ struct BrowserFixture {
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
             systemLibrary: systemLibrary, downloads: downloads, readingDirectory: directory.appending(path: "Reading"),
-            handLink: handLink, redirect: redirect,
+            scanApps: scanApps, handLink: handLink, redirect: redirect,
             authenticateOwner: authenticateOwner
         )
         #if XENON_FEATURE_SYNC
