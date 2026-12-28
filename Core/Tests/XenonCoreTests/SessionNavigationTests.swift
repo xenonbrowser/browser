@@ -1556,14 +1556,20 @@ extension BrowserSessionTests {
         let local = try pageWithBlockedPopUp()
         let page = try local.url()
         let moving = source.tabManager.newTab()
-        await completedNavigation(of: moving) { moving.load(page); _ = moving.displayWebView() }
-        let view = try XCTUnwrap(moving.loadedWebView)
+        let view = moving.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: moving) { moving.load(page) }
+        try await rendered("Source tab preview") { moving.snapshots.cachedPreview != nil }
+        let preview = try XCTUnwrap(moving.snapshots.cachedPreview)
         let offer = try XCTUnwrap(moving.popUps.blockedPopUps.noticeID)
         let secret = source.tabManager.newTab(isPrivate: true, select: false)
         source.haptics.output = { _ in XCTFail("Transferring is not a close") }
         destination.haptics.output = { _ in XCTFail("Receiving is not a new tab") }
         XCTAssertFalse(destination.tabManager.reorder(secret.id, onto: target.id))
         XCTAssertTrue(destination.tabManager.reorder(moving.id, onto: target.id))
+        XCTAssertEqual(destination.tabManager.siblings(of: target).map(\.id), [moving.id, target.id])
+        XCTAssertTrue(moving.snapshots.cachedPreview === preview)
         XCTAssertTrue(destination.tabManager.selectedTab === moving)
         XCTAssertTrue(destination.tabManager.selectedTab?.loadedWebView === view)
         XCTAssertFalse(source.tabManager.tabs.contains { $0 === moving })
@@ -1595,7 +1601,7 @@ extension BrowserSessionTests {
         XCTAssertEqual(moving.popUps.blockedPopUps.count, 0)
     }
 
-    func testPrivateLockDropsABlockedPopUpInPlaceAndOnArrival() async throws {
+    func testPrivateTransferKeepsItsPopUpUntilTheReceivingWindowLocks() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let source = await fixture.browser()
@@ -1609,11 +1615,17 @@ extension BrowserSessionTests {
             await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
             XCTAssertNotNil(tab.popUps.blockedPopUps.noticeID)
         }
+        let hidden = destination.tabManager.newTab(isPrivate: true)
         await source.privacy.setPrivateLock(true)
-        // A new private tab opens without unlocking the rest of its window.
         let anchor = destination.tabManager.newTab(isPrivate: true)
         XCTAssertFalse(destination.privacy.isLocked(anchor))
+        XCTAssertFalse(destination.tabManager.reorder(moving.id, onto: hidden.id))
         XCTAssertTrue(destination.tabManager.reorder(moving.id, onto: anchor.id))
+        XCTAssertTrue(destination.tabManager.selectedTab === moving)
+        XCTAssertFalse(destination.privacy.isLocked(moving))
+        XCTAssertTrue(destination.privacy.isLocked(hidden))
+        XCTAssertEqual(moving.popUps.blockedPopUps.count, 1)
+        destination.privacy.relock()
         XCTAssertTrue(destination.privacy.isLocked(moving))
         XCTAssertEqual(moving.popUps.blockedPopUps.count, 0)
 

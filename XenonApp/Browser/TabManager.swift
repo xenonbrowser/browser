@@ -408,24 +408,25 @@ final class TabManager {
     /// A drop and an accessibility move both target another tab, never a filtered offset.
     @discardableResult
     func reorder(_ id: UUID, onto target: UUID) -> Bool {
-        if !tabs.contains(where: { $0.id == id }) {
-            guard !browser.retired, let anchor = tabs.first(where: { $0.id == target }), !browser.privacy.isLocked(anchor),
+        guard id != target, let to = tabs.firstIndex(where: { $0.id == target }) else { return false }
+        let anchor = tabs[to]
+        guard let from = tabs.firstIndex(where: { $0.id == id }) else {
+            guard !browser.retired, !browser.privacy.isLocked(anchor),
                   let source = profile.windows.allObjects.first(where: { $0.tabManager.tabs.contains { $0.id == id } }),
                   let tab = source.tabManager.tabs.first(where: { $0.id == id }), !source.privacy.isLocked(tab),
                   tab.isPrivate == anchor.isPrivate, !source.retired else { return false }
             source.tabManager.close([id], includingPinned: true, transferringTo: browser)
             tab.group = anchor.group
+            browser.privacy.unlock(tab, inheritingFrom: anchor)
             browser.bind(tab)
-            tabs = orderedByPin(tabs + [tab])
+            var reordered = tabs
+            reordered.insert(tab, at: to)
+            tabs = orderedByPin(reordered)
             select(tab)
-            // The tab it was dropped on can be the only one open in a window whose private side is locked.
-            if browser.privacy.isLocked(tab) { tab.endPageInteraction() }
             persistSession()
             return true
         }
-        guard id != target, let from = tabs.firstIndex(where: { $0.id == id }),
-              let to = tabs.firstIndex(where: { $0.id == target }),
-              tabs[from].set == tabs[to].set, tabs[from].isPinned == tabs[to].isPinned,
+        guard tabs[from].set == anchor.set, tabs[from].isPinned == anchor.isPinned,
               !browser.privacy.isLocked(tabs[from]) else { return false }
         var reordered = tabs
         reordered.insert(reordered.remove(at: from), at: to)
@@ -524,8 +525,12 @@ final class TabManager {
         }
 
         for tab in tabs where ids.contains(tab.id) {
-            if tab.isPrivate && !transferring { tab.downloads = nil }
-            if transferring { tab.dialogs.cancelPanel() } else { tab.endPageInteraction() }
+            if transferring {
+                tab.dialogs.cancelPanel()
+                continue
+            }
+            if tab.isPrivate { tab.downloads = nil }
+            tab.endPageInteraction()
             tab.snapshots.clearPagePreview()
         }
         browser.privacy.removeTabs(ids, transferringTo: destination?.privacy)
