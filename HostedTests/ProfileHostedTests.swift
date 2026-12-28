@@ -110,6 +110,79 @@ final class ProfileHostedTests: HostedView {
         XCTAssertEqual(host.profiles.theme(for: nil), .standard)
     }
 
+    private func mountScene(_ host: HostedBrowser) throws -> UIWindow {
+        // The lock is above ProfileScene, so mount the app's enclosing scene with this fixture's catalog.
+        try hostWindow(BrowserSceneRoot(profiles: host.profiles)
+            .environmentObject(host.scene)
+            .environment(\.scenePhase, .active)
+            .environment(\.supportStore, host.support), variant: portrait)
+    }
+
+    func testPendingLinkBeforeParentAppearanceWhenAnotherWindowRemovesLock() async throws {
+        try await receiveAfterLockRemoval(withAlternative: false)
+    }
+
+    func testDeferredLinkWhenAnotherWindowRemovesLock() async throws {
+        try await receiveAfterLockRemoval(withAlternative: true)
+    }
+
+    private func receiveAfterLockRemoval(withAlternative: Bool) async throws {
+        let page = try LocalPageFixture.panel(fixed: false)
+        addTeardownBlock { withExtendedLifetime(page) {} }
+        let url = try page.url("/queued")
+        // Enable the lock, refuse its removal once, then approve it.
+        var decisions = [true, false, true].makeIterator()
+        let host = try await HostedBrowser(in: self, authenticateOwner: { _ in decisions.next() ?? false })
+        let profiles = host.profiles
+        if withAlternative { profiles.create(name: "Work") }
+        let receiver = host.browser
+        let editor = BrowserScene(profiles: profiles, sessionID: "editor")
+        let other = try XCTUnwrap(editor.browser)
+        await other.tabManager.finishRestoration()
+        XCTAssertFalse(other === receiver)
+        XCTAssertTrue(other.profile === receiver.profile)
+        let original = profiles.identity(nil)
+        var locked = original
+        locked.locked = true
+        let session = try XCTUnwrap(editor.sessionID)
+        let enabled = await profiles.save(locked, replacing: original, in: session)
+        XCTAssertTrue(enabled)
+        let window = try mountScene(host)
+        try await awaitElement("Profile Is Locked", in: window)
+        host.scene.receive(url)
+        let refused = await profiles.save(original, replacing: locked, in: session)
+        XCTAssertFalse(refused)
+        XCTAssertTrue(receiver.covered && receiver.isBackgrounded)
+        XCTAssertEqual(receiver.pendingEntry?.url, withAlternative ? nil : url)
+        XCTAssertNil(accessible("Xenon menu", in: window))
+        XCTAssertTrue(receiver.tabManager.tabs.allSatisfy { $0.url == nil })
+        XCTAssertEqual(page.count("/queued"), 0)
+
+        // With a direct pending entry, run the child's initial observers without
+        // giving BrowserSceneRoot's onAppear a chance to uncover it first.
+        if !withAlternative { hostedScene.dismantleWindows() }
+        let disabled = await profiles.save(original, replacing: locked, in: session)
+        XCTAssertTrue(disabled)
+        let active = withAlternative ? window : try host.mount(.browser, variant: portrait)
+        try await awaitElement("Xenon menu", in: active)
+        if !withAlternative {
+            XCTAssertEqual(receiver.tabManager.selectedTab?.url, url, "Initial delivery must not discard the pending link")
+        }
+        guard !receiver.covered, !receiver.isBackgrounded else {
+            return XCTFail("The active receiving window stayed covered or backgrounded after lock removal")
+        }
+        try await awaitCondition("Queued link loaded in the receiving window") {
+            guard let tab = receiver.tabManager.selectedTab else { return false }
+            return tab.url == url && tab.title == "Inbox" && !tab.isLoading
+        }
+        XCTAssertTrue(host.scene.browser === receiver)
+        XCTAssertTrue(receiver.profile === profiles.original)
+        XCTAssertNil(receiver.pendingEntry)
+        XCTAssertEqual(receiver.tabManager.tabs.compactMap(\.url), [url])
+        XCTAssertTrue(other.tabManager.tabs.allSatisfy { $0.url == nil })
+        XCTAssertEqual(page.count("/queued"), 1)
+    }
+
     private func lockedBrowser() async throws -> (HostedBrowser, UIWindow) {
         let host = try await HostedBrowser(in: self) { fixture in
             var catalog = ProfileCatalog()
@@ -126,11 +199,7 @@ final class ProfileHostedTests: HostedView {
         other.profile.defaults.set("Default", forKey: XenonTheme.Collection.themeKey)
         other.profile.defaults.set(false, forKey: XenonTheme.Collection.holidaysKey)
         await other.tabManager.finishRestoration()
-        // The lock is above ProfileScene, so mount the app's enclosing scene with this fixture's catalog.
-        let window = try hostWindow(BrowserSceneRoot(profiles: host.profiles)
-            .environmentObject(host.scene)
-            .environment(\.scenePhase, .active)
-            .environment(\.supportStore, host.support), variant: portrait)
+        let window = try mountScene(host)
         try await checkLock(in: window)
         return (host, window)
     }
