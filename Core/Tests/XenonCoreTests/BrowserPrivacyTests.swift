@@ -103,6 +103,71 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(browser.tabManager.newTab(select: false, url: url).url, url)
     }
 
+    func testPrivateWebsiteChangesNeverSaveTheHost() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let url = try XCTUnwrap(URL(string: "https://private.example.test/article"))
+        let tab = browser.tabManager.newTab(isPrivate: true, url: url)
+        browser.privacy.setZoom(1.5, for: tab)
+        browser.privacy.toggleShields(for: tab)
+        tab.setDarkPageOverride(true, for: url)
+        XCTAssertEqual(tab.effectiveZoom, 1.5)
+        XCTAssertTrue(browser.privacy.siteHasOwnSettings(url, in: tab))
+        browser.tabManager.close(tab)
+        await browser.profile.snapshots.finish()
+
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.privacy.site(for: url), SiteSettings())
+        XCTAssertTrue(reopened.privacy.shieldsAreEnabled(for: url))
+        for key in [BrowserStore.Keys.sites, BrowserStore.Keys.shieldExceptions] {
+            XCTAssertEqual(fixture.defaults.writeCount(key), 0, key)
+        }
+    }
+
+    func testPrivateWebsiteChoicesLastUntilTheProfilesLastPrivateTabCloses() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: browser)
+        await second.tabManager.finishRestoration()
+        let other = try BrowserFixture()
+        defer { other.remove() }
+        let independent = await other.browser()
+        let url = try XCTUnwrap(URL(string: "https://news.example.test/story"))
+        let tracked = url.appending(queryItems: [URLQueryItem(name: "fbclid", value: "abc")])
+        browser.profile.preferences.privacy.stripTrackingParameters = true
+        let regular = browser.tabManager.newTab(url: url)
+        browser.privacy.setZoom(1.25, for: regular)
+        browser.privacy.toggleShields(for: regular)
+        let first = browser.tabManager.newTab(isPrivate: true, url: url)
+        let peer = second.tabManager.newTab(isPrivate: true, url: url)
+        XCTAssertEqual(first.effectiveZoom, 1.25)
+        XCTAssertEqual(first.cleanLink(tracked), tracked)
+        browser.privacy.setZoom(1.5, for: first)
+        browser.privacy.toggleShields(for: first)
+        first.setDarkPageOverride(true, for: url)
+        browser.tabManager.close(first)
+        XCTAssertEqual(peer.effectiveZoom, 1.5)
+        XCTAssertEqual(peer.darkPageOverride(for: url), true)
+        XCTAssertEqual(peer.cleanLink(tracked), url)
+        XCTAssertEqual(regular.effectiveZoom, 1.25)
+        XCTAssertEqual(regular.cleanLink(tracked), tracked)
+        let unrelated = independent.tabManager.newTab(isPrivate: true, url: url)
+        XCTAssertNil(unrelated.siteSettings(url).zoom)
+        XCTAssertNil(unrelated.darkPageOverride(for: url))
+
+        browser.profile.discard(sceneID: "second")
+        let fresh = browser.tabManager.newTab(isPrivate: true, url: url)
+        XCTAssertEqual(fresh.effectiveZoom, 1.25)
+        XCTAssertNil(fresh.darkPageOverride(for: url))
+        XCTAssertEqual(fresh.cleanLink(tracked), tracked)
+        await browser.profile.snapshots.finish()
+        XCTAssertEqual(try fixture.read([String: SiteSettings].self, key: BrowserStore.Keys.sites),
+                       ["news.example.test": SiteSettings(zoom: 1.25)])
+        XCTAssertEqual(try fixture.read([String].self, key: BrowserStore.Keys.shieldExceptions), ["news.example.test"])
+    }
+
     func testAFailedPageSharesTheDestinationItCouldNotOpen() throws {
         let earlier = try XCTUnwrap(URL(string: "https://earlier.example/"))
         let destination = try XCTUnwrap(URL(string: "https://failed.example/article"))
@@ -1086,10 +1151,20 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(local.count("/allowed.png?slot=private"), 1)
         XCTAssertEqual(local.count("/blocked.png?slot=private"), 0)
 
+        await completedNavigation(of: privateTab) { browser.privacy.toggleShields(for: privateTab) }
+        XCTAssertEqual(local.count("/blocked.png?slot=private"), 1)
+        browser.tabManager.select(front)
+        await completedNavigation(of: front) { front.reload() }
+        XCTAssertEqual(local.count("/blocked.png?slot=front"), 1, "The regular page still blocks the image")
+        XCTAssertEqual(local.count("/allowed.png?slot=front"), 4)
+        browser.tabManager.select(privateTab)
+        await completedNavigation(of: privateTab) { browser.privacy.toggleShields(for: privateTab) }
+        XCTAssertEqual(local.count("/blocked.png?slot=private"), 1)
+
         fixture.defaults.set(false, forKey: PrivacyController.privateBlockingKey)
         await completedNavigation(of: privateTab) { browser.privacy.refreshPrivacy() }
-        XCTAssertEqual(local.count("/allowed.png?slot=private"), 2)
-        XCTAssertEqual(local.count("/blocked.png?slot=private"), 1)
+        XCTAssertEqual(local.count("/allowed.png?slot=private"), 4)
+        XCTAssertEqual(local.count("/blocked.png?slot=private"), 2)
     }
 
     func testSettingsDoNotReloadLockedPrivatePages() async throws {

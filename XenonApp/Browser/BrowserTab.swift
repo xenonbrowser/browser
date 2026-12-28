@@ -170,8 +170,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// by putting the parameter back needs it, and cleaning it again would reload the page forever.
     /// ponytail: a script opening the same link twice keeps its tracking the second time.
     private var cleanedLoads = Set<URL>()
-    /// The Dark Page button's choices in a private tab, by site. They end with the tab.
-    @Published private var privateDarkPages: [String: Bool] = [:]
     weak var downloads: DownloadStore?
     var siteIcons = SiteIcons.shared
     var focusedReportNote: String?
@@ -1003,7 +1001,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// The Dark Page button and menu item. The choice lasts for the site: as its Website Settings
-    /// override in a regular tab, and for the tab's lifetime in a private one.
+    /// override in a regular tab, and until the last private tab closes in private browsing.
     func toggleDarkPage() {
         guard let view = loadedWebView else { return }
         let wanted = !isDarkPage
@@ -1015,18 +1013,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func darkPageOverride(for page: URL?) -> Bool? {
-        guard isPrivate else { return siteSettings(page).darkPage }
-        return DomainName.normalize(page?.host).flatMap { privateDarkPages[$0] }
+        siteSettings(page).darkPage
     }
 
     func setDarkPageOverride(_ choice: Bool?, for page: URL?) {
-        guard let site = DomainName.normalize(page?.host) else { return }
-        if isPrivate {
-            privateDarkPages[site] = choice
-            applyDarkPagesSetting()
-        } else {
-            host?.rememberDarkPage(choice, for: page)
-        }
+        host?.rememberDarkPage(choice, for: page, in: self)
     }
 
     func inheritedDarkPage(for page: URL?) -> DarkPageMode {
@@ -1038,8 +1029,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func inheritedDarkPage(for page: URL?, regular: DarkPageMode, privateMode: DarkPageMode?) -> DarkPageMode {
         guard isPrivate else { return regular }
         // A site excluded before the private switch became a picker must stay excluded.
-        // Only an explicit change for this site in this tab can override that exclusion.
-        let saved = siteSettings(page).darkPage
+        // Only an explicit change for this site in private browsing can override that exclusion.
+        let saved = host?.siteSettings(for: page, in: nil).darkPage
         if saved == false { return .off }
         return privateMode ?? (saved == true ? .on : regular)
     }
@@ -1114,7 +1105,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func usesFilters(for page: URL?) -> Bool {
-        page.map { host?.isExcepted($0) == true } != true
+        page.map { host?.isExcepted($0, in: self) == true } != true
     }
 
     private func stageTheme(_ wanted: Bool, in view: WKWebView) {
@@ -1306,16 +1297,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         snapshots.revealPage()
     }
 
-    /// Put this tab's rule lists on its web view for a page at `page`. The built-in list carries the reader's
-    /// exceptions in itself. A filter list is compiled once for every site, so the lists come off for a site
-    /// that is an exception.
+    /// Regular built-in rules include saved exceptions. Private tabs use a host-free list and
+    /// switch it together with the filter lists as the top-level site changes.
     private func attachRuleLists(to webView: WKWebView, for page: URL?) {
         filtersOn = usesFilters(for: page)
         let differs = displayedPage != nil && usesFilters(for: displayedPage) != filtersOn
-        darkPages?.setPolicyTransition(differs && !filters.isEmpty, in: webView)
+        darkPages?.setPolicyTransition(differs && (!filters.isEmpty || (isPrivate && ruleList != nil)), in: webView)
         let controller = webView.configuration.userContentController
         controller.removeAllContentRuleLists()
-        if let ruleList { controller.add(ruleList) }
+        if let ruleList, !isPrivate || filtersOn { controller.add(ruleList) }
         if filtersOn { filters.forEach(controller.add) }
     }
 

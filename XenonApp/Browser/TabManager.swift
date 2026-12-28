@@ -500,7 +500,7 @@ final class TabManager {
         }
         browser.privacy.removeTabs(ids, transferringTo: destination?.privacy)
         tabs = remaining
-        if !transferring { profile.endPrivateDownloadsIfNeeded() }
+        if !transferring { profile.endPrivateSessionIfNeeded() }
         if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }
         if selectedTabID != successor?.id {
             let previous = selectedTabID

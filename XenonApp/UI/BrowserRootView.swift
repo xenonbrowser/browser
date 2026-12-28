@@ -725,7 +725,7 @@ private struct BrowserPage: View {
             } else {
                 BrowserWebView(tab: tab, top: websiteTop, topIsFinal: addressOwnsTopRow && tab.controlsAside,
                                atWindowTop: atWindowTop,
-                               keepsBarsBelowTop: browser.privacy.site(for: tab.url).clearCamera
+                               keepsBarsBelowTop: tab.siteSettings(tab.url).clearCamera
                                    ?? layouts.clearsCamera(layout).wrappedValue,
                                defaultZoom: layouts.zoom(layout).wrappedValue, folded: layout == .compact, onPinchClosed: showTabs)
                     .overlay {

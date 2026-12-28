@@ -1044,7 +1044,7 @@ struct BrowserChrome: View {
         case (.darkPage, .some):
             actionButton(.darkPage, title: tab.isDarkPage ? "Turn Off Dark Page" : "Turn On Dark Page")
         case (.contentBlockers, let url?):
-            let blocking = browser.privacy.shieldsAreEnabled(for: url)
+            let blocking = browser.privacy.shieldsAreEnabled(for: url, isPrivate: tab.isPrivate)
             actionButton(.contentBlockers, title: blocking ? "Turn Off Content Blockers" : "Turn On Content Blockers",
                          symbol: blocking ? nil : "shield")
         case (.connection, .some):

@@ -19,11 +19,11 @@ protocol BrowserTabHost: AnyObject {
     /// A site with no known app was taken by one.
     func noteAppFound(for url: URL, from tab: BrowserTab)
     /// The stored choices for a page's site.
-    func siteSettings(for page: URL?) -> SiteSettings
+    func siteSettings(for page: URL?, in tab: BrowserTab?) -> SiteSettings
     /// Keeps the Dark Page button's choice for a page's site; `nil` follows the Dark Pages setting.
-    func rememberDarkPage(_ choice: Bool?, for page: URL?)
+    func rememberDarkPage(_ choice: Bool?, for page: URL?, in tab: BrowserTab)
     /// Keeps the answer to a site's location question.
-    func rememberLocation(_ allowed: Bool, for page: URL?)
+    func rememberLocation(_ allowed: Bool, for page: URL?, in tab: BrowserTab)
     var isWaitingForToken: Bool { get }
     /// The saved Kagi login token, if there is one.
     var kagiToken: String? { get }
@@ -34,7 +34,7 @@ protocol BrowserTabHost: AnyObject {
     var canShowReports: Bool { get }
     func pageAccess(for tab: BrowserTab) -> BrowserTab.PageAccess
     /// Whether the reader has turned blocking off for the site at an address.
-    func isExcepted(_ page: URL) -> Bool
+    func isExcepted(_ page: URL, in tab: BrowserTab) -> Bool
     /// Whether Dark Pages may read a stylesheet for the page.
     func allowsStylesheet(_ address: String, in frame: WKFrameInfo?, of view: WKWebView) async throws -> Bool
 }
@@ -47,7 +47,7 @@ extension BrowserTab {
     func pageAccess() -> PageAccess { host?.pageAccess(for: self) ?? .locked }
     func isDisplayedInWindow() -> Bool { host?.isDisplayed(self) == true }
     func isSceneBackgrounded() -> Bool { host?.isBackgrounded == true }
-    func siteSettings(_ page: URL?) -> SiteSettings { host?.siteSettings(for: page) ?? SiteSettings() }
+    func siteSettings(_ page: URL?) -> SiteSettings { host?.siteSettings(for: page, in: self) ?? SiteSettings() }
     func cleanLink(_ url: URL) -> URL { host?.cleanLink(url, in: self) ?? url }
     func linkVerdict(_ url: URL) -> LinkVerdict { host?.linkVerdict(for: url, in: self) ?? .stay }
 }

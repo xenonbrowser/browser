@@ -378,6 +378,23 @@ final class SettingsHostedTests: HostedView {
         try await awaitElement("Search Settings", in: window)
     }
 
+    func testPrivateWebsiteLayoutChoicesStayOutOfSavedSettings() async throws {
+        let host = try await HostedBrowser(in: self)
+        let browser = host.browser
+        let url = try XCTUnwrap(URL(string: "https://layout.example.test/"))
+        let tab = browser.tabManager.newTab(isPrivate: true, url: url)
+        let window = try host.mount(.siteSettings, variant: .init(size: HostedSize.padPortrait))
+        let camera = try await control(SettingsPage.Control.moveButtonsClearOfCamera, in: window, prefix: true)
+        try choose("On", from: await menu(XCTUnwrap(camera.accessibilityLabel), in: window))
+        try await awaitCondition("Camera clearance on") { tab.siteSettings(url).clearCamera == true }
+        try await flip("Request Desktop Website", from: false, in: window)
+        let peer = browser.tabManager.newTab(isPrivate: true, select: false, url: url)
+        XCTAssertTrue(peer.isDesktopSite)
+        XCTAssertEqual(peer.siteSettings(url).clearCamera, true)
+        XCTAssertEqual(browser.privacy.site(for: url), SiteSettings())
+        XCTAssertTrue(tab.isDesktopSite)
+    }
+
     func testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite() async throws {
         let host = try await HostedBrowser(in: self)
         let window = try await website(host, page: article(), privateTab: true)

@@ -179,7 +179,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
                 }
                 try await activate(action, in: window)
                 let percent = zoom.formatted(.percent)
-                try await rendered("saved site zoom " + percent) { browser.privacy.site(for: tab.url).zoom == zoom }
+                try await rendered("private site zoom " + percent) { tab.effectiveZoom == zoom }
                 try await rendered("visible site zoom " + percent) { picker(showing: percent) != nil }
             }
         }

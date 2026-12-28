@@ -23,6 +23,8 @@ final class BrowserStore {
         let id: UUID?
         let downloads: DownloadStore
         private(set) var privateDownloads: DownloadStore?
+        var privateSiteSettings: [String: SiteSettings] = [:]
+        var privateShieldExceptions: [String: Bool] = [:]
 
         func downloads(for tab: BrowserTab) -> DownloadStore {
             guard tab.isPrivate else { return downloads }
@@ -40,8 +42,11 @@ final class BrowserStore {
         }
 
         @discardableResult
-        func endPrivateDownloadsIfNeeded() -> Task<Void, Never>? {
-            guard let store = privateDownloads, !hasPrivateTabs() else { return nil }
+        func endPrivateSessionIfNeeded() -> Task<Void, Never>? {
+            guard !hasPrivateTabs() else { return nil }
+            privateSiteSettings.removeAll()
+            privateShieldExceptions.removeAll()
+            guard let store = privateDownloads else { return nil }
             privateDownloads = nil
             return store.retire()
         }
@@ -386,7 +391,7 @@ final class BrowserStore {
             #endif
             for window in windows.allObjects { retireOwner(of: window.session) }
             _ = await tokenWrite?.value
-            await endPrivateDownloadsIfNeeded()?.value
+            await endPrivateSessionIfNeeded()?.value
             siteIcons.clear()
             initialFiltersTask?.cancel()
             importing?.cancel()
@@ -402,7 +407,7 @@ final class BrowserStore {
                 window.suspendWorkspace()
                 windows.remove(window)
             }
-            if !disposed { endPrivateDownloadsIfNeeded() }
+            if !disposed { endPrivateSessionIfNeeded() }
         }
 
         /// A disconnect is temporary. Only UIKit discarding a session retires its state.
@@ -1211,11 +1216,16 @@ extension BrowserStore: BrowserTabHost {
         self[editing: \.linkRules].sites[host] = LinkRule(opens: true)
     }
 
-    func siteSettings(for page: URL?) -> SiteSettings { privacy.site(for: page) }
+    func siteSettings(for page: URL?, in tab: BrowserTab?) -> SiteSettings { privacy.site(for: page, in: tab) }
 
-    func rememberDarkPage(_ choice: Bool?, for page: URL?) { privacy.updateSite(for: page) { $0.darkPage = choice } }
+    func rememberDarkPage(_ choice: Bool?, for page: URL?, in tab: BrowserTab) {
+        privacy.updateSite(for: page, in: tab) { $0.darkPage = choice }
+    }
 
-    func rememberLocation(_ allowed: Bool, for page: URL?) { privacy.updateSite(for: page) { $0.location = allowed } }
+    func rememberLocation(_ allowed: Bool, for page: URL?, in tab: BrowserTab) {
+        guard !tab.isPrivate else { return }
+        privacy.updateSite(for: page, in: tab) { $0.location = allowed }
+    }
 
     var isWaitingForToken: Bool { profile.loadToken != nil }
     var kagiToken: String? { profile.kagiToken }
@@ -1229,11 +1239,13 @@ extension BrowserStore: BrowserTabHost {
         return parked ? .parked : .available
     }
 
-    func isExcepted(_ page: URL) -> Bool { page.host.map(privacy.isExcepted) == true }
+    func isExcepted(_ page: URL, in tab: BrowserTab) -> Bool {
+        page.host.map { privacy.isExcepted($0, isPrivate: tab.isPrivate) } == true
+    }
 
     func allowsStylesheet(_ address: String, in frame: WKFrameInfo?, of view: WKWebView) async throws -> Bool {
         try await DarkPages.allowsStylesheet(address, in: frame, of: view)
     }
 
-    private func holds(_ tab: BrowserTab) -> Bool { tabManager.tabs.contains { $0 === tab } }
+    func holds(_ tab: BrowserTab) -> Bool { tabManager.tabs.contains { $0 === tab } }
 }
