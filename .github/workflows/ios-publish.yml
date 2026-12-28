@@ -185,7 +185,6 @@ jobs:
           SHA: ${{ inputs.ref }}
           VERSION: ${{ needs.receipt.outputs.version }}
           BUILD: ${{ needs.receipt.outputs.build-number }}
-          ARCHIVE_RECEIPT: ${{ needs.receipt.outputs.receipt }}
           PIPELINE_BUILDS: ${{ vars.PIPELINE_BUILDS }}
           PRODUCTS: ${{ needs.publish.outputs.products }}
           PUBLISHED: ${{ needs.publish.result == 'success' }}

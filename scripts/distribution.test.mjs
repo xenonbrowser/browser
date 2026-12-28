@@ -602,6 +602,19 @@ esac
   return { app, run };
 }
 
+test("the evidence job reads a large receipt by exact build identity and never replaces a missing one", async t => {
+  const { graduate, build, context, assets } = gatedUpload(t);
+  // An archive retains earlier release bodies, even those outside the four bundled pages.
+  const body = Array.from({ length: 5000 }, (_, i) => hash("sha256", String(i))).join("");
+  context.releases.push({ tag_name: "v0.1.0", body });
+  const { identity } = await build(graduate());
+  assert.ok(encodeReceipt(JSON.parse(assets[0].body)).length > 131072);
+  const saved = await archiveTools.readSavedReceipt(identity, context);
+  assert.deepEqual(saved.identity, identity);
+  await assert.rejects(archiveTools.readSavedReceipt({ ...identity, number: "2" }, context), /Missing archive receipt/u);
+  assert.equal(assets.length, 1);
+});
+
 test("TestFlight checks the signed products before authorizing publication", async t => {
   const { graduate, build, assets, context } = gatedUpload(t);
   const sha = graduate();

@@ -220,15 +220,24 @@ export function publicationRecord(archive) {
   return { tag, sha, number, version, store, pending: true, notes, delta: notes };
 }
 
+// The evidence runner can read the private draft directly. A full encoded
+// receipt can exceed Linux's limit for a single environment variable.
+export async function readSavedReceipt(input, context) {
+  const identity = uploadIdentity(input);
+  const archive = await uploadReceipt(identity, context);
+  if (!archive) throw new Error("Missing archive receipt for existing upload");
+  verifyInputs(archive, identity);
+  return archive;
+}
+
 // Resolve only an Apple-confirmed cursor. No fresh rendering and no private
 // edition fields, product evidence or editorial IDs in the public history.
 export async function confirmedNotes(build, context) {
   const { tag, sha, number, version, store } = build;
   const identity = uploadIdentity({ tag, sha, number, version, bundleId: xenonBundleId, platform: "IOS", variant: "" });
-  const archive = await uploadReceipt(identity, context);
-  if (!archive?.edition || !archive.snapshot || archive.snapshot.variant !== "distribution" ||
+  const archive = await readSavedReceipt(identity, context);
+  if (!archive.edition || !archive.snapshot || archive.snapshot.variant !== "distribution" ||
       archive.current.store !== store) throw new Error("Missing or conflicting private distribution edition");
-  verifyInputs(archive, identity);
   checkProducts(archive, await uploadReceipt(identity, context, undefined, "products"));
   const [{ notes, delta }] = unpack([archive.current]);
   return { notes, delta };
@@ -398,7 +407,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       "upload-variant": uploadVariant(variant, archive.snapshot),
       "record-products": Boolean(archive.features && uploaded === "false") });
   } else {
-    const archive = decodeReceipt(encoded, input);
+    const context = operation === "record" ? { releases: await fetchReleases() } : null;
+    const archive = context ? await readSavedReceipt(input, context) : decodeReceipt(encoded, input);
     if (Boolean(client) !== Boolean(archive.snapshot)) throw new Error("Pipeline enrollment differs from the receipt");
     checkPlan(archive, releaseFeatures(process.env.GITHUB_SHA, input, undefined, archive.snapshot));
     const expected = operation === "record" ? process.env.GITHUB_SHA : sha;
@@ -409,7 +419,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         if (!next.uploaded || next.number !== number) process.exit(0);
       }
       const products = JSON.parse(Buffer.from(process.env.PRODUCTS, "base64"));
-      await saveProducts(archive, products, { releases: await fetchReleases() });
+      await saveProducts(archive, products, context);
     } else if (operation === "restore") {
       if (client) await verifyReservation(client, archive.snapshot);
       if (sourceGit(["ls-tree", "--name-only", sha, "--", "Config/Features.json"])) {
